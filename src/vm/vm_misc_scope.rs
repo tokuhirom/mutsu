@@ -1478,7 +1478,16 @@ impl Interpreter {
                 if *slot < self.locals.len() {
                     self.locals[*slot] = val.clone();
                 }
-                restored_env.insert(local_name.clone(), val);
+                // Around a `my` of the same name (`our $d; { my $d; { } }`)
+                // the name goes on denoting that one: the slots of the blocks
+                // still open hold a value, and a later slot is further in.
+                let shadowed = code.local_slots_of(local_sym).iter().any(|&idx| {
+                    let idx = idx as usize;
+                    idx > *slot && self.locals.get(idx).is_some_and(|held| !held.is_nil())
+                });
+                if !shadowed {
+                    restored_env.insert(local_name.clone(), val);
+                }
             }
         }
         *self.env_mut() = restored_env;

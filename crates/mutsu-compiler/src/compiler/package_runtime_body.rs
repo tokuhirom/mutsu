@@ -60,14 +60,8 @@ impl Compiler {
         // `$?PACKAGE` in the body is the body's package, also inside a
         // routine whose own enclosing package is set (#18480).
         let saved_enclosing = self.enclosing_package.take();
-        // In an EVAL'd unit a bare variable the body does not declare is the
-        // caller's lexical (the unit has no slot for it): keep it bare.
-        let saved_our_names = if self.in_eval_unit && !self.eval_unit_lax {
-            self.package_runtime_our_names
-                .replace(our_names.iter().cloned().collect())
-        } else {
-            self.package_runtime_our_names.take()
-        };
+        let saved_our_names =
+            self.enter_eval_package_ours(body, our_names.iter().cloned().collect());
         let saved_lexicals = std::mem::replace(
             &mut self.package_body_lexicals,
             lexicals.iter().cloned().collect(),
@@ -127,6 +121,34 @@ impl Compiler {
         self.in_unit_package = saved_in_unit;
         self.current_package_kind = saved_package_kind;
         self.code.patch_body_end(pkg_idx);
+    }
+
+    /// [`Self::enter_eval_package_ours`] for a package block compiled whole.
+    // Cost: O(n), n = the body's top-level statements.
+    pub(super) fn enter_eval_package_our_names(
+        &mut self,
+        body: &[Stmt],
+    ) -> Option<HashSet<String>> {
+        self.enter_eval_package_ours(body, Self::package_body_our_names(body))
+    }
+
+    /// Enter a package body that declares `ours`, returning the enclosing
+    /// body's names to put back. In an EVAL'd unit a bare variable the body
+    /// does not declare is the caller's lexical (the unit has no slot for
+    /// it), so `qualify_variable_name` has to keep it bare. An `our` in a
+    /// nested block declares a variable of the package too.
+    // Cost: O(n) in an EVAL'd unit, n = size of `body`; O(1) elsewhere.
+    fn enter_eval_package_ours(
+        &mut self,
+        body: &[Stmt],
+        mut ours: HashSet<String>,
+    ) -> Option<HashSet<String>> {
+        if self.in_eval_unit && !self.eval_unit_lax {
+            super::body_scans::collect_nested_our_names(body, &mut ours);
+            self.package_runtime_our_names.replace(ours)
+        } else {
+            self.package_runtime_our_names.take()
+        }
     }
 
     /// Record on the `PackageScope` at `pkg_idx` the local slots its body

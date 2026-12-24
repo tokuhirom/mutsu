@@ -10077,6 +10077,14 @@ impl CompiledCode {
         let mut touched = vec![false; self.locals.len()];
         self.mark_name_access_slots(start, end, &mut touched);
         self.mark_local_access_slots(start, end, &mut touched);
+        // An atomic operator (`$n⚛++`) takes its variable by reference.
+        for op in &self.ops[start..end] {
+            if let OpCode::WrapVarRef { slot, .. } = op
+                && let Some(shared) = touched.get_mut(*slot as usize)
+            {
+                *shared = true;
+            }
+        }
         // A closure the body creates (`$lock.protect: { $n++ }`) runs on the
         // worker too, so the frame lexicals it captures are shared as well.
         for op in &self.ops[start..end] {
@@ -12917,6 +12925,18 @@ impl CompiledCode {
                     ) =>
                 {
                     op_reads_caller = true;
+                    true
+                }
+                // `DYNAMIC::<$x>` finds an `is dynamic` lexical in any calling
+                // frame, the immediate one first.
+                OpCode::GetPseudoStash(name_idx) | OpCode::GetPseudoStashKeyed(name_idx)
+                    if matches!(
+                        self.constants.get(*name_idx as usize).map(Value::view),
+                        Some(ValueView::Str(name)) if name.as_str() == "DYNAMIC::"
+                    ) =>
+                {
+                    op_reads_caller = true;
+                    deep_caller_read = true;
                     true
                 }
                 // `nqp::getlexcaller('$/')` reads a lexical as the calling frames

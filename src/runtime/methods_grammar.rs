@@ -1390,9 +1390,14 @@ pub(super) fn collect_dynamic_var_decls(pattern: &str, out: &mut Vec<String>) {
         // `:` is one byte, so the tail is on a char boundary.
         rest = &at[1..];
         let Some(after) = at
-            .strip_prefix(":my ")
-            .or_else(|| at.strip_prefix(":our "))
-            .or_else(|| at.strip_prefix(":temp "))
+            .strip_prefix(':')
+            .filter(|decl| {
+                matches!(
+                    mutsu_syntax::regex_source_scan::regex_declarator(decl),
+                    Some("my" | "our" | "temp")
+                )
+            })
+            .map(|decl| decl.trim_start_matches(char::is_alphabetic))
         else {
             continue;
         };
@@ -1427,11 +1432,9 @@ pub(super) fn collect_dynamic_var_decls(pattern: &str, out: &mut Vec<String>) {
 /// declaration string, or `None` if it is not a simple dynamic declaration.
 pub(crate) fn dynamic_decl_var_key(decl: &str) -> Option<String> {
     let decl = decl.strip_prefix(DEFERRED_DYNVAR_INIT).unwrap_or(decl);
-    let rest = decl
-        .strip_prefix("my ")
-        .or_else(|| decl.strip_prefix("our "))
-        .or_else(|| decl.strip_prefix("temp "))?;
-    let rest = rest.trim_start();
+    let declarator = mutsu_syntax::regex_source_scan::regex_declarator(decl)
+        .filter(|declarator| matches!(*declarator, "my" | "our" | "temp"))?;
+    let rest = decl[declarator.len()..].trim_start();
     let mut chars = rest.chars();
     let sigil = chars.next()?;
     if !matches!(sigil, '$' | '@' | '%') || chars.next()? != '*' {

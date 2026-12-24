@@ -343,16 +343,16 @@ impl Interpreter {
                 Stmt::SubsetDecl { name, .. } => (name.resolve().to_string(), false),
                 Stmt::EnumDecl { name, variants, .. } => {
                     // Enum value names share the type/term namespace, so a later
-                    // class/role/enum (or another value) of the same name is a
-                    // redeclaration. Register each value name as a non-stub
-                    // symbol. (`__DYNAMIC__` is the placeholder for an unresolved
-                    // parenthesised body, handled by the undeclared-names check.)
+                    // class/role/enum of the same name is a redeclaration.
+                    // A value may have the name of a symbol before it, though
+                    // (one of another enum, most often): rakudo only warns,
+                    // and the bare name dies where it is used
+                    // (`X::PoisonedAlias`). (`__DYNAMIC__` is the
+                    // placeholder for an unresolved parenthesised body,
+                    // handled by the undeclared-names check.)
                     for (vname, _) in variants {
-                        if vname.is_empty() || vname == "__DYNAMIC__" {
+                        if vname.is_empty() || vname == "__DYNAMIC__" || name.as_str() == vname {
                             continue;
-                        }
-                        if matches!(seen_types.get(vname), Some(false)) {
-                            return Err(type_redeclaration(vname));
                         }
                         seen_types.insert(vname.clone(), false);
                     }

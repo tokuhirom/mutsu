@@ -480,7 +480,7 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
             }
             _ => {
                 let x = runtime::to_float_value(arg).unwrap_or(f64::NAN);
-                Some(Ok(Value::num(x.ln())))
+                Some(Ok(crate::builtins::math_prim::log(x)))
             }
         },
         "log2" => match arg.view() {
@@ -493,7 +493,7 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
             }
             _ => {
                 let x = runtime::to_float_value(arg).unwrap_or(f64::NAN);
-                Some(Ok(Value::num(crate::builtins::math_prim::log2(x))))
+                Some(Ok(crate::builtins::math_prim::log2(x)))
             }
         },
         "log10" => match arg.view() {
@@ -506,7 +506,7 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
             }
             _ => {
                 let x = runtime::to_float_value(arg).unwrap_or(f64::NAN);
-                Some(Ok(Value::num(crate::builtins::math_prim::log10(x))))
+                Some(Ok(crate::builtins::math_prim::log10(x)))
             }
         },
         "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "sec" | "cosec" | "cotan" | "asec"
@@ -564,7 +564,7 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
                         (x + (x * x - 1.0).sqrt()).ln()
                     }
                 }
-                "atanh" => crate::builtins::math_prim::atanh(x),
+                "atanh" => return Some(Ok(crate::builtins::math_prim::atanh(x))),
                 "asech" | "acosech" | "acotanh" => {
                     return Some(Ok(
                         crate::builtins::math_prim::inverse_hyperbolic_reciprocal(name, x),

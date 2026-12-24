@@ -44,6 +44,10 @@ pub struct GroupTraits {
     pub export_tags: Vec<String>,
     /// `is dynamic`.
     pub is_dynamic: bool,
+    /// Every other `is NAME` / `is NAME(ARG)`, as a
+    /// [`Stmt::VarDecl`]'s `custom_traits` holds them.
+    #[serde(default)]
+    pub custom: Vec<(String, Option<Expr>)>,
 }
 
 #[derive(Debug, Clone, Hash, serde::Serialize, serde::Deserialize)]

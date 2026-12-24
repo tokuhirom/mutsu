@@ -119,3 +119,16 @@ pub(in crate::runtime) fn native_method_shim(
         routine_ctx: Default::default(),
     }))
 }
+
+/// Whether `callable` is a shim [`native_method_shim`] built for `method_name`.
+// Cost: O(1).
+pub(in crate::runtime) fn is_native_method_shim(callable: &Value, method_name: &str) -> bool {
+    callable.as_sub().is_some_and(|data| {
+        data.env.contains_key(SHIM_INSTANCE)
+            && matches!(
+                data.body.as_slice(),
+                [crate::ast::Stmt::Expr(crate::ast::Expr::MethodCall { name, .. })]
+                    if name.as_str() == method_name
+            )
+    })
+}

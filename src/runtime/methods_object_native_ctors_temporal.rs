@@ -87,17 +87,9 @@ pub(crate) fn build_native_date(args: &[Value]) -> Result<Value, RuntimeError> {
                 attributes,
                 ..
             } if class_name == crate::sym!("Instant") => {
-                let tai = attributes
-                    .as_map()
-                    .get(crate::sym!("value"))
-                    .and_then(crate::runtime::to_float_value)
-                    .unwrap_or(0.0);
-                let posix = temporal::instant_to_posix(tai);
-                let epoch_days = (posix / 86400.0).floor() as i64;
-                let (y, m, d) = temporal::epoch_days_to_civil(epoch_days);
-                year = y;
-                month = m;
-                day = d;
+                let tai = attributes.as_map().get(crate::sym!("value")).cloned();
+                let nanos = temporal::nanos_of(&tai.unwrap_or(Value::int(0)));
+                (year, month, day, ..) = temporal::tai_nanos_to_datetime(nanos, 0);
             }
             _ => {
                 // y/m/d as Int:D. A type object (e.g. `Date.new(Int, 1, 1)`)
@@ -147,7 +139,7 @@ pub(crate) fn build_native_datetime(args: &[Value]) -> Result<Value, RuntimeErro
     let mut day: i64 = 1;
     let mut hour: i64 = 0;
     let mut minute: i64 = 0;
-    let mut second: f64 = 0.0;
+    let mut second = temporal::Second::from(0);
     let mut timezone: i64 = 0;
     let mut timezone_set = false;
     let mut formatter: Option<Value> = None;
@@ -185,7 +177,7 @@ pub(crate) fn build_native_datetime(args: &[Value]) -> Result<Value, RuntimeErro
                     has_component_named = true;
                 }
                 "second" => {
-                    second = to_float_value(&value).unwrap_or(0.0);
+                    second = temporal::second_of(&value);
                     has_named = true;
                     has_component_named = true;
                 }
@@ -246,7 +238,7 @@ pub(crate) fn build_native_datetime(args: &[Value]) -> Result<Value, RuntimeErro
         day = to_int(&positional[2]);
         hour = to_int(&positional[3]);
         minute = to_int(&positional[4]);
-        second = to_float_value(&positional[5]).unwrap_or(0.0);
+        second = temporal::second_of(&positional[5]);
         has_named = true;
     } else if let Some(v) = positional.first() {
         match v.view() {
@@ -277,21 +269,6 @@ pub(crate) fn build_native_datetime(args: &[Value]) -> Result<Value, RuntimeErro
                 }
                 has_named = true;
             }
-            ValueView::Int(epoch) => {
-                let total = epoch as f64 + timezone as f64;
-                let total_i = total.floor() as i64;
-                let frac = total - total_i as f64;
-                let day_secs = total_i.rem_euclid(86400);
-                let epoch_days = (total_i - day_secs) / 86400;
-                let (y, m, d) = temporal::epoch_days_to_civil(epoch_days);
-                year = y;
-                month = m;
-                day = d;
-                hour = day_secs / 3600;
-                minute = (day_secs % 3600) / 60;
-                second = (day_secs % 60) as f64 + frac;
-                has_named = true;
-            }
             ValueView::BigInt(epoch) => {
                 let total = epoch.as_ref().clone() + num_bigint::BigInt::from(timezone);
                 let secs_per_day = num_bigint::BigInt::from(86_400i64);
@@ -309,22 +286,7 @@ pub(crate) fn build_native_datetime(args: &[Value]) -> Result<Value, RuntimeErro
                 day = d;
                 hour = day_secs / 3600;
                 minute = (day_secs % 3600) / 60;
-                second = (day_secs % 60) as f64;
-                has_named = true;
-            }
-            ValueView::Num(epoch) => {
-                let total = epoch + timezone as f64;
-                let total_i = total.floor() as i64;
-                let frac = total - total_i as f64;
-                let day_secs = total_i.rem_euclid(86400);
-                let epoch_days = (total_i - day_secs) / 86400;
-                let (y, m, d) = temporal::epoch_days_to_civil(epoch_days);
-                year = y;
-                month = m;
-                day = d;
-                hour = day_secs / 3600;
-                minute = (day_secs % 3600) / 60;
-                second = (day_secs % 60) as f64 + frac;
+                second = (day_secs % 60).into();
                 has_named = true;
             }
             ValueView::Instance {
@@ -341,7 +303,7 @@ pub(crate) fn build_native_datetime(args: &[Value]) -> Result<Value, RuntimeErro
                 day = d;
                 hour = 0;
                 minute = 0;
-                second = 0.0;
+                second = 0.into();
                 has_named = true;
             }
             ValueView::Instance {
@@ -354,39 +316,16 @@ pub(crate) fn build_native_datetime(args: &[Value]) -> Result<Value, RuntimeErro
                     .get(crate::sym!("value"))
                     .cloned()
                     .unwrap_or(Value::int(0));
-                let (tai_int, tai_frac) = match val.view() {
-                    // Floor, not truncate: a pre-1970 Instant is a negative Rat.
-                    ValueView::Rat(n, d) if d > 0 => {
-                        (n.div_euclid(d), n.rem_euclid(d) as f64 / d as f64)
-                    }
-                    _ => {
-                        let f = crate::runtime::to_float_value(&val).unwrap_or(0.0);
-                        (f.floor() as i64, f - f.floor())
-                    }
-                };
-                let (y, m, d, h, mi, s) =
-                    temporal::instant_to_datetime_leap_aware_parts(tai_int, tai_frac, timezone);
-                year = y;
-                month = m;
-                day = d;
-                hour = h;
-                minute = mi;
-                second = s;
+                let nanos = temporal::nanos_of(&val);
+                (year, month, day, hour, minute, second, _) =
+                    temporal::tai_nanos_to_datetime(nanos, timezone);
                 has_named = true;
             }
-            _ if v.is_numeric() => {
-                let epoch = v.to_f64() + timezone as f64;
-                let total_i = epoch.floor() as i64;
-                let frac = epoch - total_i as f64;
-                let day_secs = total_i.rem_euclid(86400);
-                let epoch_days = (total_i - day_secs) / 86400;
-                let (y, m, d) = temporal::epoch_days_to_civil(epoch_days);
-                year = y;
-                month = m;
-                day = d;
-                hour = day_secs / 3600;
-                minute = (day_secs % 3600) / 60;
-                second = (day_secs % 60) as f64 + frac;
+            // An allomorph (`<1.5>`) is its number.
+            _ if v.is_numeric() || matches!(v.view(), ValueView::Mixin(..)) => {
+                let epoch = temporal::second_of(v).value().clone();
+                (year, month, day, hour, minute, second, _) =
+                    temporal::posix_to_datetime(epoch, timezone);
                 has_named = true;
             }
             _ => {}
@@ -395,8 +334,9 @@ pub(crate) fn build_native_datetime(args: &[Value]) -> Result<Value, RuntimeErro
     if !has_named {
         return Err(RuntimeError::new("DateTime.new requires arguments"));
     }
-    temporal::validate_datetime(year, month, day, hour, minute, second, timezone)?;
-    let dt = temporal::make_datetime(year, month, day, hour, minute, second, timezone);
+    let parts = (year, month, day, hour, minute, second, timezone);
+    temporal::validate_datetime(&parts)?;
+    let dt = temporal::make_datetime(parts);
     Ok(temporal::with_formatter(dt, formatter))
 }
 

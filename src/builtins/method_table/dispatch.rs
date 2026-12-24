@@ -636,6 +636,8 @@ fn dispatch(
                 if interp.as_deref_mut().is_some_and(|i| {
                     i.payload_instance_lists_own_iterator(target, method.as_str())
                         || i.payload_instance_reads_own_list(target, method.as_str())
+                        || i.quanthash_own_list_source(target, method.as_str())
+                            .is_some()
                 }) =>
             {
                 return None;
@@ -716,6 +718,14 @@ fn type_object_refusal(
     if let Some(err) = crate::runtime::undefined_numeric::builtin_type_object_refusal(
         name.as_str(),
         method.as_str(),
+    ) {
+        return Some(err);
+    }
+    if let Some(err) = crate::runtime::undefined_temporal::refusal(
+        name.as_str(),
+        name.as_str(),
+        method.as_str(),
+        arity,
     ) {
         return Some(err);
     }

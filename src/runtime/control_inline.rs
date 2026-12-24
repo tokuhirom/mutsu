@@ -33,6 +33,9 @@ enum ControlInlineOutcome {
     Handled,
     /// No arm matched: the next outer handler sees the warning.
     Declined,
+    /// The handler re-threw the warning (`.rethrow` of its topic): the next
+    /// outer handler sees it.
+    Rethrown(String),
     /// The handler raised something else; it replaces the warning.
     Raised(RuntimeError),
 }
@@ -155,7 +158,7 @@ impl Interpreter {
                     err.set_catch_inline_verdict(Some((token, CatchInlineVerdict::Handled)));
                     return Err(err);
                 }
-                ControlInlineOutcome::Declined => {}
+                ControlInlineOutcome::Declined | ControlInlineOutcome::Rethrown(_) => {}
                 ControlInlineOutcome::Raised(e) => return Err(e),
             }
         }
@@ -224,6 +227,10 @@ impl Interpreter {
                     return Err(err);
                 }
                 ControlInlineOutcome::Declined => {}
+                // A warning thrown in place of the signal.
+                ControlInlineOutcome::Rethrown(message) => {
+                    return self.try_control_inline(&message);
+                }
                 ControlInlineOutcome::Raised(e) => return Err(e),
             }
         }
@@ -314,14 +321,7 @@ impl Interpreter {
 
         match result {
             Err(ce) if ce.is_resume() => ControlInlineOutcome::Resumed,
-            // The handler re-threw the warn (`warn`/`.rethrow` of CX::Warn):
-            // act like the default handler — print and resume.
-            Err(ce) if ce.is_warn() => {
-                if !self.io.warning_suppressed() {
-                    self.write_warn_to_stderr(&ce.message);
-                }
-                ControlInlineOutcome::Resumed
-            }
+            Err(ce) if ce.is_warn() => ControlInlineOutcome::Rethrown(ce.message.to_string()),
             // A `resume_safe` handler that falls through resumes with Nil.
             Ok(()) if resume_safe => ControlInlineOutcome::Resumed,
             Err(ce) if ce.is_succeed() => ControlInlineOutcome::Handled,

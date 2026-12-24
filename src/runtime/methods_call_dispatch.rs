@@ -229,6 +229,9 @@ impl Interpreter {
         if let Some(result) = self.cool_type_object_string_method(&target, method) {
             return result;
         }
+        if let Some(err) = self.inherited_temporal_refusal(&target, method, args.len()) {
+            return Err(err);
+        }
         if let Some(result) = self.undefined_numeric_method(&target, method, &args) {
             return result;
         }

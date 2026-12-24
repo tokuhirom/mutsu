@@ -236,8 +236,11 @@ fn parse_double_angle_enum_variants(input: &str) -> PResult<'_, Vec<(String, Opt
                 variants.push((key.to_string(), Some(expr)));
                 r = after_parens;
             } else {
-                // :key with no value — treat as boolean true (no explicit value)
-                variants.push((key.to_string(), None));
+                // `:key` with no value is `key => True`.
+                variants.push((
+                    key.to_string(),
+                    Some(Expr::Literal(crate::ast::Literal::TRUE)),
+                ));
                 r = after_key;
             }
         } else {
@@ -295,13 +298,7 @@ fn enum_variant_from_expr(expr: Expr) -> Option<(String, Option<Expr>)> {
         } => match *left {
             Expr::Literal(lit) if lit.as_str().is_some() => {
                 let name = lit.as_str().unwrap().to_string();
-                let value_expr = match *right {
-                    Expr::Literal(rl) if matches!(rl.view(), crate::ast::LitView::Bool(true)) => {
-                        None
-                    }
-                    other => Some(other),
-                };
-                Some((name, value_expr))
+                Some((name, Some(*right)))
             }
             _ => None,
         },

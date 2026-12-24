@@ -14,6 +14,22 @@
 //! so `supply { whenever $cold { emit $_ }; emit 3 }` delivers `3` first.
 use super::*;
 
+/// What kind of on-demand body a stream takes its values from: how that body
+/// learns that nobody listens any more.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum StreamBody {
+    /// A `supply { }` block: its next `emit` leaves the block.
+    SupplyBlock,
+    /// The native producer of a derived stage (`map`, `head`, ...), which
+    /// taps its own source inside this body: a stopped stage closes that tap,
+    /// so the source's stream stops too.
+    DerivedStage,
+    /// An explicit `Supply.on-demand(&producer)`: it runs to its end, and
+    /// what it emits to a closed tap is dropped.
+    #[default]
+    Producer,
+}
+
 /// What a tap does with the values its on-demand body emits while it runs.
 #[derive(Debug)]
 pub(crate) struct TapStream {
@@ -29,6 +45,8 @@ pub(crate) struct TapStream {
     pub(crate) failed: bool,
     /// `active_supply_emitters.len()` before the body's emitter was pushed.
     pub(crate) emitters_base: usize,
+    /// The body the values come from.
+    pub(crate) body: StreamBody,
 }
 
 /// How delivering one value to a tap ended.
@@ -55,6 +73,7 @@ impl TapStream {
             stopped: false,
             failed: false,
             emitters_base: 0,
+            body: StreamBody::default(),
         }
     }
 }
@@ -162,9 +181,16 @@ impl Interpreter {
             return Ok(());
         };
         if stream.stopped {
+            let leaves_block = stream.body == StreamBody::SupplyBlock;
             frame.tap_stream = Some(stream);
             self.async_state.supply_emit_buffer.push(frame);
-            return Ok(());
+            // An `emit` in a supply block whose tap is closed ends the block,
+            // as rakudo's does (#23525).
+            return if leaves_block {
+                Err(RuntimeError::supply_body_done_signal())
+            } else {
+                Ok(())
+            };
         }
         let base = stream
             .emitters_base
@@ -172,6 +198,7 @@ impl Interpreter {
         let body_emitters = self.async_state.active_supply_emitters.split_off(base);
         let idx = stream.delivered;
         stream.delivered += 1;
+        self.async_state.stage_stopped = false;
         let step = self.deliver_tap_value(
             &stream.tap_cb,
             &stream.do_cbs,
@@ -183,6 +210,13 @@ impl Interpreter {
         self.async_state
             .active_supply_emitters
             .extend(body_emitters);
+        // The stage this value went to finished on its own (a `head` that has
+        // its count) and closed its source tap: this stream.
+        let stage_stopped = std::mem::take(&mut self.async_state.stage_stopped);
+        if stage_stopped {
+            stream.stopped = true;
+            self.async_state.stage_stopped = stream.body == StreamBody::DerivedStage;
+        }
         let result = match step {
             Ok(TapStep::Continue) => Ok(()),
             Ok(TapStep::Stop) => {

@@ -158,9 +158,10 @@ impl Interpreter {
                 let caller = unsafe { &*(frame.caller_code as *const CompiledCode) };
                 if let Some(i) = caller.locals.iter().position(|name| name == env_key)
                     && let Some(value) = region.get(i)
-                    && !dormant(caller, i, value)
+                    // The caller has not reached this declaration.
+                    && !value.is_nil()
                 {
-                    return Some(from_slot(value));
+                    return Some(value.clone());
                 }
             }
             if let Some(value) = frame.saved_env.get_sym_in_frame(sym) {
@@ -268,7 +269,7 @@ impl Interpreter {
             // `$_` is no longer dynamic in 6.e; `$/` and `$!` are.
             let dynamic = rest != "_" && self.is_var_dynamic(if sigil == '$' { rest } else { key });
             return match found {
-                Some(_) if !dynamic => Some(Self::symbol_not_dynamic_failure(key)),
+                Some(_) if !dynamic => Some(Self::symbol_not_dynamic_failure("DYNAMIC", key)),
                 other => other,
             };
         };

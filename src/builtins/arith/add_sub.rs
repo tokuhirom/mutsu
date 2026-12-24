@@ -7,10 +7,11 @@ use super::rat::{
     rat_sub_checked, to_big_rat_parts,
 };
 use super::temporal::{
-    instance_datetime_parts, instance_days, instance_duration_raw_value, instance_duration_value,
-    instance_instant_raw, instance_instant_value, make_duration, make_duration_real,
-    numify_beside_temporal, rebuild_date_like, rebuild_datetime_like, value_add, value_sub,
+    instance_datetime_parts, instance_days, instance_duration_raw_value, instance_instant_raw,
+    instance_instant_value, make_duration_real, numify_beside_temporal, rebuild_date_like,
+    shift_datetime, value_add, value_sub,
 };
+use crate::value::temporal_second::{datetime_to_tai_nanos, nanos_of, seconds_of_nanos};
 use crate::value::{RuntimeError, Value, ValueView, make_big_fat_rat};
 use num_bigint::BigInt as NumBigInt;
 
@@ -104,6 +105,13 @@ pub(crate) fn arith_add(left: Value, right: Value) -> Result<Value, RuntimeError
     {
         return Ok(make_instant(value_add(left, tai)));
     }
+    // Duration + Duration => Duration
+    if let (Some(a), Some(b)) = (
+        instance_duration_raw_value(&left),
+        instance_duration_raw_value(&right),
+    ) {
+        return Ok(make_duration_real(&value_add(a, b)));
+    }
     // Duration + Numeric => Duration
     if let Some(dur) = instance_duration_raw_value(&left)
         && right.is_numeric()
@@ -116,23 +124,15 @@ pub(crate) fn arith_add(left: Value, right: Value) -> Result<Value, RuntimeError
         return Ok(make_duration_real(&value_add(left, dur)));
     }
     // DateTime + Duration => DateTime
-    if let Some((y, m, d, h, mi, s, tz)) = instance_datetime_parts(&left)
-        && let Some(delta) = instance_duration_value(&right)
+    if let Some(parts) = instance_datetime_parts(&left)
+        && let Some(delta) = instance_duration_raw_value(&right)
     {
-        use crate::builtins::methods_0arg::temporal;
-        let instant = temporal::datetime_to_instant_leap_aware(y, m, d, h, mi, s, tz);
-        let (ny, nm, nd, nh, nmi, ns) =
-            temporal::instant_to_datetime_leap_aware(instant + delta, tz);
-        return Ok(rebuild_datetime_like(&left, (ny, nm, nd, nh, nmi, ns, tz)));
+        return Ok(shift_datetime(&left, &parts, nanos_of(&delta)));
     }
-    if let Some(delta) = instance_duration_value(&left)
-        && let Some((y, m, d, h, mi, s, tz)) = instance_datetime_parts(&right)
+    if let Some(delta) = instance_duration_raw_value(&left)
+        && let Some(parts) = instance_datetime_parts(&right)
     {
-        use crate::builtins::methods_0arg::temporal;
-        let instant = temporal::datetime_to_instant_leap_aware(y, m, d, h, mi, s, tz);
-        let (ny, nm, nd, nh, nmi, ns) =
-            temporal::instant_to_datetime_leap_aware(instant + delta, tz);
-        return Ok(rebuild_datetime_like(&right, (ny, nm, nd, nh, nmi, ns, tz)));
+        return Ok(shift_datetime(&right, &parts, nanos_of(&delta)));
     }
     let (l, r) = crate::runtime::coerce_numeric(left, right);
     Ok(arith_add_coerced(l, r))
@@ -270,25 +270,18 @@ pub(crate) fn arith_sub(left: Value, right: Value) -> Value {
         return make_duration_real(&value_sub(a, right));
     }
     // DateTime - DateTime => Duration
-    if let (Some((ly, lm, ld, lh, lmin, ls, ltz)), Some((ry, rm, rd, rh, rmin, rs, rtz))) = (
+    if let (Some(l), Some(r)) = (
         instance_datetime_parts(&left),
         instance_datetime_parts(&right),
     ) {
-        use crate::builtins::methods_0arg::temporal;
-        let left_instant = temporal::datetime_to_instant_leap_aware(ly, lm, ld, lh, lmin, ls, ltz);
-        let right_instant = temporal::datetime_to_instant_leap_aware(ry, rm, rd, rh, rmin, rs, rtz);
-        let secs = ((left_instant - right_instant) * 1_000_000.0).round() / 1_000_000.0;
-        return make_duration(secs);
+        let nanos = datetime_to_tai_nanos(&l) - datetime_to_tai_nanos(&r);
+        return make_duration_real(&seconds_of_nanos(nanos));
     }
     // DateTime - Duration => DateTime
-    if let Some((y, m, d, h, mi, s, tz)) = instance_datetime_parts(&left)
-        && let Some(delta) = instance_duration_value(&right)
+    if let Some(parts) = instance_datetime_parts(&left)
+        && let Some(delta) = instance_duration_raw_value(&right)
     {
-        use crate::builtins::methods_0arg::temporal;
-        let instant = temporal::datetime_to_instant_leap_aware(y, m, d, h, mi, s, tz);
-        let (ny, nm, nd, nh, nmi, ns) =
-            temporal::instant_to_datetime_leap_aware(instant - delta, tz);
-        return rebuild_datetime_like(&left, (ny, nm, nd, nh, nmi, ns, tz));
+        return shift_datetime(&left, &parts, -nanos_of(&delta));
     }
     if let (Some(a), Some(b)) = (instance_days(&left), instance_days(&right)) {
         return Value::int(a - b);

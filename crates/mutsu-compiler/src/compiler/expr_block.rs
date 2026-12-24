@@ -1791,6 +1791,11 @@ impl Compiler {
     }
 
     fn compile_expr_call_on_inner(&mut self, target: &Expr, args: &[Expr]) {
+        let own = match target {
+            Expr::CodeVar(name) => self.my_code_var(name),
+            _ => None,
+        };
+        let target = own.as_ref().unwrap_or(target);
         // `Foo(Any)` spelled as a call of the type object (a routine shares the
         // type's name, or an imported constant holds the type): the coercion
         // type, as `CallFunc` makes it.

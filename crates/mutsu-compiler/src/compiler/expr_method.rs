@@ -309,7 +309,8 @@ impl Compiler {
             && modifier.is_none()
             && !quoted
             && args.len() == 2
-            && matches!(&args[1], Expr::Var(n) if !n.contains("::") && !self.is_readonly_scalar_param(n));
+            && (matches!(&args[1], Expr::Var(n) if !n.contains("::") && !self.is_readonly_scalar_param(n))
+                || self.scalar_decl_container_name(&args[1]).is_some());
         // `List.new(1, $v)` is a `**@` slurpy over raw arguments: the List holds
         // `$v`'s container, as the literal `(1, $v)` does. Tagged as above.
         let list_item_capture = matches!(target, Expr::BareWord(_))
@@ -435,7 +436,11 @@ impl Compiler {
             }
             if (pair_value_capture || attribute_value_capture)
                 && i == 1
-                && let Expr::Var(n) = arg
+                && let Some(n) = match arg {
+                    Expr::Var(n) => Some(n.as_str()),
+                    // `Pair.new("a", my $v = 3)`
+                    _ => self.scalar_decl_container_name(arg),
+                }
             {
                 // ADR-0021's `ContainerizePair` (just emitted above by
                 // `compile_method_arg_with_escape`, since a bare `$v` is not
@@ -451,7 +456,7 @@ impl Compiler {
                 self.emit_wrap_var_ref(n);
             }
         }
-        self.reread_late_written_args(Some(target), args, &deferred_slips);
+        self.reread_late_written_args(Some((target, mname.as_str())), args, &deferred_slips);
         self.emit_deferred_slip_args(&deferred_slips, args, |c| {
             crate::opcode::RwArgCallee::Method {
                 name_idx: c.code.add_constant(Value::str(mname.clone())),
@@ -1140,7 +1145,7 @@ impl Compiler {
                 );
             }
         }
-        self.reread_late_written_args(Some(target), args, &deferred_slips);
+        self.reread_late_written_args(Some((target, mname.as_str())), args, &deferred_slips);
         self.emit_deferred_slip_args(&deferred_slips, args, |c| {
             crate::opcode::RwArgCallee::Method {
                 name_idx: c.code.add_constant(Value::str(mname.clone())),

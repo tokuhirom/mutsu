@@ -107,7 +107,7 @@ pub(crate) fn is_io_path(value: &Value) -> bool {
     )
 }
 
-fn wants_defined(owner: &str, type_name: &str, method: &str) -> RuntimeError {
+pub(super) fn wants_defined(owner: &str, type_name: &str, method: &str) -> RuntimeError {
     RuntimeError::parameter_invalid_concreteness(owner, type_name, method, "self", true, true)
 }
 
@@ -310,7 +310,8 @@ fn cannot_unbox_num() -> RuntimeError {
     RuntimeError::new("Cannot unbox a type object (Num) to a num.".to_string())
 }
 
-fn no_attributes(type_name: &str) -> RuntimeError {
+// Cost: O(n), n = length of the name.
+pub(crate) fn no_attributes(type_name: &str) -> RuntimeError {
     RuntimeError::new(format!(
         "Cannot look up attributes in a {type_name} type object. Did you forget a '.new'?"
     ))

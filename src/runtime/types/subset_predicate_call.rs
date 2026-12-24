@@ -12,7 +12,7 @@ impl Interpreter {
     /// propagate out of every type check. A returned `Failure` is just a false
     /// verdict, as `Failure.Bool` is in rakudo.
     // Cost: O(1) plus the predicate's own body.
-    pub(super) fn call_subset_predicate(
+    pub(crate) fn call_subset_predicate(
         &mut self,
         callable: Value,
         arg: Value,
@@ -21,7 +21,12 @@ impl Interpreter {
         let compiled =
             matches!(callable.view(), ValueView::Sub(ref data) if data.compiled_code.is_some());
         let called = if compiled {
-            self.vm_call_on_value(callable, vec![arg], None)
+            // The value under test has no container for the block's `$_`.
+            let site = crate::vm::TopicArgSite {
+                bare: true,
+                ..Default::default()
+            };
+            self.vm_call_on_value_at(callable, vec![arg], None, site)
         } else {
             self.call_sub_value(callable, vec![arg])
         };

@@ -236,7 +236,8 @@ pub(super) fn extract_proc_options(args: &[Value], skip: usize) -> ProcOptions {
                         opts.nl = Some(inner.to_string_value());
                     }
                     "enc" => {
-                        opts.enc = Some(inner.to_string_value());
+                        opts.enc =
+                            crate::runtime::methods_string_encoding::encoding_option(inner);
                     }
                     "chomp" => {
                         opts.chomp = Some(inner.truthy());
@@ -267,7 +268,7 @@ pub(super) fn extract_proc_options(args: &[Value], skip: usize) -> ProcOptions {
                 "bin" => opts.bin = inner.truthy(),
                 "merge" => opts.merge = inner.truthy(),
                 "nl" | "nl-in" => opts.nl = Some(inner.to_string_value()),
-                "enc" => opts.enc = Some(inner.to_string_value()),
+                "enc" => opts.enc = crate::runtime::methods_string_encoding::encoding_option(inner),
                 "chomp" => opts.chomp = Some(inner.truthy()),
                 "win-verbatim-args" => opts.win_verbatim_args = inner.truthy(),
                 _ => {}

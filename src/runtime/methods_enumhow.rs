@@ -51,6 +51,12 @@ impl Interpreter {
     /// own values for a declared one — or `None` when it is not an enum.
     // Cost: O(n), n = number of enum values (one clone each).
     pub(crate) fn enum_how_value_list(&mut self, type_value: &Value) -> Option<Vec<Value>> {
+        // `Bool` is the core's own enum, whose values are not enum objects.
+        if matches!(type_value.view(), ValueView::Bool(_))
+            || matches!(type_value.view(), ValueView::Package(name) if name == crate::sym!("Bool"))
+        {
+            return Some(vec![Value::FALSE, Value::TRUE]);
+        }
         let name = self.enum_how_type_name(type_value);
         let reg = self.types.registry();
         if let Some(state) = reg.how_enums.get(&name) {
@@ -78,6 +84,7 @@ impl Interpreter {
             ValueView::Pair(key, value) => Ok((key.to_string(), value.clone())),
             ValueView::ValuePair(key, value) => Ok((key.to_str_context(), value.clone())),
             ValueView::Enum { key, value, .. } => Ok((key.resolve(), value.to_value())),
+            ValueView::Bool(value) => Ok((member.to_str_context(), Value::int(i64::from(value)))),
             _ => {
                 let key = self.call_method_with_values(member.clone(), "key", Vec::new())?;
                 let value = self.call_method_with_values(member.clone(), "value", Vec::new())?;

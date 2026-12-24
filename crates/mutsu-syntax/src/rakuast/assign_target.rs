@@ -81,6 +81,22 @@ pub fn assign_to_target_expr(target: Expr, value: Expr) -> Expr {
             value: Box::new(value),
             is_positional,
         },
+        // `$o.?a = v` assigns to what the call returned: Nil where there is no
+        // such method.
+        call @ Expr::MethodCall {
+            modifier: Some('?'),
+            ..
+        } => {
+            let (mut body, result) = crate::ast::call_result::bind_call(call);
+            if let Expr::Var(name) = result {
+                body.push(crate::ast::Stmt::Expr(Expr::AssignExpr {
+                    name,
+                    expr: Box::new(value),
+                    is_bind: false,
+                }));
+            }
+            Expr::desugar_block(body)
+        }
         // A method-call lvalue (`$o.a = v` — an rw accessor, or `$o.AT-POS(i) = v`).
         // Mirrors the statement-level `lvalue_assign_to_expr` so a chained assignment
         // whose middle term is a method call (`my $c = $o.a = 42`, `say($o.a = 42)`)

@@ -163,6 +163,14 @@ impl Interpreter {
         slot: Option<u32>,
     ) {
         let name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
+        // `temp $M::s` of a `my module M` saves the variable of that module,
+        // which has a key of its own.
+        let name = match slot {
+            None => self
+                .lexical_package_key(&name)
+                .map_or(name, |key| key.as_str().to_string()),
+            Some(_) => name,
+        };
         // A free scalar a package or compunit store owns (a module's `my
         // $x` read by its exported sub) lives in that store's cell, which is
         // what the sub's reads and writes reach (`outer_store_lexical_cell`,

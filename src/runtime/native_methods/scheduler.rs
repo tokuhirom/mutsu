@@ -240,7 +240,7 @@ impl Interpreter {
                 let has_stop = crate::runtime::call_helpers::named_value(&args, "stop").is_some();
                 if has_in && has_at {
                     return Err(RuntimeError::new(
-                        "Cannot specify :in and :at at the same time",
+                        "Cannot specify :at and :in at the same time",
                     ));
                 }
                 if has_every && has_times && has_stop {
@@ -614,7 +614,13 @@ impl Interpreter {
             if scheduler_is_cancelled(&p.cancel_flag) {
                 break;
             }
-            self.scheduler_call_with_catch(&p.callback, &p.catch_cb)?;
+            if p.catch_cb.is_some() || state_scheduler::get_uncaught_handler().is_some() {
+                self.scheduler_call_with_catch(&p.callback, &p.catch_cb)?;
+            } else {
+                // The code runs inside `cue` itself: what it throws is
+                // `cue`'s to throw.
+                self.call_sub_value(p.callback.clone(), Vec::new())?;
+            }
         }
         Ok(())
     }

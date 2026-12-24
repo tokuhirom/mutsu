@@ -1072,6 +1072,7 @@ mod deferred_slip;
 mod expr_call_result;
 mod fatalize;
 mod for_param_where;
+mod handler_visible_decls;
 mod lazy_named_arg;
 mod method_named_args;
 mod mop_macro_call;
@@ -1082,7 +1083,9 @@ mod proto_hoist;
 mod pure_unit;
 mod reduction_named_args;
 mod topic_choice;
+mod topic_writing_matcher;
 mod topicless_with;
+mod typed_scalar_container;
 mod unit_hidden_names;
 use unit_hidden_names::routine_may_name;
 mod atomic_elem_forms;
@@ -1094,7 +1097,7 @@ mod block_lexical_routines;
 mod block_lexical_types;
 mod block_lexsubs;
 mod block_operator_sets;
-mod body_scans;
+pub mod body_scans;
 mod call_arg_index_assign;
 pub mod compile_inputs;
 mod container_choice;
@@ -2187,6 +2190,10 @@ pub struct Compiler {
     /// (`my $f = 10`) does run the assignment. Tracked here so the VarDecl
     /// compiler can suppress the reset for the bare-redeclaration case.
     my_vars_current_scope: std::collections::HashSet<String>,
+    /// The part of `my_vars_current_scope` whose own declaration, written with
+    /// no `:=`, has been compiled: a second `my` of the name in this scope is
+    /// an assignment to that same variable.
+    assigned_my_vars: std::collections::HashSet<String>,
     /// Names of fully-defined classes/roles declared in the *current* lexical
     /// block only (reset on block entry). Declaring the same class name twice in
     /// one scope is an X::Redeclaration ("Redeclaration of symbol 'A'"); a stub
@@ -2768,6 +2775,7 @@ impl Compiler {
             lexical_types_in_scope: std::collections::HashSet::new(),
             constant_vars_current_scope: std::collections::HashSet::new(),
             my_vars_current_scope: std::collections::HashSet::new(),
+            assigned_my_vars: std::collections::HashSet::new(),
             class_names_current_scope: std::collections::HashSet::new(),
             type_names_current_scope: std::collections::HashMap::new(),
             lexical_class_names_current_scope: std::collections::HashSet::new(),
@@ -6041,20 +6049,33 @@ impl Compiler {
     }
 
     /// Whether `expr` provably evaluates to a value that has no container of
-    /// its own — a literal, or an operator result built only out of such.
+    /// its own — a literal, or the result of an operator or a method that
+    /// always makes a new value.
     ///
     /// Used to decide whether a bare block invoked as `$b(EXPR)` binds its
     /// implicit `$_` to something assignable: raku rejects `{ $_ = 5 }(7)`
     /// ("Cannot assign to an immutable value") but accepts `{ $_ = 9 }($v)`
     /// and `{ $_ = 9 }(@a[0])`, which alias the caller's container. Deliberately
     /// conservative — anything that could denote an lvalue (a variable, a
-    /// subscript, an attribute, a call result) answers `false`, so a missed
+    /// subscript, an attribute, any other call) answers `false`, so a missed
     /// shape only leaves today's behaviour in place instead of inventing a
     /// throw raku does not have.
+    // Cost: O(d), d = nesting of parentheses and prefix operators.
     pub fn expr_yields_container_less_value(expr: &Expr) -> bool {
         use crate::token_kind::TokenKind;
+        const ANSWERS_A_VALUE: &[&str] = &[
+            "abs", "elems", "chars", "uc", "lc", "tc", "fc", "succ", "pred", "Int", "Num", "Rat",
+            "Str", "Bool", "Numeric", "floor", "ceiling", "round", "truncate", "sqrt", "sign",
+            "chr", "ord", "join", "raku", "gist", "defined", "end",
+        ];
         match expr {
             Expr::Grouped(inner) => Self::expr_yields_container_less_value(inner),
+            // `$x.self` hands out the value, not `$x`.
+            Expr::MethodCall { name, args, .. }
+                if args.is_empty() && *name == crate::sym!("self") =>
+            {
+                true
+            }
             // A container-valued literal is excluded: `[1,2]`/`{a=>1}` are
             // containers whose elements stay assignable.
             Expr::Literal(v) => !matches!(
@@ -6066,9 +6087,7 @@ impl Compiler {
                     && Self::expr_yields_container_less_value(expr)
             }
             // An arithmetic/string operator always mints a fresh value.
-            Expr::Binary {
-                left, op, right, ..
-            } => {
+            Expr::Binary { op, .. } => {
                 matches!(
                     op,
                     TokenKind::Plus
@@ -6078,9 +6097,11 @@ impl Compiler {
                         | TokenKind::Percent
                         | TokenKind::StarStar
                         | TokenKind::Tilde
-                ) && Self::expr_yields_container_less_value(left)
-                    && Self::expr_yields_container_less_value(right)
+                )
             }
+            Expr::StringInterpolation(_) => true,
+            // These answer a number, a string or a truth value.
+            Expr::MethodCall { name, .. } => ANSWERS_A_VALUE.contains(&name.as_str()),
             _ => false,
         }
     }
