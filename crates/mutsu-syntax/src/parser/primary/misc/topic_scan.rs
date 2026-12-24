@@ -141,7 +141,7 @@ struct Subscripts(u32);
 impl Subscripts {
     /// Whether the `{` at `at` opens a hash subscript of the body itself
     /// (`%h{…}`, `f(1){…}`, `%h.{…}`), which is then counted.
-    // Cost: O(1).
+    // Cost: O(n), n = length of the name before it.
     fn open(&mut self, bytes: &[u8], at: usize, depth: u32) -> bool {
         let subscript = depth == 1 && follows_term(bytes, at);
         self.0 += u32::from(subscript);
@@ -159,24 +159,25 @@ impl Subscripts {
 
 /// Whether the `{` at `at` is glued to the end of a term, which makes it a
 /// subscript and not a block.
-// Cost: O(1).
+// Cost: O(n), n = length of the name before it.
 fn follows_term(bytes: &[u8], at: usize) -> bool {
     let Some(prev) = at.checked_sub(1).map(|p| bytes[p]) else {
         return false;
     };
     match prev {
-        b')' | b']' | b'}' | b'_' | b'.' => true,
+        b')' | b']' | b'}' | b'.' => true,
         // `%h<a>{…}`, but not `=>{…}` or `->{…}`.
         b'>' => !matches!(
             at.checked_sub(2).map(|p| bytes[p]),
             Some(b'=' | b'-' | b' ')
         ),
-        c => c.is_ascii_alphanumeric(),
+        // `%h{…}`, but not `:out{…}`, `do{…}` or `sub{…}`.
+        _ => follows_variable(bytes, at),
     }
 }
 
-/// Whether the `{` at `at` of a double-quoted string is glued to a variable's
-/// name, which makes it a subscript and not an interpolated closure.
+/// Whether the `{` at `at` is glued to a variable's name, which makes it a
+/// subscript, also in a double-quoted string, and not a closure.
 // Cost: O(n), n = length of the name.
 fn follows_variable(bytes: &[u8], at: usize) -> bool {
     let name = bytes[..at]
