@@ -129,7 +129,7 @@ is_doc_path() {
     scripts/check-slow-path.py) return 1 ;;
     # `make check-interp-fields` (ADR-10779 D4) runs it with --check.
     scripts/interp-field-matrix.py) return 1 ;;
-    # `make check-frame-fixtures` (ADR-14843), likewise a `make checks` ratchet.
+    # `make check-frame-fixtures` (ADR-14843), likewise a `make checks` guard.
     scripts/check-frame-fixtures.py) return 1 ;;
     # `make check-exec-route` (a `make checks` step, #12299) runs it with --check.
     scripts/gen-exec-route.py) return 1 ;;
@@ -453,7 +453,7 @@ self_test() {
   check false 'the AST-walker ban'      scripts/check-ast-walkers.py
   check false 'the interp ratchet'      scripts/check-interp-construction.py
   check false 'the interp-fields ratchet' scripts/interp-field-matrix.py
-  check false 'the frame-fixtures ratchet' scripts/check-frame-fixtures.py
+  check false 'the frame-fixtures ban' scripts/check-frame-fixtures.py
   check false 'shell script'            scripts/run-t-test.sh
   check false 'node script'             scripts/check-site-snippets.mjs
   check false 'nested tsv'              t/fixtures/data.tsv
