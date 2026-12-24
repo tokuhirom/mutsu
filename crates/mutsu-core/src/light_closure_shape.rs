@@ -2,10 +2,21 @@
 //! `vm/vm_closure_light_call.rs`), settled once per code object from its
 //! bytecode alone.
 
+use crate::opcode::frame_needs::FrameNeeds;
 use crate::opcode::{
     CompiledCode, DeclReset, ENV_FREE_DECL_LEAN_TERM, ENV_FREE_DECL_OK, FrameLexicalRef, OpCode,
     RwArgCallee,
 };
+
+/// The body features the light closure call does not provide. A read of `$_`
+/// is decided apart: it may be the closure's own parameter.
+const LIGHT_CLOSURE_REFUSES: FrameNeeds = FrameNeeds::NONE
+    .with(FrameNeeds::NAME_LOOKUP)
+    .with(FrameNeeds::CALL_CAPTURE)
+    .with(FrameNeeds::TOPIC_WRITE)
+    .with(FrameNeeds::ROUTINE_STATE)
+    .with(FrameNeeds::STATE)
+    .with(FrameNeeds::FREE_VAR_WRITE);
 
 /// A closure body the light call can run, and what the call must supply.
 #[derive(Debug, Clone)]
@@ -86,21 +97,14 @@ impl LightClosureShape {
         if !(cc.is_pointy_block || cc.is_whatever_code)
             || cc.is_routine
             || cc.is_supply_block_body
-            || cc.static_name_lookup
+            || cc.frame_needs().any_of(LIGHT_CLOSURE_REFUSES)
             // A callee's `CALLER::UNIT::` reaches the EVAL unit through such a
             // closure's frame, which the light call does not open
             // (ADR-12529 amendment A1 (c)).
             || cc.eval_mainline_closure
-            || cc.uses_capture
             || cc.reads_args_array
             || cc.reads_args_hash
             || (cc.reads_topic && !topic_is_param)
-            || cc.writes_topic
-            || cc.uses_routine_state
-            || cc.sets_routine_state
-            || !cc.state_locals.is_empty()
-            || !cc.free_var_writes.is_empty()
-            || !cc.free_var_container_writes.is_empty()
             || cc.locals.len() > 64
         {
             return None;

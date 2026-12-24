@@ -5,13 +5,13 @@ mod capture_free_closure;
 pub mod compound_store_sites;
 pub mod default_prologue_scan;
 pub mod fast_param_check;
+pub mod frame_needs;
 pub mod inline_param_admission;
 pub mod named_fast;
 mod owed_arg_sites;
 mod param_type_cache;
 pub mod subscript_target_sites;
 mod topic_param_code;
-pub mod verdict_memo;
 pub use borrow_call_sites::{BorrowCallShape, MAX_BORROWED_OPERANDS};
 pub use compile_latches::{CompileLatchSet, record_compile_latches, replay_compile_latches};
 pub use param_type_cache::{ParamTypeCache, ParamTypeKey, ParamTypeKeys};
@@ -8041,6 +8041,8 @@ const LOCAL_READ_PLAIN_SCALAR_PARAM_SHADOW: u8 = 5;
 #[derive(Debug, Clone)]
 pub struct CompiledCode {
     pub ops: Vec<OpCode>,
+    /// Memoized [`Self::frame_needs`].
+    pub frame_needs_memo: frame_needs::FrameNeedsMemo,
     /// Static ip -> source line table, parallel to `ops` (0 = unknown). Replaces
     /// the former per-statement `SetSourceLine` opcode: the line an instruction
     /// belongs to is compile-time data, so it does not need a dispatched
@@ -10446,6 +10448,7 @@ impl CompiledCode {
             mentions_native_scalar_type_name: false,
             has_once: false,
             slot_frame_body: false,
+            frame_needs_memo: Default::default(),
             uses_callframe: false,
             uses_capture: false,
             uses_samewith: false,
@@ -17663,9 +17666,10 @@ impl ReturnSpecCache {
 #[derive(Debug, Clone)]
 pub struct CompiledFunction {
     pub code: Arc<CompiledCode>,
-    /// Whether the light named-call plan may bind this routine
-    /// (`is_light_call_eligible`), a function of its compiled shape alone.
-    pub light_call_memo: crate::opcode::verdict_memo::VerdictMemo,
+    /// What a call of this routine needs from its frame (ADR-23784 D1), a
+    /// function of its compiled shape alone. Read through the VM's
+    /// `routine_frame_needs`. Not serialized.
+    pub frame_needs_memo: frame_needs::FrameNeedsMemo,
     /// Source file the routine was declared in (None = main script); flows
     /// from `FunctionDef::source_file` for backtrace frame attribution.
     pub source_file: Option<String>,
@@ -17909,14 +17913,6 @@ pub struct CompiledFunction {
     pub source_file_sym_cache: std::sync::OnceLock<Option<Symbol>>,
     /// Memoized [`Self::package_is_routine_scoped`].
     pub package_routine_scoped_cache: std::sync::OnceLock<bool>,
-    /// Memoized signature-level half of the positional-light eligibility
-    /// (`Interpreter::light_signature_static_ok` with no `where` verified): it
-    /// reads only this routine's own fields, so it cannot change after the
-    /// routine is built.
-    pub light_signature_cache: std::sync::OnceLock<bool>,
-    /// The same signature test for a multi winner whose constraints the
-    /// dispatch has already checked. Not serialized.
-    pub light_verified_signature_memo: crate::opcode::verdict_memo::VerdictMemo,
     /// Memoized [`CompiledCode::reads_outer_vars`] of [`Self::code`].
     pub outer_var_reads_cache: std::sync::OnceLock<bool>,
     /// Memoized [`CompiledCode::makes_closure_or_names`] of [`Self::code`]
@@ -18644,7 +18640,7 @@ mod compiled_fns_identity {
     fn dummy() -> CompiledFunction {
         CompiledFunction {
             code: Arc::new(CompiledCode::new()),
-            light_call_memo: Default::default(),
+            frame_needs_memo: Default::default(),
             source_file: None,
             params: Default::default(),
             param_defs: Default::default(),
@@ -18689,8 +18685,6 @@ mod compiled_fns_identity {
             package_sym_cache: std::sync::OnceLock::new(),
             source_file_sym_cache: std::sync::OnceLock::new(),
             package_routine_scoped_cache: std::sync::OnceLock::new(),
-            light_signature_cache: std::sync::OnceLock::new(),
-            light_verified_signature_memo: Default::default(),
             outer_var_reads_cache: std::sync::OnceLock::new(),
             names_self_or_closes_cache: std::sync::OnceLock::new(),
         }
