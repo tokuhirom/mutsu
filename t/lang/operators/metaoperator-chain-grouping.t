@@ -3,7 +3,7 @@ use Test;
 # #23505: metaoperators over chains, sequential reductions, assignment
 # operators named as routines, and Whatever operands of `X`/`Z`.
 
-plan 60;
+plan 64;
 
 # A comparison chains under `Z` and `X`, `**` and `=>` group to the right.
 is-deeply ((1,2) Z< (3,1) Z< (5,5)).List, (True, False), 'Z< chains';
@@ -106,6 +106,12 @@ is (* X *)((1,2),(3,4)).gist, '((1 3) (1 4) (2 3) (2 4))', '* X *';
 is ((1,2) Z * Z (5,6))((3,4)).gist, '((1 3 5) (2 4 6))', '(1,2) Z * Z (5,6)';
 is (1,2,3).map(* X+ 1).gist, '((2) (3) (4))', '.map(* X+ 1)';
 is ((1,2) Z* 3, *).gist, '(3 6)', 'a trailing * still extends a list';
+
+# In a comma list the whole level is the operand, on either side of a `*`.
+is (1,2 X~ * X~ 3,4)(<a b>).gist, '(1a3 1a4 1b3 1b4 2a3 2a4 2b3 2b4)', '1,2 X~ * X~ 3,4';
+is (1,2,* Z 3,4,5 Z 6,7,8).gist, '((1 3 6) (2 4 7) (2 5 8))', 'a * that ends the left list extends it';
+is ((1 X+ *), 5)[0](3).gist, '(4)', 'a parenthesized one stays an element';
+is (<a b c> Z~ 1 xx *).gist, '(a1 b1 c1)', '1 xx * is no placeholder';
 
 # `>>.[1;0]` reads each element as `.[1;0]` does.
 {
