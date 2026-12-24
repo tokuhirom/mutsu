@@ -38,25 +38,26 @@
 
 use super::*;
 
-/// The positions a Range subscript selects from `len` elements: a Range stops
-/// at the end of the array, however far it goes on (`@a[1..*]`, `@a[0..99]`).
-/// `None` for anything that is not a Range of integers from 0 up.
+/// The positions an endless Range subscript selects from `len` elements: it
+/// stops at the end of the array (`@a[1..*]`), where a finite one also selects
+/// the positions past it (`@a[0..99]`). `None` for anything that is not an
+/// endless Range of integers from 0 up.
 // Cost: O(1).
-fn range_in_reach(index: &Value, len: usize) -> Option<std::ops::Range<i64>> {
-    let (from, to) = match index.view() {
-        ValueView::Range(from, to) => (from, to.saturating_add(1)),
-        ValueView::RangeExcl(from, to) => (from, to),
-        ValueView::RangeExclStart(from, to) => (from.checked_add(1)?, to.saturating_add(1)),
-        ValueView::RangeExclBoth(from, to) => (from.checked_add(1)?, to),
+fn endless_range_in_reach(index: &Value, len: usize) -> Option<std::ops::Range<i64>> {
+    let from = match index.view() {
+        ValueView::Range(from, i64::MAX) | ValueView::RangeExcl(from, i64::MAX) => from,
+        ValueView::RangeExclStart(from, i64::MAX) | ValueView::RangeExclBoth(from, i64::MAX) => {
+            from.checked_add(1)?
+        }
         ValueView::GenericRange {
             start, excl_start, ..
         } if crate::value::flat::is_infinite_range(index) => match start.view() {
-            ValueView::Int(from) => (from.checked_add(i64::from(excl_start))?, i64::MAX),
+            ValueView::Int(from) => from.checked_add(i64::from(excl_start))?,
             _ => return None,
         },
         _ => return None,
     };
-    let to = to.min(i64::try_from(len).ok()?);
+    let to = i64::try_from(len).ok()?;
     (from >= 0).then_some(from..to)
 }
 
@@ -653,7 +654,9 @@ impl Interpreter {
             index
         };
         let in_reach = match target.view() {
-            ValueView::Array(items, _) if is_positional => range_in_reach(&index, items.len()),
+            ValueView::Array(items, _) if is_positional => {
+                endless_range_in_reach(&index, items.len())
+            }
             _ => None,
         };
         let keys: Vec<Value> = match index.view() {
