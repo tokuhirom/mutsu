@@ -284,7 +284,7 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
             // grammar's bare name in the importer.
             if parent_name == "export" {
                 is_export = true;
-                super::class_decl::push_export_tags(r2, &mut export_tags);
+                super::class_decl::push_export_tags(r2, &mut export_tags)?;
             }
             let r2 = if parent_name == "export" {
                 crate::parser::helpers::skip_balanced_parens(r2)

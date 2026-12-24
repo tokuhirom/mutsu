@@ -747,11 +747,18 @@ impl Interpreter {
         // method body's chunk carries it, `__ANON_STATE#`), and the class the
         // declaration belongs to as `::?CLASS`.
         let own_class = self.attr_default_own_class(class_name, decl_package);
+        // The default of a role's attribute sees that role as `$?ROLE`.
+        let own_role = self
+            .types
+            .registry()
+            .roles
+            .contains_key(decl_package)
+            .then(|| Symbol::intern(decl_package));
         self.routine_stack
             .attach_fixtures_to_top(crate::value::frame_fixtures::FrameFixtures {
                 invocant: Some(self_val.clone()),
                 class: Some(Value::package(own_class)),
-                role: None,
+                role: own_role,
             });
         let result = self.eval_decl_trait_arg_with_captured_env(arg, captured_env);
         self.pop_routine();

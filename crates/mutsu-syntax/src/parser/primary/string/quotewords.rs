@@ -25,6 +25,15 @@ pub fn parse_quotewords_items(
             continue;
         }
 
+        // A colonpair is a word of its own, also where it touches one
+        // (`qww{a:b<c>:d}`).
+        if (flags.val || !crate::parser::primary::container::starts_radix_word(rest))
+            && let Some((len, pair)) = crate::parser::primary::container::colonpair_word(rest)?
+        {
+            items.extend(pair);
+            rest = &rest[len..];
+            continue;
+        }
         let atom_len = find_quotewords_atom_end(rest, flags);
         if atom_len == 0 {
             return Err(crate::parser::primary::container::unclosed_word_quote(rest));
@@ -147,6 +156,13 @@ pub fn find_quotewords_atom_end(
         if let Some(after) = flags.word_interpolation_end(&input[idx..]) {
             interpolated = input.len() - after.len();
             continue;
+        }
+        if idx > 0
+            && ch == ':'
+            && (flags.val || !crate::parser::primary::container::starts_radix_word(&input[idx..]))
+            && crate::parser::primary::container::starts_colonpair_word(&input[idx..])
+        {
+            return idx;
         }
         if ch.is_whitespace()
             || matches!(

@@ -247,11 +247,15 @@ impl Interpreter {
     fn in_escaped_our_sub(&self) -> bool {
         for frame in self.routine_stack.iter().rev() {
             let name = frame.name.as_str();
-            if self.lexicals.escaped_our_sub_names.contains(name)
-                || self
-                    .lexicals
-                    .escaped_our_sub_names
-                    .contains(crate::qualified::last_segment(frame.name).as_str())
+            let running = (frame.package, frame.def_file);
+            let known = &self.lexicals.escaped_our_sub_names;
+            if known
+                .get(name)
+                .or_else(|| known.get(crate::qualified::last_segment(frame.name).as_str()))
+                .is_some_and(|subs| {
+                    subs.iter()
+                        .any(|owner| !crate::vm::foreign_owner(*owner, running))
+                })
             {
                 return true;
             }

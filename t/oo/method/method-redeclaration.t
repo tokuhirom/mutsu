@@ -1,6 +1,6 @@
 use Test;
 
-plan 10;
+plan 11;
 
 # Two `my`/`our`-scoped methods of the same name in one class/role body are an
 # X::Redeclaration (a plain `method foo` redeclared is the separate
@@ -27,6 +27,8 @@ throws-like 'my class C { submethod foo { 1 }; submethod foo { 2 } }',
         'a stub may be completed';
     lives-ok { EVAL 'my class C { my sub a {...}; my sub a { 2 } }' },
         '... also of a sub in a class';
+    throws-like 'my class C { our method a { 1 }; my method a { 2 } }',
+        X::Redeclaration, 'an our and a my method of one name';
 }
 {
     class D { method hi { 'hi' } }

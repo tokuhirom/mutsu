@@ -353,7 +353,7 @@ impl Walker<'_> {
     /// A `constant` initializer is a BEGIN-time effect. One nested in a scope
     /// is lifted when it reads an inner lexical that a lifted BEGIN gave a
     /// static cell, since only the cell holds the value it must see. One of an
-    /// `EVAL`ed program is lifted unless its value is written out: no slice 3
+    /// `EVAL`ed program is lifted unless it is built from literals alone: no slice 3
     /// handling computes it ahead, so its initializer would run each time its
     /// block does. That excludes one that reads a sigilless name of an inner
     /// scope (`{ constant A = 3; constant B = A * 60 }`): the lifted body has no
@@ -375,7 +375,7 @@ impl Walker<'_> {
         });
         if !reads_cell
             && (!self.unit.is_eval
-                || matches!(expr, Expr::Literal(_))
+                || crate::compiler::is_plain_value(expr)
                 || self.reads_inner_term(&body))
         {
             return;

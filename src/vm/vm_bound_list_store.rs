@@ -42,8 +42,28 @@ impl Interpreter {
     /// assignment stores into it ([`is_bound_positional_store_target`]). A
     /// package-qualified name is assigned through its stash entry, which the
     /// store replaces (`@M::o = 4`).
-    // Cost: O(1): one env probe, plus an attribute lookup for `@!a` / `@.a`.
-    pub(crate) fn bound_positional_store_holder(&self, name: &str, sym: Symbol) -> Option<Value> {
+    ///
+    /// A name `code` has no slot for can be a variable of the running
+    /// routine's own unit, which the env does not hold: the `@l` of a module's
+    /// `my @l is List`, or the `%m` of its `my %m is Map`, which refuses the
+    /// store too.
+    // Cost: O(1): one env probe, plus an attribute lookup for `@!a` / `@.a`
+    // and the unit lexical's for a free name.
+    pub(crate) fn bound_positional_store_holder(
+        &self,
+        code: &CompiledCode,
+        name: &str,
+        sym: Symbol,
+    ) -> Option<Value> {
+        let unit_lexical = || {
+            (code.local_slots_of(sym).is_empty() && !crate::qualified::is_qualified(sym))
+                .then(|| self.unit_lexical_slot(name, Some(sym)))
+                .flatten()
+        };
+        if name.starts_with('%') {
+            let held = unit_lexical()?.into_deref();
+            return held.is_immutable_map().then_some(held);
+        }
         let rest = name.strip_prefix('@')?;
         if crate::qualified::is_qualified(sym) {
             return None;
@@ -55,7 +75,10 @@ impl Interpreter {
         };
         let held = match held {
             Some(held) => held,
-            None => self.env().get_sym(sym)?.clone(),
+            None => match unit_lexical() {
+                Some(held) => held,
+                None => self.env().get_sym(sym)?.clone(),
+            },
         };
         is_bound_positional_store_target(&held).then(|| held.into_deref())
     }

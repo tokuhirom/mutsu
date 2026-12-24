@@ -2941,6 +2941,12 @@ impl Interpreter {
                 self.lexicals.mark_readonly_with(name, kind);
             }
             self.lexicals.mark_sigilless_alias_seen();
+            if is_vardecl
+                && resolved_source == "_"
+                && self.bind_own_topic(code, idx, name, bind_source_slot, &val)
+            {
+                return Ok(());
+            }
             // Create a shared ContainerRef for cross-scope binding (source in
             // outer call frame) OR same-scope rebinding (`:=` on existing vars).
             // ContainerRef ensures bidirectional container sharing: writing to
@@ -4099,7 +4105,7 @@ impl Interpreter {
             // `SigillessAggregateStore` just stored into in place (ADR-19693
             // D1): the target sees the write, so neither the by-name copy nor
             // the caller's slot drain has anything to do for this hop.
-            let target_holds_node = Self::is_sigilless_assignable_aggregate(&val)
+            let target_holds_node = Self::sigilless_store_goes_into(&val)
                 && self
                     .env()
                     .get(&current_alias)
