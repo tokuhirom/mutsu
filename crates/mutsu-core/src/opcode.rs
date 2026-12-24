@@ -2076,6 +2076,11 @@ pub enum OpCode {
     /// a `|EXPR` argument flattened once the arguments after it are on the
     /// stack, as rakudo builds the capture (#19135).
     MakeSlipAt(u32),
+    /// `MakeSlipAt` for a `|EXPR` that is no argument (`[|$p]`, `my @a = |%h`,
+    /// a block's value): a pair, or an entry of an object hash, is an item
+    /// that keeps its key, where an argument list names an argument by the
+    /// key's string (#23588).
+    MakeListSlip(u32),
     /// Replace the value `depth` entries below the stack top, when it is an
     /// Array, with a List of its elements' own containers; any other value
     /// stays. Emitted before the `MakeSlip`/`MakeSlipAt` of a `|@a` whose

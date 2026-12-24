@@ -163,6 +163,21 @@ impl Compiler {
             })));
     }
 
+    /// `emit_deferred_slips` for the items of a list.
+    // Cost: O(a), a = items.
+    pub(super) fn emit_deferred_list_slips(&mut self, deferred: &[bool]) {
+        let last = deferred.len().saturating_sub(1);
+        for (i, _) in deferred.iter().enumerate().filter(|(_, d)| **d) {
+            self.code.emit(OpCode::MakeListSlip((last - i) as u32));
+        }
+    }
+
+    /// `arg` is about to be compiled as an argument of its own.
+    // Cost: O(1).
+    pub(super) fn note_slip_argument(&mut self, arg: &Expr) {
+        self.slip_is_argument = slip_operand(arg).is_some();
+    }
+
     /// `emit_deferred_slips` for a list whose slipped Arrays hand over their
     /// elements' containers.
     // Cost: O(a), a = elements of the list literal.
@@ -178,7 +193,7 @@ impl Compiler {
     // Cost: O(1).
     pub(super) fn mark_trailing_slip_as_cells(&mut self, source: &Expr) {
         if slip_operand(source.peel_parens()).is_some()
-            && let [.., before, OpCode::MakeSlip] = self.code.ops.as_slice()
+            && let [.., before, OpCode::MakeListSlip(0)] = self.code.ops.as_slice()
             // Parentheses already did it for `(|@a)`.
             && !matches!(before, OpCode::ArrayElementCells(0))
         {
@@ -186,7 +201,7 @@ impl Compiler {
             self.code.ops.pop();
             self.code.op_lines.pop();
             self.code.emit(OpCode::ArrayElementCells(0));
-            self.code.emit(OpCode::MakeSlip);
+            self.code.emit(OpCode::MakeListSlip(0));
         }
     }
 
