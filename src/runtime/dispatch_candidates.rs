@@ -249,6 +249,14 @@ impl Interpreter {
             return self.nominal_type_conforms(base, sup)
                 || roles.iter().any(|&role| self.nominal_type_conforms(role, sup));
         }
+        // An enum is narrower than the type of its values and that type's own
+        // ancestors, which the walk only knows for `Int` (#23431).
+        if sub
+            .with_str(|sub| self.enum_base_type_mro(sub))
+            .is_some_and(|mro| sup.with_str(|sup| mro.contains(&sup)))
+        {
+            return true;
+        }
         sup.with_str(|sup| {
             self.type_hierarchy_distance(sup, &Value::package(sub)) < UNRELATED_DISTANCE
         })
