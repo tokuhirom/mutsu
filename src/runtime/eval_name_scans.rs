@@ -206,6 +206,8 @@ struct UndeclaredName<'a> {
     /// Keep scanning past the first hit and record every undeclared name
     /// (`all`), for a message that lists them.
     collect_all: bool,
+    /// The walk is past a `unit module` header.
+    unit_package: bool,
     all: Vec<(String, i64)>,
     /// The unit is at language revision 6.e (`use v6.e.PREVIEW`).
     revision_6e: bool,
@@ -351,6 +353,17 @@ impl<'ast> Visit<'ast> for UndeclaredName<'_> {
         if let Stmt::SetLine(n, _) = stmt {
             self.line = *n;
         }
+        self.unit_package |= matches!(stmt, Stmt::Package { is_unit: true, .. });
+        // `also is TRAIT(ARG);` in a `unit module` names a trait.
+        if self.unit_package
+            && let Stmt::Expr(Expr::InfixFunc { right, .. }) = stmt
+            && crate::parser::stmt_also_is(stmt).is_some()
+        {
+            for argument in &right[1..] {
+                self.visit_expr(argument);
+            }
+            return;
+        }
         walk_stmt(self, stmt);
     }
 
@@ -432,6 +445,7 @@ impl Interpreter {
             declared,
             found: None,
             collect_all,
+            unit_package: false,
             all: Vec::new(),
             revision_6e,
             type_like_only,

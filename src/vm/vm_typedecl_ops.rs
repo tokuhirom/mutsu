@@ -23,6 +23,20 @@ fn parent_spelling<'a>(spellings: &'a [(String, String)], qualified: &str) -> Op
         .map(|(_, written)| written.as_str())
 }
 
+/// The first trait of a class or role declaration that only a
+/// `trait_mod:<is>` candidate of the program can apply. With no candidate,
+/// rakudo takes `is NAME(ARG)` for an unknown parent. Rakudo's own candidates
+/// for `hidden`, `rw` and `implementation-detail` accept an argument.
+// Cost: O(t), t = traits on the declaration.
+fn user_type_trait(traits: &crate::opcode::DeclTraits) -> Option<&str> {
+    traits.iter().map(|(name, _)| name.as_str()).find(|name| {
+        !name.starts_with("__")
+            && !matches!(*name, "hidden" | "implementation-detail" | "rw")
+            && !crate::runtime::native_decl::is_native_type_trait(name)
+            && !crate::runtime::array_type_trait::is_array_type_trait(name)
+    })
+}
+
 impl Interpreter {
     // Cost: O(n + h), n = declarations and metadata in the selected plan, h = user-defined hooks
     // run during registration.
@@ -1406,6 +1420,13 @@ impl Interpreter {
                 let has_trait_mod = !traits_ran_in_shell
                     && (self.has_registry_or_lexical_trait_mod("trait_mod:<is>")
                         || self.has_any_trait_mod_is());
+                if !has_trait_mod
+                    && !traits_ran_in_shell
+                    && let Some(unknown) = user_type_trait(custom_traits)
+                {
+                    self.rollback_deferred_trait_class_decl(deferred_trait_rollback);
+                    return Err(self.types.unknown_parent_error(&storage_name, unknown));
+                }
                 if has_trait_mod && (!custom_traits.is_empty() || !deferred_traits.is_empty()) {
                     let type_obj = Value::package(Symbol::intern(&storage_name));
                     // Dispatch explicitly parsed custom traits (with args)
@@ -1470,11 +1491,6 @@ impl Interpreter {
                             Err(err) => return Err(err),
                         }
                     }
-                } else if !traits_ran_in_shell
-                    && let Some(unknown) = unknown_valued_trait(custom_traits)
-                {
-                    self.rollback_deferred_trait_class_decl(deferred_trait_rollback);
-                    return Err(self.types.unknown_parent_error(&storage_name, unknown));
                 }
                 // Raku desugars `is Parent` to `trait_mod:<is>($type, Parent)`; when a
                 // KNOWN-class parent matches a *typed* user candidate
@@ -2254,6 +2270,14 @@ impl Interpreter {
             let traits_run_here = (!pass.hoisted || pass.hoisted_nested) && !traits_already_ran;
             let has_trait_mod =
                 traits_run_here && self.has_registry_or_lexical_trait_mod("trait_mod:<is>");
+            let untaken_trait = (traits_run_here && !has_trait_mod)
+                .then(|| user_type_trait(custom_traits))
+                .flatten();
+            if let Some(unknown) = untaken_trait
+                && !self.has_any_trait_mod_is()
+            {
+                return Err(self.types.unknown_parent_error(&qualified_name, unknown));
+            }
             if has_trait_mod && (!custom_traits.is_empty() || !role_deferred.is_empty()) {
                 let type_obj = Value::package(Symbol::intern(&qualified_name));
                 for (trait_name, trait_arg) in custom_traits {
@@ -2298,11 +2322,11 @@ impl Interpreter {
                         Err(err) => return Err(err),
                     }
                 }
-            } else if traits_run_here && let Some(unknown) = unknown_valued_trait(custom_traits) {
-                return Err(self.types.unknown_parent_error(&qualified_name, unknown));
             }
-            // Traits that were refused in the shell are refused again in place.
-            if (!pass.hoisted || pass.hoisted_nested) && *decl_id != 0 {
+            // Traits that were refused in the shell, or whose candidate is
+            // declared in the same code, are left to the declaration in place.
+            if (!pass.hoisted || (pass.hoisted_nested && untaken_trait.is_none())) && *decl_id != 0
+            {
                 self.types
                     .registry_mut()
                     .nested_shell_traits_applied
@@ -2474,30 +2498,4 @@ impl Interpreter {
             Err(RuntimeError::new("RegisterSubset expects SubsetDecl"))
         }
     }
-}
-
-/// The first `is NAME(value)` of a class or role that no core trait answers to:
-/// without a `trait_mod:<is>` to take it, `NAME` is an unknown parent.
-// Cost: O(t), t = traits.
-fn unknown_valued_trait(
-    custom_traits: &[(String, Option<crate::opcode::DeclTraitArg>)],
-) -> Option<&str> {
-    const CORE: [&str; 7] = [
-        "export",
-        "rw",
-        "hidden",
-        "repr",
-        "implementation-detail",
-        "DEPRECATED",
-        "ok",
-    ];
-    custom_traits
-        .iter()
-        .filter(|(name, value)| value.is_some() && !name.starts_with("__"))
-        .map(|(name, _)| name.as_str())
-        .find(|name| {
-            !CORE.contains(name)
-                && !crate::runtime::native_decl::is_native_type_trait(name)
-                && !crate::runtime::array_type_trait::is_array_type_trait(name)
-        })
 }

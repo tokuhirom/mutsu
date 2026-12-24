@@ -16,7 +16,10 @@ impl Interpreter {
         topic_cell: Option<crate::gc::Gc<crate::value::ContainerCell>>,
         modified_topic: Value,
         lhs_is_topic: bool,
-    ) {
+    ) -> Result<(), RuntimeError> {
+        if !lhs_is_topic {
+            self.check_topic_source_type(var_name, &modified_topic)?;
+        }
         // An aliasing topic keeps its binding: write the modified value into
         // the cell rather than replacing the binding with a plain value, and
         // leave the local slot alone (it holds that same cell).
@@ -26,6 +29,10 @@ impl Interpreter {
                 &arc,
                 &modified_topic,
             );
+        } else if let Some(container) = lhs_slot.and_then(|slot| self.bound_element(slot)) {
+            // `my $t := @a[0]`, an `is rw` parameter given an element, a
+            // `Proxy`: the variable is another name of that container.
+            self.assign_through_rw_result(container, modified_topic.clone())?;
         } else if let Some(ValueView::ContainerRef(cell)) =
             self.env().get(var_name).map(Value::view)
         {
@@ -84,6 +91,19 @@ impl Interpreter {
             self.set_env_with_main_alias(&sv, modified_topic.clone());
             self.update_local_if_exists(code, &sv, &modified_topic);
         }
+        Ok(())
+    }
+
+    /// The container of another variable, element or `Proxy` that the local
+    /// `slot` is bound to, when only the slot knows it.
+    // Cost: O(c), c = binding cells in front of the container.
+    fn bound_element(&self, slot: u32) -> Option<Value> {
+        let held = self.locals.get(slot as usize)?;
+        matches!(
+            held.view(),
+            ValueView::ContainerRef(_) | ValueView::HashEntryRef { .. } | ValueView::Proxy { .. }
+        )
+        .then(|| self.bound_call_result(slot))
     }
 
     /// The end of every `~~`: write the match variables (and anything a

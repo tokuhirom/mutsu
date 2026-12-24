@@ -89,7 +89,12 @@ impl Interpreter {
             {
                 continue;
             }
-            let value = self.enum_bare_value(type_name).or_else(|| {
+            let boolean = match type_name {
+                "True" => Some(Value::TRUE),
+                "False" => Some(Value::FALSE),
+                _ => None,
+            };
+            let value = boolean.or_else(|| self.enum_bare_value(type_name)).or_else(|| {
                 self.names_value_constant(type_name)
                     .then(|| self.type_name_binding(type_name))
                     .flatten()

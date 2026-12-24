@@ -462,10 +462,8 @@ impl Interpreter {
             };
             let previous_pod = self.env.get("=pod").cloned();
             self.env.remove("=pod");
-            let result = match self.collect_pod_sources(&pod) {
-                Ok(()) => self.eval_lowered_unit_with_docs(stmts, docs, finish.map(|i| i.to_value())),
-                Err(e) => Err(e),
-            };
+            self.collect_pod_sources(&pod);
+            let result = self.eval_lowered_unit_with_docs(stmts, docs, finish.map(|i| i.to_value()));
             if result.is_ok() {
                 self.record_evaluated_package_types(node);
             }

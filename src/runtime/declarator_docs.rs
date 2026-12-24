@@ -35,7 +35,99 @@ pub(crate) struct DeclaratorDocs {
     pub(crate) loaded_units: Vec<(Symbol, std::sync::Arc<HashMap<String, DocComment>>)>,
 }
 
+/// What the comments of a unit say about the declaration of one name on one
+/// line.
+pub(crate) enum LineDoc {
+    /// Exactly this comment documents it: its place in `doc_comment_list`.
+    Documented(usize),
+    /// Declarations of that name are documented, this one is not.
+    Undocumented,
+    /// The line does not settle it: nothing of that name is documented, a
+    /// line is unknown, or several declarations share the line.
+    Unknown,
+}
+
+/// The parameter attribute that holds the line of the sub it belongs to.
+const OWNER_LINE: &str = "__mutsu_owner_line";
+
+/// Record on the parameters of `signature` the line their sub starts on.
+// Cost: O(p), p = parameters.
+pub(crate) fn note_owner_line(signature: &Value, line: u32) {
+    let ValueView::Instance { attributes, .. } = signature.view() else {
+        return;
+    };
+    let params = attributes.as_map().get("params").cloned();
+    let Some(ValueView::Array(params, _)) = params.as_ref().map(Value::view) else {
+        return;
+    };
+    for param in params.iter() {
+        if let ValueView::Instance { attributes, .. } = param.view() {
+            attributes.insert(OWNER_LINE, Value::int(i64::from(line)));
+        }
+    }
+}
+
+/// The line [`note_owner_line`] recorded on a `Parameter`.
+// Cost: O(1).
+pub(crate) fn owner_line(param: &Value) -> Option<usize> {
+    line_attribute(param, OWNER_LINE)
+}
+
+/// The line number the attribute `name` of an object holds.
+// Cost: O(1).
+pub(crate) fn line_attribute(object: &Value, name: &str) -> Option<usize> {
+    let ValueView::Instance { attributes, .. } = object.view() else {
+        return None;
+    };
+    match attributes.as_map().get(name)?.view() {
+        ValueView::Int(line) => usize::try_from(line).ok(),
+        _ => None,
+    }
+}
+
+/// `key` with the storage names of lexical types (`A\0<decl_id>`) replaced by
+/// the names they were declared with, which is what the parser files their
+/// comments under; `None` when it holds none.
+// Cost: O(|key|).
+pub(crate) fn declared_key(key: &str) -> Option<String> {
+    let (first, rest) = key.split_once('\u{0}')?;
+    let mut declared = first.to_string();
+    for part in rest.split('\u{0}') {
+        declared.push_str(part.trim_start_matches(|c: char| c.is_ascii_digit()));
+    }
+    Some(declared)
+}
+
 impl DeclaratorDocs {
+    /// The comment of the declaration on `line` that `named` recognizes by
+    /// kind and name.
+    // Cost: O(c), c = declarator comments of the unit.
+    pub(crate) fn doc_on_line(
+        &self,
+        line: usize,
+        named: impl Fn(&DocComment) -> bool,
+    ) -> LineDoc {
+        let mut found = LineDoc::Unknown;
+        for (at, comment) in self.doc_comment_list.iter().enumerate() {
+            if comment.is_anonymous || !named(comment) {
+                continue;
+            }
+            if comment.line == 0 {
+                return LineDoc::Unknown;
+            }
+            if comment.line != line {
+                if matches!(found, LineDoc::Unknown) {
+                    found = LineDoc::Undocumented;
+                }
+            } else if matches!(found, LineDoc::Documented(_)) {
+                return LineDoc::Unknown;
+            } else {
+                found = LineDoc::Documented(at);
+            }
+        }
+        found
+    }
+
     /// Keep what a module's load recorded once the load ends: its own named
     /// docs under `unit`, and the docs of the modules it loaded in turn (a
     /// nested load returned them to the table that was current while it ran,

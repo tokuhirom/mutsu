@@ -337,9 +337,7 @@ pub fn parse_implicit_invocant_marker(input: &str) -> Option<(&str, String)> {
     // declare exactly the same anonymous typed invocant as the glued `C:D:`.
     // Only the glued spelling was accepted, so a signature with a gap failed at
     // its closing paren and took the whole enclosing file down with it.
-    let gapless = rest;
     let (rest, _) = ws(rest).ok()?;
-    let had_gap = rest.len() != gapless.len();
     let after_colon = rest.strip_prefix(':')?;
     if after_colon.starts_with(':') {
         return None;
@@ -358,7 +356,9 @@ pub fn parse_implicit_invocant_marker(input: &str) -> Option<(&str, String)> {
     // carrying a type (`sub f(Int :$x)`), not an invocant — the invocant marker
     // never binds the thing to its right. Without this the gap allowed above
     // would swallow every typed named parameter in the language.
-    if had_gap && after_colon.starts_with(['$', '@', '%', '&']) {
+    // Glued on both sides it is one too (`sub f(Str:$m)`): rakudo asks for the
+    // space after an invocant's colon.
+    if after_colon.starts_with(['$', '@', '%', '&']) {
         return None;
     }
     let (after_colon, _) = ws(after_colon).ok()?;

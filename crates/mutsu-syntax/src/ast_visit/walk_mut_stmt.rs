@@ -53,6 +53,7 @@ pub fn walk_stmt_mut<V: VisitMut + ?Sized>(v: &mut V, s: &mut Stmt) {
         | Stmt::SetLine(..)
         | Stmt::BeginPrologueEnd
         | Stmt::RunCheckCode
+        | Stmt::MainlineStart
         | Stmt::Trace { .. } => {}
         // A copy of declarations that stay in the tree, where they are walked.
         Stmt::NestedTypeShells(_) | Stmt::UndeclaredRoutine(_) => {}
