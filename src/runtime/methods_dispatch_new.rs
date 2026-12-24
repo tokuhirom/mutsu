@@ -24,9 +24,17 @@ impl Interpreter {
             .cloned()
             .collect();
         if positional.len() != 2 {
-            return Err(RuntimeError::new(
-                "Range.new requires a minimum and a maximum".to_string(),
+            return Err(crate::runtime::methods_signature_errors::builtin_method_no_match(
+                &Value::package(crate::sym!("Range")),
+                "new",
+                args,
             ));
+        }
+        if let Some(err) = crate::vm::vm_misc_typed_range::check_range_invalid_arg(
+            &positional[0],
+            &positional[1],
+        ) {
+            return Err(err);
         }
         let (excl_min, excl_max) = (adverb("excludes-min"), adverb("excludes-max"));
         if !excl_min && !excl_max {

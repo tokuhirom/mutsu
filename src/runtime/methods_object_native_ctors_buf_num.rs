@@ -69,7 +69,15 @@ pub(crate) fn build_native_uni_value(args: &[Value]) -> Result<Value, RuntimeErr
         let cp = match a.view() {
             ValueView::Int(i) => i,
             ValueView::Num(f) => f as i64,
-            _ => a.to_string_value().parse::<i64>().unwrap_or(0),
+            ValueView::Bool(b) => i64::from(b),
+            // An `IntStr` is its number.
+            ValueView::Mixin(inner, _) if matches!(inner.view(), ValueView::Int(_)) => to_int(a),
+            _ => {
+                return Err(RuntimeError::new(format!(
+                    "This type cannot unbox to a native integer: P6opaque, {}",
+                    crate::value::types::what_type_name(a)
+                )));
+            }
         };
         text.push(crate::builtins::str_prim::codepoint::uni_char(cp)?);
     }
@@ -92,8 +100,7 @@ fn complex_component(v: Option<&Value>) -> f64 {
 /// Build a `Complex` from `.new` arguments as pure data: `Complex.new(re,
 /// im)` -> `re + im*i`, each component coerced via `complex_component`
 /// (missing components default to `0`). Behaviour matches the interpreter
-/// (which is more lenient than raku — raku requires exactly two `Real`
-/// arguments, mutsu accepts 0/1/2 — a pre-existing divergence preserved here).
+/// (`native_ctor::arguments` has refused any count but none or two).
 pub(crate) fn build_native_complex_value(args: &[Value]) -> Value {
     Value::complex(
         complex_component(args.first()),

@@ -380,7 +380,7 @@ pub(crate) fn range_of_endpoints(
 
 /// Check if a range endpoint is invalid (Range, Complex, Seq, etc.) and return
 /// X::Range::InvalidArg if so.
-pub(super) fn check_range_invalid_arg(left: &Value, right: &Value) -> Option<RuntimeError> {
+pub(crate) fn check_range_invalid_arg(left: &Value, right: &Value) -> Option<RuntimeError> {
     fn is_invalid_endpoint(v: &Value) -> bool {
         matches!(
             v.view(),
