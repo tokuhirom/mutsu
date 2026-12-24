@@ -34,6 +34,17 @@ pub(super) fn refuse_second_term(leftover: &str) {
     }
 }
 
+/// File the refusal of a `[` after an interpolated term that nothing closes;
+/// `text` is what follows it (`"$x[0"`).
+// Cost: O(n), n = the leading whitespace.
+pub(super) fn refuse_open_subscript(text: &str) {
+    refuse(crate::parser::primary::container::fail_goal_error_at(
+        "subscript",
+        "']'",
+        Some(text),
+    ));
+}
+
 /// [`try_interpolate_var`], with the compile error of a term rakudo refuses.
 // Cost: that of `try_interpolate_var`.
 pub fn interpolate_var<'a>(
