@@ -1278,8 +1278,8 @@ impl Interpreter {
                 Some(b'@' | b'%' | b'&') => key.split_at(1),
                 _ => ("", key),
             };
-            let name = rest.strip_prefix(package)?.strip_prefix("::")?;
-            (!name.contains("::")).then(|| format!("{sigil}{name}"))
+            let (owner, name) = crate::qualified::split_qualified(rest)?;
+            (owner == package).then(|| format!("{sigil}{name}"))
         };
         self.env
             .visible_keys_where(|key| own_name(key).is_some())
