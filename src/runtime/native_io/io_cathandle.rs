@@ -207,6 +207,7 @@ impl Interpreter {
         matches!(value.view(), ValueView::Instance { class_name, .. }
             if class_name == crate::sym!("IO::Handle")
                 || self
+                    .types
                     .class_mro(class_name.as_str())
                     .iter()
                     .any(|c| *c == crate::sym!("IO::Handle")))
