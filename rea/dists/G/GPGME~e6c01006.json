@@ -35,7 +35,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.15,
+        "secs": 0.89,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -47,7 +47,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 0.82,
+        "secs": 0.87,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -57,7 +57,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 0.88,
+        "secs": 0.7,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -69,7 +69,7 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 0.87,
+        "secs": 0.73,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -79,7 +79,7 @@
         "nok": 0,
         "ok": 6,
         "plan": 6,
-        "secs": 1.05,
+        "secs": 0.92,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -91,7 +91,7 @@
         "nok": 0,
         "ok": 20,
         "plan": 20,
-        "secs": 0.78,
+        "secs": 0.92,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -101,7 +101,7 @@
         "nok": 0,
         "ok": 20,
         "plan": 20,
-        "secs": 1.01,
+        "secs": 1.17,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -111,11 +111,11 @@
       "cmp": "no_baseline",
       "path": "t/04-create-key.t",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/58B39D35B312BE7DA284B56787517A8A1E8D22767E013D42EB6859FF21490823' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/DCF37A3DE1215052CC059857629F6DB4E0623A021FF227A622B6C8A0DC74BF05' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 7.49,
+        "secs": 7.43,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -125,11 +125,11 @@
       "cmp": "no_baseline",
       "path": "t/05-genkey.t",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/31E8DCD98590B33D5752355B632D193346225265DE18C318E9588FEDBAFAD2A3' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/6E5FF60942CF3CBA08B3AA283CDE3B5F67983B9F97A9DB45ACF6623D2E0E9147' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.63,
+        "secs": 1.4,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -139,11 +139,11 @@
       "cmp": "no_baseline",
       "path": "t/06-listkey.t",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/9229B0E2E7311B173D687F16ABEA6AF26C739799487C4F1DF3758BB7EDBF92BC' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/1BC78EC58BB4DF5308FF0FE34B4C6E13239406DAEB6E260A7877861DB9687C55' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.68,
+        "secs": 1.82,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -153,11 +153,11 @@
       "cmp": "no_baseline",
       "path": "t/07-signkey.t",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/8BF74C12A7F8C8F7FCF402C79950C72FE639E81E80608CC4463E4A39002DB18B' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/8638B8E2F9455F8A82E099AFAD033ADE75E3366645008B1784CA66078C003C0C' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.73,
+        "secs": 1.59,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -167,7 +167,7 @@
       "cmp": "no_baseline",
       "path": "t/08-export.t",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/1C35B24EC163E9BCE0C26503F0DD00EF50553EA641F0A3A334AAAAB74DAC9A82' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/38027230A343F0743CB317B3402353C8D0C4C8A8A9F898B8958E4653F2C7D4C6' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
@@ -181,11 +181,11 @@
       "cmp": "no_baseline",
       "path": "t/09-import.t",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/267376382F0406B377F42FA5AFF19C2F2BC00B6BF206EB49C0971F7B5D6F53AF' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/ACDF4E0C9DBA4FBF7BE732170BD6816B235B7248959535E5353D3F71AF3CC94A' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.61,
+        "secs": 1.59,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -195,11 +195,11 @@
       "cmp": "no_baseline",
       "path": "t/10-encrypt.t",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/C13665AAB14DF4C63C0D96D68CB4987AEB9DCC20214D4E8822632D5889EFF4C8' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/54859C64520853A4355DEA71842ED8CF1C82736AB907914CD866A0179344EA78' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.55,
+        "secs": 1.53,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -209,11 +209,11 @@
       "cmp": "no_baseline",
       "path": "t/11-encrypt-sign.t",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/B97ABAB44EDA3E030491633477665E158E52438FCD171A0139B96F9C7ED9122B' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/33A93EE0579C5CDA24B03AEAAC13E831EFCFDA11EF2CE00A617B660128195B2B' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.64,
+        "secs": 1.58,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -223,11 +223,11 @@
       "cmp": "no_baseline",
       "path": "t/12-sign.t",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/34F6DED114454A5BF83CC8ADE924A6014D6FA756B79FE607AC93863A88F21C08' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/56646ABCDF7FCF42CB33529EF488F45DBA38B01C25F33F6C14464AE79ECE3BC9' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.73,
+        "secs": 1.79,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -237,11 +237,11 @@
       "cmp": "no_baseline",
       "path": "t/13-sign-detached.t",
       "raku": {
-        "first_failure": "Failed to create directory '/tmp/B5E5959DC163EB3AAF5922EDC9965C77DA5E55994EABE5E620D941FD2E279B52' with mode '0o777': Failed to mkdir: read-only file system",
+        "first_failure": "Failed to create directory '/tmp/3D1856E7674C494F1DB81E687E66DB7250F6333B4100AA4CD593E8B87733A3CB' with mode '0o777': Failed to mkdir: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.66,
+        "secs": 1.49,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -280,8 +280,8 @@
     "date": "2026-12-24",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "641b8e61",
-    "mutsu_version": "1.0.0",
+    "mutsu_commit": "5c04dd8c",
+    "mutsu_version": "2.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
     "sandbox": "bwrap"
