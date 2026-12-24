@@ -93,6 +93,10 @@ pub(super) fn roll_n(target: &Value, arg: &Value) -> Option<Result<Value, Runtim
                     out.push(v);
                 }
             }
+            // Nothing to roll from: an empty Seq, not an endless one.
+            if out.is_empty() {
+                return Some(Ok(Value::seq(out)));
+            }
             return Some(Ok(Value::lazy_list(crate::gc::Gc::new(
                 crate::value::LazyList::new_cached_infinite(out),
             ))));
@@ -117,6 +121,10 @@ pub(super) fn roll_n(target: &Value, arg: &Value) -> Option<Result<Value, Runtim
                 if let Some(v) = sample_weighted_bag_key(&items) {
                     out.push(v);
                 }
+            }
+            // Nothing to roll from: an empty Seq, not an endless one.
+            if out.is_empty() {
+                return Some(Ok(Value::seq(out)));
             }
             return Some(Ok(Value::lazy_list(crate::gc::Gc::new(
                 crate::value::LazyList::new_cached_infinite(out),

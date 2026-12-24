@@ -1161,6 +1161,7 @@ mod inner_routine_escape;
 mod junction_arg;
 mod list_item_cells;
 mod literal_index_assign;
+mod loop_condition_decls;
 mod loop_param_slots;
 mod method_body_captures;
 mod pending_dynamics;

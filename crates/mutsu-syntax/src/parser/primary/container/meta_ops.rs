@@ -32,6 +32,7 @@ pub fn try_parse_sequence_in_paren<'a>(
         } else {
             expression_no_sequence(rest)?
         };
+        let (rest, waypoints) = sequence_waypoints(rest, is_excl || is_left_excl)?;
         // There may be more comma items after the endpoint
         let (rest, _) = ws(rest)?;
         let mut extra_items = Vec::new();
@@ -51,6 +52,10 @@ pub fn try_parse_sequence_in_paren<'a>(
             r = r2;
         }
         let (r, _) = parse_char(r, ')')?;
+        if !waypoints.is_empty() {
+            let chain = waypoint_chain(seeds.to_vec(), endpoint, waypoints, extra_items);
+            return Ok((r, chain));
+        }
 
         let op = if is_excl {
             crate::token_kind::TokenKind::DotDotDotCaret
@@ -248,6 +253,8 @@ pub(super) fn build_sequence_from_seeds(input: &str, seeds: Vec<Expr>) -> PResul
     } else {
         expression_no_sequence(rest)?
     };
+    let (after, waypoints) = sequence_waypoints(rest, is_excl || is_left_excl)?;
+    rest = after;
     // Extra endpoint items after the first (`a ... limit, extra1, extra2`) are
     // absorbed into the sequence, since the operator owns the whole comma level.
     // Parse each with the FULL expression parser (like `try_parse_sequence_in_paren`)
@@ -275,6 +282,12 @@ pub(super) fn build_sequence_from_seeds(input: &str, seeds: Vec<Expr>) -> PResul
         // whole (`sequence_chain_call`), which needs to see the operator.
         extra_items.push(item);
         rest = r2;
+    }
+    if !waypoints.is_empty() {
+        return Ok((
+            rest,
+            waypoint_chain(seeds, endpoint, waypoints, extra_items),
+        ));
     }
     let op = if is_excl {
         TokenKind::DotDotDotCaret
@@ -316,6 +329,58 @@ pub(super) fn build_sequence_from_seeds(input: &str, seeds: Vec<Expr>) -> PResul
         seq
     };
     Ok((rest, seq))
+}
+
+/// The operands of the `...` operators that follow a sequence's first end
+/// (`1, 2 ... 5 ... 9`), each up to its first comma. Only `...` chains with
+/// itself, so there are none after an operator that `excludes` an end.
+// Cost: O(n), n = length of the operands.
+fn sequence_waypoints(mut input: &str, excludes: bool) -> PResult<'_, Vec<Expr>> {
+    let mut waypoints = Vec::new();
+    while !excludes
+        && let (r, _) = ws(input)?
+        && let Some((false, false, after, _)) = sequence_prefix(r)
+    {
+        let (after, _) = ws(after)?;
+        let star_end = after.strip_prefix('*').filter(|r| {
+            r.trim_start().is_empty() || r.trim_start().starts_with([')', ',', ';', '}'])
+        });
+        let (r, operand) = match star_end {
+            Some(r) => (r, Expr::Whatever),
+            None => expression_no_sequence(after)?,
+        };
+        waypoints.push(operand);
+        input = r;
+    }
+    Ok((input, waypoints))
+}
+
+/// `seeds ... endpoint ... w1 ... w2, extra`: the list-associative call over
+/// the operand lists.
+// Cost: O(n), n = operands.
+fn waypoint_chain(
+    mut seeds: Vec<Expr>,
+    endpoint: Expr,
+    waypoints: Vec<Expr>,
+    extra_items: Vec<Expr>,
+) -> Expr {
+    let head = maybe_wrap_whatever(
+        seeds
+            .pop()
+            .unwrap_or(Expr::Literal(crate::ast::Literal::NIL)),
+    );
+    let chain = std::iter::once(endpoint)
+        .chain(waypoints)
+        .fold(head, |left, right| Expr::Binary {
+            left: Box::new(left),
+            op: TokenKind::DotDotDot,
+            right: Box::new(maybe_wrap_whatever(right)),
+            form: Default::default(),
+        });
+    let seeds = seeds.into_iter().map(maybe_wrap_whatever).collect();
+    let mut items = vec![chain.clone()];
+    items.extend(extra_items.into_iter().map(maybe_wrap_whatever));
+    crate::rakuast::list_infix::sequence_chain_call(seeds, items).unwrap_or(chain)
 }
 
 /// The body of a bare `{ ... }` block literal, or `None` for anything else

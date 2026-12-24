@@ -18116,8 +18116,13 @@ impl CompiledFunction {
                 .strip_prefix('!')
                 .or_else(|| match_key.strip_prefix('.'))
                 .or_else(|| match_key.strip_prefix('*'))
-                .unwrap_or(match_key)
-                .to_string();
+                .unwrap_or(match_key);
+            // `:$` answers to the empty name (`'' => v` out of a hash).
+            let match_key = if crate::ast::is_anonymous_param_name(&pd.name) {
+                String::new()
+            } else {
+                match_key.to_string()
+            };
             let slot = slot_of(&pd.name);
             let fast = named_fast(pd);
             let fill_from_slot = crate::ast::default_reads_earlier_param(&self.param_defs, pd)

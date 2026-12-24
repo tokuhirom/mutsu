@@ -746,8 +746,7 @@ impl Interpreter {
         }
         // A named argument no parameter answers to is an error, as in the
         // general binder (a slurpy hash took it): `sub f(:$a) {}; f(:b(1))`
-        // dies in Rakudo with "Unexpected named argument 'b' passed". An empty key (`'' => v` out of a hash) binds
-        // nothing and is ignored there too.
+        // dies in Rakudo with "Unexpected named argument 'b' passed".
         if bind_err.is_none() && !plan.named_slurpy {
             let unknown = named_spec
                 .into_iter()
@@ -759,7 +758,7 @@ impl Interpreter {
                     ValueView::Pair(k, _) if !Self::is_callsite_line_marker(a) => Some(k.as_str()),
                     _ => None,
                 }))
-                .find(|k| !k.is_empty() && !plan.takes_named(k))
+                .find(|k| !plan.takes_named(k))
                 .map(str::to_string);
             if let Some(key) = unknown {
                 bind_err = Some(RuntimeError::new(format!(
