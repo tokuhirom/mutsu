@@ -791,6 +791,22 @@ detach on mutsu too.
   (amendment 2), [#21798](https://github.com/tokuhirom/mutsu/issues/21798),
   [#10333](https://github.com/tokuhirom/mutsu/issues/10333).
 
+### C24. `sprintf`'s `%g` and `%G` follow C
+
+```raku
+say sprintf("%G", 1e-5), " ", sprintf("%G", 1e30), " ", sprintf("%g", 1000000);
+```
+
+- raku (rakudo 2026.11, MoarVM): `1e-05 10E+29 1000000`. `sprintf("%.1g", 0.25)` is
+  `0.3` and `sprintf("%#g", 1)` is `1`.
+- mutsu: `1E-05 1E+30 1e+06`, `0.2` and `1.00000`, as C prints them.
+
+- Reason: rakudo artefact. `%G` is documented as `%g` with an upper-case `E`, and
+  `%g` switches to the exponent form when the exponent reaches the precision.
+- Decision: keep mutsu's behaviour, per the maintainer decision of 2026-12-24.
+- Refs: [#23571](https://github.com/tokuhirom/mutsu/issues/23571),
+  `t/types/string/sprintf-g-follows-c.t`.
+
 ## D. Implementation identity
 
 ### D1. mutsu identifies as itself

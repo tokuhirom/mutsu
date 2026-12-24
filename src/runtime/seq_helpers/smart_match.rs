@@ -2056,14 +2056,16 @@ impl Interpreter {
                     ..
                 },
             ) if cn_a == crate::sym!("Signature") && cn_b == crate::sym!("Signature") => {
-                if let (Some(info_a), Some(info_b)) =
+                if id_a == id_b {
+                    true
+                } else if let (Some(info_a), Some(info_b)) =
                     (extract_sig_info(left), extract_sig_info(right))
                 {
                     // A `where` clause on the *matcher* (RHS) signature carries
                     // arbitrary runtime code, so Rakudo cannot statically prove a
                     // candidate signature satisfies it: `Signature ~~ Signature`
                     // is always False when the RHS has any `where` constraint
-                    // (even against an identical LHS).
+                    // (even against an equal LHS, unless it is the same object).
                     if info_b.params.iter().any(|p| p.where_constraint.is_some()) {
                         false
                     } else {
@@ -2072,7 +2074,7 @@ impl Interpreter {
                         })
                     }
                 } else {
-                    id_a == id_b
+                    false
                 }
             }
             // Value ~~ Signature: signature ACCEPTS value

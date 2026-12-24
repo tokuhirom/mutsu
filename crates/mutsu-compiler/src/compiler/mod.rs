@@ -4969,6 +4969,7 @@ impl Compiler {
             }
             Expr::BareWord(name) => Some(name.to_string()),
             // DoStmt wrapping a VarDecl: `my $c = 42` passed as argument
+            Expr::DoStmt(_) if self.is_initialized_native_decl(expr) => None,
             Expr::DoStmt(stmt) => stmt.declared_var_key(),
             // For FatArrow (named args like `:into(%h)`), encode "key=varname"
             // so the VM can write back to the variable after a builtin call.
