@@ -1,122 +1,83 @@
 use crate::value::{RuntimeError, Value, ValueView};
-use num_traits::ToPrimitive;
 
+/// `text` as its lines, each split into the line and the break it ends in.
+// Cost: O(n), n = bytes of `text`.
+fn lines_and_breaks(text: &str) -> Vec<(&str, &str)> {
+    let mut lines = Vec::new();
+    let mut start = 0;
+    while let Some((at, len)) = crate::value::split_lines::next_line_break(text, start) {
+        lines.push((&text[start..at], &text[at..at + len]));
+        start = at + len;
+    }
+    if start < text.len() {
+        lines.push((&text[start..], ""));
+    }
+    lines
+}
+
+/// `s` with each of its lines widened or narrowed by `arg` columns (`*` removes
+/// the common indent), and the warning of an outdent past the shortest indent.
 // Cost: O(n + L * s), n = chars of `s`, L = lines, s = |steps| (each line is
 // rebuilt once; only the leading whitespace is scanned for width).
 pub(crate) fn str_indent(s: &str, arg: &Value) -> Result<(String, Option<String>), RuntimeError> {
     const TABSTOP: usize = 8;
 
-    // Determine the indent amount
-    let is_whatever = matches!(arg.view(), ValueView::Whatever);
-    let steps: i64 = if is_whatever {
-        0 // will be computed below
-    } else {
-        match arg.view() {
-            ValueView::Int(i) => i,
-            ValueView::BigInt(bi) => bi.to_i64().unwrap_or(0),
-            ValueView::Num(f) => f as i64,
-            ValueView::Bool(b) => {
-                if b {
-                    1
-                } else {
-                    0
-                }
-            }
-            ValueView::Str(sv) => {
-                // Coerce string to Int: supports "0x10", "0e0", etc.
-                if let Some(stripped) = sv.strip_prefix("0x").or_else(|| sv.strip_prefix("0X")) {
-                    i64::from_str_radix(stripped, 16).unwrap_or(0)
-                } else if sv.contains('e') || sv.contains('E') {
-                    sv.parse::<f64>().map(|f| f as i64).unwrap_or(0)
-                } else {
-                    sv.parse::<i64>().unwrap_or(0)
-                }
-            }
-            _ => 0,
-        }
-    };
-
-    if s.is_empty() {
-        return Ok((String::new(), None));
-    }
-
-    // Split into lines, preserving trailing newline
-    let has_trailing_newline = s.ends_with('\n');
-    let lines: Vec<&str> = if has_trailing_newline {
-        s.strip_suffix('\n').unwrap().split('\n').collect()
-    } else {
-        s.split('\n').collect()
-    };
-
-    if is_whatever {
-        // Find minimum indent of non-empty lines
-        let min_indent = lines
+    let lines = lines_and_breaks(s);
+    let shortest_indent = || {
+        lines
             .iter()
-            .filter(|line| !line.is_empty())
-            .map(|line| visual_indent_width(line, TABSTOP))
+            .filter(|(line, _)| !line.is_empty())
+            .map(|(line, _)| visual_indent_width(line, TABSTOP))
             .min()
-            .unwrap_or(0);
-        if min_indent == 0 {
-            return Ok((s.to_string(), None));
-        }
-        let result_lines: Vec<String> = lines
-            .iter()
-            .map(|line| {
-                if line.is_empty() {
-                    String::new()
-                } else {
-                    indent_line_negative(line, min_indent as i64, TABSTOP)
-                }
-            })
-            .collect();
-        let mut result = result_lines.join("\n");
-        if has_trailing_newline {
-            result.push('\n');
-        }
-        return Ok((result, None));
-    }
-
+            .unwrap_or(0)
+    };
+    let steps = if matches!(arg.view(), ValueView::Whatever) {
+        -(shortest_indent() as i64)
+    } else {
+        crate::builtins::method_table::scalars::str_numeric::int_argument(arg).unwrap_or_else(
+            || {
+                Err(
+                    crate::runtime::methods_signature_errors::builtin_method_no_match(
+                        &Value::str_from(s),
+                        "indent",
+                        std::slice::from_ref(arg),
+                    ),
+                )
+            },
+        )?
+    };
     if steps == 0 {
         return Ok((s.to_string(), None));
     }
 
-    // Check for excess outdent warning
-    let warning = if steps < 0 {
-        let outdent = -steps as usize;
-        let min_indent = lines
-            .iter()
-            .filter(|line| !line.is_empty())
-            .map(|line| visual_indent_width(line, TABSTOP))
-            .min()
-            .unwrap_or(0);
-        if outdent > min_indent {
-            Some(format!(
+    let mut warning = None;
+    if steps < 0 {
+        let shortest = shortest_indent();
+        if steps.unsigned_abs() > shortest as u64 {
+            warning = Some(format!(
                 "Asked to remove {} spaces, but the shortest indent is {} spaces",
-                outdent, min_indent
-            ))
-        } else {
-            None
+                steps.unsigned_abs(),
+                shortest
+            ));
         }
-    } else {
-        None
-    };
+    }
 
-    let result_lines: Vec<String> = lines
-        .iter()
-        .map(|line| {
-            if line.is_empty() {
-                Ok(String::new())
-            } else if steps > 0 {
-                indent_line_positive(line, steps as usize, TABSTOP)
-            } else {
-                Ok(indent_line_negative(line, -steps, TABSTOP))
-            }
-        })
-        .collect::<Result<_, _>>()?;
-
-    let mut result = result_lines.join("\n");
-    if has_trailing_newline {
-        result.push('\n');
+    let mut result = String::with_capacity(s.len());
+    for (line, line_break) in &lines {
+        if line.is_empty() {
+            // An empty line stays empty.
+        } else if steps > 0 {
+            let blank_before_break = !line_break.is_empty();
+            result.push_str(&indent_line_positive(
+                line,
+                steps as usize,
+                TABSTOP,
+                blank_before_break,
+            )?);
+        } else {
+            result.push_str(&indent_line_negative(line, steps.saturating_neg(), TABSTOP));
+        }
+        result.push_str(line_break);
     }
     Ok((result, warning))
 }
@@ -152,46 +113,29 @@ fn pad(ch: char, n: usize) -> Result<String, RuntimeError> {
     )
 }
 
-/// Indent a line by adding `steps` whitespace characters.
-/// Follows Raku's "same space" rule: if the existing leading whitespace
-/// consists of a single type of character, extend with that character type.
-fn indent_line_positive(line: &str, steps: usize, tabstop: usize) -> Result<String, RuntimeError> {
-    let leading: Vec<char> = line
-        .chars()
-        .take_while(|c| *c == ' ' || *c == '\t' || is_unicode_space(*c))
-        .collect();
-    let rest = &line[leading.iter().collect::<String>().len()..];
-
-    if leading.is_empty() {
-        // No existing indent: just prepend spaces
-        return Ok(pad(' ', steps)? + rest);
-    }
-
-    // Check if all leading whitespace is the same character
-    let first = leading[0];
-    let all_same = leading.iter().all(|c| *c == first);
-
-    if all_same {
-        if first == ' ' {
-            // All spaces: add more spaces
-            return Ok(pad(' ', leading.len() + steps)? + rest);
-        } else if first == '\t' {
-            // All tabs: if steps is a multiple of tabstop, add tabs
-            if steps.is_multiple_of(tabstop) {
-                return Ok(pad('\t', leading.len() + steps / tabstop)? + rest);
-            }
-            // Otherwise add spaces after tabs
-            let leading_str: String = leading.iter().collect();
-            return Ok(leading_str + &pad(' ', steps)? + rest);
-        } else {
-            // All same Unicode space: add more of it
-            return Ok(pad(first, leading.len() + steps)? + rest);
-        }
-    }
-
-    // Mixed whitespace: add spaces after existing whitespace
-    let leading_str: String = leading.iter().collect();
-    Ok(leading_str + &pad(' ', steps)? + rest)
+/// Indent a line by `steps` columns. White space that is all one character is
+/// continued with that character, tabs as far as whole tab stops go; after
+/// anything else come spaces, as they do on a line of nothing but white space
+/// that a line break follows (`before_break`).
+// Cost: O(n + s), n = chars of the line, s = steps.
+fn indent_line_positive(
+    line: &str,
+    steps: usize,
+    tabstop: usize,
+    before_break: bool,
+) -> Result<String, RuntimeError> {
+    let rest = line.trim_start_matches(|c| c == ' ' || c == '\t' || is_unicode_space(c));
+    let leading = &line[..line.len() - rest.len()];
+    let mut kinds = leading.chars();
+    let uniform = kinds
+        .next()
+        .filter(|&first| kinds.all(|c| c == first) && !(rest.is_empty() && before_break));
+    let added = match uniform {
+        Some('\t') => pad('\t', steps / tabstop)? + &pad(' ', steps % tabstop)?,
+        Some(space) => pad(space, steps)?,
+        None => pad(' ', steps)?,
+    };
+    Ok(format!("{leading}{added}{rest}"))
 }
 
 /// Outdent a line by removing `de_indent` visual columns of whitespace from the left.

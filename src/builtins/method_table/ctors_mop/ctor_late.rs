@@ -164,8 +164,9 @@ fn handled(_: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answ
 }
 
 // Cost: O(p), p = pairs given.
-fn new_from_pairs(i: &mut Interpreter, t: &Value, args: &[Value], named: Named<'_>) -> Answer {
-    Some(i.dispatch_new_from_pairs(t, joined(args, named)))
+fn new_from_pairs(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
+    // A pair written as a named argument (`a => 3`) is one, and is ignored.
+    Some(i.dispatch_new_from_pairs(t, args.to_vec()))
 }
 
 // Cost: O(a) plus the class's construction (BUILD/TWEAK chain).

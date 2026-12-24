@@ -12,7 +12,7 @@
 use super::dispatch_candidates::UNRELATED_DISTANCE;
 use super::multi_rank::{PROFILE_LEN, RankProfile};
 use super::*;
-use crate::value::ValueView;
+use crate::value::{LiteralValueExt, ValueView};
 
 /// The candidate-side context of one ranking walk.
 #[derive(Clone, Copy)]
@@ -28,8 +28,10 @@ pub(crate) struct WalkOwner {
 impl Interpreter {
     /// The narrowness tuple of a candidate whose dispatch-visible parameters
     /// are `params` (the invocant excluded), in
-    /// `(literal, typed, constrained, subsig, writable)` order — the first two
-    /// are the nominal tier, the rest the refinement tier. Coercion
+    /// `(typed, constrained, subsig, writable)` order — the first is the
+    /// nominal tier, the rest the refinement tier. A literal parameter is its
+    /// literal's type plus an equality check, so it counts as both typed and
+    /// constrained, like `Int $x where 7` (#23590). Coercion
     /// parameters rank against the arguments that would bind to them — see
     /// [`Self::effective_dispatch_constraint`]. Pass an empty `args` slice
     /// when no call is in flight (ordering a `callsame` chain, say); coercion
@@ -39,7 +41,7 @@ impl Interpreter {
         &self,
         params: &[&ParamDef],
         args: &[Value],
-    ) -> (usize, usize, usize, usize, usize) {
+    ) -> (usize, usize, usize, usize) {
         // Type narrowness is computed from the POSITIONAL parameters only.
         // A named parameter's type decides whether the candidate is
         // *applicable*, never how narrow it is — `multi p(Any :$a)` and
@@ -59,7 +61,6 @@ impl Interpreter {
                     .map(|tc| self.effective_dispatch_constraint(tc, arg.as_ref()))
             })
             .collect();
-        let literal_value_count = params.iter().filter(|p| p.literal_value.is_some()).count();
         // A parameter is constrained by a `where` clause or by a `subset` type,
         // and rakudo ranks the two alike: each is a bind-time check on top of
         // the same nominal type, so `multi f(Small $x)` and `multi f(Int $x
@@ -75,6 +76,7 @@ impl Interpreter {
                 // in the named bind-check step instead (see
                 // `multi_rank::needs_named_bind_check`).
                 (p.where_constraint.is_some() && !p.is_variadic())
+                    || p.literal_value.is_some()
                     || tc
                         .map(crate::runtime::dispatch::constraint_base_name)
                         .is_some_and(|base| self.types.constraint_is_subset(base))
@@ -105,6 +107,7 @@ impl Interpreter {
                     !matches!(crate::runtime::dispatch::constraint_base_name(tc), "Mu" | "Any")
                 });
                 meaningful_type
+                    || p.literal_value.is_some()
                     // An optional param (`&c = &say`, `@a?`) takes no part in
                     // rakudo's narrowness comparison, so its implied
                     // Positional/Associative/Callable type must not either.
@@ -128,12 +131,7 @@ impl Interpreter {
             .filter(|p| !p.is_variadic() && p.traits.iter().any(|t| t == "rw"))
             .count();
         (
-            // NOMINAL tier. A literal parameter is not merely a refinement:
-            // rakudo compiles it to the literal's own type plus an equality
-            // constraint, so it is nominally exactly as narrow as the argument
-            // and only then wins the tie on the constraint. It therefore leads
-            // the tier, ahead of the plain type count.
-            literal_value_count,
+            // NOMINAL tier.
             typed_param_count,
             // REFINEMENT tier — consulted only once two candidates are tied on
             // the nominal tier AND on type-hierarchy distance. See
@@ -391,12 +389,16 @@ impl Interpreter {
             // A LITERAL parameter (`multi f(42)`) carries no type constraint
             // here, but it is not an unconstrained parameter: rakudo compiles
             // it to the literal's own type plus an equality constraint, so it
-            // is nominally exactly as narrow as any argument that can bind to
-            // it. It scores distance 0 rather than the implicit-`Any` distance
-            // below — otherwise the type distance, which outranks the
-            // refinement tier, would hand every literal candidate's tie to a
-            // plainly-typed sibling (`multi f(42)` losing to `multi f(Int $x)`).
-            if pd.literal_value.is_some() {
+            // ranks as `Int $x where 42` does.
+            if let Some(literal) = &pd.literal_value {
+                let ty = super::value_type_name(&literal.to_value());
+                slot_nominal = Some(Symbol::intern(ty));
+                slot_declared = slot_nominal;
+                let distance = self.arg_type_distance(ty, &arg, var_type.as_deref());
+                if distance >= UNRELATED_DISTANCE {
+                    profile.mark_unrelated();
+                }
+                total += distance;
                 continue;
             }
             slot_declared = Some(Symbol::intern(if pd.name.starts_with('&') {

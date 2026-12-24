@@ -237,7 +237,7 @@ pub(crate) fn uniprops(target: &Value, _args: &[Value]) -> Option<Result<Value, 
     Some(Ok(Value::seq(props)))
 }
 
-/// `.uniprops($property)`: one property value per character, as an `Array`.
+/// `.uniprops($property)`: one property value per character, as a `Seq`.
 // Cost: O(n), n = chars of the receiver.
 pub(crate) fn uniprops_of(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     let property = args[0].to_string_value();
@@ -246,7 +246,7 @@ pub(crate) fn uniprops_of(target: &Value, args: &[Value]) -> Option<Result<Value
             .map(|ch| uniprop::unicode_property_value(ch, &property))
             .collect::<Vec<_>>()
     });
-    Some(Ok(Value::array(props)))
+    Some(Ok(Value::seq(props)))
 }
 
 /// The numeric value Unicode assigns the character: a `Rat` for a fraction,

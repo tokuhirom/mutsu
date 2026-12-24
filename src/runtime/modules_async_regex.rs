@@ -11,6 +11,7 @@ pub(crate) mod nativecall_intrinsic;
 pub(crate) mod nativecall_nqp;
 pub(crate) mod nqp_stat;
 mod nqp_uniprop_data;
+pub(crate) mod uniprop_value_names;
 pub(crate) mod once_store;
 mod ops_bits;
 mod ops_compare;

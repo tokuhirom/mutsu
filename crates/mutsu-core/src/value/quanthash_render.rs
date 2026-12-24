@@ -12,6 +12,43 @@
 use super::{Value, ValueView};
 use crate::value::with_quanthash_render_guard;
 use num_bigint::BigInt;
+use std::borrow::Cow;
+
+/// The type name a quant hash shows: its own (`SetHash`), or the parameterized
+/// type it was made as (`Set[Int]`). `None` for any other value.
+// Cost: O(1), or O(t) for a parameterized one, t = chars of its type name.
+pub fn quanthash_type_name(value: &Value) -> Option<Cow<'static, str>> {
+    let (declared, plain) = match value.view() {
+        ValueView::Set(s, mutable) => (
+            s.declared_type.clone(),
+            if mutable { "SetHash" } else { "Set" },
+        ),
+        ValueView::Bag(b, mutable) => (
+            b.declared_type.clone(),
+            if mutable { "BagHash" } else { "Bag" },
+        ),
+        ValueView::Mix(m, mutable) => (
+            m.declared_type.clone(),
+            if mutable { "MixHash" } else { "Mix" },
+        ),
+        _ => return None,
+    };
+    Some(match declared {
+        Some(name) if names_parameterized(&name, plain) => {
+            Cow::Owned(super::display::user_facing_type_name(&name).into_owned())
+        }
+        _ => Cow::Borrowed(plain),
+    })
+}
+
+/// Whether `declared` is a parameterization of the type `plain` (`Set[Int]` of
+/// `Set`).
+// Cost: O(t), t = chars of `plain`.
+pub fn names_parameterized(declared: &str, plain: &str) -> bool {
+    declared
+        .strip_prefix(plain)
+        .is_some_and(|rest| rest.starts_with('['))
+}
 
 /// Renders one element: its store key and its typed value.
 pub type ElemRender<'a> = &'a mut dyn FnMut(&str, &Value) -> String;
@@ -69,9 +106,8 @@ pub fn quanthash_gist_with(
     type_override: Option<&str>,
     elem: ElemRender<'_>,
 ) -> Option<String> {
-    let (type_name, inner) = match value.view() {
-        ValueView::Set(s, mutable) => (
-            if mutable { "SetHash" } else { "Set" },
+    let inner = match value.view() {
+        ValueView::Set(s, _) => {
             with_quanthash_render_guard(crate::gc::Gc::as_ptr(&s) as usize, || {
                 let mut keys: Vec<&String> = s.iter().collect();
                 keys.sort();
@@ -79,10 +115,9 @@ pub fn quanthash_gist_with(
                     .map(|k| elem(k, &s.typed_key(k)))
                     .collect::<Vec<_>>()
                     .join(" ")
-            }),
-        ),
-        ValueView::Bag(b, mutable) => (
-            if mutable { "BagHash" } else { "Bag" },
+            })
+        }
+        ValueView::Bag(b, _) => {
             with_quanthash_render_guard(crate::gc::Gc::as_ptr(&b) as usize, || {
                 let mut keys: Vec<(&String, &BigInt)> = b.iter().collect();
                 keys.sort_by(|a, b| a.0.cmp(b.0));
@@ -90,10 +125,9 @@ pub fn quanthash_gist_with(
                     let weight = (*v != BigInt::from(1)).then(|| v.to_string());
                     (elem(k, &b.typed_key(k)), weight)
                 }))
-            }),
-        ),
-        ValueView::Mix(m, mutable) => (
-            if mutable { "MixHash" } else { "Mix" },
+            })
+        }
+        ValueView::Mix(m, _) => {
             with_quanthash_render_guard(crate::gc::Gc::as_ptr(&m) as usize, || {
                 let mut keys: Vec<(&String, &crate::value::MixWeight)> = m.iter().collect();
                 keys.sort_by(|a, b| a.0.cmp(b.0));
@@ -103,12 +137,16 @@ pub fn quanthash_gist_with(
                         crate::value::mix_weight_render(v.clone()),
                     )
                 }))
-            }),
-        ),
+            })
+        }
         _ => return None,
     };
     let inner = inner.unwrap_or_else(|| "...".to_string());
-    Some(format!("{}({})", type_override.unwrap_or(type_name), inner))
+    let type_name = match type_override {
+        Some(name) => Cow::Borrowed(name),
+        None => quanthash_type_name(value)?,
+    };
+    Some(format!("{type_name}({inner})"))
 }
 
 /// The pure render of an element in a quant hash's `Str`: a `Set`'s element by

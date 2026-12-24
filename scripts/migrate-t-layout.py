@@ -118,6 +118,8 @@ OVERRIDES: dict[str, str] = {
     # An `our` class declared inside a routine is installed at compile time:
     # a class-declaration question.
     "nested-our-class-installed-at-compile-time": "oo/class",
+    "core-named-class": "oo/class",
+    "core-named-class-not-passed-on": "oo/class",
     # Type-matching against a core type name that a lexical shadows: the
     # question is which type the matcher resolves, not the shadowing itself.
     "core-type-not-shadowed-in-typematch": "types",

@@ -1547,8 +1547,11 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                 // Try parsing as anonymous method. If it fails (e.g. no block
                 // after params), fall through to treat `method` as a regular
                 // function call (for cases like `sub method {}; method();`).
-                if let Ok((r, params_body)) = parse_anon_method_with_params(r, declarator) {
-                    return Ok((r, params_body));
+                // A typed refusal of what was written is final.
+                match parse_anon_method_with_params(r, declarator) {
+                    Ok(parsed) => return Ok(parsed),
+                    Err(e) if e.is_fatal() && e.exception.is_some() => return Err(e),
+                    Err(_) => {}
                 }
             } else if r.starts_with('{') {
                 let (r, body) = parse_block_body_routine(r)?;
@@ -2107,9 +2110,10 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
             full_name.push_str(smiley);
             r = &r[2..];
         } else if let Some(smiley) = super::term_literals::invalid_smiley(&full_name, r) {
-            crate::parser::stmt::sub_param::check_invalid_type_smiley(&Some(format!(
-                "{full_name}:{smiley}"
-            )))?;
+            crate::parser::stmt::sub_param::check_invalid_type_smiley(
+                &format!("{full_name}:{smiley}"),
+                r,
+            )?;
         }
         (r, full_name)
     };
@@ -3336,7 +3340,9 @@ pub fn sub_after_keyword(rest: &str) -> Result<Option<(&str, Expr)>, PError> {
         return Ok(Some((r_decl, expr)));
     }
     if r.starts_with("is ") || r.starts_with("returns ") || r.starts_with("of ") {
-        let (r, traits) = crate::parser::stmt::parse_sub_traits_pub(r)?;
+        let at = r;
+        let (r, traits) = crate::parser::stmt::parse_sub_traits_pub(at)?;
+        crate::parser::stmt::sub::refuse_on_non_operator(&traits, "sub", "", at)?;
         let (r, mut body) = parse_block_body_routine(r)?;
         crate::ast::routine_trait::attach(&mut body, traits.source_traits);
         let mut expr = Expr::AnonSub {

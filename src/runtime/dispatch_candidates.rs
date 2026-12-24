@@ -119,7 +119,7 @@ impl Interpreter {
         def: &Arc<FunctionDef>,
         args: &[Value],
     ) -> MultiRank {
-        let (literal, typed, constrained, subsig, writable) =
+        let (typed, constrained, subsig, writable) =
             self.candidate_specificity_rank_for_args(def, args);
         let (distance, profile) = self.candidate_type_distance_profile(args, def);
         let params = crate::runtime::dispatch::dispatch_visible_params(def);
@@ -140,10 +140,9 @@ impl Interpreter {
                     && (given <= count || multi_rank::has_slurpy_positional(&params)))
         };
         MultiRank {
-            nominal: (literal, typed),
+            nominal: typed,
             distance,
-            refinement: [constrained, subsig, writable, 0],
-            constrained_slot: 0,
+            refinement: [constrained, subsig, writable],
             non_slurpy: !capture && !multi_rank::has_slurpy_positional(&params),
             arity: if capture {
                 (0, 0)
@@ -671,12 +670,12 @@ impl Interpreter {
 
 
     /// The narrowness tuple of `def` with no call in flight, in
-    /// `(literal, typed, constrained, subsig, writable)` order — the first
-    /// two are the nominal tier, the rest the refinement tier.
+    /// `(typed, constrained, subsig, writable)` order — the first is the
+    /// nominal tier, the rest the refinement tier.
     pub(super) fn candidate_specificity_rank(
         &self,
         def: &FunctionDef,
-    ) -> (usize, usize, usize, usize, usize) {
+    ) -> (usize, usize, usize, usize) {
         self.candidate_specificity_rank_for_args(def, &[])
     }
 
@@ -720,7 +719,7 @@ impl Interpreter {
         &self,
         def: &FunctionDef,
         args: &[Value],
-    ) -> (usize, usize, usize, usize, usize) {
+    ) -> (usize, usize, usize, usize) {
         self.params_specificity_rank(&crate::runtime::dispatch::dispatch_visible_params(def), args)
     }
 

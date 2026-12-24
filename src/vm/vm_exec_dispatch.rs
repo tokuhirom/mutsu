@@ -3217,6 +3217,14 @@ impl Interpreter {
                 self.stack.push(normalized);
                 *ip += 1;
             }
+            // Cost: O(e), e = elements of the list taken apart; a bind when a parameter has a condition.
+            OpCode::UnpackCheck { min, max } => {
+                let sig = self.stack.pop().unwrap_or(Value::NIL);
+                let value = self.stack.pop().unwrap_or(Value::NIL);
+                self.check_unpack(&value, &sig, *min, *max)?;
+                self.stack.push(Value::NIL);
+                *ip += 1;
+            }
             // Cost: O(e), e = elements of a Slip operand (copied into a Seq); O(1) otherwise.
             OpCode::DeSlip => {
                 // A `.Slip`/`slip(...)` VALUE handed to a `**@`-slurpy consumer
@@ -7315,11 +7323,11 @@ impl Interpreter {
                 self.exec_infix_func_op(code, *name_idx, *right_arity, modifier_idx, compiled_fns)?;
                 *ip += 1;
             }
-            // Cost: O(1) plus the operands (one state-store probe keyed by a formatted scope key).
+            // Cost: O(1) plus the operands.
             OpCode::FlipFlopExpr {
                 lhs_end,
                 rhs_end,
-                site_id,
+                state_slot,
                 exclude_start,
                 exclude_end,
                 is_fff,
@@ -7329,7 +7337,7 @@ impl Interpreter {
                     ip,
                     *lhs_end,
                     *rhs_end,
-                    *site_id,
+                    *state_slot,
                     *exclude_start,
                     *exclude_end,
                     *is_fff,

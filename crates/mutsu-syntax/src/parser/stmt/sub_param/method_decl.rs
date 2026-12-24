@@ -179,6 +179,12 @@ fn method_decl_body_with_my(
     let at = rest;
     let (rest, mut traits) = super::super::sub::parse_sub_traits(at)?;
     super::super::will_complain::refuse_routine(&traits.custom_traits, "a method", &name, at)?;
+    super::super::sub::refuse_on_non_operator(
+        &traits,
+        if is_submethod { "submethod" } else { "method" },
+        &name,
+        at,
+    )?;
     let return_type = traits.return_type.take().or(param_return_type);
     let slurpy_scope = super::super::sub::enter_routine_body(&param_defs, true);
     let brace = rest;

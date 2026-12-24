@@ -25,6 +25,7 @@ impl Interpreter {
             name: enc_name_str,
             alternative_names: alt_names,
             user_type: Some(encoding_val),
+            object: Default::default(),
         };
 
         match self.io.register_encoding(entry) {
@@ -470,19 +471,18 @@ impl crate::runtime::io_state::IoState {
                 // User-registered encoding: return an instance of the user's type
                 return Ok(user_type.clone());
             }
-            // Built-in encoding: create an Encoding::Builtin instance
-            let mut attrs = HashMap::new();
-            attrs.insert("name".to_string(), Value::str(entry.name.clone()));
-            let alt_names: Vec<Value> = entry
-                .alternative_names
-                .iter()
-                .map(|s| Value::str(s.clone()))
-                .collect();
-            attrs.insert("alternative-names".to_string(), Value::array(alt_names));
-            Ok(Value::make_instance(
-                crate::sym!("Encoding::Builtin"),
-                attrs,
-            ))
+            let object = entry.object.get_or_init(|| {
+                let mut attrs = HashMap::new();
+                attrs.insert("name".to_string(), Value::str(entry.name.clone()));
+                let alt_names: Vec<Value> = entry
+                    .alternative_names
+                    .iter()
+                    .map(|s| Value::str(s.clone()))
+                    .collect();
+                attrs.insert("alternative-names".to_string(), Value::array(alt_names));
+                Value::make_instance(crate::sym!("Encoding::Builtin"), attrs)
+            });
+            Ok(object.clone())
         } else {
             // Throw X::Encoding::Unknown
             let mut ex_attrs = HashMap::new();

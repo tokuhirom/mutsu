@@ -33,6 +33,7 @@ use super::view::{
 };
 use super::{RakuAstClass, RakuAstField, RakuAstFieldValue, RakuAstNode};
 use crate::ast::Expr;
+use crate::ast::flip_flop::is_flip_flop_name;
 use crate::ast::parse_failure::ParseFailure;
 use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
@@ -88,27 +89,17 @@ fn is_operator_name(name: &str, left: &Expr) -> bool {
     !name.is_empty() && !(name == "is" && matches!(left, Expr::BareWord(w) if w == "also"))
 }
 
-/// Whether `name` is one of the flip-flop operators, which rakudo gives a
-/// `FlipFlop` node of their own.
-// Cost: O(1).
-fn is_flip_flop(name: &str) -> bool {
-    matches!(
-        name,
-        "ff" | "^ff" | "ff^" | "^ff^" | "fff" | "^fff" | "fff^" | "^fff^"
-    )
-}
-
 /// Whether `[NAME]` is read as a reduction with a flip-flop: not one whose
 /// name starts with a `^`.
 // Cost: O(1).
 pub fn is_reducible_flip_flop(name: &str) -> bool {
-    is_flip_flop(name) && !name.starts_with('^')
+    is_flip_flop_name(name) && !name.starts_with('^')
 }
 
 /// The node of the infix `name` in a place that takes any operator.
 // Cost: O(|name|).
 pub(super) fn infix_node(name: &str) -> RakuAstNode {
-    if !is_flip_flop(name) {
+    if !is_flip_flop_name(name) {
         return plain_infix(name);
     }
     RakuAstNode {
@@ -355,7 +346,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Option<Result<Expr
         return None;
     }
     let overloaded = is_declared(names, &name) && !keeps_native_dispatch(&name);
-    if !is_flip_flop(&name) && !overloaded && !is_imported_list_chain(node, &name) {
+    if !is_flip_flop_name(&name) && !overloaded && !is_imported_list_chain(node, &name) {
         return None;
     }
     Some(fold(names, node, name))
