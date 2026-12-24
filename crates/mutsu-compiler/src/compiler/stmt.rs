@@ -4055,7 +4055,7 @@ impl Compiler {
             // --- No-ops: these statements are handled elsewhere ---
             // CATCH/CONTROL are extracted by compile_try/compile_body_with_implicit_try
             Stmt::Catch(_) | Stmt::Control(_) => {}
-            // A `DOC` phaser runs only under `--doc` (`doc_mode`).
+            // A `DOC` phaser runs only under `--doc` , where `doc_mode` makes it the phaser it holds.
             Stmt::DocPhaser(_) => {}
             // HasDecl outside class context.
             Stmt::HasDecl { is_our, is_my, .. } => {

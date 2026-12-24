@@ -125,7 +125,7 @@ fn run_main() {
     let mut dump_ast = false;
     let mut dump_bytecode = false;
     let mut compile_only = false;
-    let mut doc_mode = false;
+    let mut doc_renderer: Option<String> = None;
     let mut repl_flag = false;
     let mut no_precomp = false;
     let mut auto_print = false;
@@ -152,7 +152,7 @@ fn run_main() {
         if let Some(result) = handle_negated_long_option(
             arg,
             &mut dump_ast,
-            &mut doc_mode,
+            &mut doc_renderer,
             &mut repl_flag,
             &mut no_precomp,
         ) {
@@ -174,21 +174,10 @@ fn run_main() {
         } else if arg == "-c" {
             compile_only = true;
         } else if arg == "--doc" {
-            doc_mode = true;
+            doc_renderer = Some("Text".to_string());
         } else if let Some(renderer) = arg.strip_prefix("--doc=") {
-            // `--doc=module` selects `Pod::To::[module]` (rakudo's spelling).
-            // mutsu's `--doc` renderer *is* Pod::To::Text, so `Text` is the one
-            // name it can honour; anything else names a module it does not
-            // have, which rakudo reports as a compile-time "Could not find".
-            // Without this arm the whole `--doc=Text` token was taken for the
-            // program file ("Could not open --doc=Text").
-            if renderer == "Text" {
-                doc_mode = true;
-            } else {
-                eprintln!("===SORRY!===");
-                eprintln!("Could not find Pod::To::{}", renderer);
-                return;
-            }
+            // `--doc=module` renders with `Pod::To::[module]`.
+            doc_renderer = Some(renderer.to_string());
         } else if arg == "--repl" {
             repl_flag = true;
         } else if arg == "--no-precomp" {
@@ -416,22 +405,6 @@ fn run_main() {
         return;
     }
 
-    if doc_mode {
-        match mutsu::doc_mode::run_doc_mode(&input) {
-            Ok(result) => {
-                print!("{}", result.output);
-                if result.status != 0 {
-                    std::process::exit(result.status as i32);
-                }
-                return;
-            }
-            Err(err) => {
-                print_error("Runtime error", &err, Some(&input), Some(&program_name));
-                std::process::exit(1);
-            }
-        }
-    }
-
     let mut interpreter = Interpreter::for_entry(mutsu::Entry::Program);
     if no_precomp {
         interpreter.set_precomp_enabled(false);
@@ -465,6 +438,8 @@ fn run_main() {
     }
     let outcome = if compile_only {
         interpreter.run_compile_only(&input)
+    } else if let Some(renderer) = &doc_renderer {
+        interpreter.run_doc(&input, renderer)
     } else {
         interpreter.run(&input)
     };
