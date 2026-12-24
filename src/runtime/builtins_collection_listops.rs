@@ -513,27 +513,6 @@ impl Interpreter {
         Ok(Value::seq(result))
     }
 
-    /// `__mutsu_slip_positionals(x)`: what `|x` passes to a routine that
-    /// ignores named arguments. A hash or a pair is nothing but named
-    /// arguments, a capture or a match has both kinds, and any other value
-    /// passes its elements.
-    // Cost: O(p), p = the positionals of a capture or match; else O(1).
-    pub(super) fn builtin_slip_positionals(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
-        let Some(value) = args.first().map(Value::deref_container) else {
-            return Ok(Value::slip(Vec::new()));
-        };
-        Ok(match value.view() {
-            ValueView::Hash(_) | ValueView::Pair(..) | ValueView::ValuePair(..) => {
-                Value::slip(Vec::new())
-            }
-            ValueView::Capture { positional, .. } => Value::slip(positional.to_vec()),
-            _ if value.is_match_instance() => {
-                return self.call_method_with_values(value.clone(), "list", Vec::new());
-            }
-            _ => value.clone(),
-        })
-    }
-
     pub(super) fn builtin_slip(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         // `slip(+args)`: under the single-argument rule a lone lazy list or
         // gather is the list, and it slips as a lazy tail (#13117).

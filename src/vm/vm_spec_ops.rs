@@ -97,6 +97,8 @@ pub(crate) struct SpecBody {
     /// Bit `k`: the body stores into the scalar parameter held in its `my`
     /// `k` (`SOp::SeedSet`), so a frame that continues it needs the value.
     pub(super) stored_seeds: u16,
+    /// The body's `do given`s (`vm_spec_body_given`).
+    pub(super) givens: Box<[super::vm_spec_body_given::SpecGiven]>,
 }
 
 /// The specialization slot of one method-call plan: compiled at most once,
@@ -383,7 +385,10 @@ pub(super) enum SOp {
     /// body constant `k` names (an effect).
     AttrHashAssign(u32),
     /// `my @x = e` into the body's `my` `k`: a fresh Array of the top value.
-    ArrayDecl(u8),
+    ArrayDecl { k: u8, at: u16 },
+    /// Drop the value below the top one: a `given`'s topic, once a clause
+    /// has left its value (`vm_spec_body_given`).
+    Nip,
     /// The `SmartMatchExpr` at body op `at` whose right side is numeric
     /// constants joined by `|` (`const_num_rhs`): a numeric test of the top
     /// value.

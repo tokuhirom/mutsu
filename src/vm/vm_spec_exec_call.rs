@@ -20,6 +20,14 @@ impl Interpreter {
         effected: &mut bool,
     ) -> Option<Step> {
         let n = usize::from(arity);
+        if n == 1
+            && method == crate::sym!("isa")
+            && let Some(answer) = self.spec_builtin_isa(stack.peek(1)?, stack.peek(0)?)
+        {
+            stack.pop()?;
+            stack.set_top(answer)?;
+            return Some(Step::Next);
+        }
         let class_name = match stack.peek(n)?.as_instance() {
             Some(peek) => peek.class_name,
             None => match stack.peek(n)?.view() {
@@ -124,6 +132,34 @@ impl Interpreter {
                 None
             }
         }
+    }
+
+    /// `v.isa(T)` of a plain scalar, Array or Hash and an unparameterized
+    /// type object, as the built-in row answers it (`mu_isa`), whose table
+    /// leaves an itemized list to the interpreter. `None` for any other
+    /// receiver, or when a user's `isa` may take the call.
+    // Cost: O(d), d = depth of the value's type chain.
+    fn spec_builtin_isa(&mut self, v: &Value, ty: &Value) -> Option<Value> {
+        // A list a scalar parameter binds sits in its Scalar.
+        let v = match v.view() {
+            ValueView::Scalar(inner) => inner.clone(),
+            _ => v.clone(),
+        };
+        let plain = v.is_builtin_scalar()
+            || match v.view() {
+                ValueView::Array(items, _) => !items.composition.is_composed(),
+                ValueView::Hash(items) => !items.composition.is_composed(),
+                _ => false,
+            };
+        let ty = ty.package_symbol()?;
+        if !plain
+            || ty.as_str().contains('[')
+            || crate::runtime::find_method_intercept::any_user_find_method()
+            || self.native_lever_a_user_override_sym(&v, crate::sym!("isa"))
+        {
+            return None;
+        }
+        Some(Value::truth(v.isa_check(ty.as_str())))
     }
 
     /// The receiver's scalar attribute behind local slot `idx` of `body`, as

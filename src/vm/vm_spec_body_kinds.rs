@@ -33,6 +33,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::Truthy
         | SOp::Dup
         | SOp::Pop
+        | SOp::Nip
         | SOp::JumpIfFalse(_)
         | SOp::JumpIfTrue(_)
         | SOp::Jump(_)
@@ -58,7 +59,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::AttrElems(_)
         | SOp::NumMethod(_)
         | SOp::LocalMeta(..)
-        | SOp::ArrayDecl(_)
+        | SOp::ArrayDecl { .. }
         | SOp::Unscalar
         | SOp::MatchNums { .. }
         | SOp::NamedPair
@@ -160,7 +161,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::AttrPushValue(_)
             | SOp::AttrClear(_)
             | SOp::AttrHashAssign(_)
-            | SOp::ArrayDecl(_)
+            | SOp::ArrayDecl { .. }
             | SOp::MatchNums { .. }
             | SOp::NamedPair
             | SOp::MakeHash(_)

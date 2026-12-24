@@ -375,6 +375,13 @@ impl Compiler {
 
     pub(super) fn compile_expr_call(&mut self, name: &Symbol, args: &[Expr]) {
         self.fold_lexical_sub_free_vars(name);
+        if let [operand] = args
+            && *name == crate::sym!(super::reduction_named_args::SLIP_POSITIONALS)
+        {
+            self.compile_expr(operand);
+            self.code.emit(OpCode::SlipPositionals);
+            return;
+        }
         if *name == crate::sym!(crate::ast::subscript_adverb::SUBSCRIPT_ADVERB_FN)
             && let Some(marked) = self.subscript_adverb_args_with_markers(args)
         {

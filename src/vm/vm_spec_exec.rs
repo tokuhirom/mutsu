@@ -119,7 +119,12 @@ impl Interpreter {
                         }
                     };
                     // D7's stress mode: stop at the first op past an effect.
-                    if effected && super::vm_spec_tier::spec_stress() {
+                    // (Not between a `given` clause's value and its end, where
+                    // no frame could go on.)
+                    if effected
+                        && super::vm_spec_tier::spec_stress()
+                        && !matches!(op, SOp::Nip | SOp::Jump(_))
+                    {
                         break;
                     }
                     self.spec_one_op(
@@ -272,7 +277,9 @@ impl Interpreter {
                 lr.next(spec, (l, body, pc), locals)
                     .and_then(|to| Some(Step::Jump(u16::try_from(to).ok()?)))
             }
-            _ => self.spec_step(run, op, (stack, locals), stores, effected),
+            _ => spec.in_clause(spec.clause_at(pc), stack, |stack| {
+                self.spec_step(run, op, (stack, locals), stores, effected)
+            }),
         }
     }
 
@@ -290,6 +297,7 @@ impl Interpreter {
     ) -> Box<SpecResume> {
         let stop_ip = ip;
         let mut items = stack.take_all();
+        let (ip, given_from) = run.spec.given_resume(ip, drain, &mut items);
         let (ip, for_resume) =
             match Self::spec_loop_resume(run.body, &run.spec.loops, (locals.as_slice(), lr), ip) {
                 Some((mut state, loop_ip, depth)) if depth <= items.len() => {
@@ -309,6 +317,7 @@ impl Interpreter {
         Box::new(SpecResume {
             ip,
             for_resume,
+            given_from,
             stack: items,
             locals: run
                 .spec
@@ -795,10 +804,18 @@ impl Interpreter {
                     stack.set_top(inner)?;
                 }
             }
-            SOp::ArrayDecl(k) => {
-                let v = self.spec_array_decl(run, k, stack.peek(0)?)?;
+            SOp::ArrayDecl { k, at } => {
+                let local = locals.get_mut(usize::from(k))?;
+                let Some(v) = self.spec_array_decl(run, k, stack.peek(0)?) else {
+                    let to = (stack, local);
+                    return self.spec_array_decl_general(run, (k, at), to, stores, effected);
+                };
                 stack.pop()?;
-                *locals.get_mut(usize::from(k))? = v;
+                *local = v;
+            }
+            SOp::Nip => {
+                let v = stack.pop()?;
+                stack.set_top(v)?;
             }
             SOp::NamedPair => Self::spec_named_pair(stack)?,
             SOp::MakeHash(n) => self.spec_make_hash(stack, n)?,

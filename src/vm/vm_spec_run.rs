@@ -43,6 +43,9 @@ pub(crate) struct SpecResume {
     /// The `SetVarTypeScoped` ops of the typed `my`s the body declared
     /// before it stopped: the frame registers their constraints first.
     pub(super) typed_decls: Vec<u16>,
+    /// The body stopped inside a `do given`: its `DoGivenExpr` op, and the
+    /// first op of the clause the frame starts with (`vm_spec_body_given`).
+    pub(super) given_from: Option<(usize, usize)>,
 }
 
 /// The attribute stores a body has buffered, in body order.
@@ -535,6 +538,7 @@ pub(super) fn apply_spec_resume(
     if let Some(state) = resume.for_resume {
         vm.async_state.gather_for_loop_resume = Some(state);
     }
+    vm.topic_state.given_starts_at = resume.given_from;
     if resume.drain {
         vm.apply_pending_rw_writeback(code);
         vm.drain_pending_local_updates_after_call(code);

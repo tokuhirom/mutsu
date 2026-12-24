@@ -198,6 +198,20 @@ impl Interpreter {
         self.env_leaves_type_name_as(sym, sym)
     }
 
+    /// The type the match at body op `at` tests: the right side of a
+    /// `SmartMatchExpr`, or the bare name of a `when T` clause that starts
+    /// there (`vm_spec_body_given`).
+    // Cost: the type lane's bare-word probe.
+    fn spec_match_type(&self, body: &CompiledCode, at: usize) -> Option<Value> {
+        let (from, to) = match body.ops.get(at)? {
+            OpCode::SmartMatchExpr { rhs_end, .. } => (at + 1, *rhs_end as usize),
+            OpCode::GetBareWord(_) => (at, at + 1),
+            OpCode::LexImportCall { .. } => (at, at + 2),
+            _ => return None,
+        };
+        self.smartmatch_rhs_type(body, from, to)
+    }
+
     /// `left ~~ T` for the `SmartMatchExpr` at body op `at`, whose right
     /// side is a bare type name, as the frame's type lane answers it
     /// (`try_smart_match_type_lane`): only for a built-in scalar on the
@@ -209,13 +223,10 @@ impl Interpreter {
         at: usize,
         left: Value,
     ) -> Option<bool> {
-        let Some(OpCode::SmartMatchExpr { rhs_end, .. }) = body.ops.get(at) else {
-            return None;
-        };
         if !left.is_builtin_scalar() {
             return None;
         }
-        let right = self.smartmatch_rhs_type(body, at + 1, *rhs_end as usize)?;
+        let right = self.spec_match_type(body, at)?;
         let ty = right.package_symbol()?;
         if self.has_user_method_sym(ty.as_str(), crate::sym!("ACCEPTS")) {
             return None;
@@ -243,16 +254,13 @@ impl Interpreter {
         at: usize,
         left: Value,
     ) -> Option<bool> {
-        let Some(OpCode::SmartMatchExpr { rhs_end, .. }) = body.ops.get(at) else {
-            return None;
-        };
         let ValueView::Junction { values, .. } = left.view() else {
             return None;
         };
         if !values.iter().all(Value::is_builtin_scalar) {
             return None;
         }
-        let right = self.smartmatch_rhs_type(body, at + 1, *rhs_end as usize)?;
+        let right = self.spec_match_type(body, at)?;
         let ty = right.package_symbol()?;
         if self.has_user_method_sym(ty.as_str(), crate::sym!("ACCEPTS")) {
             return None;
