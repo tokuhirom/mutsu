@@ -4157,8 +4157,8 @@ pub enum RowCombine {
     /// `Zop` / `Xop`: the infix operator folded over the row.
     Infix(crate::symbol::Symbol),
     /// `zip(..., :with(&f))` / `cross(..., :with(&f))`: the callable, folded
-    /// by its associativity (`zip`) or called with the whole row (`cross`).
-    With { func: Value, fold: bool },
+    /// by its associativity.
+    With { func: Value },
 }
 
 /// Index-based transform applied lazily to a positional source, used by

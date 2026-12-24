@@ -116,6 +116,15 @@ impl Interpreter {
         {
             return Ok(items);
         }
+        // A List that pulls a Seq as it is read (`$seq.list`): the pure walks
+        // below cannot pull it, nor raise what its body dies with.
+        if value.is_unread_list()
+            && let ValueView::Seq(body) = value.view()
+            && !body.is_lazy()
+        {
+            self.reify_seq_body(&body)?;
+            return Ok(value);
+        }
         let Some(body) = plain_seq_body(&value, item) else {
             return Ok(value);
         };

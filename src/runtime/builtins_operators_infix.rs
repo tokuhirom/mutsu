@@ -164,6 +164,9 @@ impl Interpreter {
         {
             return self.infix_pair(op, Some(plain), args[0].clone(), &args[1], core_only);
         }
+        if let Some(answer) = self.infix_routine_shape(op, args, core_only)? {
+            return Ok(answer);
+        }
         // Hyper meta-operators called via their subroutine name, e.g.
         // `&infix:<<<+>>>(@a, @b)` / `&infix:<»+«>(@a, @b)`. Apply the inner
         // operator elementwise according to the dwim sides.
@@ -189,9 +192,6 @@ impl Interpreter {
         // Numeric operators whose only one-arg CORE candidate is `(\a)`: the lone
         // operand is numified as is (`infix:<+>($[1,2])` is 2), never spread.
         let is_one_arg_numify_op = matches!(op, "+" | "-" | "*" | "/" | "**" | "%" | "gcd" | "lcm");
-        // 1-arg Iterable gets flattened (like +@foo slurpy), but not for set operators
-        // which coerce their single argument to a QuantHash instead, nor for the
-        // numeric operators above
         // A multi-dimensional shaped array is a set operand through its
         // leaves, as in the operator form (`3 ∈ @c`, #14308).
         let leaves;
@@ -204,15 +204,11 @@ impl Interpreter {
         } else {
             args
         };
-        let args: Vec<Value> = if args.len() == 1 && !is_set_op && !is_one_arg_numify_op {
-            match args[0].view() {
-                ValueView::Array(items, ..) => items.to_vec(),
-                ValueView::Hash(map) if matches!(op, "andthen" | "notandthen" | "orelse") => map
-                    .iter()
-                    .map(|(k, v)| Value::value_pair(Value::str(k.clone()), v.clone()))
-                    .collect(),
-                _ => args.to_vec(),
-            }
+        // The list-taking operators read a lone iterable as their operands.
+        let args: Vec<Value> = if args.len() == 1
+            && matches!(op, "max" | "min" | "minmax" | "andthen" | "notandthen" | "orelse")
+        {
+            self.slurped_infix_operands(op, args)?
         } else {
             args.to_vec()
         };
@@ -270,6 +266,13 @@ impl Interpreter {
             return Ok(reduction_identity(op));
         }
         if args.len() == 1 {
+            if op == "minmax" {
+                return crate::runtime::minmax_bounds::minmax_of(args.iter());
+            }
+            // An undefined value has no place in the order.
+            if matches!(op, "max" | "min") && !crate::runtime::types::value_is_defined(&args[0]) {
+                return Ok(reduction_identity(op));
+            }
             if op == "(|)" || op == "∪" {
                 let arg0 = match args[0].view() {
                     ValueView::Scalar(inner) => inner,
