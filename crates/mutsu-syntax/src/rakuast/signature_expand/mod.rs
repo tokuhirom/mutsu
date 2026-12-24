@@ -255,7 +255,7 @@ fn expand_assigned(decl: &SignatureDecl, init: &SignatureInit) -> (Vec<Stmt>, Ex
     let mut stmts = Vec::new();
     // The plain targets are declared before the RHS runs, which already sees
     // them (`predeclare`); their element step below assigns into them.
-    let predeclared = predeclare::predeclared_names(decl, init);
+    let predeclared = predeclare::predeclared_names(decl);
     stmts.extend(predeclare::predeclarations(&predeclared, decl.declared_at));
     if is_binding {
         stmts.push(crate::ast::var_marks::bound_decl_group(tmp_decl));
@@ -499,7 +499,7 @@ fn expand_assigned(decl: &SignatureDecl, init: &SignatureInit) -> (Vec<Stmt>, Ex
             where_constraint: effective_where,
         };
         let decl = if binds_element {
-            crate::ast::var_marks::bound_decl_group(decl)
+            predeclare::bind_predeclared(decl, &predeclared)
         } else {
             predeclare::assign_into_predeclared(decl, &predeclared)
         };
