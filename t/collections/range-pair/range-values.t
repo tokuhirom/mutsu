@@ -3,7 +3,7 @@ use Test;
 # Arithmetic on a Range, the list of a string Range, and the sum of a large or
 # fractional Range (#23726).
 
-plan 46;
+plan 51;
 
 my role Marked { }
 my $marked = (2..5) but Marked;
@@ -43,8 +43,13 @@ is ('az'..'b').List.join(' '), 'az', 'a longer start before the end';
 is ('9'..'10').list.elems, 0, 'digits compare as strings';
 is ('09'..'1').list.join(' '), '09', '"09" is before "1"';
 is ('10'..'9').list.join(' '), '10', '"10" is before "9"';
-is ('1'..'10').list.join(' '), '1 2 3 4 5 6 7 8 9 10', '"1" to "10" counts';
-is (''..'').list.elems, 0, 'from an empty string to itself';
+is ('1'..'10').list.join(' '), '1', '"2" is after "10"';
+is ('1'..'20').list.join(' '), '1 2', '"3" is after "20"';
+is ('1'^..'10').list.join(' '), '2', 'the successor of an excluded start is there anyway';
+is ('aa'^..'bb').list.join(' '), 'ab bb', 'an excluded start of equal length';
+is ('aa'..^'bb').list.join(' '), 'aa ab ba bb', 'the last of an odometer stays';
+is ('aa'..^'aa').list.elems, 0, 'an excluded end that is the start';
+is (''..'').list.raku, '("",)', 'from an empty string to itself';
 
 is (3.Rat .. (10**100).Rat).sum, (3 .. 10**100).sum, 'the sum of a large range is exact';
 is (0.5 ..^ 3.5).sum, 4.5, 'with an excluded end';
