@@ -74,7 +74,7 @@ fn is_repeatable_stash_chain(expr: &Expr) -> bool {
 /// The stash key of the variable a scope records as `name` (`x` is `$x`), when
 /// a program can spell it.
 // Cost: O(l), l = the length of the name.
-fn stash_key(name: &str) -> Option<String> {
+pub(super) fn stash_key(name: &str) -> Option<String> {
     let bare = name.trim_start_matches(['@', '%']);
     let ident = bare.strip_prefix('*').unwrap_or(bare);
     let spelled = ident.starts_with(|c: char| c.is_alphabetic() || c == '_')
@@ -94,7 +94,7 @@ impl Compiler {
     /// The keys of the variables `stash` reaches from here, sorted. `None` for
     /// a stash that names no lexical scope of this compilation.
     // Cost: O(n log n), n = names the scopes declare.
-    fn stash_variable_keys(&self, stash: &str) -> Option<Vec<String>> {
+    pub(super) fn stash_variable_keys(&self, stash: &str) -> Option<Vec<String>> {
         let chain = self.full_scope_chain();
         let innermost = chain.len().checked_sub(1)?;
         let block_caller = self.in_immediate_block() && matches!(stash, "CALLER::" | "CALLERS::");
@@ -140,7 +140,7 @@ impl Compiler {
     /// answer the variable that reads it.
     // Cost: O(1), plus compiling `index`.
     pub(super) fn hold_stash_key(&mut self, index: &Expr) -> (u32, Expr) {
-        let name = format!("{KEY_SLOT}{}", self.code.constants.len());
+        let name = format!("{KEY_SLOT}{}", self.code.ops.len());
         self.compile_expr(index);
         let slot = self.alloc_local(&name);
         self.code.emit(OpCode::SetLocal(slot));
@@ -191,6 +191,15 @@ impl Compiler {
     ) -> bool {
         if matches!(index, Expr::Literal(_)) {
             return false;
+        }
+        // The key names a variable of the package or a dynamic, which the run
+        // time finds by name.
+        if matches!(stash, "OUR::" | "DYNAMIC::") && !matches!(value, Expr::IndexBindValue(_)) {
+            self.compile_expr(value);
+            self.compile_expr(index);
+            let scope_idx = self.code.add_constant(Value::str(stash.to_string()));
+            self.code.emit(OpCode::SymbolicDerefStore(scope_idx));
+            return true;
         }
         let store = |key: Expr| Expr::IndexAssign {
             target: Box::new(Expr::PseudoStash(stash.to_string())),
@@ -265,6 +274,9 @@ impl Compiler {
         operand: &Expr,
         wrap: impl Fn(Expr) -> Expr,
     ) -> bool {
+        if let Expr::SymbolicDeref { sigil, expr } = operand {
+            return self.compile_symbolic_name_store(sigil, expr, wrap);
+        }
         let Expr::Index { target, index, .. } = operand else {
             return false;
         };

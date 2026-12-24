@@ -698,6 +698,18 @@ impl Interpreter {
         let sigil = crate::vm::vm_value_helpers::const_str(code, sigil_idx).to_string();
         let name_val = self.stack.pop().unwrap_or(Value::NIL);
         let name = name_val.to_string_value();
+        // `OUR::{$key} = v` and `DYNAMIC::{$key} = v`: the key carries the sigil.
+        let (sigil, name) = match sigil.as_str() {
+            "OUR::" | "DYNAMIC::" => {
+                let scope = if sigil == "OUR::" { "OUR::" } else { "" };
+                let (sigil, bare) = match name.as_bytes().first() {
+                    Some(b'$' | b'@' | b'%' | b'&') => name.split_at(1),
+                    _ => ("", name.as_str()),
+                };
+                (sigil.to_string(), format!("{scope}{bare}"))
+            }
+            _ => (sigil, name.to_string()),
+        };
         // Stack: [value] (already below name)
         let raw_value = self.stack.pop().unwrap_or(Value::NIL);
         let store_name = match sigil.as_str() {
@@ -722,6 +734,20 @@ impl Interpreter {
                 &name,
                 crate::vm::vm_var_assign_typed::normalize_scalar_assignment_value(raw_value),
             )
+        } else if matches!(sigil.as_str(), "@" | "%") {
+            // A list assignment: into the container there is, else a new one.
+            if let Some(existing) = self.get_env_with_main_alias(&store_name)
+                && let Some(stored) = self
+                    .store_into_aggregate_lvalue(&existing.deref_container(), raw_value.clone())?
+            {
+                self.stack.push(stored);
+                return Ok(());
+            }
+            if sigil == "@" {
+                crate::runtime::utils::coerce_to_array(raw_value)
+            } else {
+                self.coerce_object_to_hash(raw_value)
+            }
         } else {
             raw_value
         };
