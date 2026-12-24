@@ -94,7 +94,7 @@ impl Compiler {
             is_export: false,
             export_tags: Vec::new(),
             custom_traits: Vec::new(),
-            has_initializer: true,
+            has_initializer: false,
             constant: None,
             bind: Some(BindKind::Scalar),
             where_constraint: None,
