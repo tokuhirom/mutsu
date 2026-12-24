@@ -163,7 +163,7 @@ pub fn values_identical(left: &Value, right: &Value) -> bool {
         (ValueView::Array(a, _), ValueView::Array(b, _)) => {
             crate::gc::Gc::ptr_eq(&a, &b) || a.which_id.get() == b.which_id.get()
         }
-        (ValueView::Seq(a), ValueView::Seq(b)) => std::sync::Arc::ptr_eq(&a, &b),
+        (ValueView::Seq(a), ValueView::Seq(b)) => a.is_same_object(&b),
         (ValueView::Slip(a), ValueView::Slip(b)) => {
             // Empty is a singleton semantic value in Raku even when represented
             // by distinct empty Slip allocations.

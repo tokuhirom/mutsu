@@ -141,6 +141,7 @@ static CTORS: &[(&str, CtorFn, bool, bool)] = &[
     ("buf64", Interpreter::ctor_buf, false, true),
     ("buf8", Interpreter::ctor_buf, false, true),
     ("utf16", Interpreter::ctor_utf8, false, true),
+    ("utf32", Interpreter::ctor_utf8, false, true),
     ("utf8", Interpreter::ctor_utf8, false, true),
 ];
 
