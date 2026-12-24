@@ -1057,7 +1057,11 @@ impl Compiler {
                     || has_rw && !has_copy && Self::choice_has_bare_operand(iterable)
                     || self.is_element_loop_source(iterable),
                 param_sigilless: param_def.as_ref().is_some_and(|d| d.sigilless),
-                param_raw: has_raw && !has_rw && !has_copy,
+                param_raw: !rw_block
+                    && param_def.as_ref().is_some_and(|d| {
+                        d.traits.iter().any(|t| t == "raw")
+                            && !d.traits.iter().any(|t| t == "rw" || t == "copy")
+                    }),
                 failed_source: self.for_failed_source(iterable),
                 topic_alias_unobservable: super::for_topic_alias::topic_alias_unobservable(
                     &loop_body,

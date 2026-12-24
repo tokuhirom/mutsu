@@ -1397,6 +1397,9 @@ impl Interpreter {
             .any(|pd| {
                 pd.sub_signature.is_some()
                     || pd.outer_sub_signature.is_some()
+                    // The binder makes the list or Capture.
+                    || pd.slurpy
+                    || pd.double_slurpy
                     // The binder checks the element.
                     || pd.type_constraint.is_some()
                     || pd.where_constraint.is_some()
