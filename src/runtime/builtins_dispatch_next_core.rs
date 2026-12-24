@@ -74,7 +74,25 @@ impl Interpreter {
         let ValueView::Instance { attributes, .. } = invocant.view() else {
             return None;
         };
-        // The handle classes' handlers work on the attributes, whatever the
+        // A handle's row checks the class of its invocant and prints on the
+        // handle it is given: it gets a view of the instance (the same cell)
+        // as the built-in class. `open` answers its invocant, so it keeps the
+        // user's class and goes the way below.
+        if name != "open"
+            && let Some(handle_class) = self
+                .types
+                .class_mro(receiver_class)
+                .iter()
+                .find(|class| {
+                    super::builtins_dispatch_next::is_native_io_handle_class(class.as_str())
+                })
+                .copied()
+        {
+            let plain =
+                Value::instance_sharing_cell(&attributes, handle_class, attributes.instance_id());
+            return Some(self.call_method_with_values(plain, name, args.to_vec()));
+        }
+        // These classes' handlers work on the attributes, whatever the
         // instance's class is.
         if self.is_native_method(receiver_class, name) {
             return Some(
