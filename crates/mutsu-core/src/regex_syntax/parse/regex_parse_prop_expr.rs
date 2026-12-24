@@ -10,6 +10,7 @@
 
 use super::regex_parse::split_prop_args;
 use super::regex_parser::RegexParser;
+use crate::regex_syntax::RegexParseMode;
 use super::*;
 
 /// Whether the argument text of a property test has to be evaluated.
