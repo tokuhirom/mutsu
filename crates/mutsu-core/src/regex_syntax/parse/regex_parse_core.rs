@@ -3746,10 +3746,11 @@ impl RegexParser<'_> {
                                         // <!:PropName> — zero-width negative Unicode property assertion
                                         let (name, inner_neg) =
                                             strip_inner_prop_negation(prop_name);
-                                        RegexAtom::UnicodePropAssert {
-                                            name: name.to_string(),
-                                            negated: !inner_neg,
-                                        }
+                                        self.property_expression_assertion(name, !inner_neg, mode)
+                                            .unwrap_or_else(|| RegexAtom::UnicodePropAssert {
+                                                name: name.to_string(),
+                                                negated: !inner_neg,
+                                            })
                                     } else if (trimmed.starts_with("?@")
                                         || trimmed.starts_with("!@"))
                                         && mode == RegexParseMode::Validate
@@ -4032,11 +4033,17 @@ impl RegexParser<'_> {
                                                 continue;
                                             }
                                         } else {
-                                            let (pname, pargs) = split_prop_args(prop_name);
-                                            RegexAtom::UnicodeProp {
-                                                name: pname.to_string(),
-                                                negated: true,
-                                                args: pargs.map(|s| s.to_string()),
+                                            if let Some(pattern) = self
+                                                .property_expression_pattern(prop_name, true, mode)
+                                            {
+                                                RegexAtom::Group(pattern)
+                                            } else {
+                                                let (pname, pargs) = split_prop_args(prop_name);
+                                                RegexAtom::UnicodeProp {
+                                                    name: pname.to_string(),
+                                                    negated: true,
+                                                    args: pargs.map(|s| s.to_string()),
+                                                }
                                             }
                                         }
                                     } else if let Some(prop_name) = trimmed.strip_prefix(':') {
@@ -4056,11 +4063,17 @@ impl RegexParser<'_> {
                                             }
                                         } else {
                                             // <:PropName> — single Unicode property assertion
-                                            let (pname, pargs) = split_prop_args(prop_name);
-                                            RegexAtom::UnicodeProp {
-                                                name: pname.to_string(),
-                                                negated: false,
-                                                args: pargs.map(|s| s.to_string()),
+                                            if let Some(pattern) = self
+                                                .property_expression_pattern(prop_name, false, mode)
+                                            {
+                                                RegexAtom::Group(pattern)
+                                            } else {
+                                                let (pname, pargs) = split_prop_args(prop_name);
+                                                RegexAtom::UnicodeProp {
+                                                    name: pname.to_string(),
+                                                    negated: false,
+                                                    args: pargs.map(|s| s.to_string()),
+                                                }
                                             }
                                         }
                                     } else if trimmed.starts_with('+') || trimmed.starts_with('-') {
@@ -4366,10 +4379,11 @@ impl RegexParser<'_> {
                                         // (the positive twin of `<!:PropName>` above).
                                         let (name, inner_neg) =
                                             strip_inner_prop_negation(prop_name);
-                                        RegexAtom::UnicodePropAssert {
-                                            name: name.to_string(),
-                                            negated: inner_neg,
-                                        }
+                                        self.property_expression_assertion(name, inner_neg, mode)
+                                            .unwrap_or_else(|| RegexAtom::UnicodePropAssert {
+                                                name: name.to_string(),
+                                                negated: inner_neg,
+                                            })
                                     } else if trimmed
                                         .strip_prefix('?')
                                         .map(|n| n.strip_prefix('.').unwrap_or(n))

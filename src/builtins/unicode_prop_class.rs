@@ -7,13 +7,26 @@
 //! `^\p{...}$` with the `regex` crate and matching a one-character string
 //! (#10439). Both read the same `regex-syntax` Unicode tables, so the answers
 //! are identical.
+//!
+//! The General_Category classes (`Ll`, `Letter`, `General_Category=Nd`) are
+//! the exception: they come from the table `.uniprop` reads, which is of a
+//! newer Unicode version (#23725).
 
+use crate::builtins::unicode_gc::{GeneralCategory, general_category};
+use crate::runtime::uniprop_value_names::category_members;
 use regex_syntax::hir::{Class, HirKind};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-type Ranges = Rc<[(char, char)]>;
+/// What a property name resolves to.
+#[derive(Clone)]
+enum Members {
+    /// A set of General_Category values ([`GeneralCategory::mask`]).
+    Categories(u32),
+    /// Sorted codepoint ranges.
+    Ranges(Rc<[(char, char)]>),
+}
 
 thread_local! {
     /// Resolved classes by property text; `None` records a name
@@ -22,10 +35,30 @@ thread_local! {
     /// Thread-local, like the compiled-regex caches it replaces: these are
     /// per-character hot paths (`.uniprop`, UAX #29 segmentation) a lock would
     /// sit in.
-    static CLASSES: RefCell<HashMap<String, Option<Ranges>>> = RefCell::new(HashMap::new());
+    static CLASSES: RefCell<HashMap<String, Option<Members>>> = RefCell::new(HashMap::new());
 }
 
-fn resolve(prop: &str) -> Option<Ranges> {
+/// The categories `prop` names, as a set of [`GeneralCategory::mask`] bits.
+// Cost: O(V * m), V = General_Category values and groups, m = chars of `prop`.
+fn category_set(prop: &str) -> Option<u32> {
+    let name = prop.strip_prefix("General_Category=").unwrap_or(prop);
+    let members = category_members(name)?;
+    Some(
+        members
+            .iter()
+            .filter_map(|member| GeneralCategory::from_name(member))
+            .fold(0, |set, category| set | category.mask()),
+    )
+}
+
+fn resolve(prop: &str) -> Option<Members> {
+    if let Some(set) = category_set(prop) {
+        return Some(Members::Categories(set));
+    }
+    resolve_ranges(prop).map(Members::Ranges)
+}
+
+fn resolve_ranges(prop: &str) -> Option<Rc<[(char, char)]>> {
     let hir = regex_syntax::Parser::new()
         .parse(&format!(r"\p{{{prop}}}"))
         .ok()?;
@@ -55,7 +88,7 @@ fn resolve(prop: &str) -> Option<Ranges> {
 pub(crate) fn in_property_class(prop: &str, c: char) -> Option<bool> {
     CLASSES.with(|cache| {
         let mut cache = cache.borrow_mut();
-        let ranges = match cache.get(prop) {
+        let members = match cache.get(prop) {
             Some(entry) => entry.clone(),
             None => {
                 let entry = resolve(prop);
@@ -63,6 +96,10 @@ pub(crate) fn in_property_class(prop: &str, c: char) -> Option<bool> {
                 entry
             }
         }?;
+        let ranges = match members {
+            Members::Categories(set) => return Some(general_category(c).in_mask(set)),
+            Members::Ranges(ranges) => ranges,
+        };
         Some(
             ranges
                 .binary_search_by(|&(lo, hi)| {
@@ -95,14 +132,8 @@ mod tests {
             "Grapheme_Cluster_Break=SpacingMark",
             "Script=Latin",
             "Script=Han",
-            "General_Category=Nd",
-            "Nd",
-            "Letter",
-            "Punctuation",
             "Uppercase",
             "Ideographic",
-            "Zl",
-            "Zp",
             "Grapheme_Cluster_Break=LF",
             "Grapheme_Cluster_Break=CR",
         ] {
@@ -119,6 +150,25 @@ mod tests {
                     c as u32
                 );
             }
+        }
+    }
+
+    #[test]
+    fn a_category_class_is_the_category_uniprop_reports() {
+        use crate::builtins::unicode_gc::general_category;
+        for c in (0..=0x10FFFFu32).step_by(3).filter_map(char::from_u32) {
+            let category = general_category(c).as_str();
+            assert_eq!(in_property_class(category, c), Some(true), "{c:?}");
+            assert_eq!(
+                in_property_class("Letter", c),
+                Some(category.starts_with('L')),
+                "{c:?}"
+            );
+            assert_eq!(
+                in_property_class("General_Category=Nd", c),
+                Some(category == "Nd"),
+                "{c:?}"
+            );
         }
     }
 
