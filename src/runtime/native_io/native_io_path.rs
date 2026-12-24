@@ -1,3 +1,5 @@
+use super::io_spec_kind::SpecKind;
+use super::io_spec_lexical;
 use super::*;
 use crate::value::AttrMap;
 
@@ -35,7 +37,7 @@ impl Interpreter {
             .get("path")
             .map(|v| v.to_string_value())
             .unwrap_or_default();
-        let (_, _, bname) = Self::io_path_parts_spec(&p, attributes);
+        let (_, _, bname) = io_spec_lexical::split(Self::io_path_spec_kind(attributes), &p);
         let bname_val = Value::str(bname.clone());
         if crate::runtime::str_numeric::parse_raku_str_to_numeric(&bname).is_some() {
             // Coerce the basename to its natural numeric (so "3.5" -> Rat,
@@ -130,9 +132,18 @@ impl Interpreter {
             .get("path")
             .map(|v| v.to_string_value())
             .unwrap_or_default();
-        let path_buf = self.resolve_io_path_buf(attributes, &p);
         let completely = crate::runtime::call_helpers::named_bool(args, "completely");
-        let resolved = match crate::runtime::native_io::resolve::resolve_io_path(&path_buf, completely, &p) {
+        let kind = Self::io_path_spec_kind(attributes);
+        let absolute = self.io_path_absolute_str(attributes, None);
+        let (volume, _, _) = io_spec_lexical::splitpath(kind, &absolute, true);
+        let foreign = kind != SpecKind::platform() && (kind == SpecKind::Win32 || !volume.is_empty());
+        let walked = if foreign {
+            crate::runtime::native_io::resolve::resolve_foreign_path(kind, &absolute, completely)
+        } else {
+            let path_buf = self.resolve_io_path_buf(attributes, &p);
+            crate::runtime::native_io::resolve::resolve_io_path(&path_buf, completely, &p)
+        };
+        let resolved = match walked {
             Ok(r) => r,
             Err(err) => {
                 // rakudo's message renders the `IO::Path` itself with `.raku`,
@@ -146,12 +157,11 @@ impl Interpreter {
                 ));
             }
         };
-        // A resolved path is absolute, so its CWD becomes the volume root
-        // (the SPEC's dir separator on POSIX).
+        // A resolved path is absolute, so its CWD becomes the volume root.
         let mut new_attrs = attributes.clone();
         new_attrs.insert("path".to_string(), Value::str(resolved));
-        let sep = Self::io_path_sep(attributes).to_string();
-        new_attrs.insert("cwd".to_string(), Value::str(sep));
+        let root = format!("{volume}{}", Self::io_path_sep(attributes));
+        new_attrs.insert("cwd".to_string(), Value::str(root));
         Ok(Value::make_instance(class_name, new_attrs))
     }
 

@@ -1893,10 +1893,7 @@ impl Interpreter {
             ) if Self::is_io_path_lexical_class(cn_a.as_str())
                 && Self::is_io_path_lexical_class(cn_b.as_str()) =>
             {
-                let (path_a, cwd_a) = io_path_attrs_for_accepts(&attrs_a);
-                let (path_b, cwd_b) = io_path_attrs_for_accepts(&attrs_b);
-                io_path_cleanup_absolute(&path_a, &cwd_a)
-                    == io_path_cleanup_absolute(&path_b, &cwd_b)
+                Interpreter::io_path_accepts_key(&attrs_a.as_map()) == Interpreter::io_path_accepts_key(&attrs_b.as_map())
             }
             // Cool ~~ IO::Path: convert LHS to string, compare by cleanup.absolute
             (
@@ -1920,12 +1917,7 @@ impl Interpreter {
                 ) =>
             {
                 let lhs_str = left.to_string_value();
-                let (path_b, cwd_b) = io_path_attrs_for_accepts(&attrs_b);
-                let cwd = std::env::current_dir()
-                    .map(|p| p.to_string_lossy().to_string())
-                    .unwrap_or_else(|_| ".".to_string());
-                io_path_cleanup_absolute(&lhs_str, &cwd)
-                    == io_path_cleanup_absolute(&path_b, &cwd_b)
+                Interpreter::io_path_accepts_key_of_str(&lhs_str) == Interpreter::io_path_accepts_key(&attrs_b.as_map())
             }
             // Signature ~~ Signature: s1 ACCEPTS s2
             (
@@ -2271,17 +2263,6 @@ fn io_path_attrs_for_accepts(
                 .unwrap_or_else(|_| ".".to_string())
         });
     (path, cwd)
-}
-
-/// Normalize an IO path: cleanup + absolute.
-fn io_path_cleanup_absolute(path: &str, cwd: &str) -> String {
-    let cleaned = crate::runtime::Interpreter::cleanup_io_path_lexical(path);
-    if std::path::Path::new(&cleaned).is_absolute() {
-        cleaned
-    } else {
-        let abs = std::path::PathBuf::from(cwd).join(&cleaned);
-        crate::runtime::Interpreter::cleanup_io_path_lexical(abs.to_string_lossy().as_ref())
-    }
 }
 
 /// Check if a value is list-like (Array, Seq, Slip).
