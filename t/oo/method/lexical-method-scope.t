@@ -1,6 +1,6 @@
 use Test;
 
-plan 32;
+plan 34;
 
 # A `my method` is a routine lexical to the class body.
 {
@@ -118,4 +118,11 @@ throws-like 'my class C { my method hidden { } }; C.hidden', X::Method::NotFound
     my class Y does P[2] { }
     is X.m, 1, 'a my method of a parameterized role';
     is Y.m, 2, '... for each argument';
+}
+
+# Outside a class
+{
+    my method named($s: $y) { self ~ $s ~ $y }
+    is named(3, 4), '334', 'a my method outside a class binds self and its named invocant';
+    is 5.&named(6), '556', '... also as .&name';
 }
