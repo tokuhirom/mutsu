@@ -53,9 +53,17 @@ impl Interpreter {
         }
 
         let (main_package, main_name) = self.run_main_routine_name(&main);
-        let candidates = self.collect_cli_candidates(&main_name);
+        let mut candidates = self.collect_cli_candidates(&main_name);
+        let lexical = lexical_candidates(&main, &main_name, &candidates);
+        let handed = lexical.is_some().then_some(&main);
+        let usage_candidates = match lexical {
+            Some(lexical) => {
+                candidates = lexical;
+                self.usage_candidates_of(&candidates)
+            }
+            None => self.usage_candidates(&main_package, &main_name, candidates.first()),
+        };
         self.warn_rw_main_params(&candidates);
-        let usage_candidates = self.usage_candidates(&main_package, &main_name, candidates.first());
         let usage_text = self.generate_usage(&usage_candidates, None);
         self.set_usage_var(&usage_text);
 
@@ -70,7 +78,8 @@ impl Interpreter {
         } else {
             self.default_args_to_capture(&main_arg_strings(&args_val), &candidates)?
         };
-        if let MainDispatch::Called = self.dispatch_main_args(&main_name, &candidates, &parsed)? {
+        if let MainDispatch::Called = self.dispatch_main_args((&main_name, handed), &candidates, &parsed)?
+        {
             return Ok(());
         }
 
@@ -163,6 +172,7 @@ impl Interpreter {
         let words = args.get(1).map(main_arg_strings).unwrap_or_default();
         let (_, main_name) = self.run_main_routine_name(&main);
         let candidates = self.collect_cli_candidates(&main_name);
+        let candidates = lexical_candidates(&main, &main_name, &candidates).unwrap_or(candidates);
         Ok(self.default_args_to_capture(&words, &candidates)?.to_capture())
     }
 
@@ -175,7 +185,10 @@ impl Interpreter {
         let main = args.first().cloned().unwrap_or(Value::NIL);
         let (package, name) = self.run_main_routine_name(&main);
         let candidates = self.collect_cli_candidates(&name);
-        let usage_candidates = self.usage_candidates(&package, &name, candidates.first());
+        let usage_candidates = match lexical_candidates(&main, &name, &candidates) {
+            Some(lexical) => self.usage_candidates_of(&lexical),
+            None => self.usage_candidates(&package, &name, candidates.first()),
+        };
         let first = args
             .iter()
             .skip(1)
@@ -199,6 +212,30 @@ impl Interpreter {
         self.control.exit_code = code;
         Ok(())
     }
+}
+
+/// The candidates of the code value `main`, when it is not the routine `name`
+/// finds: a `my sub` of a routine or a block, or an anonymous sub. Running one
+/// of them calls the value, with the lexicals it closed over.
+// Cost: O(c * l + b), c = candidates of `main`, l = `live`, b = the size of
+// their bodies.
+fn lexical_candidates(main: &Value, name: &str, live: &[FunctionDef]) -> Option<Vec<FunctionDef>> {
+    let ValueView::Sub(data) = main.view() else {
+        return None;
+    };
+    let codes = Interpreter::captured_dispatch_candidates(&data)
+        .unwrap_or_else(|| vec![main.clone()]);
+    let is_live = |code: &Value| {
+        live.iter()
+            .any(|live| super::resolution_call_sub::is_same_candidate(code, live))
+    };
+    if codes.iter().all(is_live) {
+        return None;
+    }
+    codes
+        .iter()
+        .map(|code| super::dispatch_proto_dispatchee::dispatchee_function_def(code, name))
+        .collect()
 }
 
 /// The arguments in the `Capture` an `ARGS-TO-CAPTURE` returned, the named

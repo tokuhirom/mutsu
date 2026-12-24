@@ -75,8 +75,8 @@ impl Interpreter {
         self.run_main(main, Value::NIL)
     }
 
-    /// Call the routine `name` with `parsed`, if one of its `candidates`
-    /// accepts them. When none does, the values of options given once are
+    /// Call the routine `name`, or the code value that stands for it, with
+    /// `parsed`, if one of its `candidates` accepts them. When none does, the values of options given once are
     /// tried as one-element lists, for the array parameters (`:@files`) that
     /// a single `--files=x` is meant for.
     // Cost: O(c * p) plus the `where` clauses and the call, c = candidates,
@@ -84,7 +84,7 @@ impl Interpreter {
     // given once that a candidate takes as a list.
     pub(super) fn dispatch_main_args(
         &mut self,
-        name: &str,
+        (name, code): (&str, Option<&Value>),
         candidates: &[FunctionDef],
         parsed: &ParsedMainArgs,
     ) -> Result<MainDispatch, RuntimeError> {
@@ -119,16 +119,21 @@ impl Interpreter {
         // runs it first, as rakudo's `RUN-MAIN` calls `&MAIN` itself: run the
         // proto through the VM (it closes over its module's lexicals), and its
         // `{*}` dispatches to the candidate.
-        let result = match self.vm_try_run_nontrivial_proto_body(
-            name,
-            args.clone(),
-            &CompiledFns::default(),
-            &crate::runtime::call_site::CallSite::none(),
-        ) {
-            Some(result) => result,
-            None if accepted.len() == 1 => self.call_routine_def(first, args),
+        let proto_result = match code {
+            Some(_) => None,
+            None => self.vm_try_run_nontrivial_proto_body(
+                name,
+                args.clone(),
+                &CompiledFns::default(),
+                &crate::runtime::call_site::CallSite::none(),
+            ),
+        };
+        let result = match (proto_result, code) {
+            (Some(result), _) => result,
+            (None, Some(code)) => self.vm_call_on_value(code.clone(), args, None),
+            (None, None) if accepted.len() == 1 => self.call_routine_def(first, args),
             // Which of them is the closest is the multi dispatcher's to say.
-            None => self.call_function(name, args),
+            (None, None) => self.call_function(name, args),
         };
         // rakudo's `RUN-MAIN` SINKS whatever `MAIN` returns
         // (`roast/S06-other/main.t`'s "MAIN return value is sunk"), so a `MAIN`

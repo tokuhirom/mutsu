@@ -64,6 +64,17 @@ impl Interpreter {
             .collect()
     }
 
+    /// The usage lines of the candidates of a routine known only as a value.
+    // Cost: O(c), c = candidates.
+    pub(super) fn usage_candidates_of(&self, defs: &[FunctionDef]) -> Vec<UsageCandidate> {
+        defs.iter()
+            .map(|def| UsageCandidate {
+                def: Arc::new(def.clone()),
+                doc_key: format!("&{}", def.name),
+            })
+            .collect()
+    }
+
     /// Build the usage message for `candidates`. With `first_positional`
     /// (the first positional argument of the failed dispatch), candidates
     /// whose first parameter is a literal accepting it are preferred, so a
