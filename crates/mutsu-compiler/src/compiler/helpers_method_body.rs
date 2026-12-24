@@ -104,6 +104,7 @@ impl Compiler {
         method_compiler.set_current_package(package_name.to_string());
         method_compiler.current_distribution = self.current_distribution.clone();
         method_compiler.lexically_in_method = true;
+        method_compiler.wraps_method_body = true;
         // A method declared in a fatal scope fatalizes its call results, and
         // so does one whose own body holds `use fatal` anywhere (#19910).
         method_compiler.fatalize_calls =

@@ -1821,6 +1821,12 @@ pub struct Compiler {
     /// plain `sub` has no such implicit slurpy, so `%_` there only works as a
     /// per-block placeholder and may not appear in a nested signature-less block.
     pub lexically_in_method: bool,
+    /// The code being compiled is the body of a method itself, not of a
+    /// routine or block inside one.
+    pub is_method_body: bool,
+    /// The routine body compiled from here is a method's
+    /// ([`Self::is_method_body`] of its own compiler).
+    pub wraps_method_body: bool,
     /// Whether the current closure body is an ordinary nested block that must
     /// read an enclosing method's implicit `%_` instead of its own legacy
     /// placeholder. This is set only while compiling that closure and is
@@ -2646,6 +2652,8 @@ impl Compiler {
             eval_context_dead_routine: false,
             lexically_in_block: false,
             lexically_in_method: false,
+            is_method_body: false,
+            wraps_method_body: false,
             capture_enclosing_method_named_args: false,
             raw_list_elem_terminal: false,
             do_stmt_yields_value: false,

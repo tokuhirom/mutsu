@@ -293,7 +293,7 @@ impl Compiler {
                     && !self.enclosing_underscore_implicit
                     // A method body has its declaring scope's variables in its
                     // capture, by name (`declared_method_capture_envs`).
-                    && !(self.is_routine && self.lexically_in_method)
+                    && !self.is_method_body
                 {
                     if (self.is_routine || self.enclosing_args_past_routine)
                         && let Some(depth) = self.outers_declaring_depth("@_")

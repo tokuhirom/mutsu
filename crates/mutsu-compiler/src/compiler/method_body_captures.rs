@@ -130,6 +130,7 @@ impl Compiler {
             method_compiler.set_current_package(package_name.to_string());
             method_compiler.current_distribution = self.current_distribution.clone();
             method_compiler.lexically_in_method = true;
+            method_compiler.wraps_method_body = true;
             let cc = method_compiler.compile_routine_closure_body(
                 &method_params,
                 &effective_param_defs,
