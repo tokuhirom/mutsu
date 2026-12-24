@@ -162,6 +162,7 @@ fn expand_bare(decl: &SignatureDecl) -> Vec<Stmt> {
         stmts.push(Stmt::VarDecl {
             marks: crate::ast::var_marks::VarMarks {
                 signature_element: true,
+                declared_at: decl.declared_at,
                 ..Default::default()
             },
             anonymous: false,
@@ -255,7 +256,7 @@ fn expand_assigned(decl: &SignatureDecl, init: &SignatureInit) -> (Vec<Stmt>, Ex
     // The plain targets are declared before the RHS runs, which already sees
     // them (`predeclare`); their element step below assigns into them.
     let predeclared = predeclare::predeclared_names(decl, init);
-    stmts.extend(predeclare::predeclarations(&predeclared));
+    stmts.extend(predeclare::predeclarations(&predeclared, decl.declared_at));
     if is_binding {
         stmts.push(crate::ast::var_marks::bound_decl_group(tmp_decl));
     } else {
@@ -470,6 +471,7 @@ fn expand_assigned(decl: &SignatureDecl, init: &SignatureInit) -> (Vec<Stmt>, Ex
             marks: crate::ast::var_marks::VarMarks {
                 sigilless_decl: binds_element && dvar.sigilless,
                 signature_element: true,
+                declared_at: decl.declared_at,
                 // The same marks `my \a := $x` carries
                 // (`rakuast::sigilless_lower::build_sigilless_bind_stmt`): the compiler learns
                 // before compiling the declaration that this bind's target is
@@ -570,6 +572,7 @@ mod destructure_group_tests {
             has_nested_group: false,
             init,
             group_traits: Default::default(),
+            declared_at: Default::default(),
         }
     }
 
