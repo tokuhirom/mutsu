@@ -41,6 +41,30 @@ pub(crate) struct HoistPendingCell {
     /// What the env held under the name before the cell: the enclosing
     /// variable a loop's or branch's exit puts back.
     shadowed: Option<Value>,
+    /// What a sub of the scope stored in the cell before the declaration's
+    /// reset emptied it.
+    early: Option<Value>,
+}
+
+/// The value of `cell`, unless it is still the empty container of a variable
+/// that nothing was stored in.
+// Cost: O(1).
+fn stored_early(cell: &Gc<ContainerCell>) -> Option<Value> {
+    let value = Value::container_ref(cell.clone()).into_deref();
+    let untouched = match value.view() {
+        ValueView::Array(items, ..) => items.is_empty(),
+        ValueView::Hash(map) => map.is_empty(),
+        _ => value.is_nil() || value.is_any_type_object(),
+    };
+    (!untouched).then_some(value)
+}
+
+impl HoistPendingCell {
+    /// What the variable holds after a declaration without an initializer.
+    // Cost: O(1).
+    pub(super) fn take_early(&mut self) -> Option<Value> {
+        self.early.take().or_else(|| stored_early(&self.cell))
+    }
 }
 
 impl Interpreter {
@@ -91,6 +115,7 @@ impl Interpreter {
             unit_key: unit_key.to_string(),
             name: name.to_string(),
             shadowed,
+            early: None,
         });
         Some(boxed)
     }
@@ -175,11 +200,12 @@ impl Interpreter {
         let Some(pending) = self
             .lexicals
             .hoist_pending_cells
-            .iter()
+            .iter_mut()
             .find(|p| Gc::ptr_eq(&p.cell, &cur))
         else {
             return false;
         };
+        pending.early = stored_early(&pending.cell);
         Value::store_through_cell(&pending.cell, default);
         let boxed = Value::container_ref(pending.cell.clone());
         self.mark_fresh_held_slot_cell_declared_untyped(code, slot, &boxed, name);
@@ -368,6 +394,7 @@ impl crate::runtime::lexical_state::LexicalState {
             unit_key: String::new(),
             name: name.to_string(),
             shadowed: None,
+            early: None,
         });
     }
 

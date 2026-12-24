@@ -766,7 +766,7 @@ impl Interpreter {
         // then the value moves into that cell.
         if !self.lexicals.hoist_pending_cells.is_empty()
             && self.vardecl_context().get()
-            && let Some(pending) = self.take_hoist_pending_cell(idx as usize)
+            && let Some(mut pending) = self.take_hoist_pending_cell(idx as usize)
         {
             // A `:=` declaration binds the slot to another container (a
             // Proxy, a capture's value): there is no value to move into the
@@ -777,8 +777,19 @@ impl Interpreter {
                     self.stack.last().map(Value::view),
                     Some(ValueView::VarRef { .. })
                 );
+            // `f(); my $x; sub f { $x = 4 }`: a declaration without an
+            // initializer keeps what the sub stored (#23696).
+            let early = (!is_bind && !self.explicit_initializer_context().get())
+                .then(|| pending.take_early())
+                .flatten();
             self.exec_set_local_op_body(code, idx)?;
             self.adopt_hoist_pending_cell(code, idx as usize, pending, is_bind);
+            if let Some(early) = early
+                && let Some(ValueView::ContainerRef(cell)) =
+                    self.locals.get(idx as usize).map(Value::view)
+            {
+                Value::store_through_cell(&cell, &early);
+            }
             return Ok(());
         }
         self.exec_set_local_op_body(code, idx)
