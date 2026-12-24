@@ -328,6 +328,14 @@ impl Interpreter {
             }
             _ => None,
         });
+        if let Some(positional) = subscript_is_positional
+            && let Some(part) =
+                crate::vm::vm_capture_element_store::capture_part(&args[0], positional)
+        {
+            let mut args = args.to_vec();
+            args[0] = part;
+            return self.builtin_subscript_adverb(&args);
+        }
         let index =
             self.itemized_as_single_subscript(index, subscript_is_positional == Some(true))?;
         // An index outside a shaped array is an error here too, except that a
