@@ -46,6 +46,11 @@ handler. The kinds are the ones signatures use:
 | `Whole` | `**@x` | the arguments as they are |
 | `Capture`, `Code`, `Named` | `\|c`, `&f`, `:$x` | as named |
 
+"The elements" is a sequence that is pulled, never a list that was read in advance. Binding pulls
+nothing: `first` on an infinite list stops where it finds its element, and a `Seq` is consumed by the
+handler that iterates it, once. A handler that needs every element (`sort`, `reverse`, `elems`) asks
+for them, and that request is where a lazy list is refused with `X::Cannot::Lazy`.
+
 **D2. One binder applies them.** It picks the candidate as rakudo does (arity, then type), binds,
 and raises the error rakudo raises when nothing fits. A handler gets bound values. It cannot reach
 the raw argument list.
@@ -61,9 +66,27 @@ the same path as a list.
 speed on native types are the expected case).
 
 **D5. The matrix is a test.** The generator and rakudo's output are committed, and the suite runs
-mutsu against them. Cells that fail today are listed; a listed cell that starts to pass must be
-taken off the list, and no cell may be added. The list is to become empty and is then deleted.
-Methods with the same names, and the list operators, are in the matrix too.
+mutsu against them. Methods with the same names, and the list operators, are in the matrix too. So
+is laziness: an infinite source that counts how many elements were pulled, a `Seq` given to two
+calls, a `gather` that prints. A first try of twelve such cases found four that differ in v2.0.0:
+`head` and `skip` of a mapped infinite range return nothing, `reverse` does not refuse it, and `sum`
+reads a consumed `Seq` again.
+
+A cell where mutsu differs is in one of two lists:
+
+- **Accepted**, for good: the entry names its section of `docs/rakudo-divergences.md`. A bug of
+  rakudo that mutsu does not copy is recorded there first, by that page's own rules.
+- **Open**, for now: the entry names an issue. An open cell that starts to pass must be taken off.
+
+A pull request that adds a routine or a shape may add open cells for the new row or column. No other
+pull request may add one, so the list can only shrink for what is already covered.
+
+rakudo's output is written by the generator alone, with the release named in `.rakudo-version`. The
+pull request that raises the release runs it again. Cells whose expected output changed show in the
+diff and are handled like new ones.
+
+Cost in CI: mutsu runs the 1,919 cells in under two seconds on one core (v2.0.0, 70 short
+programs). rakudo does not run in CI.
 
 ## Order of work
 
