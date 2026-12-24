@@ -36,7 +36,7 @@ use super::Interpreter;
 #[derive(Clone, Default, Debug)]
 pub(crate) struct OurVarTable {
     /// The variables, keyed by their (package-qualified) store spelling.
-    /// Append-only: a key is never removed.
+    /// A key goes only when its symbol is deleted from the package's stash.
     vars: ShardedMap<String, Value>,
     /// The UNQUALIFIED spelling (`@words`, `$x`) of every key ever stored in
     /// `vars` — the sigil plus the segment after the last `::`.
@@ -49,8 +49,7 @@ pub(crate) struct OurVarTable {
     /// stored key and the whole walk can be skipped — which is the common case
     /// even in a module that does declare `our` variables (#7571).
     ///
-    /// Append-only, exactly like `vars`, so a membership test can never be
-    /// stale.
+    /// Append-only, so a name that is absent never was in `vars`.
     unqualified: Arc<FxHashSet<Symbol>>,
     /// The bare keys (`a`, `@arr`, `%h`) of `vars`: the file-scope `our`
     /// variables, whose package-qualified spelling collapses to the bare name.
@@ -85,13 +84,46 @@ pub(crate) struct OurVarTable {
     /// `&CORE::none`). A call of such a name that no user declaration
     /// shadows calls the bound routine (#18779). Append-only, like `vars`.
     core_bound_routines: Arc<FxHashSet<Symbol>>,
+    /// The stash members (`Pkg::$x`, `Pkg::&f`, `Pkg::Type`) a program deleted
+    /// from their package's stash. A store to the member takes it out again.
+    deleted_members: Arc<FxHashSet<Symbol>>,
+    /// The deleted variables, which the code of their package still reads, under
+    /// their store key after [`DELETED_VARIABLE`].
+    deleted_variables: ShardedMap<String, Value>,
+}
+
+/// The prefix of a key of `OurVarTable::deleted_variables`; no name starts so.
+const DELETED_VARIABLE: char = '\u{1}';
+
+/// The entry of `deleted_members` for the stash key `key` of `package`.
+// Cost: O(|package| + |key|).
+fn deleted_member(package: &str, key: &str) -> Symbol {
+    let package = if package.is_empty() { "GLOBAL" } else { package };
+    Symbol::intern(&format!("{package}::{key}"))
 }
 
 impl OurVarTable {
     // Cost: O(|key|), one hash and one shard probe.
     #[inline]
     pub(crate) fn get(&self, key: &str) -> Option<&Value> {
-        self.vars.get(key)
+        self.vars.get(key).or_else(|| {
+            key.starts_with(DELETED_VARIABLE)
+                .then(|| self.deleted_variables.get(key))
+                .flatten()
+        })
+    }
+
+    /// The key [`Self::get`] reads the variable `key` under once it was deleted
+    /// from its package's stash.
+    // Cost: O(1) while no variable was deleted, else O(|key|).
+    pub(crate) fn deleted_variable_key(&self, key: Symbol) -> Option<Symbol> {
+        if self.deleted_variables.is_empty() {
+            return None;
+        }
+        let kept = format!("{DELETED_VARIABLE}{key}");
+        self.deleted_variables
+            .contains_key(kept.as_str())
+            .then(|| Symbol::intern(&kept))
     }
 
     // Cost: O(|key|).
@@ -156,10 +188,45 @@ impl OurVarTable {
         self.scalar_keys.contains(&key)
     }
 
+    // Cost: O(1).
+    pub(crate) fn has_deleted_members(&self) -> bool {
+        !self.deleted_members.is_empty()
+    }
+
+    /// Whether `key` was deleted from the stash of `package`.
+    // Cost: O(1) while nothing was deleted, else O(|package| + |key|).
+    pub(crate) fn member_deleted(&self, package: &str, key: &str) -> bool {
+        self.has_deleted_members() && self.deleted_members.contains(&deleted_member(package, key))
+    }
+
+    /// The symbol stored under the store key `key` is in its stash again.
+    // Cost: O(1) while nothing was deleted, else O(|key|).
+    fn undelete(&mut self, key: &str) {
+        if !self.has_deleted_members() {
+            return;
+        }
+        let (sigil, rest) = match key.as_bytes().first() {
+            Some(b'@' | b'%' | b'&') => key.split_at(1),
+            _ => ("", key),
+        };
+        let (package, bare) = rest.rsplit_once("::").unwrap_or(("GLOBAL", rest));
+        let members = if sigil.is_empty() {
+            vec![deleted_member(package, &format!("${bare}")), deleted_member(package, bare)]
+        } else {
+            vec![deleted_member(package, &format!("{sigil}{bare}"))]
+        };
+        for member in members {
+            if self.deleted_members.contains(&member) {
+                Arc::make_mut(&mut self.deleted_members).remove(&member);
+            }
+        }
+    }
+
     /// Store `value` under `key` exactly as spelled, keeping the indexes.
     // Cost: O(|key|) plus, when another thread's snapshot shares it, a copy
     // of the touched shard (and of an index set the key is new to).
     fn insert(&mut self, key: String, value: Value) {
+        self.undelete(&key);
         let key_sym = Symbol::intern(&key);
         let unqualified = crate::qualified::unqualified_part(key_sym);
         if !self.unqualified.contains(&unqualified) {
@@ -327,6 +394,26 @@ impl crate::runtime::lexical_state::LexicalState {
         });
     }
 
+    /// Take `key` out of the stash of `package`, and the variable it names out
+    /// of the store (`store_key`).
+    // Cost: O(|package| + |key|) plus the table write.
+    pub(crate) fn our_table_delete_member(&self, package: &str, key: &str, store_key: Option<&str>) {
+        let member = deleted_member(package, key);
+        self.our_vars.write(|table| {
+            Arc::make_mut(&mut table.deleted_members).insert(member);
+            if let Some(store_key) = store_key {
+                // A second delete takes a later symbol of that name, which the
+                // code of the package never saw.
+                if let Some(value) = table.vars.remove(store_key) {
+                    table
+                        .deleted_variables
+                        .entry(format!("{DELETED_VARIABLE}{store_key}"))
+                        .or_insert(value);
+                }
+            }
+        });
+    }
+
     /// Record that the store key `key` is a sigil-less term (`true`) or a `$`
     /// scalar (`false`). See [`OurVarTable`]'s `term_keys` / `scalar_keys`.
     // Cost: O(1) when already recorded so; otherwise one table write.
@@ -359,6 +446,9 @@ impl crate::runtime::lexical_state::LexicalState {
             || !crate::qualified::is_qualified_str(name)
         {
             return;
+        }
+        if self.our_table().has_deleted_members() {
+            self.our_vars.write(|table| table.undelete(name));
         }
         let sym = Symbol::intern(name);
         if self.our_table().is_term_key(sym) {

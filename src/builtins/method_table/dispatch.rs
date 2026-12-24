@@ -1141,7 +1141,7 @@ const COOL_SEARCH_FOR_SHAPELESS: [&str; 9] = [
 ];
 
 /// The names `shapeless_row` takes one positional argument for.
-const SHAPELESS_TAKES_ARG: [&str; 26] = [
+const SHAPELESS_TAKES_ARG: [&str; 27] = [
     "join",
     "pick",
     "roll",
@@ -1166,6 +1166,7 @@ const SHAPELESS_TAKES_ARG: [&str; 26] = [
     "EXISTS-POS",
     "AT-KEY",
     "EXISTS-KEY",
+    "DELETE-KEY",
     "ACCEPTS",
     "WALK",
 ];
@@ -1467,8 +1468,10 @@ pub(crate) fn shapeless_row(
         // `pairs`, `hash` and `elems` read as such (`any_views`, §9.109,
         // §9.163); its MRO has no row that does.
         ValueView::Instance { class_name, .. }
-            if crate::sym_in!(method, "kv" | "pairs" | "hash" | "list" | "elems")
-                && crate::value::types::is_stash_class_name(class_name.as_str()) =>
+            if crate::sym_in!(
+                method,
+                "kv" | "pairs" | "hash" | "list" | "elems" | "DELETE-KEY"
+            ) && crate::value::types::is_stash_class_name(class_name.as_str()) =>
         {
             any
         }
@@ -1492,7 +1495,7 @@ pub(crate) fn shapeless_row(
                 return None;
             }
             let mut owner = None;
-            let key_subscript = crate::sym_in!(method, "AT-KEY" | "EXISTS-KEY");
+            let key_subscript = crate::sym_in!(method, "AT-KEY" | "EXISTS-KEY" | "DELETE-KEY");
             let subscript = key_subscript || crate::sym_in!(method, "AT-POS" | "EXISTS-POS");
             let mro = interp.types.class_mro(class_name.as_str());
             let mut exhausted = true;

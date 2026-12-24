@@ -76,7 +76,14 @@ impl Interpreter {
 
     /// [`Self::package_stash_value`]; `module_merges` keeps in a `GLOBAL`
     /// stash the entries only a module merge put there (#13802).
+    // Cost: as `build_package_stash`, plus `without_deleted_members`.
     fn package_stash_value_with(&self, package: &str, module_merges: bool) -> Value {
+        let stash = self.build_package_stash(package, module_merges);
+        self.without_deleted_members(package, stash)
+    }
+
+    /// The stash of `package` with every symbol the program ever put in it.
+    fn build_package_stash(&self, package: &str, module_merges: bool) -> Value {
         let package_name = Self::normalize_stash_package(package);
         // Classified once for the whole build (every member loop below asks).
         let package_sym = Symbol::intern(&package_name);
