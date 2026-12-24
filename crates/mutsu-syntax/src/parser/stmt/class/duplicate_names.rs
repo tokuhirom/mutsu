@@ -1,6 +1,6 @@
 //! A name declared twice in one class, role or grammar body.
 
-use crate::ast::Stmt;
+use crate::ast::{Expr, Stmt};
 use crate::ast::compile_error::{CompileError, ErrAttr, ErrAttrs};
 use crate::parser::parse_result::PError;
 use crate::symbol::Symbol;
@@ -41,7 +41,7 @@ fn method_entry(stmt: &Stmt) -> Option<Entry> {
             is_my,
             is_submethod,
             ..
-        } if *is_submethod || !*is_my => {
+        } if !*is_my => {
             let kind = if *is_submethod { "submethod" } else { "method" };
             let claim = if *multi { Claim::Multi } else { Claim::Only };
             (name, kind, claim, *is_private)
@@ -86,6 +86,33 @@ fn method_entry(stmt: &Stmt) -> Option<Entry> {
     })
 }
 
+/// The name of a `my`/`our` method or submethod, which is a lexical routine of
+/// the package's block and no entry of its method table.
+// Cost: O(1), one symbol read.
+fn lexical_method(stmt: &Stmt) -> Option<String> {
+    let Stmt::MethodDecl {
+        name,
+        name_expr: None,
+        multi: false,
+        is_my,
+        is_our,
+        body,
+        ..
+    } = stmt
+    else {
+        return None;
+    };
+    // `my method foo {...}` announces the one that follows.
+    let stub = matches!(body.as_slice(), [Stmt::Expr(Expr::Call { name, .. })]
+        if crate::ast::stub::is_marker(name.as_str()));
+    if stub || !(*is_my || *is_our) {
+        return None;
+    }
+    let name = name.resolve();
+    let name = name.strip_prefix('!').unwrap_or(&name);
+    (!name.is_empty()).then(|| name.to_string())
+}
+
 fn refusal(class: &str, message: String, attrs: &[(&'static str, &str)]) -> PError {
     let mut all = ErrAttrs::new();
     all.insert("message", ErrAttr::str(message.clone()));
@@ -98,12 +125,24 @@ fn refusal(class: &str, message: String, attrs: &[(&'static str, &str)]) -> PErr
 
 /// Refuse a second only method, submethod or regex of one name in the body of
 /// `package`, and a second private method. A role may hold a `multi` beside an
-/// only method (`is_role`); a class or grammar may not.
+/// only method (`is_role`); a class or grammar may not. A second `my` or `our`
+/// method of one name declares a routine of the block again.
 // Cost: O(n), n = statements of `body`.
 pub fn reject_duplicate_methods(package: &str, body: &[Stmt], is_role: bool) -> Result<(), PError> {
     let mut taken: HashMap<String, Claim> = HashMap::new();
     let mut private: HashSet<String> = HashSet::new();
     let mut candidates: HashMap<String, &'static str> = HashMap::new();
+    let mut lexical: HashSet<String> = HashSet::new();
+    for name in body.iter().filter_map(lexical_method) {
+        if lexical.contains(&name) {
+            return Err(refusal(
+                "X::Redeclaration",
+                format!("Redeclaration of method '{name}'."),
+                &[("symbol", &name), ("what", "method")],
+            ));
+        }
+        lexical.insert(name);
+    }
     for entry in body.iter().filter_map(method_entry) {
         if entry.private {
             if entry.claim == Claim::Only && !private.insert(entry.name.clone()) {
