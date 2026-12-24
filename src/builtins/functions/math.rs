@@ -1,15 +1,6 @@
 use crate::value::{Value, ValueView};
 use num_bigint::BigInt as NumBigInt;
 
-pub(crate) fn gcd_u64(mut a: u64, mut b: u64) -> u64 {
-    while b != 0 {
-        let t = b;
-        b = a % b;
-        a = t;
-    }
-    a
-}
-
 /// Compute n! as a BigInt.
 pub(crate) fn factorial_bigint(n: u64) -> std::sync::Arc<NumBigInt> {
     let mut result = NumBigInt::from(1u64);
