@@ -207,15 +207,26 @@ impl Interpreter {
             stack_offset: mark.mark.stack_offset + 1,
             callee: mark.mark.callee.clone(),
         };
-        if self.rw_arg_callee_binds_container(code, &deeper) {
+        self.rw_arg_callee_takes_container(code, &deeper)
+    }
+
+    /// Whether `mark`'s callee binds the argument, by its signature or as the
+    /// topic of a bare block, to the caller's container.
+    // Cost: as `rw_arg_callee_binds_container`.
+    pub(super) fn rw_arg_callee_takes_container(
+        &mut self,
+        code: &CompiledCode,
+        mark: &RwArgCalleeMark,
+    ) -> bool {
+        if self.rw_arg_callee_binds_container(code, mark) {
             return true;
         }
-        if mark.mark.positional != 0 {
+        if mark.positional != 0 {
             return false;
         }
-        let callee = match &deeper.callee {
+        let callee = match &mark.callee {
             crate::opcode::RwArgCallee::Code => {
-                self.rw_arg_callee_stack_value(deeper.stack_offset as usize)
+                self.rw_arg_callee_stack_value(mark.stack_offset as usize)
             }
             crate::opcode::RwArgCallee::CodeVar { name_idx } => {
                 let name = crate::vm::vm_value_helpers::const_str(code, *name_idx).to_string();

@@ -413,7 +413,7 @@ impl Interpreter {
         code: &CompiledCode,
         sigil_idx: u32,
         scopes_idx: u32,
-    ) {
+    ) -> Result<(), RuntimeError> {
         let sigil = crate::vm::vm_value_helpers::const_str(code, sigil_idx).to_string();
         let name_val = self.stack.pop().unwrap_or(Value::NIL);
         let name = name_val.to_string_value();
@@ -464,7 +464,7 @@ impl Interpreter {
                 val
             };
             self.stack.push(val);
-            return;
+            return Ok(());
         }
         if sigil.is_empty() {
             let mut parts = crate::qualified::segments(Symbol::intern(&name))
@@ -506,7 +506,7 @@ impl Interpreter {
                 loan_env!(self, resolve_source_indirect_type_name(&name))
             };
             self.stack.push(val);
-            return;
+            return Ok(());
         }
         // `$::('OUR')::A::x` is `$OUR::A::x`: a name in the current package's
         // own stash (`A::x` at file scope, `P::A::x` inside `package P`).
@@ -543,7 +543,7 @@ impl Interpreter {
                 self.materialize_all_pending();
                 if let Some(found) = self.caller_lexical_stash_entries(depth).get(&key) {
                     self.stack.push(found.clone());
-                    return;
+                    return Ok(());
                 }
             }
             // `&::($name)` is a by-name read of the function table: a routine
@@ -568,7 +568,7 @@ impl Interpreter {
                 val
             };
             self.stack.push(val);
-            return;
+            return Ok(());
         }
         // An indirect `CALLER::`/`CALLERS::` at an immediate-block site resolves
         // lexically (the block's dynamic caller IS its lexical parent), so route
@@ -597,13 +597,15 @@ impl Interpreter {
                     && let Some(chain) = code.lex_scopes.get(scopes_idx as usize)
                 {
                     let val = match chain.resolve_outers(&bare) {
-                        OuterResolution::NotDeclared => Value::NIL,
+                        OuterResolution::NotDeclared => {
+                            self.symbolic_name_miss(code, &sigil, &name)
+                        }
                         OuterResolution::Read { depth, slot } => {
                             self.get_outer_var(code, &bare, depth, slot)
                         }
                     };
                     self.stack.push(val);
-                    return;
+                    return Ok(());
                 }
                 let cascade = Compiler::callers_name_cascades(&bare);
                 self.materialize_pending_code_name(&bare);
@@ -611,7 +613,7 @@ impl Interpreter {
                     .get_callers_var(&bare, depth, cascade)
                     .unwrap_or(Value::NIL);
                 self.stack.push(val);
-                return;
+                return Ok(());
             }
         }
         // Handle CALLER:: prefix(es) for dynamic variable lookup
@@ -627,26 +629,27 @@ impl Interpreter {
                 && caller_depth == 1
                 && let Some(chain) = code.lex_scopes.get(scopes_idx as usize)
             {
-                // `$::('CALLER')::x` resolving lexically. A present-but-non-dynamic
-                // binding is the X::Caller::NotDynamic case in raku, but this
-                // symbolic-deref path has never surfaced that error (`get_caller_var`
-                // above is `.unwrap_or(Nil)`), so keep it a quiet miss here too
-                // rather than diverging one spelling from the other.
+                // `$::('CALLER')::x` resolving lexically: a binding there that is
+                // not dynamic is refused, as one of a routine's caller is.
                 let val = match chain.resolve_outer(&bare, 1) {
-                    OuterResolution::NotDeclared => Value::NIL,
+                    OuterResolution::NotDeclared => self.symbolic_name_miss(code, &sigil, &name),
                     OuterResolution::Read { depth, slot } if self.is_var_dynamic(&bare) => {
                         self.get_outer_var(code, &bare, depth, slot)
                     }
-                    OuterResolution::Read { .. } => Value::NIL,
+                    OuterResolution::Read { .. } => {
+                        return Err(crate::runtime::utils::caller_not_dynamic_error(&bare));
+                    }
                 };
                 self.stack.push(val);
-                return;
+                return Ok(());
             }
-            let val = self
-                .get_caller_var(&bare, caller_depth)
-                .unwrap_or(Value::NIL);
-            self.stack.push(val);
-            return;
+            let val = self.get_caller_var(&bare, caller_depth)?;
+            self.stack.push(if val.is_nil() {
+                self.symbolic_name_miss(code, &sigil, &name)
+            } else {
+                val
+            });
+            return Ok(());
         }
         // OUTERS:: / OUTER:: — a lexical walk, so it is answered against the scope
         // chain the compiler saw at this site (baked in `code.lex_scopes`), NOT the
@@ -679,15 +682,24 @@ impl Interpreter {
                         self.get_outer_var(code, &bare, depth, slot)
                     }
                 };
+                // A scope outside this chunk answers `Nil` for a name that is
+                // in none of the scopes around the code.
+                let val = if val.is_nil() && !chain.declared_names().any(|n| n == bare) {
+                    self.symbolic_name_miss(code, &sigil, &name)
+                } else {
+                    val
+                };
                 self.stack.push(val);
-                return;
+                return Ok(());
             }
         }
         let lookup_name = sigiled_name(&sigil, &name);
-        let val = self
-            .get_env_with_main_alias(&lookup_name)
-            .unwrap_or(Value::NIL);
+        let val = match self.get_env_with_main_alias(&lookup_name) {
+            Some(val) => val,
+            None => self.symbolic_name_miss(code, &sigil, &name),
+        };
         self.stack.push(val);
+        Ok(())
     }
 
     pub(super) fn exec_symbolic_deref_store_op(
@@ -705,6 +717,7 @@ impl Interpreter {
             return self.exec_index_assign_pseudo_stash_keyed_op(code, sigil_idx);
         }
         // `OUR::{$key} = v` and `DYNAMIC::{$key} = v`: the key carries the sigil.
+        let by_symbol = !matches!(sigil.as_str(), "OUR::" | "DYNAMIC::");
         let (sigil, name) = match sigil.as_str() {
             "OUR::" | "DYNAMIC::" => {
                 let scope = if sigil == "OUR::" { "OUR::" } else { "" };
@@ -731,6 +744,9 @@ impl Interpreter {
         // `$::('OUR')::A::x = v` is `$OUR::A::x = v`: keyed in the current
         // package, as the literal spelling stores it.
         let store_name = self.our_pseudo_var_key(&store_name).unwrap_or(store_name);
+        if by_symbol {
+            self.refuse_symbolic_store_miss(code, &sigil, &name, &store_name)?;
+        }
         // A `$` symbolic-deref store is a scalar assignment: it stores the whole
         // value (a list is held itemized), NOT just its first element.
         // `$::('x') = 1, 2` is already parsed item-assignment (RHS is `1`), so a
@@ -1055,7 +1071,7 @@ impl Interpreter {
 
 /// The env/local key a symbolically-derefed `name` lives under. Scalars are
 /// stored bare (`$::("x")` -> `x`); `@`/`%` keep their sigil.
-fn sigiled_name(sigil: &str, name: &str) -> String {
+pub(super) fn sigiled_name(sigil: &str, name: &str) -> String {
     match sigil {
         "@" | "%" => format!("{}{}", sigil, name),
         _ => name.to_string(),
