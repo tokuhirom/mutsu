@@ -560,15 +560,19 @@ impl Interpreter {
     }
 
     /// A Failure of `X::Symbol::NotDynamic` for `symbol` (spelled with its
-    /// sigil): 6.e's answer to `DYNAMIC::<$x>` / `CALLERS::<$x>` naming a
-    /// symbol that is found but not dynamic.
+    /// sigil): 6.e's answer to `DYNAMIC::<$x>`, `CALLERS::<$x>` or
+    /// `CALLER::<$x>` (`package` says which) naming a symbol that is found but
+    /// not dynamic.
     // Cost: O(|symbol|).
-    pub(crate) fn symbol_not_dynamic_failure(symbol: &str) -> Value {
+    pub(crate) fn symbol_not_dynamic_failure(package: &str, symbol: &str) -> Value {
         let mut ex_attrs = HashMap::new();
         ex_attrs.insert(
             "message".to_string(),
-            Value::str(format!("Symbol '{symbol}' is not dynamic")),
+            Value::str(format!(
+                "Cannot access '{symbol}' through {package}, because it is not declared as dynamic"
+            )),
         );
+        ex_attrs.insert("package".to_string(), Value::str(package.to_string()));
         ex_attrs.insert("symbol".to_string(), Value::str(symbol.to_string()));
         let exception = Value::make_instance(crate::sym!("X::Symbol::NotDynamic"), ex_attrs);
         let mut failure_attrs = HashMap::new();

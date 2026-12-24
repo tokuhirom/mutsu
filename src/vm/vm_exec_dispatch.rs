@@ -8219,7 +8219,7 @@ impl Interpreter {
                 } else {
                     *depth as usize
                 };
-                let val = loan_env!(self, get_caller_var(name, depth))?;
+                let val = loan_env!(self, read_caller_var(name, depth))?;
                 // An rvalue read: the frame's cell must not travel onto the
                 // stack, or `our $*d = CALLERS::<$*d>` stores a cell into itself.
                 self.stack.push(val.into_deref());

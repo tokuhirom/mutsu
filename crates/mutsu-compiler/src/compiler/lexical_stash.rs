@@ -248,6 +248,60 @@ impl Compiler {
         true
     }
 
+    /// `expr` with the `@MY::x`, `%MY::x`, `@LEXICAL::x` or `%LEXICAL::x` it
+    /// is, subscripts or calls a method on read through its own spelling:
+    /// `@x` when the scope the stash names declares it, else the stash's
+    /// element, which is missing. `None` for any other expression.
+    // Cost: O(1) for another expression; else O(s * n), s = scopes, n = names
+    // each declares, plus a copy of `expr`.
+    pub(super) fn resolve_pad_container(&self, expr: &Expr) -> Option<Expr> {
+        let mut resolved = match expr {
+            Expr::ArrayVar(_) | Expr::HashVar(_) => return self.pad_container(expr),
+            Expr::Index { target, .. }
+            | Expr::MethodCall { target, .. }
+            | Expr::IndexAssign { target, .. }
+                if spells_pad_container(target) =>
+            {
+                expr.clone()
+            }
+            _ => return None,
+        };
+        if let Expr::Index { target, .. }
+        | Expr::MethodCall { target, .. }
+        | Expr::IndexAssign { target, .. } = &mut resolved
+        {
+            **target = self.pad_container(target)?;
+        }
+        Some(resolved)
+    }
+
+    /// [`Self::resolve_pad_container`] for the variable itself.
+    // Cost: as `resolve_pad_container`.
+    fn pad_container(&self, expr: &Expr) -> Option<Expr> {
+        let (sigil, name) = match expr {
+            Expr::ArrayVar(name) => ('@', name),
+            Expr::HashVar(name) => ('%', name),
+            _ => return None,
+        };
+        let (stash, bare) = pad_qualified(name)?;
+        let own = format!("{sigil}{bare}");
+        let declared = if stash == "MY::" {
+            self.innermost_pad_declares(&own)
+        } else {
+            self.lexical_chain_declares(&own)
+        };
+        Some(match (declared, sigil) {
+            (true, '@') => Expr::ArrayVar(bare.to_string()),
+            (true, _) => Expr::HashVar(bare.to_string()),
+            (false, _) => Expr::Index {
+                target: Box::new(Expr::PseudoStash(stash.to_string())),
+                index: Box::new(Expr::Literal(crate::ast::Literal::str(own))),
+                is_positional: false,
+                spelling: Default::default(),
+            },
+        })
+    }
+
     /// Whether the innermost scope declares `pad_key` (a scalar's bare name,
     /// another variable's sigiled one).
     // Cost: O(n), n = names the innermost scope declares.
@@ -266,6 +320,17 @@ impl Compiler {
     /// `$LEXICAL::x` names the nearest lexical `$x`, the one the plain `$x`
     /// sees, so it is stored through that spelling too.
     pub fn my_pad_store_name<'a>(&self, name: &'a str) -> Option<&'a str> {
+        // An array or a hash is known by its sigiled name.
+        if let Some(sigil @ ('@' | '%')) = name.chars().next() {
+            let (stash, bare) = pad_qualified(&name[1..])?;
+            let own = Symbol::intern(&format!("{sigil}{bare}")).as_str();
+            let declared = if stash == "MY::" {
+                self.innermost_pad_declares(own)
+            } else {
+                self.lexical_chain_declares(own)
+            };
+            return declared.then_some(own);
+        }
         if let Some(bare) = name.strip_prefix("LEXICAL::") {
             return (!bare.is_empty() && !bare.contains("::") && self.lexical_chain_declares(bare))
                 .then_some(bare);
@@ -493,4 +558,21 @@ impl Compiler {
             .count() as u32;
         LexicalStashRoutines::OwnImports { skip }
     }
+}
+
+/// The stash and the variable `MY::x` / `LEXICAL::x` names.
+// Cost: O(l), l = the length of the name.
+fn pad_qualified(name: &str) -> Option<(&'static str, &str)> {
+    let (stash, bare) = if let Some(bare) = name.strip_prefix("MY::") {
+        ("MY::", bare)
+    } else {
+        ("LEXICAL::", name.strip_prefix("LEXICAL::")?)
+    };
+    (!bare.is_empty() && !bare.contains("::")).then_some((stash, bare))
+}
+
+/// Whether `expr` is an array or hash variable qualified by its scope.
+// Cost: O(l), l = the length of the name.
+fn spells_pad_container(expr: &Expr) -> bool {
+    matches!(expr, Expr::ArrayVar(name) | Expr::HashVar(name) if pad_qualified(name).is_some())
 }

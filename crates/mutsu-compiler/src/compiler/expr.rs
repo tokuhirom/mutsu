@@ -95,6 +95,10 @@ impl Compiler {
             }
             return;
         }
+        if let Some(resolved) = self.resolve_pad_container(expr) {
+            self.compile_expr(&resolved);
+            return;
+        }
         match expr {
             Expr::Ast(_) => {
                 debug_assert!(false, "Expr::Ast reached the compiler");

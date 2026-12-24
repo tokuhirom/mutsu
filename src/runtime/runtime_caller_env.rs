@@ -329,6 +329,29 @@ impl Interpreter {
         self.caller_var_lookup(name, depth, true)
     }
 
+    /// [`Self::get_caller_var`] for a read of `$CALLER::x`: under 6.e a
+    /// variable that is not dynamic is a Failure, not an exception (#23501).
+    // Cost: O(t), t = the frame's tiers.
+    pub(crate) fn read_caller_var(&self, name: &str, depth: usize) -> Result<Value, RuntimeError> {
+        let read = self.get_caller_var(name, depth);
+        if let Err(err) = &read
+            && crate::parser::current_language_version_starts_with("6.e")
+            && let Some(ValueView::Instance {
+                class_name,
+                attributes,
+                ..
+            }) = err.exception.as_deref().map(Value::view)
+            && class_name == crate::sym!("X::Caller::NotDynamic")
+            && let Some(symbol) = attributes.as_map().get(crate::sym!("symbol"))
+        {
+            return Ok(Self::symbol_not_dynamic_failure(
+                "CALLER",
+                &symbol.to_string_value(),
+            ));
+        }
+        read
+    }
+
     /// [`Self::get_caller_var`]; `caller_topic_strict` says whether the
     /// caller's `$_` is refused as not dynamic (`CALLER::`, #18988) rather
     /// than read (`CALLERS::` reads it).

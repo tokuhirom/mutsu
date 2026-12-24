@@ -57,7 +57,7 @@ impl Interpreter {
                                 if class_name == crate::sym!("X::Caller::NotDynamic"))
                         }) =>
                     {
-                        return Ok(Self::symbol_not_dynamic_failure(&format!("${name}")));
+                        return Ok(Self::symbol_not_dynamic_failure("CALLERS", &format!("${name}")));
                     }
                     Err(err) => return Err(err),
                 }
