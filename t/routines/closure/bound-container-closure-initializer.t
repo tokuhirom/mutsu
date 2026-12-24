@@ -4,7 +4,7 @@ use Test;
 # A closure in the initializer of `my @a := …` sees what the variable is bound
 # to, not the container the declaration made first (#23615).
 
-plan 24;
+plan 28;
 
 my @names := (1, 2).map({ @names.^name }).list;
 is-deeply @names, ('List', 'List'), 'a map over the initializer';
@@ -84,4 +84,17 @@ is @typed.^name, 'Array[Int]', 'a typed declaration keeps what it is bound to';
     is "$g $h", '2 4', 'a positional and a named element';
     my ($i, @j) := (1, [2, 3]) with 5;
     is-deeply @j, [2, 3], 'an array element under `with`';
+}
+{
+    my @t := (5,);
+    my $a;
+    $a := @t[0];
+    dies-ok { $a = 3 }, 'a later bind to a value in a List is read-only';
+    is ($a := @t[0]), 5, 'the bind as an expression';
+    dies-ok { $a = 3 }, 'is read-only too';
+    my $x = 1;
+    my @u := ($x,);
+    $a := @u[0];
+    $a = 4;
+    is $x, 4, 'a variable in a List is bound itself';
 }

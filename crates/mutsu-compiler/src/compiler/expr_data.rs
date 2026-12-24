@@ -88,7 +88,9 @@ impl Compiler {
                 self.scalar_bind_autovivify = true;
                 self.bind_terminal = true;
                 self.bind_target_direct = true;
+                let saved_raw = std::mem::replace(&mut self.raw_list_elem_terminal, true);
                 self.compile_call_arg(expr);
+                self.raw_list_elem_terminal = saved_raw;
                 self.scalar_bind_autovivify = saved_av;
                 self.bind_terminal = saved_terminal;
             } else {
