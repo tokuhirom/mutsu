@@ -106,9 +106,10 @@ impl Interpreter {
                 done: false,
             });
         let stream_idx = self.async_state.supply_stream_consumers.len() - 1;
+        let setup = crate::runtime::native_methods::TapSetupHold::new(emitter_supplier_id);
         let (res, emitted, _) = loan_env!(
             self,
-            run_on_demand_body(on_demand_cb, Some(emitter_supplier_id))
+            run_on_demand_body(on_demand_cb.clone(), Some(emitter_supplier_id))
         );
         // Same rewrite as the top-level on-demand handling in
         // `vm_react_loop.rs`'s `build_react_subscriptions`: a nested `whenever
@@ -175,7 +176,16 @@ impl Interpreter {
                     // body's own die above is.
                     let outcome =
                         match self.register_nested_on_demand_source(&v, react_subs, depth + 1) {
-                            Ok(Some(early)) => Ok(early),
+                            Ok(Some(early)) => {
+                                if let Some(sub) = react_subs[react_subs_before..]
+                                    .last_mut()
+                                    .filter(|s| s.setup.is_some() && s.emitter_supplier_id.is_none())
+                                {
+                                    sub.on_demand_done = Some(done_promise.clone());
+                                    sub.emitter_supplier_id = Some(emitter_supplier_id);
+                                }
+                                Ok(early)
+                            }
                             Ok(None) => self.replay_static_whenever_of_body(&v)?,
                             Err(e) if e.is_react_done() || e.is_return() => return Err(e),
                             Err(e) => Err(e),
@@ -217,10 +227,24 @@ impl Interpreter {
         // `t/supply-promise-ondemand-whenever.t`) would wait on it forever,
         // since nothing else would ever call `supplier_done` on this stage's
         // emitter.
+        let close_cbs = Self::extract_supply_on_close_callbacks(&attrs);
         if react_subs.len() == react_subs_before {
+            if let Some(sub) =
+                Self::async_emitter_subscription(&on_demand_cb, emitter_supplier_id, setup, &callback)
+            {
+                react_subs.push(ReactSubscription {
+                    close_callbacks: close_cbs,
+                    last_callbacks,
+                    quit_callbacks: items
+                        .get(3)
+                        .and_then(crate::runtime::react_whenever::value_array_items)
+                        .unwrap_or_default(),
+                    ..sub
+                });
+                return Ok(Some(false));
+            }
             crate::runtime::native_methods::supplier_done(emitter_supplier_id);
         }
-        let close_cbs = Self::extract_supply_on_close_callbacks(&attrs);
         if !close_cbs.is_empty() || !last_callbacks.is_empty() {
             react_subs.push(ReactSubscription {
                 close_callbacks: close_cbs,
@@ -230,6 +254,27 @@ impl Interpreter {
             });
         }
         Ok(Some(false))
+    }
+
+    /// The subscription to an on-demand producer that goes on emitting from
+    /// another thread after its body has returned (`-> $s { start { $s.emit(1);
+    /// $s.done } }`). `None` when the body's end was the supply's end: a
+    /// `supply { }` block, or a producer that ended it itself. What the
+    /// producer emitted since the body started is replayed from `setup`'s hold.
+    // Cost: O(1).
+    pub(super) fn async_emitter_subscription(
+        producer: &Value,
+        emitter_supplier_id: u64,
+        setup: crate::runtime::native_methods::TapSetupHold,
+        callback: &Value,
+    ) -> Option<ReactSubscription> {
+        (!Self::is_supply_block_producer(producer)
+            && crate::runtime::native_methods::supplier_awaits_delivery(emitter_supplier_id))
+        .then(|| ReactSubscription {
+            supplier_id: Some(emitter_supplier_id),
+            setup: Some(setup),
+            ..ReactSubscription::new(callback.clone())
+        })
     }
 
     /// Replay static supply values (non-streaming supplies)

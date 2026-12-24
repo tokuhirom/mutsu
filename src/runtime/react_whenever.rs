@@ -43,6 +43,10 @@ pub(crate) struct ReactSubscription {
     /// subscriber's `QUIT` (see
     /// `todo/deep/nested-on-demand-supply-last-phaser-die-does-not-reach-outer-quit.md`).
     pub emitter_supplier_id: Option<u64>,
+    /// Keeps what an on-demand producer emitted from another thread before
+    /// this subscription's sink was registered (see
+    /// `Interpreter::async_emitter_subscription`).
+    pub setup: Option<crate::runtime::native_methods::TapSetupHold>,
 }
 
 impl ReactSubscription {
@@ -68,6 +72,7 @@ impl ReactSubscription {
             promise: None,
             on_demand_done: None,
             emitter_supplier_id: None,
+            setup: None,
         }
     }
 }
@@ -211,6 +216,7 @@ impl Interpreter {
                 done: false,
             });
         let stream_idx = self.async_state.supply_stream_consumers.len() - 1;
+        let setup = crate::runtime::native_methods::TapSetupHold::new(emitter_supplier_id);
         let (result, emitted, body_ran_done) =
             self.run_on_demand_body(on_demand_cb, Some(emitter_supplier_id));
         self.async_state.prerun_on_demand.insert(
@@ -222,6 +228,7 @@ impl Interpreter {
                 result,
                 emitted,
                 body_ran_done,
+                setup,
             },
         );
     }

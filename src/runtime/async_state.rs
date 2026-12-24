@@ -175,4 +175,7 @@ pub(crate) struct PreRunOnDemand {
     pub(crate) result: Result<Value, RuntimeError>,
     pub(crate) emitted: Vec<Value>,
     pub(crate) body_ran_done: bool,
+    /// Taken before the body ran: what a thread the body started emits is
+    /// kept until the drive loop subscribes to the emitter.
+    pub(crate) setup: crate::runtime::native_methods::TapSetupHold,
 }

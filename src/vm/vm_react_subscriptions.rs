@@ -164,13 +164,15 @@ impl Interpreter {
                         react_subs[key].done = true;
                         // Symmetric with the die path above: this subscription
                         // completing without error is the owning on-demand
-                        // supply's own completion too (the minimal case of one
-                        // nested live-source `whenever` — a body with several
-                        // would need each to finish before the emitter is
-                        // truly done, which this single-emitter signal does not
-                        // yet track). `supplier_done` is a no-op if the emitter
-                        // was already quit/done.
-                        if let Some(sid) = react_subs[key].emitter_supplier_id {
+                        // supply's own completion too, once every other
+                        // `whenever` of that body has completed.
+                        // `supplier_done` is a no-op if the emitter was already
+                        // quit/done.
+                        if let Some(sid) = react_subs[key].emitter_supplier_id
+                            && !react_subs
+                                .iter()
+                                .any(|s| !s.done && s.emitter_supplier_id == Some(sid))
+                        {
                             crate::runtime::native_methods::supplier_done(sid);
                         }
                         // Supply.on-demand(..., closing => { ... }): fire this

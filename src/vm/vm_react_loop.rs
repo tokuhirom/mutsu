@@ -450,15 +450,23 @@ impl Interpreter {
                             };
                             let base = stream_base.map_or(stream_idx, |b| b.min(stream_idx));
                             *stream_base = Some(base);
-                            let (od_res, emitted, body_ran_done) = match prerun {
-                                Some(pre) => (pre.result, pre.emitted, pre.body_ran_done),
-                                None => loan_env!(
-                                    self,
-                                    run_on_demand_body(
-                                        on_demand_cb.clone(),
-                                        Some(emitter_supplier_id),
-                                    )
-                                ),
+                            let (od_res, emitted, body_ran_done, setup) = match prerun {
+                                Some(pre) => {
+                                    (pre.result, pre.emitted, pre.body_ran_done, pre.setup)
+                                }
+                                None => {
+                                    let setup = crate::runtime::native_methods::TapSetupHold::new(
+                                        emitter_supplier_id,
+                                    );
+                                    let (result, emitted, body_ran_done) = loan_env!(
+                                        self,
+                                        run_on_demand_body(
+                                            on_demand_cb.clone(),
+                                            Some(emitter_supplier_id),
+                                        )
+                                    );
+                                    (result, emitted, body_ran_done, setup)
+                                }
                             };
                             // A `whenever <Promise>` registered by the body is not
                             // itself a `Supply`, so the marker walk below (which
@@ -593,7 +601,29 @@ impl Interpreter {
                                         let outcome = match self
                                             .register_nested_on_demand_source(&v, react_subs, 0)
                                         {
-                                            Ok(Some(early)) => Ok(early),
+                                            Ok(Some(early)) => {
+                                                // A producer that emits from
+                                                // another thread ends this
+                                                // block when it ends.
+                                                if let Some(sub) = react_subs[subs_before..]
+                                                    .last_mut()
+                                                    .filter(|s| {
+                                                        s.setup.is_some()
+                                                            && s.emitter_supplier_id.is_none()
+                                                    })
+                                                {
+                                                    sub.on_demand_done = Some(done_promise.clone());
+                                                    if !quit_callbacks.is_empty()
+                                                        || !outer_last_cbs.is_empty()
+                                                        || block_has_close
+                                                    {
+                                                        sub.emitter_supplier_id =
+                                                            Some(emitter_supplier_id);
+                                                        tagged_live = true;
+                                                    }
+                                                }
+                                                Ok(early)
+                                            }
                                             Ok(None) => self.replay_static_whenever_of_body(&v)?,
                                             Err(e) if e.is_react_done() || e.is_return() => {
                                                 return Err(e);
@@ -646,6 +676,28 @@ impl Interpreter {
                                     .supply_stream_consumers
                                     .truncate(stream_base.unwrap_or(stream_idx));
                                 return Ok(true);
+                            }
+                            // The producer goes on emitting from another
+                            // thread: subscribe to its emitter as to any live
+                            // supplier.
+                            if react_subs.len() == subs_before
+                                && let Some(sub) = Self::async_emitter_subscription(
+                                    on_demand_cb,
+                                    emitter_supplier_id,
+                                    setup,
+                                    &callback,
+                                )
+                            {
+                                react_subs.push(ReactSubscription {
+                                    whenever_id,
+                                    close_callbacks: Self::extract_supply_on_close_callbacks(
+                                        &attributes.as_map(),
+                                    ),
+                                    last_callbacks: outer_last_cbs,
+                                    quit_callbacks,
+                                    ..sub
+                                });
+                                continue;
                             }
                             // The body opened no live subscription: the block
                             // has ended, so its CLOSE phasers run now (#12873)

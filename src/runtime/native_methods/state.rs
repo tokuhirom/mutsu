@@ -568,6 +568,17 @@ impl Drop for TapSetupHold {
     }
 }
 
+/// Does the emitter of an on-demand supply whose body has returned still have
+/// something to deliver: values or a quit from another thread, or an end that
+/// has not come yet?
+// Cost: O(1).
+pub(crate) fn supplier_awaits_delivery(supplier_id: u64) -> bool {
+    supplier_state_map().lock().is_ok_and(|map| {
+        map.get(&supplier_id)
+            .is_none_or(|s| !s.done || s.quit_reason.is_some() || !s.emitted.is_empty())
+    })
+}
+
 /// A `react` body's `whenever` tapped `supplier_id`: hold its producers until
 /// the drive loop registers the sink (see `SupplierRuntimeState::setup_holds`).
 pub(crate) fn supplier_add_setup_hold(
