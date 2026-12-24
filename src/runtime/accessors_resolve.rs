@@ -812,6 +812,12 @@ impl Interpreter {
         {
             return val.clone();
         }
+        // `&OUR::f` / `&GLOBAL::f` name the package's own `our &f`, which
+        // outlives the block that declared it; a lexical `&f` visible here is
+        // another variable (#23620).
+        if !core_visible && let Some(val) = self.package_code_variable(name, bare_name) {
+            return val;
+        }
         // Check if stored as a variable first (my &f = ...)
         let var_key = format!("&{}", bare_name);
         // A process-level `&*name` (`PROCESS::<&name> = ...`, possibly made in
@@ -1246,6 +1252,26 @@ pub(crate) fn with_proto_shadowing_core(dispatcher: Value) -> Value {
 // Cost: O(1), a fixed-size name table.
 fn is_dynamic_core_routine(name: &str) -> bool {
     matches!(name, "chdir" | "ARGS-TO-CAPTURE" | "GENERATE-USAGE" | "EXIT")
+}
+
+impl Interpreter {
+    /// The code object the package variable `&OUR::bare` / `&GLOBAL::bare`
+    /// (`name`, spelled in full) holds, or `None` when no `our &bare` assigned
+    /// one.
+    // Cost: O(1) hash probes, plus the key's length.
+    fn package_code_variable(&self, name: &str, bare: &str) -> Option<Value> {
+        let package = self.current_package_sym();
+        let value = if leading_pseudo_packages(name).1 == Some("OUR")
+            && !crate::qualified::is_global_package(package)
+        {
+            let member = crate::qualified::qualified(package, Symbol::intern(bare));
+            self.get_our_var(&format!("&{}", member.as_str()))?
+        } else {
+            self.get_our_var(&format!("&{bare}"))?
+        };
+        let value = value.deref_container();
+        matches!(value.view(), ValueView::Sub(..)).then_some(value)
+    }
 }
 
 /// True when the innermost (last) stripped pseudo-package prefix is a

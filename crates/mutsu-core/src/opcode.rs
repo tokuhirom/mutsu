@@ -12373,6 +12373,21 @@ impl CompiledCode {
                 self.needs_env_sync[slot] = true;
             }
         }
+        // `our $x` binds the bare name in the env to the package variable's
+        // cell, and the exit of its scope gives the name back to the variable
+        // it shadowed from there: an enclosing `my $x` needs its mirror
+        // (#23620).
+        for op in &self.ops {
+            if let OpCode::DeclareOurScalar { slot, .. } = op
+                && let Some(name) = self.locals.get(*slot as usize)
+            {
+                for (peer, other) in self.locals.iter().enumerate() {
+                    if other == name && peer != *slot as usize {
+                        self.needs_env_sync[peer] = true;
+                    }
+                }
+            }
+        }
         // A regex match writes `$/` by name, so a `$/` that is a local or a
         // parameter lives in the env as well as its slot.
         if let Some(&slot) = locals_map.get("/") {

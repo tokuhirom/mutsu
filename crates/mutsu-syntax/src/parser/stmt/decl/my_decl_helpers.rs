@@ -232,15 +232,6 @@ fn parse_fallback_type_constraint(rest: &str) -> Result<Option<(&str, Option<Str
     Ok(found.then_some((r2, Some(tc))))
 }
 
-/// Check for invalid type smileys (e.g. Int:foo).
-///
-/// Shares the parameter parser's implementation so a declaration and a
-/// signature agree on what counts as a smiley — in particular that the colon
-/// inside `Array[Str:D]` is the *inner* type's, not the outer one's.
-pub(super) fn check_invalid_type_smiley(type_constraint: &Option<String>) -> Result<(), PError> {
-    crate::parser::stmt::sub_param::check_invalid_type_smiley(type_constraint)
-}
-
 /// Parse `my <Type> constant <name> = <expr>`.
 /// The type a `.= new` initializer constructs: the declared constraint without
 /// its definiteness smiley (`my Int:D \b .= new: 42` calls `Int.new`).

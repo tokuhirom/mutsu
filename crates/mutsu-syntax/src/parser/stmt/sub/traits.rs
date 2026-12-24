@@ -413,7 +413,9 @@ pub fn parse_sub_traits_upto(mut input: &str, limit: Option<usize>) -> PResult<'
         }
         if let Some(r) = keyword("returns", r) {
             let (r, _) = ws(r)?;
+            let type_start = r;
             let (r, type_name) = parse_trait_type_name(r).map_err(|e| malformed_trait(e, r))?;
+            crate::parser::stmt::sub_param::check_invalid_type_smiley(&type_name, type_start)?;
             source_traits.push(RoutineTrait::Returns(type_name.clone()));
             return_type = Some(type_name);
             input = r;
@@ -421,7 +423,9 @@ pub fn parse_sub_traits_upto(mut input: &str, limit: Option<usize>) -> PResult<'
         }
         if let Some(r) = keyword("of", r) {
             let (r, _) = ws(r)?;
+            let type_start = r;
             let (r, type_name) = parse_trait_type_name(r).map_err(|e| malformed_trait(e, r))?;
+            crate::parser::stmt::sub_param::check_invalid_type_smiley(&type_name, type_start)?;
             match source_traits.last_mut() {
                 Some(RoutineTrait::Returns(base) | RoutineTrait::Of(base))
                     if !base.contains('[') =>
