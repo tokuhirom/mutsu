@@ -5578,7 +5578,7 @@ impl Interpreter {
             }
             // Cost: O(1).
             OpCode::Succeed => {
-                return Err(RuntimeError::succeed_signal());
+                return Err(self.succeed_error(None));
             }
             // Cost: O(1).
             OpCode::ReactDone => {

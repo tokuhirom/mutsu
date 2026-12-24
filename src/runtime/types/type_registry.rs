@@ -950,6 +950,15 @@ impl Interpreter {
     /// outer type inside its declaring class, so the qualified probe runs
     /// first; an unresolvable name is returned unchanged.
     pub(crate) fn resolve_type_name_for_owner(&self, owner: &str, name: String) -> String {
+        // An object hash (`Str{EF}`) names two types, or more with a shape.
+        if let Some((value_type, keys)) = crate::ast::keyed_hash::split(&name) {
+            let value_type = self.resolve_type_name_for_owner(owner, value_type.to_string());
+            let keys: Vec<String> = keys
+                .split(';')
+                .map(|key| self.resolve_type_name_for_owner(owner, key.trim().to_string()))
+                .collect();
+            return crate::ast::keyed_hash::join(Some(&value_type), &keys.join(";"));
+        }
         let resolved = self.resolve_type_name_for_owner_in_chain(owner, name.clone());
         if resolved != name || self.types.package_type_aliases.is_empty() {
             return resolved;

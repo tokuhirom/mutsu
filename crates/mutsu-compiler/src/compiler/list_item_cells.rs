@@ -107,7 +107,7 @@ fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
         } => {
             let method = name.as_str();
             let args_fit = match method {
-                "map" => matches!(args.as_slice(), [block] if is_block(block)),
+                "map" | "flatmap" => matches!(args.as_slice(), [block] if is_block(block)),
                 // `.sort(&by)` hands out copies.
                 "sort" => args.is_empty(),
                 _ => true,
@@ -146,7 +146,7 @@ fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
             // A `.map` block that computes its value hands out no container,
             // whatever it was given.
             let new_args = match (method, args.as_slice()) {
-                ("map", [block]) => Some(vec![container_block(block)?]),
+                ("map" | "flatmap", [block]) => Some(vec![container_block(block)?]),
                 _ => None,
             };
             if new_target.is_none() && new_args.is_none() {
@@ -298,7 +298,7 @@ fn held_source(
     } = &mut call
     {
         **target = held;
-        if let ("map", [block]) = (method, args) {
+        if let ("map" | "flatmap", [block]) = (method, args) {
             // A block that computes its value hands out no container.
             *new_args = vec![container_block(block)?];
         }
@@ -475,6 +475,7 @@ fn takes_values(method: &str) -> bool {
     matches!(
         method,
         "map"
+            | "flatmap"
             | "unique"
             | "squish"
             | "rotate"
@@ -702,6 +703,14 @@ fn container_value(value: &Expr, params: &[&ParamDef], rw_block: bool) -> Option
             ..
         } if args.is_empty() && name.as_str() == "value" => {}
         Expr::Grouped(inner) => return container_value(inner, params, rw_block),
+        // `{ x => $_ }`: the Pair holds the container.
+        Expr::Binary {
+            op: TokenKind::FatArrow,
+            right,
+            ..
+        } if matches!(right.as_ref(), Expr::Var(_)) => {
+            return container_value(right, params, rw_block).map(|_| value.clone());
+        }
         Expr::Ternary {
             cond,
             then_expr,

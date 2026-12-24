@@ -142,9 +142,11 @@ fn sequence_step_result(
     result: Result<Value, RuntimeError>,
     suppress_generator_error: bool,
 ) -> Result<Option<Value>, RuntimeError> {
+    // The element is the value: a block that ends in a variable hands out its
+    // container, which no endpoint comparison would match.
     match result {
-        Ok(v) => Ok(Some(v)),
-        Err(e) if e.return_value.is_some() => Ok(e.return_value),
+        Ok(v) => Ok(Some(v.into_deref())),
+        Err(e) if e.return_value.is_some() => Ok(e.return_value.map(Value::into_deref)),
         Err(e) if e.is_last() => Ok(None),
         Err(_e) if suppress_generator_error => Ok(None),
         Err(e) => Err(e),
