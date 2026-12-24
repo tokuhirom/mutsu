@@ -827,6 +827,19 @@ impl ParamDef {
             || self.is_plain_capture()
     }
 
+    /// A positional `$x` or `$x is copy`, which binds the argument's value and
+    /// never its container.
+    // Cost: O(t), t = traits.
+    pub fn binds_scalar_value(&self) -> bool {
+        !self.binds_caller_container()
+            && !self.is_variadic()
+            && !self.named
+            && !self.is_invocant
+            && !self.is_does_target()
+            && self.sub_signature.is_none()
+            && !self.name.starts_with(['@', '%', '&'])
+    }
+
     /// A bare `|c` capture parameter. It stores the caller's scalar containers
     /// (#11295), so like an `is rw` parameter it needs the call's exit-time
     /// writeback: a method that only forwards `|c` to an `is rw` parameter

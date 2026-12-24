@@ -2087,6 +2087,12 @@ pub enum OpCode {
     /// elements stay reachable (`for |@a { $_++ }`, `(|@a, 5)`): rakudo slips
     /// the containers (#23155).
     ArrayElementCells(u32),
+    /// Before the `MakeSlip`/`MakeSlipAt` of a `|EXPR` argument: when the
+    /// callee binds some positional parameter to the caller's container
+    /// (`is rw`, `is raw`, `\x`, `|c`), an Array operand becomes the List of
+    /// its elements' own containers, as rakudo always slips them. Every other
+    /// callee gets the values, which it cannot tell apart (#23190).
+    SlipArgCells(Box<SlipArgMark>),
     /// Demote a top-level `Slip` VALUE to a `Seq`, so a `**@`-slurpy
     /// consumer (`say`, `put`, `print`, `note`) does not flatten it. Stack:
     /// `[v] → [v']`; anything that is not a `Slip` passes through.
@@ -16921,6 +16927,18 @@ pub struct RwArgCalleeMark {
     pub stack_offset: u32,
     /// How to reach the callee from there.
     pub callee: RwArgCallee,
+}
+
+/// Payload of [`OpCode::SlipArgCells`]. Boxed so the variant costs one pointer
+/// and the `opcode_size_guard` budget is untouched.
+#[derive(Clone, Debug, bincode::Encode, bincode::Decode)]
+#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+pub struct SlipArgMark {
+    /// Which callee. The positional is [`RWARG_POSITIONAL_UNKNOWN`]: the
+    /// elements spread over several parameters.
+    pub mark: RwArgCalleeMark,
+    /// How many values sit above the slip's operand.
+    pub depth: u32,
 }
 
 /// Payload of [`OpCode::IndexArgRef`]. Boxed so the variant costs one pointer

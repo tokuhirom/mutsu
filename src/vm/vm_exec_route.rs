@@ -83,6 +83,7 @@ impl Interpreter {
             | OpCode::SetVarType { .. }
             | OpCode::SetVarTypeHoisted { .. }
             | OpCode::SetVarTypeScoped { .. }
+            | OpCode::SlipArgCells(..)
             | OpCode::StrBitNeg
             | OpCode::Sub
             | OpCode::UnpackCheck { .. } => self.exec_ops_group_03(code, ip, compiled_fns),

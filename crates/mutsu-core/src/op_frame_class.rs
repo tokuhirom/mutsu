@@ -251,6 +251,7 @@ impl OpCode {
             | OpCode::MakeSlipAt(..)
             | OpCode::MakeListSlip(..)
             | OpCode::ArrayElementCells(..)
+            | OpCode::SlipArgCells(..)
             | OpCode::DeSlip
             | OpCode::UnpackCheck { .. }
             | OpCode::Decont
