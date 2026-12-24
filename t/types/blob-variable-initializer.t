@@ -2,7 +2,7 @@ use Test;
 
 # The initializer of a variable declared as a Blob or a parameterized Buf.
 
-plan 16;
+plan 19;
 
 my @a is blob8 = 1, 2;
 is-deeply @a.List, (1, 2), 'is blob8 takes its initializer';
@@ -37,3 +37,11 @@ my @d is buf8 = 1, 2;
 is-deeply @d.List, (3, 4, 5), 'a buf8 is assigned again';
 my @l is List = 1, 2;
 is-deeply @l, (1, 2), 'is List as before';
+{
+    my @captured is buf8 = 1, 2;
+    my &store = { @captured = 3, 4 };
+    isa-ok @captured, Buf, 'a captured buffer variable is a Buf';
+    store;
+    is-deeply @captured.List, (3, 4), 'which a closure assigns to';
+    isa-ok @captured, Buf, 'and it stays one';
+}

@@ -3653,8 +3653,16 @@ impl Interpreter {
                     let name = name.clone();
                     let old = arc.load();
                     let decl = self.local_store_decl(code, idx);
+                    // The Buf built above for a variable that holds one is no Array.
+                    let is_blob = |v: &Value| {
+                        matches!(v.view(), ValueView::Instance { class_name, .. }
+                            if crate::runtime::utils::is_blob_like_class(class_name.as_str())
+                                || crate::runtime::utils::is_buf_like_class(class_name.as_str()))
+                    };
                     val = if name.starts_with('%') {
                         self.hash_container_writethrough_value(decl, &name, val, &old)?
+                    } else if is_blob(&old.descalarize().deref_container()) && is_blob(&val) {
+                        val
                     } else {
                         self.array_container_writethrough_value(decl, &name, val, &old)?
                     };
