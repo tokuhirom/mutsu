@@ -342,11 +342,11 @@ pub fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
                 } else {
                     crate::ast::Literal::int(0)
                 };
-                // Numeric adverb can't have an extra value: :69th($_) is an error
-                if rest.starts_with('(') {
-                    return Err(PError::expected(
-                        "no extra argument for numeric colonpair (pair already has a numeric value)",
-                    ));
+                // The number is the value: `:69th($_)` gives a second one.
+                if rest.starts_with(['(', '<', '[', '{']) {
+                    return Err(PError::comp_adhoc(format!(
+                        "Extra argument not allowed; pair already has argument of {digits_str}"
+                    )));
                 }
                 return Ok((
                     rest,
@@ -365,19 +365,8 @@ pub fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
         let (rest, name) = parse_ident_with_hyphens(after_bang)?;
         // A negated pair may not carry an argument: `:!foo(3)` is
         // X::Syntax::NegatedPair ("Argument not allowed on negated pair").
-        if rest.starts_with('(') {
-            let message = format!("Argument not allowed on negated pair with key '{}'", name);
-            let mut attrs = crate::ast::compile_error::ErrAttrs::new();
-            attrs.insert("key", crate::ast::compile_error::ErrAttr::str_from(name));
-            attrs.insert(
-                "message",
-                crate::ast::compile_error::ErrAttr::str(message.clone()),
-            );
-            let ex = crate::ast::compile_error::CompileError::make_instance(
-                Symbol::intern("X::Syntax::NegatedPair"),
-                attrs,
-            );
-            return Err(PError::fatal_with_exception(message, Box::new(ex)));
+        if rest.starts_with(['(', '<', '[', '{']) {
+            return Err(negated_pair_value(name));
         }
         return Ok((
             rest,
@@ -951,4 +940,20 @@ fn has_custom_param_trait(params: &[crate::ast::ParamDef]) -> bool {
                 .as_deref()
                 .is_some_and(has_custom_param_trait)
     })
+}
+
+/// `:!name<...>`: the `X::Syntax::NegatedPair` of a negated pair with a value.
+pub fn negated_pair_value(name: &str) -> PError {
+    let message = format!("Argument not allowed on negated pair with key '{}'", name);
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert("key", crate::ast::compile_error::ErrAttr::str_from(name));
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(message.clone()),
+    );
+    let ex = crate::ast::compile_error::CompileError::make_instance(
+        Symbol::intern("X::Syntax::NegatedPair"),
+        attrs,
+    );
+    PError::fatal_with_exception(message, Box::new(ex))
 }

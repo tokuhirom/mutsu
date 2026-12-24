@@ -27,6 +27,7 @@ pub(super) fn parse_trait_type_name(input: &str) -> PResult<'_, String> {
         c.is_alphanumeric() || matches!(c, '_' | ':' | '-' | '\'')
     })?;
     let mut base = base.to_string();
+    super::super::sub_param::check_invalid_type_smiley(&base, input)?;
     let mut rest = rest;
     // Parametrization: `returns Array[Int]`, `of Maybe[Array]`. Scan a balanced
     // `[...]` (nested brackets allowed) and fold it into the type-name string,

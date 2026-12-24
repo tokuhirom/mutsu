@@ -11,9 +11,9 @@ throws-like 'rx:global/a/', X::Syntax::Regex::Adverb,
 
 # :overlap / :exhaustive make no sense on a substitution.
 throws-like 'my $x = "a"; $x ~~ s:overlap/a/b/', X::Syntax::Regex::Adverb,
-    adverb => 'overlap', construct => 'substitution';
+    adverb => 'overlap', construct => 's';
 throws-like 'my $x = "a"; $x ~~ s:exhaustive/a/b/', X::Syntax::Regex::Adverb,
-    adverb => 'exhaustive', construct => 'substitution';
+    adverb => 'exhaustive', construct => 's';
 
 # Compile-time switch adverbs are still fine on rx//.
 ok 'abc' ~~ rx:i/ABC/, ':i is allowed on rx//';

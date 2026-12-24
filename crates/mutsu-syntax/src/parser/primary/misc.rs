@@ -30,7 +30,9 @@ pub(super) use reduction::reduction_op;
 pub(in crate::parser) use anon_decl::{anon_role_expr, anon_role_expr_scoped};
 pub use anon_package::package_term;
 pub use colonpair::signature_literal_expr;
-pub(in crate::parser) use colonpair::{colonpair_expr, wrap_colonpair_sink_source};
+pub(in crate::parser) use colonpair::{
+    colonpair_expr, negated_pair_value, wrap_colonpair_sink_source,
+};
 pub(in crate::parser) use lambda::{
     block_or_hash_expr, braces_are_hash_composer, double_closure_error, parse_block_body,
     parse_block_body_routine, parse_block_body_routine_with_params, parse_tracked_block_body,

@@ -301,7 +301,7 @@ BLOB = "https://github.com/tokuhirom/mutsu/blob/main"
 
 
 def issue_body(c, *, summary=None):
-    """A self-contained `todo:*` issue body for one cluster."""
+    """A self-contained issue body for one cluster."""
     head = [
         "Measured by the ecosystem parity ledger "
         "([#7785](https://github.com/tokuhirom/mutsu/issues/7785) P5, "

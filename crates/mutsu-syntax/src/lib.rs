@@ -77,6 +77,7 @@ pub mod native_stack;
 #[doc(hidden)]
 pub mod native_types;
 #[doc(hidden)]
+pub mod numeral;
 pub mod numeral_text;
 #[doc(hidden)]
 pub mod op_names;

@@ -280,6 +280,47 @@ impl Interpreter {
         )
     }
 
+    /// Refuse the attribute `sym` (`$!a`, `@!a`, `%!a`, `&!a`) of a `self` that
+    /// is a type object: it has no attribute storage to read or change
+    /// (#23519). A name without the `!` twigil is never refused.
+    // Cost: O(1) for a name that is no attribute; one env probe otherwise.
+    #[inline]
+    pub(crate) fn refuse_type_object_attribute(
+        &self,
+        sym: crate::symbol::Symbol,
+    ) -> Result<(), RuntimeError> {
+        if !crate::value::is_attr_twigil_sym(sym) {
+            return Ok(());
+        }
+        self.refuse_private_attr_of_type_object(sym.as_str())
+    }
+
+    // Cost: one env probe.
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn refuse_private_attr_of_type_object(
+        &self,
+        name: &str,
+    ) -> Result<(), RuntimeError> {
+        if !name.trim_start_matches(['@', '%', '&']).starts_with('!') {
+            return Ok(());
+        }
+        let Some(self_val) = self.get_env_self() else {
+            return Ok(());
+        };
+        let class = self_val.with_deref(|value| match value.view() {
+            ValueView::Package(class) => Some(class),
+            _ => None,
+        });
+        match class {
+            Some(class) => Err(RuntimeError::new(format!(
+                "Cannot look up attributes in a {} type object. Did you forget a '.new'?",
+                crate::value::user_facing_type_name(class.as_str())
+            ))),
+            None => Ok(()),
+        }
+    }
+
     /// Slot form of [`Self::read_self_attr_cell`]: the attribute `Symbol` comes
     /// pre-resolved from the chunk's local-slot table, so the hot `$!x` / `$.x`
     /// read parses no twigil, interns no string and allocates nothing. Falls back
