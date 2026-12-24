@@ -47,6 +47,15 @@ impl Interpreter {
                 .push(parent);
             return Ok(());
         }
+        let named_before = cx.parent_ops[..op_idx].iter().any(|earlier| {
+            earlier.from_is && !earlier.hides && !earlier.hidden && earlier.name == op.name
+        });
+        if op.from_is && named_before {
+            return Err(super::registration_class_parents::repeated_parent_error(
+                name,
+                &op.name.resolve(),
+            ));
+        }
         // A role's `is Parent`/`does Parent` clause names its parent as
         // WRITTEN in the source (`op.name.resolve()`), but a lexical class
         // registers under a mangled storage name (ADR-0047 P1:

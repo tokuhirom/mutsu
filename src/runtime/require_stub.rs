@@ -26,6 +26,16 @@ impl Interpreter {
         self.register_lexical_class(name.to_string());
     }
 
+    /// Whether the running scope binds `name` to something other than a
+    /// `require`'s stub, which the module it loads replaces: the name is the
+    /// module's own then (#23566).
+    // Cost: O(1).
+    pub(crate) fn binds_beyond_require_stub(&self, name: &str) -> bool {
+        self.env.get(name).is_some_and(|bound| {
+            !matches!(bound.view(), ValueView::Package(package) if package.as_str() == name)
+                || self.types.is_known_package(name)
+        })
+    }
 }
 
 /// Whether `value` is the `Failure` `::('Name')` yields for a name that

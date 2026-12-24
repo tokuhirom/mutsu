@@ -933,8 +933,7 @@ impl Interpreter {
         // `CheckReadOnly` let through: the preceding `SigillessAggregateStore`
         // already stored into it, so the assignment is complete (see
         // `vm_sigilless_aggregate_store`).
-        if checked_sigilless
-            && Self::is_sigilless_assignable_aggregate(&self.locals[idx].deref_container())
+        if checked_sigilless && Self::sigilless_store_goes_into(&self.locals[idx].deref_container())
         {
             return Ok(Some(()));
         }
@@ -1037,7 +1036,7 @@ impl Interpreter {
         if checked_sigilless
             && self
                 .get_env_with_main_alias(name)
-                .is_some_and(|v| Self::is_sigilless_assignable_aggregate(&v.deref_container()))
+                .is_some_and(|v| Self::sigilless_store_goes_into(&v.deref_container()))
         {
             return Ok(Some(()));
         }
@@ -1164,7 +1163,7 @@ impl Interpreter {
             .and_then(|idx| self.locals.get(idx).cloned());
         let has_store = |this: &mut Self, v: Value| {
             let v = v.deref_container();
-            Self::is_sigilless_assignable_aggregate(&v) || this.instance_is_tied(&v)
+            Self::sigilless_store_goes_into(&v) || this.instance_is_tied(&v)
         };
         if local.is_some_and(|v| has_store(self, v)) {
             return true;

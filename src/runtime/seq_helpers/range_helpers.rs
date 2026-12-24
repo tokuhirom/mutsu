@@ -84,15 +84,17 @@ impl Interpreter {
     pub(crate) fn range_in_range(l: &Value, r: &Value) -> bool {
         let (_, _, l_es, l_ee) = Self::range_exclusivity(l);
         let (_, _, r_es, r_ee) = Self::range_exclusivity(r);
-        if Self::range_has_string_endpoints(r) {
-            let (l_min, l_max) = Self::range_raw_string_bounds(l);
-            let (r_min, r_max) = Self::range_raw_string_bounds(r);
-            let open_end = matches!(
-                range_raw_endpoints(r).1.view(),
-                ValueView::Whatever | ValueView::HyperWhatever
-            );
+        // The kind of the first endpoint decides how both are compared: an open
+        // end is the number `Inf` then, whose text is before that of a letter.
+        if matches!(range_raw_endpoints(r).0.view(), ValueView::Str(_)) {
+            let (l_min, l_max) = range_text_bounds(l);
+            let (r_min, r_max) = range_text_bounds(r);
             return (l_min > r_min || (l_min == r_min && (l_es || !r_es)))
-                && (open_end || l_max < r_max || (l_max == r_max && (l_ee || !r_ee)));
+                && (l_max < r_max || (l_max == r_max && (l_ee || !r_ee)));
+        }
+        // A last endpoint that is no number compares with none.
+        if !is_numeric_text(&range_raw_endpoints(r).1) {
+            return false;
         }
         // A string that is no number compares with no numeric bound.
         if Self::range_has_string_endpoints(l) {
@@ -208,6 +210,11 @@ impl Interpreter {
         let (r_min, r_max) = Self::range_raw_bounds_f64(range);
         let (_, _, r_es, r_ee) = Self::range_exclusivity(range);
 
+        // `cmp` puts a type object after `-Inf` and before anything else.
+        if let ValueView::Package(name) = val.view() {
+            return r_min == f64::NEG_INFINITY && name != crate::sym!("Mu");
+        }
+
         // A range of `Version`s orders by `Version` comparison, not by the
         // numeric value of its endpoints (`v0.1 ~~ v1..v2` is False).
         if let ValueView::Version { .. } = val.view() {
@@ -317,6 +324,23 @@ impl Interpreter {
         let max_ok = if r_ee { v < r_max } else { v <= r_max };
         min_ok && max_ok
     }
+}
+
+/// The texts of a range's endpoints, an open one being `-Inf` or `Inf`.
+// Cost: O(n), n = their length.
+fn range_text_bounds(range: &Value) -> (String, String) {
+    let ValueView::GenericRange { start, end, .. } = range.view() else {
+        let (start, end) = Interpreter::range_raw_string_bounds(range);
+        let open = |text: String, limit: i64, name: &str| {
+            if text == limit.to_string() { name.to_string() } else { text }
+        };
+        return (open(start, i64::MIN, "-Inf"), open(end, i64::MAX, "Inf"));
+    };
+    let text = |bound: &Value, open: &str| match bound.view() {
+        ValueView::Whatever | ValueView::HyperWhatever => open.to_string(),
+        _ => bound.to_string_value(),
+    };
+    (text(start, "-Inf"), text(end, "Inf"))
 }
 
 /// Whether a value compares as a number: anything but a string that does not

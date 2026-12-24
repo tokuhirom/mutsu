@@ -64,6 +64,15 @@ fn wrong_answer_hint(method: &str, answer: &Value) -> String {
     format!("method {method} returned {kind} {ty}")
 }
 
+/// The refusal to call the type `name` without an argument to coerce.
+// Cost: O(|name|).
+fn no_call_me(name: &str) -> RuntimeError {
+    RuntimeError::new(format!(
+        "No such method 'CALL-ME' for invocant of type '{}'",
+        crate::value::user_facing_type_name(name)
+    ))
+}
+
 /// The refusal of a type call with named arguments (`Foo(1, :a)`): a coercion
 /// takes none, and without a positional one there is nothing to coerce.
 /// `None` when every argument is positional.
@@ -76,9 +85,7 @@ pub(crate) fn named_coercion_error(name: &str, args: &[Value]) -> Option<Runtime
     let target = crate::value::user_facing_type_name(name);
     let mut positionals = args.iter().filter(|arg| !is_named(arg));
     let Some(first) = positionals.next() else {
-        return Some(RuntimeError::new(format!(
-            "No such method 'CALL-ME' for invocant of type '{target}'"
-        )));
+        return Some(no_call_me(name));
     };
     let source = match positionals.next() {
         Some(_) => "List".to_string(),
@@ -104,6 +111,10 @@ impl Interpreter {
         let [target, source] = args else {
             return Err(RuntimeError::new("a coercion type takes two type objects"));
         };
+        // `Int()(Int)` calls the coercion type `Int()`.
+        if let Some(called) = self.call_coercion_type(target, std::slice::from_ref(source)) {
+            return called;
+        }
         if let ValueView::Package(name) = target.view()
             && let Some(literal) =
                 coercion_type_literal(&crate::value::user_facing_type_name(name.as_str()), source)
@@ -111,6 +122,41 @@ impl Interpreter {
             return Ok(literal);
         }
         self.vm_call_on_value(target.clone(), vec![source.clone()], None)
+    }
+
+    /// Call the coercion type `target` (`Int()("5")`): the `CALL-ME` of the
+    /// type it coerces to, else the argument as it is, or the List of several.
+    /// Rakudo coerces nothing here. `None` when `target` is no coercion type.
+    // Cost: O(n), n = length of the type's name plus the arguments, or the method.
+    pub(crate) fn call_coercion_type(
+        &mut self,
+        target: &Value,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let ValueView::Package(name) = target.view() else {
+            return None;
+        };
+        let (base, _) = crate::runtime::types::parse_coercion_type(name.as_str())?;
+        let base = crate::type_smiley::strip_type_smiley(base);
+        let has_call_me = if self.types.has_role(base) {
+            self.types.role_has_method(base, "CALL-ME")
+        } else {
+            self.types.class_has_user_method(base, "CALL-ME")
+        };
+        if has_call_me {
+            return Some(self.call_method_with_values(
+                Value::package(Symbol::intern(base)),
+                "CALL-ME",
+                args.to_vec(),
+            ));
+        }
+        if args.is_empty() {
+            return Some(Err(no_call_me(name.as_str())));
+        }
+        Some(match named_coercion_error(name.as_str(), args) {
+            Some(refused) => Err(refused),
+            None => Ok(coercee_of(args)),
+        })
     }
 
     /// `answer`, which `method` gave for coercing `source`, when it is of the

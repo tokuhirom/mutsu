@@ -214,7 +214,7 @@ impl Interpreter {
             .iter()
             .filter(|c| {
                 c.name.with_str(|n| {
-                    let known = self.env.contains_key(n)
+                    let known = self.binds_beyond_require_stub(n)
                         || (c.enum_key && self.enum_bare_value(n).is_some())
                         || self.has_type(n)
                         || Self::is_builtin_type(n);

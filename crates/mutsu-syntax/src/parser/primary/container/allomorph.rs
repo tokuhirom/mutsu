@@ -125,7 +125,11 @@ fn is_angle_rat_literal(word: &str) -> bool {
     if nu.contains('_') {
         return false;
     }
-    is_angle_integer_literal(nu) && is_angle_integer_literal(de)
+    // The lookahead's class has no digit of another script either, so only the
+    // denominator may use one (`<1/٣>`).
+    is_angle_integer_literal(nu)
+        && (is_angle_integer_literal(de)
+            || is_angle_integer_literal(&crate::numeral::ascii_digits(de)))
 }
 
 fn is_angle_integer_literal(s: &str) -> bool {

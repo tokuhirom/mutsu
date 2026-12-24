@@ -149,6 +149,14 @@ pub(super) static FAT_RAT_REPEATING_ROWS: &[MethodRow] = &[
 ];
 
 fn base_1(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    if let ValueView::Str(name) = args[0].view()
+        && matches!(target.view(), ValueView::Int(_) | ValueView::BigInt(_))
+        && let Some(digits) = crate::builtins::parse_base::named_binary_digits(&name)
+    {
+        return Some(Ok(Value::str(
+            crate::builtins::parse_base::render_named_binary(&target.to_bigint(), digits),
+        )));
+    }
     match bind_radix(target, &args[0]) {
         Ok(radix) => base_of(target, &radix, None),
         Err(err) => Some(Err(err)),

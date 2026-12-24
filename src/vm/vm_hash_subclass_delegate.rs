@@ -440,6 +440,7 @@ fn is_hash_storage_method(method: &str) -> bool {
             | "EXISTS-KEY"
             | "push"
             | "append"
+            | "default"
             | "elems"
             | "keys"
             | "values"

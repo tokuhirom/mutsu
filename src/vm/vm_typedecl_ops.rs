@@ -2,6 +2,7 @@
 use super::*;
 use crate::core_ext::CompiledClassDeclPlanRegistrationClassSiteExt;
 use crate::meta_ns::MetaNs;
+use crate::runtime::registration_sub::EnumSite;
 use crate::symbol::Symbol;
 
 /// Whether two spellings of a trait with its bracket (`rec[1, 2]`) are the same
@@ -107,6 +108,51 @@ impl Interpreter {
         }
     }
 
+    /// Install the `our` enum `idx`, declared inside code, in the package
+    /// `package_idx` names. A declaration that fails here is left to the code
+    /// that holds it.
+    // Cost: O(k), k = enum values registered.
+    pub(super) fn exec_register_enum_shell_op(
+        &mut self,
+        code: &CompiledCode,
+        idx: u32,
+        package_idx: u32,
+    ) {
+        let Some(Stmt::EnumDecl {
+            name,
+            variants,
+            is_export,
+            export_tags,
+            base_type,
+            roles,
+            language_version,
+            decl_id,
+            ..
+        }) = code.stmt_pool.get(idx as usize)
+        else {
+            return;
+        };
+        let saved = self.current_package();
+        self.set_current_package(code.constants[package_idx as usize].to_string_value());
+        let registered = loan_env!(
+            self,
+            with_catch_marker(|this| this.register_enum_decl(
+                name.as_str(),
+                variants,
+                (*is_export).then_some(export_tags.as_slice()),
+                base_type.as_deref(),
+                roles,
+                EnumSite::Shell(*decl_id),
+            ))
+        );
+        if registered.is_ok_and(|map| !map.is_nil()) {
+            let key = self.enum_registry_key(name.as_str());
+            self.types
+                .store_language_revision_from_version(&key, language_version);
+        }
+        self.set_current_package(saved);
+    }
+
     pub(super) fn exec_register_enum_op(
         &mut self,
         code: &CompiledCode,
@@ -134,7 +180,16 @@ impl Interpreter {
             if *is_my && !name.as_str().is_empty() {
                 self.save_lexical_type_binding_for_scope_exit(name.as_str());
             }
-            let result = loan_env!(
+            let shell_package = (!*is_my)
+                .then(|| self.types.enum_shell_values.get(decl_id))
+                .flatten()
+                .map(|shell| shell.package.clone());
+            let saved_package = shell_package.map(|package| {
+                let saved = self.current_package();
+                self.set_current_package(package);
+                saved
+            });
+            let registered = loan_env!(
                 self,
                 register_enum_decl(
                     name.as_str(),
@@ -142,9 +197,23 @@ impl Interpreter {
                     (*is_export).then_some(export_tags.as_slice()),
                     base_type.as_deref(),
                     roles,
-                    is_my.then_some(*decl_id),
+                    if *is_my {
+                        EnumSite::My(*decl_id)
+                    } else {
+                        EnumSite::Package(*decl_id)
+                    },
                 )
-            )?;
+            );
+            // The type's key is the one the shell gave it too.
+            let type_key = self.types.enum_storage_key(
+                self.enum_registry_key(name.as_str()),
+                *is_my,
+                *decl_id,
+            );
+            if let Some(saved) = saved_package {
+                self.set_current_package(saved);
+            }
+            let result = registered?;
             // A `my enum` is lexical: its type name and every variant name die
             // with the enclosing block, so record them the way `DeclareVar`
             // records a `my $x`. Block exit otherwise propagated the variant
@@ -166,17 +235,12 @@ impl Interpreter {
             }
             // Store language revision metadata from the version captured at parse time
             if !name.as_str().is_empty() {
-                let key = self.types.enum_storage_key(
-                    self.enum_registry_key(name.as_str()),
-                    *is_my,
-                    *decl_id,
-                );
                 self.types
-                    .store_language_revision_from_version(&key, language_version);
+                    .store_language_revision_from_version(&type_key, language_version);
                 // The spelling's type-only key, as for a `my class`: a closure
                 // of the scope reads the type by it.
                 if *is_my {
-                    self.bind_lexical_type_keys(&key, &[name.as_str()]);
+                    self.bind_lexical_type_keys(&type_key, &[name.as_str()]);
                 }
             }
             // Push the enum's Map value. In expression position — `my $e = enum Foo
@@ -536,6 +600,14 @@ impl Interpreter {
                 };
                 if crate::runtime::types::is_builtin_role_name(p) && own_name() {
                     return p.to_string();
+                }
+                // The plain name of a role behind a `my role` of its spelling
+                // would read as the lexical one again when it is composed.
+                if !crate::qualified::is_qualified_str(&mapped)
+                    && mapped != p
+                    && this.package_type_behind_lexical(p).is_some()
+                {
+                    return format!("GLOBAL::{mapped}");
                 }
                 mapped
             };
@@ -2207,18 +2279,13 @@ impl Interpreter {
             let traits_run_here = (!pass.hoisted || pass.hoisted_nested) && !traits_already_ran;
             let has_trait_mod =
                 traits_run_here && self.has_registry_or_lexical_trait_mod("trait_mod:<is>");
-            if traits_run_here
-                && !has_trait_mod
+            let untaken_trait = (traits_run_here && !has_trait_mod)
+                .then(|| user_type_trait(custom_traits))
+                .flatten();
+            if let Some(unknown) = untaken_trait
                 && !self.has_any_trait_mod_is()
-                && let Some(unknown) = user_type_trait(custom_traits)
             {
                 return Err(self.types.unknown_parent_error(&qualified_name, unknown));
-            }
-            if (!pass.hoisted || pass.hoisted_nested) && *decl_id != 0 {
-                self.types
-                    .registry_mut()
-                    .nested_shell_traits_applied
-                    .insert(*decl_id);
             }
             if has_trait_mod && (!custom_traits.is_empty() || !role_deferred.is_empty()) {
                 let type_obj = Value::package(Symbol::intern(&qualified_name));
@@ -2264,6 +2331,15 @@ impl Interpreter {
                         Err(err) => return Err(err),
                     }
                 }
+            }
+            // Traits that were refused in the shell, or whose candidate is
+            // declared in the same code, are left to the declaration in place.
+            if (!pass.hoisted || (pass.hoisted_nested && untaken_trait.is_none())) && *decl_id != 0
+            {
+                self.types
+                    .registry_mut()
+                    .nested_shell_traits_applied
+                    .insert(*decl_id);
             }
 
             // A role declared inside a routine closes over that routine's

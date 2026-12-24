@@ -293,8 +293,39 @@ pub fn make_attribute_regex_error(symbol: &str) -> RuntimeError {
     err
 }
 
+/// `%name` where it is no separator: a reserved hash at the start of a
+/// sequence, and a separator without a quantifier after an atom (`/a%h/`).
+// Cost: O(1).
+pub fn misplaced_hash_error(at_start: bool) -> RuntimeError {
+    if at_start {
+        make_hash_reserved_error()
+    } else {
+        make_missing_quantifier_error("%")
+    }
+}
+
+/// Whether an assertion (`inner` is the text between `<` and `>`) calls a hash:
+/// `%h`, `?%h` or `name=%h`.
+// Cost: O(n), n = the characters of `inner`.
+pub fn is_hash_assertion(inner: &str) -> bool {
+    let called = match inner.split_once('=') {
+        Some((alias, called))
+            if alias
+                .chars()
+                .all(|c| c.is_alphanumeric() || "_-'".contains(c)) =>
+        {
+            called
+        }
+        _ => inner,
+    };
+    called.trim_start_matches(['?', '!', '.']).starts_with('%')
+}
+
 pub fn make_hash_reserved_error() -> RuntimeError {
-    let msg = "The use of hashes in regexes is reserved";
+    make_reserved_error("The use of hash variables in regexes is reserved")
+}
+
+pub fn make_reserved_error(msg: &'static str) -> RuntimeError {
     let mut attrs = HashMap::new();
     attrs.insert("message".to_string(), Value::str(msg.to_string()));
     let ex = Value::make_instance(crate::sym!("X::Syntax::Reserved"), attrs);
