@@ -47,7 +47,8 @@ pub use primary::{
 pub(crate) use stmt::class::nested_type_names;
 pub use stmt::class::push_also_is_parent;
 pub use stmt::class::{
-    stmt_also_is_trait, stmt_is_also_is_hidden, stmt_is_also_is_rw, take_package_also,
+    AlsoParent, role_parent_clauses, stmt_also_is, stmt_also_is_trait, stmt_also_parent,
+    stmt_is_also_is_hidden, stmt_is_also_is_rw, take_package_also, written_also_traits,
 };
 pub use stmt::control::placeholder_loop_params;
 pub use stmt::control::{FOR_UNPACK, FOR_UNPACK_ARRAY, indexed_unpack_name};

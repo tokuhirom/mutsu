@@ -11,6 +11,8 @@
 //! invisible column-separator types"), or a cell holds text the Pod reader
 //! does not take, the table is left out: exact or absent.
 
+use crate::ast::parse_failure::ParseFailure;
+
 /// A row of the table.
 pub struct Row {
     pub(super) dividers: Option<String>,
@@ -46,6 +48,34 @@ pub struct Table {
     pub parts: Vec<TablePart>,
     /// The legacy heuristic found a header row.
     pub header_row: bool,
+    /// A cell was written back from a formatting code whose `.Str` is not
+    /// known to be rakudo's.
+    rebuilt: bool,
+}
+
+/// The error of a table without rows.
+pub(super) const NO_DATA: &str = "Table has no data.";
+
+impl Table {
+    /// The checks of rakudo's `podify-table`: a table has a row, and no two
+    /// row separators in a row.
+    // Cost: O(p), p = parts of the table.
+    pub(super) fn check(&self) -> Result<(), ParseFailure> {
+        let mut separators = self
+            .parts
+            .windows(2)
+            .map(|pair| matches!(pair, [TablePart::Separator(_), TablePart::Separator(_)]));
+        if separators.any(|both| both) {
+            return Err(ParseFailure::new(
+                "Table has multiple interior row separator lines.",
+            ));
+        }
+        if self.parts.iter().any(|p| matches!(p, TablePart::Row(_))) {
+            Ok(())
+        } else {
+            Err(ParseFailure::new(NO_DATA))
+        }
+    }
 }
 
 /// The characters a row divider line is made of.
@@ -72,15 +102,13 @@ fn byte_at(line: &str, at: usize) -> usize {
         .map_or(line.len(), |(byte, _)| byte)
 }
 
-/// The table of `raw`, the lines of the block's body.
+/// The table of `raw`, the lines of the block's body, where the reader is
+/// exact; `None` otherwise.
 // Cost: O(n), n = size of the body.
 pub fn read(raw: &[&str]) -> Option<Table> {
-    // `@matched.join.subst(/\n+ $/).lines`: trailing blank lines go.
-    let to = raw.iter().rposition(|l| !l.is_empty())? + 1;
-    let from = raw.iter().position(|l| !l.is_empty())?;
     // Offsets count code points, cells graphemes: only text where the two
     // agree (every character its own grapheme) is read.
-    if raw[from..to].iter().any(|l| {
+    if raw.iter().any(|l| {
         l.contains('\r')
             || (!l.is_ascii()
                 && crate::grapheme_break::UnicodeSegmentation::graphemes(*l, true).count()
@@ -88,6 +116,22 @@ pub fn read(raw: &[&str]) -> Option<Table> {
     }) {
         return None;
     }
+    read_total(raw)
+        .ok()
+        .flatten()
+        .filter(|table| !table.rebuilt)
+}
+
+/// [`read`] for `$=pod`: any table, `None` for no lines at all, and the error
+/// rakudo dies with for a table it does not take.
+// Cost: O(n), n = size of the body.
+pub fn read_total(raw: &[&str]) -> Result<Option<Table>, String> {
+    // `@matched.join.subst(/\n+ $/).lines`: trailing blank lines go.
+    let Some(to) = raw.iter().rposition(|l| !l.is_empty()) else {
+        return Ok(None);
+    };
+    let from = raw.iter().position(|l| !l.is_empty()).unwrap_or(0);
+    let to = to + 1;
     let mut lines: Vec<&str> = raw[from..to].to_vec();
     // Remove the leading whitespace all lines share, as measured from the
     // first line (a line of fewer blanks, or an empty one, lowers it).
@@ -106,16 +150,22 @@ pub fn read(raw: &[&str]) -> Option<Table> {
         None => lines
             .iter()
             .map(|l| visual_row(l))
-            .collect::<Option<Vec<_>>>()?,
+            .collect::<Result<Vec<_>, _>>()?,
     };
-    post_process(rows)
+    Ok(Some(post_process(rows)))
+}
+
+/// The error of a table that divides its columns both ways, met at `line`.
+// Cost: O(l), l = length of the line.
+fn mixed_up(line: &str) -> String {
+    format!("Table has a mixture of visible and invisible column-separator types\nin line '{line}'")
 }
 
 /// The rows read assuming virtual dividers (two or more blanks between
-/// columns); `Some(None)` when a row has a visible divider (read them
-/// visually), `None` when the table mixes both kinds (rakudo dies).
+/// columns); `None` when a row has a visible divider (read them visually), an
+/// error when the table mixes both kinds.
 // Cost: O(n), n = size of the lines.
-fn virtual_rows(lines: &[&str]) -> Option<Option<Vec<TablePart>>> {
+fn virtual_rows(lines: &[&str]) -> Result<Option<Vec<TablePart>>, String> {
     let mut codes_per_row: Vec<Vec<char>> = Vec::new();
     let mut offsets_per_line: Vec<Option<Vec<usize>>> = Vec::new();
     for line in lines {
@@ -149,9 +199,9 @@ fn virtual_rows(lines: &[&str]) -> Option<Option<Vec<TablePart>>> {
                         // A visible divider: read visually, unless rows read
                         // virtually came before (a mixture).
                         return if codes_per_row.is_empty() {
-                            Some(None)
+                            Ok(None)
                         } else {
-                            None
+                            Err(mixed_up(line))
                         };
                     }
                 } else {
@@ -216,13 +266,13 @@ fn virtual_rows(lines: &[&str]) -> Option<Option<Vec<TablePart>>> {
             cells,
         }));
     }
-    Some(Some(parts))
+    Ok(Some(parts))
 }
 
 /// One line read by its visible `|` / `+` dividers (rakudo's `columnify`);
-/// `None` for a row without any divider (rakudo dies).
+/// an error for a row without any divider.
 // Cost: O(l), l = length of the line.
-fn visual_row(line: &str) -> Option<TablePart> {
+fn visual_row(line: &str) -> Result<TablePart, String> {
     let mut codes: Vec<char> = line.chars().collect();
     let elems = codes.len();
     // A virtual blank at the end, for a trailing divider.
@@ -252,10 +302,10 @@ fn visual_row(line: &str) -> Option<TablePart> {
         i += 1;
     }
     if !is_row {
-        return Some(TablePart::Separator(format!("{line}\n")));
+        return Ok(TablePart::Separator(format!("{line}\n")));
     }
     if !seen_divider {
-        return None;
+        return Err(mixed_up(line));
     }
     let chars = line.chars().count();
     let mut cells = Vec::with_capacity(offsets.len() + 1);
@@ -271,7 +321,7 @@ fn visual_row(line: &str) -> Option<TablePart> {
     if start <= chars {
         cells.push(cell(&line[byte_at(line, start)..])?);
     }
-    Some(TablePart::Row(Row {
+    Ok(TablePart::Row(Row {
         dividers: Some(dividers),
         offsets: offsets.iter().map(|&o| o as i64).collect(),
         cells,
@@ -291,12 +341,11 @@ fn substr(line: &str, start: usize, len: i64) -> &str {
     &line[from..end]
 }
 
-/// A cell of `text`; `None` when the text holds what the Pod reader does
-/// not take.
+/// A cell of `text`; an error for a formatting code that is never closed.
 // Cost: O(n), n = length of the cell.
-fn cell(text: &str) -> Option<Cell> {
-    Some(
-        match crate::rakuast::pod_blocks::cell_paragraph(text).ok()? {
+fn cell(text: &str) -> Result<Cell, String> {
+    Ok(
+        match crate::rakuast::pod_blocks::cell_paragraph(text).map_err(|why| why.message())? {
             Some(paragraph) => Cell::Markup(text.to_string(), paragraph),
             None => Cell::Text(text.to_string()),
         },
@@ -305,7 +354,8 @@ fn cell(text: &str) -> Option<Cell> {
 
 /// Merge the rows between dividers and decide the legacy header row.
 // Cost: O(n), n = size of the rows.
-fn post_process(mut rows: Vec<TablePart>) -> Option<Table> {
+fn post_process(mut rows: Vec<TablePart>) -> Table {
+    let mut rebuilt = false;
     let last_divider = match rows.last() {
         Some(TablePart::Separator(_)) => rows.pop(),
         _ => None,
@@ -327,7 +377,7 @@ fn post_process(mut rows: Vec<TablePart>) -> Option<Table> {
                     // The first divider always merges the rows before it,
                     // their cells stringified first.
                     for row in &mut sofar {
-                        stringify_cells(row)?;
+                        rebuilt |= stringify_cells(row);
                     }
                     add_rows(&mut paragraphs, &mut sofar, true);
                     paragraphs.push(TablePart::Separator(text));
@@ -367,24 +417,27 @@ fn post_process(mut rows: Vec<TablePart>) -> Option<Table> {
     let mut parts = leading;
     parts.extend(paragraphs);
     parts.extend(last_divider);
-    Some(Table { parts, header_row })
+    Table {
+        parts,
+        header_row,
+        rebuilt,
+    }
 }
 
 /// Rakudo's `LegacyRow.stringify-cells`: a `Doc::Paragraph` cell becomes its
 /// `.Str`, which writes each formatting code back as `X<...>`. That is the
 /// cell's own text unless a code carries meta (`|`) or is an entity, whose
-/// `.Str` is rebuilt differently: those are not read (`None`).
+/// `.Str` is rebuilt differently: whether such a cell was met.
 // Cost: O(n), n = size of the row.
-fn stringify_cells(row: &mut Row) -> Option<()> {
+fn stringify_cells(row: &mut Row) -> bool {
+    let mut rebuilt = false;
     for cell in &mut row.cells {
-        if let Cell::Markup(text, _) = cell {
-            if text.contains('|') || text.contains("E<") || text.contains("E«") {
-                return None;
-            }
-            *cell = Cell::Text(std::mem::take(text));
+        if let Cell::Markup(text, paragraph) = cell {
+            rebuilt |= text.contains('|') || text.contains("E<") || text.contains("E«");
+            *cell = Cell::Text(super::doc_str::text(paragraph));
         }
     }
-    Some(())
+    rebuilt
 }
 
 /// Put the rows collected so far into `paragraphs`: merged into the first

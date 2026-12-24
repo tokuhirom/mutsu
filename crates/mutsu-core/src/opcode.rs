@@ -5533,6 +5533,9 @@ pub enum OpCode {
     /// Run the check code queued on the main unit (`Stmt::RunCheckCode`).
     /// Stack: `[] → []`.
     RunCheckCode,
+    /// The unit's mainline starts here (`Stmt::MainlineStart`): its END
+    /// phasers run from now on. Stack: `[] → []`.
+    MainlineStart,
     /// Register an `enum` declaration. Stack: `[] → []`.
     ///
     /// The operand indexes `CompiledCode::stmt_pool` (a `Stmt::EnumDecl`), which

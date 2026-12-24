@@ -52,7 +52,7 @@ impl Interpreter {
         if let Some((path, None)) = self.resolve_module_path(name)
             && let Ok(source) = std::fs::read_to_string(&path)
         {
-            let (entries, _) = crate::runtime::io_pod_blocks::scan_pod_source(&source);
+            let entries = self.scan_pod_source(&source);
             pad.insert("$=pod".to_string(), Value::real_array(entries));
         }
         let export = format!("{name}::EXPORT");
