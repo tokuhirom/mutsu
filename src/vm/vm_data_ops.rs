@@ -827,6 +827,14 @@ impl Interpreter {
                 let source_name = source_name.resolve();
                 let inner = inner.clone();
                 let slot_hint = val.varref_slot();
+                // A name bound to a value (`for 1, 2 -> \x { \(x) }`) has no
+                // container to capture.
+                if self.lexicals.readonly_kind(&source_name)
+                    == Some(crate::ast::ReadonlyKind::ImmutableValue)
+                {
+                    positional.push(inner);
+                    continue;
+                }
                 // An uninitialized scalar is a container too: `\($t)` sees a
                 // later `$t = 5` (#22808).
                 positional.push(self.captured_var_cell(code, &source_name, inner, slot_hint));
