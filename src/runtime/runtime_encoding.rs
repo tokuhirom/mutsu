@@ -187,6 +187,11 @@ impl Interpreter {
         if !self.types.is_my_scoped_type_name(fq_name) {
             return true;
         }
+        // A storage name (`A\0<decl-id>`) cannot be written: whoever holds one
+        // has resolved the type already.
+        if fq_name.contains('\0') {
+            return true;
+        }
         if fq_name == "X" || fq_name.starts_with("X::") {
             return true;
         }
