@@ -213,6 +213,24 @@ impl Interpreter {
         true
     }
 
+    /// Seed the declared type object `seed` of a typed declaration whose
+    /// `slot` holds a pending hoist cell in that cell, and report that it did.
+    // Cost: O(p), p = pending hoist cells.
+    pub(super) fn seed_pending_hoist_cell(&self, slot: usize, seed: &Value) -> bool {
+        let Some(ValueView::ContainerRef(cur)) = self.locals.get(slot).map(Value::view) else {
+            return false;
+        };
+        let pending = self
+            .lexicals
+            .hoist_pending_cells
+            .iter()
+            .any(|p| Gc::ptr_eq(&p.cell, &cur));
+        if pending {
+            Value::store_through_cell(&cur, seed);
+        }
+        pending
+    }
+
     /// After the declaration's store into `slot`: put its value into the
     /// pending cell and the cell back into the slot, so the hoisted sub keeps
     /// reading the declaration's own container.
