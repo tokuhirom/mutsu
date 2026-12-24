@@ -4,7 +4,7 @@ use Test;
 # A closure in the initializer of `my @a := …` sees what the variable is bound
 # to, not the container the declaration made first (#23615).
 
-plan 18;
+plan 24;
 
 my @names := (1, 2).map({ @names.^name }).list;
 is-deeply @names, ('List', 'List'), 'a map over the initializer';
@@ -68,4 +68,20 @@ is @typed.^name, 'Array[Int]', 'a typed declaration keeps what it is bound to';
 {
     my (Int:D $a, $b) = 5, 6;
     is $a + $b, 11, 'a definite type needs no default';
+}
+{
+    my $yes = True;
+    my $no = False;
+    my ($a, $b) := (1, { $a }) if $yes;
+    is $b(), 1, 'a bound list under a statement modifier that holds';
+    my ($c, $d) := (1, 2) if $no;
+    is $c.raku, 'Any', 'and one that does not leaves the default';
+    my (:$e) := \(e => 2) if $yes;
+    is $e, 2, 'a named element under a modifier that holds';
+    my (:$f) := \(f => 2) if $no;
+    is $f.raku, 'Any', 'and one that does not';
+    my ($g, :$h) := \(2, h => 4) if $yes;
+    is "$g $h", '2 4', 'a positional and a named element';
+    my ($i, @j) := (1, [2, 3]) with 5;
+    is-deeply @j, [2, 3], 'an array element under `with`';
 }
