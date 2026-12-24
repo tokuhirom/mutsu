@@ -48,6 +48,7 @@ pub use package_decl::{check_pseudo_package_in_decl, export_name_clash_error};
 
 // Public entry points — preserve each function's original visibility.
 pub use class_decl::declare_term_decl;
+pub(in crate::parser) use class_decl::reject_export_value;
 pub(super) use class_decl::{also_trait_stmt, apply_supersede, class_decl_body};
 pub use class_decl::{anon_class_decl, augment_class_decl, class_decl, declare_decl, native_decl};
 pub(in crate::parser) use grammar_module::module_decl;

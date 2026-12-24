@@ -371,6 +371,9 @@ fn stmt_list_inner(
         let separators = r;
         let r = consume_semicolons(r);
         trace::empty_statements(separators, r, open_terminator);
+        if r.starts_with(',') {
+            return Err(PError::infix_in_term_position(",", &r[1..]));
+        }
         // A `.AST` parse keeps each `;` that ends no statement (`Statement::Empty`);
         // an executing parse has no statement to build for it.
         let empty_tails = if crate::ast::spelled::kept() {
@@ -854,6 +857,14 @@ fn stmt_list_inner(
                         &input_before_stmt[consumed.len()..],
                     ));
                 }
+                // `also is A, B`, `if 1 { }, 5`: these take no list, unlike a
+                // declaration (`sub f { }, sub g { }`), which is a term.
+                if r_ws.starts_with(',')
+                    && let Some(refused) =
+                        super::statement_boundary::comma_after_statement(consumed, r)
+                {
+                    return Err(refused);
+                }
                 // Whatever the statement is, a `}` that ends it wants a separator
                 // before more text on its line (`if 1 { } say 2`, #23233); only
                 // a bracket that closes around the list may follow.
@@ -1018,10 +1029,8 @@ fn with_merged(mut merged: Vec<Stmt>, stmts: Vec<Stmt>) -> Vec<Stmt> {
 
 /// Consume zero or more semicolons.
 fn consume_semicolons(mut input: &str) -> &str {
-    // In Raku, a comma can act as a statement separator after block-bearing
-    // declarations (e.g. `multi sub foo() { }, multi sub bar() { }`).
-    while input.starts_with(';') || input.starts_with(',') {
-        input = &input[1..];
+    while let Some(after) = input.strip_prefix(';') {
+        input = after;
         // Also consume whitespace after separators
         if let Ok((r, _)) = ws(input) {
             input = r;

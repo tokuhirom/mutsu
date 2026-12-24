@@ -6883,7 +6883,7 @@ impl Compiler {
     /// which a slang's `statement` action merges into the scope: rakudo binds
     /// it before the block runs, so its `ENTER` phaser can call it (ADR-21813
     /// §2.3). Declaring it first runs nothing.
-    pub(super) fn is_enter_hoistable_decl(stmt: &Stmt) -> bool {
+    pub fn is_enter_hoistable_decl(stmt: &Stmt) -> bool {
         match stmt {
             Stmt::VarDecl {
                 has_initializer: false,

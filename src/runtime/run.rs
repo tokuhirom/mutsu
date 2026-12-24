@@ -793,7 +793,7 @@ impl Interpreter {
                     }
                 })
                 .collect();
-            let our_decls = crate::runtime::resolution_call_sub::take_bare_our_decls(&mut body_main);
+            let our_decls = crate::runtime::resolution_call_sub::take_bare_decls(&mut body_main);
             body_main.splice(0..0, our_decls.into_iter().chain(enter_stmts));
         }
         // Re-insert top-level PRE/POST phasers the same way (rather than
@@ -1304,7 +1304,7 @@ impl Interpreter {
         }
         let mut body_main = body_main;
         if !enter_ph.is_empty() {
-            let our_decls = crate::runtime::resolution_call_sub::take_bare_our_decls(body_main.to_mut());
+            let our_decls = crate::runtime::resolution_call_sub::take_bare_decls(body_main.to_mut());
             self.run_block_raw(&our_decls)?;
         }
         self.run_block_raw(&enter_ph)?;

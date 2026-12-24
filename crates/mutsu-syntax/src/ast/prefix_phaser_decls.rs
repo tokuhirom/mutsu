@@ -22,6 +22,11 @@
 //!
 //! The unit's top level is entered once, so there the phaser simply becomes
 //! the statement `BEGIN my $x = 5;` ahead of STATEMENT.
+//!
+//! An `ENTER` written as a term (`my $x = ENTER { now }`) runs on entry to the
+//! scope it stands in, in source order with the scope's `ENTER` statements:
+//! `my $slot; ENTER { $slot = VALUE }` goes ahead of the statement, which reads
+//! the slot.
 
 use super::bind_decl::{self, BindKind};
 use super::var_marks::{TermMark, VarMarks};
@@ -53,6 +58,9 @@ struct Hoist {
     /// Whether the next statement list the walk enters is a desugaring's, which
     /// is part of the scope around it.
     no_scope: bool,
+    /// Whether an `ENTER` term stays where it is: in a parameter's default or
+    /// an attribute's initializer, which no statement list holds.
+    keep_enter: bool,
     around: Around,
 }
 
@@ -278,6 +286,62 @@ fn own_copy(name: &str, decl: &Stmt) -> Vec<Stmt> {
 }
 
 impl Hoist {
+    /// Move an `ENTER` term with `body` to the entry of the scope; the
+    /// expression that reads its value.
+    // Cost: O(n), n = size of `body`.
+    fn enter_ahead(&mut self, mut body: Vec<Stmt>) -> Expr {
+        self.visit_stmts_mut(&mut body);
+        let slot = fresh_name("enter");
+        let mut decl = var_decl(
+            slot.clone(),
+            Expr::Literal(Literal::NIL),
+            VarMarks::default(),
+            None,
+        );
+        if let Stmt::VarDecl {
+            has_initializer, ..
+        } = &mut decl
+        {
+            *has_initializer = false;
+        }
+        let assign = Stmt::Assign {
+            name: slot.clone(),
+            expr: Expr::DoBlock {
+                body,
+                label: None,
+                origin: DoBlockOrigin::SourceBlock,
+            },
+            op: AssignOp::Assign,
+            target_is_sigilless: false,
+        };
+        self.around.before.push(decl);
+        self.around.before.push(Stmt::Phaser {
+            kind: PhaserKind::Enter,
+            body: vec![assign],
+            condition: None,
+            end_index: None,
+            spans: Default::default(),
+            bare: false,
+            scope: 0,
+        });
+        Expr::ZenSlice(Box::new(Expr::Var(slot)))
+    }
+
+    /// Walk a statement modifier's body, which is part of the scope around it.
+    // Cost: O(n), n = size of `body`.
+    fn visit_modified(&mut self, body: &mut Vec<Stmt>) {
+        self.no_scope = true;
+        self.visit_stmts_mut(body);
+    }
+
+    /// Walk with every `ENTER` term outside a statement list kept in place.
+    // Cost: O(1) plus `walk`.
+    fn keeping_enter(&mut self, walk: impl FnOnce(&mut Self)) {
+        let outer = std::mem::replace(&mut self.keep_enter, true);
+        walk(self);
+        self.keep_enter = outer;
+    }
+
     /// Take `kind`'s phaser over `decl` out of the statement being walked. The
     /// expression that stands where the phaser stood.
     // Cost: O(n), n = size of `decl`.
@@ -363,6 +427,7 @@ impl VisitMut for Hoist {
         self.depth += 1;
         let outer = std::mem::take(&mut self.around);
         let in_head = std::mem::take(&mut self.in_head);
+        let keep_enter = std::mem::take(&mut self.keep_enter);
         let mut walked = Vec::with_capacity(stmts.len());
         // The clones no statement has needed yet.
         let mut pending: Vec<(String, Vec<Stmt>)> = Vec::new();
@@ -382,6 +447,7 @@ impl VisitMut for Hoist {
         }
         *stmts = walked;
         self.in_head = in_head;
+        self.keep_enter = keep_enter;
         self.around = outer;
         self.depth -= 1;
     }
@@ -418,6 +484,35 @@ impl VisitMut for Hoist {
                     _ => {}
                 }
             }
+            // An `ENTER` statement, and an `ENTER` in a blockless exit phaser
+            // (`LEAVE take now - ENTER now`), which is of the scope around it.
+            Stmt::Expr(Expr::PhaserExpr {
+                kind: PhaserKind::Enter,
+                body,
+            }) => self.visit_stmts_mut(body),
+            Stmt::Phaser {
+                kind: PhaserKind::Leave | PhaserKind::Keep | PhaserKind::Undo,
+                body,
+                bare: true,
+                ..
+            } => self.visit_modified(body),
+            Stmt::If {
+                cond,
+                then_branch,
+                else_branch,
+                is_statement_modifier: true,
+                ..
+            } => {
+                let outer = std::mem::replace(&mut self.in_head, true);
+                self.visit_expr_mut(cond);
+                self.in_head = outer;
+                self.visit_modified(then_branch);
+                self.visit_modified(else_branch);
+            }
+            Stmt::SubDecl { .. }
+            | Stmt::MethodDecl { .. }
+            | Stmt::ProtoDecl { .. }
+            | Stmt::HasDecl { .. } => self.keeping_enter(|this| walk_stmt_mut(this, stmt)),
             Stmt::If { .. }
             | Stmt::For { .. }
             | Stmt::While { .. }
@@ -445,6 +540,16 @@ impl VisitMut for Hoist {
                 };
                 let (kind, decl) = (kind.clone(), decl.clone());
                 *expr = self.take(kind, decl, vars);
+            }
+            Expr::PhaserExpr {
+                kind: PhaserKind::Enter,
+                body,
+            } if !self.keep_enter && sole_declaration(body).is_none() => {
+                let body = std::mem::take(body);
+                *expr = self.enter_ahead(body);
+            }
+            Expr::AnonSub { .. } | Expr::AnonSubParams { .. } | Expr::Lambda { .. } => {
+                self.keeping_enter(|this| walk_expr_mut(this, expr));
             }
             Expr::DoBlock {
                 origin: DoBlockOrigin::Desugar,

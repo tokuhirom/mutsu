@@ -403,12 +403,35 @@ impl Interpreter {
                 return Err(err);
             }
         }
+        // `class D is C is C`: a second inheritance of the same class. A role
+        // named by `does` as well as by `is` is no second parent.
+        for (at, parent) in parents.iter().enumerate() {
+            let count = |names: &[String]| names.iter().filter(|p| *p == parent).count();
+            if parents[..at].contains(parent)
+                && count(parents).saturating_sub(count(does_parents)) >= 2
+                && !non_inheritance_parents.contains(parent)
+                && !deferred_custom_traits.contains(parent)
+            {
+                return Err(repeated_parent_error(&name, parent));
+            }
+        }
         Ok(ParentValidation {
             non_inheritance_parents,
             deferred_custom_traits,
             deferred_body_parents,
         })
     }
+}
+
+/// rakudo's error for a type that names a parent twice.
+// Cost: O(|child| + |parent|).
+pub(super) fn repeated_parent_error(child: &str, parent: &str) -> RuntimeError {
+    let shown = crate::value::user_facing_type_name;
+    RuntimeError::new(format!(
+        "Package '{}' already has parent '{}'",
+        shown(child),
+        shown(parent)
+    ))
 }
 
 /// rakudo's error for inheriting from a package or module:

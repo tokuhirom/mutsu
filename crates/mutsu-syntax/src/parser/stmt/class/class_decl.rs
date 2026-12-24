@@ -343,7 +343,8 @@ fn extract_export_tag_names(inner: &str) -> Vec<String> {
 /// Record the tags of one `is export` trait whose argument list (if any)
 /// starts at `after_export`: each `:TAG` of `is export(:TAG, ...)`, or
 /// `DEFAULT` for a bare `is export`. Shared by class and role declarations.
-pub fn push_export_tags(after_export: &str, export_tags: &mut Vec<String>) {
+pub fn push_export_tags(after_export: &str, export_tags: &mut Vec<String>) -> Result<(), PError> {
+    reject_export_value(after_export)?;
     if let Some(inner) = after_export.strip_prefix('(') {
         let end = inner.find(')').unwrap_or(inner.len());
         for tag in extract_export_tag_names(&inner[..end]) {
@@ -355,6 +356,35 @@ pub fn push_export_tags(after_export: &str, export_tags: &mut Vec<String>) {
     if export_tags.is_empty() {
         export_tags.push("DEFAULT".to_string());
     }
+    Ok(())
+}
+
+/// Refuse a number or a string as the argument of `is export`, which takes
+/// tags. `input` follows the word `export`.
+// Cost: O(n), n = length of the argument when it opens like a literal.
+pub fn reject_export_value(input: &str) -> Result<(), PError> {
+    let Some(inner) = input.strip_prefix('(') else {
+        return Ok(());
+    };
+    if !inner.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '"' | '\'')) {
+        return Ok(());
+    }
+    if let Ok((rest, Expr::Literal(literal))) = expression(inner)
+        && rest.starts_with(')')
+    {
+        let (text, kind) = match literal.view() {
+            crate::ast::LitView::Str(text) => (text.to_string(), "Str"),
+            crate::ast::LitView::Int(n) => (n.to_string(), "Int"),
+            _ => return Ok(()),
+        };
+        return Err(PError::fatal_at(
+            format!(
+                "Invalid value '{text}' of type '{kind}' in trait 'is export'. Use a Pair or a list of Pairs, with keys as tag names."
+            ),
+            input,
+        ));
+    }
+    Ok(())
 }
 
 /// A `.` on the SAME LINE as a type declaration's closing brace is a **postfix
@@ -828,7 +858,7 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
                 // class as importable. A bare `is export` uses the DEFAULT tag
                 // (also imported under `:ALL`); tagged forms capture each `:TAG`.
                 is_export = true;
-                push_export_tags(r2, &mut export_tags);
+                push_export_tags(r2, &mut export_tags)?;
                 let r2 = skip_balanced_parens(r2);
                 let (r2, _) = ws(r2)?;
                 r = r2;
