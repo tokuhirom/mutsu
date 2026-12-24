@@ -20,6 +20,9 @@ use crate::symbol::Symbol;
 /// The builtin a value adverb (`:k` / `:v` / `:kv` / `:p`) lowers to.
 pub const SUBSCRIPT_ADVERB_FN: &str = "__mutsu_subscript_adverb";
 pub const SUBSCRIPT_NAMED_ADVERBS_FN: &str = "__mutsu_subscript_named_adverbs";
+/// The builtin that tells a shaped hash (`my %h{Str;Int}`), whose subscripts
+/// take adverbs a plain hash has no candidate for.
+pub const IS_SHAPED_HASH_FN: &str = "__mutsu_is_shaped_hash";
 
 /// The key of a colonpair expression (`:foo`, `:!foo`, `:foo(1)`, `:$foo`).
 // Cost: O(1).
