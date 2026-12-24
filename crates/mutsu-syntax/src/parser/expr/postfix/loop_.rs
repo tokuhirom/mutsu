@@ -727,7 +727,6 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
         }
     }
     // Hyper-prefix slip forms: |<< expr / |>> expr.
-    // Lower to the same unary Pipe AST used by plain `|expr`.
     let unicode_hyper_slip = input
         .strip_prefix("|«")
         .and_then(|rest| rest.chars().next())
@@ -740,17 +739,7 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
         };
         let (rest, _) = ws(&input[marker_len..])?;
         let (rest, expr) = prefix_expr(rest)?;
-        return Ok((
-            rest,
-            Expr::spelled(
-                Expr::Unary {
-                    op: TokenKind::Pipe,
-                    expr: Box::new(expr),
-                    word: false,
-                },
-                || crate::ast::spelled::Spelling::HyperSlip,
-            ),
-        ));
+        return Ok((rest, crate::rakuast::hyper_prefix_expr("|", expr)));
     }
     // |expr — slip/flatten prefix.
     //

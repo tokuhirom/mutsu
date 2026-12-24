@@ -255,13 +255,12 @@ impl Interpreter {
             // module sub so its `state` cell stays shared across threads (the
             // per-call OTF recompile below gives each thread a distinct cell).
             if let Some(shared) = self.imported_state_body_for_def(&def) {
-                let pkg_sym = self.current_package_sym();
                 return self.call_shared_state_body(
                     &shared,
                     args,
                     compiled_fns,
-                    pkg_sym,
-                    crate::symbol::Symbol::intern(name),
+                    def.package,
+                    def.name,
                     &crate::runtime::call_site::CallSite::none(),
                 );
             }
@@ -677,9 +676,12 @@ impl Interpreter {
         // `def.name` / `def.package` are already interned; only the probes
         // below that still take `&str` need the text form (#7766).
         let name = def.name.resolve();
-        let cf = match def.compiled_fn() {
-            Some(compiled) => Arc::clone(compiled),
-            None => self.otf_compile_function_def(def),
+        // A `state`-declaring module sub has one shared body: another compiled
+        // copy would keep its `state` under keys of its own (#23548).
+        let cf = match (self.imported_state_body_for_def(def), def.compiled_fn()) {
+            (Some(shared), _) => shared,
+            (None, Some(compiled)) => Arc::clone(compiled),
+            (None, None) => self.otf_compile_function_def(def),
         };
 
         // Cache by name for fast lookup in exec_call_func_op — but never for a
