@@ -45,6 +45,7 @@ pub(super) use type_constraint::{
     strip_type_capture,
 };
 pub(super) use where_constraint::parse_optional_where;
+pub(super) use where_constraint::{reject_placeholder_or_twigil_param, reserved_twigil};
 
 /// This module's per-unit thread-locals, for [`crate::parser::unit_state::suspend`].
 // Cost: O(1).

@@ -369,6 +369,7 @@ impl Interpreter {
             let array = self
                 .place_env_get(place, &var_name)
                 .map_or(Value::NIL, Value::deref_container);
+            self.shaped_subscript(&array, std::slice::from_ref(&idx))?;
             let idx = self.resolved_slice_index(idx, &array)?;
             crate::vm::vm_positional_index_key::positional_store_index(idx)?
         } else {
