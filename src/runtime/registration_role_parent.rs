@@ -300,6 +300,8 @@ impl Interpreter {
         // NOT be evaluated as one (`should_treat_role_arg_as_type_expr`
         // turns it into a `Package` marker instead), so skip the chunk path
         // for the whole application when any raw argument would trigger it.
+        // A forwarded type parameter has no value yet, so nothing may run its
+        // argument: the name is unbound, or worse a type out of scope (#23724).
         let has_type_expr_arg = role_name_str
             .find('[')
             .map(|start| {
@@ -309,7 +311,7 @@ impl Interpreter {
                     .any(|a| should_treat_role_arg_as_type_expr(a))
             })
             .unwrap_or(false);
-        let pre_args = if has_type_expr_arg {
+        let pre_args = if has_type_expr_arg || forwards_type_param {
             None
         } else {
             match &op.args {
