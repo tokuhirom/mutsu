@@ -4763,14 +4763,7 @@ impl RegexParser<'_> {
                         // If depth > 0, the group was never closed — parse error
                         if depth > 0 {
                             PENDING_REGEX_ERROR.with(|e| {
-                                *e.borrow_mut() = Some(RuntimeError::typed("X::Comp::Group", {
-                                    let mut attrs = ValueMap::default();
-                                    attrs.insert(
-                                        "message".to_string(),
-                                        Value::str("Unmatched ( in regex".to_string()),
-                                    );
-                                    attrs
-                                }));
+                                *e.borrow_mut() = Some(make_unclosed_group_error('(', ')'));
                             });
                             return None;
                         }
@@ -4914,8 +4907,14 @@ impl RegexParser<'_> {
                         // which is why `Code::Coverable` (and `Code::Coverage` /
                         // `Test::Coverage` through it) failed at the `while` FAR
                         // above the regex that actually broke (#7954).
-                        let (group_pattern, _depth) =
+                        let (group_pattern, depth) =
                             Self::scan_regex_group_body(&mut chars, '[', ']');
+                        if depth > 0 {
+                            PENDING_REGEX_ERROR.with(|e| {
+                                *e.borrow_mut() = Some(make_unclosed_group_error('[', ']'));
+                            });
+                            return None;
+                        }
                         // An empty non-capturing group `[]` is a null regex.
                         if group_pattern.trim().is_empty() {
                             PENDING_REGEX_ERROR
