@@ -384,8 +384,13 @@ impl Interpreter {
             if let Some(result) = self.try_call_listop_function(name, args) {
                 return result;
             }
-            if let Some(native_result) =
-                crate::builtins::native_function(crate::symbol::Symbol::intern(name), args)
+            let name_sym = crate::symbol::Symbol::intern(name);
+            if let Some(native_result) = crate::vm::try_native_floor_ceiling(
+                name_sym,
+                args,
+                site.literal_native_args,
+            )
+            .or_else(|| crate::builtins::native_function(name_sym, args))
             {
                 return native_result;
             }

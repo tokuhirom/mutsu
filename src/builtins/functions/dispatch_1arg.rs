@@ -369,7 +369,6 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
             }
             Some(Ok(match arg.view() {
                 ValueView::Num(f) if f.is_nan() || f.is_infinite() => Value::num(f),
-                ValueView::Num(f) => Value::num(f.floor()),
                 ValueView::Int(i) => Value::int(i),
                 ValueView::Rat(n, d) if d != 0 => {
                     let q = n / d;
@@ -380,7 +379,10 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
                         Value::int(q)
                     }
                 }
-                ValueView::BigInt(_) | ValueView::BigRat(..) | ValueView::FatRat(..) => {
+                ValueView::Num(_)
+                | ValueView::BigInt(_)
+                | ValueView::BigRat(..)
+                | ValueView::FatRat(..) => {
                     return crate::builtins::method_table::scalars::real::floor_of(arg);
                 }
                 _ => Value::int(0),
@@ -392,7 +394,6 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
             }
             Some(Ok(match arg.view() {
                 ValueView::Num(f) if f.is_nan() || f.is_infinite() => Value::num(f),
-                ValueView::Num(f) => Value::num(f.ceil()),
                 ValueView::Int(i) => Value::int(i),
                 ValueView::Rat(n, d) if d != 0 => {
                     let q = n / d;
@@ -403,7 +404,10 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
                         Value::int(q)
                     }
                 }
-                ValueView::BigInt(_) | ValueView::BigRat(..) | ValueView::FatRat(..) => {
+                ValueView::Num(_)
+                | ValueView::BigInt(_)
+                | ValueView::BigRat(..)
+                | ValueView::FatRat(..) => {
                     return crate::builtins::method_table::scalars::real::ceiling_of(arg);
                 }
                 _ => Value::int(0),

@@ -238,7 +238,12 @@ impl Interpreter {
         at: u16,
         args: &[Value],
     ) -> Option<Value> {
-        let Some(OpCode::CallFunc { name_idx, .. }) = run.body.ops.get(usize::from(at)) else {
+        let Some(OpCode::CallFunc {
+            name_idx,
+            literal_native_args,
+            ..
+        }) = run.body.ops.get(usize::from(at))
+        else {
             return None;
         };
         let plain =
@@ -246,7 +251,10 @@ impl Interpreter {
         if !args.iter().all(plain) || !self.spec_name_is_builtin(run.body, *name_idx) {
             return None;
         }
-        crate::builtins::native_function(run.body.const_sym(*name_idx), args)?.ok()
+        let name = run.body.const_sym(*name_idx);
+        crate::vm::try_native_floor_ceiling(name, args, *literal_native_args)
+            .or_else(|| crate::builtins::native_function(name, args))?
+            .ok()
     }
 
     /// `CallSub`: the `CallFunc` at body op `at` on its `arity` arguments.
