@@ -421,6 +421,11 @@ impl Interpreter {
                 ));
             }
             let name = raw_key.strip_prefix('$').unwrap_or(raw_key).to_string();
+            if !self.caller_frame_sees(depth, &name) {
+                return Err(RuntimeError::new(format!(
+                    "Lexical with name '{raw_key}' does not exist in this frame"
+                )));
+            }
             // The key is known only at runtime, so carry both its value and its
             // pending slot refresh across every intervening frame exactly as
             // `$::($name) = value` does. Keeping it in the current env supplies

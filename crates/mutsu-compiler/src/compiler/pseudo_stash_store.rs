@@ -161,12 +161,22 @@ impl Compiler {
         index: &Expr,
         value: &Expr,
     ) -> bool {
-        if matches!(value, Expr::IndexBindValue(_)) {
-            return false;
-        }
         let Some(name) = qualified_name(stash, index) else {
             return false;
         };
+        if let Expr::IndexBindValue(bound) = value {
+            // `OUTER::<$nope> := v` is refused as `$OUTER::nope := v` is; a
+            // bind to a variable that exists goes through the pad.
+            let refused = self.outer_write_undeclared(&name);
+            if refused {
+                self.compile_expr(&Expr::AssignExpr {
+                    name,
+                    expr: bound.clone(),
+                    is_bind: true,
+                });
+            }
+            return refused;
+        }
         if stash == "MY::" {
             return self.compile_own_pad_store(&name, value);
         }

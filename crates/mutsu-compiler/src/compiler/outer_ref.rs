@@ -467,6 +467,18 @@ impl Compiler {
         if !rebinds && self.outer_write_undeclared(name) {
             return Some("Nil".to_string());
         }
+        if rebinds && self.outer_write_undeclared(name) {
+            // There is no binding to replace.
+            self.compile_expr(&Expr::Call {
+                name: crate::symbol::Symbol::intern("die"),
+                listop: false,
+                args: vec![Expr::Literal(crate::ast::Literal::str(format!(
+                    "Lexical with name '${key}' does not exist in this frame"
+                )))],
+            });
+            self.code.emit(OpCode::Pop);
+            return None;
+        }
         if lex_scope::outer_is_visible_binding(&chain, &key, depth) {
             return Some(key);
         }

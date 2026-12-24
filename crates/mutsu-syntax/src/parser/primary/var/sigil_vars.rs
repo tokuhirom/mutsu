@@ -1088,7 +1088,8 @@ fn parse_operator_code_ref_suffix<'a>(
                 '>' => {
                     depth -= 1;
                     if depth == 0 {
-                        let symbol = &after_open[..i];
+                        let symbol =
+                            crate::parser::stmt::sub::unescape_operator_symbol(&after_open[..i]);
                         let after_close = &after_open[i + 1..];
                         return Some((
                             after_close,
