@@ -184,6 +184,23 @@ impl Interpreter {
         None
     }
 
+    /// The metaoperator of a `Z` or `X` reduction operator (`Z`, `Z+`, `X!==`), unless a routine of that very name is declared (`infix:<Xyz>`).
+    // Cost: O(1) when no `infix` is declared; else two name lookups.
+    pub(super) fn list_meta_of_reduction(
+        &mut self,
+        op: &str,
+    ) -> Option<crate::compiled_operator::MetaKind> {
+        let kind = match op.as_bytes() {
+            [b'Z', ..] => crate::compiled_operator::MetaKind::Zip,
+            [b'X', ..] => crate::compiled_operator::MetaKind::Cross,
+            _ => return None,
+        };
+        let names = crate::compiled_operator::infix_names(op);
+        let declared = self.user_infix_override(names.infix.as_str())
+            || self.env().get(names.amp_infix.as_str()).is_some();
+        (!declared).then_some(kind)
+    }
+
     /// The routine that stands in for the built-in operator `op`: an only sub
     /// `infix:<op>` in scope, or the operator's own routine once it was
     /// wrapped. `None` for a multi, whose candidates join the built-in ones

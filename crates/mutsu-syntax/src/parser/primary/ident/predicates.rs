@@ -532,7 +532,7 @@ pub fn next_word_is_listop_bareword_arg(input: &str) -> bool {
     let word = &input[..end];
     // A word that can act as an infix operator or a statement keyword must be
     // left for the surrounding parser rather than gobbled as an argument.
-    if is_infix_word_op(word) || is_keyword(word) {
+    if is_infix_word_op(word) || is_keyword(word) || is_meta_infix_word(word) {
         return false;
     }
     // Additional lowercase word infixes / declarators / control words not
@@ -586,6 +586,16 @@ pub fn next_word_is_listop_bareword_arg(input: &str) -> bool {
             | "DOC"
             | "COMPOSE"
     )
+}
+
+/// Whether `word` is a metaoperator letter over a word infix (`Xorelse`,
+/// `Zand`, `Rmax`).
+// Cost: O(k), k = length of `word`.
+fn is_meta_infix_word(word: &str) -> bool {
+    let base = word.trim_start_matches(['R', 'X', 'Z']);
+    base.len() < word.len()
+        && !base.is_empty()
+        && (is_infix_word_op(base) || matches!(base, "xor" | "eqv" | "minmax"))
 }
 
 /// Check if a name is an infix word operator (should not be treated as a listop call).

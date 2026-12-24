@@ -4,7 +4,6 @@
 //! waypoints. One implementation for the parser and for `rakuast::lower`.
 
 use crate::ast::Expr;
-use crate::parser::{contains_whatever, contains_xx_with_bare_whatever};
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
 
@@ -129,40 +128,11 @@ pub fn lift_list_infix_in_arg_list(items: Vec<Expr>) -> Vec<Expr> {
 /// not a curry placeholder, so an `ArrayLiteral` operand never triggers currying.
 pub fn maybe_curry_xz_metaop(expr: Expr) -> Expr {
     if matches!(&expr, Expr::MetaOp { meta, .. } if meta == "X" || meta == "Z")
-        && xz_metaop_curries(&expr)
+        && crate::parser::should_wrap_whatevercode(&expr)
     {
         Expr::curry(expr)
     } else {
         expr
-    }
-}
-
-/// True when an X/Z meta-op (possibly a left-nested chain of them) has a
-/// standalone Whatever operand that should curry.
-fn xz_metaop_curries(expr: &Expr) -> bool {
-    if let Expr::MetaOp {
-        meta, left, right, ..
-    } = expr
-        && (meta == "X" || meta == "Z")
-    {
-        operand_curries(left) || operand_curries(right)
-    } else {
-        false
-    }
-}
-
-/// An operand curries when it carries a standalone Whatever placeholder. A
-/// comma-list operand (`ArrayLiteral`) is an extender, never a curry. Nested
-/// X/Z meta-ops recurse (so `1 X+ * X+ 3` curries through the inner op even
-/// though the global `contains_whatever` deliberately ignores X/Z).
-fn operand_curries(e: &Expr) -> bool {
-    match e {
-        Expr::ArrayLiteral(_) => false,
-        Expr::MetaOp { meta, .. } if meta == "X" || meta == "Z" => xz_metaop_curries(e),
-        // `(1 xx *) Z ...`: a bare `*` under `xx` is the infinite repeat, not a
-        // curry point.
-        _ if contains_xx_with_bare_whatever(e) => false,
-        _ => contains_whatever(e) || matches!(e, Expr::WhateverCurry(..)),
     }
 }
 
