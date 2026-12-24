@@ -174,8 +174,8 @@ pub use op::{
 pub use paren::{looks_like_parenthesized_assignment, parenthesized_assign_expr};
 pub use reversed_meta::{is_reversed_list_assign, parse_reversed_assign_meta};
 pub use set_compound::parse_set_compound_assign_op;
-pub(in crate::parser) use sink::with_assigned_list;
 pub(in crate::parser::stmt) use sink::with_block_argument;
 use sink::with_comma_list;
+pub(in crate::parser) use sink::{list_assign_source, with_assigned_list, with_assigned_sequence};
 pub use sink::{parse_assign_expr_or_comma, parse_assign_expr_or_comma_no_word_logical};
 pub use try_assign::{parse_colon_args, parse_colon_args_with};

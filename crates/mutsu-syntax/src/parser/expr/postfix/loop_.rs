@@ -86,6 +86,21 @@ fn called_with_parens(input: &str, name: &str) -> bool {
     input[name.len()..].starts_with('(')
 }
 
+/// The operand of `not(...)` / `so(...)`, `input` starting at the parenthesis.
+/// What the plain expression cannot read is read as a parenthesized term
+/// (`so(@a[0, 1] := 1, 2)`).
+// Cost: O(n), n = length of the operand.
+fn prefix_call_operand(input: &str) -> PResult<'_, Expr> {
+    let (inner, _) = parse_char(input, '(')?;
+    let (inner, _) = ws(inner)?;
+    let plain = expression(inner).and_then(|(r, expr)| {
+        let (r, _) = ws(r)?;
+        let (r, _) = parse_char(r, ')')?;
+        Ok((r, expr))
+    });
+    plain.or_else(|error| crate::parser::primary::container::paren_expr(input).map_err(|_| error))
+}
+
 /// Parse the operand of a `lazy`/`eager`/`hyper` statement prefix: like
 /// `return`'s `parse_comma_or_expr`, these bind looser than the comma
 /// operator, so `lazy 3,4,5` must wrap the *entire* list `(3,4,5)` rather
@@ -491,12 +506,7 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
     }
     // not(expr) — tight-binding form: not followed by ( without space
     if input.starts_with("not(") && !crate::parser::stmt::simple::is_user_declared_sub("not") {
-        let r = &input[3..];
-        let (r, _) = parse_char(r, '(')?;
-        let (r, _) = ws(r)?;
-        let (r, expr) = expression(r)?;
-        let (r, _) = ws(r)?;
-        let (r, _) = parse_char(r, ')')?;
+        let (r, expr) = prefix_call_operand(&input[3..])?;
         return Ok((
             r,
             Expr::spelled(
@@ -511,12 +521,7 @@ pub(in crate::parser::expr) fn prefix_expr(input: &str) -> PResult<'_, Expr> {
     }
     // so(expr) — tight-binding form: so followed by ( without space
     if input.starts_with("so(") && !crate::parser::stmt::simple::is_user_declared_sub("so") {
-        let r = &input[2..];
-        let (r, _) = parse_char(r, '(')?;
-        let (r, _) = ws(r)?;
-        let (r, expr) = expression(r)?;
-        let (r, _) = ws(r)?;
-        let (r, _) = parse_char(r, ')')?;
+        let (r, expr) = prefix_call_operand(&input[2..])?;
         return Ok((
             r,
             Expr::spelled(
