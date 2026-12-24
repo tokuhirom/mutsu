@@ -21,7 +21,8 @@ pub(crate) fn format_first_result(
     }
 }
 
-/// Raku `val()` builtin: convert a string into an allomorphic type.
+/// `val` of one string: an allomorph when it spells a number, else the string.
+/// The routine a program calls is [`Interpreter::builtin_val_routine`].
 // Cost: O(d^2) for a d-digit integer string (num-bigint radix parse), O(n)
 // otherwise, n = chars of the argument.
 pub(crate) fn builtin_val(args: &[Value]) -> Value {
@@ -29,11 +30,6 @@ pub(crate) fn builtin_val(args: &[Value]) -> Value {
         Some(v) => v,
         None => return Value::NIL,
     };
-    // val() on non-Str types (List, Slip, Array) returns the value unchanged.
-    match arg.view() {
-        ValueView::Array(..) | ValueView::Seq(_) | ValueView::Slip(_) => return arg.clone(),
-        _ => {}
-    }
     let original = arg.to_string_value();
     let word = original.trim();
     // Whitespace *around* a number is fine (`val(" 42 ")` is `IntStr.new(42, " 42 ")`),
@@ -437,7 +433,7 @@ impl Interpreter {
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
         let r = match name {
-            "val" => Ok(builtin_val(args)),
+            "val" => self.builtin_val_routine(args),
             // `__mutsu_word_list` is the word-quoting literal's reserved
             // spelling (see `make_list_expr`): identical behaviour, but a name
             // a user's own `sub list` cannot shadow.
