@@ -497,7 +497,7 @@ pub(in crate::parser) fn first_package_declaration(decl: &Stmt, full: &str) -> b
     first
 }
 
-/// Whether `decl`, a package of a block or a routine, may reach a name of a
+/// Whether `decl`, a package, may reach a name of a
 /// scope around it that the parse does not resolve as the unit will: a
 /// parent or an attribute's type a block's `use` imports when the block runs
 /// (ADR-8751), or a constant, sigilless term or operator routine of the scope, which a
@@ -512,8 +512,16 @@ pub(in crate::parser) fn nested_parent_rebound(decl: &Stmt) -> bool {
     {
         return true;
     }
-    if !super::in_nested_scope() || !matches!(decl, Stmt::ClassDecl { .. }) {
+    if !matches!(decl, Stmt::ClassDecl { .. }) {
         return false;
+    }
+    if !super::in_nested_scope() {
+        // Of the unit's own lexical types, one the parse did not compose is
+        // out of the compose's reach: `my class Range is export { }; class C
+        // is Range { }` would find the core `Range`.
+        return composed_type_names(decl)
+            .iter()
+            .any(|named| super::begin_scope_vars::unit_type_uncomposed(named));
     }
     // A type that is a lexical class of a scope around it the parse composed
     // resolves as the unit will: the compose binds its name to the class's

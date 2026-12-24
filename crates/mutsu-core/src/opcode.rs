@@ -2091,6 +2091,10 @@ pub enum OpCode {
     /// argument (gisting as `(...)`), while a `|EXPR` pipe-slip skips this
     /// op and still flattens. See `exec_say_op` / `flatten_slip_args`.
     DeSlip,
+    /// Check a value against a pointy block's sub-signature before the reads
+    /// that take it apart. Stack: `[v, signature] → [Nil]`; `min` and `max`
+    /// are the positional counts of `mutsu_syntax::unpack_check`.
+    UnpackCheck { min: i32, max: i32 },
     /// `[v] → [cell]`: a block's plain (read-only) scalar parameter returned
     /// as the block's value is that parameter's own read-only `Scalar`, a
     /// fresh one per call (#17134): `-> $k { $k }($a).VAR.^name` is `Scalar`,
@@ -5277,7 +5281,11 @@ pub enum OpCode {
     FlipFlopExpr {
         lhs_end: u32,
         rhs_end: u32,
-        site_id: u64,
+        /// The local slot of the operator's own `state` variable: how many
+        /// evaluations its current run has lasted, 0 while it is off. The
+        /// `StateVarInit` before this op gives each clone of the enclosing
+        /// block its own (#23506).
+        state_slot: u32,
         exclude_start: bool,
         exclude_end: bool,
         is_fff: bool,
@@ -7023,6 +7031,9 @@ pub struct CompiledClassDeclPlan {
     /// back to the default `Grammar` parent, which the parser adds only when
     /// no `is` clause is written (#21410).
     pub is_grammar: bool,
+    /// Its `Grammar` parent is the default one, so it is the core class even
+    /// where a type of the program has that name.
+    pub implicit_grammar_parent: bool,
     /// Declared in a block nested inside its code (`{ my class C { } }`),
     /// not in the code's own top scope: a by-name lookup of a lexical type
     /// before its declaration is reached considers only top-scope ones
@@ -12373,6 +12384,21 @@ impl CompiledCode {
                 self.needs_env_sync[slot] = true;
             }
         }
+        // `our $x` binds the bare name in the env to the package variable's
+        // cell, and the exit of its scope gives the name back to the variable
+        // it shadowed from there: an enclosing `my $x` needs its mirror
+        // (#23620).
+        for op in &self.ops {
+            if let OpCode::DeclareOurScalar { slot, .. } = op
+                && let Some(name) = self.locals.get(*slot as usize)
+            {
+                for (peer, other) in self.locals.iter().enumerate() {
+                    if other == name && peer != *slot as usize {
+                        self.needs_env_sync[peer] = true;
+                    }
+                }
+            }
+        }
         // A regex match writes `$/` by name, so a `$/` that is a local or a
         // parameter lives in the env as well as its slot.
         if let Some(&slot) = locals_map.get("/") {
@@ -16414,6 +16440,7 @@ impl CompiledCode {
             body_parents,
             is_native,
             is_grammar,
+            implicit_grammar_parent,
             export_tags,
             marks,
             ..
@@ -16466,6 +16493,7 @@ impl CompiledCode {
             repr: repr.clone(),
             is_native: *is_native,
             is_grammar: *is_grammar,
+            implicit_grammar_parent: *implicit_grammar_parent,
             in_nested_scope: false,
             export_tags: export_tags.clone(),
             declarator: marks.declarator.clone(),
@@ -18068,8 +18096,13 @@ impl CompiledFunction {
                 .strip_prefix('!')
                 .or_else(|| match_key.strip_prefix('.'))
                 .or_else(|| match_key.strip_prefix('*'))
-                .unwrap_or(match_key)
-                .to_string();
+                .unwrap_or(match_key);
+            // `:$` answers to the empty name (`'' => v` out of a hash).
+            let match_key = if crate::ast::is_anonymous_param_name(&pd.name) {
+                String::new()
+            } else {
+                match_key.to_string()
+            };
             let slot = slot_of(&pd.name);
             let fast = named_fast(pd);
             let fill_from_slot = crate::ast::default_reads_earlier_param(&self.param_defs, pd)

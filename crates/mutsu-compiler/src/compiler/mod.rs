@@ -1110,6 +1110,7 @@ mod control_for;
 mod control_for_tail;
 mod control_if;
 mod control_repeat;
+mod core_named_types;
 mod dd_call;
 mod decl_plan;
 mod decl_reset;
@@ -1157,6 +1158,7 @@ mod inner_routine_escape;
 mod junction_arg;
 mod list_item_cells;
 mod literal_index_assign;
+mod loop_condition_decls;
 mod loop_param_slots;
 mod method_body_captures;
 mod pending_dynamics;
@@ -1189,6 +1191,7 @@ mod lexsub_aliases;
 mod method_values;
 mod mixin_rhs;
 mod module_unit_sets;
+mod module_variable;
 mod native_str_coercion;
 mod nqp_atomic_forms;
 mod nqp_cond_forms;
@@ -1219,7 +1222,9 @@ mod type_decl_names;
 mod type_decl_value;
 mod type_redeclaration;
 mod will_complain;
+pub use core_named_types::make_core_named_types_lexical;
 pub use hoist_nested_types::nested_type_decls;
+pub use module_variable::resolve_module_variable;
 pub use package_runtime_body::CLASS_LEXICAL;
 pub(crate) mod late_writes;
 mod param_chunks;
@@ -4775,7 +4780,10 @@ impl Compiler {
         // here as rakudo settles it at compile time: resolved at run time by
         // name, a caller's same-named sigilless `my \T` answered (#13728).
         let tc_idx = self.type_alias_resolved_constant(tc_idx);
-        let scoped = !is_our
+        // The short name of a scalar `our` ends with its block like a `my`, and
+        // its record must not replace an enclosing same-named variable's; the
+        // package variable's own cell carries the type (#23620).
+        let scoped = (!is_our || Self::is_simple_scalar_store_name(name))
             && (self.is_routine || self.lexically_in_routine || self.lexically_in_block)
             && !name.starts_with('&')
             && !name.starts_with('*')
@@ -4790,7 +4798,9 @@ impl Compiler {
         if !is_our {
             self.note_declared_local(name);
         }
-        if !is_our && Self::is_simple_scalar_store_name(name) {
+        // The facts are kept per name, so an `our Str $x` still has a say: it
+        // keeps a same-named `my Int $x` of the chunk from settling its slot.
+        if Self::is_simple_scalar_store_name(name) {
             let tc = self
                 .code
                 .constants
@@ -4798,7 +4808,8 @@ impl Compiler {
                 .and_then(|c| c.as_str().map(str::to_owned));
             if let Some(tc) = tc {
                 self.code.note_declared_constraint(name, &tc);
-                let plain = crate::known_types::is_known_type_constraint(&tc)
+                let plain = !is_our
+                    && crate::known_types::is_known_type_constraint(&tc)
                     && !tc
                         .bytes()
                         .any(|b| matches!(b, b':' | b'(' | b'[' | b'{' | b' '));
@@ -4977,7 +4988,11 @@ impl Compiler {
             }
             Expr::BareWord(name) => Some(name.to_string()),
             // DoStmt wrapping a VarDecl: `my $c = 42` passed as argument
-            Expr::DoStmt(_) if self.is_initialized_native_decl(expr) => None,
+            Expr::DoStmt(_) | Expr::AssignExpr { .. } | Expr::CompoundAssign { .. }
+                if self.leaves_native_value(expr) =>
+            {
+                None
+            }
             Expr::DoStmt(stmt) => stmt.declared_var_key(),
             // For FatArrow (named args like `:into(%h)`), encode "key=varname"
             // so the VM can write back to the variable after a builtin call.
@@ -5433,8 +5448,10 @@ impl Compiler {
             && let Some(sub_params) = &def.sub_signature
         {
             let sub_params = crate::param_destructure::rw_sub_params(sub_params, arrow_rw_block);
+            // A sigilless target (`|c ($a)`) is read as the term it declares.
+            let target = def.sigilless.then(|| def.storage_name().into_owned());
             destructure_binds(
-                param.as_deref().unwrap_or("_"),
+                target.as_deref().or(param.as_deref()).unwrap_or("_"),
                 &sub_params,
                 &mut bind_stmts,
             );
@@ -6350,6 +6367,12 @@ impl Compiler {
     /// the second pass.
     pub fn compile(&mut self, stmts: &[Stmt]) -> (CompiledCode, CompiledFns) {
         let _session = compile_session::enter();
+        let lexical = (self.is_mainline && self.current_package == "GLOBAL")
+            .then(|| core_named_types::as_lexical(stmts))
+            .flatten();
+        let stmts = lexical.as_deref().unwrap_or(stmts);
+        let resolved = module_variable::with_module_variable(stmts);
+        let stmts = resolved.as_deref().unwrap_or(stmts);
         // A unit's own descriptor is minted inside its session, so a cached
         // module's `<unit>` keeps the id a fresh compile gives it
         // (ADR-21159). A nested chunk compiler keeps the descriptor its

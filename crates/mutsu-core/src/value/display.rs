@@ -307,32 +307,9 @@ pub fn format_num(f: f64) -> String {
     }
 }
 
-/// Apply tclc (titlecase first char, lowercase rest) to a string.
-pub fn tclc_str(s: &str) -> String {
-    let mut result = String::new();
-    let mut first = true;
-    for ch in s.chars() {
-        if first {
-            result.push_str(&crate::ucd::case::unicode_titlecase_first(ch));
-            first = false;
-        } else {
-            for c in ch.to_lowercase() {
-                result.push(c);
-            }
-        }
-    }
-    result
-}
-
-/// Apply wordcase to a string: find words matching `<ident>+ % <[ - ' ]>`
-/// and apply tclc to each word. Non-word characters pass through unchanged.
-pub fn wordcase_str(s: &str) -> String {
-    wordcase_with(s, tclc_str)
-}
-
 /// Split `s` into (segment, is_word) runs the way Raku's `wordcase` does: a
-/// "word" starts with an alphabetic/underscore character and may join further
-/// identifiers via `-`/`'`. Non-word characters are returned as their own
+/// "word" starts with a letter (`_` is none, so `_foo` has the word `foo`) and
+/// may join further ones via `-`/`'`. Non-word characters are returned as their own
 /// (segment, false) runs so callers can rebuild the string verbatim.
 pub fn wordcase_segments(s: &str) -> Vec<(String, bool)> {
     let chars: Vec<char> = s.chars().collect();
@@ -341,12 +318,12 @@ pub fn wordcase_segments(s: &str) -> Vec<(String, bool)> {
     let mut i = 0;
     let mut gap_start = 0;
     while i < len {
-        if chars[i].is_alphabetic() || chars[i] == '_' {
+        if chars[i].is_alphabetic() {
             if gap_start < i {
                 segments.push((chars[gap_start..i].iter().collect(), false));
             }
             let word_start = i;
-            // Consume first ident: [alpha|_] \w*
+            // Consume the first letter and the word characters after it
             i += 1;
             while i < len && (chars[i].is_alphanumeric() || chars[i] == '_') {
                 i += 1;
@@ -356,7 +333,7 @@ pub fn wordcase_segments(s: &str) -> Vec<(String, bool)> {
                 if i < len
                     && (chars[i] == '-' || chars[i] == '\'')
                     && i + 1 < len
-                    && (chars[i + 1].is_alphabetic() || chars[i + 1] == '_')
+                    && chars[i + 1].is_alphabetic()
                 {
                     i += 1; // consume separator
                     i += 1; // consume first char of next ident
@@ -379,7 +356,7 @@ pub fn wordcase_segments(s: &str) -> Vec<(String, bool)> {
     segments
 }
 
-/// `wordcase_str` with a custom per-word transform.
+/// `s` with `transform` applied to each word of [`wordcase_segments`].
 pub fn wordcase_with(s: &str, mut transform: impl FnMut(&str) -> String) -> String {
     let mut result = String::new();
     for (segment, is_word) in wordcase_segments(s) {
@@ -707,7 +684,10 @@ impl Value {
                         })
                 }
             }
-            ValueView::Uni(u) => u.text(),
+            // The string of codepoints in any form is in NFC, as every `Str`.
+            ValueView::Uni(u) => crate::ucd::normalize::nfc(
+                crate::grapheme_break::escape_literal_marker_owned(u.text().to_string()),
+            ),
             ValueView::Hash(items) => {
                 if let Some(rendered) =
                     crate::value::render_guard::render_on_fresh_segment(|| self.to_string_value())

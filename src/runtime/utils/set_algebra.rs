@@ -205,10 +205,8 @@ fn keep_common<W>(
 pub(crate) fn set_op_values(op: SetOp, left: &Value, right: &Value) -> Result<Value, RuntimeError> {
     let l = set_operand(left);
     let r = set_operand(right);
-    let is_failure = |v: &Value| crate::value::failure_class::is_failure_value(v);
-    if is_failure(&l) || is_failure(&r) {
-        return Err(RuntimeError::new("Exception"));
-    }
+    crate::runtime::Interpreter::unhandled_failure_error(&l)?;
+    crate::runtime::Interpreter::unhandled_failure_error(&r)?;
     let lazy_right = !is_lazy_set_operand(&l);
     if !lazy_right || is_lazy_set_operand(&r) {
         // Two lists are united element by element; any other pair is coerced.

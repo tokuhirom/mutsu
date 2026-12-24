@@ -504,6 +504,9 @@ fn rows_are_declared_by_rakudo() {
         // (`S06-advanced/wrap.t`, `S04-statements/goto.t`), which Rakudo does
         // not declare as methods (ADR-11276 §9.234).
         .filter(|row| !(row.owner == "Code" && matches!(row.name, "callwith" | "nextwith")))
+        // Rakudo 2026.12 declares them on `Operator`, the class of an operator
+        // routine; the snapshot is from 2026.11 (#23481).
+        .filter(|row| !(row.owner == "Code" && matches!(row.name, "category" | "properties")))
         // Roast pins `VM.properties` (`S02-magicals/VM.t`), which Rakudo does
         // not declare (RT #124624, ADR-11276 §9.155).
         .filter(|row| !(row.owner == "VM" && row.name == "properties"))

@@ -81,14 +81,19 @@ impl Interpreter {
         let type_name = match target.view() {
             ValueView::Package(name) => name.resolve(),
             ValueView::Instance { class_name, .. } => class_name.resolve(),
-            _ => crate::value::type_name::value_type_name(target).to_string(),
+            _ => crate::value::quanthash_render::quanthash_type_name(target)
+                .unwrap_or_else(|| crate::value::type_name::value_type_name(target).into())
+                .to_string(),
+        };
+        let (base, type_args) = match Self::parse_parametric_type_name(&type_name) {
+            Some((base, args)) => (base, Some(args)),
+            None => (type_name.clone(), None),
         };
         // A user `is BagHash`/`is MixHash`/... subclass builds its base's
         // QuantHash from the pairs and carries it as its storage (#21579).
-        if !matches!(
-            type_name.as_str(),
-            "Set" | "SetHash" | "Bag" | "BagHash" | "Mix" | "MixHash"
-        ) && self.quanthash_base_kind(&type_name).is_some()
+        let builtin = crate::runtime::methods_quanthash_ctor::is_quanthash_ctor_type(&base);
+        if !builtin
+            && self.quanthash_base_kind(&type_name).is_some()
             && let Some(built) = self.quanthash_subclass_new_from_pairs(&type_name, args.clone())
         {
             return built;
@@ -113,161 +118,27 @@ impl Interpreter {
         } else {
             args
         };
-        match type_name.as_str() {
-            "Mix" | "MixHash" => {
-                // Fold weights as exact `Value`s so repeated keys accumulate with
-                // exact rational arithmetic (`0.1 + 0.02` → `0.12`, not the lossy
-                // f64 `0.12000000000000001`); lower to f64 only at the boundary.
-                use crate::builtins::quanthash_coerce::mix_pair_weight_value;
-                let mut weights: ValueMap = ValueMap::default();
-                let mut originals: ValueMap = ValueMap::default();
-                for item in &items {
-                    let (key, weight) = match item.view() {
-                        ValueView::Pair(k, v) => (
-                            crate::runtime::utils::str_elem_key(k),
-                            mix_pair_weight_value(v)?,
-                        ),
-                        ValueView::ValuePair(k, v) => {
-                            let (key, elem) = crate::runtime::utils::quanthash_elem_entry(k);
-                            crate::runtime::utils::record_quanthash_original(
-                                &mut originals,
-                                &key,
-                                &elem,
-                            );
-                            (key, mix_pair_weight_value(v)?)
-                        }
-                        _ => {
-                            let (key, elem) = crate::runtime::utils::quanthash_elem_entry(item);
-                            crate::runtime::utils::record_quanthash_original(
-                                &mut originals,
-                                &key,
-                                &elem,
-                            );
-                            (key, Value::int(1))
-                        }
-                    };
-                    match weights.entry(key) {
-                        std::collections::hash_map::Entry::Occupied(mut e) => {
-                            let sum = crate::builtins::arith::arith_add(e.get().clone(), weight)?;
-                            *e.get_mut() = sum;
-                        }
-                        std::collections::hash_map::Entry::Vacant(e) => {
-                            e.insert(weight);
-                        }
-                    }
-                }
-                let weights: HashMap<String, f64> =
-                    weights.into_iter().map(|(k, v)| (k, v.to_f64())).collect();
-                Ok(if type_name == "MixHash" {
-                    Value::mix_hash_with_original_keys(weights, originals)
-                } else {
-                    Value::mix_with_original_keys(weights, originals)
-                })
-            }
-            "Bag" | "BagHash" => {
-                let mut counts: HashMap<String, i64> = HashMap::new();
-                let mut originals: ValueMap = ValueMap::default();
-                for item in &items {
-                    let (key, count) = match item.view() {
-                        ValueView::Pair(k, v) => {
-                            let c = match v.view() {
-                                ValueView::Int(i) => i,
-                                ValueView::Num(n) => n as i64,
-                                _ => 1,
-                            };
-                            (crate::runtime::utils::str_elem_key(k), c)
-                        }
-                        ValueView::ValuePair(k, v) => {
-                            let c = match v.view() {
-                                ValueView::Int(i) => i,
-                                ValueView::Num(n) => n as i64,
-                                _ => 1,
-                            };
-                            let (key, elem) = crate::runtime::utils::quanthash_elem_entry(k);
-                            crate::runtime::utils::record_quanthash_original(
-                                &mut originals,
-                                &key,
-                                &elem,
-                            );
-                            (key, c)
-                        }
-                        _ => {
-                            let (key, elem) = crate::runtime::utils::quanthash_elem_entry(item);
-                            crate::runtime::utils::record_quanthash_original(
-                                &mut originals,
-                                &key,
-                                &elem,
-                            );
-                            (key, 1)
-                        }
-                    };
-                    *counts.entry(key).or_insert(0) += count;
-                }
-                // Remove zero-count entries
-                counts.retain(|_, v| *v > 0);
-                Ok(if type_name == "BagHash" {
-                    Value::bag_hash_typed(counts, originals)
-                } else {
-                    Value::bag_typed(counts, originals)
-                })
-            }
-            "Set" | "SetHash" => {
-                let mut elems = std::collections::HashSet::new();
-                let mut originals: ValueMap = ValueMap::default();
-                for item in &items {
-                    match item.view() {
-                        ValueView::Pair(k, v) => {
-                            if v.truthy() {
-                                elems.insert(crate::runtime::utils::str_elem_key(k));
-                            }
-                        }
-                        ValueView::ValuePair(k, v) => {
-                            if v.truthy() {
-                                crate::runtime::utils::quanthash_insert_set(
-                                    &mut elems,
-                                    &mut originals,
-                                    k,
-                                );
-                            }
-                        }
-                        ValueView::Hash(h) => {
-                            for (k, v) in h.iter() {
-                                if v.truthy() {
-                                    if h.has_typed_keys() {
-                                        crate::runtime::utils::quanthash_insert_set(
-                                            &mut elems,
-                                            &mut originals,
-                                            &h.typed_key(k),
-                                        );
-                                    } else {
-                                        elems.insert(crate::runtime::utils::str_elem_key(k));
-                                    }
-                                }
-                            }
-                        }
-                        _ => {
-                            crate::runtime::utils::quanthash_insert_set(
-                                &mut elems,
-                                &mut originals,
-                                item,
-                            );
-                        }
-                    }
-                }
-                Ok(if type_name == "SetHash" {
-                    Value::set_hash_typed(elems, originals)
-                } else {
-                    Value::set_typed(elems, originals)
-                })
-            }
-            _ => match self.quanthash_subclass_new_from_pairs(&type_name, items) {
-                Some(result) => result,
-                None => Err(RuntimeError::new(format!(
-                    "new-from-pairs not supported on {}",
-                    type_name
-                ))),
-            },
+        if !builtin {
+            return self
+                .quanthash_subclass_new_from_pairs(&type_name, items)
+                .unwrap_or_else(|| {
+                    Err(RuntimeError::new(format!(
+                        "new-from-pairs not supported on {type_name}"
+                    )))
+                });
         }
+        self.warm_which_identity_all(&items);
+        // The weights are read as the `.Set` / `.Bag` / `.Mix` coercions read
+        // them; an Array hands over each of its elements whole.
+        let pairs = Value::array(self.pairs_with_element_type(&type_args, items)?);
+        use crate::builtins::quanthash_coerce::{to_bag, to_mix, to_set};
+        let coerced = match base.as_str() {
+            "Set" | "SetHash" => to_set(pairs, &base)?,
+            "Bag" | "BagHash" => to_bag(pairs, &base)?,
+            _ => to_mix(pairs, &base)?,
+        };
+        let built = crate::runtime::utils::with_set_mutability(coerced, base.ends_with("Hash"));
+        Ok(self.tag_quanthash_type(built, &type_name, &base, &type_args))
     }
 
     /// Compose the roles a mixin type object (`Base but R`, a `Mixin(Package,

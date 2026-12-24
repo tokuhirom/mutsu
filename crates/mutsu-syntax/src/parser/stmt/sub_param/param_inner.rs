@@ -659,7 +659,7 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
             return Err(super::super::sub::invalid_param_smiley_error(smiley));
         }
         // Validate type smiley before proceeding
-        super::type_constraint::check_invalid_type_smiley(&Some(tc.clone()))?;
+        super::type_constraint::check_invalid_type_smiley(&tc, rest)?;
         let (r2, _) = ws(r)?;
         // `Int *@x`, `Int **@x`, `Int +@x` and their `%` forms.
         if let Some(kind) = super::helpers::array_or_hash_slurpy(r2) {

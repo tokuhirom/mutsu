@@ -25,7 +25,6 @@ pub fn unicode_rat_value(c: char) -> Option<(i64, i64)> {
         '⅝' => Some((5, 8)),
         '⅞' => Some((7, 8)),
         '༳' => Some((-1, 2)),
-        '↉' => Some((0, 1)),
         _ => unicode_general_rat_value(c),
     }
 }
@@ -33,11 +32,27 @@ pub fn unicode_rat_value(c: char) -> Option<(i64, i64)> {
 /// General fallback: look up a character's rational value via the Unicode Nl/No table.
 /// Handles characters not explicitly listed above (e.g. cuneiform fractions).
 fn unicode_general_rat_value(c: char) -> Option<(i64, i64)> {
-    let (n, d) = super::numval_table::lookup_nl_no_value(c)?;
+    let (n, d) = super::numval_table::lookup_nl_no_value(c)
+        .or_else(|| super::numval_table::lookup_lo_value(c))?;
     if d == 1 {
         return None; // Integer values handled by unicode_numeric_int_value
     }
     Some((n, d))
+}
+
+/// The value of a string that is one vulgar fraction (`½`, `↉`): the only
+/// numerals besides decimal digits that a string is a number by.
+// Cost: O(log n), n = numeric characters known.
+pub fn vulgar_fraction_word(word: &str) -> Option<(i64, i64)> {
+    let mut chars = word.chars();
+    let c = chars.next()?;
+    if chars.next().is_some() || c.is_ascii() {
+        return None;
+    }
+    if c == '↉' {
+        return Some((0, 3));
+    }
+    unicode_rat_value(c).filter(|&(n, _)| n > 0)
 }
 
 /// Return the integer value for a Unicode numeric character (superscripts, subscripts, etc.).
@@ -54,6 +69,7 @@ pub fn unicode_numeric_int_value(c: char) -> Option<i64> {
         '⁸' => Some(8),
         '⁹' => Some(9),
         '⅟' => Some(1),
+        '↉' => Some(0),
         '𑁓' => Some(2),
         '౸' => Some(0),
         '㆒' => Some(1),

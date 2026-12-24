@@ -411,7 +411,7 @@ pub(super) fn subset_decl_scoped(input: &str, is_my: bool) -> PResult<'_, Stmt> 
             let (r, _) = ws1(r)?;
             let type_start = r;
             let (r, b) = parse_type_constraint_expr(r).ok_or_else(|| PError::expected("type"))?;
-            crate::parser::stmt::sub_param::check_invalid_type_smiley(&Some(b.clone()))?;
+            crate::parser::stmt::sub_param::check_invalid_type_smiley(&b, type_start)?;
             let type_end = &type_start[type_start[..type_start.len() - r.len()].trim_end().len()..];
             spans.of = crate::ast::parsed::TraitSpans {
                 whole: crate::parser::primary::source_span(of_start, type_end),
@@ -595,6 +595,7 @@ fn inline_subset_term_scoped(input: &str, anon: bool) -> PResult<'_, Expr> {
         let (r, _) = ws1(r)?;
         let type_start = r;
         let (r, b) = parse_type_constraint_expr(r).ok_or_else(|| PError::expected("type"))?;
+        crate::parser::stmt::sub_param::check_invalid_type_smiley(&b, type_start)?;
         let type_end = &type_start[type_start[..type_start.len() - r.len()].trim_end().len()..];
         spans.of = crate::ast::parsed::TraitSpans {
             whole: crate::parser::primary::source_span(of_start, type_end),

@@ -1029,7 +1029,7 @@ impl Compiler {
         let source_name = match arg {
             Expr::CodeVar(_) => arg.var_key(),
             // `f(my int $z = 2)` passes the assignment's native value, not `$z`.
-            _ if !is_bind_target && self.is_initialized_native_decl(arg) => None,
+            _ if !is_bind_target && self.leaves_native_value(arg) => None,
             // A bareword this frame does not know as a variable compiles to a
             // `GetBareWord` term lookup: it has no container to tag, and a tag
             // under its bare spelling would let `WrapVarRef` swap in whatever
@@ -2010,6 +2010,35 @@ impl Compiler {
                 ..
             } if !name.starts_with(['@', '%', '&']) && self.is_native_type_constraint(tc)
         )
+    }
+
+    /// Whether `arg` stores into a native scalar as it is evaluated
+    /// (`my int $x = 1`, `$x = 1`, `$x += 1`): the expression's result is the
+    /// stored value, with no container an `is rw` parameter could bind. A
+    /// native `is rw` parameter is the exception: it holds a reference, which
+    /// its assignment leaves (JSON::Fast's `parse-array($text, $pos = $pos + 1)`).
+    // Cost: O(1).
+    pub(super) fn leaves_native_value(&self, arg: &Expr) -> bool {
+        let target = match Self::peel_assign_parens(arg) {
+            Expr::AssignExpr {
+                name,
+                is_bind: false,
+                ..
+            } => Some(name.as_str()),
+            Expr::CompoundAssign { target, .. } => match target.as_ref() {
+                Expr::Var(name) => Some(name.as_str()),
+                _ => None,
+            },
+            _ => return self.is_initialized_native_decl(arg),
+        };
+        target.is_some_and(|name| {
+            !name.starts_with(['@', '%', '&'])
+                && !self.native_rw_params.contains(name)
+                && self
+                    .local_types
+                    .get(name)
+                    .is_some_and(|tc| self.is_native_type_constraint(tc))
+        })
     }
 
     /// Whether a parameter's declared type is one of Raku's *native* types —

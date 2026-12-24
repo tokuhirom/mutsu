@@ -28,7 +28,11 @@ pub fn pointy_topic_bind(pd: &ParamDef) -> Stmt {
 }
 
 fn pointy_topic_bind_inner(pd: &ParamDef) -> Stmt {
-    if let Some(sub_params) = &pd.sub_signature {
+    let unpacked = if super::for_capture::is_capture(pd) {
+        // `given $x -> |c`: the capture holds the topic, `\($x)`.
+        let topic = Expr::Var("_".to_string());
+        Some(super::for_capture::capture_binds(pd, topic))
+    } else if let Some(sub_params) = &pd.sub_signature {
         let topic = Expr::Var("_".to_string());
         // A destructuring parameter (`given $obj -> (:@list, |) { ... }`,
         // ASTQuery::Match) binds nothing under its own name: it unpacks the
@@ -66,6 +70,11 @@ fn pointy_topic_bind_inner(pd: &ParamDef) -> Stmt {
             stmts = vec![crate::ast::var_marks::bound_decl_group(stmts.remove(0))];
         }
         crate::param_destructure::destructure_declaring(target, sub_params, &mut stmts);
+        Some(stmts)
+    } else {
+        None
+    };
+    if let Some(stmts) = unpacked {
         return Stmt::SyntheticBlock(stmts);
     }
     let topic = Expr::GivenPointyTopic;

@@ -205,10 +205,13 @@ impl Interpreter {
     ) -> bool {
         !fn_name.is_empty()
             // A `Proxy` argument is FETCHed by the general binder; the light
-            // binders would type-check the Proxy itself.
-            && !args
-                .iter()
-                .any(|a| super::vm_call_helpers::bound_proxy(a).is_some())
+            // binders would type-check the Proxy itself. A named argument is no
+            // positional: a call site without one can still pass one out of a
+            // slip (`f(|%h)`).
+            && !args.iter().any(|a| {
+                super::vm_call_helpers::bound_proxy(a).is_some()
+                    || (a.is_string_pair_value() && !Self::is_callsite_line_marker(a))
+            })
             && if trust == LightBindTrust::None {
                 *cf.light_signature_cache
                     .get_or_init(|| light_signature_static_ok(cf, LightBindTrust::None))
@@ -322,7 +325,7 @@ impl Interpreter {
         } else {
             return None;
         };
-        if bare == "_" || bare == "self" {
+        if bare == "_" || bare == "self" || crate::ast::is_anonymous_param_name(name) {
             return None;
         }
         bare.as_bytes()

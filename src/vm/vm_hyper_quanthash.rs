@@ -60,6 +60,113 @@ impl Interpreter {
             None => result,
         }))
     }
+
+    /// `++«$b`, `--«$b`, `-«$b`: a prefix operator over the weights of a
+    /// QuantHash, `None` for any other operand. The steps change the operand;
+    /// the others answer a new QuantHash of its type.
+    // Cost: O(e) operator applications, e = elements of the operand.
+    pub(crate) fn hyper_prefix_quanthash(
+        &mut self,
+        op: &str,
+        routine: &str,
+        operand: &Value,
+    ) -> Result<Option<Value>, RuntimeError> {
+        let operand = operand.deref_container();
+        let operand = operand.descalarize();
+        let Some((kind, mutable)) = quanthash_kind(operand) else {
+            return Ok(None);
+        };
+        if matches!(op, "++" | "--") {
+            step_quanthash_weights(operand, routine)?;
+            return Ok(Some(quanthash_copy(operand)));
+        }
+        let hash = quanthash_to_hash(operand)?;
+        let ValueView::Hash(map) = hash.view() else {
+            return Ok(None);
+        };
+        let mut results = ValueMap::default();
+        for (key, weight) in map.iter() {
+            results.insert(
+                key.clone(),
+                self.call_function(routine, vec![weight.clone()])?,
+            );
+        }
+        let mut result = Value::hash(results);
+        if let Some(originals) = map.original_keys.clone() {
+            result = crate::runtime::utils::set_hash_original_keys(result, originals);
+        }
+        Ok(Some(hash_to_quanthash(result, kind, mutable)))
+    }
+}
+
+/// A QuantHash with the elements of `v` and an identity of its own.
+// Cost: O(e), e = elements.
+pub(crate) fn quanthash_copy(v: &Value) -> Value {
+    match v.view() {
+        ValueView::Set(set, true) => Value::set_hash_typed(
+            set.elements.clone(),
+            set.original_keys.clone().unwrap_or_default(),
+        ),
+        ValueView::Bag(bag, true) => Value::bag_hash_typed_big(
+            bag.counts.clone(),
+            bag.original_keys.clone().unwrap_or_default(),
+        ),
+        ValueView::Mix(mix, true) => Value::mix_hash_with_original_keys(
+            mix.iter().map(|(k, w)| (k.clone(), w.clone())).collect(),
+            mix.original_keys.clone().unwrap_or_default(),
+        ),
+        _ => v.clone(),
+    }
+}
+
+/// Step every weight of a mutable QuantHash where it is stored, as the
+/// routine `op` (`postfix:<++>`, `prefix:<-->`, ...) says: a count that
+/// reaches 0 drops its element. An immutable one has no weight to step.
+// Cost: O(e), e = elements.
+pub(crate) fn step_quanthash_weights(target: &Value, op: &str) -> Result<(), RuntimeError> {
+    let up = op.contains("++");
+    let weights: Vec<(String, Value)> = match target.view() {
+        // A step up leaves an element an element.
+        ValueView::Set(set, true) => {
+            let present = Value::truth(up);
+            set.elements
+                .iter()
+                .map(|k| (k.clone(), present.clone()))
+                .collect()
+        }
+        ValueView::Bag(bag, true) => {
+            let delta = num_bigint::BigInt::from(if up { 1 } else { -1 });
+            bag.counts
+                .iter()
+                .map(|(k, c)| (k.clone(), Value::from_bigint(c + &delta)))
+                .collect()
+        }
+        ValueView::Mix(mix, true) => {
+            let delta = crate::value::MixWeight::Int(if up { 1 } else { -1 });
+            mix.iter()
+                .map(|(k, w)| {
+                    let stepped = crate::builtins::mix_weight::add(w.clone(), delta.clone());
+                    (
+                        k.clone(),
+                        crate::vm::vm_var_delete_ops::mix_weight_as_value(stepped),
+                    )
+                })
+                .collect()
+        }
+        _ => {
+            // Rakudo names the weights it steps `Int:D` for every kind.
+            return Err(
+                crate::runtime::incdec_rw_sub::incdec_requires_mutable_error(
+                    op,
+                    Some(&Value::int(1)),
+                ),
+            );
+        }
+    };
+    for (key, weight) in weights {
+        crate::vm::vm_loop_writeback_quant::store_quanthash_weight(target, key, None, &weight)?;
+    }
+    Ok(())
 }
 
 /// The QuantHash kind and mutability a hyper result is rebuilt as, when a
@@ -91,15 +198,7 @@ pub(super) fn quanthash_kind(v: &Value) -> Option<(QuantKind, bool)> {
 // Cost: O(e), e = elements of a QuantHash operand; O(1) otherwise.
 pub(super) fn quanthash_to_hash(v: &Value) -> Result<Value, RuntimeError> {
     if quanthash_kind(v).is_some() {
-        // The hyper result is an ordinary Hash: drop the `Hash[UInt,Mu,Any]`
-        // typing `.hash` gives a Baggy so it does not leak into the result.
-        let mut h = crate::builtins::map_hash_coerce::to_hash(v.clone(), false)?;
-        h.with_hash_mut(|arc| {
-            let data = crate::gc::Gc::make_mut(arc);
-            data.value_type = None;
-            data.declared_type = None;
-        });
-        Ok(h)
+        Ok(crate::builtins::map_hash_coerce::quanthash_text_hash(v))
     } else {
         Ok(v.clone())
     }
