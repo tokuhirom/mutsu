@@ -457,7 +457,7 @@ impl Interpreter {
                 // Build the EVAL unit's Pod, including #| declaration docs,
                 // before mainline execution (Pod::EOD needs those declarations).
                 let docs = crate::parser::decl_doc::take_unit_docs();
-                self.establish_pod_variables_from_stmts(src, &stmts, docs)?;
+                self.establish_pod_variables_from_stmts(src, &stmts, docs);
                 // A placeholder parameter used directly in the mainline is
                 // `X::Placeholder::Mainline`, and this has to run BEFORE the
                 // undeclared check -- otherwise `@_` / `%_` are reported as
