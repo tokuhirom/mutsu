@@ -21,6 +21,10 @@ impl Interpreter {
         from: usize,
         needed: usize,
     ) -> Result<Vec<Value>, RuntimeError> {
+        // Nothing asked for: the body must not start (`$seq.head(0)`).
+        if needed == 0 {
+            return Ok(Vec::new());
+        }
         // GC safepoint (§9.2a `lazy_force`): the bounded pull/resume boundary.
         crate::vm::vm_poll::poll(crate::gc::SafepointKind::LazyForce, 0);
         let caller_code = self.current_code;
