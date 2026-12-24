@@ -281,11 +281,8 @@ impl Interpreter {
             None => self.run_range(code, body_start, body_end, compiled_fns),
         };
         let suspension = match &res {
-            Err(e) if crate::vm::vm_try_catch_gather::is_gather_take_limit_signal(e) => {
-                let stack = self.suspended_body_stack(e, code, stack_base);
-                Some((stack, self.block_slot_values(owned_slots)))
-            }
-            _ => None,
+            Err(e) => self.block_suspension(e, code, stack_base, owned_slots),
+            Ok(()) => None,
         };
         // A `when`/`default` succeed exits its innermost enclosing block — this
         // one, when the `when` sits in a bare block / branch body rather than
@@ -444,8 +441,8 @@ impl Interpreter {
         }
         if let Err(e) = res {
             return Err(match suspension {
-                Some((stack, slots)) => {
-                    self.suspend_block(code, *ip, body_end, e, stack, slots, &block_declared)
+                Some(suspension) => {
+                    self.suspend_block(code, *ip, body_end, e, suspension, &block_declared)
                 }
                 None => e,
             });

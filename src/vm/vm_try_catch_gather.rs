@@ -13,6 +13,14 @@
 use super::*;
 use crate::value::ForLoopResumeState;
 
+/// What a suspended bare block or branch needs to go on where it stopped.
+pub(super) struct BlockSuspension {
+    /// The operands its body had left on the stack.
+    body_stack: Vec<Value>,
+    /// The values of its own slots, which its exit empties.
+    slots: Vec<(usize, Value)>,
+}
+
 impl Interpreter {
     /// The protected body `[try_ip + 1, body_end)` of the `TryCatch` op at
     /// `try_ip` unwound with the take-limit signal `e`. Park where the body
@@ -104,34 +112,42 @@ impl Interpreter {
 }
 
 impl Interpreter {
-    /// The values of a block's own slots, which its exit empties.
-    // Cost: O(o), o = `owned_slots`.
-    pub(super) fn block_slot_values(
-        &self,
+    /// What the body of a block that a lazy-gather pull suspends (`e`) leaves
+    /// for its resumption, taken before the block's exit; `None` when `e` is
+    /// no such suspension.
+    // Cost: O(m) for the message compare; on a suspension O(o + s), o =
+    // `owned_slots`, s = the operands the body left.
+    pub(super) fn block_suspension(
+        &mut self,
+        e: &RuntimeError,
+        code: &CompiledCode,
+        stack_base: usize,
         owned_slots: &rustc_hash::FxHashSet<usize>,
-    ) -> Vec<(usize, Value)> {
-        owned_slots
-            .iter()
-            .map(|&slot| (slot, self.locals[slot].clone()))
-            .collect()
+    ) -> Option<BlockSuspension> {
+        is_gather_take_limit_signal(e).then(|| BlockSuspension {
+            body_stack: self.suspended_body_stack(e, code, stack_base),
+            slots: owned_slots
+                .iter()
+                .map(|&slot| (slot, self.locals[slot].clone()))
+                .collect(),
+        })
     }
 
     /// The bare block or branch at `block_ip` unwound with the suspension `e`
-    /// and has closed its scope: give its slots their values back (`slots`)
-    /// and park where its body, which ends at `body_end`, continues, with the
-    /// names it had declared (`names`).
-    // Cost: O(o + d), o = `slots`, d = `names`.
-    #[allow(clippy::too_many_arguments)]
+    /// and has closed its scope: give its slots their values back and park where
+    /// its body, which ends at `body_end`, continues, with the names it had
+    /// declared (`names`).
+    // Cost: O(o + d), o = the block's slots, d = `names`.
     pub(super) fn suspend_block(
         &mut self,
         code: &CompiledCode,
         block_ip: usize,
         body_end: usize,
         e: RuntimeError,
-        body_stack: Vec<Value>,
-        slots: Vec<(usize, Value)>,
+        suspension: BlockSuspension,
         names: &crate::runtime::NameSet,
     ) -> RuntimeError {
+        let BlockSuspension { body_stack, slots } = suspension;
         for (slot, value) in slots {
             self.locals[slot] = value;
         }

@@ -993,15 +993,11 @@ impl Interpreter {
         // A bounded pull of a lazy `gather` stops at a `take` in the block. The
         // block has not ended: no phaser runs, and its variables keep their
         // values for the pull that continues it.
-        let suspended = matches!(&body_result, Err(e)
-            if crate::vm::vm_try_catch_gather::is_gather_take_limit_signal(e));
         let suspension = match &body_result {
-            Err(e) if suspended => {
-                let stack = self.suspended_body_stack(e, code, stack_base);
-                Some((stack, self.block_slot_values(owned_slots)))
-            }
-            _ => None,
+            Err(e) => self.block_suspension(e, code, stack_base, owned_slots),
+            Ok(()) => None,
         };
+        let suspended = suspension.is_some();
         // A routine that returns no container hands its caller the tail's
         // VALUE: read it through its container now, so a LEAVE/KEEP phaser
         // that writes through that container (`Cfg.level = "info"` after
@@ -1512,8 +1508,8 @@ impl Interpreter {
         }
         if let Err(e) = body_result {
             return Err(match suspension {
-                Some((stack, slots)) => {
-                    self.suspend_block(code, *ip, queue_start, e, stack, slots, &block_declared)
+                Some(suspension) => {
+                    self.suspend_block(code, *ip, queue_start, e, suspension, &block_declared)
                 }
                 None => e,
             });
