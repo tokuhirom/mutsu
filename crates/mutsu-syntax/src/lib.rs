@@ -158,6 +158,8 @@ pub mod unit_source_file;
 #[doc(hidden)]
 pub mod unit_source_text;
 #[doc(hidden)]
+pub mod unpack_check;
+#[doc(hidden)]
 pub mod var_trait_lift;
 #[doc(hidden)]
 pub mod whatever_curry;
