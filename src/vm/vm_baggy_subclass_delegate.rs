@@ -44,9 +44,12 @@ impl Interpreter {
         }
         let cn = class_name.resolve();
         // `list` reads the class's own `pairs`, and `List` its own `list`: the
-        // instance dispatch answers (`own_iteration_view`).
+        // instance dispatch answers (`own_iteration_view`). `.Bag` of a `Bag`
+        // subclass is the object itself; a class that only does `Baggy` is not.
         if self.has_user_method_including_role(&cn, method)
             || self.quanthash_own_list_source(target, method).is_some()
+            || (crate::builtins::native_base::answers_itself(target, method)
+                && self.type_matches_value(method, target))
         {
             return None;
         }
