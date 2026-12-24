@@ -17,7 +17,7 @@ mod install_order;
 mod op_name;
 mod outer_slurpy;
 mod param_list;
-mod param_validate;
+pub(in crate::parser) mod param_validate;
 mod prec_traits;
 mod return_type;
 mod routine_spans;
