@@ -369,6 +369,7 @@ impl Interpreter {
             "exit" => self.builtin_exit(&args),
             "RUN-MAIN" => self.builtin_run_main(&args),
             "__mutsu_default_args_to_capture" => self.builtin_default_args_to_capture(&args),
+            "__mutsu_default_generate_usage" => self.builtin_default_generate_usage(&args),
             "__PROTO_DISPATCH__" => self.call_proto_dispatch(),
             "__mutsu_dispatcher_redispatch" => {
                 let mut it = args.into_iter();
