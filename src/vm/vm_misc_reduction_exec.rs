@@ -669,7 +669,7 @@ impl Interpreter {
                 if base_op == "o" {
                     let mut acc = list[0].clone();
                     for item in &list[1..] {
-                        acc = self.compose_callables(acc, item.clone());
+                        acc = self.compose_operands(acc, item.clone())?;
                     }
                     self.stack.push(acc);
                     return Ok(());

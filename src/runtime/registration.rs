@@ -869,9 +869,10 @@ fn dedup_method_candidates(defs: &mut Vec<MethodDef>) {
         let duplicate = kept.iter().any(|other| {
             std::sync::Arc::ptr_eq(&other.body, &def.body)
                 && method_positional_signature(other) == method_positional_signature(&def)
-                && (other.original_role.is_some()
-                    || def.original_role.is_some()
-                    || other.role_param_bindings == def.role_param_bindings)
+                && super::registration_role_arguments::same_role_arguments(
+                    &other.role_param_bindings,
+                    &def.role_param_bindings,
+                )
         });
         if !duplicate {
             kept.push(def);

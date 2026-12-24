@@ -69,6 +69,10 @@ impl Interpreter {
                     continue;
                 }
                 let val = val.deref_container();
+                // FETCH runs user code, which the full constructor does.
+                if val.is_proxy_value() {
+                    return None;
+                }
                 match sigil_of(key) {
                     // The code object itself, as the full constructor stores
                     // it (`store_ctor_named_value`); anything else is its business.

@@ -1,6 +1,7 @@
 # ADR-17198: The write-through call spellings have one definition, then a typed IR
 
-- **Status**: Proposed
+- **Status**: Accepted (maintainer decision 2026-12-25, after the fact: implemented, #17198 closed
+  2026-12-07)
 - **Date**: 2026-11-08
 - **Deciders**: Claude (lane:rakuast worker 23), for the maintainer's review
 - **Issue**: [#17198](https://github.com/tokuhirom/mutsu/issues/17198) (reading (A), family 2 of [#15761](https://github.com/tokuhirom/mutsu/issues/15761))

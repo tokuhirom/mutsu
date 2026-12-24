@@ -141,6 +141,8 @@ pub fn walk_stmt_own_scope<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, stmt: &'ast
             if *is_statement_modifier {
                 walk_stmts(v, then_branch);
                 walk_stmts(v, else_branch);
+            } else if crate::ast::is_chain_clause(else_branch) {
+                walk_stmts(v, else_branch);
             }
         }
         Stmt::While {
