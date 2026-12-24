@@ -51,12 +51,16 @@ impl Interpreter {
         self.package_stash_value_with("GLOBAL", true)
     }
 
-    /// The symbols of the `CORE::` stash: every built-in routine that has a
-    /// first-class `&name` value.
-    // Cost: O(b), b = built-in routine names (about 1000), one `&name`
-    // resolution each.
+    /// The symbols of the `CORE::` stash: the core types and terms, and every
+    /// built-in routine that has a first-class `&name` value.
+    // Cost: O(b), b = built-in names (about 1500), one resolution each.
     fn core_stash_symbols(&self) -> ValueMap {
         let mut symbols = ValueMap::default();
+        for name in Self::core_term_and_type_names() {
+            if let Some(value) = self.core_setting_symbol(name) {
+                symbols.insert(name.to_string(), value);
+            }
+        }
         // One list for `CORE::`, `SETTING::` and the suggestion walk (#20079).
         for &name in crate::runtime::setting_routine_names::core_routine_names() {
             // A name the program (or an import) also declares must still be the
