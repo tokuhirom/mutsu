@@ -469,7 +469,18 @@ fn mixin_method_name(name: String) -> String {
 /// `None` makes the value its own.
 pub(crate) fn apply_value_mixin(left: Value, right: Value, group: Option<i64>) -> Value {
     let mut mixins = match left.view() {
-        ValueView::Mixin(_, existing_mixins) => (**existing_mixins).clone(),
+        ValueView::Mixin(inner, existing_mixins) => {
+            let mut mixins = (**existing_mixins).clone();
+            if crate::value::types::allomorph_type_name(inner, existing_mixins).is_some()
+                && let Some(text) = crate::value::types::allomorph_text(existing_mixins)
+            {
+                mixins.insert(
+                    crate::value::types::ALLOMORPH_TEXT_KEY.to_string(),
+                    text.clone(),
+                );
+            }
+            mixins
+        }
         _ => ValueMap::default().into(),
     };
     mixins.insert(value_mixin_method(&right), right);

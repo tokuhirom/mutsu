@@ -129,13 +129,7 @@ pub(in crate::runtime) fn coerce_value(target: &str, value: Value) -> Value {
             match value.view() {
                 ValueView::Rat(_, _) => value,
                 ValueView::Int(n) => Value::rat_raw(n, 1),
-                ValueView::Num(n) => {
-                    // Simple float to rat conversion
-                    let denom = 1_000_000i64;
-                    let numer = (n * denom as f64) as i64;
-                    let g = gcd_i64(numer.abs(), denom);
-                    Value::rat_raw(numer / g, denom / g)
-                }
+                // A Num is left to its `Rat` method (`Inf` is `<1/0>`).
                 _ => value,
             }
         }
@@ -162,10 +156,6 @@ pub(in crate::runtime) fn coerce_value(target: &str, value: Value) -> Value {
 fn coercion_type_key() -> Symbol {
     static KEY: std::sync::OnceLock<Symbol> = std::sync::OnceLock::new();
     *KEY.get_or_init(|| crate::sym!("*COERCION-TYPE"))
-}
-
-fn gcd_i64(a: i64, b: i64) -> i64 {
-    if b == 0 { a } else { gcd_i64(b, a % b) }
 }
 
 /// The method that coerces into `target`: the type's name, which for a `my`
@@ -376,12 +366,31 @@ impl Interpreter {
             return Ok(result);
         }
         let method = coercion_method_name(base_target);
-        if let Ok(coerced) = self.call_method_with_values(value.clone(), &method, vec![]) {
-            // If the method returned a Failure, propagate it directly
-            if is_failure_value(&coerced) {
-                return Ok(coerced);
+        match self.call_method_with_values(value.clone(), &method, vec![]) {
+            Ok(coerced) => {
+                // If the method returned a Failure, propagate it directly
+                if is_failure_value(&coerced) {
+                    return Ok(coerced);
+                }
+                return self.checked_coercion(base_target, target, &value, &method, coerced);
             }
-            return self.checked_coercion(base_target, target, &value, &method, coerced);
+            // What the method itself throws is the answer (`Date()` given
+            // "xx": "Invalid Date string"); only a missing method goes on.
+            // A qualified target (`IO::Path`) names no method of that name.
+            Err(err)
+                if !method.contains("::") && !coercion_method_absent(&err, &method) =>
+            {
+                return Err(err);
+            }
+            Err(_) => {}
+        }
+        // `Numeric` has no `DateTime` method: `DateTime.new(0)` takes it.
+        if base_target == "DateTime" && value.is_numeric() {
+            return self.call_method_with_values(
+                Value::package(crate::sym!("DateTime")),
+                "new",
+                vec![value],
+            );
         }
         // Buf/Blob (and their typed variants) are native types with no
         // registry::classes entry, so the user-class `new` fallback below
@@ -452,18 +461,37 @@ impl Interpreter {
             // through to the error below exactly as before.
             let try_new = self.class_has_new_accepting_positional(&remapped_base_target, &value)
                 || !self.types.class_declares_user_new(&remapped_base_target);
-            if try_new
-                && let Ok(coerced) = self.call_method_with_values(
+            if try_new {
+                match self.call_method_with_values(
                     Value::package(Symbol::intern(&remapped_base_target)),
                     "new",
                     vec![coerce_arg],
-                )
-                // A native constructor that builds something else is no
-                // coercion method.
-                && (self.types.class_declares_user_new(&remapped_base_target)
-                    || self.type_matches_value(&remapped_base_target, &coerced))
-            {
-                return self.checked_coercion(&remapped_base_target, target, &value, "new", coerced);
+                ) {
+                    // A native constructor that builds something else is no
+                    // coercion method.
+                    Ok(coerced)
+                        if self.types.class_declares_user_new(&remapped_base_target)
+                            || self.type_matches_value(&remapped_base_target, &coerced) =>
+                    {
+                        return self.checked_coercion(
+                            &remapped_base_target,
+                            target,
+                            &value,
+                            "new",
+                            coerced,
+                        );
+                    }
+                    // What a `new` that takes the value throws is the answer
+                    // (`Date()` given "xx": "Invalid Date string"), as for
+                    // `COERCE` above. One that takes no positional is absent.
+                    Err(err)
+                        if !coercion_method_absent(&err, "new")
+                            && !constructor_takes_no_positional(&err) =>
+                    {
+                        return Err(err);
+                    }
+                    _ => {}
+                }
             }
         }
         if let Some(coerced) = self.coerce_into_builtin_inheriting_class(base_target, &value) {
@@ -692,6 +720,15 @@ impl Interpreter {
 /// does not exist), as opposed to an exception the method body threw.
 fn coerce_method_absent(err: &RuntimeError) -> bool {
     coercion_method_absent(err, "COERCE")
+}
+
+/// Whether `err` is the default constructor refusing a positional argument.
+// Cost: O(1).
+fn constructor_takes_no_positional(err: &RuntimeError) -> bool {
+    err.exception.as_deref().is_some_and(|ex| {
+        matches!(ex.view(), ValueView::Instance { class_name, .. }
+            if class_name.as_str() == "X::Constructor::Positional")
+    })
 }
 
 /// [`coerce_method_absent`] for the coercion method `method`.

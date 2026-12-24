@@ -1046,6 +1046,17 @@ impl Interpreter {
             // If mixin dispatch didn't handle it, check for mixin __mutsu_attr__ and
             // delegate to inner value at the end (handled later in this function)
         }
+        if !method.starts_with('^')
+            && let Some(plain) = crate::value::types::allomorph_under_mixin(&target)
+        {
+            // `Any`'s list methods read the value itself, their one element.
+            let plain = if crate::value::ANY_LIST_FOR_CLOSED_SHAPES.contains(&method) {
+                Value::array(vec![target.clone()])
+            } else {
+                plain
+            };
+            return self.call_method_with_values_unviewed(plain, method, args);
+        }
 
         // Role type-object method punning; the names rakudo keeps on `Mu`
         // are answered by `Mu` below, not by the role.

@@ -428,6 +428,18 @@ pub(crate) fn mixin_step(target: &Value, method_sym: Symbol) -> Option<MixinStep
     if method == "gist" && has_role() && super::gist_str::gist_is_its_str(inner) {
         return Some(MixinStep::Decline);
     }
+    // An allomorph with something mixed in names the composed type in its
+    // identity and its source form (`IntStr+{R}.new(5, "5")`).
+    if crate::value::types::allomorph_type_name(inner, mixins).is_some() {
+        let own = match method {
+            "WHICH" => super::scalars::allomorph_own::which(target, &[]),
+            "raku" => super::scalars::allomorph_own::raku(target, &[]),
+            _ => None,
+        };
+        if let Some(answer) = own {
+            return Some(MixinStep::Answer(answer));
+        }
+    }
     // A role mixed into a type object (`(Int but R).Str`) is still a type
     // object, whose string-context warning names the composed type; only the
     // interpreter's mixin dispatch knows that name (#20654).
@@ -578,5 +590,9 @@ pub(crate) fn mixin_step(target: &Value, method_sym: Symbol) -> Option<MixinStep
             },
         );
     }
-    Some(MixinStep::Delegate(inner.as_ref().clone()))
+    // The string methods of `<0x1F> but R` read its string half.
+    Some(MixinStep::Delegate(
+        crate::value::types::allomorph_under_mixin(target)
+            .unwrap_or_else(|| inner.as_ref().clone()),
+    ))
 }

@@ -2713,9 +2713,7 @@ impl Interpreter {
             // `<42>` is `~~ Str`), and likewise for `1 but True ~~ Bool` and
             // `1 but C.new ~~ C`. So the by-key match only applies to maps
             // that are NOT value mixins.
-            if !mixins.contains_key(crate::value::types::VALUE_MIXIN_MARKER)
-                && mixins.contains_key(constraint)
-            {
+            if crate::value::types::mixin_key_is_type(inner, mixins, constraint) {
                 return true;
             }
             // A mixed-in role may itself compose other roles
