@@ -670,9 +670,7 @@ fn parse_variable_traits<'a>(
             // Rakudo (`is TraitName <a b>` with a space is a parse error).
             let r2_immediate = r2;
             if trait_name == "readonly" {
-                return Err(PError::fatal(
-                    "X::Comp::Trait::Unknown: Unknown variable trait 'is readonly'".to_string(),
-                ));
+                return Err(super::unknown_trait::on_variable(&trait_name, after_is));
             }
             if trait_name == "default" && custom_traits.iter().any(|(t, _)| t == "default") {
                 super::duplicate_trait::warn("default", declared);

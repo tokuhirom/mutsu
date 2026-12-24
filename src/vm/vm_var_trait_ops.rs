@@ -1100,10 +1100,19 @@ impl Interpreter {
             {
                 return None;
             }
-            Some(RuntimeError::new(format!(
-                "X::Comp::Trait::Unknown: Unknown variable trait 'is {}'",
-                trait_name
-            )))
+            let msg =
+                format!("Can't use unknown trait 'is' -> '{trait_name}' in  variable declaration.");
+            let mut attrs = std::collections::HashMap::new();
+            attrs.insert("message".to_string(), Value::str(msg.clone()));
+            attrs.insert("type".to_string(), Value::str_from("is"));
+            attrs.insert("subtype".to_string(), Value::str_from(trait_name));
+            attrs.insert("declaring".to_string(), Value::str_from(" variable"));
+            let mut err = RuntimeError::new(msg);
+            err.exception = Some(Box::new(Value::make_instance(
+                crate::sym!("X::Comp::Trait::Unknown"),
+                attrs,
+            )));
+            Some(err)
         }
 
         if !self.has_trait_mod_handler("trait_mod:<is>") {
