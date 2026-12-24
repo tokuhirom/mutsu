@@ -29,8 +29,8 @@ pub(super) fn is_slip_marker(source: &str) -> bool {
 
 impl Interpreter {
     /// Record the hashes a call site slips (into the emptied list), while the caller's frame is
-    /// current: one entry per source, `Nil` for a variable that holds no plain
-    /// mutable `Hash`.
+    /// current: one entry per source, `Nil` for a variable that holds neither a
+    /// `Hash` of containers nor a `Map`.
     // Cost: O(s), s = the call site's `|%h` and `|$h` arguments.
     pub(super) fn record_slip_hashes(&mut self, sources: &[(usize, String, Option<u32>)]) {
         for (_, name, slot) in sources {
@@ -41,9 +41,8 @@ impl Interpreter {
             let hash = held
                 .map(|value| value.into_deref().into_descalarized())
                 .filter(|value| {
-                    matches!(value.view(), ValueView::Hash(data)
-                        if !data.bare_values && !data.has_typed_keys())
-                        && !value.is_immutable_map()
+                    value.is_immutable_map()
+                        || matches!(value.view(), ValueView::Hash(data) if !data.bare_values)
                 })
                 .unwrap_or(Value::NIL);
             self.dispatch.call_slip_hashes.push(hash);
@@ -62,17 +61,50 @@ impl Interpreter {
 
     /// The element cell of the named argument `key` whose source is `source`,
     /// when that is a slip marker of one of `hashes`.
-    // Cost: O(k), k = key length.
+    // Cost: O(k), k = key length; O(n) more for an object hash of n
+    // elements when the key is no Str.
     pub(crate) fn slip_element_cell(
         hashes: &[Value],
         source: Option<&str>,
         key: &str,
     ) -> Option<Value> {
         let n: usize = source?.strip_prefix(SLIP_MARKER)?.parse().ok()?;
-        hashes
-            .get(n)?
-            .hash_slot_ref(key, true)
-            .filter(Value::is_container_ref)
+        let hash = hashes.get(n)?;
+        let ValueView::Hash(data) = hash.view() else {
+            return None;
+        };
+        if hash.is_immutable_map() {
+            return None;
+        }
+        let slot = if data.has_typed_keys() {
+            // An object hash stores its elements by the identity of the key,
+            // and passes each under the key's string.
+            let as_string = crate::runtime::utils::value_which_key(&Value::str(key.to_string()));
+            let stored = if data.map.contains_key(&as_string) {
+                as_string
+            } else {
+                let mut keys = data.original_keys.as_ref()?.iter();
+                keys.find(|(slot, original)| {
+                    data.map.contains_key(slot.as_str()) && original.to_string_value() == key
+                })?
+                .0
+                .to_string()
+            };
+            hash.hash_slot_ref(&stored, true)
+        } else {
+            hash.hash_slot_ref(key, true)
+        };
+        slot.filter(Value::is_container_ref)
+    }
+
+    /// Whether `source` marks an argument out of a slipped `Map`, whose values
+    /// are in no container.
+    // Cost: O(1).
+    fn slipped_from_map(hashes: &[Value], source: Option<&str>) -> bool {
+        source
+            .and_then(|source| source.strip_prefix(SLIP_MARKER)?.parse::<usize>().ok())
+            .and_then(|n| hashes.get(n))
+            .is_some_and(Value::is_immutable_map)
     }
 
     /// `args` with each named argument out of a `|%h` replaced by the hash
@@ -100,6 +132,9 @@ impl Interpreter {
                 && (pd.elems_exposed || pd.elems_slipped || pd.name == "%_"))
                 || pd.is_plain_capture()
         });
+        let exposed = param_defs
+            .iter()
+            .any(|pd| pd.elems_exposed && pd.name.starts_with('%'));
         if !collects && !param_defs.iter().any(ParamDef::binds_caller_container) {
             return None;
         }
@@ -108,10 +143,19 @@ impl Interpreter {
             let ValueView::Pair(key, held) = arg.view() else {
                 continue;
             };
-            let binds = match param_defs
+            let named = param_defs
                 .iter()
-                .find(|pd| Self::named_arg_consumed(std::slice::from_ref(pd), key))
+                .find(|pd| Self::named_arg_consumed(std::slice::from_ref(pd), key));
+            if named.is_none()
+                && exposed
+                && !held.is_container_ref()
+                && Self::slipped_from_map(&hashes, sources[i].as_deref())
             {
+                let element = Value::bound_element(held.clone());
+                out.get_or_insert_with(|| args.to_vec())[i] = Value::pair(key.to_string(), element);
+                continue;
+            }
+            let binds = match named {
                 Some(pd) => pd.binds_caller_container(),
                 None => collects,
             };
