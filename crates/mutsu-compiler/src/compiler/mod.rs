@@ -1168,6 +1168,7 @@ mod pending_dynamics;
 pub mod readonly_return_params;
 mod routine_block_return;
 mod scalar_source_callback;
+mod scope_phasers;
 mod self_reading_container_decl;
 mod short_circuit;
 mod stash_entry_var;
@@ -7092,6 +7093,7 @@ impl Compiler {
             if let Stmt::Phaser {
                 kind: PhaserKind::Enter,
                 body,
+                bare,
                 ..
             } = s
             {
@@ -7104,34 +7106,10 @@ impl Compiler {
                     continue;
                 }
                 if last_is_enter && i == last_idx {
-                    // Compile so the body's final statement leaves its value on the
-                    // stack, then move it onto the ENTER-result stack.
-                    if body.is_empty() {
-                        self.compile_expr(&Expr::Literal(crate::ast::Literal::NIL));
-                    } else {
-                        for (j, inner) in body.iter().enumerate() {
-                            if j == body.len() - 1 {
-                                match inner {
-                                    Stmt::Expr(expr) => {
-                                        self.with_stmt_root(|c| c.compile_expr(expr))
-                                    }
-                                    _ => {
-                                        self.compile_stmt(inner);
-                                        self.compile_expr(&Expr::Literal(
-                                            crate::ast::Literal::TRUE,
-                                        ));
-                                    }
-                                }
-                            } else {
-                                self.compile_stmt(inner);
-                            }
-                        }
-                    }
+                    self.compile_phaser_body_value(body, *bare);
                     self.code.emit(OpCode::PushEnterResult);
                 } else {
-                    for inner in body {
-                        self.compile_stmt(inner);
-                    }
+                    self.compile_sunk_phaser_body(body, *bare);
                 }
             }
         }
@@ -7270,65 +7248,9 @@ impl Compiler {
         self.record_block_scope_protected_slots(idx);
         self.code.patch_block_body_end(idx);
         self.code.patch_block_keep_start(idx);
-        {
-            let mut prev_guard: Option<usize> = None;
-            for s in stmts.iter().rev() {
-                if let Stmt::Phaser { kind, body, .. } = s
-                    && matches!(kind, PhaserKind::Leave | PhaserKind::Keep)
-                {
-                    if let Some(pg) = prev_guard {
-                        self.code.patch_leave_guard_next(pg);
-                    }
-                    let guard_idx = self.code.emit(OpCode::LeaveGuard { next: 0 });
-                    // ADR-0048 Phase 2: `LEAVE {}`/`KEEP {}` do not take a
-                    // signature in raku.
-                    if !self.emit_block_placeholder_die(body) {
-                        for inner in body {
-                            self.compile_stmt(inner);
-                            // A statement `given` nets a stack value; a phaser
-                            // body is sunk (#15613).
-                            if Compiler::stmt_nets_a_stack_value(inner) {
-                                self.code.emit(OpCode::Pop);
-                            }
-                        }
-                    }
-                    prev_guard = Some(guard_idx);
-                }
-            }
-            if let Some(pg) = prev_guard {
-                self.code.patch_leave_guard_next(pg);
-            }
-        }
+        self.compile_exit_phasers(stmts, PhaserKind::Keep);
         self.code.patch_block_undo_start(idx);
-        {
-            let mut prev_guard: Option<usize> = None;
-            for s in stmts.iter().rev() {
-                if let Stmt::Phaser { kind, body, .. } = s
-                    && matches!(kind, PhaserKind::Leave | PhaserKind::Undo)
-                {
-                    if let Some(pg) = prev_guard {
-                        self.code.patch_leave_guard_next(pg);
-                    }
-                    let guard_idx = self.code.emit(OpCode::LeaveGuard { next: 0 });
-                    // ADR-0048 Phase 2: `LEAVE {}`/`UNDO {}` do not take a
-                    // signature in raku.
-                    if !self.emit_block_placeholder_die(body) {
-                        for inner in body {
-                            self.compile_stmt(inner);
-                            // A statement `given` nets a stack value; a phaser
-                            // body is sunk (#15613).
-                            if Compiler::stmt_nets_a_stack_value(inner) {
-                                self.code.emit(OpCode::Pop);
-                            }
-                        }
-                    }
-                    prev_guard = Some(guard_idx);
-                }
-            }
-            if let Some(pg) = prev_guard {
-                self.code.patch_leave_guard_next(pg);
-            }
-        }
+        self.compile_exit_phasers(stmts, PhaserKind::Undo);
         self.code.patch_block_post_start(idx);
         Self::compile_post_phasers(self, stmts);
         self.code.patch_loop_end(idx);
