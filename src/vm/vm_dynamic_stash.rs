@@ -268,7 +268,7 @@ impl Interpreter {
             // `$_` is no longer dynamic in 6.e; `$/` and `$!` are.
             let dynamic = rest != "_" && self.is_var_dynamic(if sigil == '$' { rest } else { key });
             return match found {
-                Some(_) if !dynamic => Some(Self::symbol_not_dynamic_failure(key)),
+                Some(_) if !dynamic => Some(Self::symbol_not_dynamic_failure("DYNAMIC", key)),
                 other => other,
             };
         };

@@ -2304,7 +2304,7 @@ impl Interpreter {
                         // (not the Any type object of an ordinary hash miss),
                         // and as an `X::NoSuchSymbol` Failure from a 6.e stash.
                         if items.pseudo_stash_6e && !items.contains_key(key.as_str()) {
-                            Self::no_such_symbol_failure(&format!("<{}>", key.as_str()))
+                            Self::no_such_symbol_failure(&format!("MY::<{}>", key.as_str()))
                         } else {
                             Value::NIL
                         }

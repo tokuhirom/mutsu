@@ -49,15 +49,16 @@ fn is_complex(value: &Value) -> bool {
 // Cost: O(1) for fixed-width numeric inputs; O(d) for BigRat, d = numerator
 // and denominator limb count, due to the conversion to f64.
 pub(crate) fn sqrt_numeric(value: &Value) -> Option<Value> {
+    use crate::builtins::math_prim;
     match value.view() {
-        ValueView::Int(i) => Some(Value::num(sqrt_real(i as f64))),
-        ValueView::BigInt(_) | ValueView::Bool(_) => Some(Value::num(sqrt_real(value.to_f64()))),
-        ValueView::Num(f) => Some(Value::num(sqrt_real(f))),
+        ValueView::Int(i) => Some(math_prim::sqrt(i as f64)),
+        ValueView::BigInt(_) | ValueView::Bool(_) => Some(math_prim::sqrt(value.to_f64())),
+        ValueView::Num(f) => Some(math_prim::sqrt(f)),
         ValueView::Rat(n, d) | ValueView::FatRat(n, d) if d != 0 => {
-            Some(Value::num((crate::value::rat_to_f64(n, d)).sqrt()))
+            Some(math_prim::sqrt(crate::value::rat_to_f64(n, d)))
         }
         ValueView::BigRat(n, d) if !d.is_zero() => {
-            Some(Value::num(crate::value::bigrat_to_f64(n, d).sqrt()))
+            Some(math_prim::sqrt(crate::value::bigrat_to_f64(n, d)))
         }
         ValueView::Complex(r, i) => {
             let mag = (r * r + i * i).sqrt();
