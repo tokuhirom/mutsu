@@ -5,7 +5,7 @@
 //! room for an optional-dependency matrix over one hash function.
 
 /// The 20-byte SHA-1 digest of `data`.
-pub(crate) fn sha1_digest(data: &[u8]) -> [u8; 20] {
+pub fn sha1_digest(data: &[u8]) -> [u8; 20] {
     let mut h: [u32; 5] = [
         0x6745_2301,
         0xEFCD_AB89,
@@ -40,7 +40,7 @@ pub(crate) fn sha1_digest(data: &[u8]) -> [u8; 20] {
 
 /// The SHA-1 digest of `data` as 40 uppercase hex digits — the shape nqp's
 /// `sha1` op returns.
-pub(crate) fn sha1_hex_uppercase(data: &[u8]) -> String {
+pub fn sha1_hex_uppercase(data: &[u8]) -> String {
     let mut out = String::with_capacity(40);
     for byte in sha1_digest(data) {
         out.push(hex_upper(byte >> 4));

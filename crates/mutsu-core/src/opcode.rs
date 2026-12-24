@@ -14203,6 +14203,11 @@ impl CompiledCode {
         for sym in &self.forced_free_var_writes {
             free.insert(*sym);
             free_writes.insert(*sym);
+            // An element store or a `.push` after `{ my @l }` was taken above
+            // for one of the block's own container.
+            if sym.with_str(|s| s.starts_with(['@', '%'])) {
+                free_container_writes.insert(*sym);
+            }
         }
         for sym in &self.atomic_target_syms {
             if sym.with_str(|s| own.contains(s)) {
