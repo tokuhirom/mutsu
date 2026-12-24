@@ -173,6 +173,30 @@ pub(crate) fn make_x_immutable_error(method_name: &str, typename: &str) -> Runti
     err
 }
 
+/// The types of a call's arguments as rakudo's dispatch errors list them
+/// (`Str:D, Int:U`): each type name with a `:D`/`:U` smiley.
+// Cost: O(a), a = arguments.
+pub(crate) fn argument_types<'a>(args: impl IntoIterator<Item = &'a Value>) -> String {
+    fn typed(v: &Value) -> String {
+        let smiley = if crate::runtime::types::value_is_defined(v) {
+            ":D"
+        } else {
+            ":U"
+        };
+        let name = match v.view() {
+            // Only the user-facing spelling names a type object or an instance.
+            crate::value::ValueView::Package(_)
+            | crate::value::ValueView::Instance { .. }
+            | crate::value::ValueView::Mixin(..) => {
+                crate::value::types::what_type_name(v)
+            }
+            _ => crate::runtime::utils::value_type_name(v).to_string(),
+        };
+        format!("{name}{smiley}")
+    }
+    args.into_iter().map(typed).collect::<Vec<_>>().join(", ")
+}
+
 /// `X::Multi::NoMatch` in rakudo's "there are no candidates at all" spelling:
 ///
 /// ```text
@@ -192,31 +216,9 @@ pub(crate) fn make_no_candidates_error(
     invocant: &Value,
     args: &[Value],
 ) -> RuntimeError {
-    fn typed(v: &Value) -> String {
-        let smiley = if crate::runtime::types::value_is_defined(v) {
-            ":D"
-        } else {
-            ":U"
-        };
-        let name = match v.view() {
-            // Only the user-facing spelling names a type object or an instance.
-            crate::value::ValueView::Package(_)
-            | crate::value::ValueView::Instance { .. }
-            | crate::value::ValueView::Mixin(..) => {
-                crate::value::types::what_type_name(v)
-            }
-            _ => crate::runtime::utils::value_type_name(v).to_string(),
-        };
-        format!("{name}{smiley}")
-    }
-    let mut sig = String::from(typed(invocant).as_str());
-    for arg in args {
-        sig.push_str(", ");
-        sig.push_str(&typed(arg));
-    }
     let msg = format!(
-        "Cannot resolve caller {}({}); Routine does not have any candidates.  Is only the proto defined?",
-        method_name, sig
+        "Cannot resolve caller {method_name}({}); Routine does not have any candidates.  Is only the proto defined?",
+        argument_types(std::iter::once(invocant).chain(args))
     );
     let mut attrs = std::collections::HashMap::new();
     attrs.insert("message".to_string(), Value::str(msg.clone()));

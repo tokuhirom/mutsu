@@ -346,9 +346,22 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let (role, role_param_names, role_arg_values) = resolved;
         if role.is_stub_role {
+            // The stub body declares no candidate a composition could select.
+            // rakudo lists the composing class without a smiley.
+            let mut caller = crate::value::user_facing_type_name(cx.name).to_string();
+            if !role_arg_values.is_empty() {
+                caller.push_str(", ");
+                caller.push_str(&super::methods_signature_errors::argument_types(
+                    &role_arg_values,
+                ));
+            }
             return Err(RuntimeError::typed_msg(
                 "X::Role::Parametric::NoSuchCandidate",
-                "No matching candidate found for the parametric role",
+                format!(
+                    "No appropriate parametric role variant available for '{base_role_name}':\n    \
+                     Cannot resolve caller ({caller}); Routine does not have any candidates.  \
+                     Is only the proto defined?"
+                ),
             ));
         }
         self.compose_role_array_type(cx.name, base_role_name, &role_param_names, &role_arg_values)?;

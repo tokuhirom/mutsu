@@ -498,9 +498,10 @@ impl Interpreter {
                             },
                         ));
                     }
-                    return Some(Ok(attributes
-                        .as_map()
-                        .get(actual_method)
+                    let attrs = attributes.to_map();
+                    let own = self.types.qualified_attr_key(&attrs, qualifier, actual_method);
+                    return Some(Ok(attrs
+                        .get(own.as_deref().unwrap_or(actual_method))
                         .cloned()
                         .unwrap_or(Value::NIL)));
                 }
