@@ -28,12 +28,11 @@ impl CompiledCode {
                 .get(*name_idx as usize)
                 .and_then(Value::as_str)
                 .is_some_and(|name| matches!(name, "EVAL" | "EVALFILE" | "repl")),
-            OpCode::CallMethod { name_idx, .. } | OpCode::CallMethodMut { name_idx, .. } => {
-                self.constants
-                    .get(*name_idx as usize)
-                    .and_then(Value::as_str)
-                    == Some("EVAL")
-            }
+            OpCode::CallMethod { name_idx, .. } | OpCode::CallMethodMut { name_idx, .. } => self
+                .constants
+                .get(*name_idx as usize)
+                .and_then(Value::as_str)
+                .is_some_and(compiles_in_caller_scope),
             _ => false,
         })
     }

@@ -13,10 +13,12 @@ use crate::symbol::Symbol;
 use crate::value::ValueMap;
 
 /// Replace whole type-name tokens in `name` that exactly match a role type
-/// parameter with its concrete type name. Tokens are delimited by `[`, `]`,
-/// `,`, and whitespace, so `Array[TV]` with `TV -> Rat:D` becomes
-/// `Array[Rat:D]` while a nested-class name like `G::A` (no embedded param) is
-/// left untouched.
+/// parameter with its concrete type name. Tokens are delimited by brackets
+/// (`Array[TV]`, a hash's key type `Any{TV}`, a coercion `Str(TV)`), `,`, `;`
+/// and whitespace, so `Array[TV]` with `TV -> Rat:D` becomes `Array[Rat:D]`
+/// while a nested-class name like `G::A` (no embedded param) is left
+/// untouched. A smiley on the parameter stays unless its type has one.
+// Cost: O(n * s), n = length of `name`, s = substitutions.
 pub(super) fn substitute_type_param_tokens(name: &str, subs: &[(String, String)]) -> String {
     if subs.is_empty() {
         return name.to_string();
@@ -25,17 +27,22 @@ pub(super) fn substitute_type_param_tokens(name: &str, subs: &[(String, String)]
     let mut token = String::new();
     let flush = |token: &mut String, result: &mut String| {
         if !token.is_empty() {
-            let replacement = subs
-                .iter()
-                .find(|(p, _)| p == token)
-                .map(|(_, r)| r.as_str())
-                .unwrap_or(token.as_str());
-            result.push_str(replacement);
+            let bound = |name: &str| subs.iter().find(|(p, _)| p == name).map(|(_, r)| r.as_str());
+            match (bound(token), crate::runtime::types::strip_type_smiley(token)) {
+                (Some(bound), _) => result.push_str(bound),
+                (None, (base, Some(smiley))) if let Some(bound) = bound(base) => {
+                    result.push_str(bound);
+                    if crate::runtime::types::strip_type_smiley(bound).1.is_none() {
+                        result.push_str(smiley);
+                    }
+                }
+                _ => result.push_str(token),
+            }
             token.clear();
         }
     };
     for ch in name.chars() {
-        if matches!(ch, '[' | ']' | ',' | ' ') {
+        if matches!(ch, '[' | ']' | '{' | '}' | '(' | ')' | ',' | ';' | ' ') {
             flush(&mut token, &mut result);
             result.push(ch);
         } else {
@@ -228,14 +235,19 @@ impl Interpreter {
                 // the pun, as rakudo does: the pun and `C` each own their
                 // attributes (`has $.x` in both is no duplicate), and `C`'s
                 // methods override the pun's, reaching them via `callsame`
-                // (#20633). A parameterized `is R[...]` still composes.
+                // (#20633, and #23425 for a role with parameters).
                 if is_punned
-                    && resolved.1.is_empty()
-                    && !resolved_parent_name.contains('[')
                     && crate::runtime::role_plain_pun::plain_role_pun_source(cx.name).is_none()
-                    && let Some(pun_name) = self.ensure_plain_role_pun_class(base_role_name)?
+                    && let Some(pun_name) =
+                        self.inherited_role_pun(&resolved_parent_name, base_role_name, pre_args, &resolved)?
                 {
-                    self.inherit_role_pun(cx, parent, &resolved_parent_name, &pun_name);
+                    self.inherit_role_pun(
+                        cx,
+                        parent,
+                        &resolved_parent_name,
+                        &pun_name,
+                        resolved.0.is_hidden,
+                    );
                     continue;
                 }
                 self.compose_role_into_class(

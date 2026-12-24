@@ -7,11 +7,10 @@ use crate::value::{RuntimeError, Value, ValueView};
 /// `format_sprintf_args` formatter cannot itself resolve. That formatter's
 /// numeric extractors match only the built-in `ValueView` numeric/string
 /// variants and silently fall back to 0/"" for anything else (see
-/// `runtime::sprintf`), so an `Instance`/`Package`/role-mixin argument must
-/// be routed to the interpreter-aware slow path
+/// `runtime::sprintf`), so any other argument must be routed to the interpreter-aware slow path
 /// (`Interpreter::dispatch_fmt_with_user_coercion`) first.
 pub(crate) fn fmt_value_needs_coercion(v: &Value) -> bool {
-    matches!(v.view(), ValueView::Instance { .. } | ValueView::Package(_)) || v.is_mixin_value()
+    !runtime::sprintf::formats_natively(v)
 }
 
 pub(crate) fn fmt_joinable_target(target: &Value) -> bool {
@@ -289,7 +288,7 @@ pub(crate) fn fmt_native(target: &Value, args: &[Value]) -> Option<Result<Value,
             if has_directives
                 && items.iter().any(|item| match pair_key_value(item) {
                     Some((k, v)) => fmt_value_needs_coercion(&k) || fmt_value_needs_coercion(&v),
-                    None => fmt_value_needs_coercion(item),
+                    None => !is_fmt_nested_list(item) && fmt_value_needs_coercion(item),
                 })
             {
                 return None;

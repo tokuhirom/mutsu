@@ -13,8 +13,8 @@ use super::dot_assign::{
 };
 use super::helpers::{
     colonpair_adverb_follows, extract_negative_literal, extract_range_negative_end,
-    is_angle_subscript_key_char, make_negative_subscript_error, reject_modified_non_identifier,
-    reject_mop_macro_misuse,
+    is_angle_subscript_key_char, make_negative_subscript_error, postfix_may_be_declared,
+    reject_modified_non_identifier, reject_mop_macro_misuse, reject_undeclared_postfix,
 };
 use crate::ast::{Expr, HyperSliceAdverb, Stmt};
 use crate::parser::expr::operators::{
@@ -1908,6 +1908,9 @@ fn postfix_expr_loop_from<'a>(
             if let Some((op, len)) = parse_custom_postfix_operator(r) {
                 let after = &r[len..];
                 if is_postfix_operator_boundary(after) {
+                    if !postfix_may_be_declared(&op) {
+                        return Err(PError::malformed("postfix call"));
+                    }
                     expr = Expr::Call {
                         name: Symbol::intern(&format!("postfix:<{op}>")),
                         args: vec![expr],
@@ -3382,9 +3385,12 @@ fn postfix_expr_loop_from<'a>(
         {
             let after = &rest[len..];
             if is_postfix_operator_boundary(after) {
-                expr = user_postfix_call(&format!("postfix:<{op}>"), expr);
-                rest = after;
-                continue;
+                if postfix_may_be_declared(&op) {
+                    expr = user_postfix_call(&format!("postfix:<{op}>"), expr);
+                    rest = after;
+                    continue;
+                }
+                reject_undeclared_postfix(rest)?;
             }
         }
 

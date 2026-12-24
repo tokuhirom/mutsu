@@ -1,5 +1,5 @@
-//! The built-in core library: `modules/Rakudo-Core/lib`, compiled into the
-//! crate so that `use Test` and `use NativeCall` work in a program that
+//! The built-in core library: `modules/Rakudo-Core/lib`, compiled into
+//! `mutsu-core` so that `use Test` and `use NativeCall` work in a program that
 //! embeds mutsu with no files on disk (ADR-22524 D9).
 //!
 //! An interpreter built for a library ([`crate::embed`]) searches it where
@@ -8,28 +8,7 @@
 //! its on-disk copy, so that module precompilation keeps keying the core
 //! modules by their file.
 
-use crate::bundle_paths::BuiltinSource;
-
-macro_rules! core_sources {
-    ($($rel:literal),* $(,)?) => {
-        &[$(($rel, include_str!(concat!("../modules/Rakudo-Core/lib/", $rel)))),*]
-    };
-}
-
-/// Every module source of `modules/Rakudo-Core/lib`, by its path below `lib/`.
-pub(crate) static SOURCES: &[BuiltinSource] = core_sources![
-    "CompUnit/Repository/Staging.rakumod",
-    "NativeCall.rakumod",
-    "NativeCall/Compiler/GNU.rakumod",
-    "NativeCall/Compiler/MSVC.rakumod",
-    "NativeCall/Dispatcher.rakumod",
-    "NativeCall/Types.rakumod",
-    "Pod/To/Text.rakumod",
-    "RakuAST/Deparse/Highlight.rakumod",
-    "RakuAST/Deparse/Highlight/CORE.rakumod",
-    "Telemetry.rakumod",
-    "Test.rakumod",
-];
+use mutsu_core::core_library::SOURCES;
 
 /// Make the built-in core library readable through
 /// [`crate::bundle_paths::read_source`]. Idempotent.

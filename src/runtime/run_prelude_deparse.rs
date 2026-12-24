@@ -1,10 +1,7 @@
 use super::*;
 use crate::ast::Stmt;
 use crate::runtime::source_code_text::CodeText;
-
-/// Rakudo's own `RakuAST::Deparse` (ADR-14845), vendored verbatim from the
-/// release mutsu's RakuAST tracks (`vendor.lock`, row `rakudo`).
-const DEPARSE_CLASS: &str = include_str!("../../vendor/rakudo/src/core.c/RakuAST/Deparse.rakumod");
+use mutsu_core::core_library::DEPARSE_CLASS;
 
 /// Where the class declares itself in the vendored file. The prelude lifts the
 /// declaration into `GLOBAL::` (whatever unit it is injected into), the one

@@ -177,6 +177,9 @@ impl Interpreter {
             let l = vm.warn_uninitialized_numeric_operand(l, 0)?;
             let r = vm.warn_uninitialized_numeric_operand(r, 1)?;
             let (l, r) = vm.coerce_ordering_real_methods_pair(l, r)?;
+            if let Some(failure) = crate::vm::vm_comparison_ops::failure_operand(&l, &r) {
+                return Ok(failure);
+            }
             // NaN <=> anything produces Nil (unordered)
             if is_nan_value(&l) || is_nan_value(&r) {
                 return Ok(Value::NIL);

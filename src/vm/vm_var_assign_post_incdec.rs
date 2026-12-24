@@ -338,6 +338,9 @@ impl Interpreter {
         let _target_is_sethash_incdec = declared_type_incdec
             .as_deref()
             .is_some_and(|t| t == "SetHash");
+        if is_positional {
+            self.positional_store_index_on_top()?;
+        }
         let idx_val = self.stack.pop().unwrap_or(Value::NIL);
         // Read the base container for the `$c[i]++` / `$h<k>++` mutation. Prefer
         // this frame's live local slot under the (B) per-store env-write gate:
@@ -534,6 +537,17 @@ impl Interpreter {
                     Some(&current),
                 ),
             );
+        }
+        // An object that serves the subscript with its own `AT-KEY`/`AT-POS`:
+        // the step is on what the accessor returned (#23408).
+        if let Some(target) = container.as_ref()
+            && let Some(stepped) =
+                self.step_through_accessor(target, &idx_val, is_positional, increment, return_new)
+        {
+            let stepped = stepped?;
+            self.apply_pending_rw_writeback(code);
+            self.stack.push(stepped);
+            return Ok(());
         }
         // A QuantHash `.values` weight cell held in a list: the step is a
         // weight change of its QuantHash (#20890).

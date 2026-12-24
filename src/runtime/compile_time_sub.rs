@@ -362,18 +362,23 @@ impl Interpreter {
         // The `&` variables of those scopes, which its methods close over
         // (`sub mk(&f) { class C { method m { f() } } }`).
         let outer_code_vars = crate::parser::scope_code_var_names();
-        // The parents that are lexical classes of the scopes around it the
-        // parse composed (`my class B {}; my class K is B {}`): their names
-        // are bound to their declaration-site keys for the run, as a
-        // parse-time `BEGIN`'s are (ADR-20414; ADR-0047 D1).
-        let parent_types: Vec<(String, String)> = match decl {
-            Stmt::ClassDecl { parents, .. } if declarative && !parents.is_empty() => {
+        // The parents and attribute types that are lexical classes of the
+        // scopes around it the parse composed (`my class B {}; my class K is
+        // B { has B @.x }`): their names are bound to their declaration-site
+        // keys for the run, as a parse-time `BEGIN`'s are (ADR-20414;
+        // ADR-0047 D1).
+        let scope_types: Vec<(String, String)> = if declarative {
+            let named = crate::parser::composed_type_names(decl);
+            if named.is_empty() {
+                Vec::new()
+            } else {
                 crate::parser::scope_lexical_types()
                     .into_iter()
-                    .filter(|(known, _)| parents.iter().any(|parent| parent == known))
+                    .filter(|(known, _)| named.contains(known))
                     .collect()
             }
-            _ => Vec::new(),
+        } else {
+            Vec::new()
         };
         let outer_types = self.composed_signature_types(decl);
         let suspended = crate::parser::unit_state::suspend();
@@ -413,8 +418,8 @@ impl Interpreter {
             .into_iter()
             .map(|name| (name, self.env.get(name).cloned()))
             .collect();
-        let mut parent_bindings: Vec<(String, Option<Value>)> = Vec::new();
-        self.bind_parse_lexical_types(&parent_types, &mut parent_bindings);
+        let mut type_bindings: Vec<(String, Option<Value>)> = Vec::new();
+        self.bind_parse_lexical_types(&scope_types, &mut type_bindings);
         // The program's parse runs before its frame exists; a module's compile
         // or an `EVAL`'s may run inside a running frame (a `require`, an
         // `EVAL` call), which the declaration's run must leave as it was.
@@ -437,7 +442,7 @@ impl Interpreter {
                 }
             }
         }
-        for (bound, previous) in lexical_binding.into_iter().chain(parent_bindings.into_iter().rev()) {
+        for (bound, previous) in lexical_binding.into_iter().chain(type_bindings.into_iter().rev()) {
             match previous {
                 Some(previous) => {
                     self.env.insert(bound, previous);

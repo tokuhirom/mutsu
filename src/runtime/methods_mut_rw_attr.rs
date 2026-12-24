@@ -53,8 +53,8 @@ impl Interpreter {
         // A native attribute holds no type object: `$o.x = Any` (or `Nil`)
         // into a `has int32 $.x is rw` dies with the unbox refusal, as the
         // same store to a `my int32` variable or to `$!x` does.
-        if let Some(err) = self.types.native_store_unbox_refusal(&type_constraint, &value) {
-            return Err(err);
+        if let Some(stored) = self.types.native_store_value(&type_constraint, &value) {
+            return self.check_attr_store_where(class_name, attr, attr_sigil, stored?);
         }
         // The declared `:D` / `:U` smiley is part of the constraint a store
         // enforces. `Nil` resets the attribute, which a `:D` one cannot hold.
@@ -77,12 +77,23 @@ impl Interpreter {
             }
             return Ok(value);
         }
+        // A coercion type converts what is stored (`has Int() $.x is rw`). The
+        // Failure a conversion answers is stored as it is, as a variable of the
+        // type holds it.
+        let coerces =
+            attr_sigil == '$' && crate::runtime::types::is_coercion_constraint(&type_constraint);
+        if coerces && crate::runtime::types::is_failure_value(&value) {
+            return Ok(value);
+        }
         // The declaration recorded a lexical type by its storage name, so a
         // plain spelling is the package's type, whatever `my` type of that
         // spelling the storing scope declares (#23111).
         if self.declared_type_accepts(&type_constraint, &value)? || self.is_container_subclass(&type_constraint) {
             let value = Self::wrap_native_int_by_constraint(&type_constraint, value)?;
             let value = self.coerced_element(&type_constraint, value)?;
+            if coerces && crate::runtime::types::is_failure_value(&value) {
+                return Ok(value);
+            }
             return self.check_attr_store_where(class_name, attr, attr_sigil, value);
         }
         let err = self.typecheck_assignment_failure(

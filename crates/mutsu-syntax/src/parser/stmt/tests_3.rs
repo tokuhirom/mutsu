@@ -158,17 +158,9 @@ fn parse_sub_decl_with_smiley_invocant_marker_is_rejected() {
 }
 
 #[test]
-fn parse_sub_decl_with_plain_typed_marker_discarded() {
-    // A plain (non-smiley) anonymous typed marker carries no dispatch-relevant
-    // constraint and is still discarded, leaving only the real params.
-    let (rest, stmts) = program("sub f(A: $key) { $key }").unwrap();
-    assert_eq!(rest, "");
-    if let Stmt::SubDecl { param_defs, .. } = &stmts[0] {
-        assert_eq!(param_defs.len(), 1);
-        assert_eq!(param_defs[0].name, "key");
-    } else {
-        panic!("expected SubDecl");
-    }
+fn parse_sub_decl_with_plain_typed_marker_is_rejected() {
+    // A plain typed marker (`A:`) is an invocant just the same.
+    assert!(program("sub f(A: $key) { $key }").is_err());
 }
 
 #[test]

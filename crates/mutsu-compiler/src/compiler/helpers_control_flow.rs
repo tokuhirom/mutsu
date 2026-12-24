@@ -254,7 +254,7 @@ impl Compiler {
                             self.compile_bare_block_inline(inner);
                         }
                     }
-                    crate::ast::sequence!(inner) => self.compile_synthetic_block_inline(inner),
+                    crate::ast::sequence!(_) => self.compile_sequence_value(stmt),
                     s if self.compile_type_decl_value(s) => {}
                     Stmt::VarDecl { .. } => {
                         self.compile_stmt(stmt);
@@ -1469,8 +1469,17 @@ impl Compiler {
                         continue;
                     }
                     // A tail assignment yields the assigned value, as it does
-                    // in a `do` block (`try { $x = 9 }` is 9, #11188).
-                    if matches!(stmt, Stmt::Assign { .. }) {
+                    // in a `do` block (`try { $x = 9 }` is 9, #11188), and a
+                    // tail declaration the variable, or the list of them.
+                    if matches!(
+                        stmt,
+                        Stmt::Assign { .. }
+                            | Stmt::VarDecl { .. }
+                            | Stmt::SubDecl { .. }
+                            | Stmt::ClassDecl { .. }
+                            | Stmt::RoleDecl { .. }
+                            | crate::ast::sequence!(_)
+                    ) {
                         self.compile_tail_stmt_value(stmt);
                         main_leaves_value = true;
                         continue;

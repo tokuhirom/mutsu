@@ -38,6 +38,10 @@ pub fn parse_compound_assign_op(input: &str) -> Option<(&str, CompoundAssignOp)>
             return Some((stripped, op));
         }
     }
+    // `$a RR+= 2`: reversed twice is not reversed.
+    if let Some(rest) = input.strip_prefix("RR") {
+        return parse_compound_assign_op(rest);
+    }
     for op in COMPOUND_ASSIGN_OPS {
         if let Some(stripped) = input.strip_prefix(op.symbol()) {
             return Some((stripped, *op));
@@ -151,12 +155,17 @@ pub fn parse_meta_compound_assign_op(input: &str) -> Option<(&str, String, Strin
         return Some((&after_meta[1..], meta.to_string(), "=".to_string()));
     }
     // `@a X[+]= 5`: the bracketed spelling of `X+=`.
-    if let Some(len) = super::reversed_meta::bracketed_assign_base(after_meta) {
+    if let Some(len) = super::reversed_meta::bracketed_assign_base(after_meta, meta != "R") {
         let (base, rest) = after_meta.split_at(len);
-        let base = if meta == "R" {
-            super::bracket::flatten_bracket_op(base)
-        } else {
+        // Under `X` / `Z` the brackets stay, as rakudo names the operator
+        // (`X[+]=`), except around an infix that has no other assignment form.
+        let flat = super::bracket::flatten_bracket_op(base);
+        let base = if meta != "R"
+            && !crate::parser::expr::precedence_meta_ops::is_looser_than_assignment(&flat)
+        {
             base.to_string()
+        } else {
+            flat
         };
         return Some((&rest[1..], meta.to_string(), base));
     }

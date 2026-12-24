@@ -49,14 +49,12 @@ repository = "https://github.com/tokuhirom/mutsu"
 readme = "README.md"
 keywords = ["raku", "interpreter", "embedding"]
 categories = ["compilers", "development-tools"]
-# What `cargo package` ships (ADR-22524 D8): the sources, the license and the
-# data the crate compiles in -- the built-in core modules (D9) and the
-# vendored `RakuAST::Deparse`. `t/`, `roast/`, docs and benchmarks stay out;
+# What `cargo package` ships (ADR-22524 D8): the sources and the license. The
+# built-in core modules (D9) and the vendored `RakuAST::Deparse` ship in
+# `mutsu-core`, which embeds them. `t/`, `roast/`, docs and benchmarks stay out;
 # `make check-package-size` keeps the archive under the crates.io limit.
 include = [
     "/src/**/*",
-    "/modules/Rakudo-Core/**/*",
-    "/vendor/rakudo/src/core.c/RakuAST/Deparse.rakumod",
     "/examples/embed.rs",
     "/LICENSE",
     "/README.md",

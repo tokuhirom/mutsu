@@ -215,8 +215,14 @@ fn reorder_level_and_children(stmts: &mut Vec<Stmt>, is_top: bool, mut lifted: L
 fn flatten_synthetic_blocks(stmts: &mut Vec<Stmt>) {
     let old = std::mem::take(stmts);
     let mut trait_exits: Vec<Stmt> = Vec::new();
-    for stmt in old {
+    // A declaration of several variables that ends the level is its value, the
+    // list of the variables: opened up, only the last one would be left.
+    let tail = old
+        .iter()
+        .rposition(|stmt| !matches!(stmt, Stmt::SetLine(..)));
+    for (at, stmt) in old.into_iter().enumerate() {
         match stmt {
+            Stmt::GroupDecl(_) if Some(at) == tail => stmts.push(stmt),
             // Keep a bind group, and a sequence with a readonly marker, intact
             // so the compiler can detect `:=` bind context.
             Stmt::BindGroup(_) | Stmt::ReadonlyBindGroup(_) => stmts.push(stmt),

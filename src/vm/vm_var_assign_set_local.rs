@@ -1925,7 +1925,8 @@ impl Interpreter {
                 // bound container must conform to a typed-hash variable's
                 // declared value type: `my Int %h := <untyped hash>` dies
                 // because the RHS is `Hash[Any,Any]`, not `Associative[Int]`.
-                self.check_hash_bind_value_type(name, &raw_popped)?;
+                let decl = self.local_store_decl(code, idx);
+                self.check_hash_bind_value_type(decl, name, &raw_popped)?;
                 raw_popped
             } else if is_constant {
                 // `constant %x` preserves Associative containers (Hash, Bag, Set, Mix, Pair).
@@ -2674,12 +2675,14 @@ impl Interpreter {
             // (`my int $x = 1; $x = Nil`) fails the unbox, as in rakudo,
             // instead of decaying to the native zero (#21396).
             // A bare `my MyByte $x;` (no initializer) seeds the slot instead.
+            // Any other value is stored unboxed, or refused when it holds
+            // another kind of native value (#23382).
             if !is_bind
                 && !scalar_bind
                 && (!is_vardecl || has_explicit_initializer)
-                && let Some(err) = self.types.native_store_unbox_refusal(constraint, &val)
+                && let Some(stored) = self.types.native_store_value(constraint, &val)
             {
-                return Err(err);
+                val = stored?;
             }
             if val.is_nil() && self.is_definite_constraint(constraint) {
                 // A plain reassignment (not a `my` declaration at all) or a `my`
@@ -4413,7 +4416,13 @@ impl Interpreter {
         let prev_env_value = if self.topic_state.loop_cond_active || already_loop_local {
             None
         } else {
-            self.env().get_sym(name_sym).cloned()
+            // A hoisted sub of this scope may have put this variable's own
+            // cell there already (`vm_hoist_capture_cells.rs`).
+            let current = self.env().get_sym(name_sym);
+            match self.shadowed_by_hoist_cell(current) {
+                Some(before) => before,
+                None => current.cloned(),
+            }
         };
         if !self.topic_state.loop_cond_active && !already_loop_local && prev_env_value.is_none() {
             // The name did not exist before this body-local declaration, so there

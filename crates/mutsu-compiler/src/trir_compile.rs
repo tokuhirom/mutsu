@@ -481,6 +481,7 @@ impl<'a> TrirCompiler<'a> {
                     then_branch,
                     else_branch,
                     binding_var: None,
+                    is_statement_modifier,
                     ..
                 } => {
                     // Only in sink position. A trailing `if`/`elsif`/`else`
@@ -496,7 +497,7 @@ impl<'a> TrirCompiler<'a> {
                         });
                         return None;
                     }
-                    self.compile_if(cond, then_branch, else_branch)?;
+                    self.compile_if(cond, then_branch, else_branch, *is_statement_modifier)?;
                 }
                 // `die EXPR` is a call, and compiling it as one is what lets a
                 // routine whose hot loop is typed keep its cold error path
@@ -576,6 +577,7 @@ impl<'a> TrirCompiler<'a> {
         cond: &crate::ast::Expr,
         then_branch: &[Stmt],
         else_branch: &[Stmt],
+        is_statement_modifier: bool,
     ) -> Option<()> {
         match self.try_compile_with_cond(cond) {
             Some(compiled) => compiled?,
@@ -586,11 +588,20 @@ impl<'a> TrirCompiler<'a> {
         }
         let branch_at = self.ops.len();
         self.ops.push(TrOp::JumpIfFalseI(0));
+        // A branch is a block, whose `my $x` ends with it: a read after the `if`
+        // is of the outer `$x`. A statement modifier has no block.
+        let outer = (!is_statement_modifier).then(|| self.locals.clone());
         self.compile_body(then_branch, true)?;
+        if let Some(outer) = &outer {
+            self.locals.clone_from(outer);
+        }
         let jump_end_at = self.ops.len();
         self.ops.push(TrOp::Jump(0));
         let else_at = self.ops.len() as u32;
         self.compile_body(else_branch, true)?;
+        if let Some(outer) = outer {
+            self.locals = outer;
+        }
         let end = self.ops.len() as u32;
         match &mut self.ops[branch_at] {
             TrOp::JumpIfFalseI(x) => *x = else_at,

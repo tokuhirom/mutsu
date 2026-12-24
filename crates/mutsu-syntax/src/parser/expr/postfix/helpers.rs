@@ -211,6 +211,50 @@ fn fatal_exception(class: &str, extra: (&str, String), message: String, at: &str
     PError::fatal_with_exception_at(message, Box::new(exception), at)
 }
 
+/// Whether the symbol `op` after a term can be a postfix operator: one is
+/// declared in scope, or the unit imports a module this parse could not read,
+/// which may export it.
+// Cost: O(d), d = lexical scope depth.
+pub(in crate::parser) fn postfix_may_be_declared(op: &str) -> bool {
+    use crate::parser::stmt::simple::{is_user_declared_postfix_sub, type_index_is_complete};
+    is_user_declared_postfix_sub(op) || !type_index_is_complete()
+}
+
+/// Reject the symbol at the start of `rest`, glued to the term before it, that
+/// is no declared postfix: `Ok` when it is a user-declared infix (`3§ 4`). A
+/// `!` with something after it is the negation metaoperator to rakudo, with no
+/// infix to negate (`3! + 1`, `(3!)`).
+// Cost: O(i), i = user-declared infix operators in scope.
+pub(in crate::parser) fn reject_undeclared_postfix(rest: &str) -> Result<(), PError> {
+    if crate::parser::stmt::simple::match_user_declared_infix_symbol_op(rest).is_some() {
+        return Ok(());
+    }
+    let (class, extra, message, at) = match rest.strip_prefix('!') {
+        Some(after) if after.starts_with(',') => (
+            "X::Syntax::CannotMeta",
+            ("operator", ","),
+            "Cannot negate , because comma operators are not iffy enough",
+            after,
+        ),
+        Some(after) if !after.is_empty() => {
+            let message = "Negation metaoperator not followed by valid infix";
+            ("X::Comp::AdHoc", ("payload", message), message, after)
+        }
+        _ => (
+            "X::Syntax::Confused",
+            ("reason", "Bogus postfix"),
+            "Bogus postfix",
+            rest,
+        ),
+    };
+    Err(fatal_exception(
+        class,
+        (extra.0, extra.1.to_string()),
+        message.to_string(),
+        at,
+    ))
+}
+
 /// Reject what follows a method-call modifier (`.+`, `.*`, `.?`, `.^`) when it
 /// cannot start a method name, the way rakudo does: whitespace, a digit or the
 /// end of input is `Malformed postfix call`, any other non-name character (a

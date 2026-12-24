@@ -1,4 +1,5 @@
 use super::*;
+use crate::opcode::compound_store_sites::CompoundStore;
 use crate::symbol::Symbol;
 
 impl Compiler {
@@ -1401,6 +1402,8 @@ impl Compiler {
                     element_share: false,
                 },
             );
+            self.code
+                .mark_store(self.code.ops.len() - 1, CompoundStore::WriteBack);
             self.code.emit(OpCode::Pop);
             self.code.emit(OpCode::GetGlobal(tmp_result_idx));
             return;
@@ -1447,10 +1450,12 @@ impl Compiler {
             });
             self.code.emit(OpCode::SetGlobal(tmp_result_idx));
 
+            let start = self.code.ops.len();
             self.compile_expr(&crate::parser::assign_to_target_expr(
                 args[0].clone(),
                 Expr::Var(tmp_target_name),
             ));
+            self.code.mark_store(start, CompoundStore::WriteBack);
             self.code.emit(OpCode::Pop);
             self.code.emit(OpCode::GetGlobal(tmp_result_idx));
             return;
@@ -1705,12 +1710,18 @@ impl Compiler {
             } else if matches!(&args[0], Expr::Index { target, .. } if matches!(**target, Expr::HashVar(_) | Expr::ArrayVar(_) | Expr::Var(_)))
             {
                 // undefine %hash<key> or undefine @arr[idx] -> target[index] = Nil
-                if let Expr::Index { target, index, .. } = &args[0] {
+                if let Expr::Index {
+                    target,
+                    index,
+                    is_positional,
+                    ..
+                } = &args[0]
+                {
                     let assign_expr = Expr::IndexAssign {
                         target: target.clone(),
                         index: index.clone(),
                         value: Box::new(Expr::Literal(crate::ast::Literal::NIL)),
-                        is_positional: true,
+                        is_positional: *is_positional,
                         spelling: Default::default(),
                     };
                     self.compile_expr(&assign_expr);
@@ -2157,11 +2168,16 @@ impl Compiler {
                         op: AssignOp::Assign,
                         target_is_sigilless: false,
                     }),
-                    Expr::Index { target, index, .. } => Some(Stmt::Expr(Expr::IndexAssign {
+                    Expr::Index {
+                        target,
+                        index,
+                        is_positional,
+                        ..
+                    } => Some(Stmt::Expr(Expr::IndexAssign {
                         target: target.clone(),
                         index: index.clone(),
                         value: Box::new(args[2].clone()),
-                        is_positional: true,
+                        is_positional: *is_positional,
                         spelling: Default::default(),
                     })),
                     _ => None,
@@ -2468,6 +2484,7 @@ impl Compiler {
                     self.register_late_import_fallback(*name);
                 }
                 let static_arg_types = self.static_arg_types(args);
+                self.note_coercer_argument(*name, args);
                 self.code.emit(OpCode::CallFunc {
                     name_idx,
                     arity: args.len() as u32,
@@ -2665,6 +2682,7 @@ impl Compiler {
                 }
                 if named_entries.is_empty() {
                     let static_arg_types = self.static_arg_types(args);
+                    self.note_coercer_argument(*name, args);
                     self.note_numifying_call(name.as_str(), args);
                     self.code.emit(OpCode::CallFunc {
                         name_idx,
