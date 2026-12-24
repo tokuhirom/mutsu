@@ -57,7 +57,7 @@ pub fn parenthesized_assign_expr(input: &str) -> PResult<'_, Expr> {
     }
     // Parse RHS: try chained assignment first, then comma-separated list for multi-value
     // assignment (e.g. `(%h{|| @a} = 42,666)`).
-    let (rest, rhs) = match try_parse_assign_expr(rest) {
+    let (rest, rhs) = match assign_expr_before_word_logical(rest) {
         Ok(r) => r,
         Err(_) => {
             let (r, first) = expression_no_sequence(rest)?;

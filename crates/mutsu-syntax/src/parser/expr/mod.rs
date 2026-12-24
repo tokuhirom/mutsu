@@ -400,9 +400,23 @@ fn expression_no_word_logical_feeds(input: &str, allow_feed: bool) -> PResult<'_
 }
 
 pub(in crate::parser) fn expression_no_sequence(input: &str) -> PResult<'_, Expr> {
+    expression_no_sequence_from(input, precedence::ternary_mode)
+}
+
+/// [`expression_no_sequence`] that also stops before the loose word-logicals:
+/// the right side of an item assignment inside an expression.
+// Cost: O(n), n = length of the expression.
+pub(in crate::parser) fn expression_no_sequence_or_word_logical(input: &str) -> PResult<'_, Expr> {
+    expression_no_sequence_from(input, precedence::conditional_mode)
+}
+
+fn expression_no_sequence_from<'a>(
+    input: &'a str,
+    entry: fn(&'a str, operators::ExprMode) -> PResult<'a, Expr>,
+) -> PResult<'a, Expr> {
     // Same as expression but skip memo and don't include sequence
     let mode = operators::ExprMode::NoSequence;
-    let (rest, expr) = precedence::ternary_mode(input, mode)?;
+    let (rest, expr) = entry(input, mode)?;
     let (rest, mut expr) = list_infix_after_conditional(input, rest, expr, mode)?;
     let (r, _) = ws(rest)?;
     if r.starts_with("=>") && !r.starts_with("==>") {
