@@ -7,6 +7,14 @@ pub(super) struct NestedDeclarations {
     own: Vec<Symbol>,
 }
 
+/// Whether an env key holds a part of the last match's result: `$/`, `$¢`,
+/// `$0`, or `$<name>` (stored as `<name>`).
+// Cost: O(n), n = the length of `name`.
+fn is_match_result_name(name: &str) -> bool {
+    crate::runtime::registration_class_body_exit::is_match_state_name(name)
+        || (name.len() > 2 && name.starts_with('<') && name.ends_with('>'))
+}
+
 impl Interpreter {
     /// Eagerly refresh any `our`-linked local slot when its package-qualified
     /// name is written (`$Foo::b = v` / `$::('Foo::b') = v`). An `our $b`
@@ -1186,7 +1194,11 @@ impl Interpreter {
             // to set it (`roast/integration/error-reporting.t`'s "Backtrace does
             // not change on additional .backtrace" was passing on exactly that
             // accident). Propagate it unconditionally instead.
-            if k.with_str(|s| s == "!") {
+            // The match state is the enclosing routine's in the same way: a
+            // match in a block is seen after it, whatever ran before (#23498).
+            if k.with_str(|s| s == "!")
+                || (!in_saved && k.with_str(is_match_result_name) && !block_declared.contains(&k))
+            {
                 restored_env.insert_sym(k, v);
                 continue;
             }

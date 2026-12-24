@@ -155,7 +155,10 @@ impl Interpreter {
                 for (i, slot) in captures.positional[..visible_len].iter().enumerate() {
                     self.env.insert_sym(
                         crate::symbol::wk::capture_index(i),
-                        Value::pos_slot_value(slot, &starget),
+                        // The same object `$/[i]` hands out.
+                        match_obj
+                            .lazy_match_positional_capture(i)
+                            .unwrap_or_else(|| Value::pos_slot_value(slot, &starget)),
                     );
                 }
                 for (k, slot) in &named_with_hash {
