@@ -10,14 +10,13 @@ use super::helpers::{
 use super::my_decl_assign::my_decl_assign_or_default;
 use super::my_decl_dispatch::try_keyword_dispatch;
 use super::my_decl_helpers::{
-    check_invalid_type_smiley, parse_optional_type_constraint, parse_sigilless_decl,
-    parse_typed_constant, try_dot_twigil_attr,
+    parse_optional_type_constraint, parse_sigilless_decl, parse_typed_constant, try_dot_twigil_attr,
 };
 use super::{parse_char, proto_decl_scoped};
 use crate::ast::{Expr, Stmt};
 
 use super::super::sub::parse_type_constraint_expr;
-use super::super::sub_param::parse_of_type_constraint_chain;
+use super::super::sub_param::{check_invalid_type_smiley, parse_of_type_constraint_chain};
 
 /// Build a fatal parse error for an illegal `$`-sigil variable name in a
 /// declaration (numeric / match / twigil). `extra_attrs` are extra exception
@@ -350,7 +349,9 @@ fn my_decl_hoisting<'a>(
     }
 
     // Check for invalid type smileys (e.g. Int:foo)
-    check_invalid_type_smiley(&type_constraint)?;
+    if let Some(tc) = &type_constraint {
+        check_invalid_type_smiley(tc, type_source)?;
+    }
 
     // my <Type> constant <name> = <expr>
     if keyword("constant", rest).is_some() {

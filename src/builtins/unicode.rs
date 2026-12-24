@@ -916,7 +916,13 @@ pub(crate) fn uniname_from_int(codepoint: i64) -> Result<String, crate::value::R
     if cp > 0x10FFFF {
         // Codepoints beyond the Unicode maximum (U+10FFFF) have no name; Rakudo
         // returns "<unassigned>" rather than erroring (mirrors the in-range
-        // unassigned "<reserved-XXXX>" / negative "<illegal>" sentinels).
+        // unassigned "<reserved-XXXX>" / negative "<illegal>" sentinels). The
+        // core of 6.e refuses them.
+        if crate::parser::current_language_version_starts_with("6.e") {
+            return Err(crate::value::RuntimeError::new(format!(
+                "Unassigned codepoint: 0x{cp:X}"
+            )));
+        }
         return Ok("<unassigned>".to_string());
     }
     Ok(unicode_char_name_by_codepoint(cp as u32))

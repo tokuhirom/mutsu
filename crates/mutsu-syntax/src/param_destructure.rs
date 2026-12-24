@@ -153,8 +153,22 @@ fn apply_coercion(sub: &crate::ast::ParamDef, value: Expr) -> Expr {
 }
 
 /// Unpack the value bound to `target_name` into the sub-signature's lexicals,
-/// appending one statement per sub-parameter to `bind_stmts`.
+/// appending to `bind_stmts` the check that the value fits the sub-signature
+/// and one statement per sub-parameter.
+// Cost: O(p), p = sub-parameters, nested ones included.
 pub fn destructure_binds(
+    target_name: &str,
+    sub_params: &[crate::ast::ParamDef],
+    bind_stmts: &mut Vec<Stmt>,
+) {
+    bind_stmts.push(crate::unpack_check::check_stmt(target_name, sub_params));
+    unpack_binds(target_name, sub_params, bind_stmts);
+}
+
+/// The per-parameter reads of [`destructure_binds`], for a value already
+/// checked against the whole pattern.
+// Cost: O(p), p = sub-parameters, nested ones included.
+fn unpack_binds(
     target_name: &str,
     sub_params: &[crate::ast::ParamDef],
     bind_stmts: &mut Vec<Stmt>,
@@ -275,7 +289,7 @@ pub fn destructure_binds(
                     if let Some(nested) = &inner.sub_signature {
                         let temp = nested_temp_name(target_name, &lookup_name, positional_index);
                         bind_stmts.push(decl_stmt(temp.clone(), method_result.clone()));
-                        destructure_binds(&temp, nested, bind_stmts);
+                        unpack_binds(&temp, nested, bind_stmts);
                     } else if inner.name.starts_with('@') {
                         // `:value(@v)` binds like a plain `:@value` does
                         // (`positional_bind_stmt`, #20270, #20272).
@@ -489,7 +503,7 @@ pub fn destructure_binds(
                 // later sibling still reads from.
                 let temp = nested_temp_name(target_name, &sub.name, positional_index);
                 bind_stmts.push(decl_stmt(temp.clone(), value_expr));
-                destructure_binds(&temp, nested, bind_stmts);
+                unpack_binds(&temp, nested, bind_stmts);
             } else {
                 bind_stmts.push(positional_decl_stmt(sub, value_expr));
             }

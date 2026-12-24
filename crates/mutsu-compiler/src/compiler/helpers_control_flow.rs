@@ -723,7 +723,7 @@ impl Compiler {
     /// destructuring `my ($a, $b) = ...`, which is NOT a separate scope), but
     /// not inside nested blocks, loop bodies, closures or subs, which
     /// introduce their own scopes (`body_scans::declares_block_local`).
-    /// `state`/`our`/dynamic declarations are excluded: they are not plain
+    /// `state`/dynamic declarations are excluded: they are not plain
     /// lexical shadows and have their own scoping/restore rules.
     ///
     /// A lexically scoped type (`my class`, `my package`, `my role`) and the

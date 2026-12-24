@@ -2,10 +2,12 @@
 fn check_changes_when_nfkc_casefolded(ch: char) -> bool {
     use unicode_normalization::UnicodeNormalization;
     let s = ch.to_string();
-    // Apply NFKC case folding: NFKD -> casefold -> NFC
+    // NFKC_Casefold: fold, compose, and leave out what is ignorable.
     let folded = crate::builtins::methods_0arg::unicode_foldcase(&s);
-    let nfkc_cf: String = folded.nfkc().collect();
-    nfkc_cf != s
+    folded
+        .nfkc()
+        .filter(|&c| !check_binary_property(c, "Default_Ignorable_Code_Point"))
+        .ne(s.chars())
 }
 
 /// Check if a character has full composition exclusion.
@@ -87,8 +89,14 @@ pub(crate) fn try_binary_property(ch: char, prop: &str) -> Option<bool> {
         "Full_Composition_Exclusion" | "Comp_Ex" => {
             return Some(check_full_composition_exclusion(ch));
         }
-        "Pattern_White_Space" => "Pattern_White_Space",
-        "Pattern_Syntax" => "Pattern_Syntax",
+        "Pattern_White_Space" | "Pat_WS" => "Pattern_White_Space",
+        "Pattern_Syntax" | "Pat_Syn" => "Pattern_Syntax",
+        "Logical_Order_Exception" | "LOE" => "Logical_Order_Exception",
+        "Prepended_Concatenation_Mark" | "PCM" => "Prepended_Concatenation_Mark",
+        "Modifier_Combining_Mark" | "MCM" => "Modifier_Combining_Mark",
+        "IDS_Unary_Operator" | "IDSU" => "IDS_Unary_Operator",
+        "ID_Compat_Math_Start" => "ID_Compat_Math_Start",
+        "ID_Compat_Math_Continue" => "ID_Compat_Math_Continue",
         "Other_Alphabetic" | "OAlpha" => "Other_Alphabetic",
         "Other_Lowercase" | "OLower" => "Other_Lowercase",
         "Other_Uppercase" | "OUpper" => "Other_Uppercase",
@@ -102,11 +110,12 @@ pub(crate) fn try_binary_property(ch: char, prop: &str) -> Option<bool> {
         "XID_Start" | "XIDS" => "XID_Start",
         "XID_Continue" | "XIDC" => "XID_Continue",
         "Emoji" => "Emoji",
-        "Emoji_Presentation" => "Emoji_Presentation",
-        "Emoji_Modifier" => "Emoji_Modifier",
-        "Emoji_Modifier_Base" => "Emoji_Modifier_Base",
-        "Emoji_Component" => "Emoji_Component",
-        "Regional_Indicator" => "Regional_Indicator",
+        "Emoji_Presentation" | "EPres" => "Emoji_Presentation",
+        "Emoji_Modifier" | "EMod" => "Emoji_Modifier",
+        "Emoji_Modifier_Base" | "EBase" => "Emoji_Modifier_Base",
+        "Emoji_Component" | "EComp" => "Emoji_Component",
+        "Extended_Pictographic" | "ExtPict" => "Extended_Pictographic",
+        "Regional_Indicator" | "RI" => "Regional_Indicator",
         _ => return None,
     };
     Some(check_binary_property(ch, pattern))

@@ -1557,7 +1557,11 @@ impl Compiler {
                 // A declaration without one says so: a store into this slot has
                 // no constraint, whatever a same-named variable elsewhere
                 // recorded (ADR-13757).
-                if type_constraint.is_none() && !*is_our {
+                // An untyped scalar `our $x` says so too, for the slot of its
+                // short name; the package variable's cell checks its own type.
+                if type_constraint.is_none()
+                    && (!*is_our || Self::is_simple_scalar_store_name(name))
+                {
                     if (bind_vardecl || bind.is_some())
                         && (name.starts_with('@') || name.starts_with('%'))
                     {
@@ -2320,7 +2324,18 @@ impl Compiler {
                         // outer constant for sibling scopes, and the writeback merge for
                         // an `our` var declared inside a closure leaks the shadowing
                         // value back to the caller.
-                        if *is_our && !shadows_outer_constant {
+                        if *is_our
+                            && scalar_bind_decont
+                            && self.qualify_our_storage_name(spelled, name) == *name
+                        {
+                            // A file-scope `our $x := EXPR` rebinds the short
+                            // name; the package's own container stays unbound,
+                            // as in rakudo. The two spell the same store key
+                            // here, so a second store would assign through the
+                            // binding just made (#23620).
+                            debug_assert!(our_dup);
+                            self.code.emit(OpCode::Pop);
+                        } else if *is_our && !shadows_outer_constant {
                             let qualified = self.qualify_our_storage_name(spelled, name);
                             // Track this slot as `our`-scoped so BlockScope restoration
                             // can sync the local from its global after block exit.
