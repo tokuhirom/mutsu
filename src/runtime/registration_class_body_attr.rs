@@ -149,7 +149,7 @@ impl Interpreter {
     /// ("Can never assign default value ..."). The decidable case is a *defined*
     /// literal default: of the wrong type, any defined value under `:U`, or a
     /// type object under `:D` (`has Int:D $.n = Int`).
-    fn validate_static_attribute_default(
+    pub(super) fn validate_static_attribute_default(
         &mut self,
         attr_name: &str,
         sigil: char,

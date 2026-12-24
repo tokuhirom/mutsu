@@ -1,70 +1,10 @@
 use super::super::*;
-use crate::symbol::Symbol;
 use crate::value::ValueMap;
 use crate::value::ValueView;
 use crate::value::signature::{SigInfo, SigParam};
 use std::collections::HashMap;
 
 impl Interpreter {
-
-    pub(in crate::runtime) fn role_parent_args_for(
-        &self,
-        role_name: &str,
-        role_args: &[Value],
-        target_base: &str,
-    ) -> Option<Vec<Value>> {
-        let candidate = self
-            .types.registry()
-            .role_candidates
-            .get(role_name)
-            .and_then(|candidates| {
-                candidates
-                    .iter()
-                    .find(|c| c.type_params.len() == role_args.len())
-                    .cloned()
-            })?;
-        let candidate_param_names = candidate.type_params;
-        let param_map: ValueMap = candidate_param_names
-            .into_iter()
-            .zip(role_args.iter().cloned())
-            .collect();
-        for parent in candidate.parents {
-            let resolved_parent = if let Some(v) = param_map.get(&parent) {
-                match v.view() {
-                    ValueView::Package(name) => name.resolve(),
-                    _ => v
-                        .to_string_value()
-                        .trim_start_matches('(')
-                        .trim_end_matches(')')
-                        .to_string(),
-                }
-            } else {
-                parent.clone()
-            };
-            let (parent_base, parent_arg_specs) = parse_parametric_spec(&resolved_parent);
-            if parent_base != target_base {
-                continue;
-            }
-            let resolved = parent_arg_specs
-                .iter()
-                .map(|spec| {
-                    param_map
-                        .get(spec)
-                        .cloned()
-                        .or_else(|| param_map.get(spec.trim_start_matches("::")).cloned())
-                        .unwrap_or_else(|| {
-                            if let Ok(i) = spec.parse::<i64>() {
-                                Value::int(i)
-                            } else {
-                                Value::package(Symbol::intern(spec))
-                            }
-                        })
-                })
-                .collect();
-            return Some(resolved);
-        }
-        None
-    }
 
     pub(in crate::runtime) fn signature_capture_like(
         value: &Value,
@@ -463,15 +403,6 @@ fn pair_capture(value: &Value) -> Option<Value> {
     named.insert("key".to_string(), key);
     named.insert("value".to_string(), value);
     Some(Value::capture(Vec::new(), named))
-}
-
-pub(in crate::runtime) fn parse_parametric_spec(spec: &str) -> (String, Vec<String>) {
-    if let Some((base, rest)) = spec.split_once('[') {
-        let inner = rest.strip_suffix(']').unwrap_or(rest);
-        (base.to_string(), split_balanced_comma_list(inner))
-    } else {
-        (spec.to_string(), Vec::new())
-    }
 }
 
 pub(in crate::runtime) fn sig_param_optional(p: &SigParam) -> bool {

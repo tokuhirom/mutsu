@@ -332,7 +332,7 @@ impl Interpreter {
         }
         // When a parametric variant was registered over an existing non-parametric
         // role (forming a role group), merge the previous parents back into
-        // role_parents so that role_parent_args_for can find all candidates' parents.
+        // role_parents so that role_application_does can find all candidates' parents.
         if let Some(prev) = prev_parents {
             let mut registry = self.types.registry_mut();
             let current = registry.role_parents.entry(name.to_string()).or_default();

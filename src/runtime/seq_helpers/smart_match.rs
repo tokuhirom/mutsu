@@ -1346,18 +1346,12 @@ impl Interpreter {
                     type_args: rhs_args,
                 },
             ) => {
-                let comparable_lhs_args: Vec<Value> = if lhs_base == rhs_base {
-                    lhs_args.to_vec()
-                } else if let Some(parent_args) =
-                    self.role_parent_args_for(lhs_base.as_str(), lhs_args, rhs_base.as_str())
-                {
-                    parent_args
-                } else if self.types.role_is_subtype(lhs_base.as_str(), rhs_base.as_str()) {
-                    lhs_args.to_vec()
-                } else {
-                    return false;
-                };
-                self.parametric_args_conform(rhs_base.as_str(), &comparable_lhs_args, rhs_args)
+                self.role_application_does(
+                    lhs_base.as_str(),
+                    lhs_args,
+                    rhs_base.as_str(),
+                    Some(rhs_args),
+                )
             }
             // Parametric role ~~ base role/class: R1[C1] ~~ R1, or R1[T] ~~ ParentClass
             (
@@ -1379,10 +1373,24 @@ impl Interpreter {
                 {
                     return true;
                 }
+                // The type object of a core role with arguments is named, not
+                // curried (`Positional[Int]`).
+                if let Some((base, args)) = Self::parse_parametric_type_name(&rhs_resolved)
+                    && self.types.is_role_type_name(&base)
+                {
+                    let args: Vec<Value> = args
+                        .iter()
+                        .map(|arg| self.type_arg_value_from_name(arg))
+                        .collect();
+                    return self.role_application_does(
+                        &lhs_base_resolved,
+                        lhs_args,
+                        &base,
+                        Some(&args),
+                    );
+                }
                 if lhs_base_resolved == rhs_resolved
-                    || self
-                        .role_parent_args_for(&lhs_base_resolved, lhs_args, &rhs_resolved)
-                        .is_some()
+                    || self.role_application_does(&lhs_base_resolved, lhs_args, &rhs_resolved, None)
                     || self.types.role_is_subtype(&lhs_base_resolved, &rhs_resolved)
                 {
                     return true;
@@ -1446,20 +1454,15 @@ impl Interpreter {
                 // it names (`NT[Int, :coerce(&cf)]` is `NT[Int]`, #15710).
                 let positional = crate::value::positional_role_args(rhs_args);
                 let rhs_args = &positional;
+                // Which parameterisation a class satisfies is recorded with the
+                // roles it composed, a value's with the roles mixed in.
+                if let Some(does) =
+                    self.does_parameterized_role(rhs_base.as_str(), rhs_args, left_value)
+                {
+                    return does;
+                }
                 // For Package values (type objects), check class hierarchy
-                if let ValueView::Package(pkg) = left_value.view() {
-                    // A class that composed the parameterisation through the
-                    // MOP (`$c.^add_role: R[$type]` on a `new_type` class, Red's
-                    // generated ResultSeq classes) records it in its composed
-                    // roles, as a declared `class C does R[T]` does; the name
-                    // match below only finds the declared spelling.
-                    if self.class_composes_parameterised_role(
-                        pkg.as_str(),
-                        rhs_base.as_str(),
-                        rhs_args,
-                    ) {
-                        return true;
-                    }
+                if matches!(left_value.view(), ValueView::Package(_)) {
                     let args_str = rhs_args
                         .iter()
                         .map(|v| match v.view() {
@@ -1470,21 +1473,6 @@ impl Interpreter {
                         .join(",");
                     let full_name = format!("{}[{}]", rhs_base, args_str);
                     return self.type_matches_value(&full_name, left_value);
-                }
-                // A plain instance carries no role markers: which parameterisation
-                // it satisfies is recorded on the *class* that composed the role
-                // (`class W does R[Int]`, and the punned class `R[Int]` that backs
-                // `R[Int].new`). `does_check` only sees mixin markers and the
-                // registry-free `isa` parents, so it cannot answer this — consult
-                // the class's composed roles before letting it reject the match.
-                if let ValueView::Instance { class_name, .. } = left_value.view()
-                    && self.class_composes_parameterised_role(
-                        class_name.as_str(),
-                        rhs_base.as_str(),
-                        rhs_args,
-                    )
-                {
-                    return true;
                 }
                 if matches!(rhs_base.as_str(), "Array" | "Positional" | "Hash" | "Associative")
                     && let Some(container) = self.typed_container_behind(left_value)

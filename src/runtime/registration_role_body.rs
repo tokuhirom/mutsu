@@ -193,6 +193,21 @@ impl Interpreter {
                 attr_name_str
             )));
         }
+        // The type may be a parameter of the role, or a name only a consumer
+        // binds: what a default can never fit is decided for a core type.
+        if let Some(constraint) = decl.type_constraint.as_deref()
+            && crate::known_types::is_known_type_constraint(constraint)
+            && !cx.type_params.iter().any(|p| p.trim_start_matches(':') == constraint)
+        {
+            self.validate_static_attribute_default(
+                &attr_name_str,
+                decl.sigil,
+                decl.default.as_ref().filter(|_| !decl.default_is_seed),
+                Some(constraint),
+                decl.type_smiley.as_deref(),
+                decl.default_is_trait,
+            )?;
+        }
         // Apply role-level `is rw`: same logic as class_is_rw
         // `is readonly` on individual attributes overrides `is rw` on the role
         let effective_is_rw =

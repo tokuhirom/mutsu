@@ -43,6 +43,7 @@ pub(in crate::runtime) use role_set::{
     unresolved_method_error, unresolved_multi_error,
 };
 mod roles;
+mod role_application;
 pub(crate) mod running_package;
 mod signature;
 pub(crate) mod slurpy_lazy;
