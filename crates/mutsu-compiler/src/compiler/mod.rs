@@ -4860,9 +4860,9 @@ impl Compiler {
         }
     }
 
-    /// The name by-name readers find the variable `name` under. A
-    /// multi-parameter `for` loop binds its parameters to fresh hidden
-    /// `__mutsu_for_mparam_N` slots, while a `WrapVarRef` tag or an argument
+    /// The name by-name readers find the variable `name` under. A `for` loop
+    /// binds its parameters to fresh hidden slots (`__mutsu_for_param_N`,
+    /// `__mutsu_for_mparam_N`), while a `WrapVarRef` tag or an argument
     /// source named the declared spelling. A reader that resolved that
     /// spelling by name found another slot of the chunk -- a later loop's
     /// `$name`, or a later `my $name` -- and bound its unset value:
@@ -4873,7 +4873,7 @@ impl Compiler {
         if let Some(&slot) = self.local_map.get(name)
             && let Some(hidden) = self.code.locals.get(slot as usize)
             && hidden != name
-            && hidden.starts_with("__mutsu_for_mparam_")
+            && crate::binding_desc::is_hidden_for_param(hidden)
         {
             return std::borrow::Cow::Owned(hidden.clone());
         }

@@ -549,6 +549,16 @@ impl Interpreter {
             self.stack.push(stepped);
             return Ok(());
         }
+        // A defined value that is no aggregate: index 0 is the variable.
+        if let Some(raw) = container.as_ref()
+            && let step = CompoundStore::step(!return_new, increment)
+            && let Some(stepped) =
+                self.step_plain_value(code, name_idx, slot, raw, &idx_val, is_positional, step)
+        {
+            let (old, new_val) = stepped?;
+            self.stack.push(if return_new { new_val } else { old });
+            return Ok(());
+        }
         // A QuantHash `.values` weight cell held in a list: the step is a
         // weight change of its QuantHash (#20890).
         if let Some(cell) = crate::vm::vm_quanthash_weight_source::quanthash_weight_element(

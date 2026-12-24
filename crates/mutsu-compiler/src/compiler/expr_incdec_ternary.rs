@@ -71,15 +71,9 @@ impl Compiler {
         // `($o.attr // 3)++`: the accessor is called once, so the container
         // chosen gets a name.
         if matches!(expr.peel_parens(), Expr::Binary { .. }) && self.is_container_choice(expr) {
-            let name = Self::next_incdec_temp("chosen");
-            let mut decl = Self::incdec_temp_decl(&name, expr.clone());
-            if let Stmt::VarDecl { bind, .. } = &mut decl {
-                *bind = Some(crate::ast::bind_decl::BindKind::Scalar);
-            }
-            self.compile_expr(&Expr::desugar_block(vec![
-                decl,
-                Stmt::Expr(Self::incdec_of(Box::new(Expr::Var(name)), &op, postfix)),
-            ]));
+            self.compile_with_chosen(expr, |chosen| {
+                Self::incdec_of(Box::new(chosen), &op, postfix)
+            });
             return true;
         }
         let Some(desugared) = Self::distribute_incdec(expr.peel_parens(), &op, postfix) else {
@@ -87,6 +81,27 @@ impl Compiler {
         };
         self.compile_expr(&desugared);
         true
+    }
+
+    /// Compile what `used` makes of a variable bound to the container the
+    /// conditional `choice` chooses.
+    // Cost: O(n), n = nodes of the conditional and of what `used` makes.
+    pub(super) fn compile_with_chosen(&mut self, choice: &Expr, used: impl FnOnce(Expr) -> Expr) {
+        let name = Self::next_incdec_temp("chosen");
+        let mut decl = Self::incdec_temp_decl(&name, choice.clone());
+        if let Stmt::VarDecl {
+            bind,
+            has_initializer,
+            ..
+        } = &mut decl
+        {
+            *bind = Some(crate::ast::bind_decl::BindKind::Scalar);
+            *has_initializer = false;
+        }
+        self.compile_expr(&Expr::desugar_block(vec![
+            crate::ast::var_marks::with_bound_mark(decl),
+            Stmt::Expr(used(Expr::Var(name))),
+        ]));
     }
 
     /// A temporary's name, unique per compile so a nested form cannot capture

@@ -1241,6 +1241,17 @@ impl Compiler {
         } else {
             // Generic fallback: compile target, then index, then value
             // and emit IndexAssignGeneric to do runtime assignment.
+            if self.is_container_choice(target.peel_parens()) {
+                // A conditional hands over the container it chooses.
+                self.compile_with_chosen(target, |chosen| Expr::IndexAssign {
+                    target: Box::new(chosen),
+                    index: Box::new(index.clone()),
+                    value: Box::new(value.clone()),
+                    is_positional: outer_positional,
+                    spelling,
+                });
+                return;
+            }
             self.compile_expr(target);
             self.compile_expr(index);
             self.compile_expr(value);

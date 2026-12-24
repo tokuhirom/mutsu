@@ -40,6 +40,16 @@ impl Interpreter {
         if at != 0 {
             return Some(Err(RuntimeError::out_of_range("Index", index.clone(), "0..0")));
         }
+        Some(self.assign_accessor_itself(call, value))
+    }
+
+    /// `$obj.a = value` for the accessor of an element store.
+    // Cost: O(a) besides the assignment, a = the accessor's arguments.
+    fn assign_accessor_itself(
+        &mut self,
+        call: &crate::lvalue_call_values::ValueIndexAssignMethodArgs<'_>,
+        value: &Value,
+    ) -> Result<Value, RuntimeError> {
         let args = [
             call.invocant.clone(),
             call.method.clone(),
@@ -47,7 +57,7 @@ impl Interpreter {
             value.clone(),
             call.target_var.clone(),
         ];
-        Some(self.builtin_assign_method_lvalue(&args))
+        self.builtin_assign_method_lvalue(&args)
     }
 
     /// Handle `$obj.method<key> = value` — index assignment through a method accessor.
@@ -292,6 +302,12 @@ impl Interpreter {
         {
             result?;
             return Ok(value);
+        }
+        if !is_bind && crate::runtime::buf_elements::is_buffer_with_elements(
+            current.deref_container().descalarize(),
+        ) && let Some(stored) = self.store_into_plain_value(&current, &index, &value, positional)
+        {
+            return stored;
         }
         // A hash-entry location (vivified when empty) is stored into in place
         // (#11355); see `rw_location_container`.
@@ -836,7 +852,16 @@ impl Interpreter {
         if (plain_receiver || matches!(target.view(), ValueView::Instance { .. }))
             && let Some(err) = self.scalar_subscript_protocol_error(&current, positional)
         {
-            return Err(err);
+            return match index.view() {
+                // Index 0 of a scalar is the container that holds it.
+                ValueView::Int(0) if positional && !is_bind => {
+                    self.assign_accessor_itself(&call, &value)
+                }
+                ValueView::Int(_) if positional && !is_bind => {
+                    Err(RuntimeError::out_of_range("Index", index.clone(), "0..0"))
+                }
+                _ => Err(err),
+            };
         }
 
         // The accessor handed back the attribute's own container: store into

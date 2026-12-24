@@ -109,6 +109,9 @@ impl Interpreter {
             if !bare_scalar {
                 return None;
             }
+            if object {
+                return Some(self.assignment_ro_error_for(target.clone()));
+            }
             return Some(RuntimeError::assignment_ro_typename(
                 crate::runtime::utils::value_type_name(target),
                 &crate::runtime::utils::gist_value(target),
@@ -200,6 +203,19 @@ impl Interpreter {
         } else {
             original_var_sym
         };
+        // A term that names no variable is a call without arguments
+        // (`f[0] = 7`): the store is into what it returns.
+        if let Some(routine) = crate::term_names::term_spelling(&var_name)
+            && self.find_local_slot(code, &var_name).is_none()
+            && self.env().get_sym(var_sym).is_none()
+            && self.has_function(routine)
+        {
+            let returned = loan_env!(self, call_function(routine, Vec::new()))?;
+            let index = self.stack.pop().unwrap_or(Value::NIL);
+            let at = self.stack.len().saturating_sub(1);
+            self.stack.splice(at..at, [returned, index]);
+            return self.exec_index_assign_generic_op(code, is_positional);
+        }
         // A SetHash element assignment evaluates to the key's Bool existence, not
         // the assigned value (`$sh<k> = 2` is `Bool::True`); set in the Set store
         // arm and applied at the final result push.
@@ -1728,121 +1744,12 @@ impl Interpreter {
             if crate::runtime::utils::is_native_elems_class(&cn)
                 && crate::value::value_buf::has_buf_elems(&attributes)
             {
-                // #7556: a Buf/Blob does Positional, not Associative — an
-                // associative subscript store (`$buf<a> = 5`, `$buf{"a"} = 5`)
-                // never reaches an element store in rakudo, regardless of
-                // whether the key happens to look numeric; it answers the
-                // Any.ASSIGN-KEY protocol error instead of "Index out of
-                // range" (the message the code below produces when the key
-                // fails to parse as a positional index).
-                if !is_positional {
-                    return Err(RuntimeError::new(format!(
-                        "Type {} does not support associative indexing.",
-                        cn
-                    )));
-                }
-                if crate::runtime::utils::is_blob_like_class(&cn) {
-                    return Err(crate::runtime::buf_elements::blob_store_refusal(
-                        &attributes,
-                        single_position(&idx),
-                    ));
-                }
+                let class = class_name.as_str();
                 let attributes = attributes.clone();
-                // A finite Range subscript is a slice, exactly like a comma
-                // list: expand it to the index list the slice arm consumes.
-                // Without this `$buf[$i ..^ $i + 8] = @bytes` (Digest::SHA3's
-                // `store64` write-back) reached the scalar arm, failed
-                // `index_to_usize`, and reported "Index out of range" — while
-                // the equivalent `$buf[@idx]` worked.
-                let idx = match idx.view() {
-                    ValueView::Range(_, b)
-                    | ValueView::RangeExcl(_, b)
-                    | ValueView::RangeExclStart(_, b)
-                    | ValueView::RangeExclBoth(_, b)
-                        if b != i64::MAX =>
-                    {
-                        Value::array(crate::runtime::utils::value_to_list(&idx))
-                    }
-                    _ => idx.clone(),
-                };
-                if let ValueView::Array(keys, ..) = idx.view() {
-                    let vals = self.assignment_rhs_values(&val)?;
-                    let indices = keys
-                        .iter()
-                        .map(|k| {
-                            crate::vm::vm_var_multidim_helpers::index_to_usize(k)
-                                .ok_or_else(|| RuntimeError::new("Index out of range"))
-                        })
-                        .collect::<Result<Vec<_>, _>>()?;
-                    let max_idx = indices.iter().copied().max().unwrap_or(0);
-                    let mut elems = Vec::with_capacity(indices.len());
-                    for i in 0..indices.len() {
-                        let elem = self.auto_fetch_proxy(vals.get(i).unwrap_or(&Value::NIL))?;
-                        if let Some(refusal) =
-                            crate::runtime::native_pos_ref::buf_element_refusal(&cn, &elem)
-                        {
-                            return Err(refusal);
-                        }
-                        elems.push(elem);
-                    }
-                    let mut resize_err = None;
-                    crate::value::value_buf::with_buf_elems_mut(&attributes, |arr| {
-                        if let Err(e) = Self::autoviv_resize(arr, max_idx + 1, Value::int(0)) {
-                            resize_err = Some(e);
-                            return;
-                        }
-                        for (elem, &pos) in elems.into_iter().zip(&indices) {
-                            // Stored unconverted: encode_elems masks to the
-                            // node's own element width (a Buf[uint64] element
-                            // must keep all 8 bytes), and its `elem_to_u64`
-                            // does the coercion. Pre-converting with `to_int`
-                            // would saturate a `uint64` element above
-                            // `i64::MAX` at `0x7FFF_FFFF_FFFF_FFFF`.
-                            arr[pos] = elem;
-                        }
-                    });
-                    if let Some(e) = resize_err {
-                        return Err(e);
-                    }
-                    // The slice-assignment expression yields the values AS
-                    // STORED (width-masked by encode_elems): read them back
-                    // (`($b[0,1] = 300, -1)` is `(44, 255)` on a buf8).
-                    let assigned = crate::value::value_buf::with_buf_elems(&attributes, |arr| {
-                        indices
-                            .iter()
-                            .map(|&pos| arr.get(pos).cloned().unwrap_or(Value::NIL))
-                            .collect::<Vec<_>>()
-                    })
-                    .unwrap_or_default();
-                    self.stack.push(Value::array(assigned));
-                    return Ok(());
-                } else if let Some(pos) = crate::vm::vm_var_multidim_helpers::index_to_usize(&idx) {
-                    // Full-width element value, stored unconverted: encode_elems
-                    // masks to the node's element width (Buf[uint64] keeps all
-                    // 8 bytes) and coerces via `elem_to_u64`. Pre-converting
-                    // with `to_int` would saturate an element above `i64::MAX`.
-                    let elem = self.auto_fetch_proxy(&val)?;
-                    if let Some(refusal) =
-                        crate::runtime::native_pos_ref::buf_element_refusal(&cn, &elem)
-                    {
-                        return Err(refusal);
-                    }
-                    let mut resize_err = None;
-                    crate::value::value_buf::with_buf_elems_mut(&attributes, |arr| {
-                        if let Err(e) = Self::autoviv_resize(arr, pos + 1, Value::int(0)) {
-                            resize_err = Some(e);
-                            return;
-                        }
-                        arr[pos] = elem;
-                    });
-                    if let Some(e) = resize_err {
-                        return Err(e);
-                    }
-                    self.stack.push(val);
-                    return Ok(());
-                } else {
-                    return Err(RuntimeError::new("Index out of range"));
-                }
+                let stored =
+                    self.store_buffer_elements(class, &attributes, &idx, val, is_positional)?;
+                self.stack.push(stored);
+                return Ok(());
             }
         }
         // A `CArray[T]` *native handle* (`nativecast(CArray[T], $ptr)`):
@@ -5334,6 +5241,17 @@ impl Interpreter {
                 "0..0",
             ));
         }
+        let name_sym = code.const_sym(name_idx);
+        if crate::term_names::term_spelling(name_sym.as_str()).is_some()
+            && (target_slot.is_some_and(|slot| code.lean_readonly_term_slot(slot as usize))
+                || self.name_is_readonly_binding_for(name_sym.as_str(), Some(name_sym)))
+        {
+            let held = target_slot
+                .and_then(|slot| self.locals.get(slot as usize).cloned())
+                .or_else(|| self.env().get_sym(name_sym).cloned())
+                .unwrap_or(Value::NIL);
+            return Err(self.assignment_ro_error_for(held.into_deref()));
+        }
         self.stack.push(val.into_deref());
         match target_slot {
             Some(slot) => self.exec_assign_expr_local_op_inner(code, slot),
@@ -6811,6 +6729,7 @@ hash.insert(
         } else {
             idx
         };
+        let idx = self.computed_store_index(idx, &target, is_positional)?;
         if !is_positional
             && let Some(result) = self.try_stash_bound_entry_store(&target, &idx, &raw_val)?
         {
@@ -7008,6 +6927,13 @@ hash.insert(
         {
             result?;
             self.stack.push(val);
+            return Ok(());
+        }
+        // A buffer, or a value that is no aggregate (`f()[0] = 7`).
+        if !was_bind
+            && let Some(result) = self.store_into_plain_value(&target, &idx, &val, is_positional)
+        {
+            self.stack.push(result?);
             return Ok(());
         }
 
@@ -7739,18 +7665,6 @@ pub(super) fn finite_int_range_as_list(idx: &Value) -> Option<Value> {
         crate::gc::Gc::new(crate::value::ArrayData::new(items)),
         crate::value::ArrayKind::List,
     ))
-}
-
-/// The position a subscript that is no slice names.
-// Cost: O(1).
-fn single_position(index: &Value) -> Option<i64> {
-    let index = index.deref_container();
-    match index.view() {
-        ValueView::Array(_, kind) if !kind.is_itemized() => None,
-        ValueView::Seq(_) | ValueView::Slip(_) | ValueView::Whatever => None,
-        _ if index.is_range() => None,
-        _ => Some(crate::runtime::to_int(&index)),
-    }
 }
 
 /// If `target` is a Buf/Blob-shaped Instance, write `val` at `pos` through
