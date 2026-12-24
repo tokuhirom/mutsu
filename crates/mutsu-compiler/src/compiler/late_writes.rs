@@ -260,22 +260,40 @@ impl Compiler {
 
     /// [`Self::reread_late_written_operands`] for a method's arguments, and
     /// for its invocant when that is on the stack right below them. A deferred
-    /// slip leaves the arguments out of stack order.
+    /// slip leaves the arguments out of stack order. `invocant` comes with the
+    /// name of the method it is compiled for.
     // Cost: as there.
     pub(super) fn reread_late_written_args(
         &mut self,
-        invocant: Option<&Expr>,
+        invocant: Option<(&Expr, &str)>,
         args: &[Expr],
         deferred_slips: &[bool],
     ) {
         if !deferred_slips.is_empty() {
             return;
         }
-        let before = usize::from(invocant.is_some());
-        let operands: Vec<&Expr> = invocant.into_iter().chain(args).collect();
+        // `@a[0, 1].map({ $_ = 6 })`: the stack holds the elements' containers,
+        // which see every later write and must reach the method as they are.
+        let invocant = invocant.filter(|(target, method)| {
+            !(matches!(target.peel_parens(), Expr::Index { .. })
+                && Self::method_iterates_receiver_elements(method))
+        });
+        let operands: Vec<&Expr> = invocant
+            .iter()
+            .map(|(target, _)| *target)
+            .chain(args)
+            .collect();
         self.reread_late_written_operands(&operands, |c, operand, i| {
-            if i < before {
+            if let Some((_, method)) = invocant
+                && i == 0
+            {
                 c.compile_expr(operand);
+                c.mark_trailing_index_as_invocant_ref(
+                    operand,
+                    crate::compile_shared::vivifies_undefined_receiver(method),
+                    false,
+                    crate::compile_shared::writes_receiver_value(method),
+                );
             } else {
                 c.compile_method_arg(operand);
             }

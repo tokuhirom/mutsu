@@ -453,7 +453,7 @@ impl Compiler {
                 self.emit_wrap_var_ref(n);
             }
         }
-        self.reread_late_written_args(Some(target), args, &deferred_slips);
+        self.reread_late_written_args(Some((target, mname.as_str())), args, &deferred_slips);
         self.emit_deferred_slips(&deferred_slips);
         let name_idx = self.code.add_constant(Value::str(name.resolve()));
         let modifier_idx =
@@ -1135,7 +1135,7 @@ impl Compiler {
                 );
             }
         }
-        self.reread_late_written_args(Some(target), args, &deferred_slips);
+        self.reread_late_written_args(Some((target, mname.as_str())), args, &deferred_slips);
         self.emit_deferred_slips(&deferred_slips);
         // `.VAR` (ADR-22082 D2): the op answers the invocant the target left
         // on the stack, its container kept, or the Proxy itself.
