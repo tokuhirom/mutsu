@@ -2,7 +2,7 @@ use Test;
 
 # A modifying store into an element of a container declared in place (#23702).
 
-plan 17;
+plan 19;
 
 sub or-store($v) { (state @t)[0] //= $v; @t[0] }
 or-store(3);
@@ -63,3 +63,9 @@ is $runs, 1, 'its initializer runs once';
 is-deeply %fresh, %(a => 2), 'a my hash is visible afterwards';
 
 is (for 1..2 { (my @t)[0] += $_; @t[0] }).join(' '), '1 2', 'a my array is fresh each time';
+
+# A contextualizer opens no block either: its `state` belongs to the routine.
+sub in-item { $( state $n = 0; $n++ ) }
+is (in-item, in-item).join(','), '0,1', 'state in $( ... )';
+sub in-block { do { state $n = 0; $n++ } }
+is (in-block, in-block).join(','), '0,0', 'state in do { ... }';
