@@ -384,8 +384,9 @@ impl Interpreter {
             out_buffer_capacity,
             nl_out,
             enc,
-            _create,
-            _exclusive,
+            create,
+            exclusive,
+            truncate,
         ) = self.parse_io_flags_values(&flag_args);
 
         // IO::Special is a sentinel for an already-open standard stream, not
@@ -468,8 +469,6 @@ impl Interpreter {
             None => return Err(RuntimeError::new("open requires a path argument")),
         };
         check_null_in_path(&path)?;
-        let create = _create;
-        let exclusive = _exclusive;
         match self.open_file_handle(
             &path_buf,
             read,
@@ -483,6 +482,7 @@ impl Interpreter {
             enc,
             create,
             exclusive,
+            truncate,
             // The handle's `.path` is the path as written, as in Rakudo.
             Some(Path::new(&path)),
         ) {
