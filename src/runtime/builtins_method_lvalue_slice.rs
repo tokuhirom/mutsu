@@ -11,7 +11,7 @@ impl Interpreter {
         &mut self,
         mut args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
-        use crate::vm::vm_positional_index_key::{positional_index_as_int, positional_store_index};
+        use crate::vm::vm_positional_index_key::{positional_indices_as_int, positional_store_index};
         if let Some(crate::lvalue_call_values::ValueLvalueCall::IndexAssignMethod(call)) =
             crate::lvalue_call_values::classify_values(
                 crate::lvalue_call::INDEX_ASSIGN_METHOD_POS,
@@ -20,17 +20,7 @@ impl Interpreter {
         {
             let at = call.index_pos;
             let index = positional_store_index(call.index.unwrap_varref().deref_container())?;
-            args[at] = match index.view() {
-                ValueView::Array(items, kind) if !kind.is_itemized() => {
-                    Value::array(
-                        items
-                            .iter()
-                            .map(|item| positional_index_as_int(item.deref_container()))
-                            .collect(),
-                    )
-                }
-                _ => positional_index_as_int(index),
-            };
+            args[at] = positional_indices_as_int(index);
         }
         self.builtin_index_assign_method_lvalue(&args)
     }

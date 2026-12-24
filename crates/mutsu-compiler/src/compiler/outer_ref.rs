@@ -30,7 +30,7 @@
 //! back through that key. An element store (`@OUTER::a[0] = v`) needs no key:
 //! it stores into the container the lexical read yields (#10857).
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use super::{Compiler, lex_scope};
 use crate::ast::{AssignOp, Expr, Stmt};
@@ -40,12 +40,18 @@ use crate::opcode::{CompiledCode, OpCode, OuterCapture};
 use crate::token_kind::TokenKind;
 use crate::value::Value;
 
+/// The entry of `Compiler::outer_write_names` that stands for every name: the
+/// unit writes a variable whose name only the run time knows.
+const ANY_NAME: &str = "";
+
 /// Collects the names a tree writes through `OUTER::` -- a scalar assigned,
 /// bound or stepped, or any mention of an `@`/`%` container -- each with
 /// whether one of the writes is a `:=` (see `Compiler::outer_write_names`).
 #[derive(Default)]
 struct OuterWriteScan {
     names: HashMap<String, bool>,
+    /// See `Compiler::caller_scope_names`.
+    caller_names: BTreeSet<String>,
 }
 
 impl OuterWriteScan {
@@ -62,17 +68,21 @@ impl OuterWriteScan {
 
 /// The variable a `[sigil]UNIT::name` spelling names, and a
 /// `CALLER::`/`CALLERS::` one, which in an immediate block is the enclosing
-/// scope's (#23397).
+/// scope's (#23397). `CALLER::OUTER::name` names one of a caller's scopes.
 // Cost: O(l), l = the length of the name.
 fn split_enclosing_name(name: &str) -> Option<String> {
     let (sigil, rest) = match name.as_bytes().first() {
         Some(b'@' | b'%') => name.split_at(1),
         _ => ("", name),
     };
-    let bare = ["UNIT::", "CALLER::", "CALLERS::"]
+    let mut bare = rest;
+    while let Some(inner) = ["UNIT::", "CALLER::", "CALLERS::", "OUTER::", "OUTERS::"]
         .iter()
-        .find_map(|scope| rest.strip_prefix(scope))?;
-    Some(format!("{sigil}{bare}"))
+        .find_map(|scope| bare.strip_prefix(scope))
+    {
+        bare = inner;
+    }
+    (bare.len() < rest.len()).then(|| format!("{sigil}{bare}"))
 }
 
 impl<'ast> Visit<'ast> for OuterWriteScan {
@@ -89,6 +99,15 @@ impl<'ast> Visit<'ast> for OuterWriteScan {
             // An Array/Hash is mutable through every path that reaches it --
             // a method call, an element store -- so any mention of one through
             // `OUTER::` counts as a write (#10857).
+            // A read of `$OUTER::x` finds a variable declared further down
+            // through its cell only.
+            Expr::Var(name)
+                if ["OUTER::", "OUTERS::", "UNIT::"]
+                    .iter()
+                    .any(|scope| name.starts_with(scope)) =>
+            {
+                self.record(name, false);
+            }
             Expr::ArrayVar(name) => self.record(&format!("@{name}"), false),
             Expr::HashVar(name) => self.record(&format!("%{name}"), false),
             Expr::PostfixOp {
@@ -104,13 +123,45 @@ impl<'ast> Visit<'ast> for OuterWriteScan {
                     self.record(name, false);
                 }
             }
+            // `OUTER::{$k} = v` may write any variable.
+            Expr::IndexAssign {
+                target,
+                index,
+                value,
+                ..
+            } if super::runtime_key_store::writes_any_variable(target, index) => {
+                *self.names.entry(ANY_NAME.to_string()).or_default() |=
+                    matches!(value.as_ref(), Expr::IndexBindValue(_));
+            }
+            Expr::PostfixOp { expr: operand, .. } | Expr::Unary { expr: operand, .. }
+                if matches!(operand.peel_parens(), Expr::Index { target, index, .. }
+                    if super::runtime_key_store::writes_any_variable(target, index)) =>
+            {
+                self.names.entry(ANY_NAME.to_string()).or_default();
+            }
             // `OUTER::<$x>`, the subscript spelling (#23397). It is read far
             // more rarely than written, so a read counts too.
             Expr::IndexAssign { target, index, .. } | Expr::Index { target, index, .. } => {
                 if let Expr::PseudoStash(stash) = target.as_ref()
+                    && let Some(name) = super::caller_stash_store::written_name(stash, index)
+                {
+                    self.caller_names.insert(name.clone());
+                    self.names.entry(name).or_default();
+                } else if let Expr::PseudoStash(stash) = target.as_ref()
                     && let Some(name) = super::pseudo_stash_store::qualified_name(stash, index)
                 {
-                    self.record(&name, false);
+                    if stash.starts_with("CALLERS::")
+                        && let Some(bare) = split_enclosing_name(&name)
+                    {
+                        self.caller_names.insert(bare);
+                    }
+                    if name.contains("::") {
+                        self.record(&name, false);
+                    } else {
+                        // `LEXICAL::<$x>` is the plain `$x`, or one declared
+                        // further down.
+                        self.names.entry(name).or_default();
+                    }
                 }
             }
             _ => {}
@@ -131,11 +182,35 @@ impl Compiler {
         if scan.names.is_empty() {
             return;
         }
+        if !scan.caller_names.is_empty() {
+            let mut names = (*self.caller_scope_names).clone();
+            names.append(&mut scan.caller_names);
+            self.caller_scope_names = std::sync::Arc::new(names);
+        }
         let mut names = (*self.outer_write_names).clone();
         for (name, rebinds) in scan.names {
             *names.entry(name).or_default() |= rebinds;
         }
         self.outer_write_names = std::sync::Arc::new(names);
+    }
+
+    /// Read each of [`Self::caller_scope_names`] an enclosing scope declares, so
+    /// that the closure about to be compiled captures it.
+    // Cost: O(n * s), n = such names, s = scopes in the chain.
+    pub(super) fn keep_caller_scope_names(&mut self) {
+        let names = std::sync::Arc::clone(&self.caller_scope_names);
+        for name in names.iter() {
+            let Some(depth) = self.outers_declaring_depth(name) else {
+                continue;
+            };
+            let name_idx = self.code.add_constant(Value::str(name.clone()));
+            self.code.emit(OpCode::GetOuterVar {
+                name_idx,
+                depth: depth as u32,
+                slot: None,
+            });
+            self.code.emit(OpCode::Pop);
+        }
     }
 
     /// After `stmt`, if it is a `my $x` declaration: when the unit writes `$x` through
@@ -157,7 +232,8 @@ impl Compiler {
         else {
             return;
         };
-        let Some(&rebinds) = self.outer_write_names.get(name) else {
+        let names = &self.outer_write_names;
+        let Some(&rebinds) = names.get(name).or_else(|| names.get(ANY_NAME)) else {
             return;
         };
         let Some(&slot) = self.local_map.get(name) else {
@@ -212,6 +288,7 @@ impl Compiler {
             return false;
         };
         !key.starts_with(['@', '%', '&'])
+            && !self.outer_declared_later(&key, depth)
             && lex_scope::resolve_outer(&self.full_scope_chain(), &self.local_map, &key, depth)
                 == lex_scope::OuterResolution::NotDeclared
     }
@@ -232,7 +309,7 @@ impl Compiler {
             None => {
                 let key = Self::split_outers_name(name)?;
                 let n = chain.len();
-                match (1..n).find(|d| chain[n - 1 - d].contains_key(&key)) {
+                match (1..n).find(|d| chain[n - 1 - d].declares(&key)) {
                     Some(depth) => (key, depth),
                     // A method body is compiled without the enclosing scope
                     // chain, so a name none of its own scopes declares lives
@@ -249,6 +326,16 @@ impl Compiler {
                 }
             }
         };
+        // `sub f { $OUTER::x = 5 }; my $x`: the scope declares the name further
+        // down, and shares it under its key there (`share_outer_written_decl`).
+        if let Some(scope) = self.later_declaring_scope(&key, depth) {
+            return Some(self.outer_capture_key(&key, scope, rebinds));
+        }
+        // The same in a block of this frame: `{ $OUTER::x = 5 }; my $x = 1`.
+        // The declaration's own value replaces the stored one.
+        if self.outer_declared_later(&key, depth) {
+            return Some(Self::outer_cell_key(&key, chain.len() - 1 - depth));
+        }
         // The scope `OUTER::` names does not declare the name: `$OUTER::x`
         // is `Nil` there, so an assignment through it is an assignment to
         // `Nil` (see [`Self::outer_write_undeclared`]).
@@ -277,6 +364,33 @@ impl Compiler {
             visible: false,
         });
         Some(cell_key)
+    }
+
+    /// The index, in the full scope chain, of the scope `depth` out when it is
+    /// one of an enclosing frame and declares `name` after the code being
+    /// compiled.
+    // Cost: O(1), hash probes.
+    pub(super) fn later_declaring_scope(&self, name: &str, depth: usize) -> Option<usize> {
+        let scopes = self.enclosing_scopes.len() + self.local_scopes.len();
+        let scope = scopes.checked_sub(depth + 1)?;
+        let frame = self.enclosing_scopes.get(scope)?;
+        (depth > 0 && !frame.contains_key(name) && frame.declares(name)).then_some(scope)
+    }
+
+    /// Whether the scope `depth` out, of this frame or an enclosing one,
+    /// declares `name` after the code being compiled.
+    // Cost: O(1), hash probes.
+    fn outer_declared_later(&self, name: &str, depth: usize) -> bool {
+        if depth == 0 {
+            return false;
+        }
+        let frame = match self.local_scopes.len().checked_sub(depth + 1) {
+            Some(local) => self.local_scopes.get(local),
+            None => (self.enclosing_scopes.len() + self.local_scopes.len())
+                .checked_sub(depth + 1)
+                .and_then(|scope| self.enclosing_scopes.get(scope)),
+        };
+        frame.is_some_and(|frame| !frame.contains_key(name) && frame.declares(name))
     }
 
     /// The env key the shared cell of `name`, declared in the scope at index
@@ -321,7 +435,7 @@ impl Compiler {
     pub(super) fn outers_declaring_depth(&self, bare: &str) -> Option<usize> {
         let chain = self.full_scope_chain();
         let n = chain.len();
-        (1..n).find(|&depth| chain[n - 1 - depth].contains_key(bare))
+        (1..n).find(|&depth| chain[n - 1 - depth].declares(bare))
     }
 
     /// Emit a read of `bare` (`$OUTER::x`, `OUTER::<$x>`) through a capture
@@ -339,7 +453,9 @@ impl Compiler {
     // Cost: O(s), s = scopes in the chain.
     pub(super) fn emit_enclosing_frame_capture(&mut self, bare: &str, depth: usize) -> bool {
         let chain = self.full_scope_chain();
-        let Some(scope) = lex_scope::outer_target_index(&chain, bare, depth) else {
+        let Some(scope) = lex_scope::outer_target_index(&chain, bare, depth)
+            .or_else(|| self.later_declaring_scope(bare, depth))
+        else {
             return false;
         };
         if scope >= self.enclosing_scopes.len() {

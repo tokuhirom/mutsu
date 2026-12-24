@@ -4,7 +4,191 @@
 use super::*;
 use crate::symbol::Symbol;
 
+/// A variable of a caller's frame or of a scope around one, named by a stash
+/// and a key: `CALLER::OUTER::` and `@x`.
+struct CallerScopeKey {
+    /// `CALLER::`/`CALLERS::` parts the stash starts with.
+    depth: usize,
+    /// It starts with `CALLERS::`.
+    any_caller: bool,
+    /// What follows them: nothing, or `OUTER::`, `UNIT::`, ...
+    scope: String,
+    /// `@`, `%`, or nothing for a scalar.
+    sigil: &'static str,
+    bare: String,
+}
+
+impl CallerScopeKey {
+    // Cost: O(l), l = the length of the names.
+    fn parse(stash: &str, key: &str) -> Option<Self> {
+        let mut scope = stash;
+        let mut depth = 0;
+        while let Some(inner) = scope
+            .strip_prefix("CALLER::")
+            .or_else(|| scope.strip_prefix("CALLERS::"))
+        {
+            scope = inner;
+            depth += 1;
+        }
+        let sigil = match key.as_bytes().first()? {
+            b'$' => "",
+            b'@' => "@",
+            b'%' => "%",
+            _ => return None,
+        };
+        let known = matches!(scope, "" | "MY::" | "LEXICAL::" | "OUTERS::" | "UNIT::")
+            || scope.replace("OUTER::", "").is_empty();
+        (depth > 0 && known && key.len() > 1).then(|| Self {
+            depth,
+            any_caller: stash.starts_with("CALLERS::"),
+            scope: scope.to_string(),
+            sigil,
+            bare: key[1..].to_string(),
+        })
+    }
+}
+
+fn nil_store_error() -> RuntimeError {
+    RuntimeError::new("Cannot modify an immutable Nil value")
+}
+
 impl Interpreter {
+    /// `CALLER::OUTER::<$x> = v`, `CALLERS::{$k} = v` (#23434): `args` are the
+    /// pseudo-package as written, the key, the value, and whether the store
+    /// was a `:=`. The value of the store is the variable's.
+    // Cost: O(d + t), d = scopes around the caller's frame, t = the frame's
+    // tiers, plus the store.
+    pub(super) fn builtin_caller_stash_store(
+        &mut self,
+        args: &[Value],
+    ) -> Result<Value, RuntimeError> {
+        let [stash, key, value, binds] = args else {
+            return Err(RuntimeError::new(
+                "__mutsu_caller_stash_store expects a stash, a key, a value and a flag",
+            ));
+        };
+        if binds.truthy() {
+            return Err(RuntimeError::new(
+                "This case of binding is not yet implemented",
+            ));
+        }
+        let stash = stash.to_string_value();
+        let Some(target) = CallerScopeKey::parse(&stash, &key.to_string_value()) else {
+            return Err(nil_store_error());
+        };
+        let CallerScopeKey {
+            depth,
+            any_caller,
+            sigil,
+            bare,
+            ..
+        } = &target;
+        if sigil.is_empty() && target.scope.is_empty() {
+            if *any_caller {
+                self.set_callers_var(bare, *depth, value.clone())?;
+            } else {
+                self.set_caller_var(bare, *depth, value.clone())?;
+            }
+            return Ok(value.clone());
+        }
+        let Some(frame) = self.callframe_stack.len().checked_sub(*depth) else {
+            return Err(nil_store_error());
+        };
+        if sigil.is_empty()
+            && matches!(target.scope.as_str(), "MY::" | "LEXICAL::")
+            && self.frame_declares(frame, bare)
+        {
+            self.store_caller_frame_var(frame, bare, value.clone())?;
+            return Ok(value.clone());
+        }
+        let container = self.caller_scope_container(&target)?;
+        if container.is_nil() {
+            return Err(nil_store_error());
+        }
+        if !sigil.is_empty() {
+            let aggregate = container.into_deref();
+            return Ok(self
+                .store_into_aggregate_lvalue(&aggregate, value.clone())?
+                .unwrap_or(aggregate));
+        }
+        if let Some(stored) = self.assign_lvalue_container(&container, value.clone()) {
+            stored?;
+            return Ok(value.clone());
+        }
+        self.set_caller_lexical_var(bare, *depth, value.clone())?;
+        Ok(value.clone())
+    }
+
+    /// What the scope `target` names holds under its key: the variable's
+    /// container where the scope keeps one, `Nil` when it has no such variable.
+    // Cost: O(d + t), d = scopes around the caller's frame, t = its tiers.
+    fn caller_scope_container(&self, target: &CallerScopeKey) -> Result<Value, RuntimeError> {
+        let CallerScopeKey {
+            depth,
+            any_caller,
+            scope,
+            sigil,
+            bare,
+        } = target;
+        let name = format!("{sigil}{bare}");
+        if scope.is_empty() {
+            return if *any_caller {
+                self.get_callers_var(&name, *depth, false)
+            } else {
+                self.get_caller_var(&name, *depth)
+            };
+        }
+        let chain = match scope.as_str() {
+            "MY::" | "LEXICAL::" => {
+                let own = self
+                    .callframe_stack
+                    .len()
+                    .checked_sub(*depth)
+                    .and_then(|frame| {
+                        self.callframe_stack[frame]
+                            .env
+                            .get_sym_in_frame(Symbol::intern(&name))
+                    });
+                if let Some(own) = own {
+                    return Ok(own.clone());
+                }
+                if scope == "MY::" {
+                    return Ok(Value::NIL);
+                }
+                "OUTERS::"
+            }
+            chain => chain,
+        };
+        Ok(self
+            .caller_lexical_chain_var(&format!("{sigil}{chain}{bare}"), *depth)
+            .unwrap_or(Value::NIL))
+    }
+
+    /// The variable `CALLER::{$k}` and the like read when the key, known only
+    /// now, spells one. `None` for another key, another stash, and the stashes
+    /// that hold a frame's whole pad.
+    // Cost: as `caller_scope_container`.
+    pub(crate) fn caller_stash_entry(
+        &self,
+        stash: &str,
+        key: &str,
+    ) -> Option<Result<Value, RuntimeError>> {
+        let target = CallerScopeKey::parse(stash, key)?;
+        if matches!(target.scope.as_str(), "LEXICAL::" | "UNIT::") {
+            return None;
+        }
+        Some(self.caller_scope_container(&target))
+    }
+
+    /// `MY::{$k} := v` for a key the scope does not declare.
+    // Cost: O(l), l = the length of the key.
+    pub(super) fn builtin_no_such_lexical(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+        let key = args.first().map(Value::to_string_value).unwrap_or_default();
+        Err(RuntimeError::new(format!(
+            "Lexical with name '{key}' does not exist in this frame"
+        )))
+    }
+
     /// `CALLERS::<$x> = v`: the variable [`Self::get_callers_var`] reads. A `*`
     /// name is searched in every caller from `depth` out; any other is one the
     /// frame at `depth` sees, its own or one of the scopes around it. A name
@@ -16,7 +200,7 @@ impl Interpreter {
         depth: usize,
         value: Value,
     ) -> Result<(), RuntimeError> {
-        let missing = || RuntimeError::new("Cannot modify an immutable Nil value");
+        let missing = nil_store_error;
         let frames = self.callframe_stack.len();
         if depth == 0 || depth > frames {
             return Err(missing());
@@ -38,7 +222,14 @@ impl Interpreter {
             }
         }
         // A lexical of a scope around the frame.
-        if !outward && self.callframe_stack[frames - depth].env.get(name).is_some() {
+        if !outward && let Some(held) = self.callframe_stack[frames - depth].env.get(name).cloned() {
+            if let Some(stored) = held
+                .is_container_ref()
+                .then(|| self.assign_lvalue_container(&held, value.clone()))
+                .flatten()
+            {
+                return stored.map(|_| ());
+            }
             let value = self.checked_for_frame_type(frames - depth, name, value)?;
             return self.set_caller_lexical_var(name, depth, value);
         }

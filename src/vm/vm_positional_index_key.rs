@@ -35,6 +35,21 @@ fn is_str(v: &Value) -> bool {
     matches!(v.view(), ValueView::Str(_))
 }
 
+/// `index` with [`positional_index_as_int`] applied, to each element when it
+/// is a slice (`@a[0, 1.7]`).
+// Cost: O(n), n = elements of a list subscript.
+pub(crate) fn positional_indices_as_int(index: Value) -> Value {
+    match index.view() {
+        ValueView::Array(items, kind) if !kind.is_itemized() => Value::array(
+            items
+                .iter()
+                .map(|item| positional_index_as_int(item.deref_container()))
+                .collect(),
+        ),
+        _ => positional_index_as_int(index),
+    }
+}
+
 /// The subscript a write through `[ ]` addresses: a string, alone or in a
 /// slice, as the `Int` it numifies to. A string that is no number raises
 /// `X::Str::Numeric`, as it names no element and is never a key

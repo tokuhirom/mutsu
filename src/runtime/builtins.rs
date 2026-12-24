@@ -305,6 +305,8 @@ impl Interpreter {
             "leave" => self.builtin_leave(&args),
             "return-rw" => self.builtin_return_rw(&args),
             crate::lvalue_call::ASSIGN_METHOD => self.builtin_assign_method_lvalue(&args),
+            "__mutsu_caller_stash_store" => self.builtin_caller_stash_store(&args),
+            "__mutsu_no_such_lexical" => self.builtin_no_such_lexical(&args),
             "__mutsu_temp_method_save" => self.builtin_temp_method_save(&args),
             "__mutsu_push_through_accessor" => self.builtin_push_through_accessor(&args),
             crate::lvalue_call::INDEX_ASSIGN_METHOD => self.builtin_index_assign_method_lvalue(&args),

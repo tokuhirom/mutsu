@@ -616,7 +616,6 @@ impl Interpreter {
         &self,
         stmts: &[Stmt],
     ) -> Result<Vec<Stmt>, RuntimeError> {
-        crate::runtime::dynamic_postdeclaration::check_dynamic_postdeclaration(stmts)?;
         if let Some((bad, line)) = self.bad_type_args_mainline(stmts) {
             return Err(self.bad_type_args_error(bad, line));
         }

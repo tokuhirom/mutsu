@@ -63,6 +63,14 @@ impl Compiler {
             TokenKind::PlusPlus => {
                 // `++($x)` is `++$x` — see the postfix twin.
                 let expr = expr.peel_parens();
+                let step = |operand: Expr| Expr::Unary {
+                    op: TokenKind::PlusPlus,
+                    expr: Box::new(operand),
+                    word: false,
+                };
+                if self.compile_runtime_key_step(expr, step) {
+                    return;
+                }
                 let scope_target = self.scope_name_step_target(expr);
                 let expr = scope_target.as_ref().unwrap_or(expr);
                 if let Some(var) = Self::temp_call_var(expr) {
@@ -160,6 +168,14 @@ impl Compiler {
             TokenKind::MinusMinus => {
                 // `--($x)` is `--$x` — see the postfix twin.
                 let expr = expr.peel_parens();
+                let step = |operand: Expr| Expr::Unary {
+                    op: TokenKind::MinusMinus,
+                    expr: Box::new(operand),
+                    word: false,
+                };
+                if self.compile_runtime_key_step(expr, step) {
+                    return;
+                }
                 let scope_target = self.scope_name_step_target(expr);
                 let expr = scope_target.as_ref().unwrap_or(expr);
                 if let Some(var) = Self::temp_call_var(expr) {
