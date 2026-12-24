@@ -21,6 +21,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::ast::core_named_type::takes_core_name;
 use crate::ast::{Expr, ParamDef, Stmt};
 use crate::ast_visit::{Visit, VisitMut, walk_expr_mut, walk_param_mut, walk_stmt, walk_stmt_mut};
 
@@ -41,7 +42,7 @@ pub fn qualify_program(stmts: &mut [Stmt]) {
         scopes: Vec::new(),
         pinned: Vec::new(),
     };
-    let later = later_core_types(stmts);
+    let later = later_core_types(stmts, true);
     pass.in_scope(stmts, |pass, stmts| {
         for (stmt, later) in stmts.iter_mut().zip(later) {
             pass.pinned.push(later);
@@ -72,7 +73,7 @@ impl UnitQualify {
         UnitQualify {
             declared: HashSet::new(),
             local_names: HashSet::new(),
-            later: later_core_types(top),
+            later: later_core_types(top, true),
             open_units: Vec::new(),
         }
     }
@@ -117,8 +118,14 @@ impl UnitQualify {
 /// The package a statement opens: its name, or `None` for a `my`-scoped
 /// one, whose nested types the run time stores under lexical names.
 /// `unit` tells whether it extends over the rest of the enclosing list.
-fn opened_package(stmt: &Stmt) -> Option<(Option<&str>, bool)> {
+/// `global`: no package is open around the statement. A class or role there
+/// that takes a core type's name is a lexical one (#23539).
+fn opened_package(stmt: &Stmt, global: bool) -> Option<(Option<&str>, bool)> {
     match stmt {
+        Stmt::ClassDecl { is_unit, .. } if global && takes_core_name(stmt) => {
+            Some((None, *is_unit))
+        }
+        Stmt::RoleDecl { .. } if global && takes_core_name(stmt) => Some((None, false)),
         Stmt::ClassDecl {
             name,
             is_lexical,
@@ -152,18 +159,24 @@ fn opened_package(stmt: &Stmt) -> Option<(Option<&str>, bool)> {
 
 /// The name a type declaration installs in its package, when it is
 /// `our`-scoped: the opened packages above, an enum and a subset.
-fn declared_type(stmt: &Stmt) -> Option<&str> {
+fn declared_type(stmt: &Stmt, global: bool) -> Option<&str> {
     match stmt {
         Stmt::EnumDecl { name, is_my, .. } | Stmt::SubsetDecl { name, is_my, .. } => {
             (!is_my).then(|| name.as_str())
         }
-        _ => opened_package(stmt).and_then(|(name, _)| name),
+        _ => opened_package(stmt, global).and_then(|(name, _)| name),
     }
 }
 
-/// The name of a `my`-scoped type declaration.
-fn lexical_type(stmt: &Stmt) -> Option<&str> {
+/// The name of a `my`-scoped type declaration (`global` as for
+/// [`opened_package`]).
+fn lexical_type(stmt: &Stmt, global: bool) -> Option<&str> {
     match stmt {
+        Stmt::ClassDecl { name, .. } | Stmt::RoleDecl { name, .. }
+            if global && takes_core_name(stmt) =>
+        {
+            Some(name.as_str())
+        }
         Stmt::ClassDecl {
             name,
             is_lexical: true,
@@ -190,7 +203,7 @@ fn lexical_type(stmt: &Stmt) -> Option<&str> {
 /// For each statement of `body`, the names of core types that a `my` type
 /// declared at a later statement of `body` takes over.
 // Cost: O(n), n = statements of `body`.
-fn later_core_types(body: &[Stmt]) -> Vec<HashSet<String>> {
+fn later_core_types(body: &[Stmt], global: bool) -> Vec<HashSet<String>> {
     let mut later = vec![HashSet::new(); body.len()];
     let mut seen_after: HashSet<String> = HashSet::new();
     for (i, stmt) in body.iter().enumerate().rev() {
@@ -201,7 +214,7 @@ fn later_core_types(body: &[Stmt]) -> Vec<HashSet<String>> {
             match stmt {
                 crate::ast::sequence!(inner) => pending.extend(inner.iter()),
                 _ => {
-                    if let Some(name) = lexical_type(stmt)
+                    if let Some(name) = lexical_type(stmt, global)
                         && is_core_type(name)
                     {
                         seen_after.insert(name.to_string());
@@ -264,22 +277,23 @@ struct PackageTypes<'a> {
 
 impl<'a> Visit<'a> for PackageTypes<'a> {
     fn visit_stmt(&mut self, stmt: &'a Stmt) {
+        let global = self.packages.is_empty();
         // A compound name (`class Type::Blob` in `unit module PP`) lives in the
         // stash of `PP::Type` but binds no lexical `Blob` inside the package
         // `PP::Type` (a `role Type` writing `Blob:D` means the core `Blob`).
         let routine_local = self.routine_depth > 0
             && matches!(stmt, Stmt::EnumDecl { .. } | Stmt::SubsetDecl { .. });
-        if routine_local && let Some(name) = declared_type(stmt) {
+        if routine_local && let Some(name) = declared_type(stmt, global) {
             self.local_names.insert(name.to_string());
         } else if let Some(prefix) = prefix(&self.packages)
-            && let Some(name) = declared_type(stmt)
+            && let Some(name) = declared_type(stmt, global)
             && !name.contains("::")
         {
             self.declared.insert(format!("{prefix}::{name}"));
         }
         let is_routine = matches!(stmt, Stmt::SubDecl { .. } | Stmt::MethodDecl { .. });
         self.routine_depth += usize::from(is_routine);
-        if let Some(name) = lexical_type(stmt) {
+        if let Some(name) = lexical_type(stmt, global) {
             self.local_names.insert(name.to_string());
             self.shadows_core |= is_core_type(name);
         }
@@ -289,7 +303,7 @@ impl<'a> Visit<'a> for PackageTypes<'a> {
             self.local_names.insert(name.clone());
         }
         self.block_use |= self.depth > 0 && matches!(stmt, Stmt::Use { .. });
-        let opened = opened_package(stmt);
+        let opened = opened_package(stmt, global);
         self.opens_package |= opened.is_some();
         self.depth += 1;
         match opened {
@@ -536,7 +550,7 @@ impl Qualify<'_> {
 
 impl VisitMut for Qualify<'_> {
     fn visit_stmts_mut(&mut self, body: &mut Vec<Stmt>) {
-        let later = later_core_types(body);
+        let later = later_core_types(body, self.packages.is_empty());
         self.in_scope(body, |pass, body| {
             for (stmt, later) in body.iter_mut().zip(later) {
                 pass.note_block_use(stmt);
@@ -589,7 +603,7 @@ impl VisitMut for Qualify<'_> {
         }
         // The open package's name outlives the borrow of `stmt`: the stack
         // holds names leaked into the symbol table's `'static` strings.
-        match opened_package(stmt).map(|(name, unit)| {
+        match opened_package(stmt, self.packages.is_empty()).map(|(name, unit)| {
             (
                 name.map(|n| crate::symbol::Symbol::intern(n).as_str()),
                 unit,

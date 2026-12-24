@@ -2910,16 +2910,10 @@ impl Interpreter {
                 // `key_type` (while `value_type` is the weight type, Real).
                 let elem_type = set_val_clone.as_ref().and_then(|sv| {
                     self.types.container_type_metadata(sv).and_then(|info| {
-                        if !info
-                            .declared_type
-                            .as_deref()
-                            .is_some_and(|t| t.contains('['))
-                        {
-                            return None;
-                        }
-                        info.key_type
-                            .filter(|t| !t.is_empty())
-                            .or(Some(info.value_type))
+                        // The parameter of the declared type says it whatever
+                        // else the declaration recorded (`my %s is SetHash[Int]`).
+                        let (_, element) = info.declared_type.as_deref()?.split_once('[')?;
+                        Some(element.strip_suffix(']').unwrap_or(element).to_string())
                             .filter(|t| !t.is_empty() && t != "Any" && t != "Mu")
                     })
                 });
@@ -5350,9 +5344,13 @@ impl Interpreter {
 
     /// The container a chained store vivifies in a missing element whose type
     /// is `ty`: an `Array[Int]` element is made as one. `None` when `ty` is no
-    /// parameterized `Array`/`Hash` of the kind the next subscript needs.
+    /// parameterized `Array`/`Hash` of the kind the next subscript needs, and
+    /// no mutable quant hash (`my BagHash %b; %b<a><x>++`).
     // Cost: O(|ty|).
     pub(crate) fn fresh_typed_element(ty: &str, positional: bool) -> Option<Value> {
+        if !positional && matches!(ty, "SetHash" | "BagHash" | "MixHash") {
+            return Some(crate::vm::vm_quanthash_autoviv::empty_mutable_quanthash(ty));
+        }
         let wanted = if positional { "Array[" } else { "Hash[" };
         if !ty.starts_with(wanted) || ty.contains(',') {
             return None;
@@ -5653,6 +5651,9 @@ impl Interpreter {
                     })
                 });
             return stored.and_then(Result::err);
+        }
+        if !outer_positional && matches!(ty.as_str(), "Set" | "Bag" | "Mix") {
+            return Some(RuntimeError::assignment_ro_type_object(&ty));
         }
         let probe = if outer_positional {
             Value::real_array(Vec::new())

@@ -977,7 +977,7 @@ impl Interpreter {
         Some(format!("{target}{suffix}"))
     }
 
-    fn is_self_named_builtin_role_parent(
+    pub(crate) fn is_self_named_builtin_role_parent(
         &self,
         child_name: &str,
         parent: &str,

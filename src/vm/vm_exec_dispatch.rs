@@ -7323,11 +7323,11 @@ impl Interpreter {
                 self.exec_infix_func_op(code, *name_idx, *right_arity, modifier_idx, compiled_fns)?;
                 *ip += 1;
             }
-            // Cost: O(1) plus the operands (one state-store probe keyed by a formatted scope key).
+            // Cost: O(1) plus the operands.
             OpCode::FlipFlopExpr {
                 lhs_end,
                 rhs_end,
-                site_id,
+                state_slot,
                 exclude_start,
                 exclude_end,
                 is_fff,
@@ -7337,7 +7337,7 @@ impl Interpreter {
                     ip,
                     *lhs_end,
                     *rhs_end,
-                    *site_id,
+                    *state_slot,
                     *exclude_start,
                     *exclude_end,
                     *is_fff,

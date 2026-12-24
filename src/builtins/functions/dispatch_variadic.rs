@@ -119,7 +119,7 @@ pub(crate) fn native_function_variadic(
                     }
                 }
             }
-            Some(Ok(Value::str(result)))
+            Some(Ok(Value::str(crate::builtins::nfc(result))))
         }
         // Cost: O(sum e_i + n * min(e_i)), e_i = elements of the i-th of n lists
         // (each copied whole). A lazy/infinite column never reaches here: the

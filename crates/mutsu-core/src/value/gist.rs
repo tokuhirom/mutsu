@@ -374,7 +374,7 @@ fn gist_value_node(value: &Value) -> String {
             let cps: Vec<String> = u
                 .codepoints()
                 .into_iter()
-                .map(|c| format!("{c:04X}"))
+                .map(|c| format!("{c:04x}"))
                 .collect();
             let form = if u.form.is_empty() { "Uni" } else { &*u.form };
             format!("{}:0x<{}>", form, cps.join(" "))

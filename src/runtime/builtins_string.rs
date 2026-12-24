@@ -139,10 +139,6 @@ impl Interpreter {
         if limit == Some(0) {
             return Ok(());
         }
-        if text.is_empty() {
-            sink.push(Piece::Range(0, 0), None);
-            return Ok(());
-        }
         // One target for the whole walk. Each `MatchTarget` copies the subject
         // and its char vector, so building one per separator made a regex split
         // O(separators x subject) -- 11.9 s on 80 KB against rakudo's 0.26 s

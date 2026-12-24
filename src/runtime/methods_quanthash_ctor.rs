@@ -30,7 +30,7 @@ impl Interpreter {
     /// and lowercase (type-capture) parameters are no-ops. A `Pair`
     /// element is an ordinary element checked as a whole (`.new` never reads
     /// Pairs as key/weight; only `.new-from-pairs` does).
-    pub(super) fn apply_quanthash_element_param(
+    pub(crate) fn apply_quanthash_element_param(
         &mut self,
         type_args: &Option<Vec<String>>,
         items: Vec<Value>,
@@ -84,6 +84,67 @@ impl Interpreter {
             }
         }
         Ok(items)
+    }
+
+    /// Record the element type of a freshly built `Set[T]` / `Bag[T]` /
+    /// `Mix[T]` (or `*Hash[T]`), so that a later element store can check its
+    /// key. The weight of a Mix is always `Real`.
+    // Cost: O(1).
+    pub(crate) fn tag_quanthash_type(
+        &mut self,
+        built: Value,
+        type_name: &str,
+        base: &str,
+        type_args: &Option<Vec<String>>,
+    ) -> Value {
+        let element = type_args.as_ref().and_then(|args| args.first());
+        let mixy = matches!(base, "Mix" | "MixHash");
+        let element = element.filter(|of| {
+            !mixy || of.starts_with(char::is_uppercase) && *of != "Any" && *of != "Mu"
+        });
+        let info = match element {
+            Some(of) => ContainerTypeInfo {
+                value_type: if mixy { "Real".to_string() } else { of.clone() },
+                key_type: Some(of.clone()),
+                declared_type: Some(type_name.to_string()),
+            },
+            None if base == "MixHash" => ContainerTypeInfo {
+                value_type: "Real".to_string(),
+                key_type: None,
+                declared_type: Some("MixHash".to_string()),
+            },
+            None => return built,
+        };
+        self.tag_container_metadata(built, info)
+    }
+
+    /// The pairs given to `.new-from-pairs`, their keys coerced or checked by
+    /// the element type of a parameterized QuantHash.
+    // Cost: O(p), p = pairs, plus one coercion or type check each.
+    pub(super) fn pairs_with_element_type(
+        &mut self,
+        type_args: &Option<Vec<String>>,
+        items: Vec<Value>,
+    ) -> Result<Vec<Value>, RuntimeError> {
+        if type_args.is_none() {
+            return Ok(items);
+        }
+        let split: Vec<Option<(Value, Value)>> =
+            items.iter().map(crate::builtins::pair_key_value).collect();
+        let keys = items
+            .into_iter()
+            .zip(&split)
+            .map(|(item, pair)| pair.as_ref().map_or(item, |(key, _)| key.clone()))
+            .collect();
+        let keys = self.apply_quanthash_element_param(type_args, keys)?;
+        Ok(keys
+            .into_iter()
+            .zip(split)
+            .map(|(key, pair)| match pair {
+                Some((_, weight)) => Value::value_pair(key, weight),
+                None => key,
+            })
+            .collect())
     }
 
     /// VM `.new` fast-path entry: if `class_name` (parametric name stripped to
@@ -151,20 +212,12 @@ impl Interpreter {
                 } else {
                     Value::set_typed(elems, original_keys)
                 };
-                // Embed type metadata for parameterized SetHash[T]
-                let result = if let Some(ref ta) = type_args
-                    && let Some(constraint) = ta.first()
-                {
-                    let info = crate::runtime::ContainerTypeInfo {
-                        value_type: constraint.clone(),
-                        key_type: Some(constraint.clone()),
-                        declared_type: Some(class_name.resolve()),
-                    };
-                    self.tag_container_metadata(result, info)
-                } else {
-                    result
-                };
-                Ok(result)
+                Ok(self.tag_quanthash_type(
+                    result,
+                    &class_name.resolve(),
+                    base_class_name,
+                    &type_args,
+                ))
             }
             "Bag" | "BagHash" => {
                 let args = crate::runtime::methods_object_native_ctors_io::strip_named_pair_args(args);
@@ -222,21 +275,12 @@ impl Interpreter {
                 } else {
                     Value::bag_typed(counts, original_keys)
                 };
-                // Embed type metadata for parameterized Bag[T]/BagHash[T] so
-                // later element binding (`$b{42} = 1`) can type-check the key.
-                let result = if let Some(ref ta) = type_args
-                    && let Some(constraint) = ta.first()
-                {
-                    let info = crate::runtime::ContainerTypeInfo {
-                        value_type: constraint.clone(),
-                        key_type: Some(constraint.clone()),
-                        declared_type: Some(class_name.resolve()),
-                    };
-                    self.tag_container_metadata(result, info)
-                } else {
-                    result
-                };
-                Ok(result)
+                Ok(self.tag_quanthash_type(
+                    result,
+                    &class_name.resolve(),
+                    base_class_name,
+                    &type_args,
+                ))
             }
             "Mix" | "MixHash" => {
                 let args = crate::runtime::methods_object_native_ctors_io::strip_named_pair_args(args);
@@ -271,37 +315,12 @@ impl Interpreter {
                 } else {
                     Value::mix_with_original_keys(weights, original_keys)
                 };
-                // For a parameterized Mix[T]/MixHash[T] embed the element type so
-                // later element binding (`$m{42} = 1`) can type-check the key.
-                let param_constraint = type_args
-                    .as_ref()
-                    .and_then(|ta| ta.first())
-                    .filter(|c| c.starts_with(char::is_uppercase) && *c != "Any" && *c != "Mu");
-                let result = if let Some(constraint) = param_constraint {
-                    // keyof is the element (key) type; the weight value type is
-                    // always Real, so keep `value_type` as "Real" and carry the
-                    // parameterized element type in `key_type`.
-                    self.tag_container_metadata(
-                        result,
-                        ContainerTypeInfo {
-                            value_type: "Real".to_string(),
-                            key_type: Some(constraint.clone()),
-                            declared_type: Some(class_name.resolve()),
-                        },
-                    )
-                } else if is_hash_variant {
-                    self.tag_container_metadata(
-                        result,
-                        ContainerTypeInfo {
-                            value_type: "Real".to_string(),
-                            key_type: None,
-                            declared_type: Some("MixHash".to_string()),
-                        },
-                    )
-                } else {
-                    result
-                };
-                Ok(result)
+                Ok(self.tag_quanthash_type(
+                    result,
+                    &class_name.resolve(),
+                    base_class_name,
+                    &type_args,
+                ))
             }
             other => unreachable!(
                 "try_native_quanthash_construct called with non-QuantHash type {other:?}"

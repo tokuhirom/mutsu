@@ -104,7 +104,7 @@ pub(crate) fn gist(target: &Value, _args: &[Value]) -> Result<Value, RuntimeErro
     let codepoints: Vec<String> = uni
         .text()
         .chars()
-        .map(|c| format!("{:04X}", c as u32))
+        .map(|c| format!("{:04x}", c as u32))
         .collect();
     let form = if uni.form.is_empty() {
         "Uni"

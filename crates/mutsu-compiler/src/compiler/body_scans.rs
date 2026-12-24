@@ -137,6 +137,10 @@ impl<'ast> Visit<'ast> for StateScan {
             self.found = true;
             return;
         }
+        if crate::ast::flip_flop::is_flip_flop(expr) {
+            self.found = true;
+            return;
+        }
         if !opens_own_scope(expr) {
             walk_expr(self, expr);
         }

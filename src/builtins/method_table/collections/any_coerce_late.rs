@@ -299,34 +299,7 @@ fn take(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
 /// `Bag.new-from-pairs(...)` / `BagHash.new-from-pairs(...)`: the pairs'
 /// values are the counts; an instance's call builds a value of its type.
 // Cost: O(n), n = elements of the arguments.
-fn new_from_pairs(i: &mut Interpreter, t: &Value, args: &[Value], named: Named<'_>) -> Answer {
-    // An instance's call builds a fresh value of its type (#21554).
-    let cn = match t.view() {
-        ValueView::Package(name) => name.resolve(),
-        ValueView::Instance { class_name, .. } => class_name.resolve(),
-        _ => crate::value::type_name::value_type_name(t).to_string(),
-    };
-    if !matches!(cn.as_str(), "Bag" | "BagHash") {
-        // A user `is Bag`/`is BagHash` subclass (#21554).
-        let items: Vec<Value> = args.iter().chain(named.pairs()).cloned().collect();
-        return i.quanthash_subclass_new_from_pairs(&cn, items);
-    }
-    // A string-keyed pair (`"a" => 3`) is a pair to count, not an adverb.
-    let args: Vec<&Value> = args.iter().chain(named.pairs()).collect();
-    if args.iter().any(|arg| Interpreter::is_lazy_for_coerce(arg)) {
-        return Some(Err(RuntimeError::cannot_lazy_what(&cn)));
-    }
-    let mut all_items = Vec::new();
-    for arg in args {
-        match arg.view() {
-            ValueView::Array(items, ..) => all_items.extend(items.iter().cloned()),
-            _ => all_items.push(arg.clone()),
-        }
-    }
-    let result = i.dispatch_to_bag_with_what(Value::array(all_items), &cn);
-    Some(if cn == "BagHash" {
-        result.map(|bag| bag.quanthash_with_mutability(true))
-    } else {
-        result
-    })
+fn new_from_pairs(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
+    // A pair written as a named argument (`a => 3`) is one, and is ignored.
+    Some(i.dispatch_new_from_pairs(t, args.to_vec()))
 }

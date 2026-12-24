@@ -6,8 +6,7 @@ plan 3;
 
 ok &test-iter-opt.defined, 'test-iter-opt is exported';
 
-class Iterator {};
-class EmptyIter is Iterator {
+class EmptyIter does Iterator {
     method pull-one() { IterationEnd }
     method count-only() { 0 }
     method bool-only() { False }
@@ -16,7 +15,7 @@ class EmptyIter is Iterator {
 test-iter-opt(EmptyIter.new, 0, 'test-iter-opt handles empty iterator');
 
 my $state = 0;
-class OneIter is Iterator {
+class OneIter does Iterator {
     method pull-one() {
         if $state < 1 {
             $state = $state + 1;

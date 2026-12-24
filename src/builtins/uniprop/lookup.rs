@@ -254,6 +254,9 @@ pub(crate) fn unicode_property_value(ch: char, prop: &str) -> Value {
         "Grapheme_Cluster_Break" | "GCB" => {
             Value::str_from(super::text_seg::unicode_grapheme_cluster_break(ch))
         }
+        "Indic_Conjunct_Break" | "InCB" => {
+            Value::str_from(crate::grapheme_break::indic_conjunct_break(ch))
+        }
         // Joining
         "Joining_Group" | "jg" => Value::str_from(super::text_seg::unicode_joining_group(ch)),
         "Joining_Type" | "jt" => Value::str_from(super::text_seg::unicode_joining_type(ch)),

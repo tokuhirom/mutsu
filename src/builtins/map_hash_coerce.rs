@@ -250,42 +250,58 @@ fn items_to_hash(items: &[Value], check_odd: bool) -> Result<Value, RuntimeError
     Ok(Value::hash(map))
 }
 
-/// Build a Hash from a Set/Bag/Mix's keys, preserving non-`Str` original keys.
-///
-/// `value_type` is the value constraint Rakudo's `Baggy.hash` / `Mixy.hash`
-/// parameterize the result with (`UInt` / `Real`, i.e. `Hash[UInt,Mu,Any]`);
-/// `None` (Set) yields a plain Hash.
-fn quanthash_to_hash<I, F>(entries: I, value_for: F, value_type: Option<&str>) -> Value
-where
-    I: Iterator<Item = (String, Value, Value)>,
-    F: Fn(&Value) -> Value,
-{
+/// A QuantHash as a Hash of display-string keys, with each element that is no
+/// string recorded beside its key so that `.keys` keeps its type: what the
+/// hyper operators and `.Map` work on.
+// Cost: O(e), e = elements.
+pub(crate) fn quanthash_text_hash(target: &Value) -> Value {
     let mut map = ValueMap::default();
     let mut original_keys = ValueMap::default();
-    let mut has_typed = false;
-    // The QuantHash store key is a `.WHICH` string; the produced Hash is
-    // display-string-keyed (raku: `$set.Hash<a>` works), with the element
-    // object recorded so `.keys` keeps its type.
-    for (_k, weight, typed) in entries {
-        let display = typed.to_string_value();
-        map.insert(display.clone(), value_for(&weight));
-        if !matches!(typed.view(), ValueView::Str(_)) {
-            has_typed = true;
-            original_keys.insert(display, typed);
+    let entries = crate::builtins::associative_entries(target).unwrap_or_default();
+    for (element, weight) in entries {
+        let display = element.to_string_value();
+        map.insert(display.clone(), weight);
+        if !matches!(element.view(), ValueView::Str(_)) {
+            original_keys.insert(display, element);
         }
     }
-    let mut result = Value::hash(map);
-    if has_typed {
-        original_keys.insert("__mutsu_setty_origin".to_string(), Value::TRUE);
-        result = set_hash_original_keys(result, original_keys);
+    let result = Value::hash(map);
+    if original_keys.is_empty() {
+        return result;
     }
-    if let Some(vt) = value_type {
-        result.with_hash_mut(|arc| {
-            let data = crate::gc::Gc::make_mut(arc);
-            data.value_type = Some(vt.to_string());
-            data.declared_type = Some(format!("Hash[{vt},Mu,Any]"));
-        });
+    original_keys.insert("__mutsu_setty_origin".to_string(), Value::TRUE);
+    set_hash_original_keys(result, original_keys)
+}
+
+/// A QuantHash as the object hash rakudo's coercions give: its elements are
+/// the keys, by identity. `.hash` (`typed`) declares the type of the weights
+/// (`Hash[UInt,Mu,Any]`), `.Hash` is a `my Any %{Mu}`.
+// Cost: O(e), e = elements.
+pub(crate) fn quanthash_object_hash(target: &Value, typed: bool) -> Value {
+    let mut map = ValueMap::default();
+    let mut original_keys = ValueMap::default();
+    let entries = crate::builtins::associative_entries(target).unwrap_or_default();
+    for (element, weight) in entries {
+        let key = crate::value::which_key::value_which_key(&element);
+        map.insert(key.clone(), weight);
+        original_keys.insert(key, element);
     }
+    let weight_type = match target.view() {
+        ValueView::Set(..) => "Bool",
+        ValueView::Bag(..) => "UInt",
+        _ => "Real",
+    };
+    let mut result = set_hash_original_keys(Value::hash(map), original_keys);
+    result.with_hash_mut(|arc| {
+        let data = crate::gc::Gc::make_mut(arc);
+        data.key_type = Some("Mu".to_string());
+        if typed {
+            data.value_type = Some(weight_type.to_string());
+            data.declared_type = Some(format!("Hash[{weight_type},Mu,Any]"));
+        } else {
+            data.value_type = Some("Any".to_string());
+        }
+    });
     result
 }
 
@@ -329,28 +345,9 @@ pub(crate) fn to_hash(target: Value, check_odd: bool) -> Result<Value, RuntimeEr
         }
         ValueView::Seq(items) => items_to_hash(&items, check_odd),
         ValueView::Slip(items) => items_to_hash(items.as_ref(), check_odd),
-        ValueView::Set(s, _) => Ok(quanthash_to_hash(
-            s.iter().map(|k| (k.clone(), Value::TRUE, s.typed_key(k))),
-            |_| Value::TRUE,
-            None,
-        )),
-        ValueView::Bag(b, _) => Ok(quanthash_to_hash(
-            b.iter()
-                .map(|(k, v)| (k.clone(), Value::from_bigint(v.clone()), b.typed_key(k))),
-            |w| w.clone(),
-            Some("UInt"),
-        )),
-        ValueView::Mix(m, _) => Ok(quanthash_to_hash(
-            m.iter().map(|(k, v)| {
-                (
-                    k.clone(),
-                    crate::value::mix_weight_to_value(v.clone()),
-                    m.typed_key(k),
-                )
-            }),
-            |w| w.clone(),
-            Some("Real"),
-        )),
+        ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => {
+            Ok(quanthash_object_hash(&target, false))
+        }
         ValueView::Instance { .. } if target.is_match_instance() => {
             // %($/) returns the named captures Map.
             Ok(target
@@ -451,7 +448,17 @@ pub(crate) fn to_map(target: Value) -> Result<Value, RuntimeError> {
         // by-identity arm is the `ValueView::Hash` branch above — so the
         // values can be deconted in place, keeping whatever metadata the
         // coercion attached (a Set/Bag origin's `original_keys`, say).
-        let mut hashed = to_hash(target, true)?;
+        let mut hashed = match target.view() {
+            ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => {
+                let mut texts = quanthash_text_hash(&target);
+                // A Map's keys are strings.
+                texts.with_hash_mut(|arc| {
+                    crate::gc::Gc::make_mut(arc).original_keys = None;
+                });
+                texts
+            }
+            _ => to_hash(target, true)?,
+        };
         hashed.with_hash_mut(|arc| {
             let data = crate::gc::Gc::make_mut(arc);
             for v in data.map.values_mut() {
