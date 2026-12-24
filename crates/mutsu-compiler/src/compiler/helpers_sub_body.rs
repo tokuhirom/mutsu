@@ -246,6 +246,14 @@ impl Compiler {
                     .cloned(),
             )
             .chain(self.code.outer_code_var_names.iter().cloned())
+            // The `&` parameters of a callback body compiled on its own
+            // (`.map(-> &f { -> { f() } })`), which are bound in the env.
+            .chain(
+                self.prebound_amp_params
+                    .iter()
+                    .filter(|name| name.starts_with('&'))
+                    .cloned(),
+            )
             .collect()
     }
 
