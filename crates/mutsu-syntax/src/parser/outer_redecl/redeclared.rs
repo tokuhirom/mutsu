@@ -150,7 +150,12 @@ impl Ctx {
             return;
         };
         // The halves of a declaration a `BEGIN` split are one declaration.
-        if *anonymous || marks.static_half || marks.static_bind_half || marks.begin_static {
+        if self.repeats_declaration
+            || *anonymous
+            || marks.static_half
+            || marks.static_bind_half
+            || marks.begin_static
+        {
             return;
         }
         let sigilless = marks.term != TermMark::No
@@ -209,6 +214,9 @@ impl Ctx {
     /// Checks the variables of a group (`my ($x, $y)`), and records them.
     // Cost: O(n), n = the group's variables.
     pub(super) fn check_redeclared_group(&mut self, group: &SignatureDecl) {
+        if self.repeats_declaration {
+            return;
+        }
         for var in &group.vars {
             let Some(symbol) = symbol(&var.name, var.sigilless) else {
                 continue;

@@ -144,6 +144,8 @@ struct Ctx {
     in_begin: bool,
     /// Inside the statements a `:($a, $b) := …` was expanded to.
     in_signature_bind: bool,
+    /// Inside a copy of a declaration that the walk has seen already.
+    repeats_declaration: bool,
     /// The first offense found, if any.
     found: Option<ScopeDiagnostic>,
     /// The id the next scope gets.
@@ -305,6 +307,7 @@ impl UnitScan {
             declaring_where: Vec::new(),
             in_begin: false,
             in_signature_bind: false,
+            repeats_declaration: false,
             found: None,
             next_scope_id: 1,
             heredocs: Vec::new(),

@@ -497,6 +497,20 @@ impl VisitMut for Ctx {
                 self.reference_decl_name(&key);
                 walk_expr_mut(self, expr);
             }
+            // `my ($a, $b)».=new`: the operand and the expansion repeat the
+            // target, which declares its names once.
+            Expr::CompoundAssign {
+                target,
+                rhs,
+                expanded,
+                ..
+            } if matches!(target.as_ref(), Expr::DoStmt(_)) => {
+                self.visit_expr_mut(target);
+                let outside = std::mem::replace(&mut self.repeats_declaration, true);
+                self.visit_expr_mut(rhs);
+                self.visit_expr_mut(expanded);
+                self.repeats_declaration = outside;
+            }
             // `$x = 4.5` as the parser wrote it down.
             Expr::Ast(node) => {
                 if let ParsedExpr::Assign(assign) = node.as_ref()
