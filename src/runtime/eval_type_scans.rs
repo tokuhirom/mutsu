@@ -666,19 +666,20 @@ impl<'a> TypeArgs<'a> {
             || self.visible.contains(name)
             || self.packages.contains(name)
             || crate::known_types::is_known_type_constraint(name)
-            || super::undeclared_decl_type::is_setting_only_type(name)
         {
             return true;
         }
         if crate::qualified::is_qualified_str(name) {
             return self
                 .interp
-                .qualified_param_type_is_known(name, &self.reached, &self.packages);
+                .qualified_param_type_is_known(name, &self.reached, &self.packages)
+                || super::undeclared_decl_type::is_setting_only_type(name);
         }
         if self.package_depth > 0 && self.reached.contains(name) {
             return true;
         }
         !self.pending.contains(name) && self.interp.may_name_declaration_type(name)
+            || super::undeclared_decl_type::is_setting_only_type(name)
     }
 
     /// Judges the type `tc` a declaration names, then its key type.

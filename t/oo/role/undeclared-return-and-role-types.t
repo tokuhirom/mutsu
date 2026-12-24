@@ -42,6 +42,11 @@ subtest 'a type of the setting is always there' => {
         lives-ok { EVAL "my \$f = sub (--> $type) \{ }; my \$g = -> --> $type \{ }; sub f() returns $type \{ }" },
             $type;
     }
+    # In a tree, which names it without the program's source doing so.
+    use experimental :rakuast;
+    for <Tappable Metamodel::Naming Awaitable::Handle> -> $type {
+        lives-ok { EVAL "if 0 \{ class :: does $type \{ } }".AST }, "$type in a tree";
+    }
     lives-ok {
         EVAL 'class A5 does Awaitable { method get-await-handle { }; method subscribe-awaiter(&) { } }'
     }, 'does Awaitable';
