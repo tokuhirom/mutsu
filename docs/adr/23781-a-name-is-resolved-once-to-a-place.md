@@ -63,6 +63,12 @@ resolver's module can build a by-name instruction, and `make checks` refuses any
 the first slice on. A gap is closed by deleting its variant, so the compiler itself shows that no
 use is left. There is no count to keep.
 
+A name that the compiler finds nowhere is also a reason, `Undeclared`, not a new compile error. The
+look-up at run time goes on as today, and `MUTSU_VM_STATS` counts the names it still finds. One full
+ecosystem sweep then shows which modules live on such luck. Only after that does each kind (a
+variable declared later, a name of the caller, a routine of another module) become the error rakudo
+gives, one kind per pull request.
+
 **D3. A binding's properties belong to the place.** The declared type, the read-only state and the
 container kind are fields of the binding descriptor of ADR-0097. The compiler refuses a write it
 knows to be wrong. What only the run time knows (a `:=` to a value, a parameter bound to a
@@ -77,7 +83,46 @@ messages.
 **D5. Every later tier reads places.** TRIR, the JIT and the specializing tier take the place from
 the instruction. None of them scans for a name.
 
-**D6. A table of scope shapes is tested against rakudo.** A generated test crosses the kind of
+**D6. Reflection reads a cold table of names.** `EVAL`, `MY::`, `OUTER::`, `::($name)` and
+`CALLER::` need to go from a name to a place while the program runs. Every chunk keeps a *scope
+table* beside its code: for each scope, the range of instructions it covers and its names with their
+places. It is written once by the resolver, is saved with a precompiled module, costs memory only,
+and no ordinary read touches it.
+
+| form | looks in |
+| --- | --- |
+| `MY::`, `::($name)`, `EVAL` | the table of the running chunk at the current instruction, then the enclosing chunks |
+| `OUTER::`, `OUTERS::` | the same, starting one or more scopes out |
+| `CALLER::`, `CALLERS::`, `DYNAMIC::` | the calling frame's chunk at the instruction of the call |
+
+The table is kept for every chunk, because any routine may be the caller of one that says `CALLER::`.
+The *values* are a different matter. A closure holds only the outer variables it names, so a body
+that contains `EVAL`, a symbolic look-up or a pseudo-package captures every lexical visible to it, as
+`needs_reflective_capture` does today. `CALLER::` reads a frame that is still on the stack, whose
+slots are there. A tier that keeps slots in registers writes them back before a call when
+`caller_frame_read_possible` says that some code may look. A routine reached through
+`CALLER::OUTER::` keeps the capture that ADR-12529's Amendment A1 decided.
+
+**D7. `resolve` answers from what has been declared so far.** `BEGIN`, `use` and `constant` run
+while the enclosing scopes are still open.
+
+- A **variable** or a **type** must be declared before it is named. A `BEGIN` body is resolved when
+  its closing brace is reached, against the chain as it stands. A variable found there is the static
+  one, whose value the frame's slot starts from (ADR-0134).
+- A **routine** may be called before its declaration. `resolve` then answers `Later`, and the site is
+  settled when the scope that declares the name closes, or becomes `Undeclared` when the unit ends.
+  A `BEGIN` cannot wait: for it a routine declared later is undeclared, as in rakudo.
+- A `my $x` after a use of an outer `$x` in the same scope does not change the earlier use. Closures
+  and `EVAL`s that run later see the new one through the scope table, since rakudo's pad has the name
+  from the scope's start.
+- `use` adds its imports to the open scope at that point. A module's `EXPORT` sub has run by then
+  (ADR-17558), so its names are ordinary entries. The analysis surfaces do not load modules; there an
+  unknown name has the reason `NotLoaded`.
+
+Later declarations never change an answer already given, so code compiled for a `BEGIN` is not
+compiled again.
+
+**D8. A table of scope shapes is tested against rakudo.** A generated test crosses the kind of
 declaration (`my`, `our`, `state`, parameter, loop variable, `constant`, sigilless, `&`, class),
 the scope (block, branch, loop, routine, class body with and without a role in the unit, module
 mainline, `EVAL`) and the use (direct, closure, named sub, string interpolation, regex, after the
@@ -85,13 +130,18 @@ scope has ended). The expected output is committed from rakudo.
 
 ## Order of work
 
-1. D6's table with today's failures listed, and D2 as a mechanical move of the 101 sites.
-2. Reads and writes of plain lexicals through `resolve`; remove the bytecode rewriting passes.
+1. D8's table with today's failures listed, and D2 as a mechanical move of the 101 sites.
+2. Reads and writes of plain lexicals through `resolve`, and the scope table (D6); remove the
+   bytecode rewriting passes.
 3. Bodies compiled again at run time (`map`, `grep`, `gather`) reuse the compiled chunk instead.
 4. Read-only marks (D3), then the remaining `MetaNs` namespaces, one variant or namespace per PR.
 5. Type references (D4).
 
 Each step is useful alone and leaves `main` working.
+
+One thread owns steps 1 and 2, and until they are merged it also takes every bug about which
+declaration a name means, so that no other branch edits the same functions. The other bug-fix threads
+are told before each pull request of these steps.
 
 ## Consequences
 
@@ -99,9 +149,10 @@ Each step is useful alone and leaves `main` working.
 - Compile time takes over work the run time does per access. The 19% of reads that go by name in
   zef get cheaper, but speed is not the reason for this ADR.
 - The change touches the compiler's most used functions, so it conflicts with bug fixes under way.
-  Slices stay small, and step 1 should land in a quiet hour.
-- A name that today is found by luck at run time (declared later, or in a caller) becomes a
-  compile-time error or a listed reason. D6 and the ecosystem sweep decide which.
+  Slices stay small, and steps 1 and 2 have one owner.
+- Every chunk carries a scope table. Its size is measured in step 2 on zef and on the program with
+  the most modules in the sweep.
+- A name that today is found by luck at run time keeps working until a sweep has shown who needs it.
 
 ## Alternatives considered
 
@@ -115,5 +166,3 @@ Each step is useful alone and leaves `main` working.
 ## Open questions
 
 - Whether `UnitCell` and `Upvalue` can be one place once package bodies are ordinary frames.
-- How `ByName` should treat a routine imported from a module whose `EXPORT` sub runs user code:
-  known at `use` time, but not from the source alone.
