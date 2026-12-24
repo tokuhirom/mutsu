@@ -3,7 +3,7 @@ use Test;
 # The target of a coercion type is the type its declaration sees. A caller's
 # `my class` of the same name changes nothing (#23595).
 
-plan 22;
+plan 25;
 
 sub to-bool(Bool(Mu) $x) { $x.raku }
 sub to-int(Int() $x) { $x.raku }
@@ -92,4 +92,18 @@ is to-foo(1), 'outer', 'a class';
     }
     my class Sub is Base { }
     isa-ok Base.invocant, Sub, 'a coercive invocant of a stubbed class';
+}
+
+# A type object that is of the target type already calls no coercion method
+{
+    my class Kid {...}
+    my class Base {
+        method Kid() { Kid.new }
+        method invocant(Kid(Base) \SELF:) { SELF }
+    }
+    my class Kid is Base { }
+    sub convert(Kid(Base) $x) { $x }
+    nok convert(Kid).defined, 'a type object of the target type stays itself';
+    nok Kid.invocant.defined, 'so does an invocant';
+    ok convert(Base).defined, 'a type object of the source type is coerced';
 }

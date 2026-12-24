@@ -1685,6 +1685,8 @@ impl Interpreter {
             // `when $seen-connector` over type-object topics.
             (ValueView::Package(_), ValueView::Bool(b)) => b,
             // When LHS is a type object (Package), only match same type or type hierarchy
+            // `cmp` orders a type object too: it is inside `-Inf .. Inf`.
+            (ValueView::Package(_), _) if right.is_range() => Self::value_in_range(left, right),
             (ValueView::Package(_), _) => false,
             // When RHS is NaN, check if LHS is also NaN
             (_, ValueView::Num(b)) if b.is_nan() => Self::value_is_nan(left),
@@ -1764,6 +1766,29 @@ impl Interpreter {
                         false
                     }
                 }
+            }
+            // An `IO::Path` is a `Cool` whose number is that of its text
+            // (`"5".IO ~~ 5`), and a Range compares the text too.
+            (ValueView::Instance { class_name, .. }, _)
+                if Self::is_io_path_lexical_class(class_name.as_str())
+                    && (right.is_range()
+                        || matches!(
+                            right.view(),
+                            ValueView::Int(_)
+                                | ValueView::BigInt(_)
+                                | ValueView::Num(_)
+                                | ValueView::Rat(..)
+                                | ValueView::FatRat(..)
+                                | ValueView::Complex(..)
+                        )
+                        || matches!(
+                            right.view(),
+                            ValueView::Mixin(inner, mixins)
+                                if crate::value::types::allomorph_type_name(inner, mixins).is_some()
+                        )) =>
+            {
+                let text = Value::str(left.to_string_value());
+                self.smart_match_inner(&text, right, err)
             }
             // `Numeric.ACCEPTS(Any:D \a)` is `a == self`, and a `Duration` is
             // a `Real`: on either side it compares by its numeric value.

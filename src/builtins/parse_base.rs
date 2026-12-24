@@ -52,6 +52,60 @@ pub(crate) fn parse_base(s: &str, radix: i64) -> Value {
     read(s, radix).unwrap_or_else(failure)
 }
 
+/// The two digits, zero first, of the notation `Int.base` and `Str.parse-base`
+/// know by name.
+// Cost: O(1).
+pub(crate) fn named_binary_digits(name: &str) -> Option<[char; 2]> {
+    match name {
+        "camel" => Some(['🐪', '🐫']),
+        "beer" => Some(['🍺', '🍻']),
+        _ => None,
+    }
+}
+
+/// `$text.parse-base("camel")`: a base-2 number whose digits are `digits`.
+// Cost: as [`parse_base`], on `text`.
+pub(crate) fn parse_named_binary(text: &str, digits: [char; 2]) -> Value {
+    let binary: String = text
+        .chars()
+        .map(|c| match digits.iter().position(|digit| *digit == c) {
+            Some(0) => '0',
+            Some(_) => '1',
+            None => c,
+        })
+        .collect();
+    parse_base(&binary, 2)
+}
+
+/// `$number.base("camel")`: `number` in base 2, spelled with `digits`.
+// Cost: O(d), d = binary digits of `number`.
+pub(crate) fn render_named_binary(number: &BigInt, digits: [char; 2]) -> String {
+    number
+        .to_str_radix(2)
+        .chars()
+        .map(|c| match c {
+            '0' => digits[0],
+            '1' => digits[1],
+            sign => sign,
+        })
+        .collect()
+}
+
+/// The `Failure` of a radix past every machine integer.
+// Cost: O(d), d = digits of `radix`.
+pub(crate) fn big_radix_out_of_range(radix: &BigInt) -> Value {
+    let message = format!("Radix {radix} out of range (allowed: 2..36)");
+    let mut attrs = HashMap::new();
+    attrs.insert("radix".to_string(), Value::from_bigint(radix.clone()));
+    attrs.insert("message".to_string(), Value::str(message.clone()));
+    let mut error = RuntimeError::new(message);
+    error.exception = Some(Box::new(Value::make_instance(
+        crate::sym!("X::Syntax::Number::RadixOutOfRange"),
+        attrs,
+    )));
+    failure(error)
+}
+
 /// The unhandled `Failure` rakudo answers with.
 fn failure(error: RuntimeError) -> Value {
     let mut attrs = HashMap::new();

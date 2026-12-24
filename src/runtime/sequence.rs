@@ -385,6 +385,15 @@ impl Interpreter {
             return Ok(Value::seq(out));
         }
 
+        // A string stepping towards a number (`"5" ... 7`, `"c" ... 1`) uses
+        // `.succ` or `.pred` until a term equals the number.
+        let string_to_number = matches!(
+            seeds.as_slice(),
+            [seed] if matches!(seed.view(), ValueView::Str(_))
+        ) && endpoint.as_ref().is_some_and(|ep| {
+            !matches!(ep.view(), ValueView::Bool(_)) && Self::seq_value_to_f64(ep).is_some()
+        });
+
         // Determine generation mode
         let mode = if generator.is_some() {
             SeqMode::Closure
@@ -426,11 +435,16 @@ impl Interpreter {
                             SeqMode::Geometric(r2)
                         }
                     } else {
-                        if seeds.len() == 3 {
-                            return Err(sequence_deduction_error(&seeds));
+                        // The last three seeds decide, whatever came before.
+                        let gaps = &diffs[diffs.len() - 2..];
+                        let last = &seeds[seeds.len() - 3..];
+                        if (gaps[0] - gaps[1]).abs() < 1e-12 {
+                            SeqMode::Arithmetic(gaps[1])
+                        } else {
+                            // An endless sequence still hands out its seeds,
+                            // and a seed may be the end of another.
+                            SeqMode::Undeducible(last.to_vec())
                         }
-                        // For longer histories, follow the most recent trend.
-                        SeqMode::Arithmetic(diffs[diffs.len() - 1])
                     }
                 } else {
                     SeqMode::Arithmetic(diffs[diffs.len() - 1])
@@ -493,6 +507,8 @@ impl Interpreter {
                     } else {
                         SeqMode::Arithmetic(-1.0)
                     }
+                } else if string_to_number {
+                    SeqMode::Arithmetic(Self::seq_string_step_to_number(&seeds[0], ep))
                 } else {
                     SeqMode::Arithmetic(1.0)
                 }
@@ -759,7 +775,7 @@ impl Interpreter {
             // may have hidden state or side effects. Strict consumers reify
             // them through their explicit forcing paths.
             (SeqMode::Closure, Some(EndpointKind::Value(_))) => 0,
-            (SeqMode::Closure, None) => 0,
+            (SeqMode::Closure | SeqMode::Undeducible(_), None) => 0,
             (SeqMode::Arithmetic(step), Some(_)) if longer_string_seed && *step < 0.0 => 32,
             (_, Some(_)) => 10000,
             // Generated on demand only: a step may be an error (`"a".pred`)
@@ -786,7 +802,8 @@ impl Interpreter {
                 endpoint.as_ref().map(Value::view),
                 Some(ValueView::Str(s)) if s.chars().count() == 1
             );
-        let string_steps = is_string_seq && (seeds.len() > 1 || endpoint.is_none());
+        let string_steps =
+            is_string_seq && (seeds.len() > 1 || endpoint.is_none() || string_to_number);
         let digit_string_radix = if is_string_seq
             && let Some(ValueView::Str(ep)) = endpoint.as_ref().map(Value::view)
             && let Some(seed_len) = seeds.iter().find_map(|v| match v.view() {
@@ -891,6 +908,7 @@ impl Interpreter {
         if !matches!(mode, SeqMode::Closure)
             && !outcome.ended
             && (endpoint_kind.is_some()
+                || matches!(mode, SeqMode::Undeducible(_))
                 || (matches!(mode, SeqMode::Arithmetic(_)) && !counts_by_int))
         {
             let state = crate::value::ClosureSeqState {
@@ -949,7 +967,7 @@ impl Interpreter {
                 SeqMode::Geometric(ratio) => {
                     Some(crate::value::SequenceSpec::Geometric { ratio: *ratio })
                 }
-                SeqMode::Closure => None,
+                SeqMode::Closure | SeqMode::Undeducible(_) => None,
             };
             if let Some(spec) = seq_spec {
                 Ok(Value::lazy_list(crate::gc::Gc::new(
@@ -1008,7 +1026,7 @@ pub(super) fn normalize_sequence_arg(value: &Value) -> Value {
     }
 }
 
-fn sequence_deduction_error(from: &[Value]) -> RuntimeError {
+pub(super) fn sequence_deduction_error(from: &[Value]) -> RuntimeError {
     let from_str = from
         .iter()
         .map(Value::to_string_value)

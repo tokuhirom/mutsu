@@ -21,6 +21,9 @@ pub enum SeqMode {
     GeometricRat(i64, i64),
     /// A user generator closure.
     Closure,
+    /// The seeds, whose last three follow no pattern: the first term after
+    /// them is the error.
+    Undeducible(Vec<Value>),
 }
 
 /// What ends a sequence.

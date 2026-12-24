@@ -1208,24 +1208,23 @@ pub(super) fn block_has_split_phasers(stmts: &[Stmt]) -> bool {
     stmts.iter().any(splits_off)
 }
 
-/// Move the bare top-level `our` declarations (`our @log;`, no initializer)
-/// out of `body`, in source order, so they can run ahead of the block's
-/// ENTER phasers. rakudo installs an `our` symbol when the unit is
-/// compiled, so an ENTER sees the same package container the later
-/// declaration (which only re-loads it) gives the body.
+/// Move the bare top-level declarations (`our @log;`, `my $x;`, no
+/// initializer) out of `body`, in source order, so they can run ahead of the
+/// block's ENTER phasers. rakudo makes a variable when the unit is compiled,
+/// so an ENTER sees the same container the later declaration gives the body.
 // Cost: O(n), n = top-level statements.
-pub(crate) fn take_bare_our_decls(body: &mut Vec<Stmt>) -> Vec<Stmt> {
-    let is_bare_our = |stmt: &Stmt| {
-        matches!(
+pub(crate) fn take_bare_decls(body: &mut Vec<Stmt>) -> Vec<Stmt> {
+    let is_bare = |stmt: &Stmt| {
+        crate::compiler::Compiler::is_enter_hoistable_decl(stmt) || matches!(
             stmt,
             Stmt::VarDecl { is_our: true, expr, has_initializer: false, .. }
                 if crate::compiler::Compiler::is_synthesized_decl_default(expr)
         )
     };
-    if !body.iter().any(is_bare_our) {
+    if !body.iter().any(is_bare) {
         return Vec::new();
     }
-    let (decls, rest) = std::mem::take(body).into_iter().partition(is_bare_our);
+    let (decls, rest) = std::mem::take(body).into_iter().partition(is_bare);
     *body = rest;
     decls
 }

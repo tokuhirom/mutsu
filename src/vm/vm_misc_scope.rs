@@ -940,6 +940,10 @@ impl Interpreter {
                 (marks || kind.is_some()).then_some((sym, kind))
             })
             .collect();
+        // `$_ := $param` in the block marks the name `_`; the enclosing topic
+        // comes back at the exit, so its mark does too.
+        let topic_mark =
+            binds_own_topic.then(|| self.lexicals.readonly_kind_sym(crate::symbol::wk::topic()));
         let once_scope = self.control.next_once_scope_id();
         // Track variables declared within this block scope.
         self.lexicals
@@ -1497,6 +1501,9 @@ impl Interpreter {
             self.lexicals.unmark_readonly_sym(*sym);
         }
         self.restore_prior_marks(code, &prior_marks);
+        if let Some(kind) = topic_mark {
+            self.lexicals.restore_topic_readonly(kind);
+        }
         // Note: `our`-scoped variables persist in our_vars and are accessible
         // via package-qualified names (e.g., $Pkg::var) after block exit.
         self.types.pop_enum_scope();
