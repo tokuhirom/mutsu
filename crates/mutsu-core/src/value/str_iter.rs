@@ -32,7 +32,7 @@ pub enum StrIterMode {
     /// `.comb($needle)` with a non-empty needle: each non-overlapping
     /// occurrence of the needle, left to right.
     Needle(Arc<StrBody>),
-    /// `.lines`: each line, with the `\n` / `\r\n` / `\r` separator dropped
+    /// `.lines`: each line, with its line break (`split_lines`) dropped
     /// when `chomp` is set. A trailing separator does not start an empty
     /// last line.
     Lines { chomp: bool },
@@ -128,20 +128,9 @@ impl StrIterSpec {
                 if self.pos >= len {
                     return None;
                 }
-                let bytes = self.text.as_bytes();
                 let start = self.pos;
-                match bytes[start..]
-                    .iter()
-                    .position(|&b| b == b'\n' || b == b'\r')
-                {
-                    Some(off) => {
-                        let sep_at = start + off;
-                        let sep_len =
-                            if bytes[sep_at] == b'\r' && bytes.get(sep_at + 1) == Some(&b'\n') {
-                                2
-                            } else {
-                                1
-                            };
+                match super::split_lines::next_line_break(&self.text, start) {
+                    Some((sep_at, sep_len)) => {
                         self.pos = sep_at + sep_len;
                         (start, if *chomp { sep_at } else { self.pos })
                     }
@@ -315,7 +304,7 @@ mod tests {
 
     #[test]
     fn lines_match_split_lines() {
-        for text in ["a\nb\r\nc\rd", "a\n", "\n\n", "", "x"] {
+        for text in ["a\nb\r\nc\rd\u{85}e", "a\n", "\n\n", "", "x"] {
             let expected = crate::value::split_lines::split_lines_with_chomp(text, true);
             assert_eq!(
                 all(text, StrIterMode::Lines { chomp: true }, None),

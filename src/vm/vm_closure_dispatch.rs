@@ -50,6 +50,37 @@ pub(crate) struct TopicArgSite {
     /// ([`crate::opcode::StaticArgTypes::with_bare_args`]). Narrower than
     /// `bare`, which also holds for a list or a read-only parameter.
     pub(crate) bare_slurpy: crate::opcode::BareArgs,
+    /// The arguments are the ones the call was written with, so a `Pair` among
+    /// them is a named argument (a callback's caller, `.map` say, hands over a
+    /// `Pair` element the same way).
+    pub(crate) written_call: bool,
+}
+
+/// The error of a named argument passed to a block without a written signature
+/// (`{ $_ }(foo => 1)`): only one that reads `%_` takes it.
+// Cost: O(a), a = arguments; O(1) for any other callee.
+pub(crate) fn refuse_named_for_topic_block(
+    data: &crate::value::SubData,
+    cc: &CompiledCode,
+    args: &[Value],
+) -> Result<(), RuntimeError> {
+    if !data.is_bare_block
+        || !data.params.is_empty()
+        || !data.param_defs.is_empty()
+        || cc.reads_args_hash
+    {
+        return Ok(());
+    }
+    let named = args.iter().find_map(|arg| match arg.view() {
+        ValueView::Pair(key, _) if !key.is_empty() => Some(key),
+        _ => None,
+    });
+    match named {
+        Some(key) => Err(RuntimeError::new(format!(
+            "Unexpected named argument '{key}' passed"
+        ))),
+        None => Ok(()),
+    }
 }
 
 impl Interpreter {
@@ -175,6 +206,9 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
         site: TopicArgSite,
     ) -> Result<Value, RuntimeError> {
+        if site.written_call {
+            refuse_named_for_topic_block(data, cc, &args)?;
+        }
         // RAII (`PragmaGuard`, `todo/deep/panic-unwind-leaks-side-channel-call-state.md`):
         // restores pragma state on drop -- including on a Rust panic unwind
         // through `call_compiled_closure_with_topic` below -- rather than a

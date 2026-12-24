@@ -267,10 +267,15 @@ pub(crate) fn nqp_native_str_operand(val: &Value) -> Result<Value, RuntimeError>
     if val.is_str_value() {
         return Ok(val.clone());
     }
-    if let ValueView::Mixin(inner, mixins) = val.view()
-        && crate::value::types::allomorph_type_name(inner, mixins).is_some()
-    {
-        return Ok(Value::str(val.to_string_value()));
+    if let ValueView::Mixin(inner, mixins) = val.view() {
+        // A string with a role or value mixed in (`"x" but True`) still boxes
+        // its own string.
+        if inner.is_str_value() {
+            return Ok(Value::clone(inner));
+        }
+        if crate::value::types::allomorph_type_name(inner, mixins).is_some() {
+            return Ok(Value::str(val.to_string_value()));
+        }
     }
     if let Some(e) = crate::runtime::box_native::unbox_type_object_error(val, "a str") {
         return Err(e);

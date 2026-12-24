@@ -104,9 +104,8 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
-        if Self::is_failure_value(&left) || Self::is_failure_value(&right) {
-            return Err(RuntimeError::new("Exception"));
-        }
+        Self::unhandled_failure_error(&left)?;
+        Self::unhandled_failure_error(&right)?;
         let dispatch_left = left.clone();
         let dispatch_right = right.clone();
         for name in ["infix:<(elem)>", "infix:<∈>"] {
@@ -124,9 +123,8 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
-        if Self::is_failure_value(&left) || Self::is_failure_value(&right) {
-            return Err(RuntimeError::new("Exception"));
-        }
+        Self::unhandled_failure_error(&left)?;
+        Self::unhandled_failure_error(&right)?;
         let dispatch_left = left.clone();
         let dispatch_right = right.clone();
         for name in ["infix:<(cont)>", "infix:<∋>"] {
@@ -234,106 +232,96 @@ impl Interpreter {
             return Ok(());
         }
         let (left, right) = self.walk_set_operands(left, right)?;
-        self.stack.push(runtime::set_op_values(op, &left, &right)?);
+        let result = runtime::set_op_values(op, &left, &right)?;
+        let result = self.keep_set_element_type(op, &left, result)?;
+        self.stack.push(result);
         Ok(())
     }
-}
 
-fn integral_bigint(value: &Value) -> Option<num_bigint::BigInt> {
-    match value.view() {
-        ValueView::Int(i) => Some(num_bigint::BigInt::from(i)),
-        ValueView::BigInt(i) => Some((**i).clone()),
-        ValueView::Num(n)
-            if n.fract() == 0.0
-                && n.is_finite()
-                && n >= i64::MIN as f64
-                && n <= i64::MAX as f64 =>
+    /// Give a set operator's result the left operand's element type
+    /// (`Set[Int] (|) set(2)` is a `Set[Int]`) when it is of the same base
+    /// type; an element that does not fit is refused. `(+)` on a mutable Bag
+    /// builds a plain `BagHash`.
+    // Cost: O(1) without an element type, else one type check per element.
+    fn keep_set_element_type(
+        &mut self,
+        op: runtime::SetOp,
+        left: &Value,
+        result: Value,
+    ) -> Result<Value, RuntimeError> {
+        use crate::value::quanthash_render::quanthash_type_name;
+        let left = left.deref_container();
+        let Some(name) = quanthash_type_name(left.descalarize()) else {
+            return Ok(result);
+        };
+        let Some((base, of)) = Self::parse_parametric_type_name(&name) else {
+            return Ok(result);
+        };
+        if quanthash_type_name(&result).as_deref() != Some(base.as_str())
+            || (op == runtime::SetOp::Addition && base == "BagHash")
         {
-            Some(num_bigint::BigInt::from(n as i64))
+            return Ok(result);
         }
-        ValueView::Rat(n, d) if d != 0 && n % d == 0 => Some(num_bigint::BigInt::from(n / d)),
-        _ => None,
+        let elements = crate::builtins::associative_entries(&result)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(element, _)| element)
+            .collect();
+        let of = Some(of);
+        self.apply_quanthash_element_param(&of, elements)?;
+        Ok(self.tag_quanthash_type(result, &name, &base, &of))
     }
 }
 
+/// Whether `needle` is one of the elements a range counts through: its start
+/// and the values a whole number of steps after it, so of the start's type
+/// (`1.0` is no element of `1..5`, `50` none of `41.5..50`).
+// Cost: O(1) for a numeric range; O(e) for any other, e = its elements.
 fn range_contains(range: &Value, needle: &Value) -> bool {
-    match range.view() {
-        ValueView::Range(start, end) => {
-            if let Some(v) = integral_bigint(needle) {
-                let min = num_bigint::BigInt::from(start);
-                let max = num_bigint::BigInt::from(end);
-                v >= min && v <= max
-            } else {
-                false
-            }
-        }
-        ValueView::RangeExcl(start, end) => {
-            if let Some(v) = integral_bigint(needle) {
-                let min = num_bigint::BigInt::from(start);
-                let max = num_bigint::BigInt::from(end);
-                v >= min && v < max
-            } else {
-                false
-            }
-        }
-        ValueView::RangeExclStart(start, end) => {
-            if let Some(v) = integral_bigint(needle) {
-                let min = num_bigint::BigInt::from(start);
-                let max = num_bigint::BigInt::from(end);
-                v > min && v <= max
-            } else {
-                false
-            }
-        }
-        ValueView::RangeExclBoth(start, end) => {
-            if let Some(v) = integral_bigint(needle) {
-                let min = num_bigint::BigInt::from(start);
-                let max = num_bigint::BigInt::from(end);
-                v > min && v < max
-            } else {
-                false
-            }
-        }
+    let (start, end, excl_start, excl_end) = match range.view() {
+        ValueView::Range(a, b) => (Value::int(a), Value::int(b), false, false),
+        ValueView::RangeExcl(a, b) => (Value::int(a), Value::int(b), false, true),
+        ValueView::RangeExclStart(a, b) => (Value::int(a), Value::int(b), true, false),
+        ValueView::RangeExclBoth(a, b) => (Value::int(a), Value::int(b), true, true),
         ValueView::GenericRange {
             start,
             end,
             excl_start,
             excl_end,
-        } => {
-            if matches!(start.view(), ValueView::Str(_)) || matches!(end.view(), ValueView::Str(_))
-            {
-                let v = needle.to_string_value();
-                let min = start.to_string_value();
-                let max = end.to_string_value();
-                let min_ok = if excl_start { v > min } else { v >= min };
-                let max_ok = if excl_end { v < max } else { v <= max };
-                min_ok && max_ok
-            } else if matches!(
-                (start.view(), end.view()),
-                (
-                    ValueView::Int(_) | ValueView::BigInt(_),
-                    ValueView::Int(_) | ValueView::BigInt(_)
-                )
-            ) {
-                let Some(v) = integral_bigint(needle) else {
-                    return false;
-                };
-                let min = start.to_bigint();
-                let max = end.to_bigint();
-                let min_ok = if excl_start { v > min } else { v >= min };
-                let max_ok = if excl_end { v < max } else { v <= max };
-                min_ok && max_ok
-            } else {
-                let v = needle.to_f64();
-                let min = start.to_f64();
-                let max = end.to_f64();
-                let min_ok = if excl_start { v > min } else { v >= min };
-                let max_ok = if excl_end { v < max } else { v <= max };
-                min_ok && max_ok
-            }
+        } => ((**start).clone(), (**end).clone(), excl_start, excl_end),
+        _ => return false,
+    };
+    let is_integer = |v: &Value| matches!(v.view(), ValueView::Int(_) | ValueView::BigInt(_));
+    if is_integer(&start) && end.is_numeric() {
+        if !is_integer(needle) {
+            return false;
         }
-        _ => false,
+        let (value, first) = (needle.to_bigint(), start.to_bigint());
+        let above = if excl_start {
+            value > first
+        } else {
+            value >= first
+        };
+        if is_integer(&end) {
+            let last = end.to_bigint();
+            return above
+                && if excl_end {
+                    value < last
+                } else {
+                    value <= last
+                };
+        }
+        let (value, last) = (needle.to_f64(), end.to_f64());
+        return above
+            && if excl_end {
+                value < last
+            } else {
+                value <= last
+            };
     }
+    runtime::value_to_list(range)
+        .iter()
+        .any(|element| crate::runtime::utils::values_identical(element, needle))
 }
 
 fn quant_hash_weights(value: &Value) -> HashMap<String, f64> {

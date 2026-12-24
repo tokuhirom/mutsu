@@ -81,6 +81,34 @@ fn starts_with_quote_adverb(rest: &str) -> bool {
         .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '!')
 }
 
+/// Whether `name` is the name of a quote language.
+// Cost: O(1).
+pub fn names_quote_language(name: &str) -> bool {
+    matches!(
+        name,
+        "Q" | "q"
+            | "qq"
+            | "qw"
+            | "qqw"
+            | "qww"
+            | "qqww"
+            | "Qw"
+            | "Qww"
+            | "qx"
+            | "qqx"
+            | "m"
+            | "rx"
+            | "s"
+            | "S"
+            | "ss"
+            | "Ss"
+            | "ms"
+            | "tr"
+            | "TR"
+            | "y"
+    )
+}
+
 /// Whether the quote-language construct that `input` opens with is shadowed by
 /// a declared symbol of the same name, or is the autoquoted key of a pair, and
 /// so must be parsed as a term instead.

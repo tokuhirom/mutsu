@@ -142,18 +142,23 @@ pub fn value_type_name(value: &Value) -> &'static str {
         }
         ValueView::Nil => "Nil",
         ValueView::Sub(data) => sub_type_name(&data),
-        ValueView::WeakSub(_) => "Sub",
+        ValueView::WeakSub(data) => data
+            .upgrade()
+            .map_or("Sub", |data| routine_type_name(data.name)),
         // A builtin routine handle is a `Sub` (Rakudo: `&say.^name` is "Sub"),
         // except a builtin-method lookup handle (`"abc".^lookup("uc")`), whose
         // package is the owning type, which is a `Method`. "Routine" itself is
         // never a concrete value's type in Rakudo.
         ValueView::Routine {
-            is_regex, package, ..
+            is_regex,
+            package,
+            name,
+            ..
         } => {
             if is_regex {
                 "Regex"
             } else if crate::qualified::is_global_package(package) {
-                "Sub"
+                routine_type_name(name)
             } else {
                 "Method"
             }
@@ -251,6 +256,19 @@ pub fn unbox_debug_name(value: &Value) -> std::borrow::Cow<'static, str> {
     }
 }
 
+/// The class of a sub named `name`: `Operator` for an operator's name,
+/// `Sub` for any other.
+// Cost: O(1), a per-symbol memo; O(n) once per symbol, n = name length.
+pub fn routine_type_name(name: crate::symbol::Symbol) -> &'static str {
+    static OPERATORS: crate::symbol::SymbolMemo = crate::symbol::SymbolMemo::new();
+    let is_operator = |name: &str| u16::from(!crate::op_prec::routine_category(name).is_empty());
+    if OPERATORS.get(name, is_operator) == 1 {
+        "Operator"
+    } else {
+        "Sub"
+    }
+}
+
 /// The `Sub` arm of [`value_type_name`]: the kind its env records, else
 /// `Block` for a bare block and `Sub` for the rest.
 fn sub_type_name(data: &super::SubData) -> &'static str {
@@ -267,7 +285,7 @@ fn sub_type_name(data: &super::SubData) -> &'static str {
             if data.is_bare_block {
                 "Block"
             } else {
-                "Sub"
+                routine_type_name(data.name)
             }
         }
     }

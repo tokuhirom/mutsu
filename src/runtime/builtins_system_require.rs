@@ -768,12 +768,17 @@ impl Interpreter {
     fn require_scoped_symbols(
         &mut self,
         module: &str,
+        from: &str,
         imports: &[String],
         set: Symbol,
     ) -> Result<(), RuntimeError> {
         let mut values = rustc_hash::FxHashMap::default();
         let mut missing = Vec::new();
         for symbol in imports {
+            if !self.require_may_import(module, symbol) {
+                missing.push(symbol.clone());
+                continue;
+            }
             // An operator's candidates join the operator's dispatch, as a
             // top-level `require` installs them; the scope binds no lexical
             // for it (`Compiler::is_required_operator`).
@@ -805,31 +810,49 @@ impl Interpreter {
         if missing.is_empty() {
             Ok(())
         } else {
-            Err(RuntimeError::new(format!(
-                "X::Import::MissingSymbols: {}",
-                missing.join(" ")
-            )))
+            Err(missing_symbols_error(from, &missing))
         }
+    }
+
+    /// Whether a `require` of `module` that lists `symbol` finds it: only
+    /// what the module exports by default counts, not every routine or
+    /// variable it declares.
+    // Cost: O(e), e = the module's default exports.
+    fn require_may_import(&mut self, module: &str, symbol: &str) -> bool {
+        // The exports of a unit a user repository built over a stash are its
+        // export package's (#21291).
+        if self.stash_unit_export(module, symbol).is_some() {
+            return true;
+        }
+        let exports =
+            Self::stash_entries(&self.package_stash_value(&format!("{module}::EXPORT::DEFAULT")));
+        if exports.iter().any(|(key, _)| key == symbol) {
+            return true;
+        }
+        // A type of a file with no `unit` package is not told apart from one
+        // the loading program sees already.
+        !symbol.starts_with(['&', '$', '@', '%'])
+            && !self.types.has_class(crate::qualified::qualified_text(module, symbol).as_str())
     }
 
     fn require_import_symbols(
         &mut self,
         module: &str,
+        from: &str,
         imports: &[String],
     ) -> Result<(), RuntimeError> {
         let mut missing = Vec::new();
         for symbol in imports {
-            if self.import_single_require_symbol(module, symbol).is_none() {
+            if !self.require_may_import(module, symbol)
+                || self.import_single_require_symbol(module, symbol).is_none()
+            {
                 missing.push(symbol.clone());
             }
         }
         if missing.is_empty() {
             Ok(())
         } else {
-            Err(RuntimeError::new(format!(
-                "X::Import::MissingSymbols: {}",
-                missing.join(" ")
-            )))
+            Err(missing_symbols_error(from, &missing))
         }
     }
 
@@ -872,7 +895,10 @@ impl Interpreter {
         let module_value =
             module_value.ok_or_else(|| RuntimeError::new("require expects a module"))?;
         let module_string = match module_value.view() {
-            ValueView::Package(name) => name.resolve(),
+            // A type of a module loaded before is stored under its own name.
+            ValueView::Package(name) => {
+                crate::value::user_facing_type_name(name.as_str()).into_owned()
+            }
             ValueView::Str(name) => name.to_string(),
             ValueView::Instance { .. } => missing_symbol_name_from_failure(&module_value)
                 .unwrap_or_else(|| module_value.to_string_value()),
@@ -951,6 +977,7 @@ impl Interpreter {
             return Ok(module_value);
         }
 
+        let from = file_target.as_deref().unwrap_or(&module_string).to_string();
         let in_method_context = !self.types.method_class_stack.is_empty();
         let should_install_stub = !return_is_str || !in_method_context;
         if let Some(module) = module_name.as_ref()
@@ -968,16 +995,16 @@ impl Interpreter {
             self.env.insert(module.clone(), package);
             if !imports.is_empty() {
                 match require_set {
-                    Some(set) => self.require_scoped_symbols(module, &imports, set)?,
-                    None => self.require_import_symbols(module, &imports)?,
+                    Some(set) => self.require_scoped_symbols(module, &from, &imports, set)?,
+                    None => self.require_import_symbols(module, &from, &imports)?,
                 }
             }
         } else if let Some(module) = module_name.as_ref()
             && !imports.is_empty()
         {
             match require_set {
-                Some(set) => self.require_scoped_symbols(module, &imports, set)?,
-                None => self.require_import_symbols(module, &imports)?,
+                Some(set) => self.require_scoped_symbols(module, &from, &imports, set)?,
+                None => self.require_import_symbols(module, &from, &imports)?,
             }
         }
 
@@ -1153,4 +1180,23 @@ enum RequiredKey {
     EnumKey,
     /// A sigil-less constant: under its term key.
     TermKey(String),
+}
+
+/// The error of a `require` from `from` that lists symbols it does not export.
+// Cost: O(m), m = missing symbols.
+fn missing_symbols_error(from: &str, missing: &[String]) -> RuntimeError {
+    let mut attrs = crate::value::ValueMap::default();
+    attrs.insert("from".to_string(), Value::str(from.to_string()));
+    attrs.insert(
+        "missing".to_string(),
+        Value::real_array(missing.iter().cloned().map(Value::str).collect()),
+    );
+    attrs.insert(
+        "message".to_string(),
+        Value::str(format!(
+            "Trying to import from '{from}', but the following symbols are missing: {}",
+            missing.join(", ")
+        )),
+    );
+    RuntimeError::typed("X::Import::MissingSymbols", attrs)
 }

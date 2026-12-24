@@ -138,20 +138,7 @@ pub(crate) fn native_function_2arg(
                     type_name,
                 ))));
             }
-            let s = arg1.to_string_value();
-            let n = match arg2.view() {
-                ValueView::Int(i) => i.max(0) as usize,
-                ValueView::BigInt(bi) => {
-                    use num_traits::ToPrimitive;
-                    bi.to_usize().unwrap_or(usize::MAX)
-                }
-                ValueView::Num(f) => (f as i64).max(0) as usize,
-                _ => arg2.to_string_value().parse::<usize>().unwrap_or(1),
-            };
-            let char_count = s.chars().count();
-            let keep = char_count.saturating_sub(n);
-            let result: String = s.chars().take(keep).collect();
-            Some(Ok(Value::str(result)))
+            crate::builtins::method_table::scalars::str::chop_n(arg1, std::slice::from_ref(arg2))
         }
         // `join(sep, list)`: flatten `list` (slurpy/`flat` semantics) and join.
         // The previous inline version ignored the separator for a `Range` arg

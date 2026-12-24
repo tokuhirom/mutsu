@@ -766,7 +766,7 @@ impl crate::runtime::type_state::TypeState {
     }
 
     /// Determine whether a class inherits from a Set-like type (vs Bag-like).
-    fn class_is_setty(&self, class_name: &str) -> bool {
+    pub(crate) fn class_is_setty(&self, class_name: &str) -> bool {
         const SETTY_TYPES: &[&str] = &["Set", "SetHash"];
         if let Some(class_def) = self.registry().classes.get(class_name) {
             if class_def

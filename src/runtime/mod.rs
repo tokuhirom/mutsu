@@ -99,6 +99,7 @@ pub(crate) mod minted_meta_objects;
 mod parse_composed_adoption;
 mod tolerance;
 mod unmerged_package_vars;
+mod unpack_check;
 /// A per-package table of per-name entries: `package -> name -> V`, carrying
 /// the name filter that lets a failed package-chain walk cost one hash probe
 /// instead of one per tier per candidate. See the module.
@@ -2432,6 +2433,10 @@ pub(crate) struct EncodingEntry {
     pub alternative_names: Vec<String>,
     /// If Some, this is a user-registered encoding (the Value is the type object).
     pub user_type: Option<Value>,
+    /// The one object `Encoding::Registry.find` answers for a built-in
+    /// encoding, whichever of its names was asked for. Every copy of the
+    /// table shares it.
+    pub object: std::sync::Arc<std::sync::OnceLock<Value>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

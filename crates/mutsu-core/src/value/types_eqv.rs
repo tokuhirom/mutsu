@@ -321,13 +321,23 @@ impl Value {
             // Set regardless of operand mutability, so comparing the flag here
             // matches values produced by those operators too.
             (ValueView::Set(a, a_mut), ValueView::Set(b, b_mut)) => {
-                a_mut == b_mut && a.elements == b.elements
+                a_mut == b_mut
+                    && a.elements == b.elements
+                    && same_parameterization(&a.declared_type, &b.declared_type)
             }
             // Bag/Mix: like Set, eqv distinguishes the immutable variant from
             // its mutable QuantHash (Bag vs BagHash, Mix vs MixHash). The data
             // comparison is delegated to PartialEq, which ignores the flag.
-            (ValueView::Bag(a, a_mut), ValueView::Bag(b, b_mut)) => a_mut == b_mut && *a == *b,
-            (ValueView::Mix(a, a_mut), ValueView::Mix(b, b_mut)) => a_mut == b_mut && *a == *b,
+            (ValueView::Bag(a, a_mut), ValueView::Bag(b, b_mut)) => {
+                a_mut == b_mut
+                    && *a == *b
+                    && same_parameterization(&a.declared_type, &b.declared_type)
+            }
+            (ValueView::Mix(a, a_mut), ValueView::Mix(b, b_mut)) => {
+                a_mut == b_mut
+                    && *a == *b
+                    && same_parameterization(&a.declared_type, &b.declared_type)
+            }
             // Two big rationals are eqv only when they share the FatRat flag
             // (a big Rat is never eqv to a big FatRat, even with equal value).
             (ValueView::BigRat(_, _), ValueView::BigRat(_, _)) => {
@@ -827,4 +837,14 @@ fn is_redundant_qualified_attribute(
     }
     map.get(bare_name)
         .is_some_and(|bare_value| value.eqv_inner(bare_value, seen))
+}
+
+/// Whether two QuantHashes of one kind have the same element type: `Set[Int]`
+/// and `Set` are two types, a declared `SetHash` is a plain one.
+// Cost: O(n), n = chars of the type names.
+fn same_parameterization(a: &Option<String>, b: &Option<String>) -> bool {
+    fn parameter(declared: &Option<String>) -> Option<&str> {
+        declared.as_deref()?.split_once('[').map(|(_, of)| of)
+    }
+    parameter(a) == parameter(b)
 }

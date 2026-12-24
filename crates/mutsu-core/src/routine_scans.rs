@@ -188,6 +188,7 @@ impl<'ast> Visit<'ast> for RoutineStateScan {
     fn visit_expr(&mut self, expr: &'ast Expr) {
         match expr {
             Expr::Lambda { .. } | Expr::AnonSub { .. } | Expr::AnonSubParams { .. } => {}
+            _ if crate::ast::flip_flop::is_flip_flop(expr) => self.found = true,
             _ if !self.found => walk_expr(self, expr),
             _ => {}
         }
@@ -197,8 +198,8 @@ impl<'ast> Visit<'ast> for RoutineStateScan {
     fn visit_regex_node(&mut self, _node: &'ast RegexNode) {}
 }
 
-/// Whether a routine body declares a `state` variable. See
-/// [`RoutineStateScan`].
+/// Whether a routine body declares a `state` variable, a flip-flop's hidden
+/// one included. See [`RoutineStateScan`].
 // Cost: O(n), n = size of `stmts` outside nested closures and routines.
 pub fn declares_state(stmts: &[Stmt]) -> bool {
     let mut scan = RoutineStateScan::default();

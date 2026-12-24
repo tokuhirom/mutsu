@@ -1984,7 +1984,7 @@ impl Interpreter {
             (ValueView::Array(items, _is_arr), ValueView::HyperWhatever) => {
                 let mut leaves = Vec::new();
                 hyperwhatever_hammer_collect(items.items(), &mut leaves);
-                Value::array(leaves)
+                Value::seq(leaves)
             }
             (ValueView::Array(items, is_arr), ValueView::Int(i)) => {
                 if i < 0 {
@@ -3795,6 +3795,12 @@ impl Interpreter {
                 let len = chars.len() as i64;
                 let idx = self.call_subscript_code_checked(&data, len)?;
                 crate::vm::vm_var_ops::throw_if_failure(&idx)?;
+                // `$uni[*-2..*]` is the slice the code's value names.
+                if idx.is_range() || idx.as_list_items().is_some() {
+                    self.stack.push(target.clone());
+                    self.stack.push(idx);
+                    return self.exec_index_op_with_positional(is_positional);
+                }
                 let i = match idx.view() {
                     ValueView::Int(i) => Some(i),
                     ValueView::Num(n) => Some(n as i64),
@@ -3809,8 +3815,16 @@ impl Interpreter {
             }
             (ValueView::Uni(u), ValueView::Array(indices, ..)) => {
                 let chars: Vec<char> = u.text().chars().collect();
+                let len = chars.len() as i64;
+                let mut positions = Vec::with_capacity(indices.len());
+                for idx in indices.iter() {
+                    positions.push(
+                        self.eval_whatever_code_index(idx, len)
+                            .unwrap_or_else(|| idx.clone()),
+                    );
+                }
                 Value::array(
-                    indices
+                    positions
                         .iter()
                         .map(|idx| {
                             if let ValueView::Int(i) = idx.view() {
@@ -4406,8 +4420,7 @@ pub(super) fn seq_subscript_needed_count(index: &Value) -> Option<usize> {
             .checked_div(d)
             .filter(|i| *i >= 0)
             .map(|i| (i as usize).saturating_add(1)),
-        ValueView::Range(_, end) if end >= 0 => Some((end as usize).saturating_add(1)),
-        ValueView::RangeExcl(_, end) if end > 0 => Some(end as usize),
+        _ if index.is_range() => crate::vm::vm_helpers_lazy::index_list_needed(index),
         ValueView::Array(items, _) => {
             let mut max = 0usize;
             for item in items.iter() {

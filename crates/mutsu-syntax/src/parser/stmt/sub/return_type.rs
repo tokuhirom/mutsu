@@ -231,7 +231,7 @@ pub fn parse_return_type_annotation(input: &str) -> PResult<'_, String> {
         annotation
     };
     // Validate type smiley in return type annotation
-    super::super::sub_param::check_invalid_type_smiley(&Some(annotation.clone()))?;
+    super::super::sub_param::check_invalid_type_smiley(&annotation, rest)?;
     let (tail, _) = ws(&rest[idx..])?;
     Ok((tail, annotation))
 }

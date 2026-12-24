@@ -16,9 +16,12 @@ use crate::ast::{Expr, ParamDef, Stmt};
 /// The hidden parameter a lone capture's element is bound to.
 const CAPTURE_ELEM: &str = "__for_capture_elem";
 
+/// The hidden variable a capture's sub-signature takes apart.
+const CAPTURE_PARTS: &str = "__for_capture_parts";
+
 /// Whether `def` is a capture parameter (`|c`).
 // Cost: O(1).
-fn is_capture(def: &ParamDef) -> bool {
+pub(super) fn is_capture(def: &ParamDef) -> bool {
     def.slurpy && def.sigilless && !def.named
 }
 
@@ -52,8 +55,9 @@ pub fn desugar(stmt: &Stmt) -> Option<Stmt> {
         // `-> |c`: the element binds a hidden parameter, the capture holds it.
         *out_param = Some(CAPTURE_ELEM.to_string());
         **out_param_def = Some(hidden_elem());
-        let capture = Expr::CaptureLiteral(vec![Expr::BareWord(CAPTURE_ELEM.to_string())], true);
-        *out_body = prepend_capture(&def.name, capture, body);
+        let mut binds = capture_binds(def, Expr::BareWord(CAPTURE_ELEM.to_string()));
+        binds.extend(body.iter().cloned());
+        *out_body = binds;
         return Some(out);
     }
     if !params_def.iter().any(is_capture) {
@@ -83,11 +87,21 @@ fn hidden_elem() -> ParamDef {
     elem
 }
 
-/// `body` after a sigilless declaration of `name` bound to `capture`.
-// Cost: O(b), b = statements of the body (moved once).
-fn prepend_capture(name: &str, capture: Expr, body: &[Stmt]) -> Vec<Stmt> {
-    let mut out = Vec::with_capacity(body.len() + 1);
-    out.push(super::pointy_bind::simple_pointy_bind(name, &capture, true));
-    out.extend(body.iter().cloned());
+/// The declarations a lone capture parameter `def` makes of the block's one
+/// argument `elem`: the capture itself, and what its sub-signature
+/// (`|c ($a)`) takes out of it.
+// Cost: O(p), p = the sub-signature's parameters.
+pub(super) fn capture_binds(def: &ParamDef, elem: Expr) -> Vec<Stmt> {
+    let capture = Expr::CaptureLiteral(vec![elem], true);
+    let bind = |value: &Expr| super::pointy_bind::simple_pointy_bind(&def.name, value, true);
+    let Some(sub_params) = &def.sub_signature else {
+        return vec![bind(&capture)];
+    };
+    // The sub-signature reads a plain variable, not the term `c`.
+    let mut out = vec![
+        crate::param_destructure::decl_stmt(CAPTURE_PARTS.to_string(), capture),
+        bind(&Expr::Var(CAPTURE_PARTS.to_string())),
+    ];
+    crate::param_destructure::destructure_declaring(CAPTURE_PARTS, sub_params, &mut out);
     out
 }
