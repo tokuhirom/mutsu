@@ -1025,6 +1025,8 @@ impl Interpreter {
         // the descriptor stands in for.
         let is_scalar_container = class_name == crate::sym!("Scalar") || class_name.as_str().ends_with("PosRef");
         let value = self.var_meta_contained_value(target)?;
+        // An array or hash with a role answers the role's methods.
+        let value = Self::composed_current_view(&value).unwrap_or(value);
         // A `Scalar` container is NOT `Positional`, so subscripting it follows
         // the one-item rule every non-positional value obeys (`42[0]` is `42`,
         // `42[1]` is an X::OutOfRange over `0..0`) -- with the container itself

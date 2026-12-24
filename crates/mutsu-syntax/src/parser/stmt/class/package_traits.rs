@@ -33,7 +33,7 @@ pub fn parse_package_is_traits(input: &str) -> PResult<'_, PackageTraits> {
         let (after_name, _) = ws(after_name)?;
         let (after, argument, source_argument) = if name == "export" {
             let mut tags = Vec::new();
-            super::class_decl::push_export_tags(after_name, &mut tags);
+            super::class_decl::push_export_tags(after_name, &mut tags)?;
             parsed.export_tags = Some(tags.clone());
             // Only a written tag list is an argument (bare `is export` has
             // none, as in rakudo's tree).

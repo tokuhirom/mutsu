@@ -240,6 +240,9 @@ impl Interpreter {
                         }
                     }
                 }
+                SeqMode::Undeducible(seeds) => {
+                    return Err(super::sequence::sequence_deduction_error(seeds));
+                }
                 SeqMode::Geometric(ratio) => {
                     let last = result.last().unwrap();
                     Self::seq_mul(last, *ratio)
@@ -435,7 +438,7 @@ impl Interpreter {
                                             }
                                         }
                                     }
-                                    SeqMode::Closure => {}
+                                    SeqMode::Closure | SeqMode::Undeducible(_) => {}
                                 }
                             }
                         }

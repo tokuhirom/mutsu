@@ -649,7 +649,9 @@ fn compute_flags(s: &str) -> u32 {
     if matches!(s, "_" | "@_" | "%_") {
         f |= flags::CAPTURE_VOLATILE;
     }
-    if s == "_" {
+    // What a `$_` is bound to (`$_ := $x`) goes with that `$_`: a routine has
+    // its own, so its writes do not follow the caller's binding (#23692).
+    if s == "_" || s.strip_prefix(SIGILLESS_ALIAS_KEY_PREFIX) == Some("_") {
         f |= flags::ROUTINE_OWNED;
     }
     if s.starts_with(TYPE_META_PREFIX) {

@@ -58,8 +58,12 @@ impl QuoteFlags {
             "qq" | "double" => "qq",
             "b" | "backslash" | "s" | "scalar" | "a" | "array" | "h" | "hash" | "f"
             | "function" | "c" | "closure" | "x" | "exec" | "execute" | "w" | "words" | "ww"
-            | "quotewords" | "to" | "heredoc" | "o" | "format" | "v" | "val" | "regex" | "nfc"
-            | "nfd" | "nfkc" | "nfkd" => return Ok(()),
+            | "quotewords" | "to" | "heredoc" | "v" | "val" | "regex" | "nfc" | "nfd" | "nfkc"
+            | "nfkd" => return Ok(()),
+            // `Format` is a type of 6.e, and its quote came with it.
+            "o" | "format" if crate::parser::current_language_version_starts_with("6.e") => {
+                return Ok(());
+            }
             _ => return Err(PError::comp_adhoc(format!("Unrecognized adverb: :{name}"))),
         };
         if self.q_mode || self.qq_mode {
@@ -250,6 +254,16 @@ pub(super) fn parse_colon_adverbs<'a>(
             return Err(crate::parser::primary::misc::negated_pair_value(
                 adverb_name,
             ));
+        }
+        // `(` right after an adverb is the value of a colonpair, which no
+        // adverb of a quote takes (`q:w (1 2)` is a delimiter).
+        if after.starts_with('(')
+            && let Ok((rest, _)) = crate::parser::primary::container::paren_expr(after)
+        {
+            let value = &after[..after.len() - rest.len()];
+            return Err(PError::comp_adhoc(format!(
+                "Invalid adverb value for :{adverb_name}{value}: RakuAST::Circumfix::Parentheses"
+            )));
         }
         if !negated {
             flags.check_adverb(adverb_name)?;

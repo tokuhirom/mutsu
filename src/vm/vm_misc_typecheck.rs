@@ -82,7 +82,7 @@ impl Interpreter {
             };
             let resolved = if let Some(own) = self.package_type_behind_lexical(base) {
                 // Pinned: what follows must not read the short name again.
-                Some(crate::runtime::types::pinned_type_spelling(own, smiley))
+                Some(crate::runtime::types::pinned_type_name(own, smiley))
             } else if let Some(storage) = lexical {
                 Some(format!("{}{}", storage.as_str(), smiley.unwrap_or("")))
             } else if runtime::is_known_type_constraint(base)
