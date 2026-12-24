@@ -715,6 +715,46 @@ impl<'ast> Visit<'ast> for NestedDeclNames<'ast> {
     fn visit_regex_node(&mut self, _node: &'ast RegexNode) {}
 }
 
+/// Where the statements at the own level of a package body are compiled.
+#[derive(Clone, Copy)]
+pub(super) struct PackageBodyLevel {
+    /// `local_scopes.len()` there.
+    scopes: usize,
+    /// How many of those scopes, the innermost ones, are the body's.
+    own: usize,
+}
+
+/// Collects the parameters of the loops and branches of a statement that run in
+/// the statement's own chunk (`for @a -> $x`, `if $a -> $x`).
+#[derive(Default)]
+struct BlockParamNames<'ast>(std::collections::BTreeSet<&'ast str>);
+
+impl<'ast> Visit<'ast> for BlockParamNames<'ast> {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        if is_scope_declaration(stmt) {
+            return;
+        }
+        match stmt {
+            Stmt::For { param, params, .. } => {
+                self.0
+                    .extend(param.iter().chain(params).map(String::as_str));
+            }
+            Stmt::If { binding_var, .. } => self.0.extend(binding_var.as_deref()),
+            _ => {}
+        }
+        walk_stmt(self, stmt);
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        if !is_code_object(expr) {
+            walk_expr(self, expr);
+        }
+    }
+
+    // A regex code block is a closure of its own.
+    fn visit_regex_node(&mut self, _node: &'ast RegexNode) {}
+}
+
 /// The variables the nested scopes of `stmts` declare and `stmts` itself does
 /// not.
 // Cost: O(n), n = size of `stmts`.
@@ -755,6 +795,60 @@ impl super::Compiler {
         let slots_idx = self.code.add_constant(Value::array(slots));
         self.code.emit(OpCode::SeedPackageBodySlots { slots_idx });
         true
+    }
+
+    /// Note that the scope open now is the own level of a package body whose
+    /// statements follow, or, with `in_try`, the one the region of the body's
+    /// `CATCH` is about to open. Returns the level noted before.
+    // Cost: O(1).
+    pub(super) fn enter_package_body_level(&mut self, in_try: bool) -> Option<PackageBodyLevel> {
+        let scopes = self.local_scopes.len();
+        self.package_body_level.replace(PackageBodyLevel {
+            scopes: scopes + usize::from(in_try),
+            own: 1 + usize::from(in_try),
+        })
+    }
+
+    /// When `stmt` is a statement of a package body, at its own level, and a
+    /// scope inside it declares a variable of the body again: emit the
+    /// `OpCode::ShadowedBodySlots` that publishes the body's. Returns its
+    /// slots constant, for the op after the statement. A file's routines
+    /// capture their variables instead (`vm_register_sub_ops.rs`).
+    // Cost: O(n), n = size of `stmt`, in a package body; O(1) elsewhere.
+    pub(super) fn publish_slots_stmt_shadows(&mut self, stmt: &Stmt) -> Option<u32> {
+        let level = self.package_body_level?;
+        if level.scopes != self.local_scopes.len()
+            || self.current_package == "GLOBAL"
+            || is_scope_declaration(stmt)
+        {
+            return None;
+        }
+        let mut names = names_nested_scopes_redeclare(std::slice::from_ref(stmt));
+        let mut params = BlockParamNames::default();
+        params.visit_stmt(stmt);
+        params.0.retain(|name| !names.contains(name));
+        names.extend(params.0);
+        let own = &self.local_scopes[level.scopes.saturating_sub(level.own)..];
+        let slots: Vec<Value> = names
+            .into_iter()
+            .filter(|name| {
+                own.iter()
+                    .rev()
+                    .find(|scope| scope.declares(name))
+                    .is_some_and(|scope| !scope.declares_our(name))
+            })
+            .filter_map(|name| self.local_map.get(name))
+            .map(|slot| Value::int(i64::from(*slot)))
+            .collect();
+        if slots.is_empty() {
+            return None;
+        }
+        let slots_idx = self.code.add_constant(Value::array(slots));
+        self.code.emit(OpCode::ShadowedBodySlots {
+            slots_idx,
+            publish: true,
+        });
+        Some(slots_idx)
     }
 
     /// Give the variables of a class or role body that a nested scope of the

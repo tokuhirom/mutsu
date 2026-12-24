@@ -359,6 +359,7 @@ impl Interpreter {
             | OpCode::SeedPackageBodySlots { .. }
             | OpCode::SetCurrentPackage { .. }
             | OpCode::SetPackageKind { .. }
+            | OpCode::ShadowedBodySlots { .. }
             | OpCode::Subst { .. }
             | OpCode::Take
             | OpCode::Transliterate { .. } => self.exec_ops_group_12(code, ip, compiled_fns),

@@ -5009,6 +5009,12 @@ pub enum OpCode {
     /// (an Array of Int) from the env by its name, so that the body's variable
     /// has a slot beside the nested one's (#23622). Stack: `[] → []`.
     SeedPackageBodySlots { slots_idx: u32 },
+    /// Before (`publish`) and after a statement of a package body that declares
+    /// variables of the body again in a scope of its own: put the body's, held
+    /// in the slots listed in the constant `slots_idx` (an Array of Int), in
+    /// the package's lexical store for the time being, where the body's
+    /// routines find them (#23667). Stack: `[] → []`.
+    ShadowedBodySlots { slots_idx: u32, publish: bool },
     /// Register a package name so it's accessible as a Package value.
     RegisterPackage { name_idx: u32 },
     /// Apply an `is` trait to an already registered type object.

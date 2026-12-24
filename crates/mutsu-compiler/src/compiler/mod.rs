@@ -1791,6 +1791,9 @@ pub struct Compiler {
     /// Names declared by the routines (method/sub bodies) enclosing the code
     /// being compiled; see `CompiledCode::routine_scoped_free`.
     pub routine_scoped_names: std::collections::HashSet<String>,
+    /// The own level of the package body being compiled inline
+    /// (`publish_slots_stmt_shadows`).
+    package_body_level: Option<body_scans::PackageBodyLevel>,
     /// The slots a declaration of this chunk took (`declare_local`).
     declared_slots: HashSet<u32>,
     /// The names this unit declares with `our` anywhere (`my_over_our.rs`);
@@ -2690,6 +2693,7 @@ impl Compiler {
             in_closure_body: false,
             lexically_in_routine: false,
             routine_scoped_names: std::collections::HashSet::new(),
+            package_body_level: None,
             declared_slots: HashSet::new(),
             unit_our_names: None,
             my_over_our: Default::default(),

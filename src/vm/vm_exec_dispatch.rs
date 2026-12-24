@@ -6916,6 +6916,11 @@ impl Interpreter {
                 )?;
             }
             // Cost: O(s), s = slots listed.
+            OpCode::ShadowedBodySlots { slots_idx, publish } => {
+                self.exec_shadowed_body_slots_op(code, *slots_idx, *publish);
+                *ip += 1;
+            }
+            // Cost: O(s), s = slots listed.
             OpCode::SeedPackageBodySlots { slots_idx } => {
                 for slot in code.const_int_list(*slots_idx) {
                     if let Some(value) = self.env().get(&code.locals[slot]).cloned() {

@@ -93,7 +93,9 @@ impl Compiler {
                 .cloned(),
         );
         let slots_opened = self.open_split_body_slots(body, lexicals);
-        if Self::has_catch_or_control(body) {
+        let has_handler = Self::has_catch_or_control(body);
+        let outer_level = self.enter_package_body_level(has_handler);
+        if has_handler {
             // A body `CATCH`/`CONTROL` handles the body's own exceptions, as
             // a block's does (#22352).
             self.compile_implicit_try_sunk(body);
@@ -103,6 +105,7 @@ impl Compiler {
                 self.compile_stmt_discarding_value(s);
             }
         }
+        self.package_body_level = outer_level;
         if slots_opened {
             self.pop_local_scope();
         }

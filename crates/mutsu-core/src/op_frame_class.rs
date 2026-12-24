@@ -488,6 +488,7 @@ impl OpCode {
             | OpCode::RegisterPackageStub { .. }
             | OpCode::ClearPackageStub { .. }
             | OpCode::SeedPackageBodySlots { .. }
+            | OpCode::ShadowedBodySlots { .. }
             | OpCode::SetCurrentPackage { .. }
             | OpCode::HyperMethodCall { .. }
             | OpCode::HyperOp { .. }

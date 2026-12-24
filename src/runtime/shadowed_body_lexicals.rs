@@ -68,4 +68,40 @@ impl Interpreter {
             }
         });
     }
+
+    /// `OpCode::ShadowedBodySlots`: the same for a statement of a package
+    /// body, which holds the body's variables in slots of the running frame.
+    // Cost: O(s), s = slots listed.
+    pub(crate) fn exec_shadowed_body_slots_op(
+        &mut self,
+        code: &CompiledCode,
+        slots_idx: u32,
+        publish: bool,
+    ) {
+        let package = self.current_package();
+        for slot in code.const_int_list(slots_idx) {
+            let bare = &code.locals[slot];
+            if !publish {
+                self.lexicals.package_lexicals_write(|table| {
+                    if let Some(store) = table.get_mut(&package) {
+                        store.remove(bare);
+                    }
+                });
+                continue;
+            }
+            // Declared further down.
+            if self.locals[slot].is_nil() {
+                continue;
+            }
+            let shared = share_body_static_scalar(bare, self.locals[slot].clone());
+            self.locals[slot] = shared.clone();
+            self.env.insert(bare.clone(), shared.clone());
+            self.lexicals.package_lexicals_write(|table| {
+                table
+                    .entry(package.clone())
+                    .or_default()
+                    .insert(bare.clone(), shared);
+            });
+        }
+    }
 }
