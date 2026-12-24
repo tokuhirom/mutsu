@@ -1888,7 +1888,7 @@ pub struct Compiler {
     call_result_methods: std::collections::HashMap<String, Expr>,
     /// The invocant temporaries of `$o.m ~~ s///` whose fallback form is being
     /// compiled (`expr_call_result`).
-    subst_invocants: std::collections::HashSet<String>,
+    subst_invocants: std::collections::HashMap<String, Expr>,
     /// ADR-0059: when true we are compiling the operand of `return-rw`, i.e. an
     /// expression that denotes a *storage location* the routine is handing to
     /// its caller, not a value. Every subscript on the path to that location is

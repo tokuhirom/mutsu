@@ -83,7 +83,6 @@ impl Interpreter {
         negate: bool,
         lhs: Option<&crate::opcode::SmartMatchLhs>,
         rhs_is_match_regex: bool,
-        lhs_is_literal: bool,
         rhs_pure_regex: bool,
         rhs_is_bare_topic: bool,
         compiled_fns: &CompiledFns,
@@ -322,19 +321,6 @@ impl Interpreter {
             &left,
             &right,
         );
-        // A destructive `s///`/`tr///` that actually matched against a string
-        // literal has no writable container to update, so Raku throws
-        // X::Assignment::RO (e.g. `'abc' ~~ s/b/g/`). A non-matching attempt is
-        // a no-op and does not throw.
-        if lhs_is_literal && (was_substitution || was_transliterate) && right.truthy() {
-            // Restore the topic before propagating the error.
-            if let Some(v) = saved_topic {
-                self.env_mut().insert_sym(topic, v);
-            } else {
-                self.env_mut().remove_sym(topic);
-            }
-            return Err(RuntimeError::assignment_ro(Some("Str")));
-        }
         // When the LHS alias *is* the topic itself (`$_ ~~ s///`), the
         // substitution-modified topic must persist — restoring `saved_topic`
         // below would clobber it. Skip the restore in that case.
@@ -361,23 +347,31 @@ impl Interpreter {
         // so the topic still holding the ENCLOSING value is not a modification:
         // treating it as one wrote that value into the LHS variable
         // (`@t.grep({ $obj !~~ $_ })` replaced `$obj` with each element).
-        let topic_modified = was_substitution
-            || was_transliterate
+        // A substitution that matched assigns even the same text, which a
+        // read-only left side refuses; one that did not match assigns nothing.
+        let topic_modified = ((was_substitution || was_transliterate) && right.truthy())
             || (!rhs_is_bare_topic
                 // The same word is the same value: the topic still holds
                 // the `left` this op installed (an O(1) check before the
                 // structural one, which compares a Str by its text).
                 && !(topic_after.same_binding(&left)
                     || crate::runtime::utils::values_identical(&topic_after, &left)));
-        if let Some(var_name) = lhs_var.filter(|_| topic_modified) {
-            self.smartmatch_lhs_writeback(
+        if let Some(var_name) = lhs_var.filter(|_| topic_modified)
+            && let Err(err) = self.smartmatch_lhs_writeback(
                 code,
                 var_name,
                 lhs_slot,
                 topic_cell,
                 topic_after.clone(),
                 lhs_is_topic,
-            );
+            )
+        {
+            if let Some(v) = saved_topic {
+                self.env_mut().insert_sym(topic, v);
+            } else {
+                self.env_mut().remove_sym(topic);
+            }
+            return Err(err);
         }
         // An accessor LHS (`$f.text ~~ s///`): Raku's substitution writes
         // through the container the rw accessor returns. mutsu's method calls

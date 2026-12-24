@@ -195,7 +195,7 @@ impl Interpreter {
                         None,
                         topic_after,
                         false,
-                    );
+                    )?;
                 }
             }
             match saved {
