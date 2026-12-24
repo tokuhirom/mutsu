@@ -542,6 +542,17 @@ fn rows_are_declared_by_rakudo() {
         // `is DEPRECATED` mixes a role declaring `DEPRECATED` into the
         // attribute; mutsu answers it on `Attribute` (ADR-11276 §9.161).
         .filter(|row| !(row.owner == "Attribute" && row.name == "DEPRECATED"))
+        // Likewise `is pure`, `is nodal`, `is hidden-from-backtrace` and `is
+        // DEPRECATED` each mix a method into the one routine they are applied
+        // to; mutsu answers it on `Routine` for a routine that has the trait
+        // only (#23411).
+        .filter(|row| {
+            !(row.owner == "Routine"
+                && matches!(
+                    row.name,
+                    "is-pure" | "nodal" | "is-hidden-from-backtrace" | "DEPRECATED"
+                ))
+        })
         // A shaped hash mixes in `Hash::Shaped`, which declares `shape`;
         // mutsu answers it on `Hash` for a shaped hash only (#19283).
         .filter(|row| !(row.owner == "Hash" && row.name == "shape"))
