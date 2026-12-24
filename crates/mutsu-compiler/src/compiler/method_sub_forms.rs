@@ -108,13 +108,16 @@ pub(super) fn lexical_method_routine(stmt: &Stmt) -> Option<Stmt> {
 
 /// Declare the `my`/`our` methods of a class or role body as routines. A `my
 /// method` is no method of the type, so its routine takes its place; an `our
-/// method` keeps its declaration. Whether there was one.
+/// method` keeps its declaration. In a role body (`in_role`) an `our method`
+/// is an error that names the method, so it gets no routine. Whether there was
+/// one.
 // Cost: O(n), n = the body's top-level statements and the methods copied.
-pub(super) fn add_method_sub_forms(body: &mut Vec<Stmt>) -> bool {
+pub(super) fn add_method_sub_forms(body: &mut Vec<Stmt>, in_role: bool) -> bool {
     let mut added = false;
     let mut at = 0;
     while at < body.len() {
-        if let Some(routine) = sub_form(&body[at]) {
+        let refused = in_role && matches!(&body[at], Stmt::MethodDecl { is_our: true, .. });
+        if !refused && let Some(routine) = sub_form(&body[at]) {
             added = true;
             if matches!(&body[at], Stmt::MethodDecl { is_my: true, .. }) {
                 body[at] = routine;
