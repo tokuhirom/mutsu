@@ -99,6 +99,7 @@ impl Interpreter {
                 *is_our,
                 None,
                 false,
+                crate::ast::parsed::RoutineSite::default(),
             );
             // Tell the in-sequence `RegisterProtoSub` that this key's proto is
             // its OWN prepass registration and not a redeclaration -- the same

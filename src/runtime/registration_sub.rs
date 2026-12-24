@@ -2607,6 +2607,7 @@ impl Interpreter {
         is_our: bool,
         compiled: Option<&std::sync::Arc<crate::compiled_lazy::LazyFn>>,
         is_lexical_hoist: bool,
+        site: crate::ast::parsed::RoutineSite,
     ) -> Result<(), RuntimeError> {
         if name.starts_with("infix:<") {
             // The dispatcher itself may answer for any operands.
@@ -2670,7 +2671,11 @@ impl Interpreter {
         if is_prepass_reregistration {
             self.env.remove(&prepass_marker);
         }
-        if !allow_lexical_shadow && !is_prepass_reregistration {
+        // The same declaration runs again when the body of its class does: once
+        // for the class's shell and once for each entry of the block around it.
+        let is_same_declaration = site.0 != 0
+            && self.types.routines().proto_sub_sites.get(&key) == Some(&site.0);
+        if !allow_lexical_shadow && !is_prepass_reregistration && !is_same_declaration {
             if self
                 .types.routines()
                 .functions
@@ -2713,7 +2718,11 @@ impl Interpreter {
         // Invalidate name-keyed resolution caches; the base-name key index
         // drops only the candidates removed (#12026).
         self.invalidate_fn_resolution_changing_keys(removed);
-        self.types.routines_mut().proto_subs_insert(key);
+        {
+            let mut routines = self.types.routines_mut();
+            routines.proto_sub_sites.insert(key.clone(), site.0);
+            routines.proto_subs_insert(key);
+        }
         let fq = self.current_package_qualified(name).to_string();
         // `proto bar {*}` declares an empty signature; record it so dispatch
         // can reject calls with arguments ("will never work with signature of
