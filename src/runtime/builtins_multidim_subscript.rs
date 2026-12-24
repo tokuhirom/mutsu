@@ -583,6 +583,11 @@ impl Interpreter {
         // auto-truncates at the array end: out-of-range indices are dropped rather
         // than reported as missing. An eager Range keeps missing elements.
         let mut truncate_oob = false;
+        let index = if subscript_is_positional == Some(false) {
+            index
+        } else {
+            self.resolved_slice_index(index, &target)?
+        };
         // A list-valued subscript (`@a[@b]`, `@a[(1,)]`, `@a[1..2]`, a Seq, ...)
         // is ALWAYS a slice and yields a list result, even for a single index —
         // `@a[@b]:!v` is `($T,)`, not the scalar `$T`. Only a bare scalar
@@ -828,6 +833,7 @@ impl Interpreter {
                 kind,
                 keep_missing,
                 (target_is_real_array && !delete_after).then_some(&target),
+                delete_after.then_some(&mut Default::default()),
             );
             return Ok(Value::array(out));
         }
@@ -883,15 +889,19 @@ impl Interpreter {
                 // the subscript value must be encoded the same way to find the
                 // entry; the *displayed* key is the original typed subscript.
                 let is_object_hash = map.key_type.is_some();
+                let mut deleted = rustc_hash::FxHashSet::default();
                 for idx in &indices {
                     let (key_str, key) = if is_object_hash {
                         (crate::runtime::utils::value_which_key(idx), idx.clone())
                     } else {
                         (idx.to_string_value(), subscript_key_value(idx))
                     };
-                    let exists = map.contains_key(&key_str);
+                    // A key deleted as it was read is gone the second time.
+                    let gone = delete_after && !deleted.insert(key_str.clone());
+                    let exists = !gone && map.contains_key(&key_str);
                     let mut value = map
                         .get(&key_str)
+                        .filter(|_| !gone)
                         .cloned()
                         .unwrap_or_else(|| missing_default.clone());
                     // ADR-0036 slice 2: a genuine backing Hash (not a QuantHash
@@ -995,6 +1005,9 @@ impl Interpreter {
     /// instead of the snapshot value, so the pair/list aliases the source
     /// array. `None` for an immutable source (List/Range/Seq) or a caller that
     /// only wants plain values (e.g. the `:delete` snapshot format above).
+    ///
+    /// `deleted` is the set of indices already reported when each index is
+    /// deleted as it is read: naming one again finds nothing there.
     pub(crate) fn format_positional_slice_level(
         data: &ArrayData,
         missing_value: PositionalMissing<'_>,
@@ -1002,6 +1015,7 @@ impl Interpreter {
         kind: &str,
         keep_missing: bool,
         live_target: Option<&Value>,
+        mut deleted: Option<&mut rustc_hash::FxHashSet<i64>>,
     ) -> Vec<Value> {
         let mut out = Vec::new();
         for idx in indices {
@@ -1013,12 +1027,21 @@ impl Interpreter {
                     kind,
                     keep_missing,
                     live_target,
+                    deleted.as_deref_mut(),
                 );
                 out.push(Value::array(sub_out));
                 continue;
             }
-            let (key, mut value, exists) =
+            let (key, mut value, mut exists) =
                 resolve_positional_scalar(data, missing_value, idx);
+            if exists
+                && let Some(deleted) = deleted.as_deref_mut()
+                && let ValueView::Int(i) = key.view()
+                && !deleted.insert(i)
+            {
+                value = missing_value.value_for(i);
+                exists = false;
+            }
             if !keep_missing && !exists {
                 continue;
             }

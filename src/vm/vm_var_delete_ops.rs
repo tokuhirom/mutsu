@@ -33,30 +33,6 @@ impl Interpreter {
         }
     }
 
-    /// Resolve WhateverCode indices for array deletion.
-    /// Converts `*-N` style closures to concrete integer indices.
-    fn resolve_delete_index_for_array(&mut self, idx: Value, container: &Value) -> Value {
-        let arr_len = match container.view() {
-            ValueView::Array(items, ..) => items.len(),
-            _ => return idx,
-        };
-        match idx.view() {
-            ValueView::Sub(data) => {
-                let len = arr_len as i64;
-                self.call_subscript_code(&data, len)
-            }
-            ValueView::Array(items, ..) => {
-                // Array of indices: resolve each element
-                let resolved: Vec<Value> = items
-                    .iter()
-                    .map(|v| self.resolve_delete_index_for_array(v.clone(), container))
-                    .collect();
-                Value::array(resolved)
-            }
-            _ => idx,
-        }
-    }
-
     /// Trim trailing "holes" from a named array variable after deletion.
     /// A hole is a deleted slot or an uninitialized `Package("Any")`/typed
     /// gap marker — the same predicate `ArrayData::hole_at` implements.
@@ -390,6 +366,10 @@ impl Interpreter {
             return Err(crate::vm::vm_var_ops::type_object_index_error());
         }
         let idx = if target_is_array {
+            let array = self
+                .place_env_get(place, &var_name)
+                .map_or(Value::NIL, Value::deref_container);
+            let idx = self.resolved_slice_index(idx, &array)?;
             crate::vm::vm_positional_index_key::positional_store_index(idx)?
         } else {
             idx
@@ -641,7 +621,7 @@ impl Interpreter {
             .or_else(|| self.var_default(&var_name).cloned());
         // Resolve WhateverCode indices (e.g. *-1) for array targets
         let idx = if let Some(container) = self.place_env_get(place, &var_name).cloned() {
-            self.resolve_delete_index_for_array(idx, &container)
+            self.resolved_slice_index(idx, &container)?
         } else {
             idx
         };
@@ -856,6 +836,7 @@ impl Interpreter {
             "v",
             true,
             None,
+            Some(&mut Default::default()),
         ));
         // Remove every leaf index through the shared flat-delete machinery.
         let mut leaves = Vec::new();

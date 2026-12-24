@@ -258,6 +258,7 @@ pub fn buf_type_alias(name: &str) -> Option<&'static str> {
         "buf64" => "Buf[uint64]",
         "utf8" => "Blob[uint8]",
         "utf16" => "Blob[uint16]",
+        "utf32" => "Blob[uint32]",
         _ => return None,
     })
 }

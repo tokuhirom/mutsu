@@ -454,7 +454,9 @@ impl Compiler {
         // When the left operand is a simple lvalue (`$a`, `@a`), the hyper
         // function-op binds each element `rw`; a mutating code-ref (`&[+=]`,
         // a `sub (\a,\b) { a = ... }`) must write the result back into the
-        // lvalue. Ask the VM to push the mutated left value, then store it.
+        // lvalue. Ask the VM to push the mutated left value, then store it,
+        // unless nothing was mutated: a store of the same value is refused
+        // where the name is bound to a List, as an `@` parameter can be.
         let writeback_target: Option<String> = match left {
             Expr::Var(name) => Some(name.clone()),
             Expr::ArrayVar(name) => Some(format!("@{}", name)),
@@ -468,7 +470,12 @@ impl Compiler {
             writeback: writeback_target.is_some(),
         });
         if let Some(name) = writeback_target {
+            let unchanged = self.code.emit(OpCode::JumpIfFalse(0));
             self.emit_set_named_var(&name);
+            let end = self.code.emit(OpCode::Jump(0));
+            self.code.patch_jump(unchanged);
+            self.code.emit(OpCode::Pop);
+            self.code.patch_jump(end);
         }
     }
 
