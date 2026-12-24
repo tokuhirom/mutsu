@@ -569,6 +569,7 @@ impl Compiler {
     /// (`frob();`) are excluded here: whether their value is a container
     /// depends on the callee, which `OpCode::SinkPopCall` asks at run time
     /// ([`Compiler::emit_sink_pop_call`], #11537).
+    // ast-walkers: allow -- a spine: follows the statement that makes the value
     pub(super) fn stmt_value_may_user_sink(expr: &Expr) -> bool {
         match expr {
             Expr::MethodCall { .. } => true,
@@ -625,6 +626,7 @@ impl Compiler {
     /// sigil-prefixed `Var` name is a synthetic bind-desugaring artifact (see
     /// `describe_useless`'s identical exclusion), not a user-written bare
     /// scalar — treated conservatively as forcing.
+    // ast-walkers: allow -- a spine: follows the statement that makes the value
     pub(super) fn stmt_value_is_bare_container_read(expr: &Expr) -> bool {
         match expr {
             // A bare `X does R;` statement mixes into its target and leaves
@@ -686,7 +688,9 @@ impl Compiler {
     /// assignment's value and DO throw a stored unhandled Failure
     /// (`%h{$k} = .UInt with "-1";` explodes in rakudo; the `if` form and the
     /// bare form do not — verified against raku 2026-08-09).
+    // ast-walkers: allow -- a spine: follows the statement that makes the value
     fn stmt_value_is_assignment(expr: &Expr) -> bool {
+        // ast-walkers: allow -- a spine: follows the statement that makes the value
         fn tail_is_assignment(stmts: &[Stmt]) -> bool {
             crate::ast::last_value_stmt(stmts, crate::ast::TailSkip::Markers).is_some_and(|s| {
                 match s {

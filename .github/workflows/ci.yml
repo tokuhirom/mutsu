@@ -345,10 +345,10 @@ jobs:
         run: make check-slow-path
 
       - name: No new hand-rolled AST walker
-        # A ratchet (ADR-0137): an analysis over a Stmt/Expr subtree implements
+        # A ban (ADR-0137): an analysis over a Stmt/Expr subtree implements
         # `crate::ast_visit::Visit` instead of a private recursive `match`
-        # whose `_ =>` arm silently skips forgotten variants. Per-file counts
-        # live in scripts/ast-walkers-baseline.txt and may go down, never up.
+        # whose `_ =>` arm silently skips forgotten variants. A walker the
+        # visitor cannot express says why in a comment above it.
         # Missing from this job when it was added, so main took six new
         # walkers unchecked. Self-tests its detector first.
         run: make check-ast-walkers

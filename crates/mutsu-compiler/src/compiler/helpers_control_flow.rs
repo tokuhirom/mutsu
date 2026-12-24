@@ -1807,6 +1807,7 @@ impl Compiler {
     /// unwinding the Rust call stack — the mechanism behind cross-frame
     /// resumable warns. Conservative: anything it does not recognise → false
     /// (falls back to the existing unwinding path).
+    // ast-walkers: allow -- classifies the arms of one CONTROL block; any other shape is unsafe
     fn control_block_is_resume_safe(stmts: &[Stmt]) -> bool {
         let meaningful: Vec<&Stmt> = stmts.iter().filter(|s| !s.is_marker()).collect();
         if meaningful.is_empty() {

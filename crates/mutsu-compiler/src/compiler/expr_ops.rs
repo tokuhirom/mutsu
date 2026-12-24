@@ -504,6 +504,7 @@ impl Compiler {
     }
 
     /// Compile MetaOp (Rop, Xop, Zop).
+    // ast-walkers: allow -- code generation: emits ops while it descends, it asks no question
     pub(super) fn compile_expr_meta_op(&mut self, meta: &str, op: &str, left: &Expr, right: &Expr) {
         // Every branch below dispatches on the *shape* of an operand — a literal
         // list of lvalues, a grouped declaration, an `xx` to thunk per element —

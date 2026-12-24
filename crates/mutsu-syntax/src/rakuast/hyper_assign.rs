@@ -165,6 +165,7 @@ pub(super) fn lower_assign_hyper(
 /// (`(my $a, my $b) »=» (1, 2)`) has nothing to read yet, and evaluating the
 /// declaration here would run it twice. Such a leaf stands in as a scalar
 /// placeholder, which is exactly what a freshly declared scalar contributes.
+// ast-walkers: allow -- a lowering of a hyper-assignment target list
 fn hyper_assign_shape(target: &Expr) -> Expr {
     match target {
         Expr::Grouped(inner) => hyper_assign_shape(inner),
@@ -176,6 +177,7 @@ fn hyper_assign_shape(target: &Expr) -> Expr {
     }
 }
 
+// ast-walkers: allow -- a lowering of a hyper-assignment target list
 fn lower_hyper_assign_target(target: Expr, source: Expr) -> Expr {
     match target {
         Expr::Grouped(inner) => lower_hyper_assign_target(*inner, source),

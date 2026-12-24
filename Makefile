@@ -160,11 +160,9 @@ check-slow-path:
 	python3 scripts/check-slow-path.py --self-test
 	python3 scripts/check-slow-path.py
 
-# Ratchet on hand-rolled recursive Stmt/Expr walkers (ADR-0137): an AST
-# analysis implements `crate::ast_visit::Visit` instead. Per-file counts live in
-# scripts/ast-walkers-baseline.txt and may go down, never up. Re-cut after
-# porting a walker:
-#   scripts/check-ast-walkers.py --update
+# Ban on hand-rolled recursive Stmt/Expr walkers (ADR-0137): an AST
+# analysis implements `crate::ast_visit::Visit` instead. One that the
+# visitor cannot express carries `// ast-walkers: allow -- <reason>` above it.
 check-ast-walkers:
 	python3 scripts/check-ast-walkers.py --self-test
 	python3 scripts/check-ast-walkers.py

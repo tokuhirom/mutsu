@@ -168,6 +168,7 @@ pub fn destructure_binds(
 /// The per-parameter reads of [`destructure_binds`], for a value already
 /// checked against the whole pattern.
 // Cost: O(p), p = sub-parameters, nested ones included.
+// ast-walkers: allow -- a lowering: builds bind statements, recursing over sub-parameters
 fn unpack_binds(
     target_name: &str,
     sub_params: &[crate::ast::ParamDef],
