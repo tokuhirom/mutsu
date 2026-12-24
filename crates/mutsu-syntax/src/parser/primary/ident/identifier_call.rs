@@ -265,6 +265,21 @@ fn split_dist_selectors_from_name(name: &str) -> (&str, String) {
     (name, String::new())
 }
 
+/// Where `delim` starts in `text`, a backslash keeping the character after it
+/// out of the search (`infix:<\>>(1, 2)`).
+// Cost: O(l), l = the length of `text` up to the delimiter.
+fn find_unescaped(text: &str, delim: &str) -> Option<usize> {
+    let mut chars = text.char_indices();
+    while let Some((at, c)) = chars.next() {
+        if c == '\\' {
+            chars.next();
+        } else if text[at..].starts_with(delim) {
+            return Some(at);
+        }
+    }
+    None
+}
+
 /// Find the `>` that closes a stash subscript whose body may contain a nested
 /// angle-bracket construct, such as `CORE::<&infix:<+>>`. The first `>` closes
 /// the inner `infix:<...>` name; it is not the end of the stash subscript.
@@ -741,8 +756,8 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                     ("<", ">")
                 };
                 let r = &r[delim_start.len()..];
-                if let Some(end_pos) = r.find(delim_end) {
-                    let op_name = &r[..end_pos];
+                if let Some(end_pos) = find_unescaped(r, delim_end) {
+                    let op_name = crate::parser::stmt::sub::unescape_operator_symbol(&r[..end_pos]);
                     let name_rest = &r[end_pos + delim_end.len()..];
                     let full_name = Symbol::intern(&format!("{}:<{}>", name, op_name));
                     // Check if followed by (args)
