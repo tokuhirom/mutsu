@@ -1,0 +1,47 @@
+//! Whether a `succeed` has a `when` clause to leave.
+//!
+//! As for `next`/`last` (`loop_handler_depth`), the question is dynamic: a
+//! `succeed` in a routine called from a `when` body ends that clause, while one
+//! that runs under no `when`/`default` body is a catchable `X::ControlFlow`,
+//! "succeed without when clause", at the point it is raised. A `given` alone is
+//! not a clause.
+//!
+//! Only an explicit `succeed` asks. The signal a clause raises when its own
+//! body completes is the clause's, and needs no enclosing one.
+
+use std::cell::Cell;
+
+use crate::value::{Control, RuntimeError, Value};
+
+thread_local! {
+    static WHEN_CLAUSE_DEPTH: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Marks the dynamic extent of a `when`/`default` body until dropped.
+pub(crate) struct WhenClauseGuard;
+
+impl WhenClauseGuard {
+    // Cost: O(1).
+    pub(crate) fn new() -> Self {
+        WHEN_CLAUSE_DEPTH.with(|d| d.set(d.get() + 1));
+        Self
+    }
+}
+
+impl Drop for WhenClauseGuard {
+    fn drop(&mut self) {
+        WHEN_CLAUSE_DEPTH.with(|d| d.set(d.get().saturating_sub(1)));
+    }
+}
+
+/// What an explicit `succeed` raises: the signal carrying `value` under a
+/// `when`/`default` body, the catchable `X::ControlFlow` otherwise.
+// Cost: O(1).
+pub(crate) fn succeed_error(value: Option<Value>) -> RuntimeError {
+    if WHEN_CLAUSE_DEPTH.with(Cell::get) == 0 {
+        return RuntimeError::control_flow_illegal(Control::Succeed, "succeed", "when clause");
+    }
+    let mut signal = RuntimeError::succeed_signal();
+    signal.return_value = value;
+    signal
+}

@@ -5581,7 +5581,7 @@ impl Interpreter {
             }
             // Cost: O(1).
             OpCode::Succeed => {
-                return Err(RuntimeError::succeed_signal());
+                return Err(crate::runtime::when_clause_depth::succeed_error(None));
             }
             // Cost: O(1).
             OpCode::ReactDone => {

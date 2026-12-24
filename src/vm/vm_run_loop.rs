@@ -531,6 +531,11 @@ impl Interpreter {
     pub(crate) fn with_nested_registers<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
         // GC safepoint (§9.2a `nested_run`): the nested-VM entry boundary.
         crate::vm::vm_poll::poll(crate::gc::SafepointKind::NestedRun, 0);
+        // Read-only marks are kept by bare name, so a `my $p` in the nested
+        // code lifts the mark of an outer read-only `$p`. The scope puts back
+        // what the run changed, once per run and not per loop iteration
+        // (#23433).
+        let _readonly_guard = crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(self);
         // Save the per-execution registers (the fields `Interpreter::new` initializes
         // fresh) and reset them to their fresh-Interpreter defaults for the nested run.
         let saved_stack = std::mem::take(&mut self.stack);
