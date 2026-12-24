@@ -4,7 +4,7 @@ use Test;
 # for a Str with an Int position (or none), the Cool ones for the rest.
 # Measured against rakudo 2026.12.
 
-plan 36;
+plan 39;
 
 sub fails-oor(&code, $method, $got, $range, $desc) {
     my $f = code();
@@ -73,3 +73,12 @@ is "abcaBc".index("B", 2, :i), 4, ':i applies to one needle with a position';
 # The subs
 is index("abcabc", <c b>.Seq), 1, 'sub index, Seq';
 is rindex("a1b2", 1..2), 3, 'sub rindex, Range';
+
+{
+    my $item = [<c b>];
+    is "abcabc".index($item, 3), 4, 'an itemized Array is still a list';
+    my $seq := <c b>.Seq;
+    "abc".index($seq);
+    is-deeply $seq.List, <c b>, 'a Seq of needles stays readable';
+    is "abcabc".index("a", <2>), 3, 'an allomorph position';
+}

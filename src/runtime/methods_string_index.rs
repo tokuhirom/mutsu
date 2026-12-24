@@ -56,8 +56,10 @@ fn no_candidate_error(
     let profile = positional
         .iter()
         .map(|v| {
-            let smiley = if undefined(v) { "U" } else { "D" };
-            format!("{}:{smiley}", crate::value::type_name::value_type_name(v))
+            match v.view() {
+                ValueView::Package(name) => format!("{name}:U"),
+                _ => format!("{}:D", crate::value::type_name::value_type_name(v)),
+            }
         })
         .collect::<Vec<_>>()
         .join(", ");
@@ -110,12 +112,14 @@ impl Interpreter {
         let needles = match needle {
             None => vec![String::new()],
             Some(needle) if listed => {
+                // `@needles` binds a `Seq` through its `.cache`, which stays
+                // readable for the caller.
                 let list = if self.type_matches_value("Positional", &needle) {
                     needle
                 } else {
-                    self.coerce_positional_bind_failover(needle)?
+                    self.call_method_with_values(needle, "cache", vec![])?
                 };
-                crate::runtime::value_to_list(&list)
+                crate::runtime::utils::value_to_list_for_receiver(&list)
                     .iter()
                     .map(|v| self.search_needle_str(v))
                     .collect::<Result<_, _>>()?
@@ -123,7 +127,8 @@ impl Interpreter {
             Some(needle) => vec![self.search_needle_str(&needle)?],
         };
         let pos = match pos {
-            Some(pos) if !int_pos => {
+            // An allomorph (`<2>`) is an `Int` that still has to be unwrapped.
+            Some(pos) if !int_pos || pos.is_mixin_value() => {
                 let pos = self.call_method_with_values(pos, "Int", vec![])?;
                 Some(Self::sink_failure_to_error(pos)?)
             }

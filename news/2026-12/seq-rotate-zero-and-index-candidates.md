@@ -8,3 +8,7 @@ out of range. Is: -1, should be in 0..3", and a position that is not a number
 dies instead of counting as 0.
 
 `rotate($seq, $n)` called as a sub also works; it answered `Nil`.
+
+`10**30 ~~ 1e30` is `True` now, as `10**30 == 1e30` already was: a smartmatch
+against a number compares an integer or rational too big for a native int the
+way `==` does.
