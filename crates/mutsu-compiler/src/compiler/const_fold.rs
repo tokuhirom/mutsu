@@ -65,6 +65,9 @@ pub struct FoldCtx {
     saw_operator_decl: AtomicBool,
     /// At least one expression was folded in this unit.
     folded: AtomicBool,
+    /// The assignment operators (`infix:<+=>`) declared somewhere in this unit:
+    /// those are not derived from the operator under the `=`.
+    declared_assign_operators: std::sync::Mutex<Vec<String>>,
 }
 
 /// `MUTSU_CONST_FOLD=0` turns folding off process-wide (A/B benchmarking and
@@ -80,7 +83,37 @@ impl FoldCtx {
             enabled: AtomicBool::new(folding_allowed()),
             saw_operator_decl: AtomicBool::new(false),
             folded: AtomicBool::new(false),
+            declared_assign_operators: Default::default(),
         }
+    }
+
+    /// The context of the second pass over a unit `self` folded too much of.
+    pub fn for_retry(&self, refold: bool) -> Self {
+        let retry = if refold {
+            Self::disabled()
+        } else {
+            Self::enabled()
+        };
+        *retry.assign_operators() = std::mem::take(&mut *self.assign_operators());
+        retry
+    }
+
+    fn assign_operators(&self) -> std::sync::MutexGuard<'_, Vec<String>> {
+        self.declared_assign_operators
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Whether the assignment operator `name` (`infix:<+=>`) is the one derived
+    /// from `infix:<+>`. Relying on it counts as a fold: a declaration further
+    /// down asks for the second pass.
+    // Cost: O(d), d = assignment operators declared in the unit.
+    pub fn derives_assign_operator(&self, name: &str) -> bool {
+        self.note_folded();
+        !self
+            .assign_operators()
+            .iter()
+            .any(|declared| declared == name)
     }
 
     pub fn is_enabled(&self) -> bool {
@@ -92,6 +125,7 @@ impl FoldCtx {
             enabled: AtomicBool::new(false),
             saw_operator_decl: AtomicBool::new(false),
             folded: AtomicBool::new(false),
+            declared_assign_operators: Default::default(),
         }
     }
 
@@ -364,6 +398,11 @@ impl Compiler {
     pub(super) fn note_operator_decl(&self, name: &str) {
         if declares_operator(name) {
             self.fold_ctx.note_operator_decl();
+            if super::assign_operator_routine::declares_assign_operator(name) {
+                self.fold_ctx
+                    .assign_operators()
+                    .push(name.trim_start_matches('&').to_string());
+            }
         }
     }
 }

@@ -96,6 +96,12 @@ impl Compiler {
                 dwim_left,
                 dwim_right,
             } => {
+                // `@a >>[&infix:<+=>]>> 1` is `@a >>[+=]>> 1`.
+                if let Some(op) = self.derived_assign_operator(func_name) {
+                    let op = format!("{op}=");
+                    self.compile_expr_hyper_op(&op, left, right, *dwim_left, *dwim_right);
+                    return;
+                }
                 self.compile_expr_hyper_func_op(func_name, left, right, *dwim_left, *dwim_right);
             }
             Expr::MetaOp {
@@ -563,9 +569,13 @@ impl Compiler {
                 Expr::Grouped(_) => Self::per_element_thunks(right),
                 _ => None,
             };
-            let short_circuits =
-                matches!(op, "and" | "&&" | "or" | "||" | "//" | "andthen" | "orelse");
-            if short_circuits && (thunks.is_some() || op == "andthen") {
+            let short_circuits = matches!(
+                op,
+                "and" | "&&" | "or" | "||" | "//" | "andthen" | "orelse" | "notandthen"
+            );
+            // The ones that answer `Empty` for a pair add nothing for it.
+            let drops_pairs = matches!(op, "andthen" | "notandthen");
+            if short_circuits && (thunks.is_some() || drops_pairs) {
                 let thunked = thunks.is_some();
                 let rewritten = Expr::Call {
                     name: Symbol::intern("__mutsu_metaop_shortcircuit"),
@@ -817,7 +827,7 @@ impl Compiler {
     /// junction operators, the set operators and the list forms of `Z` / `X`.
     // Cost: O(1).
     fn is_reversible_list_op(op: &str) -> bool {
-        matches!(op, "|" | "&" | "^")
+        matches!(op, "|" | "&" | "^" | ",")
             || op.starts_with(['Z', 'X'])
             || matches!(op, "(|)" | "(&)" | "(-)" | "(^)" | "(+)" | "(.)")
             || matches!(
