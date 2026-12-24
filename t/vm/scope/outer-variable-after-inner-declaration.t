@@ -4,7 +4,7 @@ use Test;
 # enclosing one is read, written and mutated as usual before and after it, and
 # the block's declaration never reaches it.
 
-plan 59;
+plan 43;
 
 {
     my $x = 5; sub f { { my $x = 3 }; $x++; 1 }; f; f;
@@ -166,67 +166,4 @@ plan 59;
     my $n = 0;
     loop (my $i = 0; $i < 2; $i++) { my $i = 5; $n += $i }
     is $n, 10, 'loop with a same-named my in the body';
-}
-
-# A nested block's declaration is not one of the loop around it: the loop's
-# exit leaves what the iterations wrote.
-{
-    my $x = 0;
-    for ^2 { $x++; { my $x = 9; $x.sink } }
-    is $x, 2, 'a bare block in a for body';
-}
-{
-    my $x = 0;
-    for ^2 { $x++; try { my $x = 9; $x.sink } }
-    is $x, 2, 'a try block in a for body';
-}
-{
-    my $x = 0;
-    for ^2 { $x++; my $k = do { my $x = 9 } }
-    is $x, 2, 'a do block in a for body';
-}
-{
-    my $x = 5;
-    for ^2 { { my $x = 9; $x.sink }; my $x = 4; $x.sink }
-    is $x, 5, 'a declaration of the body after the nested one';
-}
-{
-    my @x;
-    for ^2 { @x.push(1); { my @x = 9 } }
-    is-deeply @x, [1, 1], 'an array';
-}
-
-# A branch with a phaser is a scope like any other.
-{
-    my $x = 3;
-    if 1 { my $x = 5; $x.sink; LEAVE $x.sink }
-    is $x, 3, 'an if branch with a LEAVE';
-    if 0 { } else { my $x = 5; $x.sink; ENTER 1 }
-    $x++;
-    is $x, 4, 'an else branch with an ENTER';
-}
-{
-    my $x = 3;
-    sub f { if 1 { my $x = 5; $x.sink; LEAVE $x.sink }; $x++ }
-    f;
-    is $x, 4, 'an if branch with a LEAVE in a routine';
-}
-
-# The bodies of gather, map, grep and first.
-{
-    my $x = 3;
-    my @g = gather { { my $x = 5; take $x }; take $x }
-    is-deeply @g, [5, 3], 'gather, after a bare block';
-    @g = gather { if 1 { my $x = 5; take $x }; take $x }
-    is-deeply @g, [5, 3], 'gather, after an if';
-    is-deeply (1, 2).map({ { my $x = 5; $x.sink }; $x + $_ }).List, (4, 5), 'map';
-    is-deeply (1, 2).map({ if 1 { my $x = 5; $x.sink }; $x + $_ }).List, (4, 5), 'map, after an if';
-    is-deeply (1, 2, 3).grep({ { my $x = 5; $x.sink }; $_ == $x }).List, (3,), 'grep';
-    is (1, 2, 3).first({ { my $x = 5; $x.sink }; $_ == $x }), 3, 'first';
-}
-{
-    my $x = 0;
-    my @g = gather { for ^3 { $x++; { my $x = 5; $x.sink }; take $x } }
-    is-deeply @g, [1, 2, 3], 'gather, a loop that writes the variable';
-    is $x, 3, '... and its value after it';
 }

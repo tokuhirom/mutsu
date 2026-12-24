@@ -815,15 +815,6 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
         let facts = code.block_range_facts(*ip, bounds[6] as usize);
-        // The names the enclosing loop's body declares too.
-        let loop_declared: Vec<Symbol> = match self.topic_state.loop_local_vars.last() {
-            Some(set) => facts
-                .declared_names
-                .iter()
-                .filter_map(|&(name, _)| set.contains(&name).then_some(name))
-                .collect(),
-            None => Vec::new(),
-        };
         let nested =
             self.open_nested_declarations(facts.declared_names.iter().map(|&(name, _)| name));
         let result = self.exec_block_scope_op_inner(
@@ -833,7 +824,6 @@ impl Interpreter {
             decont_result,
             ip,
             compiled_fns,
-            &loop_declared,
         );
         self.close_nested_declarations(nested);
         result
@@ -850,7 +840,6 @@ impl Interpreter {
     // miss, R = routine-registry entries). The alias sync is O(min(a, A)), a =
     // `:=` alias keys the program has ever bound, A = alias keys this chunk's
     // slots carry (`sync_block_exit_alias_targets`).
-    #[allow(clippy::too_many_arguments)]
     fn exec_block_scope_op_inner(
         &mut self,
         code: &CompiledCode,
@@ -859,7 +848,6 @@ impl Interpreter {
         decont_result: bool,
         ip: &mut usize,
         compiled_fns: &CompiledFns,
-        loop_declared: &[Symbol],
     ) -> Result<(), RuntimeError> {
         let [
             pre_end,
@@ -1388,7 +1376,6 @@ impl Interpreter {
                 // above: only a genuine block-local `my $*x` (in
                 // `block_declared`) reverts; a plain write-through propagates.
                 let is_block_declared = block_declared.contains(&sym);
-                let loop_declares = loop_declared.contains(&sym);
                 for &idx in code.local_slots_of(sym) {
                     let idx = idx as usize;
                     if state_slots.contains(&idx) {
@@ -1414,11 +1401,6 @@ impl Interpreter {
                             }
                             self.locals[idx] = Value::NIL;
                         } else if protected_slots.contains(&(sym, idx as u32)) {
-                            continue;
-                        } else if loop_declares && !self.locals[idx].is_nil() {
-                            // Env holds what the enclosing loop's body declared
-                            // under the name in its previous iteration, not the
-                            // enclosing variable of this slot.
                             continue;
                         } else {
                             if self.retain_inline_handler_slot_write(

@@ -17,10 +17,6 @@ use super::*;
 #[derive(Default)]
 pub(crate) struct LoopLocals {
     names: NameSet,
-    /// The names declared in a slot of their own while no other slot of the
-    /// frame held the enclosing variable: they hide it in env only, and the
-    /// scope's exit leaves the slots.
-    pub(crate) env_only: NameSet,
     /// The mark of each declared name before its first declaration. A
     /// declaration that touches no mark (a plain `my $x` whose slot is its only
     /// home, of a name nothing marked) is left out.
