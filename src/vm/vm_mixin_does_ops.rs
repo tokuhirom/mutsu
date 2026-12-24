@@ -264,6 +264,8 @@ impl Interpreter {
         right: Value,
         tuple: bool,
     ) -> Result<Value, RuntimeError> {
+        // `@a.VAR does R`
+        let left = self.aggregate_of_reflection(&left).unwrap_or(left);
         // `(role :: { ... })` on the RHS is the individual parametric role, not
         // the group; composition is group-keyed throughout, so narrow it back.
         let right = self.types.normalize_role_type_object(&right);
@@ -404,7 +406,8 @@ impl Interpreter {
         if crate::value::attribute_class::is_composed_meta_object(&result)
             && self.types.trait_capture.key.is_some()
         {
-            self.types.trait_capture.value = Some(result.clone());
+            let bound = Self::composed_aggregate_node_value(&result);
+            self.types.trait_capture.value = Some(bound.unwrap_or_else(|| result.clone()));
             // Separately: capture this specific `does`'s result as the
             // ATTRIBUTE's own value only when it is not itself a `$class.HOW`
             // mixin (see `TraitWritebackCapture::attr_value`'s doc comment).
