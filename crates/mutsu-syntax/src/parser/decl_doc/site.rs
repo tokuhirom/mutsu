@@ -5,6 +5,7 @@ use crate::ast::Stmt;
 use crate::ast::parsed::ParsedStmt;
 
 /// What a statement declares, if it is a documentable declaration.
+// ast-walkers: allow -- a spine: follows a wrapper to the declaration it ends with
 pub(super) fn stmt_ident(stmt: &Stmt) -> Option<(SiteIdent, bool)> {
     let routine = |name: &crate::symbol::Symbol, callable, multi, proto| SiteIdent::Routine {
         name: name.resolve(),

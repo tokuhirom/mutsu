@@ -1,6 +1,7 @@
 # ADR-22200: A method's typed parameters are resolved once per routine
 
-- **Status**: Proposed (2026-12-14)
+- **Status**: Accepted (maintainer decision 2026-12-25, after the fact: implemented, #22200 closed
+  2026-12-14; proposed 2026-12-14)
 - Related: #22200 (the carrier), #21074 (the benchmarks that found it),
   ADR-21102 (the same cache for a routine's return type, whose argument this
   extends), #17331 (the instance type-check memo).

@@ -41,7 +41,8 @@ impl Interpreter {
     /// key's WHICH or encoded form, not by its string value, so a delete
     /// through a `$` holding it (no variable metadata, unlike the named op)
     /// must look it up the same way.
-    // Cost: O(k) for the key's WHICH/encoding, k = size of the key.
+    // Cost: O(k) for the WHICH/encoding, k = size of the key (of a slice: of
+    // all its keys).
     pub(super) fn object_hash_delete_key(&mut self, target: &Value, idx: Value) -> Value {
         let ValueView::Hash(map) = target.view() else {
             return idx;
@@ -49,10 +50,20 @@ impl Interpreter {
         if map.key_type.is_none()
             || matches!(
                 idx.view(),
-                ValueView::Whatever | ValueView::Nil | ValueView::Array(..) | ValueView::Package(_)
+                ValueView::Whatever | ValueView::Nil | ValueView::Package(_)
             )
         {
             return idx;
+        }
+        // A slice names one entry per element.
+        if let ValueView::Array(keys, kind) = idx.view()
+            && !kind.is_itemized()
+        {
+            let stored = keys
+                .iter()
+                .map(|key| self.object_hash_delete_key(target, key.deref_container()))
+                .collect();
+            return Value::array(stored);
         }
         let which = self.which_key(&idx);
         if map.contains_key(&which) {

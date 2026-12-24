@@ -1,4 +1,5 @@
-//! The methods of `Date` and `DateTime` on their type objects (#23634).
+//! The methods of `Date`, `DateTime`, `Instant` and `Duration` on their type
+//! objects (#23634, #23740).
 //!
 //! Rakudo reads an attribute there (`Date.year`), refuses the invocant of a
 //! `:D` method (`Date.day-of-week`) or finds no `multi` candidate
@@ -30,6 +31,20 @@ const READERS: &[&str] = &[
 /// Those of `DateTime` alone.
 const DATETIME_READERS: &[&str] = &["hour", "minute", "second", "timezone"];
 
+/// [`refusal`] for `Instant` and `Duration`.
+// Cost: O(1).
+fn moment_refusal(core: &str, type_name: &str, method: &str) -> Option<RuntimeError> {
+    match (core, method) {
+        (_, "to-nanos") | ("Instant", "tai" | "to-posix") => {
+            Some(crate::runtime::undefined_numeric::no_attributes(type_name))
+        }
+        ("Instant", "Date") | ("Duration", "tai") => Some(
+            crate::runtime::undefined_numeric::wants_defined(core, type_name, method),
+        ),
+        _ => None,
+    }
+}
+
 /// What `method` dies with on the type object `type_name`, a `Date` or a
 /// `DateTime` whose class is `core`. `None` for a method that answers, or
 /// that the type does not have.
@@ -43,6 +58,7 @@ pub(crate) fn refusal(
     let is_datetime = match core {
         "DateTime" => true,
         "Date" => false,
+        "Instant" | "Duration" => return moment_refusal(core, type_name, method),
         _ => return None,
     };
     if READERS.contains(&method) || (is_datetime && DATETIME_READERS.contains(&method)) {

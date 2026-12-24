@@ -846,6 +846,7 @@ fn reassociate_fat_arrow(pair: Expr) -> Expr {
     reassociate_fat_arrow_operand(*left, *right)
 }
 
+// ast-walkers: allow -- a rewrite along the right spine of a loose-logical chain
 fn reassociate_fat_arrow_operand(left: Expr, value: Expr) -> Expr {
     match left {
         Expr::Binary {

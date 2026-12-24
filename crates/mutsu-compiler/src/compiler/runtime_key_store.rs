@@ -110,7 +110,7 @@ impl Compiler {
             "CALLERS::" if block_caller => (0, innermost.checked_sub(1)?),
             _ => {
                 let (rest, depth) = Self::parse_outer_prefix(stash)?;
-                let scope = innermost.checked_sub(depth)?;
+                let scope = innermost.checked_sub(self.written_outer_depth("", depth))?;
                 if !rest.is_empty() {
                     return None;
                 }

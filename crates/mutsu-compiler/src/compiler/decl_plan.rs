@@ -244,6 +244,7 @@ impl Compiler {
     /// Lower a `SubDecl` into the declaration-plan pool, compiling its
     /// declaration-time expressions (computed name, custom-trait arguments) into
     /// child chunks first.
+    // ast-walkers: allow -- code generation: lowers a declaration and the ones nested in it
     pub fn add_sub_decl_plan(&mut self, stmt: &Stmt, pass: crate::ast::DeclPass) -> u32 {
         let Stmt::SubDecl {
             name_expr,
@@ -341,6 +342,7 @@ impl Compiler {
     }
 
     /// [`Self::add_sub_decl_plan`] for a class declaration.
+    // ast-walkers: allow -- code generation: lowers a declaration and the ones nested in it
     pub fn add_class_decl_plan(&mut self, stmt: &Stmt, pass: crate::ast::DeclPass) -> u32 {
         let expanded = Self::with_expression_methods(stmt);
         let stmt = expanded.as_ref().unwrap_or(stmt);
@@ -1039,6 +1041,7 @@ impl Compiler {
 
     /// [`Self::add_sub_decl_plan`] for a role declaration. A role's name is
     /// always compile-time known, so only its trait arguments are lowered.
+    // ast-walkers: allow -- code generation: lowers a declaration and the ones nested in it
     pub fn add_role_decl_plan(&mut self, stmt: &Stmt, pass: crate::ast::DeclPass) -> u32 {
         let expanded = Self::with_expression_methods(stmt);
         let stmt = expanded.as_ref().unwrap_or(stmt);

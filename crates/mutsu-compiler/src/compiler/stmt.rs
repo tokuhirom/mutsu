@@ -5,7 +5,6 @@ use crate::ast::var_marks::TermMark;
 use crate::symbol::Symbol;
 use crate::value::LiteralValueExt;
 use crate::value::RegexLitValueExt;
-use crate::value::ValueView;
 
 mod default;
 mod sink_bind;
@@ -159,41 +158,6 @@ impl Compiler {
         }
     }
 
-    fn regex_match_returns_multiple(expr: &Expr) -> bool {
-        let Expr::Binary { op, right, .. } = expr else {
-            return false;
-        };
-        if !matches!(op, TokenKind::SmartMatch | TokenKind::BangTilde) {
-            return false;
-        }
-        let regex = match right.as_ref() {
-            Expr::MatchRegex(v) => v,
-            Expr::Literal(v) => match v.as_regex() {
-                Some(lit) => lit,
-                None => {
-                    return matches!(
-                        v.to_value().view(),
-                        ValueView::RegexWithAdverbs(a)
-                            if a.global || a.overlap || a.exhaustive || a.repeat.is_some()
-                    );
-                }
-            },
-            Expr::RegexLiteral { value, .. } => value,
-            Expr::MatchRegexTree { value, .. } => value,
-            // `:x` is evaluated where the match runs, so its presence is in
-            // the expression, not on the value.
-            Expr::MatchRegexDynamicAdverbs {
-                x_expr: Some(_), ..
-            } => return true,
-            Expr::MatchRegexDynamicAdverbs { value, .. } => value,
-            _ => return false,
-        };
-        // `:x` is never on a literal: it rides as an expression.
-        regex
-            .adverbs()
-            .is_some_and(|a| a.global || a.overlap || a.exhaustive)
-    }
-
     /// Returns true if the expression contains a state variable declaration at
     /// its OWN block level. Used to decide whether `StateVarInitGuard` can
     /// safely skip evaluation of a state variable's RHS initializer, and
@@ -284,13 +248,6 @@ impl Compiler {
             && crate::ast::subscript_adverb::subscript_what(target, index) == "slice"
         {
             self.mark_trailing_index_as_invocant_ref(expr, false, true, false);
-        }
-        if !name.starts_with('@')
-            && !name.starts_with('%')
-            && !name.starts_with('&')
-            && Self::regex_match_returns_multiple(expr)
-        {
-            self.code.emit(OpCode::ScalarizeRegexMatchResult);
         }
         self.emit_array_target_itemize(name, expr);
     }
@@ -569,6 +526,7 @@ impl Compiler {
     /// (`frob();`) are excluded here: whether their value is a container
     /// depends on the callee, which `OpCode::SinkPopCall` asks at run time
     /// ([`Compiler::emit_sink_pop_call`], #11537).
+    // ast-walkers: allow -- a spine: follows the statement that makes the value
     pub(super) fn stmt_value_may_user_sink(expr: &Expr) -> bool {
         match expr {
             Expr::MethodCall { .. } => true,
@@ -625,6 +583,7 @@ impl Compiler {
     /// sigil-prefixed `Var` name is a synthetic bind-desugaring artifact (see
     /// `describe_useless`'s identical exclusion), not a user-written bare
     /// scalar — treated conservatively as forcing.
+    // ast-walkers: allow -- a spine: follows the statement that makes the value
     pub(super) fn stmt_value_is_bare_container_read(expr: &Expr) -> bool {
         match expr {
             // A bare `X does R;` statement mixes into its target and leaves
@@ -686,7 +645,9 @@ impl Compiler {
     /// assignment's value and DO throw a stored unhandled Failure
     /// (`%h{$k} = .UInt with "-1";` explodes in rakudo; the `if` form and the
     /// bare form do not — verified against raku 2026-08-09).
+    // ast-walkers: allow -- a spine: follows the statement that makes the value
     fn stmt_value_is_assignment(expr: &Expr) -> bool {
+        // ast-walkers: allow -- a spine: follows the statement that makes the value
         fn tail_is_assignment(stmts: &[Stmt]) -> bool {
             crate::ast::last_value_stmt(stmts, crate::ast::TailSkip::Markers).is_some_and(|s| {
                 match s {
@@ -3452,7 +3413,9 @@ impl Compiler {
                 {
                     self.emit_readonly_param_cell_for(name);
                 }
-                if self.return_is_routine()
+                if self.in_routine_entry_phaser {
+                    self.code.emit(OpCode::ReturnFromNonRoutine(false, false));
+                } else if self.return_is_routine()
                     && self.definite_return_marks_nested
                     && !self.routine_top_stmt
                 {
@@ -3495,7 +3458,8 @@ impl Compiler {
                 });
             }
             Stmt::Fail(expr)
-                if self.fatal_call_name(crate::sym!("fail")) != crate::sym!("fail") =>
+                if self.in_routine_entry_phaser
+                    || self.fatal_call_name(crate::sym!("fail")) != crate::sym!("fail") =>
             {
                 self.compile_stmt(&Stmt::Die(expr.clone()));
             }
@@ -4320,9 +4284,11 @@ impl Compiler {
                 } else if Self::branch_declares_block_local(body) {
                     self.compile_block_local_branch(body);
                 } else {
+                    let saved_scope = self.push_dynamic_scope_lexical();
                     for s in body {
                         self.compile_stmt(s);
                     }
+                    self.pop_dynamic_scope_lexical(saved_scope);
                 }
                 self.code.patch_body_end(idx);
             }

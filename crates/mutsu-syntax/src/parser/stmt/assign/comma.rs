@@ -224,6 +224,7 @@ fn is_sequence_binary(expr: &Expr) -> bool {
 /// `$[1], -> @p {...} ... * ==> f()` is `(($[1], -> @p {...}) ... *) ==> f()`. The
 /// comma-list splitter sees the whole `-> @p {...} ... * ==> f()` as one element, so
 /// the sequence to merge into is one level down, under the feed's source.
+// ast-walkers: allow -- a rewrite along the source spine of a feed
 fn merge_seeds_into_sequence(last: &Expr, seeds: &[Expr]) -> Option<Expr> {
     match last {
         Expr::Binary {

@@ -94,6 +94,7 @@ pub(crate) fn declare(
                 .map(crate::opcode::DeclTraitArg::Literal),
             captured_env: None,
             captured_unit: None,
+            role_param_bindings: None,
             declaring_package: None,
             is_rw: false,
             is_required: None,

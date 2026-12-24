@@ -10,6 +10,7 @@ use super::assignment_ro_expr;
 use crate::ast::{Expr, Stmt};
 use crate::parser::method_lvalue_target_name;
 
+// ast-walkers: allow -- a spine: unwraps the grouping of an lvalue
 pub fn unwrap_grouped_lvalue(target: Expr) -> Expr {
     match target {
         Expr::Grouped(inner) => unwrap_grouped_lvalue(*inner),
@@ -25,6 +26,7 @@ pub fn unwrap_grouped_lvalue(target: Expr) -> Expr {
     }
 }
 
+// ast-walkers: allow -- a lowering: builds the assignment to a target
 pub fn assign_to_target_expr(target: Expr, value: Expr) -> Expr {
     let target = match temporized_lvalue(unwrap_grouped_lvalue(target)) {
         Ok((save, lvalue)) => {

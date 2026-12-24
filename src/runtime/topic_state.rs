@@ -21,6 +21,10 @@ pub(crate) struct LoopLocals {
     /// declaration that touches no mark (a plain `my $x` whose slot is its only
     /// home, of a name nothing marked) is left out.
     pub(crate) prior_marks: Vec<(Symbol, Option<crate::ast::ReadonlyKind>)>,
+    /// The slot of the enclosing variable each declared name shadows, where
+    /// the chunk has one: the only slot the scope's exit gives its value back
+    /// to. The name's other slots are further enclosing variables.
+    pub(crate) shadowed_slots: Vec<(Symbol, u32)>,
 }
 
 impl LoopLocals {

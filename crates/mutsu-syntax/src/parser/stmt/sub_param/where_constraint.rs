@@ -244,6 +244,7 @@ pub fn stmts_lead_with_whatever(stmts: &[Stmt]) -> bool {
     stmts.iter().any(stmt_leads_with_whatever)
 }
 
+// ast-walkers: allow -- a spine: follows the left operand to the leftmost leaf
 fn stmt_leads_with_whatever(stmt: &Stmt) -> bool {
     match stmt {
         // `{ * }` returns a `Whatever`: there is nothing to curry.
@@ -270,6 +271,7 @@ fn stmt_leads_with_whatever(stmt: &Stmt) -> bool {
 ///                        whose body's leftmost leaf is a `__wc_N` placeholder
 /// vs the accepted `{ $_ > * }`, also `AnonSubParams`, but whose leftmost leaf is
 /// the genuine `$_` (`Var("_")`), not a `__wc_N` placeholder.
+// ast-walkers: allow -- a spine: follows the left operand to the leftmost leaf
 fn expr_leads_with_whatever(expr: &Expr) -> bool {
     match expr {
         Expr::Whatever | Expr::HyperWhatever => true,

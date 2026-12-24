@@ -431,6 +431,7 @@ role Weird { method w { 1 } }; enum Flags does Weird (A => 1, B => 2); say Flags
 | A role-body `my regex` in a module file that interpolates a role lexical | "Cannot resolve caller INTERPOLATE_ASSERTION" | works | [#12600](https://github.com/tokuhirom/mutsu/issues/12600) |
 | `class C { method m { has $!g //= 5; $!g } }; say C.new.m` | "Cannot modify an immutable Nil value" | `5` | [#13329](https://github.com/tokuhirom/mutsu/pull/13329), `t/oo/method/has-decl-nested-in-method.t` |
 | `sub a { CALLER::LEXICAL::<$_> }; for 1 { say a().raku }` | `Any` | `1` | [#15552](https://github.com/tokuhirom/mutsu/pull/15552) |
+| `set(1) »+« set(2)` (a hyper operator between two Sets, Bags or Mixes with an element that is no `Str`) | "This type cannot unbox to a native string: P6opaque, Int"; with `Str` elements it answers | `Set(1 2)`, as for `Str` elements | [#23589](https://github.com/tokuhirom/mutsu/issues/23589) (maintainer decision, 2026-12-25), `t/collections/hyper-operators-on-any-elements.t` |
 | `(1+1i, 2+2i ... 5+5i)` | `…, <3+2i>, <4+2i>, <5+2i>` (Complex step-deduction quirk) | `…, <3+3i>, <4+4i>, <5+5i>` | [#17012](https://github.com/tokuhirom/mutsu/pull/17012) |
 | `multi s(*%m, *@a) {"m-a"}; multi s(*@a) {"a"}`, then `s(1)` and `s()` | `a`, then `m-a` (declaration-order quirk) | `X::Multi::Ambiguous` for both | [#10817](https://github.com/tokuhirom/mutsu/pull/10817) |
 | `(1,2).rotor` | an internal "Cannot resolve caller infix:«<»()" | "Cannot resolve caller rotor(List:D: )" | [#17914](https://github.com/tokuhirom/mutsu/pull/17914) |
