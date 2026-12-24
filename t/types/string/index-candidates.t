@@ -4,7 +4,7 @@ use Test;
 # for a Str with an Int position (or none), the Cool ones for the rest.
 # Measured against rakudo 2026.12.
 
-plan 34;
+plan 36;
 
 sub fails-oor(&code, $method, $got, $range, $desc) {
     my $f = code();
@@ -69,3 +69,7 @@ is "aBc".index(<b c>, :i), 1, ':i applies to a list';
 is "aBc".index(<b c>, 1, :i), 2, 'but not to a list with a position';
 is "aBcab c".index(<b c>, "1", :i), 4, ':i applies to the joined string';
 is "abcaBc".index("B", 2, :i), 4, ':i applies to one needle with a position';
+
+# The subs
+is index("abcabc", <c b>.Seq), 1, 'sub index, Seq';
+is rindex("a1b2", 1..2), 3, 'sub rindex, Range';

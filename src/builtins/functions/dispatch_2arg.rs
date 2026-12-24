@@ -188,9 +188,9 @@ pub(crate) fn native_function_2arg(
             {
                 return None;
             }
-            // Fall through to runtime for arrays (list of needles): the runtime
-            // handler returns the smallest index at which any needle matches.
-            if matches!(arg2.view(), ValueView::Array(..)) {
+            // Fall through to runtime for anything that may be a list of needles:
+            // the runtime handler returns the smallest index at which one matches.
+            if !crate::builtins::method_table::str_search::is_scalar_needle(arg2) {
                 return None;
             }
             let needle = arg2.to_string_value();
@@ -209,8 +209,8 @@ pub(crate) fn native_function_2arg(
         // Cost: O(n - p + m) amortized, p = match position, m = chars of the
         // needle; the byte offset is converted through the cached grapheme index.
         "rindex" => {
-            // Fall through to runtime for arrays (list of needles)
-            if matches!(arg2.view(), ValueView::Array(..)) {
+            // Fall through to runtime for anything that may be a list of needles
+            if !crate::builtins::method_table::str_search::is_scalar_needle(arg2) {
                 return None;
             }
             let needle = arg2.to_string_value();

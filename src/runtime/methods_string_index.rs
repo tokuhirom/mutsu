@@ -88,10 +88,13 @@ impl Interpreter {
         let needle = positional.first().map(Value::deref_container);
         let pos = positional.get(1).map(Value::deref_container);
         let int_pos = match &pos {
-            Some(pos) => self.type_matches_value("Int", pos),
+            Some(pos) => {
+                matches!(pos.view(), ValueView::Int(_)) || self.type_matches_value("Int", pos)
+            }
             None => true,
         };
-        let str_candidate = int_pos && self.type_matches_value("Str", target);
+        let str_candidate =
+            int_pos && (target.as_str().is_some() || self.type_matches_value("Str", target));
         let listed = match &needle {
             None => false,
             Some(needle) if needle.as_str().is_some() => false,
