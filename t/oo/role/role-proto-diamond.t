@@ -108,7 +108,7 @@ throws-like q:to/ROLE-REDECL/, Exception, message => /"already has a regex 'fill
     'a genuine proto rule redeclaration is still rejected';
 
 throws-like 'class ProtoDiamond::BadClass { proto rule filler {*}; proto rule filler {*} }',
-    X::Redeclaration, 'a genuine class proto rule redeclaration is still rejected';
+    X::Method::Duplicate, 'a genuine class proto rule redeclaration is still rejected';
 
 # Existing non-proto and method composition controls remain unchanged.
 role ProtoDiamond::MethodBase { method hi { 'A' } }
