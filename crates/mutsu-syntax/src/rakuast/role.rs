@@ -383,7 +383,7 @@ pub(super) fn lower_also(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, 
             let Stmt::DoesDecl { name, args, .. } =
                 parent_clause(names, node, named_child_or_positional(t)?, false)?
             else {
-                unreachable!("parent_clause builds a DoesDecl");
+                return Err(super::lower::unsupported(node));
             };
             Ok(super::also_statements::lower_hides(&name.resolve(), args))
         }
