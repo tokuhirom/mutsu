@@ -1227,7 +1227,7 @@ fn postfix_expr_loop_from<'a>(
             expr = Expr::Binary {
                 left: Box::new(expr),
                 op: crate::token_kind::TokenKind::StarStar,
-                right: Box::new(Expr::Literal(crate::ast::Literal::int(exp))),
+                right: Box::new(Expr::Literal(exp)),
                 form: Default::default(),
             };
             continue;
@@ -2713,7 +2713,7 @@ fn postfix_expr_loop_from<'a>(
                     Expr::HyperOp {
                         op: "**".to_string(),
                         left: Box::new(expr),
-                        right: Box::new(Expr::Literal(crate::ast::Literal::int(exp))),
+                        right: Box::new(Expr::Literal(exp)),
                         dwim_left: false,
                         dwim_right: true,
                     },
@@ -3481,7 +3481,7 @@ fn postfix_expr_loop_from<'a>(
                 Expr::Binary {
                     left: Box::new(expr),
                     op: crate::token_kind::TokenKind::StarStar,
-                    right: Box::new(Expr::Literal(crate::ast::Literal::int(exp))),
+                    right: Box::new(Expr::Literal(exp)),
                     form: Default::default(),
                 },
                 || crate::ast::spelled::Spelling::SuperscriptPower,
@@ -3511,7 +3511,9 @@ fn dotty_infix_call(expr: Expr) -> Expr {
 }
 
 /// Parse superscript digits as an exponent. Returns (exponent_value, byte_length).
-pub(in crate::parser) fn parse_superscript_exp(input: &str) -> Option<(i64, usize)> {
+pub(in crate::parser) fn parse_superscript_exp(
+    input: &str,
+) -> Option<(crate::ast::Literal, usize)> {
     fn superscript_digit(c: char) -> Option<i64> {
         match c {
             '\u{2070}' => Some(0), // ⁰
@@ -3547,7 +3549,7 @@ pub(in crate::parser) fn parse_superscript_exp(input: &str) -> Option<(i64, usiz
         }
     }
     let first = chars.next()?;
-    let mut value = superscript_digit(first)?;
+    let mut value = num_bigint::BigInt::from(superscript_digit(first)?);
     len += first.len_utf8();
     for c in chars {
         if let Some(d) = superscript_digit(c) {
@@ -3557,7 +3559,7 @@ pub(in crate::parser) fn parse_superscript_exp(input: &str) -> Option<(i64, usiz
             break;
         }
     }
-    Some((sign * value, len))
+    Some((crate::ast::Literal::integer(value * sign), len))
 }
 
 /// rakudo's "Malformed double closure": a call applied straight to a block

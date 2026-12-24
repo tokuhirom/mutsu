@@ -48,10 +48,32 @@ pub fn lower_pending(stmt: Stmt) -> Result<Stmt, ParseFailure> {
     }
 }
 
+/// The list of the variables `vars`, nested as `shape`.
+// Cost: O(n), n = `vars`.
+fn nested_reads(shape: &[crate::ast::SignatureGroup], vars: &[crate::ast::SignatureVar]) -> Expr {
+    Expr::ArrayLiteral(
+        shape
+            .iter()
+            .filter_map(|item| match item {
+                crate::ast::SignatureGroup::Var(at) => vars
+                    .get(*at)
+                    .map(|var| crate::ast::signature_decl::declared_var_read(&var.name)),
+                crate::ast::SignatureGroup::Group(items) => Some(nested_reads(items, vars)),
+            })
+            .collect(),
+    )
+}
+
 /// The whole expansion of `decl`.
 pub fn signature_decl(decl: SignatureDecl) -> Result<Stmt, ParseFailure> {
     crate::parser::check_signature(&decl)?;
     Ok(match &decl.init {
+        // `my ($x, ($y, $z))` answers `(Any, (Any, Any))`.
+        None if let Some(shape) = &decl.group_shape => {
+            let mut stmts = expand_bare(&decl);
+            stmts.push(Stmt::Expr(nested_reads(shape, &decl.vars)));
+            crate::ast::signature_decl::destructure_group(stmts)
+        }
         None => crate::ast::signature_decl::group_declaration(expand_bare(&decl)),
         // `my ($a, $b) .= new`: rakudo parses it but supports no such
         // initializer yet, and dies with this message.

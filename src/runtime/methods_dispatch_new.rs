@@ -1006,11 +1006,12 @@ impl Interpreter {
                 attributes.insert("__mutsu_hash_storage", storage);
             }
         }
-        let positional_args: Vec<Value> = args
+        let mut positional_args: Vec<Value> = args
             .iter()
             .filter(|arg| !matches!(arg.view(), ValueView::Pair(..)))
             .cloned()
             .collect();
+        self.int_payload_argument(&class_mro, &mut positional_args)?;
         super::seed_native_subclass_payloads(&mut attributes, &class_mro, &args, &positional_args);
         self.seed_iteration_buffer_storage(cn_resolved, &mut attributes, &class_mro);
         self.seed_concurrency_payload(&mut attributes, &class_mro, &args);

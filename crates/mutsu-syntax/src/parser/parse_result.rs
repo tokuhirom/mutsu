@@ -221,6 +221,21 @@ impl PError {
         }
     }
 
+    /// The fatal `X::Bind` of a `:=` whose left side, which starts at `input`,
+    /// names no container (`($a, $b) := …`, `$x + 1 := …`).
+    // Cost: O(1).
+    pub fn no_bind_target(input: &str) -> Self {
+        let message = crate::parser::outer_redecl::NO_BIND_TARGET.to_string();
+        let exception = crate::ast::compile_error::CompileError::make_instance(
+            crate::symbol::Symbol::intern("X::Bind"),
+            crate::ast::compile_error::ErrAttrs::from([(
+                "message".to_string(),
+                crate::ast::compile_error::ErrAttr::str(message.clone()),
+            )]),
+        );
+        PError::fatal_with_exception_at(message, Box::new(exception), input)
+    }
+
     /// Build the fatal `X::Syntax::Malformed` rakudo throws when a construct is
     /// recognised but its body cannot be read — `Malformed initializer`,
     /// `Malformed class-qualified postfix call`, ... `what` is both the tail of

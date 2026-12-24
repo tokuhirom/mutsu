@@ -87,7 +87,7 @@ pub(crate) mod module_load_claims;
 pub(crate) mod world_tokens;
 mod module_trait_routine_bindings;
 mod numeric_subclass_repr;
-mod proxy_store;
+pub(crate) mod proxy_store;
 pub(crate) use builtins_multidim_subscript::PositionalMissing;
 mod builtins_operators_coerce;
 mod builtins_operators_fallback;

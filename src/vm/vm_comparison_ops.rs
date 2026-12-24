@@ -880,8 +880,19 @@ impl Interpreter {
         // subjected to the tolerance test (`$*TOLERANCE = 0` would otherwise make
         // `0 < 0` false and wrongly reject every real comparison); only compare the
         // imaginary parts when at least one operand is genuinely Complex.
-        let im_ok = (li == 0.0 && ri == 0.0) || approx_f64(li, ri);
-        let result = approx_f64(lr, rr) && im_ok;
+        //
+        // Two numbers with the same real part are also approximately equal when
+        // both imaginary parts are negligible next to it, which is when `<=>`
+        // orders complex numbers as `Same`: `41 =~= 41+1e-14i`.
+        let zero = |re: f64, im: f64| re == 0.0 && im == 0.0;
+        let scale = if zero(lr, li) || zero(rr, ri) {
+            1.0
+        } else {
+            (lr.abs() + rr.abs()) / 2.0
+        };
+        let negligible = |im: f64| im.abs() <= tolerance * scale;
+        let result = (approx_f64(lr, rr) && ((li == 0.0 && ri == 0.0) || approx_f64(li, ri)))
+            || ((li != 0.0 || ri != 0.0) && lr == rr && negligible(li) && negligible(ri));
         Ok(Value::truth(result))
     }
 }
