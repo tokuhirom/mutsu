@@ -8236,17 +8236,6 @@ impl Interpreter {
                 }
                 *ip += 1;
             }
-            // Cost: O(1).
-            OpCode::BindCallerVar {
-                target_idx,
-                source_idx,
-                depth,
-            } => {
-                let target = crate::vm::vm_value_helpers::const_str(code, *target_idx);
-                let source = crate::vm::vm_value_helpers::const_str(code, *source_idx);
-                self.bind_caller_var(target, source, *depth as usize)?;
-                *ip += 1;
-            }
             // Cost: O(1) amortized (baked shadow slot, chunk name index, or captured env; see
             // get_outer_var).
             OpCode::GetOuterVar {
@@ -8301,16 +8290,6 @@ impl Interpreter {
                 visible,
             } => {
                 self.exec_box_outer_ref_op(code, *slot, *key_idx, *rebinds, *visible);
-                *ip += 1;
-            }
-            // Cost: O(s), s = caller frames walked (the same bound as Rakudo's uncached dynamic lookup).
-            OpCode::GetDynamicVar(name_idx) => {
-                let name = crate::vm::vm_value_helpers::const_str(code, *name_idx);
-                // An unfound dynamic via the DYNAMIC:: pseudo-package is undefined,
-                // not an error (roast pseudo-6c: `!defined($DYNAMIC::x82)`, and the
-                // "no guts spillage" deep-chain lookup must eval-live).
-                let val = loan_env!(self, get_dynamic_var(name)).unwrap_or(Value::NIL);
-                self.stack.push(val);
                 *ip += 1;
             }
             // Cost: O(1) for a scalar store; O(e) for an `@`/`%` list assignment (the RHS is copied, as in Rakudo).

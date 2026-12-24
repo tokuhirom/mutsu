@@ -283,6 +283,10 @@ impl Compiler {
                     self.emit_outers_var_access(format!("@{bare}"));
                     return;
                 }
+                if let Some(bare) = name.strip_prefix("UNIT::") {
+                    self.emit_unit_var_access(format!("@{bare}"));
+                    return;
+                }
                 // A block reads the `@_` of the routine around it (`sub f(*@_) {
                 // { @_.elems }() }`): a block has no `@_` of its own unless its
                 // signature declares one, so it never reads the per-call
@@ -365,6 +369,10 @@ impl Compiler {
                 // `%OUTERS::x`: the nearest enclosing scope declaring it.
                 if let Some(bare) = Self::parse_outers_prefix(name) {
                     self.emit_outers_var_access(format!("%{bare}"));
+                    return;
+                }
+                if let Some(bare) = name.strip_prefix("UNIT::") {
+                    self.emit_unit_var_access(format!("%{bare}"));
                     return;
                 }
                 let sigiled = format!("%{}", name);

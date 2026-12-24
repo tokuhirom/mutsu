@@ -56,6 +56,9 @@ impl Compiler {
         // When `is_bind` is true, this is a `:=` rebind in expression context
         // (e.g., `if $_ := $c { }`). We compile it like `Stmt::Assign { op: Bind }`
         // so the old alias is broken and a new one is set up.
+        if is_bind && self.compile_stash_var_bind(name, expr) {
+            return;
+        }
         if is_bind {
             let scalar_target = !name.starts_with(['@', '%', '&']);
             // As in the statement form: parentheses change nothing, and a
@@ -891,6 +894,7 @@ impl Compiler {
                     self.emit_core_routine_fallback(&key);
                 }
                 OuterStash::Any => self.emit_outers_var_access(bare),
+                OuterStash::Unit => self.emit_unit_var_access(bare),
             }
             self.bind_terminal = saved_terminal;
             self.raw_list_elem_terminal = saved_raw_list_elem_terminal;

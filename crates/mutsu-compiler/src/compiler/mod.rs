@@ -1480,6 +1480,9 @@ pub struct Compiler {
     /// `OUTER::` from its mainline lands on nothing, which also means its true
     /// mainline is one frame in — so `UNIT::` must stop there, not at the wrapper.
     unit_root_scope: usize,
+    /// For code nested in another frame of the unit: the index, in
+    /// `enclosing_scopes`, of the unit's outermost scope.
+    enclosing_unit_root: usize,
     /// Scopes above `unit_root_scope` that belong to the routine body itself, not
     /// to an immediate block inside it: the implicit `try` region a routine
     /// body containing `CATCH` is wrapped in (`in_immediate_block`).
@@ -2584,6 +2587,7 @@ impl Compiler {
             in_role_body: false,
             role_type_param_names: Vec::new(),
             unit_root_scope: 0,
+            enclosing_unit_root: 0,
             routine_body_extra_scopes: 0,
             unit_exports_routine: false,
             in_lexical_scope: false,
@@ -3775,6 +3779,7 @@ impl Compiler {
             }
         }
         sub.enclosing_scopes = self.full_scope_chain();
+        sub.enclosing_unit_root = self.unit_root_index();
         // Code nested in a closure body is still inside it (ADR-12529).
         sub.in_closure_body |= self.in_closure_body;
         sub.in_eval_lineage |= self.in_eval_lineage;
@@ -4267,6 +4272,11 @@ impl Compiler {
         {
             return;
         }
+        // From a nested scope it is the `OUTER::` that many scopes out.
+        if let Some(depth) = self.unit_scope_depth().filter(|depth| *depth > 0) {
+            self.emit_outer_var_access(bare, depth);
+            return;
+        }
         let res = lex_scope::resolve_unit(
             &self.full_scope_chain(),
             &self.local_map,
@@ -4334,8 +4344,6 @@ impl Compiler {
         self.unit_root_scope = self.local_scopes.len() - 1;
     }
 
-    /// The index, in the full (enclosing ++ local) scope chain, of this
-    /// compilation unit's outermost scope — the scope `UNIT::` resolves against.
     /// Whether `OUTER::` at `depth` from the code being compiled names the
     /// setting: the code is a unit's own mainline (not a routine, closure or
     /// `EVAL`, whose outer scopes live outside this compilation) and `depth`
@@ -4349,8 +4357,15 @@ impl Compiler {
             && depth >= self.local_scopes.len()
     }
 
+    /// The index, in the full (enclosing ++ local) scope chain, of this
+    /// compilation unit's outermost scope — the scope `UNIT::` resolves against.
+    // Cost: O(1).
     fn unit_root_index(&self) -> usize {
-        self.enclosing_scopes.len() + self.unit_root_scope
+        if self.enclosing_scopes.is_empty() {
+            self.unit_root_scope
+        } else {
+            self.enclosing_unit_root
+        }
     }
 
     /// True when the site currently being compiled sits inside an *immediate*

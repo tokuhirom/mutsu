@@ -867,7 +867,11 @@ impl Interpreter {
 
     pub(super) fn exec_indirect_type_lookup_op(&mut self) {
         let name_val = self.stack.pop().unwrap_or(Value::NIL);
-        let name = name_val.to_string_value();
+        let mut name = name_val.to_string_value();
+        // `::('DYNAMIC::$*x')` is `::('$*x')`.
+        if super::vm_misc_codevar::dynamic_variable_name("", &name).is_some() {
+            name.drain(.."DYNAMIC::".len());
+        }
         self.materialize_pending_for_indirect(&name);
         self.stack
             .push(loan_env!(self, resolve_source_indirect_type_name(&name)));

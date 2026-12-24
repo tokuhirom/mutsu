@@ -2573,28 +2573,8 @@ impl Compiler {
                         }
                     }
                 }
-                // Handle $CALLER::varname := expr
-                if matches!(op, AssignOp::Bind)
-                    && let Some((bare_name, depth)) = Self::parse_caller_prefix(name)
-                {
-                    // For := (bind), if the RHS is a variable, set up an alias
-                    if let Expr::Var(rhs_name) = expr {
-                        let target_idx = self.code.add_constant(Value::str(bare_name));
-                        let source_idx = self.code.add_constant(Value::str(rhs_name.clone()));
-                        self.code.emit(OpCode::BindCallerVar {
-                            target_idx,
-                            source_idx,
-                            depth: depth as u32,
-                        });
-                    } else {
-                        self.compile_expr(expr);
-                        let name_idx = self.code.add_constant(Value::str(bare_name));
-                        self.code.emit(OpCode::SetCallerVar {
-                            name_idx,
-                            depth: depth as u32,
-                            callers: false,
-                        });
-                    }
+                if matches!(op, AssignOp::Bind) && self.compile_stash_var_bind(name, expr) {
+                    self.code.emit(OpCode::Pop);
                     return;
                 }
                 // A plain object/scalar invocant is immutable, but an aggregate
