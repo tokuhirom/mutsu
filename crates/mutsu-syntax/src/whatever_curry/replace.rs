@@ -184,7 +184,8 @@ impl VisitMut for Replacer<'_> {
             | Expr::HyperMethodCallDynamic { target, .. }
             | Expr::CallOn { target, .. }
             | Expr::Exists { target, .. }
-            | Expr::Index { target, .. } => self.visit_expr_mut(target),
+            | Expr::Index { target, .. }
+            | Expr::MultiDimIndex { target, .. } => self.visit_expr_mut(target),
             // `*<a>:k`: the subscripted target is the call's first argument.
             Expr::Call { name, args, .. }
                 if super::build::is_subscript_adverb_call(*name) && !args.is_empty() =>
