@@ -79,3 +79,20 @@ pub(super) fn multidim_hash_values(owner: Option<&Value>, map: &ValueMap) -> Vec
     let _structure = owner.and_then(|o| ContainerStructGuard::acquire_for(None, o));
     map.values().cloned().collect()
 }
+
+/// Whether `value` is a defined value of a core type that is no container.
+// Cost: O(1).
+pub(crate) fn is_core_scalar(value: &Value) -> bool {
+    matches!(
+        value.view(),
+        ValueView::Int(_)
+            | ValueView::BigInt(_)
+            | ValueView::Num(_)
+            | ValueView::Rat(..)
+            | ValueView::FatRat(..)
+            | ValueView::BigRat(..)
+            | ValueView::Complex(..)
+            | ValueView::Bool(_)
+            | ValueView::Str(_)
+    )
+}

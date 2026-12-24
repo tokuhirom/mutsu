@@ -116,7 +116,14 @@ fn proto_decl_named(
     let params: Vec<String> = param_defs.iter().map(|p| p.name.clone()).collect();
     let (rest, _) = ws(rest)?;
     // Parse traits (is export, etc.)
-    let (rest, traits) = parse_sub_traits(rest)?;
+    let at = rest;
+    let (rest, traits) = parse_sub_traits(at)?;
+    let declaring = match (is_regex_proto, is_method) {
+        (true, _) => "regex",
+        (false, true) => "method",
+        (false, false) => "sub",
+    };
+    crate::parser::stmt::sub::refuse_on_non_operator(&traits, declaring, &name, at)?;
     let return_type = return_type.or_else(|| traits.return_type.clone());
     // A `proto sub infix:<precedes>(...) {*}` declares the operator for the
     // rest of the scope, exactly as an `only`/`multi` sub would: `$a precedes

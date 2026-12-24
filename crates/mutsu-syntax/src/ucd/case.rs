@@ -22,6 +22,14 @@ pub fn unicode_titlecase_first(ch: char) -> String {
         '\u{FB04}' => "Ffl".to_string(), // ffl
         '\u{FB05}' => "St".to_string(),  // long st
         '\u{FB06}' => "St".to_string(),  // st
+        // Armenian ligature ech yiwn: only the first letter is a capital.
+        '\u{0587}' => "\u{0535}\u{0582}".to_string(),
+        // Armenian ligatures: men now, men ech, men ini, vew now, men xeh.
+        '\u{FB13}' => "\u{0544}\u{0576}".to_string(),
+        '\u{FB14}' => "\u{0544}\u{0565}".to_string(),
+        '\u{FB15}' => "\u{0544}\u{056B}".to_string(),
+        '\u{FB16}' => "\u{054E}\u{0576}".to_string(),
+        '\u{FB17}' => "\u{0544}\u{056D}".to_string(),
         // Default: use uppercase
         _ => ch.to_uppercase().to_string(),
     }

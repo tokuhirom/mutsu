@@ -421,6 +421,11 @@ impl Interpreter {
             self.call_sub_value(hook, vec![Value::int(code)])?;
             return self.builtin_leave(&[]);
         }
+        // Roast has an `exit` in a CHECK phaser run the unit's END phasers
+        // (S04-phasers/exit-in-check.t), as one in the mainline does.
+        if self.control.check_phaser_kinds.last() == Some(&"CHECK") {
+            self.control.mainline_unstarted = false;
+        }
         self.request_process_exit(code);
         Ok(Value::NIL)
     }
@@ -688,6 +693,9 @@ impl Interpreter {
         };
         let op = args[0].to_string_value();
         let routine = format!("prefix:<{}>", op);
+        if let Some(result) = self.hyper_prefix_quanthash(&op, &routine, &args[1])? {
+            return Ok(result);
+        }
         fn apply_hyper_prefix(
             interp: &mut Interpreter,
             routine: &str,

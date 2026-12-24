@@ -10,8 +10,11 @@ use super::*;
 /// `=>` or `=:=`.
 // Cost: O(1).
 pub(super) fn assign_sign_len(rest: &str) -> Option<usize> {
-    (rest.starts_with('=') && !["==", "=>", "=:="].iter().any(|op| rest.starts_with(op)))
-        .then_some(1)
+    (rest.starts_with('=')
+        && !["==", "=>", "=:=", "=~="]
+            .iter()
+            .any(|op| rest.starts_with(op)))
+    .then_some(1)
 }
 
 /// `[OP]=` at the start of `input`: the length of the bracketed infix. An
@@ -71,12 +74,20 @@ pub fn parse_reversed_assign_meta(input: &str) -> Option<(&'static str, String, 
     Some((meta, input[1..len].to_string(), len))
 }
 
-/// Whether `input` starts with `R` over a list assignment (`RX-=`, `RZ=`),
-/// which rakudo refuses to compose.
+/// `X=` or `Z=` when `input` starts with `R` over it.
+// Cost: O(1).
+pub fn reversed_plain_list_assign(input: &str) -> Option<&str> {
+    let list = input.strip_prefix('R')?;
+    (list.starts_with(['X', 'Z']) && assign_sign_len(&list[1..]).is_some()).then(|| &list[..2])
+}
+
+/// Whether `input` starts with `R` over a list assignment (`RX-=`), which
+/// rakudo refuses to compose. The plain `RX=` / `RZ=` reverse `X=` / `Z=`.
 // Cost: O(n), n = length of the operator.
 pub fn is_reversed_list_assign(input: &str) -> bool {
     input.strip_prefix('R').is_some_and(|list| {
         list.starts_with(['X', 'Z'])
+            && assign_sign_len(&list[1..]).is_none()
             && (parse_meta_compound_assign_op(list).is_some()
                 || parse_reversed_assign_meta(list).is_some())
     })

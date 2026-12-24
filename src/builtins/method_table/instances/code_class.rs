@@ -10,9 +10,10 @@
 
 use crate::value::{Value, ValueView};
 
-const OWNER_CHAINS: [&[&str]; 9] = [
+const OWNER_CHAINS: [&[&str]; 10] = [
     &[],
     &["Sub", "Routine", "Block", "Code"],
+    &["Operator", "Sub", "Routine", "Block", "Code"],
     &["Method", "Routine", "Block", "Code"],
     &["Submethod", "Routine", "Block", "Code"],
     &["Routine", "Block", "Code"],
@@ -24,7 +25,7 @@ const OWNER_CHAINS: [&[&str]; 9] = [
 
 /// The index is derived only from the immutable class spelling. Zero also
 /// memoizes a negative answer for ordinary, non-code instance classes.
-// Cost: O(1), eight comparisons against bounded core class names.
+// Cost: O(1), nine comparisons against bounded core class names.
 fn class_index(class: &str) -> u16 {
     OWNER_CHAINS
         .iter()
@@ -90,7 +91,7 @@ mod tests {
         let ordinary =
             Value::make_instance(Symbol::intern("Plain+{Tag}"), crate::value::AttrMap::new());
         for _ in 0..2 {
-            assert_eq!(owners_of(&method), Some(OWNER_CHAINS[2]));
+            assert_eq!(owners_of(&method), Some(OWNER_CHAINS[3]));
             assert!(owners_of(&ordinary).is_none());
         }
     }

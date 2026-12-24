@@ -2469,33 +2469,44 @@ fn postfix_expr_loop_from<'a>(
             continue;
         }
 
-        // Hash hyperslice: %hash{**}:adverb
+        // Hash hyperslice: %hash{**}:adverb. Before 6.e `**` is a key like
+        // any other value.
         if rest.starts_with("{**}")
+            && crate::parser::current_language_version_starts_with("6.e")
             && matches!(&expr, Expr::HashVar(_) | Expr::Var(_) | Expr::Index { .. })
         {
             let r = &rest[4..];
             let (r_adv, _) = ws(r)?;
-            // Parse required adverb
+            // The candidates ask for the adverb's name alone: `:!k` is `:k`.
+            let negated = r_adv.strip_prefix(":!").map(|name| format!(":{name}"));
+            let negation = usize::from(negated.is_some());
+            let written = r_adv;
+            let r_adv = negated.as_deref().unwrap_or(r_adv);
             let (adverb, r) = if r_adv.starts_with(":deepkv")
                 && !is_ident_char(r_adv.as_bytes().get(7).copied())
             {
-                (HyperSliceAdverb::DeepKv, &r_adv[7..])
+                (HyperSliceAdverb::DeepKv, &written[negation + 7..])
             } else if r_adv.starts_with(":deepk")
                 && !is_ident_char(r_adv.as_bytes().get(6).copied())
             {
-                (HyperSliceAdverb::DeepK, &r_adv[6..])
+                (HyperSliceAdverb::DeepK, &written[negation + 6..])
             } else if r_adv.starts_with(":tree") && !is_ident_char(r_adv.as_bytes().get(5).copied())
             {
-                (HyperSliceAdverb::Tree, &r_adv[5..])
+                (HyperSliceAdverb::Tree, &written[negation + 5..])
             } else if r_adv.starts_with(":kv") && !is_ident_char(r_adv.as_bytes().get(3).copied()) {
-                (HyperSliceAdverb::Kv, &r_adv[3..])
+                (HyperSliceAdverb::Kv, &written[negation + 3..])
             } else if r_adv.starts_with(":k") && !is_ident_char(r_adv.as_bytes().get(2).copied()) {
-                (HyperSliceAdverb::K, &r_adv[2..])
+                (HyperSliceAdverb::K, &written[negation + 2..])
             } else if r_adv.starts_with(":v") && !is_ident_char(r_adv.as_bytes().get(2).copied()) {
-                (HyperSliceAdverb::V, &r_adv[2..])
+                (HyperSliceAdverb::V, &written[negation + 2..])
             } else if r_adv.starts_with(":p") && !is_ident_char(r_adv.as_bytes().get(2).copied()) {
                 // The core operator takes no `:p`; it answers the values.
-                (HyperSliceAdverb::V, &r_adv[2..])
+                (HyperSliceAdverb::V, &written[negation + 2..])
+            } else if (r_adv.starts_with(":exists") || r_adv.starts_with(":delete"))
+                && !is_ident_char(r_adv.as_bytes().get(7).copied())
+            {
+                // Nor these two.
+                (HyperSliceAdverb::V, &written[negation + 7..])
             } else {
                 (HyperSliceAdverb::V, r)
             };
@@ -2833,7 +2844,9 @@ fn postfix_expr_loop_from<'a>(
 
             // Check for ».method / >>.method and modifier forms like ».?method, ».+method, »!Type::meth.
             let had_dot = after_hyper.starts_with('.');
-            let r = after_hyper.strip_prefix('.').unwrap_or(after_hyper);
+            let r = after_hyper
+                .strip_prefix('.')
+                .map_or(after_hyper, consume_unspace);
             // `».^meth` / `>>.^meth` does NOT distribute: `».` hypers ordinary
             // method calls, and rakudo applies the metamethod to the CONTAINER
             // (`my @a = Int, Str; @a>>.^name` is `"Array"`, not

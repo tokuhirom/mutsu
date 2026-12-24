@@ -19,10 +19,11 @@
 use super::numify::numify;
 use super::{Handler, MethodRow, RowFlags};
 use crate::builtins::method_table::Named;
-use crate::builtins::methods_0arg::{parse_raku_int_from_str, str_numeric_failure};
+use crate::builtins::methods_0arg::str_numeric_failure;
 use crate::runtime::Interpreter;
 use crate::value::str_numeric::str_numifies_to_complex;
 use crate::value::{RuntimeError, Value, ValueView};
+use num_traits::Signed;
 
 macro_rules! pure {
     ($owner:literal, $name:literal, $handler:ident) => {
@@ -353,13 +354,14 @@ pub(crate) fn numeric_of_str(s: &str) -> Value {
 /// ...); a string that is no number is the `X::Str::Numeric` `Failure`. `None`
 /// for a string that numifies to a `Complex` (`"1+2i"`), which is coerced as
 /// that `Complex` (`Interpreter::dispatch_complex_to_real`).
-// Cost: O(d^2) for a d-digit string (radix parse; a few O(n) copies first).
+// Cost: O(d^2) for a d-digit string (radix parse; a few O(n) copies first), O(d)
+// for one that fits a machine integer.
 pub(crate) fn int_of_str(s: &str) -> Option<Value> {
     if s.trim().is_empty() {
         return Some(Value::int(0));
     }
-    if let Some(v) = parse_raku_int_from_str(s) {
-        return Some(v);
+    if let Ok(n) = s.parse::<i64>() {
+        return Some(Value::int(n));
     }
     if str_numifies_to_complex(s).is_some() {
         return None;
@@ -461,4 +463,26 @@ pub(crate) fn uint_of_int(int: Value) -> Value {
     failure_attrs.insert("exception".to_string(), ex);
     failure_attrs.insert("handled".to_string(), Value::FALSE);
     Value::make_instance(crate::sym!("Failure"), failure_attrs)
+}
+
+/// An `Int()` parameter of a `Str` method (`.chop($n)`, `.indent($steps)`): the
+/// argument's `.Int`, a count past the machine integers cut to the nearest one.
+/// `None` for an argument that has no `.Int` here (a `WhateverCode`, a list).
+// Cost: O(1) for a number, O(d) for a d-character string.
+pub(crate) fn int_argument(arg: &Value) -> Option<Result<i64, RuntimeError>> {
+    let number = match arg.view() {
+        // An allomorph is read as its number.
+        ValueView::Mixin(inner, _) => inner,
+        _ => arg,
+    };
+    let int = match number.as_str() {
+        Some(text) => int_of_str(text)?,
+        None => super::coerce::int_of(number)?,
+    };
+    Some(match int.view() {
+        ValueView::Int(n) => Ok(n),
+        ValueView::BigInt(n) if n.is_negative() => Ok(i64::MIN),
+        ValueView::BigInt(_) => Ok(i64::MAX),
+        _ => crate::runtime::Interpreter::sink_failure_to_error(int).map(|_| 0),
+    })
 }

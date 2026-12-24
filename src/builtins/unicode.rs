@@ -18,6 +18,26 @@ pub(crate) fn titlecase_string(s: &str) -> String {
     result.nfc().collect()
 }
 
+/// `.tclc`: the first character in titlecase, the others in lowercase.
+// Cost: O(n), n = bytes of `s`.
+pub(crate) fn tclc_str(s: &str) -> String {
+    use crate::grapheme_break::UnicodeSegmentation;
+
+    let Some(first) = s.graphemes(true).next() else {
+        return String::new();
+    };
+    let mut result = case_convert_grapheme(first, CaseOp::Title);
+    // Letter by letter: Rakudo's `.tclc` knows no final sigma.
+    result.extend(s[first.len()..].chars().flat_map(char::to_lowercase));
+    crate::builtins::nfc(result)
+}
+
+/// `.wordcase`: [`tclc_str`] of each word, the rest unchanged.
+// Cost: O(n), n = bytes of `s`.
+pub(crate) fn wordcase_str(s: &str) -> String {
+    crate::value::wordcase_with(s, tclc_str)
+}
+
 /// Grapheme-aware uppercase conversion.
 /// When a base character in a grapheme cluster expands during case conversion
 /// (e.g., ligature ff -> FF), combining marks are placed after the first
@@ -522,6 +542,16 @@ pub(crate) enum CaseOp {
     Title,
 }
 
+/// A combining mark after case conversion: the iota subscript of a letter that
+/// carries it becomes a letter of its own in capitals.
+fn uppercase_mark(mark: char, subscript_is_letter: bool) -> char {
+    if subscript_is_letter && mark == '\u{0345}' {
+        '\u{0399}'
+    } else {
+        mark
+    }
+}
+
 /// Convert a single grapheme cluster with proper combining mark placement.
 /// When a character expands during case conversion (e.g., ligature ff -> FF),
 /// any immediately following combining marks are inserted after the first
@@ -538,6 +568,14 @@ pub(crate) fn case_convert_grapheme(grapheme: &str, op: CaseOp) -> String {
         return String::new();
     }
 
+    // `"\x[1F80]".uc` is `ἈΙ`: the full mapping of a letter with an iota
+    // subscript. A subscript that composes with nothing is a mark like any
+    // other unless it stands alone, and a titlecase letter keeps its own.
+    let subscript_is_letter = nfd_chars[0] == '\u{0345}'
+        || (matches!(op, CaseOp::Upper)
+            && nfd_chars.contains(&'\u{0345}')
+            && !grapheme.nfc().any(|c| c == '\u{0345}'));
+
     // Track which base character is the "first cased" for Title mode
     let mut seen_cased = false;
     let mut result = String::new();
@@ -545,8 +583,7 @@ pub(crate) fn case_convert_grapheme(grapheme: &str, op: CaseOp) -> String {
     while i < nfd_chars.len() {
         let ch = nfd_chars[i];
         if unicode_normalization::char::is_combining_mark(ch) {
-            // Combining mark: keep as-is
-            result.push(ch);
+            result.push(uppercase_mark(ch, subscript_is_letter));
             i += 1;
             continue;
         }
@@ -578,7 +615,7 @@ pub(crate) fn case_convert_grapheme(grapheme: &str, op: CaseOp) -> String {
             let mut chars_iter = converted.chars();
             result.push(chars_iter.next().unwrap());
             for &c in &combiners {
-                result.push(c);
+                result.push(uppercase_mark(c, subscript_is_letter));
             }
             for c in chars_iter {
                 result.push(c);

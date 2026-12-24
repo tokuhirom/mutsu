@@ -106,9 +106,9 @@ impl Interpreter {
                     "()".to_string()
                 }
             };
+            let (declarator, class) = declarator_and_class(Symbol::intern(name));
             return Some(Ok(Value::str(format!(
-                "sub {} {} {{ #`(Sub|0) ... }}",
-                name, sig_gist
+                "{declarator} {name} {sig_gist} {{ #`({class}|0) ... }}"
             ))));
         }
         None
@@ -206,16 +206,26 @@ impl Interpreter {
             }
             // A `multi` candidate (an entry of a dispatcher's `.candidates`)
             // is spelled `multi sub`, as Rakudo does.
-            let keyword = if data.env.contains_key("__mutsu_is_multi_candidate") {
-                "multi sub"
+            let multi = if data.env.contains_key("__mutsu_is_multi_candidate") {
+                "multi "
             } else {
-                "sub"
+                ""
             };
+            let (declarator, class) = declarator_and_class(data.name);
             return Some(Ok(Value::str(format!(
-                "{} {} {}{{ #`(Sub|{}) ... }}",
-                keyword, name, sig_part, id
+                "{multi}{declarator} {name} {sig_part}{{ #`({class}|{id}) ... }}"
             ))));
         }
         None
+    }
+}
+
+/// The word a sub's `.raku` declares it with, and its class: an operator is
+/// spelled `operator infix:<zz> (...) { #`(Operator|...) ... }`, as in Rakudo.
+// Cost: O(1), a per-symbol memo.
+pub(super) fn declarator_and_class(name: Symbol) -> (&'static str, &'static str) {
+    match crate::value::type_name::routine_type_name(name) {
+        "Operator" => ("operator", "Operator"),
+        class => ("sub", class),
     }
 }

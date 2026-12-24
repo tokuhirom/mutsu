@@ -50,6 +50,7 @@ macro_rules! search_rows {
             row!($owner, "index", 2, index_pure, index),
             row!($owner, "rindex", 1, rindex_pure, rindex),
             row!($owner, "rindex", 2, rindex_pure, rindex),
+            row!($owner, "substr", 0, substr_pure, substr),
             row!($owner, "substr", 1, substr_pure, substr),
             row!($owner, "substr", 2, substr_pure, substr),
             row!($owner, "substr-eq", 1, substr_eq_pure, substr_eq),
@@ -121,7 +122,7 @@ fn rindex_pure(t: &Value, args: &[Value]) -> Answer {
 /// a negative or out-of-range position is the interpreter's.
 // Cost: O(k) amortized, k = chars returned.
 fn substr_pure(t: &Value, args: &[Value]) -> Answer {
-    if !args.iter().all(plain_needle) {
+    if args.is_empty() || !args.iter().all(plain_needle) {
         return None;
     }
     super::str_search::substr(t, args)

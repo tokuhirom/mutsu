@@ -222,6 +222,7 @@ impl OpCode {
             | OpCode::CheckPhaserEnd
             | OpCode::EndBeginPrologue
             | OpCode::RunCheckCode
+            | OpCode::MainlineStart
             | OpCode::LetSave { .. }
             | OpCode::LetSaveElem { .. }
             | OpCode::LetSaveElemVivified { .. }

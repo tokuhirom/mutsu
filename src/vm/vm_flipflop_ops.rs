@@ -1,6 +1,5 @@
 use super::*;
-use crate::meta_ns::MetaNs;
-use crate::value::ValueMap;
+use crate::runtime::seq_helpers::flip_flop;
 
 impl Interpreter {
     pub(super) fn exec_infix_func_op(
@@ -324,16 +323,6 @@ impl Interpreter {
         )
     }
 
-    fn flip_flop_scope_key(&self) -> String {
-        if let Some(id) = self.env().callable_id() {
-            return format!("callable:{id}");
-        }
-        if let Some(frame) = self.routine_stack_top() {
-            return format!("routine:{}::{}", frame.package, frame.name);
-        }
-        "top".to_string()
-    }
-
     fn flip_flop_operand_truthy(
         &mut self,
         value: &Value,
@@ -370,59 +359,6 @@ impl Interpreter {
         Ok(value)
     }
 
-    fn flip_flop_step(
-        &mut self,
-        key: &str,
-        lhs: bool,
-        rhs: bool,
-        exclude_start: bool,
-        exclude_end: bool,
-        is_fff: bool,
-    ) -> Value {
-        let key = (crate::symbol::Symbol::intern(key), None);
-        let seq = self
-            .lexicals
-            .get_state_var(key)
-            .and_then(|v| match v.view() {
-                ValueView::Int(i) if i > 0 => Some(i),
-                _ => None,
-            })
-            .unwrap_or(0);
-
-        if seq > 0 {
-            let current = seq;
-            if rhs {
-                self.set_state_var(key, Value::int(0));
-                if exclude_end {
-                    Value::NIL
-                } else {
-                    Value::int(current)
-                }
-            } else {
-                self.set_state_var(key, Value::int(current + 1));
-                Value::int(current)
-            }
-        } else if lhs {
-            if !is_fff && rhs {
-                self.set_state_var(key, Value::int(0));
-                if exclude_start || exclude_end {
-                    Value::NIL
-                } else {
-                    Value::int(1)
-                }
-            } else {
-                self.set_state_var(key, Value::int(2));
-                if exclude_start {
-                    Value::NIL
-                } else {
-                    Value::int(1)
-                }
-            }
-        } else {
-            Value::NIL
-        }
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub(super) fn exec_flip_flop_expr_op(
         &mut self,
@@ -430,7 +366,7 @@ impl Interpreter {
         ip: &mut usize,
         lhs_end: u32,
         rhs_end: u32,
-        site_id: u64,
+        state_slot: u32,
         exclude_start: bool,
         exclude_end: bool,
         is_fff: bool,
@@ -440,37 +376,9 @@ impl Interpreter {
         let lhs_end = lhs_end as usize;
         let rhs_start = lhs_end;
         let rhs_end = rhs_end as usize;
+        let state = self.locals[state_slot as usize].clone();
 
-        if self.topic_state.in_smartmatch_rhs {
-            let lhs_pattern = self.eval_expr_range(code, lhs_start, lhs_end, compiled_fns)?;
-            let rhs_pattern = self.eval_expr_range(code, rhs_start, rhs_end, compiled_fns)?;
-            let scope = self.flip_flop_scope_key();
-            let matcher_key = MetaNs::FfState.owned_key_from_parts(&[&scope, &site_id.to_string()]);
-            let mut map = ValueMap::default();
-            map.insert("__mutsu_ff_matcher".to_string(), Value::TRUE);
-            map.insert("key".to_string(), Value::str(matcher_key));
-            map.insert("lhs".to_string(), lhs_pattern);
-            map.insert("rhs".to_string(), rhs_pattern);
-            map.insert("exclude_start".to_string(), Value::truth(exclude_start));
-            map.insert("exclude_end".to_string(), Value::truth(exclude_end));
-            map.insert("is_fff".to_string(), Value::truth(is_fff));
-            self.stack.push(Value::hash(map));
-            *ip = rhs_end;
-            return Ok(());
-        }
-
-        let scope = self.flip_flop_scope_key();
-        let state_key = MetaNs::FfState.owned_key_from_parts(&[&scope, &site_id.to_string()]);
-        let seq = self
-            .lexicals
-            .get_state_var((crate::symbol::Symbol::intern(&state_key), None))
-            .and_then(|v| match v.view() {
-                ValueView::Int(i) if i > 0 => Some(i),
-                _ => None,
-            })
-            .unwrap_or(0);
-
-        let (lhs, rhs) = if seq > 0 {
+        let (lhs, rhs) = if flip_flop::is_on(&state) {
             if !is_fff {
                 let _ = self.eval_expr_range(code, lhs_start, lhs_end, compiled_fns)?;
             }
@@ -488,8 +396,19 @@ impl Interpreter {
             }
         };
 
-        let value = self.flip_flop_step(&state_key, lhs, rhs, exclude_start, exclude_end, is_fff);
-        self.stack.push(value);
+        let mode = flip_flop::Mode {
+            exclude_start,
+            exclude_end,
+            is_fff,
+        };
+        let value = flip_flop::step(&state, lhs, rhs, mode);
+        // As the pattern of a smartmatch, whose topic the operands were just
+        // tested against, it matches while it is on, whatever its count is.
+        self.stack.push(if self.topic_state.in_smartmatch_rhs {
+            Value::truth(value.truthy())
+        } else {
+            value
+        });
         *ip = rhs_end;
         Ok(())
     }
