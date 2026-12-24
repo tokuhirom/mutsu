@@ -373,7 +373,10 @@ impl Interpreter {
             }
             // `infix:<|>(+values)` takes the whole list: `[|] 1, 2, 3` is
             // `any(1, 2, 3)`, not a junction of junctions.
-            if !list.is_empty() {
+            // A candidate of the program folds two or more values as usual.
+            if !list.is_empty()
+                && (list.len() == 1 || !self.user_infix_override(&format!("infix:<{base_op}>")))
+            {
                 self.stack.push(Value::junction(kind, list));
                 return Ok(());
             }
