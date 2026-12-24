@@ -4010,11 +4010,6 @@ impl Interpreter {
                 }
                 result?;
             }
-            // Cost: O(1).
-            OpCode::ScalarizeRegexMatchResult => {
-                self.exec_scalarize_regex_match_result_op()?;
-                *ip += 1;
-            }
 
             // -- Divisibility --
             // Cost: O(1) for Int operands; O(b) for BigInt/Rat, b = digits.

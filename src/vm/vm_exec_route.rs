@@ -154,7 +154,6 @@ impl Interpreter {
             | OpCode::MakePair
             | OpCode::MakeRoleInit
             | OpCode::NotDivisibleBy
-            | OpCode::ScalarizeRegexMatchResult
             | OpCode::SmartMatchExpr { .. }
             | OpCode::Spaceship
             | OpCode::StrCmpLocals { .. }

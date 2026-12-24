@@ -2678,8 +2678,6 @@ pub enum OpCode {
         /// syntactic shape, not on whether the RHS happens to read the topic.
         rhs_is_bare_topic: bool,
     },
-    /// Scalarize a multi-match regex result: Nil -> 0, Positional -> elems, Match -> 1.
-    ScalarizeRegexMatchResult,
 
     // -- Divisibility --
     /// Infix `%%` (is divisible by). Stack: `[left, right] → [result]` (right on top).

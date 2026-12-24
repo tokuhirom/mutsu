@@ -28,6 +28,7 @@ impl Interpreter {
         let mut pattern_arg: Option<&Value> = None;
         for arg in args {
             if let ValueView::Pair(key, value) = arg.view() {
+                let value = &match_adverb_value(value);
                 if (key == "ov" || key == "overlap") && value.truthy() {
                     overlap = true;
                 } else if (key == "ex" || key == "exhaustive") && value.truthy() {
@@ -573,6 +574,13 @@ impl Interpreter {
 
 
 
+}
+
+/// The value an adverb such as `:x($r)` or `:nth($n)` was given, out of the
+/// container a variable holds it in.
+// Cost: O(1).
+pub(crate) fn match_adverb_value(value: &Value) -> Value {
+    value.deref_container().descalarize().clone()
 }
 
 /// Whether an `:nth` argument selects one match: an integer, or `*` (the
