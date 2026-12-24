@@ -1928,7 +1928,12 @@ impl Compiler {
                     && self.emit_block_placeholder_die(body) => {}
             // Phaser expression (INIT/CHECK/END as rvalue)
             Expr::PhaserExpr { kind, body } => {
+                let entry_phaser = self.in_routine_entry_phaser;
+                self.in_routine_entry_phaser |= matches!(kind, PhaserKind::Enter)
+                    && self.return_is_routine()
+                    && self.routine_top_stmt;
                 self.compile_expr_phaser(kind, body);
+                self.in_routine_entry_phaser = entry_phaser;
             }
             Expr::Once { body } => {
                 self.compile_expr_once(body);

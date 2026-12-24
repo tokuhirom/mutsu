@@ -379,6 +379,28 @@ impl Compiler {
                 {
                     phaser_decls.extend(body.iter().filter_map(Self::uninitialized_decl));
                 }
+                if *bare
+                    && matches!(kind, PhaserKind::First)
+                    && let [
+                        decl @ Stmt::VarDecl {
+                            name,
+                            expr,
+                            has_initializer: true,
+                            ..
+                        },
+                    ] = body.as_slice()
+                    && Self::uninitialized_decl(decl).is_some()
+                {
+                    // The declaration is the loop body's; FIRST runs in a
+                    // branch, whose own declaration would end with it.
+                    first_ph.push(Stmt::Assign {
+                        name: name.clone(),
+                        expr: expr.clone(),
+                        op: AssignOp::Assign,
+                        target_is_sigilless: false,
+                    });
+                    continue;
+                }
                 match kind {
                     PhaserKind::Enter => enter_ph.push(Self::loop_phaser_body(body, *bare)),
                     PhaserKind::Leave | PhaserKind::Keep | PhaserKind::Undo => {
