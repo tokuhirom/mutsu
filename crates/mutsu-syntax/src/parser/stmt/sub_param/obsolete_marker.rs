@@ -24,10 +24,9 @@ pub(in crate::parser::stmt) fn refuse_marked_sigil(param: &str) -> Result<(), PE
         }
         _ => return Ok(()),
     };
-    Err(PError::fatal_at(
-        format!("Obsolete use of | or \\ with sigil on param {refused}"),
-        param,
-    ))
+    Err(PError::comp_adhoc(format!(
+        "Obsolete use of | or \\ with sigil on param {refused}"
+    )))
 }
 
 /// The bracketed text `input` starts with, brackets included.
