@@ -21,7 +21,7 @@ nok val(@a) ~~ Array, 'no Array comes back';
 my $l = ("1", "2");
 is val($l).raku, '(IntStr.new(1, "1"), IntStr.new(2, "2"))', 'a List in a scalar';
 is val(()).raku, '()', 'an empty List';
-is val(slip()).raku, 'slip()', 'an empty Slip';
+isa-ok val(slip()), Slip, 'an empty Slip';
 
 is val("12", :val-or-fail).raku, '12', ':val-or-fail gives the bare number';
 is val("12", :!val-or-fail).raku, 'IntStr.new(12, "12")', ':!val-or-fail does not';
