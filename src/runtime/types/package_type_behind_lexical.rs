@@ -41,12 +41,26 @@ impl Interpreter {
         };
         let head = head.as_str();
         // A lexical type is bound under its storage name; a constant is a term.
-        let hides = |bound: &Value| match bound.view() {
+        // A captured binding is held in a cell.
+        let hides = |bound: &Value| match bound.deref_container().view() {
             ValueView::Package(ty) => ty.as_str().contains('\u{0}'),
             _ => true,
         };
         let hidden = self.env.get(head).is_some_and(hides)
             || self.term_binding(head).as_ref().is_some_and(hides);
         (hidden && self.has_type_direct(own.as_str())).then_some(own)
+    }
+}
+
+/// The spelling of the package's type `own` that no scope's lexical type of
+/// the same short name can take over. A qualified name is looked up from its
+/// package; a type of GLOBAL has no other name than the short one.
+// Cost: O(|own|).
+pub(crate) fn pinned_type_spelling(own: Symbol, smiley: Option<&str>) -> String {
+    let smiley = smiley.unwrap_or("");
+    if crate::qualified::is_qualified(own) {
+        format!("{own}{smiley}")
+    } else {
+        format!("CORE::{own}{smiley}")
     }
 }

@@ -493,7 +493,7 @@ impl Interpreter {
             let (base, smiley) = crate::runtime::types::strip_type_smiley(constraint);
             // Pinned (#23111): what follows must not read the short name again.
             if let Some(own) = self.package_type_behind_lexical(base) {
-                return Some(format!("CORE::{own}{}", smiley.unwrap_or("")));
+                return Some(pinned_type_spelling(own, smiley));
             }
             // A measured RakuAST name nobody declared is not an alias, a
             // relative compound name or a published head: Raku cannot bind a

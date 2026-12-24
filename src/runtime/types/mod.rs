@@ -29,6 +29,7 @@ mod nominal_sym;
 mod object_hash_key;
 mod omitted_optional;
 mod package_type_behind_lexical;
+pub(crate) use package_type_behind_lexical::pinned_type_spelling;
 mod param_exprs;
 mod readonly_capture;
 mod role_candidate;
