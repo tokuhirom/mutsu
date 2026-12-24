@@ -1240,6 +1240,9 @@ pub(crate) struct NativeCtorPlan {
     /// `has_tweak` is false.
     pub(crate) build_steps: Arc<Vec<ConstructionPhaseStep>>,
     pub(crate) tweak_steps: Arc<Vec<ConstructionPhaseStep>>,
+    /// The leading `tweak_steps` that run inside the BUILD phase
+    /// (`runtime/ctor_early_tweaks.rs`); usually none.
+    pub(crate) early_tweaks: Vec<ctor_early_tweaks::EarlyTweak>,
     /// Attribute-name skeleton (declared attr names -> Nil) usable as the
     /// phase-dispatch probe map when the live cell carries no sigilless-alias
     /// metadata: every consumer on that path reads only the key set (see

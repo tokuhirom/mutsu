@@ -4874,7 +4874,9 @@ impl Interpreter {
             // Cost: O(n + k), n = operands, k = elements produced (as MakeArray).
             OpCode::MakeRealArray(n) => {
                 self.fetch_element_refs_on_top(*n);
-                self.exec_make_array_op(code, *n, true)?;
+                if *n != 1 || !self.real_array_of_itemized_slip() {
+                    self.exec_make_array_op(code, *n, true)?;
+                }
                 *ip += 1;
             }
             // Cost: O(n + k), n = operands, k = elements spliced in from Slips.
@@ -4886,7 +4888,7 @@ impl Interpreter {
             OpCode::MakeRealArrayOfVar { name_idx, slot } => {
                 if self.itemize_var_reads_bound_decont(code, *name_idx, *slot) {
                     self.exec_make_array_op(code, 1, true)?;
-                } else {
+                } else if !self.real_array_of_itemized_slip() {
                     self.exec_make_array_no_flatten_op(1)?;
                 }
                 *ip += 1;
@@ -5101,12 +5103,19 @@ impl Interpreter {
                     });
                 if !lean {
                     let pre = self.attr_container_op_prologue(code, *target_name_idx, *target_slot);
-                    self.exec_array_push_op(
-                        code,
-                        *target_name_idx,
-                        *target_slot,
-                        *value_source_idx,
-                    )?;
+                    let push = |vm: &mut Self| {
+                        vm.exec_array_push_op(
+                            code,
+                            *target_name_idx,
+                            *target_slot,
+                            *value_source_idx,
+                        )
+                    };
+                    if target_slot.is_some() {
+                        push(self)?;
+                    } else {
+                        self.with_package_lexical_seeded(code, *target_name_idx, push)?;
+                    }
                     self.attr_container_op_epilogue(code, *target_name_idx, pre);
                 }
                 *ip += 1;
