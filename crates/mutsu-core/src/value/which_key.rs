@@ -2,6 +2,7 @@
 //! function of the value, so it lives in `value` (#10779); `runtime::utils`
 //! re-exports it.
 
+use crate::value::numeric_payload::identity_payload_of;
 use crate::value::type_name::value_type_name;
 use crate::value::{Value, ValueView};
 
@@ -12,21 +13,6 @@ pub fn blob_digest(attributes: &crate::value::InstanceAttrs) -> Option<String> {
     let bytes = crate::value::value_buf::buf_raw_bytes(attributes)?;
     let text: String = bytes.iter().map(|&b| char::from(b)).collect();
     Some(crate::value::sha1::sha1_hex_uppercase(text.as_bytes()))
-}
-
-/// The `Set`, `Bag` or `Mix` an instance of a user subclass of one of them
-/// holds; `None` for a subclass of a mutable QuantHash, which is an object.
-// Cost: O(1).
-pub fn immutable_quanthash_of(attributes: &crate::value::InstanceAttrs) -> Option<Value> {
-    let elements = attributes
-        .as_map()
-        .get(crate::symbol::wk::baggy_data())?
-        .deref_container();
-    matches!(
-        elements.view(),
-        ValueView::Set(_, false) | ValueView::Bag(_, false) | ValueView::Mix(_, false)
-    )
-    .then_some(elements)
 }
 
 /// One element of a QuantHash's identity text: its key and its weight.
@@ -148,10 +134,12 @@ pub fn value_which_key(value: &Value) -> String {
                             .unwrap_or_default()
                     )
                 }
-                // A subclass of the immutable `Set`, `Bag` or `Mix` is a value
-                // type, as they are: its class plus its elements.
-                _ if let Some(elements) = immutable_quanthash_of(&attributes) => {
-                    format!("{}|{}", class_name.resolve(), value_which_key(&elements))
+                // A subclass of a value type (`Int`, `Str`, `Set`, ...) is one
+                // too: its class plus the value (`A|3`, as rakudo's).
+                _ if let Some(held) = identity_payload_of(&attributes) => {
+                    let which = value_which_key(&held);
+                    let text = which.split_once('|').map_or(which.as_str(), |(_, text)| text);
+                    format!("{}|{text}", class_name.resolve())
                 }
                 _ => format!(
                     "{}|{}",

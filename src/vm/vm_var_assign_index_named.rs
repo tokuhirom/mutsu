@@ -655,7 +655,7 @@ impl Interpreter {
             {
                 let val = self.stack.last().cloned().unwrap_or(Value::NIL);
                 if let Some(result) =
-                    self.try_user_assign_form_postcircumfix(&target, &idx, &val, is_positional)
+                    self.try_user_assign_form_postcircumfix(&target, idx, &val, is_positional)
                 {
                     let result = result?;
                     self.stack.pop();
@@ -691,7 +691,7 @@ impl Interpreter {
             if !is_bind
                 && let Some(val_peek) = self.stack.last().cloned()
                 && let Some(result) =
-                    self.try_user_assign_form_postcircumfix(&target, &idx, &val_peek, is_positional)
+                    self.try_user_assign_form_postcircumfix(&target, idx, &val_peek, is_positional)
             {
                 let result = result?;
                 self.stack.pop();

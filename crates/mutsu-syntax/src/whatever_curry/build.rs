@@ -283,8 +283,8 @@ pub fn count_whatever(expr: &Expr) -> usize {
             };
             init_sum + last_contrib
         }
-        // For range operators: count Whatever in endpoints only when
-        // the endpoint contains compound Whatever (not bare *).
+        // A bare `*` endpoint of a range is its open end; any other endpoint
+        // primes as an operand does (`*-3 .. *-1` is arity 2).
         Expr::Binary {
             op:
                 TokenKind::DotDot
@@ -295,17 +295,14 @@ pub fn count_whatever(expr: &Expr) -> usize {
             right,
             ..
         } => {
-            let lc = if contains_whatever(left) && !is_whatever(left) {
-                count_whatever(left)
-            } else {
-                0
+            let placeholders = |endpoint: &Expr| {
+                if is_whatever(endpoint) {
+                    0
+                } else {
+                    count_whatever(endpoint)
+                }
             };
-            let rc = if contains_whatever(right) && !is_whatever(right) {
-                count_whatever(right)
-            } else {
-                0
-            };
-            lc + rc
+            placeholders(left) + placeholders(right)
         }
         Expr::Binary {
             op: TokenKind::DotDotDot | TokenKind::DotDotDotCaret,
