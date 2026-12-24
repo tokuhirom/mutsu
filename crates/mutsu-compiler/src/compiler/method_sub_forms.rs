@@ -112,9 +112,7 @@ pub(super) fn add_method_sub_forms(body: &mut Vec<Stmt>) -> bool {
     let mut added = false;
     let mut at = 0;
     while at < body.len() {
-        if let Stmt::SyntheticBlock(inner) = &mut body[at] {
-            added |= add_method_sub_forms(inner);
-        } else if let Some(routine) = sub_form(&body[at]) {
+        if let Some(routine) = sub_form(&body[at]) {
             added = true;
             if matches!(&body[at], Stmt::MethodDecl { is_my: true, .. }) {
                 body[at] = routine;
