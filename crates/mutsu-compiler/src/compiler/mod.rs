@@ -1759,6 +1759,12 @@ pub struct Compiler {
     /// top-level statements; a statement that opens a block clears it for
     /// what it contains, a statement modifier (`return if $x`) keeps it.
     pub routine_top_stmt: bool,
+    /// Whether the statement being compiled belongs to a PRE or ENTER phaser
+    /// of a routine's own body, which runs before the routine can take a
+    /// `return`.
+    pub(super) in_routine_entry_phaser: bool,
+    /// Whether the next phaser scope compiled is a routine's own body.
+    pub(super) next_phaser_scope_is_routine: bool,
     /// Whether this routine has a definite return value other than `Nil`
     /// (`sub f(--> 42)`), so a `return` nested in an inner block must not be
     /// read as the routine's own bare `return` (#20539).
@@ -2681,6 +2687,8 @@ impl Compiler {
             callframe_block_depth: 0,
             is_routine: false,
             routine_top_stmt: false,
+            in_routine_entry_phaser: false,
+            next_phaser_scope_is_routine: false,
             definite_return_marks_nested: false,
             unit_tail_discards: false,
             unit_tail_on_stack: false,
@@ -7024,6 +7032,8 @@ impl Compiler {
             is_bare_block: false,
             decont_result: false,
         });
+        let entry_phaser = self.in_routine_entry_phaser;
+        self.in_routine_entry_phaser |= std::mem::take(&mut self.next_phaser_scope_is_routine);
         Self::compile_pre_phasers(self, stmts);
         self.code.patch_block_pre_end(idx);
         // When the textually-last statement of the block is an ENTER phaser, its
@@ -7108,6 +7118,7 @@ impl Compiler {
             }
         }
         self.code.patch_block_enter_end(idx);
+        self.in_routine_entry_phaser = entry_phaser;
         let mut raw_tail = false;
         let body_stmts: Vec<&Stmt> = stmts
             .iter()
