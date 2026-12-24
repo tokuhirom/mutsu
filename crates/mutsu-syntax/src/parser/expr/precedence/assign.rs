@@ -1,6 +1,7 @@
 use super::*;
 use crate::rakuast::assignment_ro_expr;
 
+// ast-walkers: allow -- a lowering: builds the expansion of a compound assignment
 pub fn build_compound_assign_target_expr(target: Expr, op_name: &str, value: Expr) -> Expr {
     let target = unwrap_grouped_lvalue(target);
     if op_name == "=" {
