@@ -785,6 +785,10 @@ impl Compiler {
             self.compile_stmt(&rewritten);
             return;
         }
+        if let Some(rewritten) = self.hoist_loop_condition_decls(stmt) {
+            self.compile_stmt(&rewritten);
+            return;
+        }
         if self.hoist_nested_decl_stmt(stmt) {
             return;
         }

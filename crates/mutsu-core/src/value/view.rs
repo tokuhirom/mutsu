@@ -613,8 +613,9 @@ impl Value {
     /// other holder shares — the mutable kinds mutate in place
     /// (`method_table::mutating::quanthash`), so a `SetHash` sharing its node with
     /// a `Set` would change that `Set` too. A node only this value holds (a
-    /// freshly coerced result) is reused rather than copied. Any other value
-    /// is returned unchanged.
+    /// freshly coerced result) is reused rather than copied. The flipped node
+    /// drops the type name it was declared with: a `MixHash.new("a").Mix` is
+    /// a `Mix`. Any other value is returned unchanged.
     // Cost: O(1) when the flag is unchanged or the node is unshared; O(n),
     // n = keys, for the copy of a shared node.
     pub fn quanthash_with_mutability(self, mutable: bool) -> Self {
