@@ -887,6 +887,7 @@ impl Compiler {
             Stmt::BeginPrologueEnd => {
                 self.prologue_ended = true;
                 self.code.emit(OpCode::EndBeginPrologue);
+                self.publish_slot_constants();
             }
             Stmt::RunCheckCode => {
                 self.code.emit(OpCode::RunCheckCode);

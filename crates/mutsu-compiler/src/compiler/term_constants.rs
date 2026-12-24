@@ -61,35 +61,49 @@ impl Compiler {
                 continue;
             }
             // The unit's prologue leaves the value of an initializer it ran.
+            let storage = crate::term_names::decl_storage_name(name, *constant);
+            let qualified = self.qualify_our_storage_name(name, &storage);
+            // The unit's prologue leaves the value of an initializer it ran.
             let value = match expr {
-                Expr::Host(value) => Some(value.value().clone()),
-                // One of an `EVAL`ed program is in a slot the prologue filled.
+                Expr::Host(value) => value.value().clone(),
+                // One of an `EVAL`ed program is in a slot, which is filled once
+                // the prologue has run.
                 Expr::ZenSlice(slot)
                     if matches!(&**slot, Expr::Var(name)
-                        if crate::anon_names::is_begin_value_slot(name)) =>
+                        if mutsu_syntax::anon_names::is_begin_value_slot(name)) =>
                 {
-                    None
+                    self.slot_constants.push((qualified, expr.clone()));
+                    continue;
                 }
                 expr => match self.const_operand_begin_time(expr) {
-                    Some(value) => Some(value),
+                    Some(value) => value,
                     None => continue,
                 },
             };
-            let storage = crate::term_names::decl_storage_name(name, *constant);
-            let qualified = self.qualify_our_storage_name(name, &storage);
-            match value {
-                Some(value) => {
-                    let value_idx = self.code.add_constant(value);
-                    self.code.emit(OpCode::LoadConst(value_idx));
-                }
-                None => self.compile_expr(expr),
-            }
-            let name_idx = self.code.add_constant(Value::str(qualified));
-            self.code.emit(OpCode::SetGlobalRaw {
-                name_idx,
-                constant: true,
-            });
+            let value_idx = self.code.add_constant(value);
+            self.code.emit(OpCode::LoadConst(value_idx));
+            self.publish_constant(qualified);
         }
+    }
+
+    /// Publish the constants [`Self::publish_nested_constants`] left for the end
+    /// of the unit's prologue.
+    // Cost: O(n), n = such constants.
+    pub(super) fn publish_slot_constants(&mut self) {
+        for (qualified, slot) in std::mem::take(&mut self.slot_constants) {
+            self.compile_expr(&slot);
+            self.publish_constant(qualified);
+        }
+    }
+
+    /// Store the value on the stack as the package's constant `qualified`.
+    // Cost: O(1).
+    fn publish_constant(&mut self, qualified: String) {
+        let name_idx = self.code.add_constant(Value::str(qualified));
+        self.code.emit(OpCode::SetGlobalRaw {
+            name_idx,
+            constant: true,
+        });
     }
 
     /// The local slot of the in-scope sigil-less constant spelled `name`, when

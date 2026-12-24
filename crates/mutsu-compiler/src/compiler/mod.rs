@@ -1550,6 +1550,9 @@ pub struct Compiler {
     /// The shells `deferred_type_shells` collected, emitted once the
     /// top-level statement at address `type_shells_after` has compiled.
     pending_type_shells: Vec<u32>,
+    /// The nested constants of an `EVAL`ed unit whose values the prologue
+    /// leaves in slots: the package name of each and the read of its slot.
+    slot_constants: Vec<(String, Expr)>,
     /// The address of the unit's last leading `use` (see
     /// `deferred_type_shells`); 0 when no shells are pending.
     type_shells_after: usize,
@@ -2630,6 +2633,7 @@ impl Compiler {
             hoisted_type_shells: Vec::new(),
             deferred_type_shells: None,
             pending_type_shells: Vec::new(),
+            slot_constants: Vec::new(),
             type_shells_after: 0,
             local_types: HashMap::new(),
             boxed_native_scalars: HashSet::new(),
