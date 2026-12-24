@@ -39,6 +39,17 @@ my @cases =
     '/{ $no }/'       => ['X::Undeclared', q[Variable '$no' is not declared]],
     '/<?{ $no }>/'    => ['X::Undeclared', q[Variable '$no' is not declared]],
     '/a ** { $no }/'  => ['X::Undeclared', q[Variable '$no' is not declared]],
+    # A hash is no atom, and `%` after an atom is a separator.
+    '/%*h/'           => ['X::Syntax::Reserved', 'The use of hash variables in regexes is reserved'],
+    '/[%*h]/'         => ['X::Syntax::Reserved', 'The use of hash variables in regexes is reserved'],
+    '/a|%*h/'         => ['X::Syntax::Reserved', 'The use of hash variables in regexes is reserved'],
+    '/%$_/'           => ['X::Syntax::Reserved', 'The use of hash variables in regexes is reserved'],
+    '/<%*h>/'         => ['X::Syntax::Reserved', 'The use of a hash as a regex assertion is reserved'],
+    '/<?%*h>/'        => ['X::Syntax::Reserved', 'The use of a hash as a regex assertion is reserved'],
+    '/<x=%*h>/'       => ['X::Syntax::Reserved', 'The use of a hash as a regex assertion is reserved'],
+    '/a%no/'          => ['X::Comp::AdHoc', 'Missing quantifier on the left argument of %'],
+    '/a %no/'         => ['X::Comp::AdHoc', 'Missing quantifier on the left argument of %'],
+    '/^%no/'          => ['X::Comp::AdHoc', 'Missing quantifier on the left argument of %'],
 ;
 
 my @declared =

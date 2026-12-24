@@ -49,12 +49,59 @@ impl Compiler {
         true
     }
 
+    /// Refuse a class or role body that declares one lexical routine twice
+    /// (`my method m { }; my method m { }`): emit the `X::Redeclaration` and
+    /// answer `false`. Two `sub`s are checked where the body registers them.
+    // Cost: O(s), s = statements of `body`.
+    pub(super) fn check_body_lexical_methods(&mut self, body: &[Stmt]) -> bool {
+        // The name, and whether a `sub` declared it.
+        let mut declared: std::collections::HashMap<Symbol, bool> = Default::default();
+        for stmt in body {
+            let (name, by_sub) = match stmt {
+                Stmt::MethodDecl {
+                    name,
+                    name_expr: None,
+                    is_my,
+                    is_our,
+                    multi: false,
+                    body,
+                    ..
+                } if (*is_my || *is_our) && !Self::is_stub_class_body(body) => (*name, false),
+                Stmt::SubDecl {
+                    name,
+                    multi: false,
+                    body,
+                    supersede: false,
+                    ..
+                } if !Self::is_stub_class_body(body) => (*name, true),
+                _ => continue,
+            };
+            if name.as_str().is_empty() {
+                continue;
+            }
+            match declared.insert(name, by_sub) {
+                Some(earlier_by_sub) if !(earlier_by_sub && by_sub) => {
+                    let what = if by_sub { "routine" } else { "method" };
+                    self.emit_redeclaration_of(what, name.as_str());
+                    return false;
+                }
+                _ => {}
+            }
+        }
+        true
+    }
+
     /// Emit the throw of `X::Redeclaration` for the symbol `symbol`.
     // Cost: O(1).
     pub(super) fn emit_redeclaration(&mut self, symbol: &str) {
+        self.emit_redeclaration_of("symbol", symbol);
+    }
+
+    // Cost: O(1).
+    fn emit_redeclaration_of(&mut self, what: &str, symbol: &str) {
         let mut attrs = std::collections::HashMap::new();
         attrs.insert("symbol".to_string(), Value::str(symbol.to_string()));
-        attrs.insert("what".to_string(), Value::str_from("symbol"));
+        attrs.insert("what".to_string(), Value::str(what.to_string()));
         let err = Value::make_instance(Symbol::intern("X::Redeclaration"), attrs);
         let idx = self.code.add_constant(err);
         self.code.emit(OpCode::LoadConst(idx));

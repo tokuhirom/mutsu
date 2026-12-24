@@ -317,9 +317,38 @@ fn prefix_expr_with_ws_dot(input: &str) -> PResult<'_, Expr> {
     Ok((rest, expr))
 }
 
+/// An operand of a multiplicative infix: a prefix expression, and the infixes
+/// declared just tighter than `*`. Those are looser than a symbolic prefix, so
+/// `-2 op 3` is `(-2) op 3` (#23521).
+// Cost: O(n), n = length of the operand.
+fn multiplicative_operand(input: &str) -> PResult<'_, Expr> {
+    use crate::parser::stmt::simple::{PREC_MULTIPLICATIVE, PREC_TIGHTER_THAN_MULTIPLICATIVE};
+    let (mut rest, mut left) = prefix_expr_with_ws_dot(input)?;
+    loop {
+        let (r, _) = ws(rest)?;
+        if crate::parser::expr::no_tight_infix_at(r)
+            || block_newline_terminates(input, rest, r, &left)
+        {
+            break;
+        }
+        let Some(new_rest) = try_custom_infix_at_level(
+            r,
+            &mut left,
+            PREC_MULTIPLICATIVE,
+            PREC_TIGHTER_THAN_MULTIPLICATIVE,
+            prefix_expr_with_ws_dot,
+        )?
+        else {
+            break;
+        };
+        rest = new_rest;
+    }
+    Ok((rest, left))
+}
+
 /// Multiplication/division: * / % div mod gcd lcm
 pub fn multiplicative_expr(input: &str) -> PResult<'_, Expr> {
-    let (mut rest, mut left) = prefix_expr_with_ws_dot(input)?;
+    let (mut rest, mut left) = multiplicative_operand(input)?;
     // Whether `left` is an application this loop built (#18907).
     let mut built_here = false;
     let mut shifted = Shifted::default();
@@ -351,7 +380,7 @@ pub fn multiplicative_expr(input: &str) -> PResult<'_, Expr> {
             if builtin_len > 0 && ulen > builtin_len && is_multiplicative_level {
                 let r2 = &r[ulen..];
                 let (r2, _) = ws(r2)?;
-                let (r2, right) = prefix_expr_with_ws_dot(r2).map_err(|err| {
+                let (r2, right) = multiplicative_operand(r2).map_err(|err| {
                     enrich_expected_error(err, "expected expression after infix operator", r2.len())
                 })?;
                 left = Expr::InfixFunc {
@@ -375,7 +404,7 @@ pub fn multiplicative_expr(input: &str) -> PResult<'_, Expr> {
             let form = crate::parser::expr::operators::sequential_form(r);
             let r = &r[len..];
             let (r, _) = ws(r)?;
-            let (r, right) = prefix_expr_with_ws_dot(r).map_err(|err| {
+            let (r, right) = multiplicative_operand(r).map_err(|err| {
                 enrich_expected_error(
                     err,
                     "expected expression after multiplicative operator",
@@ -405,7 +434,7 @@ pub fn multiplicative_expr(input: &str) -> PResult<'_, Expr> {
         }) {
             let r2 = &r[sym.len()..];
             let (r2, _) = ws(r2)?;
-            let (r2, right) = prefix_expr_with_ws_dot(r2).map_err(|err| {
+            let (r2, right) = multiplicative_operand(r2).map_err(|err| {
                 enrich_expected_error(err, "expected expression after infix operator", r2.len())
             })?;
             left = Expr::InfixFunc {
@@ -426,7 +455,7 @@ pub fn multiplicative_expr(input: &str) -> PResult<'_, Expr> {
                 &mut left,
                 PREC_ADDITIVE,
                 PREC_MULTIPLICATIVE,
-                prefix_expr_with_ws_dot,
+                multiplicative_operand,
             )? {
                 rest = new_rest;
                 continue;
@@ -449,7 +478,7 @@ pub fn multiplicative_expr(input: &str) -> PResult<'_, Expr> {
             built_here_before,
             &mut shifted,
             ReverseLevel::Multiplicative,
-            &prefix_expr_with_ws_dot,
+            &multiplicative_operand,
         )? {
             rest = new_rest;
             continue;
@@ -458,7 +487,7 @@ pub fn multiplicative_expr(input: &str) -> PResult<'_, Expr> {
         if let Some((meta, op, len)) = try_bracket_op_at_level(r, &OpPrecedence::Multiplicative) {
             let r = &r[len..];
             let (r, _) = ws(r)?;
-            let (r, right) = prefix_expr_with_ws_dot(r).map_err(|err| {
+            let (r, right) = multiplicative_operand(r).map_err(|err| {
                 enrich_expected_error(
                     err,
                     "expected expression after bracket multiplicative operator",
@@ -653,10 +682,12 @@ fn power_expr_loop<'a>(
         if block_newline_terminates(input, rest, r, &base) {
             break;
         }
-        // Custom infix ops at power level (between multiplicative and prefix exclusive)
-        // (covers is equiv<**>, is tighter<*>, is tighter<**>)
+        // Custom infix ops at power level (between symbolic unary and prefix exclusive)
+        // (covers is equiv<**>, is looser<**>, is tighter<**>)
         {
-            use crate::parser::stmt::simple::{PREC_MULTIPLICATIVE, PREC_POWER, PREC_PREFIX};
+            use crate::parser::stmt::simple::{
+                PREC_POWER, PREC_PREFIX, PREC_TIGHTER_THAN_MULTIPLICATIVE,
+            };
             let tightest = if exponent { PREC_POWER } else { PREC_POWER - 1 };
             let mut taken = try_custom_infix_at_level(
                 r,
@@ -669,7 +700,7 @@ fn power_expr_loop<'a>(
                 taken = try_custom_infix_at_level(
                     r,
                     &mut base,
-                    PREC_MULTIPLICATIVE,
+                    PREC_TIGHTER_THAN_MULTIPLICATIVE,
                     PREC_POWER - 1,
                     exponent_expr,
                 )?;

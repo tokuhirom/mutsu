@@ -7,6 +7,7 @@ pub fn parse_export_trait_tags(input: &str) -> PResult<'_, Vec<String>> {
     if !rest.starts_with('(') {
         return Ok((rest, tags));
     }
+    crate::parser::stmt::class::reject_export_value(rest)?;
 
     let after_open = &rest[1..];
     let mut depth = 1usize;

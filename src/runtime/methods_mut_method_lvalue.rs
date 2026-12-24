@@ -445,6 +445,9 @@ impl Interpreter {
             && let Some((qualifier, actual_method)) =
                 super::methods_qualified::split_method_qualifier_last(method)
         {
+            // `my class A` is registered under a name of its own.
+            let qualifier = self.lexical_env_remap_name(qualifier);
+            let qualifier = qualifier.as_str();
             // First try explicit method resolution
             if let Some(method_def) =
                 self.resolve_method(qualifier, actual_method, &method_args, &target)?
@@ -487,6 +490,8 @@ impl Interpreter {
                     {
                         assigned_value = def;
                     }
+                    let assigned_value =
+                        self.check_attr_store_type(qualifier, &attr_name, attr_sigil, assigned_value)?;
                     let cn = class_name;
                     self.types.store_qualified_attr(
                         &mut updated,
@@ -569,6 +574,8 @@ impl Interpreter {
                     {
                         assigned_value = def;
                     }
+                    let assigned_value =
+                        self.check_attr_store_type(qualifier, actual_method, found_sigil, assigned_value)?;
                     let cn = class_name;
                     self.types.store_qualified_attr(
                         &mut updated,
@@ -584,6 +591,15 @@ impl Interpreter {
                         self.env.insert_through(var_name.to_string(), written);
                     }
                     return Ok(assigned_value);
+                }
+                // A role's accessors are the composing class's own.
+                if self.types.registry().roles.contains_key(qualifier) {
+                    return Err(RuntimeError::invalid_qualifier(
+                        actual_method,
+                        qualifier,
+                        target.clone(),
+                        class_name.as_str(),
+                    ));
                 }
             }
             return Err(RuntimeError::new(format!(

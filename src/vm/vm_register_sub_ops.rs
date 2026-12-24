@@ -484,14 +484,14 @@ impl Interpreter {
                 // an in-sequence registration whose hoisted twin is
                 // byte-identical takes the idempotent `Unchanged` path and
                 // writes nothing at all (ADR-0041 §8).
-                self.mark_hoisted_decl_reached(&resolved_name, *multi);
+                self.mark_hoisted_decl_reached(&resolved_name, *multi, *site_fp);
             }
             if preregistered {
                 // The CHECK-time prepass installed the routine of a package
                 // body ahead of the body: a BEGIN of the body above the
                 // declaration does not see it (#9927).
                 if is_hoisted_pass && !*multi {
-                    self.note_hoisted_decl(&resolved_name, false, Vec::new());
+                    self.note_hoisted_decl(&resolved_name, false, *site_fp, Vec::new());
                 }
                 if *multi && !self.module.suppress_exports {
                     self.refresh_exported_multi_family(&resolved_name, &[], None);
@@ -643,7 +643,7 @@ impl Interpreter {
                 crate::runtime::begin_replay::take_native_trait_note(*site, reg_fp);
             }
             if let Some(before) = pre_hoist_defs {
-                self.note_hoisted_decl(&resolved_name, *multi, before);
+                self.note_hoisted_decl(&resolved_name, *multi, *site_fp, before);
             }
             if let Some((key, unit_def)) = block_shadow {
                 self.note_block_routine_installed(key, Symbol::intern(&resolved_name), unit_def);
@@ -856,8 +856,17 @@ impl Interpreter {
                 // the innermost named routine frame is one of these subs, so a
                 // plain `my sub` sharing a captured variable's name keeps using
                 // its own live env capture.
-                crate::runtime::cow_table_mut(&mut self.lexicals.escaped_our_sub_names)
-                    .insert(resolved_name.clone());
+                let owner =
+                    primary_compiled.map_or((self.current_package_sym(), None), |compiled| {
+                        let cf = compiled.get();
+                        (cf.package_sym(), cf.source_file_sym())
+                    });
+                let subs = crate::runtime::cow_table_mut(&mut self.lexicals.escaped_our_sub_names)
+                    .entry(resolved_name.clone())
+                    .or_default();
+                if !subs.contains(&owner) {
+                    subs.push(owner);
+                }
                 let names: Vec<String> = self
                     .lexicals
                     .escaping_our_lexical_names

@@ -305,8 +305,6 @@ impl Compiler {
         let param_defs: &[crate::ast::ParamDef] =
             resolved_param_defs.as_deref().unwrap_or(param_defs);
         self.attach_param_chunks(param_defs, name);
-        let hoisted_enter_body = Self::hoist_enter_phaser_exprs(body);
-        let body: &[Stmt] = hoisted_enter_body.as_deref().unwrap_or(body);
         // Only a spec the parser can classify sinks the body here; an
         // undecidable one keeps the value for the runtime to decide (#11706).
         let sink_last_expr = return_type
@@ -483,6 +481,7 @@ impl Compiler {
             // The try region's scope is the routine body itself: a `CALLERS::`
             // read in it is the routine's, not an immediate block's.
             sub_compiler.routine_body_extra_scopes = 1;
+            sub_compiler.next_phaser_scope_is_routine = Self::has_block_enter_leave_phasers(body);
             sub_compiler.compile_implicit_try(body);
             if sink_last_expr {
                 sub_compiler.code.emit(OpCode::Pop);
@@ -502,6 +501,7 @@ impl Compiler {
                 decont_result: !(is_rw || is_raw || crate::opcode::body_uses_return_rw(body)),
             });
             // PRE phasers (forward order, before ENTER)
+            sub_compiler.in_routine_entry_phaser = true;
             Self::compile_pre_phasers(&mut sub_compiler, body);
             sub_compiler.code.patch_block_pre_end(idx);
             let mut body_main: Vec<Stmt> = Vec::new();
@@ -590,6 +590,7 @@ impl Compiler {
                 }
             }
             sub_compiler.code.patch_block_enter_end(idx);
+            sub_compiler.in_routine_entry_phaser = false;
             if last_is_enter {
                 // The trailing ENTER provides the return value; the (earlier)
                 // non-phaser body statements run in sink context.
@@ -1654,8 +1655,6 @@ impl Compiler {
             definite_return_marks_nested,
         } = kind;
         self.attach_param_chunks(param_defs, "<anon>");
-        let hoisted_enter_body = Self::hoist_enter_phaser_exprs(body);
-        let body: &[Stmt] = hoisted_enter_body.as_deref().unwrap_or(body);
         let mut sub_compiler = Compiler::new();
         self.nest_closure_static_info(&mut sub_compiler);
         // A closure nested in a fatal scope fatalizes its call results too,
@@ -1863,6 +1862,8 @@ impl Compiler {
             // A routine's try region is the routine body itself (see
             // `compile_sub_body_with_deprecation`); a closure's is a block.
             sub_compiler.routine_body_extra_scopes = usize::from(is_routine);
+            sub_compiler.next_phaser_scope_is_routine =
+                is_routine && Self::has_block_enter_leave_phasers(body);
             sub_compiler.compile_implicit_try(body);
         } else if Self::has_block_enter_leave_phasers(body) {
             // Body has ENTER/LEAVE/KEEP/UNDO/PRE/POST — wrap in BlockScope
@@ -1877,6 +1878,7 @@ impl Compiler {
                 is_bare_block: false,
                 decont_result: false,
             });
+            sub_compiler.in_routine_entry_phaser = is_routine;
             Self::compile_pre_phasers(&mut sub_compiler, body);
             sub_compiler.code.patch_block_pre_end(idx);
             // A trailing ENTER phaser (ignoring `SetLine` markers) provides the
@@ -1953,6 +1955,7 @@ impl Compiler {
                 }
             }
             sub_compiler.code.patch_block_enter_end(idx);
+            sub_compiler.in_routine_entry_phaser = false;
             // Body (excluding phasers)
             let body_stmts: Vec<&Stmt> = body
                 .iter()

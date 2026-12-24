@@ -82,14 +82,16 @@ pub fn is_leaf_structure_read(method: &str) -> bool {
 }
 
 /// Whether `method` reads a few elements of its receiver by position and
-/// hands out copies of them, never a view of the node: `.pick`/`.roll`. Such a
+/// hands out those elements, never a view of the node: `.pick`/`.roll` and
+/// `.head`/`.tail` (whose answer is the element's own container, so
+/// `@a.tail++` must reach `@a` and not a snapshot of it). Such a
 /// read is a leaf read when its implementation cannot run user code (a method
 /// table row with no interpreter), so it holds the stripe and runs on the
 /// live receiver. A snapshot would copy the whole node to read one slot. A
 /// form that can run user code (a Callable count) still takes the snapshot.
 // Cost: O(1).
 pub fn is_element_sample_read(method: &str) -> bool {
-    matches!(method, "pick" | "roll")
+    matches!(method, "pick" | "roll" | "head" | "tail")
 }
 
 /// Whether `method` on a shared `Array`/`Hash` runs on the LIVE receiver

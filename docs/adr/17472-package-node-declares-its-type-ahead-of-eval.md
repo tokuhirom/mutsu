@@ -1,6 +1,7 @@
 # ADR-17472: A package node declares its type ahead of EVAL, and EVAL adopts it
 
-- **Status**: Proposed
+- **Status**: Accepted (maintainer decision 2026-12-25, after the fact: implemented, #17472 closed
+  2026-11-12)
 - **Date**: 2026-11-12
 - **Issue**: [#17472](https://github.com/tokuhirom/mutsu/issues/17472) (EEL 0.3's `eel -e`)
 - **Related**: ADR-10723 (RakuAST is the frontend IR), ADR-13370 (slang-installed classes)

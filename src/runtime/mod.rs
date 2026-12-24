@@ -6,6 +6,7 @@ pub(crate) mod attr_assignment_source;
 mod attr_param_assignment;
 mod attr_per_owner;
 pub(crate) mod block_routine_shadow;
+pub(crate) mod callback_containers;
 pub(crate) mod char_byte_cursor;
 pub(crate) mod class_body_statics_plan;
 pub(crate) mod cmp_candidate_tie;
@@ -836,6 +837,10 @@ pub(crate) struct ClassAttributeDef {
     /// declared. Composed defaults run during construction, after the role's
     /// compunit has finished loading, so they must restore that visibility.
     pub(crate) captured_unit: Option<crate::symbol::Symbol>,
+    /// The bindings of the parameters of the role that declares the attribute
+    /// (`T => Int`), as `MethodDef::role_param_bindings`: its default reads
+    /// them, whatever another composed role calls its own parameters.
+    pub(crate) role_param_bindings: Option<registration_role_arguments::RoleArguments>,
     /// The package this declaration was WRITTEN in -- the class or role body it
     /// appears in, which is NOT necessarily the class being constructed. A
     /// subclass inherits the declaration together with the scope its initializer

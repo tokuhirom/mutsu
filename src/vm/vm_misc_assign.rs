@@ -396,7 +396,9 @@ impl Interpreter {
         }
         // A name bound to a List, a Range or a Blob is stored into, as
         // `SetGlobal` decides (`vm_bound_list_store`).
-        if let Some(holder) = self.bound_positional_store_holder(&name, code.const_sym(name_idx)) {
+        if let Some(holder) =
+            self.bound_positional_store_holder(code, &name, code.const_sym(name_idx))
+        {
             let raw_val = self.stack.pop().unwrap_or(Value::NIL);
             let val = match raw_val.view() {
                 ValueView::VarRef { value, .. } => value.clone(),

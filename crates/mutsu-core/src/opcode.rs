@@ -5557,6 +5557,13 @@ pub enum OpCode {
     /// is handed to the runtime `register_enum_decl`. A `my enum`'s name and
     /// values are added to the enclosing block's declared names.
     RegisterEnum(u32),
+    /// Install an `our` enum declared inside code in its package, as the
+    /// compile-time half of the declaration. Stack: `[] → []`.
+    ///
+    /// `idx` indexes `CompiledCode::stmt_pool` as for [`OpCode::RegisterEnum`],
+    /// `package_idx` the constant holding the package's name. The values it
+    /// computes are the ones the declaration's own `RegisterEnum` installs.
+    RegisterEnumShell { idx: u32, package_idx: u32 },
     /// `augment class X { ... }`. `site_id` is a compile-time hash of the
     /// declaring package, source line and body (same recipe as
     /// [`OpCode::BeginOnceExpr`]'s), so it identifies this TEXTUAL augment
@@ -15652,6 +15659,7 @@ impl CompiledCode {
                     | OpCode::BlockLocalScope { .. }
                     | OpCode::RegisterDecl(_)
                     | OpCode::RegisterEnum(_)
+                    | OpCode::RegisterEnumShell { .. }
                     | OpCode::RegisterPackage { .. }
                     | OpCode::RegisterPackageMy { .. }
                     | OpCode::DeclareRequireStub { .. }
@@ -17016,6 +17024,12 @@ pub const RWARG_POSITIONAL_UNKNOWN: u32 = u32::MAX;
 /// binds the caller's container (#20421). Over-approximating across the
 /// names, as across a `multi`'s candidates.
 pub const RWARG_NAMED: u32 = u32::MAX - 1;
+
+/// Added to a [`RwArgCalleeMark::positional`] that is a signature index: the
+/// gate asks about a slice argument (`f(@a[1..*])`), whose element containers
+/// a parameter also takes when the body writes its elements
+/// (`ParamDef::takes_element_containers`).
+pub const RWARG_SLICE: u32 = 1 << 30;
 
 /// The source descriptor of a named argument that holds no container: one the
 /// compiler judged so in a call with other named arguments, or a variable the

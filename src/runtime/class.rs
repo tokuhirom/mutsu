@@ -4,6 +4,7 @@
 //! in `class_introspection`; instance-method dispatch in `class_dispatch`.
 
 use crate::value::LiteralValueExt;
+use super::registration_role_arguments::same_role_arguments;
 use super::*;
 
 impl Interpreter {
@@ -529,9 +530,7 @@ impl Interpreter {
 fn same_role_declaration(a: &MethodDef, b: &MethodDef) -> bool {
     let origin = |def: &MethodDef| def.original_role.clone().or_else(|| def.role_origin.clone());
     origin(a) == origin(b)
-        && (a.original_role.is_some()
-            || b.original_role.is_some()
-            || a.role_param_bindings == b.role_param_bindings)
+        && same_role_arguments(&a.role_param_bindings, &b.role_param_bindings)
 }
 
 /// The roles a conflict message names for `defs`: those the class composes,
@@ -545,7 +544,7 @@ fn conflicting_role_names(defs: &[&MethodDef]) -> Vec<String> {
     for def in defs {
         if !composed.iter().any(|other| {
             other.role_origin == def.role_origin
-                && other.role_param_bindings == def.role_param_bindings
+                && same_role_arguments(&other.role_param_bindings, &def.role_param_bindings)
         }) {
             composed.push(def);
         }

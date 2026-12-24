@@ -103,6 +103,7 @@ impl Interpreter {
             default: decl.default.clone(),
             captured_env: None,
             captured_unit: None,
+            role_param_bindings: None,
             declaring_package: Some(crate::symbol::Symbol::intern(class_name)),
             is_rw: effective_is_rw,
             is_required: self.attr_required_trait(decl)?,
@@ -401,6 +402,7 @@ impl Interpreter {
             default: decl.default.clone(),
             captured_env: self.capture_attr_decl_lexicals(decl.default.as_ref()),
             captured_unit: None,
+            role_param_bindings: None,
             declaring_package: Some(crate::symbol::Symbol::intern(cx.name)),
             is_rw: effective_is_rw,
             // A forward shell runs before the unit's earlier statements have

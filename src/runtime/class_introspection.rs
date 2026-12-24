@@ -786,6 +786,20 @@ impl crate::runtime::type_state::TypeState {
         })
     }
 
+    /// Whether the class `declarer` itself makes its attribute `attr_name` one
+    /// that `.new` sets, by `is built`.
+    // Cost: O(1).
+    pub(crate) fn declares_built_attribute(&self, declarer: &str, attr_name: &str) -> bool {
+        match self.registry().classes.get(declarer) {
+            Some(def) => match def.attribute_built.get(attr_name) {
+                Some(built) => built.is_built(),
+                None => def.attributes.builtin_is_built(attr_name),
+            },
+            // A punned role whose class is gone.
+            None => self.is_attribute_buildable(declarer, attr_name),
+        }
+    }
+
     /// Check if an attribute is buildable (can be set via .new).
     pub(crate) fn is_attribute_buildable(&self, class_name: &str, attr_name: &str) -> bool {
         let registry = self.registry();
@@ -1048,6 +1062,32 @@ impl crate::runtime::type_state::TypeState {
             }
         }
         attrs
+    }
+
+    /// Every attribute declared along the MRO with its declaring class, each
+    /// class before its parents and in declaration order: how `.raku` and
+    /// `.gist` list them. A name two classes declare is listed for both; the
+    /// catalogue's Pod classes repeat what they inherit to give the order.
+    // Cost: O(a), a = attributes declared along the MRO (O(a * a) for Pod).
+    pub(crate) fn class_attribute_declarations(
+        &mut self,
+        class_name: &str,
+    ) -> Vec<(String, ClassAttributeDef)> {
+        let mro = self.class_mro(class_name);
+        let registry = self.registry();
+        let mut declared: Vec<(String, ClassAttributeDef)> = Vec::new();
+        for class in mro.iter() {
+            let Some(def) = registry.classes.get(class.as_str()) else {
+                continue;
+            };
+            let repeats = class.as_str().starts_with("Pod::");
+            for attr in &def.attributes {
+                if !repeats || !declared.iter().any(|(_, seen)| seen.name == attr.name) {
+                    declared.push((class.to_string(), attr.clone()));
+                }
+            }
+        }
+        declared
     }
 
     /// Collect per-class attributes for all classes in the MRO.

@@ -37,6 +37,37 @@ fn smiley_colon_pos(tc: &str) -> Option<usize> {
     found
 }
 
+/// The comma-separated `arguments` of a parametric type that are type names; a
+/// value (`R["a:b"]`, `R[:x]`) has no smiley.
+// Cost: O(n), n = length of `arguments`.
+fn top_level_arguments(arguments: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let (mut depth, mut start) = (0i32, 0usize);
+    for (i, c) in arguments.char_indices() {
+        match c {
+            '[' | '(' | '{' => depth += 1,
+            ']' | ')' | '}' => depth -= 1,
+            ',' if depth == 0 => {
+                parts.push(&arguments[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&arguments[start..]);
+    parts
+        .into_iter()
+        .map(str::trim)
+        .filter(|part| {
+            let name = part.split(['[', '(']).next().unwrap_or(part);
+            name.starts_with(char::is_alphabetic)
+                && name
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '\'' | ':'))
+        })
+        .collect()
+}
+
 /// The length of the identifier a type smiley is written as. A `-` belongs to
 /// it only between a word character and a letter, so the arrow of
 /// `Int:D--> Bool` is not part of the smiley.
@@ -54,9 +85,17 @@ fn smiley_word_end(s: &str) -> usize {
 
 /// Check for invalid type smileys (e.g. Int:foo) in a type constraint string.
 /// Valid smileys are :D, :U, and :_. Anything else raises X::InvalidTypeSmiley,
-/// at the end of the smiley in `source`, which starts at the written type.
+/// at the end of the smiley in `source`, which starts at the written type. The
+/// types in its brackets (`Array[Int:foo]`) are checked too.
 // Cost: O(|tc|), plus the scan of `source` for the smiley when it is refused.
 pub fn check_invalid_type_smiley(tc: &str, source: &str) -> Result<(), PError> {
+    if let Some((_, arguments)) = tc.split_once('[')
+        && let Some((arguments, _)) = arguments.rsplit_once(']')
+    {
+        for argument in top_level_arguments(arguments) {
+            check_invalid_type_smiley(argument, source)?;
+        }
+    }
     if let Some(colon_pos) = smiley_colon_pos(tc) {
         let after_colon = &tc[colon_pos + 1..];
         // Extract the smiley portion: only alphanumeric and underscore/hyphen chars

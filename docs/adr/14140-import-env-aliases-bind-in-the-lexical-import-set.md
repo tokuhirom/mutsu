@@ -1,6 +1,8 @@
 # ADR-14140: Import env aliases and the block-level module-merge grant bind in the lexical import set
 
-- **Status**: Proposed (2026-10-30). Completes the "env" half of
+- **Status**: Accepted (maintainer decision 2026-12-25, after the fact: implemented, #14140 closed
+  2026-10-29; proposed 2026-10-30).
+  Completes the "env" half of
   [ADR-8751](8751-imports-bind-lexically-in-the-importing-block.md) stage 1.
 - **Date**: 2026-10-30
 - **Addresses**: [GitHub issue #14140](https://github.com/tokuhirom/mutsu/issues/14140)

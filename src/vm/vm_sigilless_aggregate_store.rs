@@ -38,6 +38,19 @@ impl Interpreter {
         }
     }
 
+    /// Whether an assignment to a sigilless name bound to `value` stores into
+    /// `value` itself: an aggregate above, or a `List`, whose `STORE` assigns
+    /// into each element (`my \t = ($p, $q); t = 3, 4`) and names the element
+    /// that holds no container.
+    // Cost: O(1).
+    pub(crate) fn sigilless_store_goes_into(value: &Value) -> bool {
+        Self::is_sigilless_assignable_aggregate(value)
+            || matches!(
+                value.view(),
+                ValueView::Array(_, crate::value::ArrayKind::List)
+            )
+    }
+
     /// The value `Nil` resets to when assigned through a sigilless name bound
     /// to a shared Scalar cell (`for ($z,) -> \q { q = Nil }`): the cell's own
     /// `is default`, else its `of` type object, else `Any`. `None` when the
@@ -76,6 +89,25 @@ impl Interpreter {
         } else {
             self.locals.get(slot as usize).cloned()
         };
+        if let Some(list) = bound.as_ref().map(Value::deref_container)
+            && matches!(
+                list.view(),
+                ValueView::Array(_, crate::value::ArrayKind::List)
+            )
+        {
+            // A Scalar that holds the List is what is assigned to. The cell of
+            // a captured name that `CheckReadOnly` found bound to a value is
+            // none.
+            if bound.as_ref().is_some_and(Value::is_container_ref)
+                && !self.sigilless_store_context().get()
+            {
+                return Ok(());
+            }
+            let rhs = self.stack.pop().unwrap_or(Value::NIL);
+            self.store_into_bound_positional(&list, &rhs)?;
+            self.stack.push(list);
+            return Ok(());
+        }
         if self.stack.last().is_some_and(Value::is_nil)
             && let Some(reset) =
                 self.sigilless_nil_reset_value(code.const_sym(name_idx), bound.as_ref())

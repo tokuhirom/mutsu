@@ -157,3 +157,78 @@ pub(super) fn with_module_variable(stmts: &[Stmt]) -> Option<Vec<Stmt>> {
         resolved
     })
 }
+
+/// The declarations around the code a [`ScopeVariables`] walk is in.
+#[derive(Clone, Copy, Default)]
+struct Around {
+    module: bool,
+    class: bool,
+    role: bool,
+}
+
+/// Finds the first `$?MODULE`, `$?CLASS` or `$?ROLE` that no declaration
+/// around it gives a value.
+#[derive(Default)]
+struct ScopeVariables {
+    around: Around,
+    found: Option<&'static str>,
+}
+
+impl<'ast> Visit<'ast> for ScopeVariables {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        if self.found.is_some() {
+            return;
+        }
+        let mut around = self.around;
+        let mut rest_of_scope = false;
+        match stmt {
+            Stmt::Package { kind, is_unit, .. } => {
+                around.module |= matches!(kind, PackageKind::Module);
+                rest_of_scope = *is_unit;
+            }
+            Stmt::ClassDecl { is_unit, .. } => {
+                around.class = true;
+                rest_of_scope = *is_unit;
+            }
+            Stmt::RoleDecl { .. } => {
+                around.class = true;
+                around.role = true;
+            }
+            Stmt::AugmentClass { .. } => around.class = true,
+            // Package bodies the prologue rewrote: their variables are set.
+            Stmt::PackageRuntimeBody { .. } => return,
+            _ => {}
+        }
+        let outer = std::mem::replace(&mut self.around, around);
+        walk_stmt(self, stmt);
+        if !rest_of_scope {
+            self.around = outer;
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        if self.found.is_some() {
+            return;
+        }
+        if let Expr::Var(name) = expr {
+            self.found = match name.as_str() {
+                NAME if !self.around.module => Some("$?MODULE"),
+                "?CLASS" if !self.around.class => Some("$?CLASS"),
+                "?ROLE" if !self.around.role => Some("$?ROLE"),
+                _ => None,
+            };
+        }
+        walk_expr(self, expr);
+    }
+}
+
+/// The first `$?MODULE`, `$?CLASS` or `$?ROLE` of a unit written where no
+/// module, class or role is around it: rakudo has no such variable there.
+// Cost: O(n), n = size of the unit's AST.
+pub fn undeclared_scope_variable(stmts: &[Stmt]) -> Option<&'static str> {
+    let mut scan = ScopeVariables::default();
+    for stmt in stmts {
+        scan.visit_stmt(stmt);
+    }
+    scan.found
+}

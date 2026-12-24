@@ -1,8 +1,8 @@
-//! The `ENTER`-expression hoist of phaser lowering, on the AST visitors
-//! (ADR-10499): a probe for an `ENTER` expression embedded in a body's
-//! statements, and the extraction of each one to a temp. Both stop at the
-//! same frame boundary: an `ENTER` in a closure, a loop body, a phaser body or
-//! a nested routine runs on entry to *that*.
+//! The phaser terms of a body, on the AST visitors (ADR-10499): a probe for an
+//! `ENTER` expression left in place (`ast::prefix_phaser_decls` moves the
+//! others to their scope's entry), and the extraction of each `FIRST` one to a
+//! temp. Both stop at the same frame boundary: a phaser in a closure, a loop
+//! body, a phaser body or a nested routine belongs to *that*.
 
 use crate::ast::{Expr, PhaserKind, Stmt};
 use crate::ast_visit::{Visit, VisitMut, walk_expr, walk_expr_mut, walk_stmt, walk_stmt_mut};
@@ -39,50 +39,6 @@ impl<'ast> Visit<'ast> for EnterProbe {
             } => self.0 = true,
             e if is_own_frame_expr(e) => {}
             _ => walk_expr(self, expr),
-        }
-    }
-}
-
-/// Take every `ENTER` expression embedded in the statements of `stmts` that
-/// `pick` selects out to a temp, returning `[(temp name, phaser body)]`. The
-/// temps are `__mutsu_enter_expr_N` in walk order.
-// Cost: O(n), n = size of `stmts`' subtree.
-pub(super) fn extract_enter_exprs(
-    stmts: &mut [Stmt],
-    pick: impl Fn(&Stmt) -> bool,
-) -> Vec<(String, Vec<Stmt>)> {
-    let mut x = EnterExtract {
-        extracted: Vec::new(),
-    };
-    for s in stmts.iter_mut().filter(|s| pick(s)) {
-        x.visit_stmt_mut(s);
-    }
-    x.extracted
-}
-
-struct EnterExtract {
-    extracted: Vec<(String, Vec<Stmt>)>,
-}
-
-impl VisitMut for EnterExtract {
-    fn visit_stmt_mut(&mut self, stmt: &mut Stmt) {
-        if !is_own_frame_stmt(stmt) {
-            walk_stmt_mut(self, stmt);
-        }
-    }
-
-    fn visit_expr_mut(&mut self, expr: &mut Expr) {
-        match expr {
-            Expr::PhaserExpr {
-                kind: PhaserKind::Enter,
-                body,
-            } => {
-                let tmp = format!("__mutsu_enter_expr_{}", self.extracted.len());
-                self.extracted.push((tmp.clone(), std::mem::take(body)));
-                *expr = Expr::Var(tmp);
-            }
-            e if is_own_frame_expr(e) => {}
-            _ => walk_expr_mut(self, expr),
         }
     }
 }

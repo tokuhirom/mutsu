@@ -260,7 +260,7 @@ fn lower_chain(
                     cond: clause.condition,
                     then_branch,
                     binding_var,
-                    with_kind: None,
+                    with_kind: Some(WithBlockKind::Elsif),
                 });
                 last_orwith = None;
             }

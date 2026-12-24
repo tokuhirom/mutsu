@@ -2925,11 +2925,16 @@ impl Interpreter {
         export_tags: Option<&[String]>,
         base_type: Option<&str>,
         roles: &[String],
-        // The declaration's site when it is a `my enum` (`decl_id`, 0 for a
-        // declaration nobody wrote), `None` for a package's enum.
-        my_site: Option<u64>,
+        site: EnumSite,
     ) -> Result<Value, RuntimeError> {
-        let is_my = my_site.is_some();
+        let (is_my, is_shell) = (
+            matches!(site, EnumSite::My(_)),
+            matches!(site, EnumSite::Shell(_)),
+        );
+        let my_site = match site {
+            EnumSite::My(id) => Some(id),
+            EnumSite::Package(_) | EnumSite::Shell(_) => None,
+        };
         // An earlier same-named `package`/`module` (a sibling block's `my
         // module Foo`) is no longer what the name means: the enum's own
         // metaobject replaces the one cached for it.
@@ -2943,8 +2948,23 @@ impl Interpreter {
         }
         // Handle dynamic enum body: `enum Stuff (@variable)`
         let expanded;
+        let computed;
+        let known = match site {
+            EnumSite::Package(id) if id != 0 => self.types.enum_shell_values.get(&id),
+            _ => None,
+        };
         let variants: &[(String, Option<Expr>)] =
-            if variants.len() == 1 && variants[0].0 == "__DYNAMIC__" && variants[0].1.is_some() {
+            if let Some(known) = known {
+                computed = known
+                    .variants
+                    .iter()
+                    .map(|(key, val)| {
+                        let host = crate::ast::HostValue::new(val.to_value());
+                        (key.clone(), Some(Expr::Host(host)))
+                    })
+                    .collect::<Vec<_>>();
+                &computed[..]
+            } else if variants.len() == 1 && variants[0].0 == "__DYNAMIC__" && variants[0].1.is_some() {
                 let expr = variants[0].1.as_ref().unwrap();
                 let v = self.eval_block_value(&[Stmt::Expr(expr.clone())])?;
                 // A lazy list (`(^3).map({ ... })`, a gather) yields its
@@ -3024,6 +3044,23 @@ impl Interpreter {
                 numbering.check_type(name, key)?;
             }
             enum_variants.push((key.clone(), val));
+        }
+        if let EnumSite::Shell(id) = site {
+            // Rakudo refuses a type object as a value; here the value may need
+            // a variable that is set when the code runs.
+            if enum_variants
+                .iter()
+                .any(|(_, val)| matches!(val, EnumValue::Generic(v) if v.is_nil() || matches!(v.view(), ValueView::Package(_))))
+            {
+                return Ok(Value::NIL);
+            }
+            if id != 0 {
+                let shell = EnumShell {
+                    package: self.current_package(),
+                    variants: enum_variants.clone(),
+                };
+                std::sync::Arc::make_mut(&mut self.types.enum_shell_values).insert(id, shell);
+            }
         }
         // Validate base type constraint if specified
         if let Some(bt) = base_type {
@@ -3156,6 +3193,20 @@ impl Interpreter {
             // lexical, and a package-qualified spelling (`Pkg::Body`) still
             // names the package's own symbol (HTTP::Request::Supply's
             // `my enum <… Body …>` beside its `class Body`).
+            if is_shell {
+                // The key goes into the package, where a type of its name
+                // stays what the name means.
+                if !self.has_type(key) {
+                    if !self.current_package_is_global_name() {
+                        self.bind_package_symbol(
+                            self.current_package_qualified(key).to_string(),
+                            enum_val.clone(),
+                        );
+                    }
+                    self.record_package_enum_key(key, enum_val);
+                }
+                continue;
+            }
             if !is_my && !self.current_package_is_global_name() {
                 self.bind_package_symbol(
                     self.current_package_qualified(key).to_string(),
@@ -3170,7 +3221,7 @@ impl Interpreter {
             // plain env key: `$s` is stored sigil-stripped as `"s"`, so a plain
             // insert here would make an enum key and a same-named scalar one
             // symbol (#7914). See `runtime::enum_bare_names`.
-            if !is_my && !is_anonymous && !self.at_module_toplevel() {
+            if !is_my && !is_anonymous && !self.at_module_toplevel() && !self.has_type(key) {
                 self.record_package_enum_key(key, enum_val.clone());
             }
             self.insert_enum_bare_value(key, enum_val);
@@ -3208,6 +3259,29 @@ impl Interpreter {
         }
         crate::builtins::map_hash_coerce::to_map(Value::hash(map))
     }
+}
+
+/// What the ahead-of-the-program registration of an enum left for the one in
+/// place.
+#[derive(Clone)]
+pub(crate) struct EnumShell {
+    /// The package the enum is in. The code that declares it may run with
+    /// another one current: a method body does.
+    pub(crate) package: String,
+    pub(crate) variants: Vec<(String, EnumValue)>,
+}
+
+/// Which registration of an enum declaration runs, with the declaration's
+/// `decl_id` (0 for a declaration nobody wrote).
+#[derive(Clone, Copy)]
+pub(crate) enum EnumSite {
+    /// A `my enum`, where the program declares it.
+    My(u64),
+    /// A package's enum, where the program declares it.
+    Package(u64),
+    /// A package's enum declared inside code, ahead of the program
+    /// (`OpCode::RegisterEnumShell`).
+    Shell(u64),
 }
 
 fn default_check_constraint_base(constraint: &str) -> &str {

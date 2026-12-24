@@ -51,7 +51,7 @@ impl Interpreter {
         self.set_current_package(saved.1);
     }
 
-    fn eval_role_arg_values(&mut self, arg_exprs: &[String]) -> Result<Vec<Value>, RuntimeError> {
+    pub(super) fn eval_role_arg_values(&mut self, arg_exprs: &[String]) -> Result<Vec<Value>, RuntimeError> {
         let mut values = Vec::with_capacity(arg_exprs.len());
         for expr in arg_exprs {
             if crate::qualified::is_type_capture(expr.trim_start()) {
@@ -315,7 +315,10 @@ impl Interpreter {
             }
             return Err(RuntimeError::typed_msg(
                 "X::Role::Parametric::NoSuchCandidate",
-                "No matching candidate found for the parametric role",
+                format!(
+                    "No appropriate parametric role variant available for '{}'",
+                    crate::value::user_facing_type_name(base_role_name)
+                ),
             ));
         }
 

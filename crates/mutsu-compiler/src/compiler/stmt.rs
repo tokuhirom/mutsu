@@ -890,6 +890,7 @@ impl Compiler {
             Stmt::BeginPrologueEnd => {
                 self.prologue_ended = true;
                 self.code.emit(OpCode::EndBeginPrologue);
+                self.publish_slot_constants();
             }
             Stmt::RunCheckCode => {
                 self.code.emit(OpCode::RunCheckCode);
@@ -3254,10 +3255,13 @@ impl Compiler {
                 // Compile body. A sole `{ ... }` here is a nested bare block
                 // (C-style `loop` has no statement-modifier form), so its
                 // `state` restarts per iteration — no reset suppression.
-                if super::body_scans::header_names_body_decl(
-                    &[cond.as_ref(), step.as_ref()],
-                    &loop_body,
-                ) {
+                // A `$_ := ...` in the body is over at its end, as for `while`.
+                if Self::body_rebinds_topic(&loop_body)
+                    || super::body_scans::header_names_body_decl(
+                        &[cond.as_ref(), step.as_ref()],
+                        &loop_body,
+                    )
+                {
                     self.compile_loop_body_block(&loop_body);
                 } else {
                     self.compile_scope_restored_loop_body(&loop_body, body, false);
@@ -3435,7 +3439,9 @@ impl Compiler {
                 {
                     self.emit_readonly_param_cell_for(name);
                 }
-                if self.return_is_routine()
+                if self.in_routine_entry_phaser {
+                    self.code.emit(OpCode::ReturnFromNonRoutine(false, false));
+                } else if self.return_is_routine()
                     && self.definite_return_marks_nested
                     && !self.routine_top_stmt
                 {
@@ -3478,7 +3484,8 @@ impl Compiler {
                 });
             }
             Stmt::Fail(expr)
-                if self.fatal_call_name(crate::sym!("fail")) != crate::sym!("fail") =>
+                if self.in_routine_entry_phaser
+                    || self.fatal_call_name(crate::sym!("fail")) != crate::sym!("fail") =>
             {
                 self.compile_stmt(&Stmt::Die(expr.clone()));
             }
@@ -5436,6 +5443,7 @@ impl Compiler {
                     // A closure reads the block's type (#17711).
                     self.note_block_lexical_type(*name);
                     self.record_block_lexical_type_decl(*name);
+                    self.shadow_constant_with_enum_or_subset(&name.resolve());
                 }
                 for (variant, _) in variants {
                     let sym = Symbol::intern(variant);
@@ -5467,6 +5475,9 @@ impl Compiler {
                 // never be a real redeclaration, but an expression that compiles
                 // its operand more than once (`class :: {...}.new xx 2`, Test::Selector)
                 // reaches this site twice in one scope.
+                if !self.check_body_lexical_methods(body) {
+                    return;
+                }
                 let is_anon_decl = marks.anon || name.as_str().starts_with("__ANON_CLASS_");
                 if !is_anon_decl && !Self::is_stub_class_body(body) {
                     let cname = name.resolve();
@@ -5586,6 +5597,7 @@ impl Compiler {
             } => {
                 if !Self::is_stub_class_body(body)
                     && !self.claim_type_name(&name.resolve(), TypeDeclKind::Role)
+                    || !self.check_body_lexical_methods(body)
                 {
                     return;
                 }
@@ -5619,6 +5631,8 @@ impl Compiler {
                 // (#18217), as for a `my enum`.
                 self.code.my_declared_sym.insert(*name);
                 self.note_block_lexical_subset(*name);
+                self.shadow_constant_with_enum_or_subset(&name.resolve());
+                self.record_block_lexical_type_decl(*name);
                 self.emit_register_subset(stmt.clone())
             }
             Stmt::SubsetDecl { .. } => self.emit_register_subset(stmt.clone()),

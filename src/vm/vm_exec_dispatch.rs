@@ -1276,7 +1276,7 @@ impl Interpreter {
                     && !is_bind_ctx
                     && !is_rebind
                     && !self.vardecl_context().get()
-                    && let Some(holder) = self.bound_positional_store_holder(&name, name_sym)
+                    && let Some(holder) = self.bound_positional_store_holder(code, &name, name_sym)
                 {
                     self.store_into_bound_positional(&holder, &raw_val)?;
                     *ip += 1;
@@ -5816,7 +5816,7 @@ impl Interpreter {
                 let name = crate::vm::vm_value_helpers::const_str(code, *name_idx);
                 // `undefine @q` assigns `Empty`, which a bound List refuses.
                 if let Some(holder) =
-                    self.bound_positional_store_holder(name, code.const_sym(*name_idx))
+                    self.bound_positional_store_holder(code, name, code.const_sym(*name_idx))
                 {
                     self.store_into_bound_positional(&holder, &Value::slip(Vec::new()))?;
                     self.stack.push(holder);
@@ -8020,6 +8020,12 @@ impl Interpreter {
             OpCode::RegisterEnum(idx) => {
                 self.sync_source_line(code, *ip);
                 self.exec_register_enum_op(code, *idx)?;
+                *ip += 1;
+            }
+            // Cost: O(k), k = enum values registered.
+            OpCode::RegisterEnumShell { idx, package_idx } => {
+                self.sync_source_line(code, *ip);
+                self.exec_register_enum_shell_op(code, *idx, *package_idx);
                 *ip += 1;
             }
             // Cost: O(size of the augment body) per execution.
