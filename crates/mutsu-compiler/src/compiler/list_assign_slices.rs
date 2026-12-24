@@ -161,11 +161,12 @@ impl Compiler {
                         .emit(OpCode::ListAssignStep(ListAssignStep::Width {
                             is_positional: *is_positional,
                         }));
-                    let width = self.store_list_assign_temp("width").0;
-                    let (_, index) = self.store_list_assign_temp("index");
+                    let width = self.store_list_assign_temp("", "width").0;
+                    // An `@` variable: a list in a scalar would name one key.
+                    let (_, index) = self.store_list_assign_temp("@", "index");
                     let target = Expr::Index {
                         target: container.clone(),
-                        index: Box::new(Expr::Var(index)),
+                        index: Box::new(Expr::ArrayVar(index)),
                         is_positional: *is_positional,
                         spelling: *spelling,
                     };
@@ -180,7 +181,7 @@ impl Compiler {
                         quoted: false,
                         sugar: false,
                     });
-                    let width = self.store_list_assign_temp("width").0;
+                    let width = self.store_list_assign_temp("", "width").0;
                     (target.clone(), Some(width))
                 }
                 _ => (target.clone(), None),
@@ -191,12 +192,12 @@ impl Compiler {
         sized
     }
 
-    /// Move the top of the stack into a new temporary; its name constant and
-    /// its name.
+    /// Move the top of the stack into a new temporary with `sigil` (empty for
+    /// a scalar); its name constant and its name without the sigil.
     // Cost: O(1).
-    pub(super) fn store_list_assign_temp(&mut self, what: &str) -> (u32, String) {
+    pub(super) fn store_list_assign_temp(&mut self, sigil: &str, what: &str) -> (u32, String) {
         let name = format!("__mutsu_list_assign_{what}_{}", self.code.constants.len());
-        let idx = self.code.add_constant(Value::str(name.clone()));
+        let idx = self.code.add_constant(Value::str(format!("{sigil}{name}")));
         self.code.emit(OpCode::SetGlobal(idx));
         self.code.emit(OpCode::Pop);
         (idx, name)
@@ -217,7 +218,7 @@ impl Compiler {
         self.code.emit(OpCode::ListAssignStep(ListAssignStep::Take {
             offset: offset as u32,
         }));
-        let (_, value) = self.store_list_assign_temp("value");
+        let (_, value) = self.store_list_assign_temp("", "value");
         self.code.emit(OpCode::SetGlobal(rest));
         self.code.emit(OpCode::Pop);
         value

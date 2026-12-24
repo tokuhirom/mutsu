@@ -1343,8 +1343,8 @@ pub enum CodeVarStore {
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
 pub enum ListAssignStep {
     /// `[target, index] → [index, width]`: the subscript with its `*` and
-    /// Ranges settled for `target`, and how many elements it selects, `Nil`
-    /// for one that names a single element.
+    /// Ranges settled for `target`, as a list, and how many elements it
+    /// selects.
     Width { is_positional: bool },
     /// `[list] → [list]`: the values, read before any target is written. A
     /// lazy list stays as it is.

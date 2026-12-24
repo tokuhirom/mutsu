@@ -37,7 +37,7 @@ impl Interpreter {
     }
 
     /// `index` with its `*`, WhateverCodes and endless Ranges settled for
-    /// `target`, and the number of elements it selects (`Nil`: names one).
+    /// `target`, as a list, and the number of elements it selects.
     fn sized_subscript(
         &mut self,
         index: Value,
@@ -54,7 +54,7 @@ impl Interpreter {
             index = Value::array(map.keys().map(|key| Value::str(key.to_string())).collect());
         }
         if !super::vm_hyper_method_ops::hyper_subscript_index_is_slice(&index) {
-            return Ok((index, Value::NIL));
+            return Ok((Value::array(vec![index]), Value::int(1)));
         }
         let keys = crate::runtime::value_to_list(&index);
         let width = Value::int(keys.len() as i64);
@@ -69,9 +69,8 @@ impl Interpreter {
         width: &Value,
         offset: usize,
     ) -> Result<(Value, Value), RuntimeError> {
-        let wanted = width.as_int();
-        let count = wanted.map_or(1, |n| n.max(0) as usize);
-        let (rest, mut values) = if stays_lazy(&list) {
+        let count = width.as_int().map_or(1, |n| n.max(0) as usize);
+        let (rest, values) = if stays_lazy(&list) {
             let skipped = Value::int(offset as i64);
             let mut from = self.call_method_with_values(list, "skip", vec![skipped])?;
             // Read twice below.
@@ -88,11 +87,7 @@ impl Interpreter {
             let rest = from.split_off(count.min(from.len()));
             (Value::real_array(rest), from)
         };
-        let values = match wanted {
-            Some(_) => Value::array(values),
-            None => values.pop().unwrap_or(Value::NIL),
-        };
-        Ok((rest, values))
+        Ok((rest, Value::array(values)))
     }
 }
 
