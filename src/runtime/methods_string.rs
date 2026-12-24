@@ -414,7 +414,7 @@ pub(super) fn is_deferred_nth_value(value: &Value) -> bool {
     }
     // A Seq (`1…3`) or lazy list has no eager expansion here either; the
     // shared resolver reads it, as `.match` does.
-    if matches!(value.view(), ValueView::Seq(_) | ValueView::LazyList(_)) {
+    if is_nth_sequence(value) {
         return true;
     }
     deferred_nth_range_end(value).is_some()
@@ -426,7 +426,20 @@ pub(super) fn is_deferred_nth_value(value: &Value) -> bool {
 // Cost: O(1).
 pub(super) fn deferred_nth_is_multi(value: &Value) -> bool {
     deferred_nth_range_end(value).is_some()
-        || matches!(value.view(), ValueView::Seq(_) | ValueView::LazyList(_))
+        || is_nth_sequence(value)
+}
+
+/// A Seq or lazy list, or an argument list that ends in one
+/// (`:nth(1, 3 ... *)`).
+// Cost: O(n), n = elements of a listed argument.
+fn is_nth_sequence(value: &Value) -> bool {
+    match value.view() {
+        ValueView::Seq(_) | ValueView::LazyList(_) => true,
+        ValueView::Array(items, _) => items
+            .iter()
+            .any(|item| matches!(item.view(), ValueView::LazyList(_))),
+        _ => false,
+    }
 }
 
 /// The upper endpoint of a `:nth` Range too large to expand eagerly, or

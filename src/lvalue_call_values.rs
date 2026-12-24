@@ -2,8 +2,8 @@
 //! arguments as values.
 
 use crate::lvalue_call::{
-    ASSIGN_CALLABLE, ASSIGN_METHOD, ASSIGN_NAMED_SUB, INCDEC_NAMED_SUB, INDEX_ASSIGN_METHOD,
-    INDEX_ASSIGN_METHOD_POS, INDEX_DELETE_METHOD,
+    ASSIGN_CALLABLE, ASSIGN_METHOD, ASSIGN_NAMED_SUB, INDEX_ASSIGN_METHOD, INDEX_ASSIGN_METHOD_POS,
+    INDEX_DELETE_METHOD,
 };
 use crate::value::Value;
 
@@ -19,8 +19,7 @@ pub(crate) struct ValueAssignMethodArgs<'a> {
     pub(crate) dot_twigil: Option<&'a Value>,
 }
 
-/// The run-time arguments of an [`ASSIGN_NAMED_SUB`] or
-/// [`INCDEC_NAMED_SUB`] call.
+/// The run-time arguments of an [`ASSIGN_NAMED_SUB`] call.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ValueNamedSubArgs<'a> {
     pub(crate) routine: &'a Value,
@@ -68,7 +67,6 @@ pub(crate) enum ValueLvalueCall<'a> {
     AssignMethod(ValueAssignMethodArgs<'a>),
     AssignNamedSub(ValueNamedSubArgs<'a>),
     AssignCallable(ValueCallableArgs<'a>),
-    IncDecNamedSub(ValueNamedSubArgs<'a>),
     IndexAssignMethod(ValueIndexAssignMethodArgs<'a>),
     IndexDeleteMethod(ValueIndexDeleteMethodArgs<'a>),
 }
@@ -89,7 +87,7 @@ pub(crate) fn classify_values<'a>(callee: &str, args: &'a [Value]) -> Option<Val
                 dot_twigil: args.get(6),
             }))
         }
-        ASSIGN_NAMED_SUB | INCDEC_NAMED_SUB if args.len() >= 3 => {
+        ASSIGN_NAMED_SUB if args.len() >= 3 => {
             let named = ValueNamedSubArgs {
                 routine: &args[0],
                 call_args: &args[1],
@@ -97,11 +95,7 @@ pub(crate) fn classify_values<'a>(callee: &str, args: &'a [Value]) -> Option<Val
                 target_var: args.get(3),
                 target_slot: args.get(4),
             };
-            Some(if callee == ASSIGN_NAMED_SUB {
-                ValueLvalueCall::AssignNamedSub(named)
-            } else {
-                ValueLvalueCall::IncDecNamedSub(named)
-            })
+            Some(ValueLvalueCall::AssignNamedSub(named))
         }
         ASSIGN_CALLABLE if args.len() >= 3 => {
             Some(ValueLvalueCall::AssignCallable(ValueCallableArgs {
