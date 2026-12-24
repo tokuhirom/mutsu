@@ -2,6 +2,7 @@
 //! condition of an `elsif`.
 
 use super::*;
+use crate::ast::HashSpelling;
 use crate::ast_visit::VisitMut;
 
 /// Takes the variable declarations out of a condition: each leaves its
