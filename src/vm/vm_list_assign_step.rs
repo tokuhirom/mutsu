@@ -71,6 +71,8 @@ impl Interpreter {
     ) -> Result<(Value, Value), RuntimeError> {
         let count = width.as_int().map_or(1, |n| n.max(0) as usize);
         let (rest, values) = if stays_lazy(&list) {
+            // The variable that keeps the list between two takes itemized it.
+            let list = list.deref_container().descalarize().clone();
             let skipped = Value::int(offset as i64);
             let mut from = self.try_compiled_method_or_interpret(list, "skip", vec![skipped])?;
             // Read twice below.
