@@ -3,7 +3,7 @@ use Test;
 # An `our` enum, constant or package declared in code that has not run is in its
 # package all the same (#23642).
 
-plan 23;
+plan 27;
 
 sub never { enum E1 <A1 B1> }
 is E1::A1.raku, 'E1::A1', 'the enum of a sub that never runs';
@@ -60,3 +60,15 @@ module M2 { sub f { enum E9 <A9 B9>; (A9, B9) }; our sub g { f() } }
 is M2::E9::B9, 'B9', 'the enum of a routine of a module';
 is-deeply M2::g(), (M2::E9::A9, M2::E9::B9), 'the values are the same ones';
 is-deeply M2::g(), M2::g(), '... on every call';
+
+{
+    constant V10 = 7;
+    enum E10 (A10 => V10);
+    is A10.value, 7, 'a value read from a constant of the block';
+}
+sub with-param($n) { enum E11 <A11>; E11::A11 === A11 && $n }
+ok with-param(1), 'the enum of a sub with a parameter';
+class C3 { method m { enum E12 <A12 Shared>; Shared === E12::Shared && Shared === C3::E12::Shared } }
+enum Later (:Shared(4));
+ok C3.m, 'the key a method reads is the one of its class';
+is Shared.value, 4, '... and not the one of an enum after it';
