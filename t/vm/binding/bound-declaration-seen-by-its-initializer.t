@@ -3,7 +3,7 @@ use Test;
 # In `my @a := INIT` a closure of INIT sees the list `@a` is bound to, not the
 # array the declaration made (#23615). Checked against rakudo 2026.11.
 
-plan 14;
+plan 20;
 
 {
     my @a := (1, 2).map({ @a.^name }).list;
@@ -45,4 +45,29 @@ plan 14;
     throws-like { @a[0] = 3 }, X::Assignment::RO, 'the bound list stays immutable';
     my @b := (1, 1, { @b[0] + $^a } ... *).cache;
     is @b[^4].join(' '), '1 1 2 3', 'a lazy list';
+}
+
+# The same for a variable declared before.
+{
+    my %h;
+    my $g = Map.new((a => { %h.^name }));
+    %h := Map.new((b => 1));
+    is $g<a>(), 'Map', 'a block in a pair handed to a method';
+    sub pass($p) { $p }
+    my @b;
+    my $p = pass((a => { @b.^name }));
+    @b := (1, 2);
+    is $p.value.(), 'List', '... and to a sub';
+}
+{
+    my @a;
+    my $size = { @a.elems };
+    @a := (1, 2).map({ $_ }).list;
+    throws-like { @a[0] = 3 }, X::Assignment::RO, 'an element of a bound list a block captured';
+    is-deeply @a.List, (1, 2), '... is not written';
+    is $size(), 2, '... and the block sees the list';
+    my $s = gather { take 1; take 2 };
+    my $count = { $s.elems };
+    try $s[0] = 5;
+    is $s.join(' '), '1 2', 'the same for a gathered sequence';
 }
