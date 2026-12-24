@@ -1045,7 +1045,6 @@ impl Compiler {
                 self.code
                     .emit(OpCode::ListAssignStep(ListAssignStep::Snapshot));
                 self.code.emit(OpCode::SetGlobal(tmp_idx));
-                self.code.emit(OpCode::Pop);
                 (tmp_name.clone(), tmp_name, tmp_idx)
             } else {
                 (tmp_name, snap_name, snap_idx)

@@ -199,7 +199,6 @@ impl Compiler {
         let name = format!("__mutsu_list_assign_{what}_{}", self.code.constants.len());
         let idx = self.code.add_constant(Value::str(format!("{sigil}{name}")));
         self.code.emit(OpCode::SetGlobal(idx));
-        self.code.emit(OpCode::Pop);
         (idx, name)
     }
 
@@ -220,7 +219,6 @@ impl Compiler {
         }));
         let (_, value) = self.store_list_assign_temp("", "value");
         self.code.emit(OpCode::SetGlobal(rest));
-        self.code.emit(OpCode::Pop);
         value
     }
 }
