@@ -1117,6 +1117,7 @@ mod decl_reset;
 mod destructure_lane;
 mod enclosing_names;
 mod enter_phaser_exprs;
+mod elsif_condition_decls;
 mod expr;
 mod expr_andthen;
 mod expr_binary;
