@@ -338,14 +338,15 @@ fn quantifier_count_error(count: &str) -> Option<RuntimeError> {
 /// Try to consume a trailing quantifier (`*`, `+`, `?`, `**N..M`, `**{code}`,
 /// plus a frugal `?` or committing `:` modifier) from `chars`, the same shapes
 /// the main atom loop accepts after an ordinary atom. The answer holds the
-/// quantifier, whether it is frugal and whether it commits. Returns `None` (leaving `chars`
+/// quantifier, whether it is frugal, and whether it was told to commit (`:`,
+/// `Some(true)`) or to backtrack (`!`, `Some(false)`). Returns `None` (leaving `chars`
 /// unconsumed) when no quantifier follows. Used by the
 /// `NON_DECLARATIVE_INTERP_MARK` span closer to let a quantifier bind to an
 /// entire interpolated `$var` span instead of only its last spliced char —
 /// see `todo/tickets/quantified-scalar-regex-interpolation-broken.md`.
 fn try_consume_quantifier(
     chars: &mut std::iter::Peekable<std::str::Chars>,
-) -> Option<(RegexQuant, bool, bool)> {
+) -> Option<(RegexQuant, bool, Option<bool>)> {
     let mut lookahead = chars.clone();
     while lookahead.peek().is_some_and(|ch| ch.is_whitespace()) {
         lookahead.next();
@@ -358,7 +359,7 @@ fn try_consume_quantifier(
     }
     *chars = lookahead;
     let mut starstar_frugal = false;
-    let mut ratchet = false;
+    let mut commits = None;
     let quant = match chars.next().unwrap() {
         '*' => {
             if chars.peek() == Some(&'*') {
@@ -371,7 +372,7 @@ fn try_consume_quantifier(
                 let mut ahead = chars.clone();
                 if ahead.next() == Some(':') {
                     chars.next();
-                    ratchet = !matches!(ahead.peek(), Some('?' | '!'));
+                    commits = (!matches!(ahead.peek(), Some('?' | '!'))).then_some(true);
                 }
                 starstar_frugal = match chars.peek() {
                     Some(&'?') => {
@@ -380,6 +381,7 @@ fn try_consume_quantifier(
                     }
                     Some(&'!') => {
                         chars.next();
+                        commits = Some(false);
                         false
                     }
                     _ => false,
@@ -424,10 +426,10 @@ fn try_consume_quantifier(
         ahead.next();
         if ahead.peek().is_none_or(|ch| ch.is_whitespace()) {
             chars.next();
-            ratchet = true;
+            commits = Some(true);
         }
     }
-    Some((quant, frugal, ratchet))
+    Some((quant, frugal, commits))
 }
 
 /// The quantifier an aliased atom carries: its own, or — for the whole-span
@@ -1500,7 +1502,7 @@ impl RegexParser<'_> {
                         let mut token = span_tokens.pop().unwrap();
                         token.quant = quant;
                         token.frugal = frugal;
-                        token.ratchet |= commits;
+                        token.ratchet = commits.unwrap_or(token.ratchet);
                         token.separator = separator;
                         tokens.push(token);
                     } else if !span_tokens.is_empty() {
@@ -1518,7 +1520,7 @@ impl RegexParser<'_> {
                             hash_capture: None,
                             secondary_named_capture: None,
                             force_list_capture: false,
-                            ratchet: ratchet || commits,
+                            ratchet: commits.unwrap_or(ratchet),
                             frugal,
                             separator,
                             from_runtime_interpolation: true,
@@ -2287,7 +2289,7 @@ impl RegexParser<'_> {
                             if let Some(last) = tokens.last_mut() {
                                 last.quant = quant;
                                 last.frugal = frugal;
-                                last.ratchet |= commits;
+                                last.ratchet = commits.unwrap_or(last.ratchet);
                             }
                             continue 'atoms;
                         }
@@ -5181,6 +5183,7 @@ impl RegexParser<'_> {
             }
             let mut starstar_frugal = false;
             let mut starstar_ratchet = false;
+            let mut starstar_greedy = false;
             if let Some(q) = chars.peek().copied() {
                 quant = match q {
                     '*' => {
@@ -5210,6 +5213,7 @@ impl RegexParser<'_> {
                                 }
                                 Some(&'!') => {
                                     chars.next();
+                                    starstar_greedy = true;
                                     false
                                 }
                                 _ => false,
@@ -5301,15 +5305,16 @@ impl RegexParser<'_> {
             } else {
                 false
             };
-            // `*!`, `+!`, `?!`: explicit greedy marker, which also allows
+            // `*!`, `+!`, `?!`, `**!2`: explicit greedy marker, which also allows
             // backtracking into this quantifier even under `:ratchet`.
-            let explicit_greedy = !token_frugal
-                && !matches!(quant, RegexQuant::One)
-                && chars.peek() == Some(&'!')
-                && {
-                    chars.next();
-                    true
-                };
+            let explicit_greedy = starstar_greedy
+                || !token_frugal
+                    && !matches!(quant, RegexQuant::One)
+                    && chars.peek() == Some(&'!')
+                    && {
+                        chars.next();
+                        true
+                    };
             // Handle per-token backtracking control. `:` commits to this
             // token; `:!` allows backtracking and `:?` makes it frugal.
             // In Validate mode a `:` immediately followed by an identifier/digit
@@ -5633,7 +5638,7 @@ impl RegexParser<'_> {
                     hash_capture: None,
                     secondary_named_capture: None,
                     force_list_capture: false,
-                    ratchet: ratchet || outer_commits,
+                    ratchet: outer_commits.unwrap_or(ratchet),
                     frugal: outer_frugal,
                     separator,
                     from_runtime_interpolation: false,
