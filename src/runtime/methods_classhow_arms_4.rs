@@ -242,10 +242,15 @@ impl Interpreter {
             } else {
                 method_value
             };
-            // `&f` of a `multi sub f` carries no body of its own.
+            // `&f` of a `multi sub f` carries no body of its own; the body of
+            // `&f.assuming(3)` or of a block with an implicit `$_` leaves out
+            // how its parameters are filled.
             let method_value = match method_value.view() {
                 ValueView::Sub(data)
-                    if crate::runtime::resolution_map_grep::sub_is_call_carrier(&data) =>
+                    if crate::runtime::resolution_map_grep::sub_is_call_carrier(&data)
+                        || !data.assumed_positional.is_empty()
+                        || !data.assumed_named.is_empty()
+                        || (data.is_bare_block && data.params.is_empty()) =>
                 {
                     carrier_forwarder(&data, method_value.clone())
                 }
@@ -361,8 +366,8 @@ impl Interpreter {
     }
 }
 
-/// A code object that calls `carrier`, one whose behaviour is not in its body
-/// (`sub_is_call_carrier`), with the arguments it receives: the body a method
+/// A code object that calls `carrier`, one whose behaviour is not all in its
+/// body (`sub_is_call_carrier`, assumed arguments, an implicit `$_`), with the arguments it receives: the body a method
 /// made of it runs.
 // Cost: O(1).
 fn carrier_forwarder(data: &crate::value::SubData, carrier: Value) -> Value {

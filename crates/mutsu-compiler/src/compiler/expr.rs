@@ -2098,6 +2098,9 @@ impl Compiler {
                 });
             }
             Expr::SymbolicDerefAssign { sigil, expr, value } => {
+                if self.compile_symbolic_name_assign(sigil, expr, value) {
+                    return;
+                }
                 self.compile_expr(value);
                 self.compile_expr(expr);
                 let sigil_idx = self.code.add_constant(Value::str(sigil.clone()));

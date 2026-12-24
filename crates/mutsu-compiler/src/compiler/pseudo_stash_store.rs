@@ -256,6 +256,10 @@ impl Compiler {
     /// when it was compiled.
     // Cost: as `compile_pseudo_stash_store`.
     pub(super) fn compile_pseudo_stash_method_assign(&mut self, target: &Expr, rhs: &Expr) -> bool {
+        if matches!(target, Expr::SymbolicDeref { .. }) {
+            self.compile_expr(&super::symbolic_name_store::assign_to(target.clone(), rhs));
+            return true;
+        }
         let Expr::Index { target, index, .. } = target else {
             return false;
         };
