@@ -925,6 +925,9 @@ impl Compiler {
                         } else if let Some(name) = c.scalar_decl_container_name(item) {
                             // `\(my $w = 4)` captures the declared variable.
                             c.emit_wrap_var_ref(name);
+                        } else if let Some(name) = c.sigilless_local_container_name(item) {
+                            // `\(x)`: whatever container the term names.
+                            c.emit_wrap_var_ref(&name);
                         }
                     }
                 });
@@ -1929,7 +1932,12 @@ impl Compiler {
                     && self.emit_block_placeholder_die(body) => {}
             // Phaser expression (INIT/CHECK/END as rvalue)
             Expr::PhaserExpr { kind, body } => {
+                let entry_phaser = self.in_routine_entry_phaser;
+                self.in_routine_entry_phaser |= matches!(kind, PhaserKind::Enter)
+                    && self.return_is_routine()
+                    && self.routine_top_stmt;
                 self.compile_expr_phaser(kind, body);
+                self.in_routine_entry_phaser = entry_phaser;
             }
             Expr::Once { body } => {
                 self.compile_expr_once(body);

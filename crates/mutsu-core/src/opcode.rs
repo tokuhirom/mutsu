@@ -17019,6 +17019,12 @@ pub const RWARG_POSITIONAL_UNKNOWN: u32 = u32::MAX;
 /// names, as across a `multi`'s candidates.
 pub const RWARG_NAMED: u32 = u32::MAX - 1;
 
+/// Added to a [`RwArgCalleeMark::positional`] that is a signature index: the
+/// gate asks about a slice argument (`f(@a[1..*])`), whose element containers
+/// a parameter also takes when the body writes its elements
+/// (`ParamDef::takes_element_containers`).
+pub const RWARG_SLICE: u32 = 1 << 30;
+
 /// The source descriptor of a named argument that holds no container: one the
 /// compiler judged so in a call with other named arguments, or a variable the
 /// call site found bound to a value. No variable name starts with it.

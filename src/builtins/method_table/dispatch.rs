@@ -47,7 +47,7 @@ fn call(
     // which a concurrent structural write on another thread reallocates (#11701).
     // A no-op (one relaxed load) until a second VM mutator thread exists, and
     // for a receiver that is no `Hash`/`Array`.
-    // A `.pick`/`.roll` row with no interpreter cannot run user code, so it
+    // A `.pick`/`.roll`/`.head`/`.tail` row with no interpreter cannot run user code, so it
     // is a leaf read too: it reads the live receiver under the stripe instead
     // of a whole-node snapshot (ADR-0068 §22).
     let sample_leaf = facts & name_fact::SAMPLE_READ != 0 && !row.handler.needs_interp();

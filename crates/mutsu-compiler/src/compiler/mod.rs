@@ -1760,6 +1760,12 @@ pub struct Compiler {
     /// top-level statements; a statement that opens a block clears it for
     /// what it contains, a statement modifier (`return if $x`) keeps it.
     pub routine_top_stmt: bool,
+    /// Whether the statement being compiled belongs to a PRE or ENTER phaser
+    /// of a routine's own body, which runs before the routine can take a
+    /// `return`.
+    pub(super) in_routine_entry_phaser: bool,
+    /// Whether the next phaser scope compiled is a routine's own body.
+    pub(super) next_phaser_scope_is_routine: bool,
     /// Whether this routine has a definite return value other than `Nil`
     /// (`sub f(--> 42)`), so a `return` nested in an inner block must not be
     /// read as the routine's own bare `return` (#20539).
@@ -2682,6 +2688,8 @@ impl Compiler {
             callframe_block_depth: 0,
             is_routine: false,
             routine_top_stmt: false,
+            in_routine_entry_phaser: false,
+            next_phaser_scope_is_routine: false,
             definite_return_marks_nested: false,
             unit_tail_discards: false,
             unit_tail_on_stack: false,
@@ -5145,27 +5153,42 @@ impl Compiler {
     /// native one, not native containers, and `floor`/`ceiling`/`ceil`'s
     /// `literal_native_args_mask` special case (#9012) needs exactly that
     /// distinction.
+    ///
+    /// An assignment or a step is its variable, and so is a declaration:
+    /// `f($x = 5)`, `f($x += 1)`, `f($x++)`, `f(my int $x = 5)`.
+    // Cost: O(1).
     fn is_declared_native_arg(&self, arg: &Expr) -> bool {
-        if let Expr::DoStmt(stmt) = arg
-            && let Stmt::VarDecl {
-                anonymous: true,
-                name,
-                type_constraint: Some(type_constraint),
+        let native = |name: &str, type_constraint: &str| {
+            !name.starts_with(['@', '%', '&'])
+                && crate::native_types::is_native_array_element_type(type_constraint)
+        };
+        let variable = match Self::peel_assign_parens(arg) {
+            Expr::DoStmt(stmt) => {
+                return matches!(stmt.as_ref(), Stmt::VarDecl {
+                    name,
+                    type_constraint: Some(type_constraint),
+                    ..
+                } if native(name, type_constraint));
+            }
+            Expr::Var(name) | Expr::AssignExpr { name, .. } => name,
+            Expr::CompoundAssign { target, .. }
+            | Expr::PostfixOp {
+                op: TokenKind::PlusPlus | TokenKind::MinusMinus,
+                expr: target,
+            }
+            | Expr::Unary {
+                op: TokenKind::PlusPlus | TokenKind::MinusMinus,
+                expr: target,
                 ..
-            } = stmt.as_ref()
-            && !name.starts_with(['@', '%', '&'])
-            && crate::native_types::is_native_array_element_type(type_constraint)
-        {
-            return true;
-        }
-        if let Expr::Var(name) = arg
-            && self.local_types.get(name).is_some_and(|type_constraint| {
-                crate::native_types::is_native_array_element_type(type_constraint)
-            })
-        {
-            return true;
-        }
-        false
+            } => match target.as_ref() {
+                Expr::Var(name) => name,
+                _ => return false,
+            },
+            _ => return false,
+        };
+        self.local_types
+            .get(variable)
+            .is_some_and(|type_constraint| native(variable, type_constraint))
     }
 
     /// One position's test for `literal_native_args_mask`. An anonymous native
@@ -5739,9 +5762,9 @@ impl Compiler {
                 && !has_fallback
                 && !actual_name.starts_with(['@', '%', '&'])
                 && (rw_block
-                    || params_def
-                        .get(i)
-                        .is_some_and(|d| d.sigilless || d.traits.iter().any(|t| t == "rw")));
+                    || params_def.get(i).is_some_and(|d| {
+                        d.aliases_element() || d.traits.iter().any(|t| t == "rw")
+                    }));
             let stmt = if actual_name.starts_with(['@', '%']) || rw_scalar_alias {
                 crate::ast::var_marks::bound_decl_group(decl_stmt(actual_name.clone(), value_expr))
             } else if actual_name == "_" {
@@ -7004,6 +7027,8 @@ impl Compiler {
             is_bare_block: false,
             decont_result: false,
         });
+        let entry_phaser = self.in_routine_entry_phaser;
+        self.in_routine_entry_phaser |= std::mem::take(&mut self.next_phaser_scope_is_routine);
         Self::compile_pre_phasers(self, stmts);
         self.code.patch_block_pre_end(idx);
         // When the textually-last statement of the block is an ENTER phaser, its
@@ -7088,6 +7113,7 @@ impl Compiler {
             }
         }
         self.code.patch_block_enter_end(idx);
+        self.in_routine_entry_phaser = entry_phaser;
         let mut raw_tail = false;
         let body_stmts: Vec<&Stmt> = stmts
             .iter()

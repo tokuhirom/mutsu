@@ -1,6 +1,7 @@
 # ADR-16888: A slang's `statementlist` override runs on the slang host, around the parser's statement-list loop
 
-- **Status**: Proposed
+- **Status**: Accepted (maintainer decision 2026-12-25, after the fact: implemented, #16888 closed
+  2026-11-14)
 - **Date**: 2026-11-08
 - **Deciders**: Claude (lane:rakuast worker 19), for the maintainer's review
 - **Issue**: [#16888](https://github.com/tokuhirom/mutsu/issues/16888) (EEL)

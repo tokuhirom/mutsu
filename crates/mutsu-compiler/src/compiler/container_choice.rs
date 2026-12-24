@@ -623,6 +623,7 @@ impl Compiler {
         arm: &Expr,
         compile: &dyn Fn(&mut Self, &Expr),
     ) {
+        let arm = &*Self::positional_arm(arm);
         if self.compile_choice_arg(callee, positional, below, arm, compile) {
             return;
         }
@@ -634,6 +635,18 @@ impl Compiler {
             self.mark_call_on_arg(callee.clone(), positional, below, arm);
         } else {
             self.emit_gated_arg_ref(callee.clone(), positional, below, arm);
+        }
+    }
+
+    /// The arm of a conditional written as an argument, as an argument of its
+    /// own: a pair there is a value (`f($a // :$b)` passes no name).
+    // Cost: O(n) for a pair, n = its size (it is copied), else O(1).
+    pub(super) fn positional_arm(arm: &Expr) -> std::borrow::Cow<'_, Expr> {
+        match arm {
+            Expr::Binary { op, .. } if *op == crate::token_kind::TokenKind::FatArrow => {
+                std::borrow::Cow::Owned(Expr::PositionalPair(Box::new(arm.clone())))
+            }
+            _ => std::borrow::Cow::Borrowed(arm),
         }
     }
 
