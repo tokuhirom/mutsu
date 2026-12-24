@@ -79,15 +79,17 @@ impl Interpreter {
             if matches!(from.view(), ValueView::Seq(_)) {
                 from = self.try_compiled_method_or_interpret(from, "cache", vec![])?;
             }
-            let count = Value::int(count as i64);
-            let head =
-                self.try_compiled_method_or_interpret(from.clone(), "head", vec![count.clone()])?;
             // Read now, or the elements still to be computed count as missing.
-            let head = match head.view() {
-                ValueView::Seq(body) => self.reify_seq_body(&body)?,
-                ValueView::LazyList(lazy) => self.force_lazy_list_vm(&lazy)?,
-                _ => crate::runtime::value_to_list(&head),
+            let mut head = match from.view() {
+                ValueView::LazyList(lazy) => self.force_lazy_list_vm_n(&lazy, count)?,
+                ValueView::Seq(body) => {
+                    self.reify_seq_body_prefix(&body, count)?;
+                    crate::runtime::value_to_list(&from)
+                }
+                _ => crate::runtime::value_to_list(&from),
             };
+            head.truncate(count);
+            let count = Value::int(count as i64);
             let rest = self.try_compiled_method_or_interpret(from, "skip", vec![count])?;
             (rest, head)
         } else {
