@@ -28,5 +28,5 @@ sub inside($y) { { $_ := $y; $_ = 3 } }
 dies-ok { inside(2) }, 'inside the block the bound topic is read-only';
 sub outer($y) { $_ := $y; { $_ := 5 }; $_ = 3 }
 dies-ok { outer(2) }, 'an outer topic that was read-only stays so';
-sub leaves($y) { $_ = 1; try { { $_ := $y; die } }; $_ = 3; $_ }
+sub leaves($y) { $_ = 1; try { { $_ := $y; die }; 1 }; $_ = 3; $_ }
 is leaves(2), 3, 'a block left by an exception';
