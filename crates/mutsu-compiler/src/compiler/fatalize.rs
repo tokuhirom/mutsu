@@ -110,6 +110,21 @@ impl Compiler {
         }
     }
 
+    /// The call [`Self::fatal_call_name`] renames, or `None` for any other
+    /// expression.
+    // Cost: O(1); O(a) for a renamed call, a = size of its arguments.
+    pub(super) fn fatal_call(&self, expr: &Expr) -> Option<Expr> {
+        let Expr::Call { name, args, listop } = expr else {
+            return None;
+        };
+        let renamed = self.fatal_call_name(*name);
+        (renamed != *name).then(|| Expr::Call {
+            name: renamed,
+            args: args.clone(),
+            listop: *listop,
+        })
+    }
+
     /// Whether a subscript's target is the staging list of a destructuring
     /// (`my ($a, $b) = @s`), which rakudo assigns without a subscript call.
     // Cost: O(1).

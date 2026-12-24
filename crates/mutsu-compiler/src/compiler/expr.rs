@@ -67,17 +67,9 @@ impl Compiler {
         self.note_method_eval(expr);
         let slice_mark = self.fatal_slice_indices.len();
         let slice = self.begin_fatal_slice(expr);
-        match expr {
-            Expr::Call { name, args, listop }
-                if fatalize && self.fatal_call_name(*name) != *name =>
-            {
-                self.compile_expr_inner(&Expr::Call {
-                    name: self.fatal_call_name(*name),
-                    args: args.clone(),
-                    listop: *listop,
-                })
-            }
-            _ => self.compile_expr_inner(expr),
+        match fatalize.then(|| self.fatal_call(expr)).flatten() {
+            Some(call) => self.compile_expr_inner(&call),
+            None => self.compile_expr_inner(expr),
         }
         if let Some(slot) = slice {
             self.fatal_slice_indices.truncate(slice_mark);
