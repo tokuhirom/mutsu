@@ -3,7 +3,7 @@ use Test;
 # `also hides`, `also` with several traits, `also is` in a `unit module`, and
 # an `is NAME(ARG)` nobody handles (#23614). Checked against rakudo 2026.11.
 
-plan 20;
+plan 22;
 
 {
     my class P { method m { 'P' } }
@@ -55,6 +55,10 @@ is run-program($trait ~ 'EVAL q[unit module M; also is foo(1); say 2]')[0], "1 M
     'also is in a unit module';
 is run-program('unit module N; multi trait_mod:<is>(Mu:U $t, :$foo!) { say "$foo $t.^name()" }; also is foo<a>;')[0],
     "a N\n", '... with a trait the module declares first';
+is run-program($trait ~ 'EVAL q[unit module M; also is foo(1);]')[0], "1 M\n",
+    '... as the last statement of the unit';
+is run-program('class C is hidden(1) { }; class D is implementation-detail(1) { }; say C.^name ~ D.^name')[0],
+    "CD\n", 'the built-in class traits may have an argument';
 
 for 'class C is nosuch(1) { }', 'role C is nosuch(1) { }', 'class C { also is nosuch(1) }',
     'unit module C; also is nosuch(1);' {

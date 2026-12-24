@@ -24,11 +24,13 @@ fn parent_spelling<'a>(spellings: &'a [(String, String)], qualified: &str) -> Op
 
 /// The first trait of a class or role declaration that only a
 /// `trait_mod:<is>` candidate of the program can apply. With no candidate,
-/// rakudo takes `is NAME(ARG)` for an unknown parent.
+/// rakudo takes `is NAME(ARG)` for an unknown parent. Rakudo's own candidates
+/// for `hidden`, `rw` and `implementation-detail` accept an argument.
 // Cost: O(t), t = traits on the declaration.
 fn user_type_trait(traits: &crate::opcode::DeclTraits) -> Option<&str> {
     traits.iter().map(|(name, _)| name.as_str()).find(|name| {
         !name.starts_with("__")
+            && !matches!(*name, "hidden" | "implementation-detail" | "rw")
             && !crate::runtime::native_decl::is_native_type_trait(name)
             && !crate::runtime::array_type_trait::is_array_type_trait(name)
     })
