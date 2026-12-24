@@ -204,11 +204,24 @@ impl Interpreter {
             ValueView::Routine { package, name, .. } => Some(Value::package(
                 crate::qualified::package_parent(name)
                     .filter(|_| crate::qualified::is_qualified(name))
+                    .or_else(|| self.composing_role_of(package, name))
                     .unwrap_or(package),
             )),
             ValueView::Instance { .. } => Some(Value::NIL),
             _ => None,
         }
+    }
+}
+
+impl Interpreter {
+    /// The one role that every method `name` of the class `class` was written
+    /// in, `None` when the class declares one itself.
+    // Cost: O(c), c = candidates of the method.
+    fn composing_role_of(&self, class: Symbol, name: Symbol) -> Option<Symbol> {
+        let registry = self.types.registry();
+        let mut roles = registry.user_methods(class, name)?.iter().map(|def| def.declaring_role());
+        let role = roles.next()??;
+        roles.all(|other| other == Some(role)).then(|| Symbol::intern(role))
     }
 }
 

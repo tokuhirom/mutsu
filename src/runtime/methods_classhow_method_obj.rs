@@ -571,7 +571,8 @@ impl Interpreter {
         // `.package` is an internal synthetic type (`(Dummy)`), not the
         // declaring class, so it is deliberately left unset here rather than
         // guessed -- but each individual (non-dispatcher) candidate's
-        // `.package` is exactly `owner_class`, verified against `raku`.
+        // `.package` is `owner_class`, or the role a composed method was
+        // written in (#23800).
         //
         // ADR-0019 Phase F box F1: `__mutsu_method_callable` is the Sub value
         // that `CALL-ME` invokes, unifying this Instance's representation
@@ -588,7 +589,10 @@ impl Interpreter {
                 "__mutsu_lookup_candidate_idx".to_string(),
                 Value::int(candidate_idx as i64),
             );
-            attrs.insert("package".to_string(), Value::package(Symbol::intern(owner)));
+            attrs.insert(
+                "package".to_string(),
+                Value::package(Symbol::intern(method_def.declaring_role().unwrap_or(owner))),
+            );
             attrs.insert(
                 "__mutsu_method_callable".to_string(),
                 crate::runtime::methods_classhow_lookup::method_def_callable(owner, name, method_def),

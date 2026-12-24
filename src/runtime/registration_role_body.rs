@@ -1,6 +1,7 @@
 //! Attribute declarations and eager lexical routine/subset registration for
 //! the role-body walk (ADR-0019 D0).
 
+use super::registration_role_arguments::insert_own_attribute;
 use super::registration_role_decl::RoleDeclCx;
 use super::*;
 
@@ -216,7 +217,7 @@ impl Interpreter {
             .declared_shape
             .clone()
             .or_else(|| self.resolve_dynamic_attr_shape(&decl));
-        cx.role_def.attributes.push(ClassAttributeDef {
+        let own = ClassAttributeDef {
             name: attr_name_str.clone(),
             is_public: decl.is_public,
             default: decl.default.clone(),
@@ -234,7 +235,8 @@ impl Interpreter {
             source_file: self.current_source_file_sym(),
             default_is_seed: decl.default_is_seed,
             default_is_trait: decl.default_is_trait,
-        });
+        };
+        insert_own_attribute(&mut cx.role_def.attributes, own);
         if decl.where_constraint.is_some() {
             Self::mark_attr_where_constraint_seen();
         }
