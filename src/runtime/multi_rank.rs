@@ -995,7 +995,7 @@ fn split_ambiguous(survivors: &[MultiRank], conforms: &dyn Fn(Symbol, Symbol) ->
     survivors.len() > 1
         && survivors
             .iter()
-            .all(|k| k.tiered && !k.bind_check && !k.profile.refined && k.refinement[0] == 0)
+            .all(|k| k.tiered && !k.tier_bind_check && !k.bind_check && !k.profile.refined && k.refinement[0] == 0)
         && survivors.iter().enumerate().all(|(i, a)| {
             survivors[i + 1..]
                 .iter()
@@ -1010,7 +1010,7 @@ fn split_ambiguous(survivors: &[MultiRank], conforms: &dyn Fn(Symbol, Symbol) ->
 /// parameter on which one is narrower and another on which the other is, or
 /// types no parameter of which is related to the other's (#23098), and
 /// no survivor needs a bind-time check (no `where`, `subset`, literal or named
-/// parameter). Rakudo reports such a pair as `X::Multi::Ambiguous`; with a
+/// parameter), nor does another candidate of the tier. Rakudo reports such a pair as `X::Multi::Ambiguous`; with a
 /// bind check it trial-binds in declaration order instead.
 // Cost: O(s^2 * r), s = survivors, r = the cost of one `conforms` call.
 fn declared_split_ambiguous(
@@ -1020,7 +1020,7 @@ fn declared_split_ambiguous(
     survivors.len() > 1
         && survivors
             .iter()
-            .all(|k| k.tiered && !k.bind_check && !k.profile.refined && k.refinement[0] == 0)
+            .all(|k| k.tiered && !k.tier_bind_check && !k.bind_check && !k.profile.refined && k.refinement[0] == 0)
         && survivors.iter().enumerate().all(|(i, a)| {
             survivors[i + 1..]
                 .iter()

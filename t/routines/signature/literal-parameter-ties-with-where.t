@@ -4,7 +4,7 @@ use Test;
 # A literal parameter is its literal's type plus a constraint, so it ties with a
 # `where` or a `subset` on the same type, and the first declared wins (#23590).
 
-plan 16;
+plan 17;
 
 {
     multi a(Int $x where * > 5) { 'where' }
@@ -55,6 +55,12 @@ plan 16;
     multi a(Real $) { 'real' }
     is a(7), 'where', 'beside a wider third candidate';
     is a(1), 'real', '... which takes what the others refuse';
+}
+{
+    multi a(Int $, $) { 'first' }
+    multi a($ where * > 1, 'a') { 'constrained' }
+    multi a(Real $, Stringy $) { 'last' }
+    is a(7, 'a'), 'first', 'a constrained candidate in the tier makes no call ambiguous';
 }
 {
     class C {
