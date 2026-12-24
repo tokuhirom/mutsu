@@ -152,7 +152,8 @@ pub use crate::rakuast::compound::lower::{
     written_set_assignment, written_topic_dotty_assignment,
 };
 pub(in crate::parser) use assign_stmt::{
-    assign_stmt, is_list_infix_source, item_initializer, wrap_list_infix_left_operand,
+    assign_stmt, comma_items_expr, is_list_infix_source, item_initializer,
+    wrap_list_infix_left_operand,
 };
 pub use comma::normalize_comma_list_items;
 pub(in crate::parser) use comma::{

@@ -610,14 +610,12 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
                     let (r2, _) = ws(r2)?;
                     r = r2;
                 }
-                let stmt = Stmt::Expr(Expr::ArrayLiteral(items));
-                let (r, stmt) =
-                    crate::parser::stmt::word_logical_split::wrap_trailing_word_logical(
-                        r,
-                        stmt,
-                        Expr::Var(name),
+                let list = comma_items_expr(items);
+                let (r, expr) =
+                    crate::parser::stmt::word_logical_split::wrap_trailing_word_logical_expr(
+                        r, list,
                     )?;
-                return parse_statement_modifier(r, stmt);
+                return parse_statement_modifier(r, Stmt::Expr(expr));
             }
             let (after_rhs, expr) =
                 crate::parser::stmt::word_logical_split::wrap_trailing_word_logical_expr(
@@ -698,6 +696,12 @@ pub(in crate::parser) fn is_list_infix_source(source: &Expr) -> bool {
         Expr::InfixFunc { name, .. } => name == "minmax",
         // `1 ^... 5` is the sequence without its first element.
         Expr::MethodCall { target, .. } => is_sequence(target),
+        Expr::Spelled(spelled) => {
+            matches!(
+                spelled.spelling,
+                crate::ast::spelled::Spelling::LeftExclusiveSequence(_)
+            )
+        }
         _ => is_sequence(source),
     }
 }
@@ -752,10 +756,77 @@ fn leftmost_list_infix_operand(source: &mut Expr) -> &mut Expr {
             | Expr::InfixFunc { left, .. }
             | Expr::Binary { left, .. } => left,
             Expr::MethodCall { target, .. } => target,
+            Expr::Spelled(spelled) => &mut spelled.expr,
             _ => unreachable!("is_list_infix_source accepts no other shape"),
         };
     }
     operand
+}
+
+/// The list of the comma-separated `items`, each parsed on its own. A list infix
+/// is looser than the comma, so one in an item takes every item before it as its
+/// left operand and every one after it as its right (`1, 2 ... 5, 9`).
+// Cost: O(n), n = items.
+pub(in crate::parser) fn comma_items_expr(items: Vec<Expr>) -> Expr {
+    fn operand(mut items: Vec<Expr>) -> Expr {
+        match items.len() {
+            1 => items.remove(0),
+            _ => Expr::ArrayLiteral(items),
+        }
+    }
+    if !items.iter().any(is_list_infix_source) {
+        return Expr::ArrayLiteral(items);
+    }
+    let mut infix: Option<Expr> = None;
+    let mut pending: Vec<Expr> = Vec::new();
+    for mut item in items {
+        if !is_list_infix_source(&item) {
+            pending.push(item);
+            continue;
+        }
+        let first = leftmost_list_infix_operand(&mut item);
+        pending.push(std::mem::replace(
+            first,
+            Expr::Literal(crate::ast::Literal::NIL),
+        ));
+        let left = operand(std::mem::take(&mut pending));
+        *first = match infix.take() {
+            None => left,
+            Some(whole) => with_right_operand(whole, left),
+        };
+        pending.push(take_right_operand(&mut item));
+        infix = Some(item);
+    }
+    match infix {
+        Some(whole) => with_right_operand(whole, operand(pending)),
+        None => Expr::ArrayLiteral(pending),
+    }
+}
+
+/// The right operand of a list infix [`is_list_infix_source`] accepts.
+// Cost: O(1).
+fn list_infix_right_operand(source: &mut Expr) -> &mut Expr {
+    match source {
+        Expr::MethodCall { target, .. } => list_infix_right_operand(target),
+        Expr::Spelled(spelled) => list_infix_right_operand(&mut spelled.expr),
+        Expr::MetaOp { right, .. } | Expr::Binary { right, .. } => right,
+        Expr::InfixFunc { right, .. } => right.last_mut().expect("an infix has two operands"),
+        _ => unreachable!("is_list_infix_source accepts no other shape"),
+    }
+}
+
+// Cost: O(1).
+fn take_right_operand(source: &mut Expr) -> Expr {
+    std::mem::replace(
+        list_infix_right_operand(source),
+        Expr::Literal(crate::ast::Literal::NIL),
+    )
+}
+
+// Cost: O(1).
+fn with_right_operand(mut source: Expr, right: Expr) -> Expr {
+    *list_infix_right_operand(&mut source) = right;
+    source
 }
 
 /// What an attribute's `= source` initializes it with: the part before the
