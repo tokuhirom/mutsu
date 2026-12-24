@@ -4642,6 +4642,7 @@ pub use assign_writeback::{
 };
 pub use hash_literal::object_hash_expr;
 pub use hyper_prefix::hyper_prefix_expr;
+pub use quoted_string::empty_val_quote;
 pub use word_list::{quoted_word_val, word_list_expr, words_atom_expr};
 
 /// Whether a setting term name is `Term::Named` in rakudo (`now`, `time`).

@@ -32,6 +32,7 @@ pub fn role_type_param_constraint_is_known(type_name: &str) -> bool {
         // as `sub f(ONE)` does (#20626).
         || super::super::simple::is_user_declared_value_term(base)
         || crate::builtin_enum_consts::is_variant(base)
+        || matches!(base, "True" | "False")
 }
 
 pub fn split_role_param_parts(input: &str) -> Vec<&str> {

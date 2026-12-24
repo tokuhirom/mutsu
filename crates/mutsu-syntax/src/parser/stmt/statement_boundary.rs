@@ -149,6 +149,15 @@ pub(super) fn has_statement_separator(mut rest: &str) -> bool {
             }
             return true;
         }
+        // Unspace is no separator, whatever line breaks it holds.
+        if ch == '\\' {
+            let after = crate::parser::helpers::consume_unspace(rest);
+            if after.len() == rest.len() {
+                return false;
+            }
+            rest = after;
+            continue;
+        }
         match ch {
             // Valid separators: newline, semicolon, closing brace, comma,
             // or `#` (start of line comment, effectively end-of-statement)
