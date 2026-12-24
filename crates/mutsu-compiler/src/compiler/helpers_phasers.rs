@@ -246,6 +246,35 @@ impl Compiler {
         }
     }
 
+    /// `stmt`, a `my` declaration, without its initializer.
+    // Cost: O(n), n = size of the declaration.
+    fn uninitialized_decl(stmt: &Stmt) -> Option<Stmt> {
+        let mut decl = stmt.clone();
+        let Stmt::VarDecl {
+            name,
+            expr,
+            is_state: false,
+            is_our: false,
+            has_initializer,
+            constant: None,
+            bind: None,
+            where_constraint: None,
+            ..
+        } = &mut decl
+        else {
+            return None;
+        };
+        *has_initializer = false;
+        *expr = if name.starts_with('%') {
+            Expr::Hash(Vec::new(), crate::ast::HashSpelling::Composer)
+        } else if name.starts_with('@') {
+            Expr::Literal(crate::ast::Literal::empty_array())
+        } else {
+            Expr::Literal(crate::ast::Literal::NIL)
+        };
+        Some(decl)
+    }
+
     fn loop_phaser_body(body: &[Stmt], bare: bool) -> Stmt {
         if bare {
             Stmt::SyntheticBlock(body.to_vec())
@@ -301,20 +330,6 @@ impl Compiler {
         let mut pre_ph = Vec::new();
         let mut post_ph = Vec::new();
         let mut body_main = Vec::new();
-        // Extract ENTER phaser expressions (PhaserExpr { kind: Enter }) from
-        // the body's statements -- an exit phaser's body included
-        // (`LEAVE take now - ENTER now`) -- and replace each with a temp the
-        // loop body's ENTER section assigns.
-        let mut enter_exprs = Vec::new();
-        let rewritten_body;
-        let body = if Self::stmts_have_enter_phaser_expr(body) {
-            let (rewritten, exprs) = Self::extract_enter_phaser_exprs_from_stmts(body);
-            enter_exprs = exprs;
-            rewritten_body = rewritten;
-            rewritten_body.as_slice()
-        } else {
-            body
-        };
         // A plain `my $x;` of the body comes into existence before the ENTER
         // phasers run, so a phaser may assign it (`is_enter_hoistable_decl`).
         let body_has_enter = body.iter().any(|s| {
@@ -325,8 +340,9 @@ impl Compiler {
                     ..
                 }
             )
-        }) || !enter_exprs.is_empty();
+        });
         let mut hoisted_decls = Vec::new();
+        let mut phaser_decls = Vec::new();
         for stmt in body {
             if body_has_enter && Self::is_enter_hoistable_decl(stmt) {
                 hoisted_decls.push(stmt.clone());
@@ -336,8 +352,43 @@ impl Compiler {
                 kind, body, bare, ..
             } = stmt
             {
+                if *bare
+                    && matches!(
+                        kind,
+                        PhaserKind::First
+                            | PhaserKind::Next
+                            | PhaserKind::Last
+                            | PhaserKind::Leave
+                            | PhaserKind::Keep
+                            | PhaserKind::Undo
+                    )
+                {
+                    phaser_decls.extend(body.iter().filter_map(Self::uninitialized_decl));
+                }
+                if *bare
+                    && matches!(kind, PhaserKind::First)
+                    && let [
+                        decl @ Stmt::VarDecl {
+                            name,
+                            expr,
+                            has_initializer: true,
+                            ..
+                        },
+                    ] = body.as_slice()
+                    && Self::uninitialized_decl(decl).is_some()
+                {
+                    // The declaration is the loop body's; FIRST runs in a
+                    // branch, whose own declaration would end with it.
+                    first_ph.push(Stmt::Assign {
+                        name: name.clone(),
+                        expr: expr.clone(),
+                        op: AssignOp::Assign,
+                        target_is_sigilless: false,
+                    });
+                    continue;
+                }
                 match kind {
-                    PhaserKind::Enter => enter_ph.push(Stmt::Block(body.clone())),
+                    PhaserKind::Enter => enter_ph.push(Self::loop_phaser_body(body, *bare)),
                     PhaserKind::Leave | PhaserKind::Keep | PhaserKind::Undo => {
                         exit_ph.push((kind.clone(), Stmt::Block(body.clone())))
                     }
@@ -363,27 +414,6 @@ impl Compiler {
                 op: AssignOp::Assign,
                 target_is_sigilless: false,
             });
-        }
-        let mut enter_expr_vars: Vec<String> = Vec::new();
-        {
-            for (var_name, phaser_body) in enter_exprs {
-                enter_expr_vars.push(var_name.clone());
-                let assign_stmt = if phaser_body.len() == 1 {
-                    if let Stmt::Expr(e) = &phaser_body[0] {
-                        Stmt::Assign {
-                            name: var_name,
-                            expr: e.clone(),
-                            op: AssignOp::Assign,
-                            target_is_sigilless: false,
-                        }
-                    } else {
-                        Stmt::Block(phaser_body)
-                    }
-                } else {
-                    Stmt::Block(phaser_body)
-                };
-                enter_ph.push(assign_stmt);
-            }
         }
 
         let first_var = self.next_tmp_name("__mutsu_loop_first_");
@@ -558,7 +588,9 @@ impl Compiler {
             });
         }
 
-        let mut loop_body = Vec::new();
+        // A phaser written without a block declares its `my` variable in the
+        // loop body: fresh, and unset until the phaser runs.
+        let mut loop_body = phaser_decls;
         loop_body.push(Stmt::Assign {
             name: ran_var.clone(),
             expr: Expr::Literal(crate::ast::Literal::TRUE),
@@ -639,7 +671,7 @@ impl Compiler {
         }
         // Declare temp variables for extracted ENTER and FIRST phaser
         // expressions.
-        for var_name in enter_expr_vars.iter().chain(&first_expr_vars) {
+        for var_name in &first_expr_vars {
             pre.push(Stmt::VarDecl {
                 marks: Default::default(),
                 anonymous: false,
@@ -897,89 +929,7 @@ impl Compiler {
         (pre, loop_body, post)
     }
 
-    /// A routine/closure body whose statements embed an `ENTER` expression
-    /// (`now - ENTER now`) evaluates it at block entry, before the rest of the
-    /// statement. Returns the body with each such expression hoisted into a
-    /// leading `ENTER` phaser that stores a temp, or `None` when there is none.
-    /// A statement that is just `ENTER ...` is left alone (it supplies the
-    /// block value through the trailing-ENTER path).
-    // Cost: O(n), n = AST nodes of the body.
-    pub(super) fn hoist_enter_phaser_exprs(stmts: &[Stmt]) -> Option<Vec<Stmt>> {
-        let embedded = |s: &Stmt| {
-            !matches!(s, Stmt::Expr(Expr::PhaserExpr { .. })) && Self::stmt_has_enter_phaser_expr(s)
-        };
-        if !stmts.iter().any(embedded) {
-            return None;
-        }
-        let mut hoisted = Vec::new();
-        let mut rest = stmts.to_vec();
-        let mut extracted = super::enter_phaser_exprs::extract_enter_exprs(&mut rest, embedded);
-        // A block body carries line markers; they are no statements here.
-        for (_, body) in &mut extracted {
-            body.retain(|s| !matches!(s, Stmt::SetLine(..)));
-        }
-        // A block-bodied `ENTER { ...; value }` keeps its in-place evaluation:
-        // only single-expression phasers have a value we can store at entry.
-        if extracted
-            .iter()
-            .any(|(_, b)| !matches!(b.as_slice(), [Stmt::Expr(_)]))
-        {
-            return None;
-        }
-        for (var_name, phaser_body) in extracted {
-            let [Stmt::Expr(init)] = phaser_body.as_slice() else {
-                continue;
-            };
-            let init = init.clone();
-            let body = vec![Stmt::VarDecl {
-                marks: Default::default(),
-                anonymous: false,
-                name: var_name,
-                expr: init,
-                type_constraint: None,
-                is_state: false,
-                is_our: false,
-                is_dynamic: false,
-                is_export: false,
-                export_tags: Vec::new(),
-                custom_traits: Vec::new(),
-                has_initializer: false,
-                constant: None,
-                bind: None,
-                where_constraint: None,
-            }];
-            hoisted.push(Stmt::Phaser {
-                spans: Default::default(),
-                kind: PhaserKind::Enter,
-                body,
-                condition: None,
-                end_index: None,
-                bare: false,
-                scope: 0,
-            });
-        }
-        hoisted.extend(rest);
-        Some(hoisted)
-    }
-
     pub(super) fn stmts_have_enter_phaser_expr(stmts: &[Stmt]) -> bool {
         super::enter_phaser_exprs::stmts_have_enter_expr(stmts)
-    }
-
-    fn stmt_has_enter_phaser_expr(stmt: &Stmt) -> bool {
-        super::enter_phaser_exprs::stmts_have_enter_expr(std::slice::from_ref(stmt))
-    }
-
-    pub(super) fn extract_enter_phaser_exprs_from_stmts(
-        stmts: &[Stmt],
-    ) -> (Vec<Stmt>, Vec<(String, Vec<Stmt>)>) {
-        let mut rewritten = stmts.to_vec();
-        let mut extracted =
-            super::enter_phaser_exprs::extract_enter_exprs(&mut rewritten, |_| true);
-        // A block body carries line markers; they are no statements here.
-        for (_, body) in &mut extracted {
-            body.retain(|s| !matches!(s, Stmt::SetLine(..)));
-        }
-        (rewritten, extracted)
     }
 }

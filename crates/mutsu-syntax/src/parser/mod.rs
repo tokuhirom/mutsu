@@ -146,6 +146,8 @@ mod sink_describe;
 pub mod sink_warn;
 pub mod soft_sorry;
 mod stmt;
+pub use stmt::control::rw_block_param;
+pub use stmt::sub_param::make_param;
 
 /// Validate one complete identifier using the parser's lexical grammar.
 /// This does not parse expressions or execute code.
@@ -551,6 +553,25 @@ pub use stmt::simple::{DeclaredNameKind, declared_name_kind, term_keywords_shado
 /// must persist and replay them when it skips the parse.
 pub fn cached_type_names() -> (Vec<String>, Vec<String>, Vec<String>) {
     stmt::simple::cached_type_names()
+}
+
+/// The parser scopes of the unit that loads a module, set aside while the
+/// module is parsed ([`set_aside_unit_scopes`]).
+pub struct UnitScopes(Vec<stmt::simple::LexicalScope>);
+
+/// Set the current unit's scopes aside for the parse of a module it loads
+/// once its own parse is over (a `use Test` that a `CHECK` phaser needs): that
+/// parse starts from fresh scopes and leaves its own behind, and `$*CU` still
+/// asks the unit's which names are types.
+// Cost: O(1).
+pub fn set_aside_unit_scopes() -> UnitScopes {
+    UnitScopes(stmt::simple::take_scopes())
+}
+
+/// Put the scopes [`set_aside_unit_scopes`] took back.
+// Cost: O(1), plus the drop of the module's scopes.
+pub fn put_back_unit_scopes(scopes: UnitScopes) {
+    stmt::simple::restore_scopes(scopes.0);
 }
 
 /// Replay parse-time type facts captured with a cached module AST.

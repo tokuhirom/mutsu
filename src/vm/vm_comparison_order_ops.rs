@@ -309,6 +309,12 @@ impl Interpreter {
         if let (ValueView::Int(a), ValueView::Int(b)) = (left.view(), right.view()) {
             return Ok(runtime::make_order(a.cmp(&b)));
         }
+        // A Range in a `$` variable is the Range.
+        if matches!(left.view(), ValueView::Scalar(_))
+            || matches!(right.view(), ValueView::Scalar(_))
+        {
+            return self.cmp_value(left.descalarize().clone(), right.descalarize().clone());
+        }
         if crate::vm::vm_undefined_operands::is_undefined_operand(&left)
             || crate::vm::vm_undefined_operands::is_undefined_operand(&right)
         {

@@ -51,7 +51,13 @@ impl Compiler {
         // statements directly into `body`, so a sole `{ ... }` here is
         // a NESTED bare block that re-clones per iteration — its
         // `state` restarts (raku: 1 1 1), no reset suppression.
-        if super::body_scans::header_names_body_decl(&[cond.as_ref(), step.as_ref()], &loop_body) {
+        // A `$_ := ...` in the body is over at its end, as for `while`.
+        if Self::body_rebinds_topic(&loop_body)
+            || super::body_scans::header_names_body_decl(
+                &[cond.as_ref(), step.as_ref()],
+                &loop_body,
+            )
+        {
             self.compile_loop_body_block(&loop_body);
         } else {
             self.compile_scope_restored_loop_body(&loop_body, body, false);

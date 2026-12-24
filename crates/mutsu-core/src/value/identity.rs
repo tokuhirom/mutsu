@@ -164,6 +164,11 @@ pub fn values_identical(left: &Value, right: &Value) -> bool {
             crate::gc::Gc::ptr_eq(&a, &b) || a.which_id.get() == b.which_id.get()
         }
         (ValueView::Seq(a), ValueView::Seq(b)) => a.is_same_object(&b),
+        // A List made by `.cache`/`.List` of a Seq is a view of its body: a
+        // List of its own, not the array with equal elements.
+        (ValueView::Seq(_), ValueView::Array(..)) | (ValueView::Array(..), ValueView::Seq(_)) => {
+            false
+        }
         (ValueView::Slip(a), ValueView::Slip(b)) => {
             // Empty is a singleton semantic value in Raku even when represented
             // by distinct empty Slip allocations.

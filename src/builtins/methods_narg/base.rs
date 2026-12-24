@@ -170,6 +170,11 @@ pub(crate) fn rat_to_base_wide(n: i128, d: i128, radix: u32, digits_mode: BaseDi
             result.push(digit_chars[*d as usize] as char);
         }
     }
+    // Rounding the last digit can leave zeroes that say nothing:
+    // `0.1.base(2)` is `0.00011`.
+    if is_auto {
+        return strip_trailing_base_zeroes(&result);
+    }
     result
 }
 

@@ -5,7 +5,6 @@ use crate::ast::var_marks::TermMark;
 use crate::symbol::Symbol;
 use crate::value::LiteralValueExt;
 use crate::value::RegexLitValueExt;
-use crate::value::ValueView;
 
 mod default;
 mod sink_bind;
@@ -159,41 +158,6 @@ impl Compiler {
         }
     }
 
-    fn regex_match_returns_multiple(expr: &Expr) -> bool {
-        let Expr::Binary { op, right, .. } = expr else {
-            return false;
-        };
-        if !matches!(op, TokenKind::SmartMatch | TokenKind::BangTilde) {
-            return false;
-        }
-        let regex = match right.as_ref() {
-            Expr::MatchRegex(v) => v,
-            Expr::Literal(v) => match v.as_regex() {
-                Some(lit) => lit,
-                None => {
-                    return matches!(
-                        v.to_value().view(),
-                        ValueView::RegexWithAdverbs(a)
-                            if a.global || a.overlap || a.exhaustive || a.repeat.is_some()
-                    );
-                }
-            },
-            Expr::RegexLiteral { value, .. } => value,
-            Expr::MatchRegexTree { value, .. } => value,
-            // `:x` is evaluated where the match runs, so its presence is in
-            // the expression, not on the value.
-            Expr::MatchRegexDynamicAdverbs {
-                x_expr: Some(_), ..
-            } => return true,
-            Expr::MatchRegexDynamicAdverbs { value, .. } => value,
-            _ => return false,
-        };
-        // `:x` is never on a literal: it rides as an expression.
-        regex
-            .adverbs()
-            .is_some_and(|a| a.global || a.overlap || a.exhaustive)
-    }
-
     /// Returns true if the expression contains a state variable declaration at
     /// its OWN block level. Used to decide whether `StateVarInitGuard` can
     /// safely skip evaluation of a state variable's RHS initializer, and
@@ -284,13 +248,6 @@ impl Compiler {
             && crate::ast::subscript_adverb::subscript_what(target, index) == "slice"
         {
             self.mark_trailing_index_as_invocant_ref(expr, false, true, false);
-        }
-        if !name.starts_with('@')
-            && !name.starts_with('%')
-            && !name.starts_with('&')
-            && Self::regex_match_returns_multiple(expr)
-        {
-            self.code.emit(OpCode::ScalarizeRegexMatchResult);
         }
         self.emit_array_target_itemize(name, expr);
     }
@@ -894,6 +851,7 @@ impl Compiler {
             Stmt::BeginPrologueEnd => {
                 self.prologue_ended = true;
                 self.code.emit(OpCode::EndBeginPrologue);
+                self.publish_slot_constants();
             }
             Stmt::RunCheckCode => {
                 self.code.emit(OpCode::RunCheckCode);
@@ -3293,10 +3251,13 @@ impl Compiler {
                 // Compile body. A sole `{ ... }` here is a nested bare block
                 // (C-style `loop` has no statement-modifier form), so its
                 // `state` restarts per iteration — no reset suppression.
-                if super::body_scans::header_names_body_decl(
-                    &[cond.as_ref(), step.as_ref()],
-                    &loop_body,
-                ) {
+                // A `$_ := ...` in the body is over at its end, as for `while`.
+                if Self::body_rebinds_topic(&loop_body)
+                    || super::body_scans::header_names_body_decl(
+                        &[cond.as_ref(), step.as_ref()],
+                        &loop_body,
+                    )
+                {
                     self.compile_loop_body_block(&loop_body);
                 } else {
                     self.compile_scope_restored_loop_body(&loop_body, body, false);
@@ -3474,7 +3435,9 @@ impl Compiler {
                 {
                     self.emit_readonly_param_cell_for(name);
                 }
-                if self.return_is_routine()
+                if self.in_routine_entry_phaser {
+                    self.code.emit(OpCode::ReturnFromNonRoutine(false, false));
+                } else if self.return_is_routine()
                     && self.definite_return_marks_nested
                     && !self.routine_top_stmt
                 {
@@ -3517,7 +3480,8 @@ impl Compiler {
                 });
             }
             Stmt::Fail(expr)
-                if self.fatal_call_name(crate::sym!("fail")) != crate::sym!("fail") =>
+                if self.in_routine_entry_phaser
+                    || self.fatal_call_name(crate::sym!("fail")) != crate::sym!("fail") =>
             {
                 self.compile_stmt(&Stmt::Die(expr.clone()));
             }
@@ -4342,9 +4306,11 @@ impl Compiler {
                 } else if Self::branch_declares_block_local(body) {
                     self.compile_block_local_branch(body);
                 } else {
+                    let saved_scope = self.push_dynamic_scope_lexical();
                     for s in body {
                         self.compile_stmt(s);
                     }
+                    self.pop_dynamic_scope_lexical(saved_scope);
                 }
                 self.code.patch_body_end(idx);
             }
@@ -5486,6 +5452,7 @@ impl Compiler {
                     // A closure reads the block's type (#17711).
                     self.note_block_lexical_type(*name);
                     self.record_block_lexical_type_decl(*name);
+                    self.shadow_constant_with_enum_or_subset(&name.resolve());
                 }
                 for (variant, _) in variants {
                     let sym = Symbol::intern(variant);
@@ -5517,6 +5484,9 @@ impl Compiler {
                 // never be a real redeclaration, but an expression that compiles
                 // its operand more than once (`class :: {...}.new xx 2`, Test::Selector)
                 // reaches this site twice in one scope.
+                if !self.check_body_lexical_methods(body) {
+                    return;
+                }
                 let is_anon_decl = marks.anon || name.as_str().starts_with("__ANON_CLASS_");
                 if !is_anon_decl && !Self::is_stub_class_body(body) {
                     let cname = name.resolve();
@@ -5636,6 +5606,7 @@ impl Compiler {
             } => {
                 if !Self::is_stub_class_body(body)
                     && !self.claim_type_name(&name.resolve(), TypeDeclKind::Role)
+                    || !self.check_body_lexical_methods(body)
                 {
                     return;
                 }
@@ -5669,6 +5640,8 @@ impl Compiler {
                 // (#18217), as for a `my enum`.
                 self.code.my_declared_sym.insert(*name);
                 self.note_block_lexical_subset(*name);
+                self.shadow_constant_with_enum_or_subset(&name.resolve());
+                self.record_block_lexical_type_decl(*name);
                 self.emit_register_subset(stmt.clone())
             }
             Stmt::SubsetDecl { .. } => self.emit_register_subset(stmt.clone()),

@@ -96,7 +96,7 @@ fn method_entry(stmt: &Stmt) -> Option<Entry> {
             is_my,
             is_submethod,
             ..
-        } if *is_submethod || !*is_my => {
+        } if !*is_my => {
             let kind = if *is_submethod { "submethod" } else { "method" };
             let claim = if *multi { Claim::Multi } else { Claim::Only };
             (name, kind, claim, *is_private)
@@ -141,6 +141,31 @@ fn method_entry(stmt: &Stmt) -> Option<Entry> {
     })
 }
 
+/// The name of a `my`/`our` method or submethod, which is a lexical routine of
+/// the package's block and no entry of its method table.
+// Cost: O(1), one symbol read.
+fn lexical_method(stmt: &Stmt) -> Option<String> {
+    let Stmt::MethodDecl {
+        name,
+        name_expr: None,
+        multi: false,
+        is_my,
+        is_our,
+        body,
+        ..
+    } = stmt
+    else {
+        return None;
+    };
+    // `my method foo {...}` announces the one that follows.
+    if crate::ast::stub::is_stub_body(body) || !(*is_my || *is_our) {
+        return None;
+    }
+    let name = name.resolve();
+    let name = name.strip_prefix('!').unwrap_or(&name);
+    (!name.is_empty()).then(|| name.to_string())
+}
+
 fn refusal(class: &str, message: String, attrs: &[(&'static str, &str)]) -> PError {
     let mut all = ErrAttrs::new();
     all.insert("message", ErrAttr::str(message.clone()));
@@ -151,9 +176,25 @@ fn refusal(class: &str, message: String, attrs: &[(&'static str, &str)]) -> PErr
     PError::fatal_with_exception(message, Box::new(exception))
 }
 
+/// `package` has a routine of this name that the `kind` `name` cannot join.
+fn already_has(package: &str, kind: &str, name: &str) -> PError {
+    refusal(
+        "X::Method::Duplicate",
+        format!(
+            "Package '{package}' already has a {kind} '{name}' (did you mean to declare a multi method?)"
+        ),
+        &[
+            ("method", name),
+            ("method-type", kind),
+            ("typename", package),
+        ],
+    )
+}
+
 /// Refuse a second only method, submethod or regex of one name in the body of
 /// `package`, and a second private method. A role may hold a `multi` beside an
-/// only method (`is_role`); a class or grammar may not.
+/// only method (`is_role`); a class or grammar may not. A second `my` or `our`
+/// method of one name declares a routine of the block again.
 // Cost: O(n), n = statements of `body`.
 pub fn reject_duplicate_methods(
     package: &str,
@@ -161,9 +202,20 @@ pub fn reject_duplicate_methods(
     is_role: bool,
     source: &BodySource<'_>,
 ) -> Result<(), PError> {
-    let mut taken: HashMap<String, Claim> = HashMap::new();
+    let mut taken: HashMap<String, (Claim, &'static str)> = HashMap::new();
     let mut private: HashSet<String> = HashSet::new();
     let mut candidates: HashMap<String, &'static str> = HashMap::new();
+    let mut lexical: HashSet<String> = HashSet::new();
+    for name in body.iter().filter_map(lexical_method) {
+        if lexical.contains(&name) {
+            return Err(refusal(
+                "X::Redeclaration",
+                format!("Redeclaration of method '{name}'."),
+                &[("symbol", &name), ("what", "method")],
+            ));
+        }
+        lexical.insert(name);
+    }
     for (index, stmt) in body.iter().enumerate() {
         let Some(entry) = method_entry(stmt) else {
             continue;
@@ -182,37 +234,46 @@ pub fn reject_duplicate_methods(
             continue;
         }
         if entry.claim == Claim::Multi {
-            candidates.entry(entry.name).or_insert(entry.kind);
+            let first = *candidates.entry(entry.name.clone()).or_insert(entry.kind);
+            if first != entry.kind && !is_role {
+                let place = source.declared_name(body, index, &entry.name);
+                let error = already_has(package, entry.kind, &entry.name);
+                return Err(BodySource::placed(error, place));
+            }
             continue;
         }
         let name = &entry.name;
         if taken.contains_key(name) {
-            let kind = entry.kind;
-            let error = refusal(
-                "X::Method::Duplicate",
-                format!(
-                    "Package '{package}' already has a {kind} '{name}' (did you mean to declare a multi method?)"
-                ),
-                &[
-                    ("method", name),
-                    ("method-type", kind),
-                    ("typename", package),
-                ],
-            );
             let place = source.declared_name(body, index, name);
-            return Err(BodySource::placed(error, place));
+            return Err(BodySource::placed(
+                already_has(package, entry.kind, name),
+                place,
+            ));
         }
-        taken.insert(entry.name, entry.claim);
+        taken.insert(entry.name, (entry.claim, entry.kind));
     }
     if is_role {
         return Ok(());
     }
     let mut mixed: Vec<&String> = candidates
         .keys()
-        .filter(|name| taken.get(*name) == Some(&Claim::Only))
+        .filter(|name| matches!(taken.get(*name), Some((Claim::Only, _))))
         .collect();
     mixed.sort();
     match mixed.first() {
+        // A `multi submethod` beside a `method` is refused as a second one.
+        Some(name) if taken[*name].1 != candidates[*name] => {
+            let error = already_has(package, candidates[*name], name);
+            let candidate = body.iter().position(|stmt| {
+                method_entry(stmt).is_some_and(|entry| {
+                    !entry.private && entry.claim != Claim::Only && entry.name == **name
+                })
+            });
+            Err(match candidate {
+                Some(index) => BodySource::placed(error, source.declared_name(body, index, name)),
+                None => error,
+            })
+        }
         Some(name) => {
             let error = refusal(
                 "X::Comp::AdHoc",

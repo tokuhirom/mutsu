@@ -8,6 +8,7 @@ use super::registration_class::{
     should_treat_role_arg_as_type_expr, substitute_type_params_in_method, type_value_name,
 };
 use super::registration_class_decl::BUILTIN_PARENT_TYPES;
+use super::registration_role_arguments::{RoleArguments, fill_role_arguments, role_arguments};
 use super::*;
 use crate::symbol::Symbol;
 use crate::value::ValueMap;
@@ -205,7 +206,13 @@ impl Interpreter {
             let resolved_role = if core_grammar_parent || mixin_base_pun {
                 None
             } else {
-                if crate::runtime::role_plain_pun::plain_role_pun_source(cx.name) == Some(parent.as_str()) {
+                // A role written through its package is that very one, also
+                // behind a `my role` of its name (`does GLOBAL::Q`, #23541).
+                let pinned = (parent.starts_with("GLOBAL::") || parent.starts_with("CORE::"))
+                    && self.types.registry().roles.contains_key(base_role_name);
+                if pinned
+                    || crate::runtime::role_plain_pun::plain_role_pun_source(cx.name) == Some(parent.as_str())
+                {
                     // A pun composes exactly its role (#18233).
                     self.resolve_role_candidate_named(&resolved_parent_name, pre_args.as_deref())?
                 } else {
@@ -480,17 +487,20 @@ impl Interpreter {
             if role_param_names.is_empty() {
                 None
             } else {
-                let mut bindings = Vec::with_capacity(role_param_names.len() * 2);
-                bindings.extend(capture_variables.iter().cloned());
-                for (name, value) in role_param_names.iter().zip(role_arg_values.iter()) {
-                    bindings.push((name.clone(), value.clone()));
-                    bindings.extend(crate::runtime::types::role_type_capture_marker(name, value));
-                    if crate::runtime::types::binds_as_code_variable(value) {
-                        bindings.push((format!("&{name}"), value.clone()));
-                    }
-                }
+                let mut bindings = capture_variables.clone();
+                bindings.extend(
+                    role_arguments(role_param_names.iter().zip(role_arg_values.iter()))
+                        .iter()
+                        .cloned(),
+                );
                 Some(std::sync::Arc::new(bindings))
             };
+        // A member the role got from a role it does has bindings of its own.
+        let member_bindings = |own: &Option<RoleArguments>| match own {
+            Some(own) => Some(fill_role_arguments(own, &role_param_names, &role_arg_values))
+                .filter(|own| !own.is_empty()),
+            None => candidate_role_bindings.clone(),
+        };
         for attr in &role.attributes {
             if cx
                 .class_def
@@ -540,7 +550,9 @@ impl Interpreter {
                         attr.name
                     )));
                 }
-                cx.class_def.attributes.push(attr.clone());
+                let mut attr = attr.clone();
+                attr.role_param_bindings = member_bindings(&attr.role_param_bindings);
+                cx.class_def.attributes.push(attr);
             }
             // Carry the role attribute's `is built(:bind)`/`is built` trait
             // onto the composing class too (#8573) -- without this, a
@@ -724,7 +736,7 @@ impl Interpreter {
                             .to_string();
                         resolve_role_pseudo_types_in_method(&mut method, cx.name, &source_role);
                         method.role_origin = Some(base_role_name.to_string());
-                        method.role_param_bindings = candidate_role_bindings.clone();
+                        method.role_param_bindings = member_bindings(&method.role_param_bindings);
                         method
                     })
                     .collect()
@@ -744,7 +756,7 @@ impl Interpreter {
                             .to_string();
                         resolve_role_pseudo_types_in_method(&mut method, cx.name, &source_role);
                         method.role_origin = Some(base_role_name.to_string());
-                        method.role_param_bindings = candidate_role_bindings.clone();
+                        method.role_param_bindings = member_bindings(&method.role_param_bindings);
                         method
                     })
                     .collect()

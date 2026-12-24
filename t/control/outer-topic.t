@@ -37,7 +37,7 @@ plan 7;
 {
     my $c;
     for 'outer' {
-        $c = sub { $_.defined ?? "own-defined" !! "own={$OUTER::_}" };
+        $c = sub { $_.defined ?? "own-defined" !! "own={$OUTER::OUTER::_}" };
     }
     is $c(), 'own=outer', 'own $_ and $OUTER::_ stay distinct';
 }

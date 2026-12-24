@@ -197,7 +197,7 @@ pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
                 // to the importer; carry the marker the module loader reads.
                 if parent == "export" && name.contains("::") {
                     let mut tags = Vec::new();
-                    super::class_decl::push_export_tags(r2, &mut tags);
+                    super::class_decl::push_export_tags(r2, &mut tags)?;
                     export_tags = Some(tags);
                 }
                 // A header trait the declaration has no field for: kept in the
@@ -401,7 +401,7 @@ pub fn unit_module_stmt(input: &str) -> PResult<'_, Stmt> {
                     r = r2;
                 } else if trait_name == "export" {
                     is_export = true;
-                    super::class_decl::push_export_tags(r2, &mut export_tags);
+                    super::class_decl::push_export_tags(r2, &mut export_tags)?;
                     let tags = export_tags.clone();
                     super::class_decl::note_is(
                         &mut written,

@@ -63,16 +63,25 @@ pub(crate) fn method_def_binds_container_at(def: &MethodDef, positional: usize) 
     if positional == crate::opcode::RWARG_POSITIONAL_UNKNOWN as usize {
         return method_def_binds_container_positionally(def);
     }
+    let (positional, of_slice) =
+        crate::runtime::rw_arg_container::split_slice_positional(positional);
     method_positional_params(def)
         .nth(positional)
-        .is_some_and(|p| p.binds_caller_container() || p.is_does_target())
+        .is_some_and(|p| crate::runtime::rw_arg_container::param_takes_container(p, of_slice))
 }
 
-/// Whether `def` binds *any* positional parameter to the caller's container —
-/// the registration-time half of the same question, feeding
-/// [`Registry::container_binding_method_names`].
+/// Whether `def` binds *any* positional parameter to the caller's container.
 pub(crate) fn method_def_binds_container_positionally(def: &MethodDef) -> bool {
     method_positional_params(def).any(|p| p.binds_caller_container() || p.is_does_target())
+}
+
+/// Whether `def` takes the container of some positional argument, or those of
+/// a slice argument's elements: the registration-time half of the question,
+/// feeding [`Registry::container_binding_method_names`].
+// Cost: O(p), p = parameters.
+fn method_def_takes_some_container(def: &MethodDef) -> bool {
+    method_positional_params(def)
+        .any(|p| crate::runtime::rw_arg_container::param_takes_container(p, true))
 }
 
 impl Registry {
@@ -224,7 +233,7 @@ impl Registry {
     /// as above.
     // Cost: O(p), p = parameters of `defs`.
     fn note_container_binding_methods(&mut self, name: Symbol, defs: &[MethodDef]) {
-        if defs.iter().any(method_def_binds_container_positionally) {
+        if defs.iter().any(method_def_takes_some_container) {
             self.container_binding_method_names.insert(name);
         }
     }

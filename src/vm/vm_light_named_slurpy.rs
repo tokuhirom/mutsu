@@ -73,7 +73,7 @@ impl Interpreter {
         if !plan.named_slurpy {
             return true;
         }
-        let exposed = cf.param_defs.iter().any(|pd| pd.elems_exposed);
+        let exposed = cf.param_defs.iter().any(|pd| pd.slurpy && pd.elems_exposed);
         // A body that may write an element out of `|%h`, or pass it on, needs
         // the element's cell (`vm_slip_hash_sources`).
         let slip_admitted = !exposed && !cf.param_defs.iter().any(|pd| pd.elems_slipped);

@@ -11,8 +11,12 @@
 //! `S if C`.
 
 use crate::ast::parse_failure::ParseFailure;
-use crate::ast::parsed::{Modified, ModifierKind, StatementModifier};
-use crate::ast::{Expr, ForMode, GivenWithKind, ParamDef, Stmt};
+use crate::ast::parsed::{
+    BlockParams, Conditional, ConditionalKind, Modified, ModifierKind, ParsedBlock,
+    StatementModifier,
+};
+use crate::ast::{Expr, ForMode, GivenWithKind, ParamDef, RoutineDeclarator, SrcSpan, Stmt};
+use crate::parser::{make_param, rw_block_param};
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
 
@@ -159,9 +163,15 @@ fn condition_modifier(modifier: StatementModifier, stmt: Stmt) -> Result<Stmt, P
     match kind {
         ModifierKind::If | ModifierKind::Unless => {
             let is_unless = kind == ModifierKind::Unless;
-            if is_pointy_block(&stmt) {
-                return Ok(call_with_condition(stmt, expr, is_unless));
-            }
+            let kind = if is_unless {
+                ConditionalKind::Unless
+            } else {
+                ConditionalKind::If
+            };
+            let stmt = match pointy_block(stmt) {
+                Ok(block) => return pointy_conditional(kind, expr, block),
+                Err(stmt) => *stmt,
+            };
             let stmt = rewrite_placeholder_block(stmt, &expr);
             // A declaration takes effect unconditionally; only its
             // initializer is gated.
@@ -185,18 +195,38 @@ fn condition_modifier(modifier: StatementModifier, stmt: Stmt) -> Result<Stmt, P
         // topicalizer catches. Wrapping in a `given $_` gives it that catcher
         // without changing the topic, and composes with a following `given`
         // modifier, which re-topicalizes `$_` first.
-        ModifierKind::When => Ok(Stmt::Given {
-            topic: Expr::Var("_".to_string()),
-            body: vec![Stmt::When {
-                cond: expr,
-                body: vec![super::signature_expand::lower_pending(stmt)?],
+        ModifierKind::When => {
+            let body = match pointy_block(stmt) {
+                // The value a `when` tests is the match, which is True here.
+                Ok(block) => pointy_conditional(
+                    ConditionalKind::If,
+                    Expr::Literal(crate::ast::Literal::truth(true)),
+                    block,
+                )?,
+                Err(stmt) => super::signature_expand::lower_pending(*stmt)?,
+            };
+            Ok(Stmt::Given {
+                topic: Expr::Var("_".to_string()),
+                body: vec![Stmt::When {
+                    cond: expr,
+                    body: vec![body],
+                    is_statement_modifier: true,
+                }],
                 is_statement_modifier: true,
-            }],
-            is_statement_modifier: true,
-            with_kind: None,
-        }),
+                with_kind: None,
+            })
+        }
         ModifierKind::With | ModifierKind::Without => {
-            with_modifier(kind == ModifierKind::Without, expr, stmt)
+            let is_without = kind == ModifierKind::Without;
+            let kind = if is_without {
+                ConditionalKind::Without
+            } else {
+                ConditionalKind::With
+            };
+            match pointy_block(stmt) {
+                Ok(block) => pointy_conditional(kind, expr, block),
+                Err(stmt) => with_modifier(is_without, expr, *stmt),
+            }
         }
         _ => unreachable!("a loop modifier is not a condition modifier"),
     }
@@ -206,15 +236,6 @@ fn condition_modifier(modifier: StatementModifier, stmt: Stmt) -> Result<Stmt, P
 // Cost: O(n), n = size of `stmt` and the topic.
 fn with_modifier(is_without: bool, topic: Expr, stmt: Stmt) -> Result<Stmt, ParseFailure> {
     let is_expression = matches!(stmt, Stmt::Expr(_));
-    // A pointy block takes the tested value as its argument.
-    let stmt = if is_pointy_block(&stmt) {
-        match stmt {
-            Stmt::Expr(closure) => call_with_topic(closure),
-            other => other,
-        }
-    } else {
-        stmt
-    };
     // A bare block's placeholders take the tested value: the topic for
     // `with`, the written operand for `without`.
     let placeholder_value = if is_without {
@@ -467,41 +488,80 @@ fn for_modifier(iterable: Expr, stmt: Stmt) -> Stmt {
     crate::ast::modifier_decl_hoist::around_loop(hoisted_decl, loop_stmt)
 }
 
-/// A pointy block `-> $x { ... }` used as the modified statement.
-// Cost: O(1).
-fn is_pointy_block(stmt: &Stmt) -> bool {
-    matches!(
-        stmt,
+/// The pointy block (`-> $x { ... }`) that is the modified statement, as the
+/// block of a written conditional; any other statement comes back unchanged.
+// Cost: O(p), p = parameters (the body is moved).
+fn pointy_block(stmt: Stmt) -> Result<ParsedBlock, Box<Stmt>> {
+    let (params, body) = match stmt {
         Stmt::Expr(Expr::Lambda {
+            param,
+            body,
             is_whatever_code: false,
+            param_sigilless,
+        }) => {
+            let mut def = make_param(param);
+            def.sigilless = param_sigilless;
+            (vec![def], body)
+        }
+        Stmt::Expr(Expr::AnonSubParams {
+            param_defs,
+            return_type,
+            body,
+            is_rw,
+            is_whatever_code: false,
+            declarator: RoutineDeclarator::PointyBlock,
             ..
-        })
-    )
+        }) => {
+            // The result type is checked by a block of its own.
+            let body = match return_type {
+                Some(_) => vec![Stmt::Expr(Expr::CallOn {
+                    target: Box::new(Expr::AnonSubParams {
+                        params: Vec::new(),
+                        param_defs: Vec::new(),
+                        return_type,
+                        body,
+                        is_rw: false,
+                        is_raw: false,
+                        custom_traits: Default::default(),
+                        is_whatever_code: false,
+                        declarator: RoutineDeclarator::PointyBlock,
+                    }),
+                    args: Vec::new(),
+                })],
+                None => body,
+            };
+            let params = param_defs
+                .into_iter()
+                .map(|def| rw_block_param(def, is_rw))
+                .collect();
+            (params, body)
+        }
+        other => return Err(Box::new(other)),
+    };
+    Ok(ParsedBlock {
+        params: BlockParams::List(params),
+        body,
+        span: SrcSpan::NONE,
+        blockoid: SrcSpan::NONE,
+        list: SrcSpan::NONE,
+    })
 }
 
-/// `-> $x { ... } if C`: the pointy block is called with the value of `C`,
-/// which is only evaluated once (rakudo 2026.09).
-// Cost: O(1).
-fn call_with_condition(closure: Stmt, cond: Expr, is_unless: bool) -> Stmt {
-    let Stmt::Expr(closure) = closure else {
-        return closure;
-    };
-    let test = negate_if(Expr::Var("_".to_string()), is_unless);
-    let call = Stmt::If {
-        cond: test,
-        then_branch: vec![call_with_topic(closure)],
-        else_branch: Vec::new(),
-        binding_var: None,
-        is_statement_modifier: true,
-        is_unless: false,
-        with_kind: None,
-    };
-    Stmt::Expr(Expr::DoStmt(Box::new(Stmt::Given {
-        topic: cond,
-        body: vec![Stmt::Expr(Expr::DoStmt(Box::new(call)))],
-        is_statement_modifier: true,
-        with_kind: None,
-    })))
+/// `-> $x { ... } if C` is `if C -> $x { ... }`: the block's signature binds
+/// the tested value, and the topic stays as it was.
+// Cost: O(n), n = size of the block.
+fn pointy_conditional(
+    kind: ConditionalKind,
+    condition: Expr,
+    block: ParsedBlock,
+) -> Result<Stmt, ParseFailure> {
+    super::conditional_lower::lower(Conditional {
+        kind,
+        condition,
+        then: block,
+        clauses: Vec::new(),
+        else_block: None,
+    })
 }
 
 /// `CLOSURE($_)`: the per-element call of a closure under `for`.

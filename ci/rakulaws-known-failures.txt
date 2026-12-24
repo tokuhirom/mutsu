@@ -100,52 +100,6 @@ both	S02-types/arrays-more	the exception for an index that is Inf or NaN is an X
 both	S02-types/list-cases	a negative number in a variable as a subscript
 #23527	S02-types/list-cases	a shape with stars: those dimensions grow, the other has its bound
 #23527	S02-types/list-cases	two dimensions: every cell, the bounds, elems
-#23521	S02-types/lists-more	@$x and %$x take an itemized array or hash apart
-#23521	S02-types/lists-more	Hash.new of named arguments is Hash.new of pairs
-#23521	S02-types/lists-more	List.new of one list has one element, of several things all of them
-#23521	S02-types/lists-more	Z, X and X~ ask a lazy list only for what is taken
-#23521	S02-types/lists-more	a % variable is a Hash from the start, and when it is made from anything
-#23521	S02-types/lists-more	a List made of variables holds their values, and cannot be assigned
-#23521	S02-types/lists-more	a clone of a hash is another hash
-#23521	S02-types/lists-more	a hash as a string is a line for each pair, with a tab between key and value
-#23521	S02-types/lists-more	a hash has no places from its end
-#23521	S02-types/lists-more	a hash slice by a slipped list
-#23521	S02-types/lists-more	a hash that holds itself goes on for ever
-#23521	S02-types/lists-more	a list as a string is its elements with spaces between
-#23521	S02-types/lists-more	a list of variables takes values in order, and may name itself on the right
-#23521	S02-types/lists-more	a long slice of an endless array can be moved inside it
-#23521	S02-types/lists-more	a match is a key like its text
-#23521	S02-types/lists-more	a missing element assigned to itself is undefined
-#23521	S02-types/lists-more	a scalar takes a container in place of a value, and a value in place of a container
-#23521	S02-types/lists-more	a slice of a hash can be assigned, in a scalar too
-#23521	S02-types/lists-more	a slice of a list of variables can be assigned, where it has variables
-#23521	S02-types/lists-more	a slipped hash in a method call is named arguments, so that push adds nothing
-#23521	S02-types/lists-more	a value that is an array keeps its elements
-#23521	S02-types/lists-more	a variable with nothing in it can be subscripted, and has nothing there
-#23521	S02-types/lists-more	an array without an end can be spliced and assigned to
-#23521	S02-types/lists-more	an empty list, written out, as a list and as an item
-#23521	S02-types/lists-more	an item in a subscript is one subscript: a number of elements, or a string
-#23521	S02-types/lists-more	empty curlies after a scalar take the hash in it apart
-#23521	S02-types/lists-more	first and grep with a regex on a pair
-#23521	S02-types/lists-more	flat before a list and a sequence without an end takes the array apart
-#23521	S02-types/lists-more	flat of a type object is that type in a list
-#23521	S02-types/lists-more	grep with a regex that has a variable of the block around it
-#23521	S02-types/lists-more	hash(...) makes a Hash of keys and values
-#23521	S02-types/lists-more	item of a hash, written out, is the hash with a dollar
-#23521	S02-types/lists-more	kv, pairs and antipairs of a lazy list are lazy
-#23521	S02-types/lists-more	list and cache of a hash or a Map are its pairs, as a List
-#23521	S02-types/lists-more	map over an itemized hash gets the hash, over a hash its pairs
-#23521	S02-types/lists-more	no method changes a List
-#23521	S02-types/lists-more	nothing can be bound in a List, where it has a variable either
-#23521	S02-types/lists-more	push adds a hash or an array as one thing, append adds what is in it
-#23521	S02-types/lists-more	push and unshift of several things do the same as subs and as methods
-#23521	S02-types/lists-more	rotate by n: element i is element i + n, going round; the list stays as it was
-#23521	S02-types/lists-more	sum adds up whole numbers, broken ones and numbers written as strings
-#23521	S02-types/lists-more	sum of a list with junctions is a junction of all the sums
-#23521	S02-types/lists-more	sum of junctions, case by case
-#23521	S02-types/lists-more	sum of what is not a number throws
-#23521	S02-types/lists-more	the number of elements of a list without an end is a Failure
-#23521	S02-types/lists-more	the of of Hash and of a new Hash is Mu
 #23521	S02-types/lists-more	two lists of the same things are not the same list
 both	S02-types/more-types	* takes any value and forgets it
 both	S02-types/more-types	-« Set and Set».method go to each element
@@ -320,8 +274,6 @@ both	S03-operators/more-operators	~> 8 drops a character at the end
 #23506	S03-operators/part-by-part	a flip-flop without an end stays on, and keeps its state from call to call but not from clone to clone
 both	S03-operators/programs	++ takes its variable before a superscript exponent does
 both	S03-operators/programs	a superscript exponent goes before ** on its right
-#23507	S03-operators/range	a..Inf and a..* never end
-#23507	S03-operators/range	indexing a range is adding to its start
 #23506	S03-operators/range-edges	a flip-flop counts from its start, in all its forms
 #23506	S03-operators/range-edges	a range of signs lists them by their code
 #23506	S03-operators/range-edges	and of others it is the sum of the list
@@ -333,29 +285,15 @@ both	S03-operators/programs	a superscript exponent goes before ** on its right
 both	S03-operators/sets-typed	a Bag is properly under another if it is under it, and not equal
 both	S03-operators/sets-typed	equal, under and over, of operands of any kinds, by the weight of every key
 #23505	S03-operators/true-or-false	&&=, ||=, //= and ^^= keep the variable or take the other side
-#23507	S03-sequence/basic	...^ leaves the end out when it is reached
-#23507	S03-sequence/basic	^... leaves the start out, ^...^ both
-#23507	S03-sequence/basic	a ... a is one element
-#23507	S03-sequence/basic	a constant sequence: a, a ... * is all a
 both	S03-sequence/basic	a geometric sequence may start below zero
-#23507	S03-sequence/basic	a geometric sequence stops before passing an end it does not hit
-#23507	S03-sequence/basic	a list on the left is the start of the sequence
-#23507	S03-sequence/basic	a sequence ends at the first term equal to the end
-#23507	S03-sequence/basic	a sequence is a Seq; one with * as its end is lazy
 #23507	S03-sequence/basic	a, a*r, a*r*r ... a*r**k is a * r**i for i in 0..k
 #23507	S03-sequence/basic	a, a+d ... a+k*d is a + i*d for i in 0..k
-#23507	S03-sequence/basic	an arithmetic sequence stops before passing an end it does not hit
 #23507	S03-sequence/basic	consecutive terms differ by the step
 #23507	S03-sequence/basic	consecutive terms of a geometric sequence have the ratio
-#23507	S03-sequence/basic	sequences chain: the end of one starts the next
-#23507	S03-sequence/basic	the Unicode forms … and …^
-#23507	S03-sequence/basic	the k-th term of an endless arithmetic sequence is a + k*d
 #23507	S03-sequence/basic	the k-th term of an endless geometric sequence is a * r**k
 #23507	S03-sequence/basic	the sum of a geometric sequence is the closed form
 #23507	S03-sequence/basic	the sum of an arithmetic sequence is the closed form
-#23507	S03-sequence/basic	the terms given are the first terms
 #23507	S03-sequence/basic	three terms give the same arithmetic sequence as two
-#23507	S03-sequence/basic	three terms that are neither arithmetic nor geometric cannot be continued
 #23507	S03-sequence/cases	the same object twice goes on for ever as that object
 #23507	S03-sequence/cases	two equal objects of a class begin a constant sequence, two that differ go on by succ or by pred
 #23527	S03-sequence/ends	1 ... * counts by ones, without end
@@ -388,19 +326,15 @@ both	S03-sequence/basic	a geometric sequence may start below zero
 #23527	S03-sequence/ends	the same when the given terms double
 #23527	S03-sequence/ends	the terms are of the kind of the given terms
 #23507	S03-sequence/nonnumeric	a sequence of words of one length steps like the Range
-#23507	S03-sequence/nonnumeric	with * as the end letters go on by succ
 both	S03-sequence/own-order	and ...^ leaves the end out
 both	S03-sequence/own-order	and an end inside the round is an end
 both	S03-sequence/own-order	objects that go round: an end that is never reached, above or below, gives the round again and again
 both	S03-sequence/own-order	the sequence goes by succ or by pred until the end, as the order of the class says
 both	S03-sequence/own-order	with a closure it goes on until the end is reached or passed
 both	S03-smartmatch/cases	a signature with a type of its own that two parameters share takes one whose two types are the same
-#23507	S03-smartmatch/matching	a hash with Mu in it matches no other hash, and nothing dies
 #23507	S03-smartmatch/matching	a parameter with a signature of its own matches one that is wider outside and inside
 #23507	S03-smartmatch/matching	a signature matches another one that takes all its calls
 #23507	S03-smartmatch/matching	a signature with a slurpy hash matches a bare |
-#23507	S03-smartmatch/matching	every range lies between -Inf and Inf; letters and NaN lie in no range of numbers
-#23507	S03-smartmatch/range	a range matches Range, and its number of elements
 #23522	S03-smartmatch/signature	a signature matches itself
 #23516	S03-smartmatch/values	a whole number as a Rat or Num matches the string of the Int
 #23520	S04-blocks-and-statements/pointy	a block knows the line and the file it is written in
@@ -675,39 +609,6 @@ both	S09-autovivification/autovivification	and makes everything before it: Roast
 #23510	S09-multidim/methods	array[int]: what would change the shape is refused, by name
 #23510	S09-multidim/programs-in-full	BIND-POS on an array of 2 by 2 puts the value itself there; so does := 
 #23510	S09-multidim/programs-in-full	arrays in an array, by two indices and by three: each method
-#23521	S09-subscript/slice	:!delete answers as the plain slice and deletes nothing
-#23521	S09-subscript/slice	:!v answers for each index, with nothing where there is nothing, for an array and for a list
-#23521	S09-subscript/slice	:delete with every other adverb answers for each index, and deletes it
-#23521	S09-subscript/slice	:delete with the negated adverbs answers for each index, nested or not, and deletes it
-#23521	S09-subscript/slice	[**] gives the leaves
-#23521	S09-subscript/slice	a block index is given the number of elements
-#23521	S09-subscript/slice	a cached endless index list can be used again
-#23521	S09-subscript/slice	a cached lazy index list can be used again, shorter than the array or longer
-#23521	S09-subscript/slice	a finite range inside the array is the part of it
-#23521	S09-subscript/slice	a finite sequence as the index list names its elements
-#23521	S09-subscript/slice	a lazy index list assigns too
-#23521	S09-subscript/slice	a lazy list inside an index list gives a list, up to the end of the array
-#23521	S09-subscript/slice	a range in a list of indices is a list in the slice
-#23521	S09-subscript/slice	a range of one index still gives a list
-#23521	S09-subscript/slice	a range that runs backwards gives nothing
-#23521	S09-subscript/slice	a slice assignment returns the slice; surplus values are dropped
-#23521	S09-subscript/slice	a slice bound to a variable takes what fits, in the places it names
-#23521	S09-subscript/slice	a slice is the list of its elements
-#23521	S09-subscript/slice	a slice of a Buf can be read and assigned
-#23521	S09-subscript/slice	a slice of a hash value that is a list
-#23521	S09-subscript/slice	a slice of a literal is the elements it names
-#23521	S09-subscript/slice	an array variable holds an Array, whatever was assigned
-#23521	S09-subscript/slice	an endless index list stops at the end of the array
-#23521	S09-subscript/slice	an endless sequence picks its elements
-#23521	S09-subscript/slice	an index list in an index list gives a list in the slice
-#23521	S09-subscript/slice	assigning or binding to such a slice gives a value to each place in turn
-#23521	S09-subscript/slice	assigning to a slice assigns to each index, nested or not
-#23521	S09-subscript/slice	binding to a slice does the same, and binds
-#23521	S09-subscript/slice	every adverb on a slice is that adverb on each index
-#23521	S09-subscript/slice	i ..^ @a is the rest of the array
-#23521	S09-subscript/slice	on a nested slice as well
-#23521	S09-subscript/slice	on a nested slice as well, each answer where its index stands
-#23521	S09-subscript/slice	the index list may be an array, a Seq or written with commas
 both	S09-subscript/slice-in-full	a slice by * .. *, an assignment by .= to a slice, and a list that turns lazy in the middle
 both	S09-typed-arrays/arrays	a row written in plain brackets is taken by my Array of Int @x
 #23510	S09-typed-arrays/arrays	each way to fill a typed array gives its elements
@@ -783,8 +684,6 @@ both	S12-class/one-engine	use oo :closed :final closes them, even with the pragm
 #23534	S12-class/six-e	a class that hides its parent leaves it and its roles out of .^mro_unhidden, not out of .^mro
 #23534	S12-class/six-e	parents on roles, parameters and hiding: the very types, in the order of the table
 #23534	S12-class/six-e	without its roles it is .^mro
-#23529	S12-coercion/coercion	a method named after the target comes before COERCE, new is the last resort
-#23529	S12-coercion/coercion	the method named after the target must return the target, and a defined one for :D
 #23529	S12-coercion/more	a coercive parameter of a sub, a method, a multi method, a block and a name makes its type of a list and of one value
 #23534	S12-construction/one-engine	DESTROY runs for what nobody has any more, once for each object, the class before its parent, and not for what is kept
 both	S12-construction/one-engine	a class declared inside class C with the name C::D is C::C::D, and there is no C::D
@@ -817,41 +716,7 @@ both	S12-introspection/one-engine	.^methods(:tree) does the same with the method
 #23534	S12-meta/more	an attribute of a type made at run time may take its type from an accessor
 both	S12-meta/one-engine	a new declarator is known there
 both	S12-meta/one-engine	the class of an EVAL is declared as the module around it says
-#23521	S12-methods/calling	$.l is one item, @.l flattens, %.h is a hash
-#23521	S12-methods/calling	.&sub calls the sub with the invocant first
-#23521	S12-methods/calling	.? on a missing method is Nil, on one that is there the call
-#23521	S12-methods/calling	Type:U and Type:D invocants choose the candidate, or refuse
-#23521	S12-methods/calling	WHAT is the type a value was made of: as a term, a sub and a method, also of parameters
-#23521	S12-methods/calling	a call to a name that does not exist throws and names it
-#23521	S12-methods/calling	a call with no arguments: with parentheses, without, by name
-#23521	S12-methods/calling	a chain of calls that return self works on one object
-#23521	S12-methods/calling	a decimal literal has the value and the type of the fraction of its digits
-#23521	S12-methods/calling	a method and a sub of one name do not meet
-#23521	S12-methods/calling	a method in a variable is called even when it has the name of a macro
-#23521	S12-methods/calling	a method nobody has: ».* gives an empty list for each, ».+ throws
-#23521	S12-methods/calling	a method without attributes works on the type object, with them it throws
-#23521	S12-methods/calling	a native attribute as a parameter, by position and by name
-#23521	S12-methods/calling	a native attribute takes a num that is no multiple of the int beside it
-#23521	S12-methods/calling	a qualified accessor can be assigned
-#23521	S12-methods/calling	a slurpy method
-#23521	S12-methods/calling	an anonymous method called with .$
-#23521	S12-methods/calling	an anonymous method called with .$ gives what its body does, text made by other methods too
-#23521	S12-methods/calling	an attribute as a parameter takes the argument
-#23521	S12-methods/calling	an attribute of one name in parent and child is two: each class reads its own, the accessor is that of the child
-#23521	S12-methods/calling	an is rw method returns the container it names
-#23521	S12-methods/calling	an is rw method with and without return-rw: assigned, read again, and temp on it
 #23521	S12-methods/calling	my and our methods are not in the method table
-#23521	S12-methods/calling	on the topic
-#23521	S12-methods/calling	the number of a type object is 0, with a warning
-#23521	S12-methods/calling	the topic in a method: the invocant only when it is named $_
-#23521	S12-methods/calling	the type of a value is its class, and matches the parents and roles of that class
-#23521	S12-methods/calling	the ways to write a call with arguments are one call
-#23521	S12-methods/calling	».! and >>.! call a private method on each object
-#23521	S12-methods/calling	».$(code) and ».&(code) call the code with each element
-#23521	S12-methods/calling	».+m and ».*m give a list for each
-#23521	S12-methods/calling	».=m changes the elements in place
-#23521	S12-methods/calling	».m calls the method on each, in place order
-#23521	S12-methods/cases	a method in a method, a sub of the same name, a method as a value
 #23521	S12-methods/cases	callwith in the last candidate ends there
 #23521	S12-methods/cases	odd signatures: a typed $:, @_, Whatever, a method called list
 #23534	S12-methods/dispatch	is default decides between two equal multi subs
@@ -860,10 +725,6 @@ both	S12-methods/one-engine	$o.m(1): 2, 3 is $o.m(1, 2, 3)
 both	S12-methods/one-engine	.*@c and .+@c call every candidate that takes the arguments
 both	S12-methods/one-engine	.?@c calls the first of them
 both	S12-methods/one-engine	when none takes them .? and .* give nothing and .+ dies
-#23524	S12-subset/subtypes	a failed subset check names the subset
-#23524	S12-subset/subtypes	a where in a declaration list
-#23524	S12-subset/subtypes	a where on a capture and on a slurpy
-#23524	S12-subset/subtypes	the junction of types in a where takes :D and :U
 both	S12-subset/where	a hash of a subset with :D is taken by a parameter of that type
 #23519	S12-traits/cases	an attribute with ! outside a class is refused
 both	S13-overloading/one-engine	and a postfix of two classes is one sub with one counter
@@ -890,12 +751,7 @@ both	S14-roles/parameterized	a role that names itself with its parameter
 #23534	S14-roles/six-e	WALK with :roles calls the submethods of the class and of all its roles, which share one attribute
 #23534	S14-roles/six-e	a call with the name of the role finds it, through every role the class does
 #23534	S14-roles/six-e	a submethod of the class is called on it, and the ones of the roles by their full names still
-#23529	S14-traits/traits	a role mixed into an array or a hash stays there when the contents change
-#23529	S14-traits/traits	a role mixed into the container of an attribute is in every object
-#23529	S14-traits/traits	a trait can mix a role into the metaclass of a class or a role
-#23529	S14-traits/traits	a trait on a parameter gets the parameter
 #23529	S14-traits/traits	a trait that wraps a routine changes every call
-#23529	S14-traits/traits	a trait with no candidate is an error
 #23512	S15-literals/numbers	a string in any digits is that number
 #23512	S15-literals/numbers	a string that is a vulgar fraction is its value, and rounds down to an Int
 #23512	S15-literals/numbers	a vulgar fraction after a whole number is added to it
@@ -1021,9 +877,8 @@ both	S24-testing/programs	ok with :todo is a test that is to be done: it may fai
 #23532	S26-documentation/formatting-codes	a code inside C<> is text
 #23532	S26-documentation/formatting-codes	« » does what < > does
 #23532	S26-documentation/options	every kind of quotes gives a Str
-#23521	S26-documentation/samples	# as the first word of an abbreviated block is the option :numbered, and not text
 both	S26-documentation/samples	also after a =for block at the same indentation
-both	S26-documentation/samples	so it is in code, input and output
+both	S26-documentation/samples	the space around the text of C<> is kept
 #23532	S26-documentation/shapes	--doc=Text writes nested blocks with their formatting codes read, and warns about nothing
 #23532	S26-documentation/shapes	a separator at the end of a row makes an empty last cell
 #23532	S26-documentation/shapes	blank lines divide rows of several lines, under headers

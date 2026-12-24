@@ -31,6 +31,8 @@ impl Interpreter {
                 crate::qualified::qualified(package, rest)
             };
             (crate::qualified::package_ancestors(rest).last()?, own)
+        } else if let Some(member) = self.member_of_lexical_type(name) {
+            return Some(member);
         } else if in_global {
             return None;
         } else {
@@ -41,12 +43,49 @@ impl Interpreter {
         };
         let head = head.as_str();
         // A lexical type is bound under its storage name; a constant is a term.
-        let hides = |bound: &Value| match bound.view() {
+        // A captured binding is held in a cell.
+        let hides = |bound: &Value| match bound.deref_container().view() {
             ValueView::Package(ty) => ty.as_str().contains('\u{0}'),
             _ => true,
         };
         let hidden = self.env.get(head).is_some_and(hides)
             || self.term_binding(head).as_ref().is_some_and(hides);
         (hidden && self.has_type_direct(own.as_str())).then_some(own)
+    }
+
+    /// The registered name of `A::B` where `A` is a lexical type (`my class
+    /// A { class B { } }`), which has a storage name of its own: the plain
+    /// spelling is the member of another `A`.
+    // Cost: O(n), n = length of `name`, plus hashed probes.
+    fn member_of_lexical_type(&self, name: &str) -> Option<Symbol> {
+        let own = Symbol::intern(name);
+        let head = crate::qualified::package_ancestors(own)
+            .last()
+            .filter(|head| *head != own)?;
+        // A captured binding is held in a cell.
+        let bound = self.env.get(head.as_str())?.deref_container();
+        let ValueView::Package(owner) = bound.view() else {
+            return None;
+        };
+        if !owner.as_str().contains('\u{0}') {
+            return None;
+        }
+        let rest = &name[head.as_str().len() + 2..];
+        let member = crate::qualified::qualified(owner, Symbol::intern(rest));
+        self.has_type_direct(member.as_str()).then_some(member)
+    }
+}
+
+/// The spelling of the registered type `own` that no scope's lexical type of
+/// the same short name can take over. A storage name (`A\0<id>::B`) is one
+/// already, and a qualified name is looked up from its package; a type of
+/// GLOBAL has no other name than the short one.
+// Cost: O(n), n = length of the name.
+pub(crate) fn pinned_type_name(own: Symbol, smiley: Option<&str>) -> String {
+    let smiley = smiley.unwrap_or("");
+    if crate::qualified::is_qualified(own) || own.as_str().contains('\u{0}') {
+        format!("{own}{smiley}")
+    } else {
+        format!("CORE::{own}{smiley}")
     }
 }

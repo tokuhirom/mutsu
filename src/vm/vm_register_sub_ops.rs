@@ -484,14 +484,14 @@ impl Interpreter {
                 // an in-sequence registration whose hoisted twin is
                 // byte-identical takes the idempotent `Unchanged` path and
                 // writes nothing at all (ADR-0041 §8).
-                self.mark_hoisted_decl_reached(&resolved_name, *multi);
+                self.mark_hoisted_decl_reached(&resolved_name, *multi, *site_fp);
             }
             if preregistered {
                 // The CHECK-time prepass installed the routine of a package
                 // body ahead of the body: a BEGIN of the body above the
                 // declaration does not see it (#9927).
                 if is_hoisted_pass && !*multi {
-                    self.note_hoisted_decl(&resolved_name, false, Vec::new());
+                    self.note_hoisted_decl(&resolved_name, false, *site_fp, Vec::new());
                 }
                 if *multi && !self.module.suppress_exports {
                     self.refresh_exported_multi_family(&resolved_name, &[], None);
@@ -643,7 +643,7 @@ impl Interpreter {
                 crate::runtime::begin_replay::take_native_trait_note(*site, reg_fp);
             }
             if let Some(before) = pre_hoist_defs {
-                self.note_hoisted_decl(&resolved_name, *multi, before);
+                self.note_hoisted_decl(&resolved_name, *multi, *site_fp, before);
             }
             if let Some((key, unit_def)) = block_shadow {
                 self.note_block_routine_installed(key, Symbol::intern(&resolved_name), unit_def);
@@ -841,14 +841,15 @@ impl Interpreter {
             // lexicals are the package's own, which the program proper never
             // persists as escaping cells either (the unit's names are seeded from
             // its compiled code, #16356), so a rebind by one of its `our sub`s
-            // keeps going through the package-scope store.
+            // keeps going through the package-scope store. A block INSIDE such a
+            // body is one: this chunk's own analysis names what its blocks lose.
             let in_eval_package_body = self
                 .env()
                 .get("__mutsu_in_eval")
                 .is_some_and(|v| v.truthy())
                 && self.current_package_sym() != crate::symbol::wk::global_package();
             if *scope == crate::ast::SubScope::Our
-                && !in_eval_package_body
+                && !(in_eval_package_body && code.needs_cell_escaping_our_sub.is_empty())
                 && !self.lexicals.escaping_our_lexical_names.is_empty()
             {
                 // Record the sub itself: the cell resolution
@@ -856,14 +857,44 @@ impl Interpreter {
                 // the innermost named routine frame is one of these subs, so a
                 // plain `my sub` sharing a captured variable's name keeps using
                 // its own live env capture.
-                crate::runtime::cow_table_mut(&mut self.lexicals.escaped_our_sub_names)
-                    .insert(resolved_name.clone());
+                let owner =
+                    primary_compiled.map_or((self.current_package_sym(), None), |compiled| {
+                        let cf = compiled.get();
+                        (cf.package_sym(), cf.source_file_sym())
+                    });
+                let subs = crate::runtime::cow_table_mut(&mut self.lexicals.escaped_our_sub_names)
+                    .entry(resolved_name.clone())
+                    .or_default();
+                if !subs.contains(&owner) {
+                    subs.push(owner);
+                }
                 let names: Vec<String> = self
                     .lexicals
                     .escaping_our_lexical_names
                     .iter()
+                    .filter(|name| {
+                        !in_eval_package_body
+                            || code
+                                .needs_cell_escaping_our_sub
+                                .iter()
+                                .any(|own| own.as_str() == name.as_str())
+                    })
                     .cloned()
                     .collect();
+                let routine = (
+                    self.current_package_sym(),
+                    crate::qualified::last_segment(Symbol::intern(&resolved_name)),
+                );
+                if !is_hoisted_pass || code.needs_cell_escaping_our_sub.is_empty() {
+                    // The declaration was reached, or stands in no block that
+                    // loses a variable: a name without a cell is no capture of
+                    // this sub, but another sub's of the same variable name,
+                    // and is read as usual.
+                    self.lexicals
+                        .escaped_our_lexical_cells
+                        .entry(routine)
+                        .or_default();
+                }
                 for name in names {
                     let Some(cur) = self.env().get(&name).cloned() else {
                         continue;
@@ -918,10 +949,7 @@ impl Interpreter {
                     };
                     self.lexicals
                         .escaped_our_lexical_cells
-                        .entry((
-                            self.current_package_sym(),
-                            crate::qualified::last_segment(Symbol::intern(&resolved_name)),
-                        ))
+                        .entry(routine)
                         .or_default()
                         .insert(name, cell);
                 }

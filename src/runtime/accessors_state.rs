@@ -213,9 +213,12 @@ impl Interpreter {
     ///     yet (a call BEFORE the block runs). This deliberately SHORT-CIRCUITS the
     ///     normal env lookup so an unrelated leaked `env` value from a sibling block
     ///     cannot shadow the (still-undefined) captured lexical.
-    ///   * `None`       — not an escaping-our capture, or read outside any routine
+    ///   * `None`       — not an escaping-our capture (the running sub's
+    ///     declaration recorded none of that name), or read outside any routine
     ///     (a bare top-level reference must not see the closure's private lexical):
     ///     the caller resolves normally.
+    // Cost: O(1) once the sub's declaration was reached; before that, O(n), n =
+    // the recorded subs.
     pub(crate) fn escaping_our_read(&self, name: &str) -> Option<Value> {
         if self.lexicals.escaping_our_lexical_names.is_empty()
             || self.routine_stack.is_empty()
@@ -225,14 +228,18 @@ impl Interpreter {
             return None;
         }
         let routine = self.running_escaped_our_sub()?;
-        Some(
-            self.lexicals
-                .escaped_our_lexical_cells
-                .get(&routine)
-                .and_then(|cells| cells.get(name))
-                .cloned()
-                .unwrap_or(Value::NIL),
-        )
+        match self.lexicals.escaped_our_lexical_cells.get(&routine) {
+            Some(cells) => cells.get(name).cloned(),
+            // Not reached yet. A same-named sub of another package, which
+            // lost no variable, never will be: it reads its own scope.
+            None => self
+                .lexicals
+                .escaped_our_sub_names
+                .values()
+                .flatten()
+                .any(|owner| owner.0 == routine.0)
+                .then_some(Value::NIL),
+        }
     }
 
     /// The package and name of the innermost NAMED routine frame when it is one
@@ -250,8 +257,15 @@ impl Interpreter {
         for frame in self.routine_stack.iter().rev() {
             let name = frame.name.as_str();
             let last = crate::qualified::last_segment(frame.name);
-            if self.lexicals.escaped_our_sub_names.contains(name)
-                || self.lexicals.escaped_our_sub_names.contains(last.as_str())
+            let running = (frame.package, frame.def_file);
+            let known = &self.lexicals.escaped_our_sub_names;
+            if known
+                .get(name)
+                .or_else(|| known.get(last.as_str()))
+                .is_some_and(|subs| {
+                    subs.iter()
+                        .any(|owner| !crate::vm::foreign_owner(*owner, running))
+                })
             {
                 return Some((frame.package, last));
             }
