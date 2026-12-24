@@ -245,7 +245,7 @@ param_defs
                     expected_dims.push(None);
                 }
                 _ => {
-                    let dim_val = self.eval_param_shape_dim(pd, index, expr)?;
+                    let dim_val = self.eval_param_shape_dim(pd, index)?;
                     match dim_val.view() {
                         ValueView::Whatever | ValueView::HyperWhatever => {
                             expected_dims.push(None);

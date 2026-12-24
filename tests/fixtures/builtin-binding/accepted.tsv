@@ -1,0 +1,2 @@
+# Cells of `expected.tsv` where mutsu differs from rakudo for good (ADR-23782, D5).
+# expression<TAB>entry of docs/rakudo-divergences.md, such as C5

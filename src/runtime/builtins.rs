@@ -280,6 +280,9 @@ impl Interpreter {
         if let Some(leaves) = Self::shaped_routine_args(name, &args) {
             args = leaves;
         }
+        if let Some(read) = Self::itemized_routine_args(name, &args) {
+            args = read;
+        }
         if let Some(lists) = self.list_subclass_args(name, &args)? {
             args = lists;
         }
@@ -333,6 +336,8 @@ impl Interpreter {
             "__mutsu_feed_whatever" => self.builtin_feed_whatever(&args),
             "__mutsu_supply_tapped" => self.builtin_supply_tapped(&args),
             "__mutsu_supply_tappable_tap" => Ok(crate::runtime::supply_tap_hook::builtin_supply_tappable_tap(&args)),
+            "__mutsu_run_start" => self.run_cued_start_body(&args),
+            "__mutsu_run_dispatch" => Ok(crate::runtime::methods_promise_scheduler::run_cued_dispatch(&args)),
             "__mutsu_feed_append" => self.builtin_feed_append(&args),
             "__mutsu_feed_append_whatever" => self.builtin_feed_append_whatever(&args),
             "__mutsu_coercion_type" => self.builtin_coercion_type(&args),

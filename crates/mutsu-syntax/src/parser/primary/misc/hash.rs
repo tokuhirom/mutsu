@@ -272,6 +272,7 @@ fn written_key_value(key: &Expr, value: Expr, form: crate::ast::BinaryForm) -> E
     })
 }
 
+// ast-walkers: allow -- matches the shape of one hash-literal entry, through pair markers
 fn hash_pair_from_expr(expr: &Expr) -> Result<Option<(String, Expr)>, PError> {
     match expr {
         Expr::Binary {

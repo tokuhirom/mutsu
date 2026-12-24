@@ -129,6 +129,33 @@ impl Compiler {
                 .any(|nested| nested.iter().any(Self::signature_needs_chunks))
     }
 
+    /// The compiled expressions of `pd`, a parameter the runtime built
+    /// (introspection, `.assuming`), whose declaration no compiler visited.
+    /// They are compiled on the first request and kept in the parameter's
+    /// cell, so every clone of `pd` reuses them. `self` is a compiler for the
+    /// context the binder runs in; its package scope is the routine's own.
+    // Cost: O(1) once the cell is filled; O(e) the first time, e = the size of
+    // the parameter's expressions.
+    pub fn runtime_param_chunks<'p>(
+        &self,
+        pd: &'p crate::ast::ParamDef,
+    ) -> Option<&'p crate::param_code::ParamChunks> {
+        if !pd.code.has_chunks() {
+            let scope = ParamChunkScope {
+                package: self
+                    .enclosing_package
+                    .clone()
+                    .unwrap_or_else(|| self.current_package.clone()),
+                scope: self.current_package.clone(),
+            };
+            let defs = std::slice::from_ref(pd);
+            let mut sigilless = Vec::new();
+            Self::collect_signature_sigilless(defs, &mut sigilless);
+            self.attach_param_chunks_with(defs, &sigilless, &scope);
+        }
+        pd.code.chunks()
+    }
+
     fn attach_param_chunks_with(
         &self,
         param_defs: &[crate::ast::ParamDef],

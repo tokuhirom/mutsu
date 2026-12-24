@@ -800,13 +800,7 @@ pub(super) fn validate_callable_param_return_redeclaration(
 }
 
 pub(super) fn is_stub_routine_body(body: &[Stmt]) -> bool {
-    let filtered: Vec<_> = body.iter().filter(|s| !s.is_marker()).collect();
-    filtered.len() == 1
-        && matches!(
-            filtered[0],
-            Stmt::Expr(Expr::Call { name, .. })
-                if crate::ast::stub::is_marker(name.as_str())
-        )
+    crate::ast::stub::is_stub_body(body)
 }
 
 fn is_stub_method_def(def: &MethodDef) -> bool {

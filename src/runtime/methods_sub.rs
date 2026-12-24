@@ -250,6 +250,26 @@ impl Interpreter {
         {
             return Some(Ok(result));
         }
+        // `&uc.assuming(...)`: the wrapper names the routine it calls, whose
+        // parameters are the ones left once the assumed positionals are bound.
+        if data.params.is_empty()
+            && data.param_defs.is_empty()
+            && let Some(ValueView::Str(routine)) =
+                data.env.get("__mutsu_routine_name").map(Value::view)
+        {
+            let routine = Symbol::intern(routine.as_str());
+            let handle = Value::routine_parts(data.package, routine, false);
+            let whole = self.routine_arity_count(&handle, routine, data.package, which)?;
+            let bound = data
+                .assumed_positional
+                .iter()
+                .filter(|v| !matches!(v.view(), ValueView::Whatever))
+                .count() as i64;
+            return Some(whole.map(|n| match n.view() {
+                ValueView::Int(n) => Value::int((n - bound).max(0)),
+                _ => n,
+            }));
+        }
         let sig = self.sub_signature_value(data);
         if let Some(info) = extract_sig_info(&sig) {
             return Some(Ok(which.of_info(&info)));
