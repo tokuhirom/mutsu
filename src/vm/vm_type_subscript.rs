@@ -118,10 +118,23 @@ impl Interpreter {
     fn op_reads_bare_value(&self, code: &CompiledCode, at: usize) -> bool {
         match code.ops.get(at) {
             Some(OpCode::GetBareWord(_) | OpCode::LoadConst(_)) => true,
+            // The topic of a `map` block, which reads it by name.
+            Some(OpCode::GetGlobal(name_idx)) => {
+                self.env_topic_is_readonly_value(u32::MAX, code.const_sym(*name_idx))
+            }
             Some(OpCode::GetLocal(slot) | OpCode::GetLocalDeferred(slot)) => {
+                if self.given_topic_slot_holds_value(code, *slot)
+                    || self.for_topic_slot_is_readonly_value(code, *slot)
+                {
+                    return true;
+                }
+                let holds_container = self
+                    .locals
+                    .get(*slot as usize)
+                    .is_some_and(Value::is_container_ref);
                 code.locals.get(*slot as usize).is_some_and(|name| {
                     // A sigilless term, whose slot holds any container itself.
-                    name.starts_with('\\')
+                    (name.starts_with('\\') && !holds_container)
                         || matches!(name.as_str(), "self" | "?CLASS" | "?ROLE")
                         || self.name_is_readonly_binding_for(name, None)
                 })

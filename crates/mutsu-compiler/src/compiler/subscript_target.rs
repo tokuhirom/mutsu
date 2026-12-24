@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::opcode::subscript_target_sites::SubscriptTarget;
+use crate::token_kind::TokenKind;
 
 /// The methods whose result can be an element's own container.
 const ELEMENT_METHODS: &[&str] = &[
@@ -59,6 +60,28 @@ impl Compiler {
             match answer.peel_parens() {
                 Expr::Literal(_) | Expr::ShadowableTermKeyword { .. } => {}
                 Expr::Call { .. } | Expr::CallOn { .. } | Expr::IndirectTypeLookup(_) => {}
+                // A `$` parameter that takes a value, and a topic nothing
+                // holds (`given Int`).
+                Expr::Var(name) if name.starts_with('^') => {}
+                param @ Expr::Var(_) if self.is_readonly_param_operand(param) => {}
+                // `do { Int }`: what the block's last statement answers.
+                Expr::DoBlock { body, .. } => match body.last() {
+                    Some(Stmt::Expr(last)) => answers.push(last),
+                    _ => return false,
+                },
+                // `(a => Int).value`
+                Expr::MethodCall { target, name, args, .. }
+                    if name.as_str() == "value" && args.is_empty() =>
+                {
+                    match target.peel_parens() {
+                        Expr::Binary {
+                            op: TokenKind::FatArrow,
+                            right,
+                            ..
+                        } => answers.push(right),
+                        _ => return false,
+                    }
+                }
                 // A sigilless term may be bound to a variable.
                 term @ Expr::BareWord(_) if self.bareword_names_type(term) => {}
                 // `(Int, Str).head`
