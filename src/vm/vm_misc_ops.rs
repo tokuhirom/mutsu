@@ -11,7 +11,7 @@ pub(super) enum ReductionAssoc {
 }
 
 /// Check if a type name is a core Raku type that should always be accepted.
-pub(super) fn is_core_raku_type(name: &str) -> bool {
+pub(crate) fn is_core_raku_type(name: &str) -> bool {
     matches!(
         name,
         "Mu" | "Any"

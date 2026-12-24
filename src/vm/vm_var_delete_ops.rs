@@ -382,6 +382,11 @@ impl Interpreter {
         if target_is_array && crate::vm::vm_var_ops::is_type_object_index(&idx) {
             return Err(crate::vm::vm_var_ops::type_object_index_error());
         }
+        let idx = if target_is_array {
+            crate::vm::vm_positional_index_key::positional_store_index(idx)?
+        } else {
+            idx
+        };
         // An `is Hash`/`is Map` subclass instance (`$h<k>:delete`): delegate
         // DELETE-KEY to the backing `__mutsu_hash_storage` directly, ahead of
         // the `declares`-gated block below (which only recognizes a
@@ -884,6 +889,11 @@ impl Interpreter {
         if kind == SubscriptKind::Associative {
             self.refuse_keyless_delete(&target)?;
         }
+        let idx = if kind == SubscriptKind::Positional {
+            crate::vm::vm_positional_index_key::positional_store_index(idx)?
+        } else {
+            idx
+        };
         if matches!(target.view(), ValueView::Array(..))
             && crate::vm::vm_var_ops::is_type_object_index(&idx)
         {

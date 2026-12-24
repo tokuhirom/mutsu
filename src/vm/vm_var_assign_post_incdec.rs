@@ -338,6 +338,9 @@ impl Interpreter {
         let _target_is_sethash_incdec = declared_type_incdec
             .as_deref()
             .is_some_and(|t| t == "SetHash");
+        if is_positional {
+            self.positional_store_index_on_top()?;
+        }
         let idx_val = self.stack.pop().unwrap_or(Value::NIL);
         // Read the base container for the `$c[i]++` / `$h<k>++` mutation. Prefer
         // this frame's live local slot under the (B) per-store env-write gate:

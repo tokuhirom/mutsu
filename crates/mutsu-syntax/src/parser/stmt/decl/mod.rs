@@ -11,7 +11,7 @@ mod handles;
 mod has_decl;
 pub(in crate::parser) mod has_tail;
 mod has_trait_argument;
-pub use has_decl::attribute_type_seed;
+pub use has_decl::{attribute_type_seed, refuse_anon_variable};
 mod helpers;
 pub use helpers::normalize_language_version;
 mod my_decl;
@@ -34,7 +34,9 @@ pub(in crate::parser::stmt) use handles::parse_handle_specs;
 pub(in crate::parser::stmt) use has_decl::has_decl;
 pub(in crate::parser::stmt) use helpers::parse_array_shape_suffix;
 pub(in crate::parser::stmt) use helpers::register_term_symbol_from_decl_name;
-pub(in crate::parser::stmt) use my_decl::{infix_follows_declarator, my_decl, my_decl_expr};
+pub(in crate::parser::stmt) use my_decl::{
+    infix_follows_declarator, is_bare_declaration, my_decl, my_decl_expr,
+};
 pub(in crate::parser::stmt) use my_decl_dispatch::our_routine;
 pub use use_decl::leading_version_pragma_end;
 pub(in crate::parser::stmt) use use_decl::{import_stmt, need_stmt, no_stmt, use_stmt};

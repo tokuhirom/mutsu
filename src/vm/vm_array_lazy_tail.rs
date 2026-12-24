@@ -89,6 +89,7 @@ impl Interpreter {
         {
             return Ok(());
         }
+        let index = &crate::vm::vm_positional_index_key::positional_index_as_int(index.clone());
         match crate::vm::vm_helpers_lazy::index_list_needed(index) {
             Some(n) => self.reify_array_to(&array, n),
             // A computed index (`*-1`) asks the array's `.elems`, which a lazy

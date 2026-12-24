@@ -48,6 +48,9 @@ impl Interpreter {
         slice_cells: bool,
         want_cell: bool,
     ) -> Result<(), RuntimeError> {
+        if is_positional && vivify {
+            self.positional_store_index_on_top()?;
+        }
         // A Junction key threads the whole load over its values: every addressed
         // element is vivified to an `Array` and the call autothreads over a
         // Junction of the stored shared nodes (`%h{ any 0, 1 }.push: 42`).

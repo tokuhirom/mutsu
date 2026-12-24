@@ -72,7 +72,7 @@ pub fn build_compound_assign_target_expr(target: Expr, op_name: &str, value: Exp
                 target,
                 index,
                 value: Box::new(compound_assigned_value_expr(lhs_expr, op, value)),
-                is_positional: true,
+                is_positional,
                 spelling,
             }
         }
