@@ -1,6 +1,16 @@
 use super::*;
 use crate::value::ValueMap;
 
+/// Whether the type object `class` answers `push` itself, so that a push on
+/// it makes no Array.
+// Cost: O(|class|).
+pub(super) fn has_own_append(class: &str) -> bool {
+    matches!(
+        class.split('[').next().unwrap_or(""),
+        "List" | "Seq" | "Slip" | "Range" | "Hash" | "Map" | "Buf" | "Blob"
+    )
+}
+
 impl Interpreter {
     /// `@a[i].push(...)` / `%h<k>.pop` invocant load (container identity
     /// §3.2, post-call writeback removal): read the element like a plain
@@ -71,12 +81,7 @@ impl Interpreter {
         // `push` raise their own errors instead (List is immutable,
         // Hash.push wants pairs, ...).
         let missing = elem.is_nil()
-            || matches!(elem.view(), ValueView::Package(p) if {
-                !matches!(
-                    p.as_str().split('[').next().unwrap_or(""),
-                    "List" | "Seq" | "Slip" | "Range" | "Hash" | "Map" | "Buf" | "Blob"
-                )
-            });
+            || matches!(elem.view(), ValueView::Package(p) if !has_own_append(p.as_str()));
         if missing {
             // Store a fresh empty Array (or Hash, for the intermediate level
             // of a nested chain whose next subscript is associative) into the
@@ -107,6 +112,8 @@ impl Interpreter {
                 let inner = cell.load();
                 container = inner;
             }
+            // `$p[1].push(3)` for a `Proxy` `$p` stored into what it holds.
+            let container = self.auto_fetch_proxy(&container)?;
             self.stack.push(container);
             self.stack.push(key);
             self.exec_index_op_with_positional(is_positional)?;

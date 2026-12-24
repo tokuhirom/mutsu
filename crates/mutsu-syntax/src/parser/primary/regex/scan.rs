@@ -139,9 +139,7 @@ pub(in crate::parser) fn scan_to_delim_replacement(
 /// Mirrors the keyword set `regex_parse_ltm::leading_regex_decl_end` uses for
 /// the same construct once the pattern text has already been extracted.
 fn starts_regex_decl(rest: &str) -> bool {
-    ["my ", "our ", "constant ", "let ", "temp "]
-        .iter()
-        .any(|kw| rest.starts_with(kw))
+    crate::regex_source_scan::regex_declarator(rest).is_some()
 }
 
 /// If `rest` (the text right after a `:`, i.e. starting at the declarator

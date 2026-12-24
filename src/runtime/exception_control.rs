@@ -7,6 +7,41 @@ use super::*;
 const CONTROL_OWNERS: [&str; 2] = ["Exception", "Failure"];
 
 
+/// Whether `class` is one of the built-in control exceptions.
+// Cost: O(1), a scan of a constant list.
+pub(super) fn is_control_class(class: &str) -> bool {
+    payload_free_control(class).is_some()
+        || matches!(
+            class,
+            "CX::Done" | "CX::Emit" | "CX::Return" | "CX::Take" | "CX::Warn"
+        )
+}
+
+/// Whether `target` is a control exception the program built with `.new`: one
+/// a construct raised carries the backtrace of where that happened.
+// Cost: O(1).
+fn is_hand_built_control(target: &Value) -> bool {
+    matches!(target.view(), ValueView::Instance { class_name, attributes, .. }
+        if is_control_class(class_name.as_str())
+            && !attributes.as_map().contains_key(crate::sym!("backtrace"))
+            && !attributes.as_map().contains_key(crate::sym!("label")))
+}
+
+/// The control signal a built-in `CX::*` class stands for, when the signal
+/// needs nothing but its label to travel on.
+// Cost: O(1).
+fn payload_free_control(class: &str) -> Option<crate::value::Control> {
+    use crate::value::Control;
+    Some(match class {
+        "CX::Next" => Control::Next,
+        "CX::Last" => Control::Last,
+        "CX::Redo" => Control::Redo,
+        "CX::Proceed" => Control::Proceed,
+        "CX::Succeed" => Control::Succeed,
+        _ => return None,
+    })
+}
+
 impl Interpreter {
     /// Answer a control method of `Exception` or `Failure` from its row, for
     /// an instance or type object whose MRO reaches that owner (a user
@@ -227,6 +262,7 @@ impl Interpreter {
         if method == "fail" {
             return self.builtin_fail(std::slice::from_ref(target));
         }
+        let hand_built = method == "throw" && is_hand_built_control(target);
         let target = self.with_throw_site_backtrace(target, method, restamp);
         let cn = match target.view() {
             ValueView::Instance { class_name, .. } => class_name.resolve(),
@@ -257,6 +293,20 @@ impl Interpreter {
         } else {
             self.exception_message_or_died_with(&target)
         };
+        // No construct is waiting for a control exception the program built: a
+        // `CONTROL` block takes it, or nothing does (#23645).
+        if hand_built {
+            if self.control.control_handlers.is_empty() {
+                return Err(RuntimeError::typed_msg(
+                    "X::ControlFlow",
+                    "control exception without handler",
+                ));
+            }
+            let mut err = RuntimeError::new(msg);
+            err.control = Some(crate::value::Control::Done);
+            err.exception = Some(Box::new(target));
+            return self.try_control_inline_signal(err);
+        }
         let mut err = RuntimeError::new(msg);
         // A class doing `X::Control` throws as a control exception, so a
         // `CONTROL` block catches it instead of `CATCH`.
@@ -267,6 +317,18 @@ impl Interpreter {
         // writes it to stderr and execution continues.
         if cn == "CX::Warn" {
             err.control = Some(crate::value::Control::Warn);
+        }
+        // `.rethrow` of a loop's or a `when`'s own signal in a CONTROL block
+        // sends it on to the construct it belongs to.
+        if let Some(control) = payload_free_control(&cn) {
+            err.control = Some(control);
+            if let ValueView::Instance { attributes, .. } = target.view()
+                && let Some(label) = attributes.as_map().get(crate::sym!("label"))
+                && !label.is_nil()
+            {
+                err.label = Some(label.to_string_value());
+            }
+            return Err(err);
         }
         err.exception = Some(Box::new(if defer_message {
             target

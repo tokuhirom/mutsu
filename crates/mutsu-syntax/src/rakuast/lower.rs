@@ -268,27 +268,25 @@ pub(super) fn lower_stmt(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, 
                     .iter()
                     .map(|package| lower_stmt_inner(names, package))
                     .collect::<Result<Vec<_>, _>>()?;
-                let declaration = lower_modified(names, node, &declaration, false)?;
+                let declaration = lower_modified(names, node, &declaration)?;
                 return Ok(crate::ast::type_arg_decl::declare_ahead(
                     packages,
                     declaration,
                 ));
             }
-            lower_modified(names, node, expression, false)
+            lower_modified(names, node, expression)
         }
         _ => lower_stmt_inner(names, node),
     }
 }
 
-/// A statement with modifiers. In expression position (`block_as_term`) a bare
-/// block under `if` / `unless` / `given` / `with` / `without` / `when` is the
-/// uncalled Block value, as in rakudo; at statement level it is run.
+/// A statement with modifiers. A bare block under one is run, in expression
+/// position (`({ 42 } if 1)`) as at statement level.
 // Cost: O(n), n = size of the statement and its modifiers.
 fn lower_modified(
     names: &NameScope,
     node: &RakuAstNode,
     expression: &RakuAstNode,
-    block_as_term: bool,
 ) -> Result<Stmt, ParseFailure> {
     let modifier = |name: &str| -> Result<Option<StatementModifier>, ParseFailure> {
         let Some(field) = node.fields.iter().find(|f| f.name == Some(name)) else {
@@ -310,15 +308,7 @@ fn lower_modified(
     // A bare block under a modifier is the statement the modifier
     // runs (or, for `while` / `until`, evaluates).
     let stmt = if expression.class == RakuAstClass::Block {
-        let sole = match (&condition, &loop_) {
-            (Some(m), None) | (None, Some(m)) => Some(m.kind),
-            _ => None,
-        };
-        if block_as_term && sole.is_some_and(keeps_block_as_term) {
-            Stmt::Expr(lower_expr(names, expression)?)
-        } else {
-            Stmt::Block(lower_block(names, expression)?)
-        }
+        Stmt::Block(lower_block(names, expression)?)
     } else {
         // A signature declaration stays as written for the modifier
         // that may split it.
@@ -340,15 +330,6 @@ fn lower_modified(
         loop_,
         body: crate::ast::SrcSpan::NONE,
     })
-}
-
-// Cost: O(1).
-fn keeps_block_as_term(kind: crate::ast::parsed::ModifierKind) -> bool {
-    use crate::ast::parsed::ModifierKind as K;
-    matches!(
-        kind,
-        K::If | K::Unless | K::Given | K::With | K::Without | K::When
-    )
 }
 
 fn lower_take_logical_tail(
@@ -4901,7 +4882,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
             let expression = named_child(node, "expression")?;
             if node.fields.iter().all(|f| f.name != Some("labels")) {
                 return Ok(Expr::DoStmt(Box::new(lower_modified(
-                    names, node, expression, true,
+                    names, node, expression,
                 )?)));
             }
             Ok(Expr::DoStmt(Box::new(lower_stmt(names, node)?)))

@@ -489,15 +489,16 @@ fn my_decl_hoisting<'a>(
         // Reject `!`/`?` twigils in `my` scope: `my $!foo` / `my $?FILE` are
         // invalid. Bare special variables (`my $!`, `my $?`) are still allowed.
         if (n.starts_with('!') || n.starts_with('?')) && n.len() > 1 {
-            let twigil = &n[..1];
-            let message = format!(
-                "Cannot use a '{}' twigil on a '{} ' variable",
-                twigil, scope_name
-            );
+            let name = format!("{}{n}", sigil as char);
+            if n.starts_with('?') {
+                let (message, error) =
+                    crate::parser::stmt::sub_param::reserved_twigil(&name, scope_name);
+                return Err(PError::fatal_with_exception(message, Box::new(error)));
+            }
             return Err(illegal_my_var_error(
                 "X::Syntax::Variable::Twigil",
-                &message,
-                &[("twigil", twigil), ("scope", scope_name)],
+                &format!("Cannot use a '!' twigil on a '{scope_name} {name}' variable"),
+                &[("name", &name), ("twigil", "!"), ("scope", scope_name)],
             ));
         }
         // `my &next = ...` declares a lexical routine that shadows the
@@ -676,8 +677,8 @@ fn parse_variable_traits<'a>(
             // Rakudo (`is TraitName <a b>` with a space is a parse error).
             let r2_immediate = r2;
             if trait_name == "readonly" {
-                return Err(PError::fatal(
-                    "X::Comp::Trait::Unknown: Unknown variable trait 'is readonly'".to_string(),
+                return Err(PError::from_typed(
+                    crate::ast::compile_error::CompileError::unknown_variable_trait(&trait_name),
                 ));
             }
             if trait_name == "default" && custom_traits.iter().any(|(t, _)| t == "default") {

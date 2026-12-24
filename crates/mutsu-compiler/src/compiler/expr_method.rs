@@ -309,7 +309,8 @@ impl Compiler {
             && modifier.is_none()
             && !quoted
             && args.len() == 2
-            && matches!(&args[1], Expr::Var(n) if !n.contains("::") && !self.is_readonly_scalar_param(n));
+            && (matches!(&args[1], Expr::Var(n) if !n.contains("::") && !self.is_readonly_scalar_param(n))
+                || self.scalar_decl_container_name(&args[1]).is_some());
         // `List.new(1, $v)` is a `**@` slurpy over raw arguments: the List holds
         // `$v`'s container, as the literal `(1, $v)` does. Tagged as above.
         let list_item_capture = matches!(target, Expr::BareWord(_))
@@ -397,6 +398,9 @@ impl Compiler {
             self.lazy_named_arg_value = 0;
             self.pending_immutable_topic_block = false;
             self.pending_topic_site_block = false;
+            self.mark_slip_arg(arg, i, |c| crate::opcode::RwArgCallee::Method {
+                name_idx: c.code.add_constant(Value::str(mname.clone())),
+            });
             // ADR-0067's argument producer, method-callee half: the invocant
             // was pushed before this loop started, so the VM can ask the real
             // callee's signature even though its class is not knowable here.
@@ -432,7 +436,11 @@ impl Compiler {
             }
             if (pair_value_capture || attribute_value_capture)
                 && i == 1
-                && let Expr::Var(n) = arg
+                && let Some(n) = match arg {
+                    Expr::Var(n) => Some(n.as_str()),
+                    // `Pair.new("a", my $v = 3)`
+                    _ => self.scalar_decl_container_name(arg),
+                }
             {
                 // ADR-0021's `ContainerizePair` (just emitted above by
                 // `compile_method_arg_with_escape`, since a bare `$v` is not
@@ -448,8 +456,12 @@ impl Compiler {
                 self.emit_wrap_var_ref(n);
             }
         }
-        self.reread_late_written_args(Some(target), args, &deferred_slips);
-        self.emit_deferred_slips(&deferred_slips);
+        self.reread_late_written_args(Some((target, mname.as_str())), args, &deferred_slips);
+        self.emit_deferred_slip_args(&deferred_slips, args, |c| {
+            crate::opcode::RwArgCallee::Method {
+                name_idx: c.code.add_constant(Value::str(mname.clone())),
+            }
+        });
         let name_idx = self.code.add_constant(Value::str(name.resolve()));
         let modifier_idx =
             modifier.map(|m| self.code.add_unshared_constant(Value::str(m.to_string())));
@@ -1098,6 +1110,9 @@ impl Compiler {
             self.compile_method_arg_with_escape(arg, arg_esc);
             self.pending_immutable_topic_block = false;
             self.pending_topic_site_block = false;
+            self.mark_slip_arg(arg, i, |c| crate::opcode::RwArgCallee::Method {
+                name_idx: c.code.add_constant(Value::str(mname.clone())),
+            });
             if mname == "set_value"
                 && modifier.is_none()
                 && !quoted
@@ -1130,8 +1145,12 @@ impl Compiler {
                 );
             }
         }
-        self.reread_late_written_args(Some(target), args, &deferred_slips);
-        self.emit_deferred_slips(&deferred_slips);
+        self.reread_late_written_args(Some((target, mname.as_str())), args, &deferred_slips);
+        self.emit_deferred_slip_args(&deferred_slips, args, |c| {
+            crate::opcode::RwArgCallee::Method {
+                name_idx: c.code.add_constant(Value::str(mname.clone())),
+            }
+        });
         // `.VAR` (ADR-22082 D2): the op answers the invocant the target left
         // on the stack, its container kept, or the Proxy itself.
         if *name == crate::sym!("VAR") && args.is_empty() && modifier.is_none() && !quoted {

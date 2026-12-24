@@ -144,7 +144,7 @@ impl Interpreter {
         // A shaped array (`my @a[2;2]`) has fixed dimensions; an out-of-range
         // index in any dimension is an error (raku throws X::AdHoc), not a
         // silent no-op that yields Any.
-        check_shaped_index_bounds(&target_val, &indices)?;
+        self.shaped_subscript(&target_val, &raw_indices)?;
         // Multi-result mode for Whatever/list indices: collect each leaf, then
         // delete, returning the deleted values (each decontainerized).
         if has_multi_indices(&indices) {
@@ -317,36 +317,3 @@ impl Interpreter {
     }
 }
 
-/// Validate multidim indices against a shaped array's fixed dimensions.
-/// Returns an X::AdHoc error (matching raku) for the first out-of-range
-/// dimension. A no-op for non-shaped arrays / hashes, and for `Whatever` or
-/// multi-index (list/range) subscripts which select within bounds.
-fn check_shaped_index_bounds(target: &Value, indices: &[Value]) -> Result<(), RuntimeError> {
-    let ValueView::Array(data, ArrayKind::Shaped) = target.view() else {
-        return Ok(());
-    };
-    let Some(shape) = data.shape.as_ref() else {
-        return Ok(());
-    };
-    for (dim, idx) in indices.iter().enumerate() {
-        let Some(&size) = shape.get(dim) else { break };
-        // Only plain integer indices are bounds-checked here; Whatever and
-        // list/range selectors stay within the dimension by construction.
-        let n = match idx.view() {
-            ValueView::Int(n) => n,
-            _ => continue,
-        };
-        let size = size as i64;
-        // Negative indices count from the end; raku rejects those past -size.
-        let resolved = if n < 0 { n + size } else { n };
-        if resolved < 0 || resolved >= size {
-            return Err(RuntimeError::new(format!(
-                "Index {} for dimension {} out of range (must be 0..{})",
-                n,
-                dim + 1,
-                size - 1
-            )));
-        }
-    }
-    Ok(())
-}

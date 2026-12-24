@@ -101,7 +101,7 @@ impl Interpreter {
 
 
     // Cost: O(n + e), n = input bytes, e = encoding registry name bytes.
-    pub(super) fn encode_with_encoding(
+    pub(crate) fn encode_with_encoding(
         &self,
         input: &str,
         encoding_name: &str,
@@ -345,7 +345,43 @@ fn encoding_display_name(enc: &str) -> String {
     }
 }
 
-/// The `X::AdHoc` message Raku raises when a codepoint cannot be encoded.
+impl Interpreter {
+    /// Dies with `X::Encoding::Unknown` unless `name` names an encoding.
+    // Cost: O(e), e = registered encodings.
+    pub(crate) fn require_encoding(&self, name: &str) -> Result<(), RuntimeError> {
+        let known = name == "bin"
+            || self.io.find_encoding(name).is_some()
+            || crate::runtime::methods_string_codec::lookup_encoding_rs_codec(&name.to_lowercase())
+                .is_some();
+        if known {
+            Ok(())
+        } else {
+            Err(unknown_encoding_error(name))
+        }
+    }
+
+    /// [`Self::require_encoding`] of the `:enc` among `args`, if there is one.
+    // Cost: O(a + e), a = arguments, e = registered encodings.
+    pub(crate) fn require_named_encoding(&self, args: &[Value]) -> Result<(), RuntimeError> {
+        for arg in args {
+            if let ValueView::Pair(key, name) = arg.view()
+                && key == "enc"
+                && let Some(name) = encoding_option(name)
+            {
+                self.require_encoding(&name)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The encoding an `:enc` option names; an undefined one (`:enc(Str)`) names
+/// none, as if it were not given.
+// Cost: O(n), n = bytes of the name.
+pub(crate) fn encoding_option(value: &Value) -> Option<String> {
+    crate::runtime::types::value_is_defined(value).then(|| value.to_string_value())
+}
+
 /// The `X::Encoding::Unknown` of a name no encoding has.
 // Cost: O(n), n = bytes of `name`.
 fn unknown_encoding_error(name: &str) -> RuntimeError {
@@ -358,6 +394,7 @@ fn unknown_encoding_error(name: &str) -> RuntimeError {
     RuntimeError::typed("X::Encoding::Unknown", attrs)
 }
 
+/// The `X::AdHoc` message Raku raises when a codepoint cannot be encoded.
 fn encode_codepoint_error(enc: &str, ch: char) -> RuntimeError {
     RuntimeError::new(format!(
         "Error encoding {} string: could not encode codepoint {}",

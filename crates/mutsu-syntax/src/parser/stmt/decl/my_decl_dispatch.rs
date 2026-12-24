@@ -322,7 +322,13 @@ pub(super) fn try_keyword_dispatch(
         return Ok(Some((r, stmt)));
     }
     // my subset Name of BaseType where ...
-    if keyword("subset", rest).is_some() {
+    if let Some(after) = keyword("subset", rest) {
+        // `my subset :: of T where ...`: the unnamed one is the term's type.
+        if after.trim_start().starts_with("::")
+            && let Ok((r, term)) = super::constant_subset::inline_subset_term(after)
+        {
+            return Ok(Some((r, Stmt::Expr(term))));
+        }
         return subset_decl_scoped(rest, !is_our).map(Some);
     }
     // my constant $x = ...

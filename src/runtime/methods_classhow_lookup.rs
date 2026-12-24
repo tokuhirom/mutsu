@@ -99,6 +99,16 @@ impl Interpreter {
         method_name: &str,
         include_ancestor_submethods: bool,
     ) -> Option<Value> {
+        let enum_key = match invocant.view() {
+            ValueView::Package(name) => Some(name),
+            ValueView::Enum { enum_type, .. } => Some(enum_type),
+            _ => None,
+        };
+        if let Some(key) = enum_key
+            && self.types.enum_declares(key.as_str(), method_name)
+        {
+            return Some(self.make_native_method_object(method_name, "Enumeration"));
+        }
         // A `does`/`but` mixin (`$obj but R`, `$class.HOW does R`) has no
         // registry entry of its own: a method a mixed-in role declares wins
         // over the wrapped value's, then the wrapped value's own MRO answers

@@ -36,6 +36,12 @@ const KERNEL_WHILE_TRIPS: i64 = 32;
 /// each is a pure function of them.
 // Cost: O(1).
 fn pure_builtin(name: Symbol, arity: usize) -> bool {
+    // These may answer a `Complex` in 6.e.
+    if (name == crate::sym!("sqrt") || name == crate::sym!("log"))
+        && crate::builtins::math_prim::negative_domain_is_complex()
+    {
+        return false;
+    }
     match arity {
         1 => [
             crate::sym!("abs"),

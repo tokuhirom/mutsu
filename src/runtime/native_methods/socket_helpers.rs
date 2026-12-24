@@ -1,158 +1,239 @@
+use crate::grapheme_break::UnicodeSegmentation;
 use crate::runtime::*;
 
-impl Interpreter {
+/// The most bytes one read from a socket asks for.
+const SOCKET_CHUNK: usize = 65535;
 
-    /// Socket recv: read N chars (or all available) in text or binary mode
-    pub(in crate::runtime) fn socket_recv(
+/// What a read from a socket found.
+pub(in crate::runtime) enum SocketRead {
+    /// Bytes, now in the handle's `read_ahead`.
+    Bytes,
+    /// The other end has closed.
+    End,
+    /// Nothing has arrived, and the read was not to wait.
+    NothingYet,
+}
+
+impl IoHandleState {
+    /// Read up to `limit` bytes from the socket into `read_ahead`, waiting for
+    /// the first one when `wait` is set. The outer error is a handle with no
+    /// connection.
+    // Cost: O(n), n = `limit`.
+    fn fill_from_socket(
         &mut self,
-        handle_id: usize,
-        max_chars: Option<usize>,
-        bin_mode: bool,
-    ) -> Result<Value, RuntimeError> {
-        use std::io::Read;
-        let handle = self
-            .io.io_handles()
-            .get(handle_id)
-            .ok_or_else(|| RuntimeError::new("Invalid socket handle"))?;
-        let mut guard = io_handles::write(&handle);
-        let state = &mut *guard;
-        let stream = state
+        wait: bool,
+        limit: usize,
+    ) -> Result<std::io::Result<SocketRead>, RuntimeError> {
+        use std::io::{ErrorKind, Read};
+        let stream = self
             .socket
             .as_mut()
             .ok_or_else(|| RuntimeError::new("Socket not connected"))?;
-
-        if bin_mode {
-            let max = max_chars.unwrap_or(65536);
-            let mut buf = vec![0u8; max];
-            let n = stream
-                .read(&mut buf)
-                .map_err(|e| RuntimeError::new(format!("recv failed: {}", e)))?;
-            buf.truncate(n);
-            return Ok(Self::make_buf(buf));
+        let mut chunk = vec![0u8; limit];
+        if !wait && let Err(e) = stream.set_nonblocking(true) {
+            return Ok(Err(e));
         }
+        let read = loop {
+            match stream.read(&mut chunk) {
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                read => break read,
+            }
+        };
+        if !wait && let Err(e) = stream.set_nonblocking(false) {
+            return Ok(Err(e));
+        }
+        Ok(match read {
+            Ok(0) if limit > 0 => Ok(SocketRead::End),
+            Ok(n) => {
+                self.read_ahead.extend_from_slice(&chunk[..n]);
+                Ok(SocketRead::Bytes)
+            }
+            Err(e) if !wait && e.kind() == ErrorKind::WouldBlock => Ok(SocketRead::NothingYet),
+            Err(e) => Err(e),
+        })
+    }
+}
 
-        // Text mode
-        match max_chars {
-            Some(n) => {
-                // Read up to `n` complete CHARACTERS. `recv($limit)` is an UPPER
-                // limit, not a lower one (roast S32-io/socket-recv-vs-read.t):
-                // block only for the first character (until some data arrives),
-                // then read further characters only while they are immediately
-                // available (non-blocking), leaving any excess buffered in the OS
-                // socket for the next recv/read. Continuation bytes of a
-                // multibyte character that has started are read blocking (roast
-                // S32-io/IO-Socket-INET.t recv of a 3-byte char).
-                use std::io::ErrorKind;
-                let mut result = String::new();
-                let mut count = 0usize;
-                let mut fatal: Option<std::io::Error> = None;
-                while count < n {
-                    // First character blocks; later ones must not.
-                    if stream.set_nonblocking(count > 0).is_err() {
-                        break;
-                    }
-                    let mut lead = [0u8; 1];
-                    match stream.read(&mut lead) {
-                        Ok(0) => break, // EOF
-                        Ok(_) => {}
-                        Err(ref e) if e.kind() == ErrorKind::WouldBlock => break,
-                        Err(e) => {
-                            fatal = Some(e);
-                            break;
-                        }
-                    }
-                    let first = lead[0];
-                    let char_len = if first < 0x80 {
-                        1
-                    } else if first < 0xE0 {
-                        2
-                    } else if first < 0xF0 {
-                        3
-                    } else {
-                        4
-                    };
-                    let mut bytes = vec![first];
-                    if char_len > 1 {
-                        // Block for the continuation bytes of this character.
-                        let _ = stream.set_nonblocking(false);
-                        let mut rest = vec![0u8; char_len - 1];
-                        let mut total = 0usize;
-                        while total < rest.len() {
-                            match stream.read(&mut rest[total..]) {
-                                Ok(0) => break,
-                                Ok(k) => total += k,
-                                Err(e) => {
-                                    fatal = Some(e);
-                                    break;
-                                }
-                            }
-                        }
-                        bytes.extend_from_slice(&rest[..total]);
-                    }
-                    if fatal.is_some() {
-                        break;
-                    }
-                    match std::str::from_utf8(&bytes) {
-                        Ok(s) => {
-                            result.push_str(s);
-                            count += 1;
-                        }
-                        Err(_) => break,
-                    }
-                }
-                // Restore blocking mode for subsequent socket operations.
-                let _ = stream.set_nonblocking(false);
-                if let Some(e) = fatal {
-                    return Err(RuntimeError::new(format!("recv failed: {}", e)));
-                }
-                Ok(Value::str(result))
+impl Interpreter {
+
+    /// `recv($limit?, :bin)`: up to `limit` characters or bytes. Waits for the
+    /// first one only; what was read past them stays with the socket for the
+    /// next call.
+    // Cost: O(n), n = bytes received.
+    pub(in crate::runtime) fn socket_recv(
+        &mut self,
+        handle_id: usize,
+        limit: Option<usize>,
+        bin_mode: bool,
+    ) -> Result<Value, RuntimeError> {
+        let handle = self.socket_handle(handle_id)?;
+        let mut guard = io_handles::write(&handle);
+        let limit = limit.unwrap_or(SOCKET_CHUNK);
+        let failed = |e: std::io::Error| RuntimeError::new(format!("recv failed: {e}"));
+        if bin_mode {
+            if guard.read_ahead.is_empty() {
+                guard.fill_from_socket(true, limit)?.map_err(failed)?;
             }
-            None => {
-                // Read all available data
-                let mut buf = vec![0u8; 65536];
-                let n = stream
-                    .read(&mut buf)
-                    .map_err(|e| RuntimeError::new(format!("recv failed: {}", e)))?;
-                buf.truncate(n);
-                Ok(Value::str(String::from_utf8_lossy(&buf).to_string()))
+            let taken = guard.read_ahead.len().min(limit);
+            return Ok(Self::make_buf(guard.read_ahead.drain(..taken).collect()));
+        }
+        let mut ended = false;
+        loop {
+            let (taken, more) =
+                self.socket_text_length(&guard.read_ahead, &guard.encoding, limit, ended)?;
+            if more && !ended {
+                // The last character may go on in bytes still to come, and
+                // the caller may want more than there is: take what has
+                // arrived, and wait only when there is nothing at all.
+                match guard.fill_from_socket(taken == 0, SOCKET_CHUNK)?.map_err(failed)? {
+                    SocketRead::Bytes => continue,
+                    SocketRead::End => {
+                        ended = true;
+                        continue;
+                    }
+                    SocketRead::NothingYet => {}
+                }
             }
+            let bytes: Vec<u8> = guard.read_ahead.drain(..taken).collect();
+            return Ok(Value::str(self.decode_with_encoding(&bytes, &guard.encoding)?));
         }
     }
 
-    /// Socket read: read N bytes, return Buf
+    /// How many bytes of `bytes` hold its first `limit` characters, and whether
+    /// more bytes could change that: there are fewer characters, or the last of
+    /// them reaches the end. `ended`: nothing follows `bytes`.
+    // Cost: O(n), n = bytes of the characters.
+    fn socket_text_length(
+        &self,
+        bytes: &[u8],
+        encoding: &str,
+        limit: usize,
+        ended: bool,
+    ) -> Result<(usize, bool), RuntimeError> {
+        let name = encoding.to_ascii_lowercase();
+        if matches!(name.as_str(), "utf8" | "utf-8") {
+            // The end may cut a character in two.
+            let whole = match std::str::from_utf8(bytes) {
+                Ok(_) => bytes.len(),
+                Err(e) if e.error_len().is_none() && !ended => e.valid_up_to(),
+                // Not UTF-8: the decoder reports it.
+                Err(_) => return Ok((bytes.len(), false)),
+            };
+            let text = std::str::from_utf8(&bytes[..whole]).unwrap_or_default();
+            return Ok(match text.grapheme_indices(true).nth(limit) {
+                Some((at, _)) => (at, false),
+                None => (whole, true),
+            });
+        }
+        // Two-byte units.
+        let whole = if name.starts_with("utf16") || name.starts_with("utf-16") {
+            bytes.len() & !1
+        } else {
+            bytes.len()
+        };
+        let text = self.decode_with_encoding(&bytes[..whole], encoding)?;
+        Ok(match text.grapheme_indices(true).nth(limit) {
+            Some((at, _)) => (self.encode_with_encoding(&text[..at], encoding)?.len(), false),
+            None => (whole, true),
+        })
+    }
+
+    /// `read($bytes)`: that many bytes, fewer only when the other end closes.
+    // Cost: O(n), n = bytes read.
     pub(in crate::runtime) fn socket_read_bytes(
         &mut self,
         handle_id: usize,
         nbytes: usize,
     ) -> Result<Value, RuntimeError> {
-        use std::io::Read;
-        let handle = self
-            .io.io_handles()
-            .get(handle_id)
-            .ok_or_else(|| RuntimeError::new("Invalid socket handle"))?;
+        let handle = self.socket_handle(handle_id)?;
         let mut guard = io_handles::write(&handle);
-        let state = &mut *guard;
-        let stream = state
-            .socket
-            .as_mut()
-            .ok_or_else(|| RuntimeError::new("Socket not connected"))?;
-
-        let mut buf = vec![0u8; nbytes];
-        let mut total = 0;
-        while total < nbytes {
-            let n = stream
-                .read(&mut buf[total..])
-                .map_err(|e| RuntimeError::new(format!("read failed: {}", e)))?;
-            if n == 0 {
+        while guard.read_ahead.len() < nbytes {
+            let missing = nbytes - guard.read_ahead.len();
+            let read = guard
+                .fill_from_socket(true, missing)?
+                .map_err(|e| RuntimeError::new(format!("read failed: {e}")))?;
+            if matches!(read, SocketRead::End) {
                 break;
             }
-            total += n;
         }
-        buf.truncate(total);
-        Ok(Self::make_buf(buf))
+        let taken = guard.read_ahead.len().min(nbytes);
+        Ok(Self::make_buf(guard.read_ahead.drain(..taken).collect()))
     }
 
+    /// `get`: the next line without its end, or Nil at the end of the stream.
+    // Cost: O(l * s), l = bytes of the line, s = separators.
+    pub(in crate::runtime) fn socket_get_line(
+        &mut self,
+        handle_id: usize,
+    ) -> Result<Value, RuntimeError> {
+        let handle = self.socket_handle(handle_id)?;
+        let mut guard = io_handles::write(&handle);
+        let encoding = guard.encoding.clone();
+        let mut separators = Vec::with_capacity(guard.line_separators.len());
+        for separator in &guard.line_separators {
+            let written = String::from_utf8_lossy(separator);
+            // One the encoding cannot write is never in the text.
+            if let Ok(bytes) = self.encode_with_encoding(&written, &encoding) {
+                separators.push(bytes);
+            }
+        }
+        let mut scanned = 0;
+        loop {
+            let found = (scanned + 1..=guard.read_ahead.len()).find_map(|end| {
+                separators
+                    .iter()
+                    .filter(|sep| !sep.is_empty() && guard.read_ahead[..end].ends_with(sep))
+                    .map(|sep| sep.len())
+                    .max()
+                    .map(|len| (end - len, end))
+            });
+            let (line, end) = match found {
+                Some(found) => found,
+                None => {
+                    scanned = guard.read_ahead.len();
+                    let read = guard
+                        .fill_from_socket(true, SOCKET_CHUNK)?
+                        .map_err(|e| RuntimeError::new(format!("get failed: {e}")))?;
+                    if !matches!(read, SocketRead::End) {
+                        continue;
+                    }
+                    if guard.read_ahead.is_empty() {
+                        return Ok(Value::NIL);
+                    }
+                    (guard.read_ahead.len(), guard.read_ahead.len())
+                }
+            };
+            let taken: Vec<u8> = guard.read_ahead.drain(..end).collect();
+            return Ok(Value::str(self.decode_with_encoding(&taken[..line], &encoding)?));
+        }
+    }
 
+    /// `lines`: every line up to the end of the stream.
+    // Cost: O(n * s), n = bytes read, s = separators.
+    pub(in crate::runtime) fn socket_lines(
+        &mut self,
+        handle_id: usize,
+    ) -> Result<Value, RuntimeError> {
+        let mut lines = Vec::new();
+        loop {
+            let line = self.socket_get_line(handle_id)?;
+            if line.is_nil() {
+                return Ok(Value::seq(lines));
+            }
+            lines.push(line);
+        }
+    }
+
+    // Cost: O(1).
+    fn socket_handle(
+        &self,
+        handle_id: usize,
+    ) -> Result<io_handles::SharedIoHandle, RuntimeError> {
+        self.io
+            .io_handles()
+            .get(handle_id)
+            .ok_or_else(|| RuntimeError::new("Invalid socket handle"))
+    }
 
     /// Create a Buf instance from raw bytes
     pub(crate) fn make_buf(bytes: Vec<u8>) -> Value {
@@ -187,74 +268,5 @@ pub(in crate::runtime) fn extract_bytes(val: &Value) -> Option<Vec<u8>> {
                 .collect(),
         ),
         _ => None,
-    }
-}
-
-impl crate::runtime::io_state::IoState {
-    /// Socket get: read one line using the handle's line separators
-    pub(in crate::runtime) fn socket_get_line(
-        &mut self,
-        handle_id: usize,
-    ) -> Result<Value, RuntimeError> {
-        use std::io::Read;
-        let separators = {
-            let handle = self
-                .io_handles()
-                .get(handle_id)
-                .ok_or_else(|| RuntimeError::new("Invalid socket handle"))?;
-            let state = io_handles::read(&handle);
-            state.line_separators.clone()
-        };
-
-        let handle = self
-            .io_handles()
-            .get(handle_id)
-            .ok_or_else(|| RuntimeError::new("Invalid socket handle"))?;
-        let mut guard = io_handles::write(&handle);
-        let state = &mut *guard;
-        let stream = state
-            .socket
-            .as_mut()
-            .ok_or_else(|| RuntimeError::new("Socket not connected"))?;
-
-        let mut line_bytes = Vec::new();
-        let mut byte_buf = [0u8; 1];
-        loop {
-            let n = stream.read(&mut byte_buf).unwrap_or(0);
-            if n == 0 {
-                break;
-            }
-            line_bytes.push(byte_buf[0]);
-
-            // Check if line ends with any separator
-            for sep in &separators {
-                if line_bytes.len() >= sep.len() && line_bytes.ends_with(sep) {
-                    // Remove separator
-                    line_bytes.truncate(line_bytes.len() - sep.len());
-                    return Ok(Value::str(String::from_utf8_lossy(&line_bytes).to_string()));
-                }
-            }
-        }
-        if line_bytes.is_empty() {
-            Ok(Value::NIL)
-        } else {
-            Ok(Value::str(String::from_utf8_lossy(&line_bytes).to_string()))
-        }
-    }
-
-    /// Socket lines: read all remaining lines, return as a Seq/Array
-    pub(in crate::runtime) fn socket_lines(
-        &mut self,
-        handle_id: usize,
-    ) -> Result<Value, RuntimeError> {
-        let mut lines = Vec::new();
-        loop {
-            let line = self.socket_get_line(handle_id)?;
-            if line.is_nil() {
-                break;
-            }
-            lines.push(line);
-        }
-        Ok(Value::seq(lines))
     }
 }

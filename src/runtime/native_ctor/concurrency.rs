@@ -165,6 +165,19 @@ impl Interpreter {
             ))
     }
 
+    /// `Lock::ConditionVariable`, which only `Lock.condition` makes.
+    // Cost: O(1).
+    pub(super) fn ctor_lock_conditionvariable(
+        &mut self,
+        _c: &CtorCall<'_>,
+        _args: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
+        Err(RuntimeError::typed_msg(
+            "X::Lock::ConditionVariable::New",
+            "Cannot directly create a ConditionVariable; use the 'condition' method on a lock",
+        ))
+    }
+
     /// `Lock`, `Lock::Async`, `Lock::Soft`.
     pub(super) fn ctor_lock(
         &mut self,

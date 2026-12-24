@@ -4033,7 +4033,15 @@ impl Interpreter {
                     } else if implicit_raw_veto || raw_readonly_source {
                         raw_nonlvalue_params.push(storage_name.to_string());
                     }
-                    let raw_arg = args[positional_idx].clone();
+                    let mut raw_arg = args[positional_idx].clone();
+                    // An element container that came with a slip whose other
+                    // items an `is rw` parameter takes (`f(|@a)`): a parameter
+                    // that binds values gets the value (#23190).
+                    if raw_arg.is_container_ref()
+                        && pd.binds_scalar_value()
+                    {
+                        raw_arg = raw_arg.into_deref();
+                    }
                     let source_name = arg_source_name;
                     // Plain positional `@`/`%` params bind the caller's container
                     // by alias (Raku readonly-container semantics): element

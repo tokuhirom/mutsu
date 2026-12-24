@@ -45,6 +45,7 @@ fn parse_pointy_param_noted(input: &str) -> PResult<'_, ParamDef> {
 }
 
 fn parse_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
+    crate::parser::stmt::sub_param::reject_placeholder_or_twigil_param(input)?;
     // Positional destructuring sub-signature: `-> [$a, $b] { ... }`.
     // A bare `[...]` binds a single Positional argument and unpacks it — an
     // anonymous `@` param carrying the sub-signature (mirrors `sub f([$a,$b])`).

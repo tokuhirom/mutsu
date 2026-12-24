@@ -1000,6 +1000,7 @@ impl Interpreter {
                 && !has_proc_async_state
                 && !self.has_user_method(class_key, "new")
             {
+                self.require_named_encoding(&args)?;
                 let native = crate::runtime::methods_object_native_ctors_io::build_native_proc_async_value(
                     crate::sym!("Proc::Async"),
                     &args,
@@ -2507,6 +2508,18 @@ impl Interpreter {
                     n if n.starts_with("Metamodel::") && n.ends_with("HOW") =>
                     {
                         Ok(Value::make_instance(name, HashMap::new()))
+                    }
+                    // `CX::Warn.new(message => "x")`, a hand-built control
+                    // exception: its named arguments are its attributes.
+                    n if n.starts_with("CX::") && super::exception_control::is_control_class(n) =>
+                    {
+                        let mut attrs = HashMap::new();
+                        for arg in &args {
+                            if let ValueView::Pair(key, value) = arg.view() {
+                                attrs.insert(key.to_string(), value.clone());
+                            }
+                        }
+                        Ok(Value::make_instance(name, attrs))
                     }
                     _ => {
                         // A qualified type nobody ever declared (`Foo::Bar.new`

@@ -954,6 +954,9 @@ impl Interpreter {
             _ => idx,
         };
         let index_target = self.place_env_get_sym(place, var_sym).cloned();
+        if is_positional && let Some(target) = &index_target {
+            self.shaped_subscript(&target.deref_container(), std::slice::from_ref(&idx))?;
+        }
         let idx = self.resolve_whatever_index_for_target(idx, index_target.as_ref());
         // Normalize Seq/Slip/Range index to Array for uniform handling in assignment.
         // For hash variables, expand Range indices into individual keys so that

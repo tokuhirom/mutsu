@@ -114,7 +114,7 @@ impl Interpreter {
         let Some((pred, scope)) = self.self_attr_where_constraint(name) else {
             return Ok(());
         };
-        if self.check_attribute_where_constraint(&pred, val, scope) {
+        if self.check_attribute_where_constraint(&pred, val, scope)? {
             return Ok(());
         }
         Err(self.type_check_assignment_failure(name, "<anon>", val))

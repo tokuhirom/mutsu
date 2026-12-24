@@ -28,6 +28,9 @@ pub(crate) struct AsyncState {
     /// the emitter. Pushed around a `whenever` body invoked as a live-supplier
     /// tap, where the emitter is recovered from the callback's captured env.
     pub(crate) active_supply_emitters: Vec<Value>,
+    /// A derived supply stage released its source tap while it was handed a
+    /// value; the stream delivering that value stops (`supply_tap_stream`).
+    pub(crate) stage_stopped: bool,
     /// `whenever <Promise>` sources inside a `supply` block, rewritten to a
     /// stand-in supplier and waiting to be armed. A supplier keeps no backlog,
     /// so the promise must not be armed until the consumer has registered the

@@ -76,6 +76,10 @@ impl Interpreter {
         if local {
             // Only methods defined directly on this class
             self.collect_class_methods(&class_name, private, &mut result);
+            if let Some(names) = self.types.enum_own_methods(&class_name) {
+                self.push_native_method_objects(&names, "Enumeration", &mut result);
+                return Ok(Value::array(result));
+            }
             // Rakudo's compose protocol installs a class-local POPULATE
             // candidate even when the class declares no constructor hook.
             // Keep it in the local method view only once this class has
@@ -117,6 +121,18 @@ impl Interpreter {
 
             // Walk MRO (already includes the class itself)
             let mro = self.types.class_mro(&class_name);
+            // An enum's own methods, and then those of the type of its values.
+            let mro = match self.types.enum_own_methods(&class_name) {
+                Some(names) => {
+                    self.push_native_method_objects(&names, "Enumeration", &mut result);
+                    self.enum_base_type_mro(&class_name)
+                        .unwrap_or_default()
+                        .iter()
+                        .map(|name| Symbol::intern(name))
+                        .collect()
+                }
+                None => mro,
+            };
 
             // ADR-0019 Phase E box E7 step 6 (`.^methods`, `todo/deep/
             // adr0019-e5-e7-entry-routing.md` "E7 step 6"): shadow-check the

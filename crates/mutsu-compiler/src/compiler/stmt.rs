@@ -768,9 +768,7 @@ impl Compiler {
         let top = self.enter_inner_block_if(Self::opens_inner_block(stmt));
         let shadowed = self.publish_slots_stmt_shadows(stmt);
         self.compile_stmt_body(stmt);
-        if let Some(slots_idx) = shadowed
-            && !self.package_body_split
-        {
+        if let Some(slots_idx) = shadowed {
             self.code.emit(OpCode::ShadowedBodySlots {
                 slots_idx,
                 publish: false,
@@ -859,6 +857,9 @@ impl Compiler {
     }
 
     fn compile_stmt_inner(&mut self, stmt: &Stmt) {
+        if self.compile_typed_scalar_container(stmt, false) {
+            return;
+        }
         // See `Compiler::compile_expr` — the declaration side of a BEGIN-time
         // interpolated extended identifier (`my $a:foo«$c» = 1`).
         if adverb_interp::stmt_needs_interp(stmt) {
@@ -1423,6 +1424,35 @@ impl Compiler {
                     let already_declared = !self.my_vars_current_scope.insert(name.clone());
                     if already_declared && is_default_init {
                         return;
+                    }
+                    // Two `my $x` in one scope are one variable: the second
+                    // initializer is assigned to it, so a closure made in
+                    // between, or a name bound to it, sees the new value. A
+                    // declaration with a type or a trait still makes its own.
+                    // The parameters of an inlined block (`for @a -> ($x, $y)`)
+                    // are declared here too, with a value but no initializer:
+                    // they are variables of that block.
+                    let ordinary = (has_init || is_default_init)
+                        && !declares_term
+                        && !binds_term
+                        && !marks.begin_static
+                        && !*is_dynamic
+                        && !name.starts_with('&');
+                    if ordinary {
+                        let first = self.assigned_my_vars.insert(name.clone());
+                        if !first
+                            && has_init
+                            && type_constraint.is_none()
+                            && custom_traits.is_empty()
+                        {
+                            self.compile_stmt(&Stmt::Assign {
+                                name: name.clone(),
+                                expr: expr.clone(),
+                                op: AssignOp::Assign,
+                                target_is_sigilless: false,
+                            });
+                            return;
+                        }
                     }
                 }
                 // The BEGIN copy of a block's declaration binds the variable to
@@ -3294,6 +3324,7 @@ impl Compiler {
                     return;
                 }
 
+                let name = &self.fatal_call_name(*name);
                 let name_str = name.resolve();
 
                 // A `my &f` (or `&f`/`:&f` Callable parameter) binding visible
@@ -3484,6 +3515,11 @@ impl Compiler {
                     user_throw: true,
                     list_arg,
                 });
+            }
+            Stmt::Fail(expr)
+                if self.fatal_call_name(crate::sym!("fail")) != crate::sym!("fail") =>
+            {
+                self.compile_stmt(&Stmt::Die(expr.clone()));
             }
             Stmt::Fail(expr) => {
                 // A failed value is stored/propagated -> closure escapes.
@@ -3979,7 +4015,11 @@ impl Compiler {
                 is_statement_modifier,
             } => {
                 let rw_branch = std::mem::take(&mut self.rw_tail_branch);
-                self.compile_expr(cond);
+                let topic = Expr::Var("_".to_string());
+                match super::topic_writing_matcher::topic_writing_call(&topic, cond) {
+                    Some(call) => self.compile_expr(&call),
+                    None => self.compile_expr(cond),
+                }
                 let when_idx = self.code.emit(OpCode::When {
                     body_end: 0,
                     statement_modifier: *is_statement_modifier,
@@ -4335,7 +4375,7 @@ impl Compiler {
                     // unit module/package — set package for the rest of the scope
                     self.current_package = qualified_name.clone();
                     self.in_unit_package = true;
-                    self.enter_package_body_level(false);
+                    self.enter_package_body_level(&[], false);
                     // A `grammar` body legitimately holds attributes; only
                     // `module`/`package` bodies reject `has`.
                     if !matches!(kind, crate::ast::PackageKind::Grammar) {
@@ -4440,11 +4480,12 @@ impl Compiler {
                     // not mistake them for writes to an enclosing lexical
                     // (#13428).
                     let locals_from = self.code.locals.len();
+                    let saved_our_names = self.enter_eval_package_our_names(body);
                     self.block_decl_tracker
                         .push((self.decl_scope_depth + 1, Vec::new()));
                     let lexical_scope = self.push_dynamic_scope_lexical();
                     let has_handler = Self::has_catch_or_control(body);
-                    let outer_level = self.enter_package_body_level(has_handler);
+                    let outer_level = self.enter_package_body_level(body, has_handler);
                     let outer_split = std::mem::take(&mut self.package_body_split);
                     self.hoist_sub_decls(body, true);
                     self.hoist_type_decl_shells(body);
@@ -4462,6 +4503,7 @@ impl Compiler {
                     self.package_body_split = outer_split;
                     let own_my = self.scope_my_beside_our();
                     self.pop_dynamic_scope_lexical(lexical_scope);
+                    self.package_runtime_our_names = saved_our_names;
                     let (_, decls) = self.block_decl_tracker.pop().unwrap_or_default();
                     self.set_package_scope_own_slots(
                         pkg_idx,

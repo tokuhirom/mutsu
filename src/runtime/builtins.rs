@@ -83,6 +83,10 @@ impl Interpreter {
             })
         };
 
+        // `False` and `True` are found by themselves, not by a number.
+        let is_bool = |v: &EnumValue| {
+            matches!(v, EnumValue::Generic(inner) if matches!(inner.view(), ValueView::Bool(_)))
+        };
         let by_view = match value.view() {
             ValueView::Enum {
                 enum_type, index, ..
@@ -106,8 +110,9 @@ impl Interpreter {
                     .enumerate()
                     .find(|(_, (_, v))| {
                         *v == EnumValue::Int(int_value)
-                            || crate::runtime::to_float_value(&v.to_value())
-                                == Some(int_value as f64)
+                            || !is_bool(v)
+                                && crate::runtime::to_float_value(&v.to_value())
+                                    == Some(int_value as f64)
                     })
                     .and_then(|(idx, _)| by_index(idx)),
             ),
@@ -116,7 +121,8 @@ impl Interpreter {
                     .iter()
                     .enumerate()
                     .find(|(_, (_, v))| {
-                        crate::runtime::to_float_value(&v.to_value()) == Some(num_value)
+                        !is_bool(v)
+                            && crate::runtime::to_float_value(&v.to_value()) == Some(num_value)
                     })
                     .and_then(|(idx, _)| by_index(idx)),
             ),
@@ -136,6 +142,7 @@ impl Interpreter {
             ValueView::Rat(..)
             | ValueView::BigRat(..)
             | ValueView::FatRat(..)
+            | ValueView::Bool(_)
             | ValueView::Complex(..) => Some(
                 variants
                     .iter()

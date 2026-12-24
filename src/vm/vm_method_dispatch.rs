@@ -1891,6 +1891,13 @@ impl Interpreter {
                     arg_idx += 1;
                     continue;
                 }
+                // The value of a slip's element container, as in the general
+                // binder.
+                if val.is_container_ref()
+                    && pd.is_some_and(crate::ast::ParamDef::binds_scalar_value)
+                {
+                    val = val.into_deref();
+                }
                 // A plain `@x`/`%x` binds the caller's container itself
                 // (admitted per call by `method_aggregate_args_light`),
                 // de-itemized like the general binder's `@`/`%` bind.

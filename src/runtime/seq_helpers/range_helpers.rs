@@ -349,6 +349,10 @@ fn range_endpoint_as_bigint(v: &Value) -> Option<num_bigint::BigInt> {
     match v.view() {
         ValueView::Int(i) => Some(num_bigint::BigInt::from(i)),
         ValueView::BigInt(n) => Some((**n).clone()),
+        ValueView::Enum { .. } => match v.range_endpoint().view() {
+            ValueView::Enum { .. } => None,
+            _ => range_endpoint_as_bigint(&v.range_endpoint()),
+        },
         _ => None,
     }
 }

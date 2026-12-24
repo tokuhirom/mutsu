@@ -133,7 +133,7 @@ pub fn reject_placeholder_or_twigil_param(input: &str) -> Result<(), PError> {
     // Must be followed by an identifier character to be a placeholder/twigil var.
     let after = &input[2..];
     let next = after.chars().next();
-    if !next.is_some_and(|c| c.is_alphanumeric() || c == '_') {
+    if !next.is_some_and(|c| c.is_alphabetic() || c == '_') {
         return Ok(());
     }
     let end = after
@@ -193,7 +193,44 @@ pub fn reject_placeholder_or_twigil_param(input: &str) -> Result<(), PError> {
         crate::ast::compile_error::ErrAttr::str(msg.clone()),
     );
     let ex = crate::ast::compile_error::CompileError::make_instance(Symbol::intern(class), attrs);
+    // A parameter is also a `my` declaration, which refuses the `?` twigil of a
+    // compile-time variable first.
+    if twigil == '?' {
+        let (reserved, declaration) = reserved_twigil(&parameter, "my");
+        let message = format!("{reserved}\n{msg}");
+        return Err(PError::comp_group_with_panic(
+            declaration,
+            false,
+            ex,
+            message,
+        ));
+    }
     Err(PError::fatal_with_exception(msg, Box::new(ex)))
+}
+
+/// The refusal of a declaration of the compile-time variable `name` (`$?FOO`),
+/// as its message and its `X::Syntax::Variable::Twigil`.
+// Cost: O(n), n = length of `name`.
+pub fn reserved_twigil(
+    name: &str,
+    scope: &str,
+) -> (String, crate::ast::compile_error::CompileError) {
+    use crate::ast::compile_error::{CompileError, ErrAttr};
+    let message =
+        format!("Cannot use a '?' twigil on a '{scope} {name}' variable because it is reserved.");
+    let text = |s: &str| ErrAttr::str(s.to_string());
+    let error = CompileError::make_exception(
+        "X::Syntax::Variable::Twigil",
+        &[
+            ("message", text(&message)),
+            ("what", text("variable")),
+            ("name", text(name)),
+            ("twigil", text("?")),
+            ("scope", text(scope)),
+            ("additional", text(" because it is reserved")),
+        ],
+    );
+    (message, error)
 }
 
 /// A `{ ... }` where-constraint is a "malformed double closure" only when its

@@ -1,5 +1,6 @@
 use super::*;
 use crate::symbol::Symbol;
+use crate::runtime::types::strip_type_smiley;
 
 impl Interpreter {
 
@@ -8,6 +9,12 @@ impl Interpreter {
             ValueView::RakuAst(node) => node.class.printed_name().to_string(),
             _ => self.mop_receiver_owner(invocant),
         };
+        let refined_type = self
+            .types
+            .registry()
+            .subsets
+            .get(&class_name)
+            .map(|subset| subset.base.clone());
         let mut mro = if let Some(mro) = crate::rakuast::type_object_mro(&class_name) {
             mro
         } else if self.types.registry().classes.contains_key(&class_name) {
@@ -19,6 +26,13 @@ impl Interpreter {
             // An enum type inherits from its base type (#13667).
             std::iter::once(class_name.clone())
                 .chain(base.iter().map(|name| name.to_string()))
+                .collect()
+        } else if let Some(base) = refined_type {
+            // `subset Even of Int`: the subset, then the chain it refines.
+            let (base, _) = strip_type_smiley(&base);
+            let refined = Value::package(Symbol::intern(base));
+            std::iter::once(class_name.clone())
+                .chain(self.classhow_mro_names(&refined))
                 .collect()
         } else if let Some(mro) = self.types.registry().role_pun_mro(&class_name) {
             // A role with an `is P` class parent: its pun inherits P's chain.

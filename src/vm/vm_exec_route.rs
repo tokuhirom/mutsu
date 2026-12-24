@@ -67,6 +67,7 @@ impl Interpreter {
             | OpCode::ItemizeVar { .. }
             | OpCode::LoadEnterResult
             | OpCode::LoadOutputResult
+            | OpCode::MakeListSlip(..)
             | OpCode::MakeSlip
             | OpCode::MakeSlipAt(..)
             | OpCode::Mod
@@ -82,6 +83,7 @@ impl Interpreter {
             | OpCode::SetVarType { .. }
             | OpCode::SetVarTypeHoisted { .. }
             | OpCode::SetVarTypeScoped { .. }
+            | OpCode::SlipArgCells(..)
             | OpCode::StrBitNeg
             | OpCode::Sub
             | OpCode::UnpackCheck { .. } => self.exec_ops_group_03(code, ip, compiled_fns),

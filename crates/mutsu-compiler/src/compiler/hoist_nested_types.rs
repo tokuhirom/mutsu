@@ -38,6 +38,9 @@ struct NestedTypeDecls {
     /// declaration scope (the unit, a package, class or role body), where the
     /// declaration registers before or as its scope's code runs.
     in_code: bool,
+    /// Whether an enclosing class is itself declared inside code, so the body
+    /// that would install this class's `our` routines may never run.
+    in_shell_class: bool,
     found: Vec<NestedTypeShell>,
 }
 
@@ -79,10 +82,18 @@ impl<'ast> Visit<'ast> for NestedTypeDecls {
                 if *is_lexical || name_expr.is_some() || marks.anon {
                     return;
                 }
+                let saved = self.in_shell_class;
                 if self.in_code && !*is_unit && !Compiler::is_stub_class_body(body) {
                     self.record(stmt);
+                    self.in_shell_class = true;
+                }
+                if self.in_shell_class
+                    && let Some(subs) = our_subs_of(stmt)
+                {
+                    self.record(&subs);
                 }
                 self.walk_package(&name.resolve(), stmt);
+                self.in_shell_class = saved;
             }
             Stmt::RoleDecl {
                 name,
@@ -122,10 +133,39 @@ pub fn nested_type_decls(stmt: &Stmt) -> Vec<NestedTypeShell> {
     let mut collector = NestedTypeDecls {
         packages: Vec::new(),
         in_code: false,
+        in_shell_class: false,
         found: Vec::new(),
     };
     collector.visit_stmt(stmt);
     collector.found
+}
+
+/// The `our` routines of the class `decl`, as a declaration of its package:
+/// the class's body installs them, and it does not run with the shell.
+// Cost: O(s), s = statements of the body, plus a copy of each routine.
+fn our_subs_of(decl: &Stmt) -> Option<Stmt> {
+    let Stmt::ClassDecl { name, body, .. } = decl else {
+        return None;
+    };
+    let subs: Vec<Stmt> = body
+        .iter()
+        .filter(|stmt| match stmt {
+            Stmt::SubDecl { scope, .. } => *scope == crate::ast::SubScope::Our,
+            Stmt::ProtoDecl { is_our, .. } => *is_our,
+            _ => false,
+        })
+        .cloned()
+        .collect();
+    (!subs.is_empty()).then(|| Stmt::Package {
+        name: *name,
+        body: subs,
+        kind: crate::ast::PackageKind::Package,
+        custom_traits: Vec::new(),
+        is_unit: false,
+        is_my: false,
+        decl_id: 0,
+        spans: None,
+    })
 }
 
 impl Compiler {
@@ -147,7 +187,11 @@ impl Compiler {
             self.current_package = package;
             self.in_unit_package = true;
         }
-        self.emit_type_decl_shell(&shell.decl, true);
+        if matches!(shell.decl, Stmt::Package { .. }) {
+            self.compile_stmt(&shell.decl);
+        } else {
+            self.emit_type_decl_shell(&shell.decl, true);
+        }
         (self.current_package, self.in_unit_package) = saved;
     }
 }
