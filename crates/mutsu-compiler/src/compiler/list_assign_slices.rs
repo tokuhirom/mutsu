@@ -1,0 +1,242 @@
+//! Targets of a list assignment whose subscript only the run time can size.
+//!
+//! `($a, @b[1, 2], $c) = LIST` gives each target as many values as it has
+//! elements. A subscript made of literals, scalars and arithmetic says so in
+//! the source ([`target_width`]). Any other one (`@b[@i]`, `@b[^$n]`,
+//! `%h{f()}`) is evaluated before the right-hand side, in the order of the
+//! targets, and replaced by a temporary holding the list of indices;
+//! `Interpreter::list_assign_step` counts them and takes that many values.
+
+use super::Compiler;
+use crate::ast::{Expr, LitView, Stmt};
+use crate::opcode::{ListAssignStep, OpCode};
+use crate::token_kind::TokenKind;
+use crate::value::Value;
+
+/// The targets of a list assignment with their run-time sized subscripts
+/// replaced, and for each of those the temporary its width is in.
+pub(super) struct SizedTargets {
+    pub(super) targets: Vec<Expr>,
+    /// The constant naming the width of the target at the same position.
+    pub(super) widths: Vec<Option<u32>>,
+}
+
+impl SizedTargets {
+    pub(super) fn has_run_time_width(&self) -> bool {
+        self.widths.iter().any(Option::is_some)
+    }
+}
+
+/// How many values a subscripted target takes when the source says it.
+// Cost: O(1).
+pub(super) fn target_width(index: &Expr) -> usize {
+    match index {
+        Expr::ArrayLiteral(items) => items.len().max(1),
+        _ => 1,
+    }
+}
+
+/// The scalars that earlier targets of the same list assignment write.
+fn written_scalars(targets: &[Expr]) -> Vec<&str> {
+    targets
+        .iter()
+        .filter_map(|target| match target {
+            Expr::Var(name) => Some(name.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Whether `index` names one element whatever it holds: a literal, a scalar
+/// no earlier target writes, or arithmetic on those.
+// Cost: O(n), n = nodes of the subscript.
+fn names_one_element(index: &Expr, written: &[&str]) -> bool {
+    match index {
+        Expr::Literal(lit) => matches!(
+            lit.view(),
+            LitView::Int(_) | LitView::BigInt(_) | LitView::Str(_) | LitView::Num(_)
+        ),
+        Expr::Var(name) => !written.contains(&name.as_str()),
+        Expr::WhateverArg => true,
+        Expr::WhateverCurry(body, _) => names_one_element(body, written),
+        Expr::Binary {
+            left, op, right, ..
+        } => {
+            matches!(
+                op,
+                TokenKind::Plus
+                    | TokenKind::Minus
+                    | TokenKind::Star
+                    | TokenKind::Percent
+                    | TokenKind::Tilde
+            ) && names_one_element(left, written)
+                && names_one_element(right, written)
+        }
+        _ => false,
+    }
+}
+
+fn sized_by_the_source(index: &Expr, written: &[&str]) -> bool {
+    match index {
+        Expr::ArrayLiteral(items) => {
+            !items.is_empty() && items.iter().all(|item| names_one_element(item, written))
+        }
+        _ => names_one_element(index, written),
+    }
+}
+
+/// Whether reading `target` a second time does nothing but read.
+fn reads_again(target: &Expr) -> bool {
+    match target {
+        Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_) => true,
+        Expr::Index { target, index, .. } => reads_again(target) && sized_by_the_source(index, &[]),
+        _ => false,
+    }
+}
+
+/// `(($a, $b), $c)` as `($a, $b, $c)`: a list of scalars takes one value for
+/// each, as its scalars would in its place.
+// Cost: O(n), n = targets.
+pub(super) fn flatten_scalar_lists(targets: &[Expr]) -> Vec<Expr> {
+    let mut flat = Vec::with_capacity(targets.len());
+    for target in targets {
+        match target {
+            Expr::ArrayLiteral(items) if is_scalar_list(target) => flat.extend(items.clone()),
+            _ => flat.push(target.clone()),
+        }
+    }
+    flat
+}
+
+/// Whether `target` is a list of scalar variables.
+pub(super) fn is_scalar_list(target: &Expr) -> bool {
+    matches!(target, Expr::ArrayLiteral(items)
+        if !items.is_empty() && items.iter().all(|item| matches!(item, Expr::Var(_))))
+}
+
+/// Whether `dimensions` hold a `*`, a list or a Range, which select several
+/// elements.
+fn selects_along_a_dimension(dimensions: &[Expr]) -> bool {
+    dimensions.iter().any(|dim| {
+        matches!(
+            dim,
+            Expr::Whatever
+                | Expr::ArrayLiteral(_)
+                | Expr::Binary {
+                    op: TokenKind::DotDot
+                        | TokenKind::DotDotCaret
+                        | TokenKind::CaretDotDot
+                        | TokenKind::CaretDotDotCaret,
+                    ..
+                }
+        )
+    })
+}
+
+impl Compiler {
+    /// Evaluate the subscripts of `targets` that the source does not size,
+    /// leaving each index list and its width in temporaries.
+    // Cost: O(n), n = nodes of the targets.
+    pub(super) fn size_list_assign_targets(&mut self, targets: &[Expr]) -> SizedTargets {
+        let mut sized = SizedTargets {
+            targets: Vec::with_capacity(targets.len()),
+            widths: Vec::with_capacity(targets.len()),
+        };
+        for (at, target) in targets.iter().enumerate() {
+            let (target, width) = match target {
+                Expr::Index {
+                    target: container,
+                    index,
+                    is_positional,
+                    spelling,
+                } if !sized_by_the_source(index, &written_scalars(&targets[..at])) => {
+                    if reads_again(container) {
+                        self.compile_expr(container);
+                    } else {
+                        let nil = self.code.add_constant(Value::NIL);
+                        self.code.emit(OpCode::LoadConst(nil));
+                    }
+                    self.compile_expr(index);
+                    self.code
+                        .emit(OpCode::ListAssignStep(ListAssignStep::Width {
+                            is_positional: *is_positional,
+                        }));
+                    let width = self.store_list_assign_temp("width").0;
+                    let (_, index) = self.store_list_assign_temp("index");
+                    let target = Expr::Index {
+                        target: container.clone(),
+                        index: Box::new(Expr::Var(index)),
+                        is_positional: *is_positional,
+                        spelling: *spelling,
+                    };
+                    (target, Some(width))
+                }
+                Expr::MultiDimIndex { dimensions, .. } if selects_along_a_dimension(dimensions) => {
+                    self.compile_expr(&Expr::MethodCall {
+                        target: Box::new(target.clone()),
+                        name: crate::symbol::Symbol::intern("elems"),
+                        args: Vec::new(),
+                        modifier: None,
+                        quoted: false,
+                        sugar: false,
+                    });
+                    let width = self.store_list_assign_temp("width").0;
+                    (target.clone(), Some(width))
+                }
+                _ => (target.clone(), None),
+            };
+            sized.targets.push(target);
+            sized.widths.push(width);
+        }
+        sized
+    }
+
+    /// Move the top of the stack into a new temporary; its name constant and
+    /// its name.
+    // Cost: O(1).
+    pub(super) fn store_list_assign_temp(&mut self, what: &str) -> (u32, String) {
+        let name = format!("__mutsu_list_assign_{what}_{}", self.code.constants.len());
+        let idx = self.code.add_constant(Value::str(name.clone()));
+        self.code.emit(OpCode::SetGlobal(idx));
+        self.code.emit(OpCode::Pop);
+        (idx, name)
+    }
+
+    /// Take the values of a target of run-time width from the list in `rest`,
+    /// past the `offset` values the targets before it took, and leave what
+    /// follows them there. Answers the temporary with the values.
+    // Cost: O(1).
+    pub(super) fn take_list_assign_values(
+        &mut self,
+        rest: u32,
+        width: u32,
+        offset: usize,
+    ) -> String {
+        self.code.emit(OpCode::GetGlobal(rest));
+        self.code.emit(OpCode::GetGlobal(width));
+        self.code.emit(OpCode::ListAssignStep(ListAssignStep::Take {
+            offset: offset as u32,
+        }));
+        let (_, value) = self.store_list_assign_temp("value");
+        self.code.emit(OpCode::SetGlobal(rest));
+        self.code.emit(OpCode::Pop);
+        value
+    }
+}
+
+/// Whether `target` can stand in the list on the left of a list assignment.
+pub(super) fn is_list_assign_target(target: &Expr) -> bool {
+    match target {
+        Expr::Var(_)
+        | Expr::ArrayVar(_)
+        | Expr::HashVar(_)
+        | Expr::CodeVar(_)
+        | Expr::Whatever
+        | Expr::Index { .. }
+        | Expr::MultiDimIndex { .. }
+        | Expr::MethodCall { .. }
+        | Expr::DynamicMethodCall { .. } => true,
+        Expr::DoStmt(stmt) => matches!(stmt.as_ref(), Stmt::VarDecl { .. }),
+        _ => is_scalar_list(target),
+    }
+}

@@ -1,4 +1,8 @@
+use super::list_assign_slices::{
+    flatten_scalar_lists, is_list_assign_target, is_scalar_list, target_width,
+};
 use super::*;
+use crate::opcode::ListAssignStep;
 use crate::opcode::compound_store_sites::CompoundStore;
 use crate::symbol::Symbol;
 
@@ -348,14 +352,7 @@ impl Compiler {
                 Some(true) => break, // first slurpy: stop counting
                 _ => {
                     count += match target {
-                        Expr::Index {
-                            index,
-                            is_positional: true,
-                            ..
-                        } => match index.as_ref() {
-                            Expr::ArrayLiteral(items) => items.len().max(1),
-                            _ => 1,
-                        },
+                        Expr::Index { index, .. } => target_width(index),
                         _ => 1,
                     };
                 }
@@ -989,20 +986,7 @@ impl Compiler {
             crate::lvalue_call::classify(name.as_str(), args)
             && args.len() == 3
             && let Expr::ArrayLiteral(targets) = call.callable
-            && targets.iter().all(|t| {
-                matches!(
-                    t,
-                    Expr::Var(_)
-                        | Expr::ArrayVar(_)
-                        | Expr::HashVar(_)
-                        | Expr::CodeVar(_)
-                        | Expr::Whatever
-                        | Expr::Index { .. }
-                        | Expr::MultiDimIndex { .. }
-                        | Expr::MethodCall { .. }
-                        | Expr::DynamicMethodCall { .. }
-                ) || matches!(t, Expr::DoStmt(s) if matches!(s.as_ref(), Stmt::VarDecl { .. }))
-            })
+            && targets.iter().all(is_list_assign_target)
         {
             // ($a, $b, ...) = expr -- list assignment to existing variables
             // Consume the sunk-result flag immediately, before compiling the
@@ -1010,6 +994,10 @@ impl Compiler {
             // used as THIS one's RHS (`($a,$b) = (($c,$d) = ...)`) must not
             // inherit it — its own result value is genuinely consumed here.
             let sunk_result = std::mem::take(&mut self.sunk_list_assign_result);
+            // The value of the assignment keeps the lists of scalars.
+            let written: Vec<Expr> = targets.clone();
+            let sized = self.size_list_assign_targets(&flatten_scalar_lists(targets));
+            let targets = &sized.targets;
             // 1. Compile the RHS and flatten to a list
             self.compile_expr(call.value);
             // The assignment iterates a Seq, which consumes it; a comma list or
@@ -1049,7 +1037,20 @@ impl Compiler {
             let prefix_count = Self::list_assign_prefix_count(targets);
             let snap_name = format!("__mutsu_destructure_snap_{}", self.code.constants.len());
             let snap_idx = self.code.add_constant(Value::str(snap_name.clone()));
-            if prefix_count > 0 {
+            // With a target only the run time can size, the values are taken
+            // from one list that shrinks target by target.
+            let run_time_widths = sized.has_run_time_width();
+            let (tmp_name, snap_name, snap_idx) = if run_time_widths {
+                self.code.emit(OpCode::GetGlobal(tmp_idx));
+                self.code
+                    .emit(OpCode::ListAssignStep(ListAssignStep::Snapshot));
+                self.code.emit(OpCode::SetGlobal(tmp_idx));
+                self.code.emit(OpCode::Pop);
+                (tmp_name.clone(), tmp_name, tmp_idx)
+            } else {
+                (tmp_name, snap_name, snap_idx)
+            };
+            if prefix_count > 0 && !run_time_widths {
                 let slice = Expr::Index {
                     target: Box::new(Expr::Var(tmp_name.clone())),
                     index: Box::new(Expr::ArrayLiteral(
@@ -1074,7 +1075,7 @@ impl Compiler {
             // `$c` is undefined). `seen_slurpy` tracks that tail consumption.
             let mut seen_slurpy = false;
             let mut offset: usize = 0;
-            for target in targets.iter() {
+            for (at, target) in targets.iter().enumerate() {
                 // An inline `my $x` / `my @a` declaration in the LHS list
                 // (`(my $x, my $y) = 1, 2`) declares the variable first, then
                 // behaves exactly like a plain Var/ArrayVar/HashVar target. The
@@ -1100,6 +1101,20 @@ impl Compiler {
                 };
                 let start = self.code.ops.len();
                 match target {
+                    Expr::Index { .. } | Expr::MultiDimIndex { .. }
+                        if !seen_slurpy && let Some(width) = sized.widths[at] =>
+                    {
+                        let value = Expr::Var(self.take_list_assign_values(
+                            tmp_idx,
+                            width,
+                            std::mem::take(&mut offset),
+                        ));
+                        self.compile_expr(&crate::parser::assign_to_target_expr(
+                            target.clone(),
+                            value,
+                        ));
+                        self.code.emit(OpCode::Pop);
+                    }
                     Expr::Var(var_name) | Expr::CodeVar(var_name) => {
                         if seen_slurpy {
                             let nil_idx = self.code.add_constant(Value::NIL);
@@ -1179,17 +1194,10 @@ impl Compiler {
                         is_positional,
                         ..
                     } => {
-                        // A positional slice (`@a[1,2]`) is a multi-item target:
+                        // A slice (`@a[1,2]`, `%h<a b>`) is a multi-item target:
                         // it consumes `width` RHS items and receives them as a
                         // slice. A single-index target consumes one item.
-                        let width = if *is_positional {
-                            match index.as_ref() {
-                                Expr::ArrayLiteral(items) => items.len().max(1),
-                                _ => 1,
-                            }
-                        } else {
-                            1
-                        };
+                        let width = target_width(index);
                         // Read from the decontainerized prefix snapshot while in
                         // the prefix; after a slurpy, keep the raw `tmp` (these
                         // trailing positions are out of the snapshot's range).
@@ -1321,9 +1329,19 @@ impl Compiler {
             // An inline `my $x` target was already declared+assigned in the loop
             // above; read it back as its plain Var/ArrayVar/HashVar so this does
             // NOT re-run the declaration (which would re-initialize it to Nil).
-            let result_targets: Vec<Expr> = targets
+            let mut assigned = targets.iter();
+            let result_targets: Vec<Expr> = written
                 .iter()
+                .map(|t| match t {
+                    Expr::ArrayLiteral(items) if is_scalar_list(t) => {
+                        Expr::ArrayLiteral(assigned.by_ref().take(items.len()).cloned().collect())
+                    }
+                    _ => assigned.next().cloned().unwrap_or(Expr::Whatever),
+                })
                 .filter(|t| !matches!(t, Expr::Whatever))
+                .collect();
+            let result_targets: Vec<Expr> = result_targets
+                .iter()
                 .map(|t| {
                     if let Expr::DoStmt(stmt) = t
                         && let Stmt::VarDecl { name: vn, .. } = stmt.as_ref()

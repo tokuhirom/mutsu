@@ -212,6 +212,7 @@ impl Interpreter {
             OpCode::CoerceToList
             | OpCode::Dup
             | OpCode::ListAssignRhs
+            | OpCode::ListAssignStep(..)
             | OpCode::ListToSeq
             | OpCode::MarkPromiseSink
             | OpCode::MopMacro(..)
