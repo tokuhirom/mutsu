@@ -6937,32 +6937,9 @@ impl Compiler {
     /// which a slang's `statement` action merges into the scope: rakudo binds
     /// it before the block runs, so its `ENTER` phaser can call it (ADR-21813
     /// §2.3). Declaring it first runs nothing.
+    // Cost: O(1).
     pub fn is_enter_hoistable_decl(stmt: &Stmt) -> bool {
-        match stmt {
-            Stmt::VarDecl {
-                has_initializer: false,
-                is_state: false,
-                is_our: false,
-                constant: None,
-                bind: None,
-                where_constraint: None,
-                custom_traits,
-                ..
-            } => custom_traits.is_empty(),
-            Stmt::VarDecl {
-                constant: Some(crate::ast::ConstantSigil::Code),
-                expr: Expr::Literal(_) | Expr::Host(_),
-                type_constraint: None,
-                is_state: false,
-                is_our: false,
-                is_export: false,
-                bind: None,
-                where_constraint: None,
-                custom_traits,
-                ..
-            } => custom_traits.is_empty(),
-            _ => false,
-        }
+        crate::ast::prefix_phaser_decls::is_enter_hoistable_decl(stmt)
     }
 
     pub(super) fn compile_phaser_block_scope(&mut self, stmts: &[Stmt], mode: PhaserBlockResult) {
