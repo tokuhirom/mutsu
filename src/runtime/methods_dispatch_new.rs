@@ -1385,16 +1385,8 @@ impl Interpreter {
                 }
             }
         }
-        let secs = crate::value::current_time_secs_f64() + timezone as f64;
-        let total_i = secs.floor() as i64;
-        let frac = secs - total_i as f64;
-        let day_secs = total_i.rem_euclid(86400);
-        let epoch_days = (total_i - day_secs) / 86400;
-        let (y, m, d) = temporal::epoch_days_to_civil(epoch_days);
-        let h = day_secs / 3600;
-        let mi = (day_secs % 3600) / 60;
-        let s = (day_secs % 60) as f64 + frac;
-        let dt = temporal::make_datetime(y, m, d, h, mi, s, timezone);
+        let now = Value::num(crate::value::current_time_secs_f64());
+        let dt = temporal::make_datetime(temporal::posix_to_datetime(now, timezone));
         let formatter_arg = formatter.clone();
         let dt = temporal::with_formatter(dt, formatter);
         if class_name.as_str() != "DateTime" {

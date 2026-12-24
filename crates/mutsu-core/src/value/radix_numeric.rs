@@ -275,11 +275,11 @@ pub fn coerce_to_numeric(val: Value) -> Value {
             attributes,
             ..
         } if class_name == crate::sym!("DateTime") => {
-            let (y, mo, d, h, mi, s, tz) =
-                crate::value::temporal_core::datetime_attrs(&(attributes).as_map());
-            Value::num(crate::value::temporal_core::datetime_to_posix(
-                y, mo, d, h, mi, s, tz,
-            ))
+            let parts = crate::value::temporal_core::datetime_attrs(&(attributes).as_map());
+            // `DateTime.Numeric` is its Instant: a leap second counts.
+            crate::value::temporal_second::seconds_of_nanos(
+                crate::value::temporal_second::datetime_to_tai_nanos(&parts),
+            )
         }
         // A user class inheriting Int or Num carries its native payload in the
         // same reserved attribute used by `to_int` and display.  Keep

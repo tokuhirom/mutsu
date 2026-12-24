@@ -761,6 +761,7 @@ mod str_numeric_failure;
 pub mod supply_class;
 mod sync_cell;
 pub mod temporal_core;
+pub mod temporal_second;
 pub mod to_list;
 mod to_list_range;
 pub mod type_name;

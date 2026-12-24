@@ -410,12 +410,11 @@ pub(crate) fn pure_smart_match(left: &Value, right: &Value) -> Option<bool> {
                     ValueView::Instance { attributes: ra, .. },
                 ) = (left.view(), right.view())
             {
-                use crate::value::temporal_core::{datetime_attrs, datetime_to_posix};
-                let (y, mo, d, h, mi, s, tz) = datetime_attrs(&la.as_map());
-                let (ry, rmo, rd, rh, rmi, rs, rtz) = datetime_attrs(&ra.as_map());
+                use crate::value::temporal_core::datetime_attrs;
+                use crate::value::temporal_second::datetime_to_tai_nanos;
                 return Some(
-                    datetime_to_posix(y, mo, d, h, mi, s, tz)
-                        == datetime_to_posix(ry, rmo, rd, rh, rmi, rs, rtz),
+                    datetime_to_tai_nanos(&datetime_attrs(&la.as_map()))
+                        == datetime_to_tai_nanos(&datetime_attrs(&ra.as_map())),
                 );
             }
             Some(left.eqv(right))

@@ -1,6 +1,9 @@
 //! Date, Instant, and Duration arithmetic helpers.
 
 use super::rat::to_big_rat_parts;
+use crate::value::temporal_second::{
+    DateTimeParts, datetime_to_tai_nanos, seconds_of_nanos, tai_nanos_to_datetime,
+};
 use crate::value::{Value, ValueView, make_big_rat_arith};
 use num_traits::{FromPrimitive, Zero};
 
@@ -115,18 +118,10 @@ pub(crate) fn value_sub(a: Value, b: Value) -> Value {
     )
 }
 
-pub(crate) fn instance_duration_value(value: &Value) -> Option<f64> {
-    match value.view() {
-        ValueView::Instance {
-            class_name,
-            attributes,
-            ..
-        } if class_name == crate::sym!("Duration") => attributes
-            .as_map()
-            .get(crate::sym!("value"))
-            .and_then(crate::runtime::to_float_value),
-        _ => None,
-    }
+/// Whether `value` is a `Duration`.
+// Cost: O(1).
+pub(crate) fn is_duration(value: &Value) -> bool {
+    instance_duration_raw_value(value).is_some()
 }
 
 /// Return the raw stored `value` of a Duration instance (a Rational), if any.
@@ -150,9 +145,7 @@ pub(crate) fn make_duration_from_value(val: Value) -> Value {
     Value::make_instance(crate::sym!("Duration"), attrs)
 }
 
-pub(crate) fn instance_datetime_parts(
-    value: &Value,
-) -> Option<(i64, i64, i64, i64, i64, f64, i64)> {
+pub(crate) fn instance_datetime_parts(value: &Value) -> Option<DateTimeParts> {
     match value.view() {
         ValueView::Mixin(inner, _) => instance_datetime_parts(inner),
         ValueView::Instance { attributes, .. }
@@ -172,14 +165,20 @@ pub(crate) fn instance_datetime_parts(
     }
 }
 
+/// `original`, whose fields are `parts`, moved by `nanos` nanoseconds.
+// Cost: O(a + l), a = attributes of the instance, l = leap seconds (a table of
+// 28).
+pub(super) fn shift_datetime(original: &Value, parts: &DateTimeParts, nanos: i128) -> Value {
+    let moved = tai_nanos_to_datetime(datetime_to_tai_nanos(parts) + nanos, parts.6);
+    rebuild_datetime_like(original, moved)
+}
+
 /// Build a new DateTime-shaped instance for an arithmetic result while
 /// retaining the operand's concrete class and any subclass attributes.
 /// DateTime arithmetic is defined in terms of cloning the receiver, so a
 /// `DateTime` subclass (for example `Interval`) must remain that subclass.
-pub(crate) fn rebuild_datetime_like(
-    original: &Value,
-    parts: (i64, i64, i64, i64, i64, f64, i64),
-) -> Value {
+fn rebuild_datetime_like(original: &Value, parts: DateTimeParts) -> Value {
+    let epoch_secs = crate::value::temporal_core::datetime_to_posix(&parts);
     let (year, month, day, hour, minute, second, timezone) = parts;
     let mixin_state = match original.view() {
         ValueView::Mixin(_, mixins) => Some(mixins.clone()),
@@ -202,12 +201,8 @@ pub(crate) fn rebuild_datetime_like(
     attrs.insert("day", Value::int(day));
     attrs.insert("hour", Value::int(hour));
     attrs.insert("minute", Value::int(minute));
-    attrs.insert("second", Value::num(second));
+    attrs.insert("second", second.value().clone());
     attrs.insert("timezone", Value::int(timezone));
-    let epoch_days = crate::builtins::methods_0arg::temporal::civil_to_epoch_days(year, month, day);
-    let epoch_secs =
-        epoch_days as f64 * 86_400.0 + hour as f64 * 3_600.0 + minute as f64 * 60.0 + second
-            - timezone as f64;
     attrs.insert("epoch", Value::num(epoch_secs));
     // Rakudo builds the sum from the Instant (`self.new($instant, :timezone)`),
     // which does not pass the formatter along: `~($dt + $dur)` is ISO.
@@ -273,8 +268,8 @@ pub(crate) fn posix_to_tai(posix: &Value, prefer_leap_second: bool) -> Value {
 // Cost: O(L), L = leap-second table entries.
 pub(crate) fn tai_from_posix(posix: &Value, prefer_leap_second: bool) -> Value {
     let f = crate::runtime::to_float_value(posix).unwrap_or(0.0);
-    let mut leap = crate::value::temporal_core::leap_seconds_at(f);
-    if prefer_leap_second && crate::value::temporal_core::follows_leap_second(f) {
+    let mut leap = crate::value::temporal_core::leap_seconds_at(f.floor() as i64);
+    if prefer_leap_second && crate::value::temporal_core::follows_leap_second(f.floor() as i64) {
         leap -= 1;
     }
     if let ValueView::Int(i) = posix.view()
@@ -304,7 +299,7 @@ pub(crate) fn value_add(a: Value, b: Value) -> Value {
 /// numified first when it is not a number (`Instant + "0.5"`, `$d + True`):
 /// rakudo numifies it and keeps the temporal type, where the plain numeric
 /// fallback would have answered a Rat (#20562). Any other pair is returned
-/// unchanged.
+/// unchanged. A DateTime beside a number is its Instant (`$dt + 1.25`).
 // Cost: O(n), n = length of a Str operand to numify; O(1) otherwise.
 pub(super) fn numify_beside_temporal(left: Value, right: Value) -> (Value, Value) {
     let temporal =
@@ -318,5 +313,25 @@ pub(super) fn numify_beside_temporal(left: Value, right: Value) -> (Value, Value
         let left = crate::runtime::coerce_to_numeric(left);
         return (left, right);
     }
+    let number = |v: &Value| !matches!(v.view(), ValueView::Instance { .. }) && v.is_numeric();
+    if number(&right)
+        && let Some(parts) = instance_datetime_parts(&left)
+    {
+        return (instant_of(&parts), right);
+    }
+    if number(&left)
+        && let Some(parts) = instance_datetime_parts(&right)
+    {
+        return (left, instant_of(&parts));
+    }
     (left, right)
+}
+
+/// The `Instant` a `DateTime`'s fields name.
+// Cost: O(l), l = leap seconds (a table of 28).
+fn instant_of(parts: &DateTimeParts) -> Value {
+    let mut attrs = std::collections::HashMap::new();
+    let seconds = seconds_of_nanos(datetime_to_tai_nanos(parts));
+    attrs.insert("value".to_string(), seconds);
+    Value::make_instance(crate::sym!("Instant"), attrs)
 }

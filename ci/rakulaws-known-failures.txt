@@ -103,9 +103,6 @@ both	S02-types/arrays-more	the exception for an index that is Inf or NaN is an X
 #23522	S02-types/hash-cases	a capture taken by |args, kept, and passed on
 #23522	S02-types/hash-cases	a pair made in four ways, taken apart in each way
 #23522	S02-types/hash-cases	asking an empty capture for a key
-#23515	S02-types/instant	Instants order as their times do
-#23515	S02-types/instant	a Duration is a Real that does arithmetic
-#23515	S02-types/instant	an Instant is made from POSIX time and gives it back
 #23527	S02-types/list	a lazy list is lazy, and its prefix is the eager one's
 #23527	S02-types/list	setting elems by a slice and by a whatever
 #23527	S02-types/list	xx repeats the list
@@ -284,7 +281,6 @@ both	S03-feeds/double	f(<== LIST) is f with the elements as its arguments
 #23505	S03-metaops/lazy-and-assigning	[Z<] asks of each column whether it rises
 #23505	S03-metaops/reduce-edges	[\X~] and [\Z~] give what the first one, two and three lists come to; one list is joined by itself
 #23505	S03-metaops/reduce-edges	[\minmax] gives the range seen so far
-#23505	S03-metaops/reduce-edges	an operator that has no meaning with three sides is not a reduction operator
 #23505	S03-metaops/thunking	R with a short-circuit operator takes its left side only when the right does not decide
 #23505	S03-metaops/thunking	X and Z with a short-circuit operator take a right side only when the left does not decide
 #23505	S03-metaops/thunking	[Zop] takes from the second list only what the first leaves open
@@ -1493,37 +1489,5 @@ both	S32-str/sprintf	%e has one digit before the point, also when rounding carri
 #23571	S32-str/sprintf-flags	%g and %G: so many digits that count, the e form below 0.0001 and from the precision up
 both	S32-str/sprintf-flags	%g has no exponent from 0.0001 up, also with few digits
 both	S32-str/sprintf-flags	a mantissa that rounds up to ten is one, with the next power
-#23515	S32-temporal/DateTime	Duration arithmetic is the arithmetic of its seconds
-#23515	S32-temporal/DateTime	a fraction of a second is written with six digits
-#23515	S32-temporal/DateTime	a leap second lies between 23:59:59 and the next midnight
-#23515	S32-temporal/DateTime	a second with a fraction
-both	S32-temporal/DateTime	a second with a fraction, before 1970
-#23515	S32-temporal/calendar	DateTime.truncated-to is midnight of the truncated Date
-#23515	S32-temporal/constructors	DateTime.now takes a zone and a formatter
-#23515	S32-temporal/constructors	a Date keeps its formatter
-#23515	S32-temporal/constructors	a Duration can be Inf, -Inf or NaN, and its tai is a rational
-#23515	S32-temporal/constructors	a Duration without a value is zero, and modulo zero dies
-#23515	S32-temporal/constructors	a day that does not exist is refused by every constructor
-#23515	S32-temporal/constructors	a string of another shape is refused
-#23515	S32-temporal/constructors	a string that is not a day is no Date
-#23515	S32-temporal/constructors	a time of day that does not exist is refused by every constructor
-#23515	S32-temporal/constructors	a zone of 60 minutes or more past the hour is out of range
-#23515	S32-temporal/constructors	clone of a Date moves one field, if the day is there
-#23515	S32-temporal/constructors	new with nothing, or with a number and a name it does not know, dies
-#23515	S32-temporal/constructors	nothing of a DateTime or a Date can be assigned
-#23515	S32-temporal/constructors	t and z may be small
-#23515	S32-temporal/edges	a Date and a DateTime of a far year are exact, written with the sign of the year
-#23515	S32-temporal/edges	a huge POSIX time
-#23515	S32-temporal/edges	a huge number of days or years moves the date exactly
-#23515	S32-temporal/edges	minus, plus and the Unicode minus with a fractional Duration, in other zones
-#23515	S32-temporal/edges	the difference of two Instants keeps the fraction, whatever the zones
-both	S32-temporal/juliandate	a Julian date cut to its decimals, and the moment it stands for: there and back
-#23515	S32-temporal/juliandate	day-fraction is the part of the day gone by
-#23515	S32-temporal/juliandate	the moment of a time of day, made of its fields, is the moment of its day and the part of it gone by
-#23515	S32-temporal/moments	a leap second in a zone of any size, given as any kind of number
-#23515	S32-temporal/moments	every constructor keeps a fraction of a second
-#23515	S32-temporal/moments	minus, plus and the Unicode minus count the leap seconds between, in any two zones
 both	S32-temporal/moments	times gives the seconds of work of the program, user and system, which only grow
-#23515	S32-temporal/moments	two Instants are as far apart as their POSIX times and the leap seconds between them
-#23515	S32-temporal/moments	two moments are ordered in time, whatever their zones, with a leap second between its neighbours
 both	S32-trig/hyperbolic	near zero sinh, tanh, asinh and atanh are x

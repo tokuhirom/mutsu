@@ -118,11 +118,7 @@ impl Interpreter {
                     use crate::builtins::methods_0arg::temporal::{
                         datetime_attrs, datetime_to_posix,
                     };
-                    let (year, month, day, hour, minute, second, timezone) =
-                        datetime_attrs(&(attributes).as_map());
-                    Some(datetime_to_posix(
-                        year, month, day, hour, minute, second, timezone,
-                    ))
+                    Some(datetime_to_posix(&datetime_attrs(&(attributes).as_map())))
                 }
                 _ => crate::runtime::system_introspect::seconds_from_value(arg.clone()),
             },

@@ -1046,9 +1046,8 @@ impl Value {
                     && attributes.contains_key("second")
                     && attributes.contains_key("timezone") =>
             {
-                let (y, mo, d, h, mi, s, tz) =
-                    crate::value::temporal_core::datetime_attrs(&(attributes).as_map());
-                crate::value::temporal_core::format_datetime(y, mo, d, h, mi, s, tz)
+                let parts = crate::value::temporal_core::datetime_attrs(&(attributes).as_map());
+                crate::value::temporal_core::format_datetime(&parts)
             }
             ValueView::Instance {
                 class_name,
