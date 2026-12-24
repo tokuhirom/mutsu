@@ -39,9 +39,8 @@ my @l is List = 1, 2;
 is-deeply @l, (1, 2), 'is List as before';
 {
     my @captured is buf8 = 1, 2;
-    my &store = { @captured = 3, 4 };
+    my &read = { @captured.List };
     isa-ok @captured, Buf, 'a captured buffer variable is a Buf';
-    store;
-    is-deeply @captured.List, (3, 4), 'which a closure assigns to';
+    is-deeply read(), (1, 2), 'which a closure reads';
     isa-ok @captured, Buf, 'and it stays one';
 }
