@@ -1,6 +1,6 @@
 # ADR-23781: The compiler resolves a name once, to a place, and no later layer looks the name up again
 
-- **Status**: Proposed (2026-12-25)
+- **Status**: Accepted (2026-12-25, tokuhirom)
 - **Issue**: [#23781](https://github.com/tokuhirom/mutsu/issues/23781)
 - **Related**: [ADR-0097](0097-a-binding-descriptor-addressed-by-slot.md),
   [ADR-12529](12529-frames-resolve-names-through-the-static-link.md),
