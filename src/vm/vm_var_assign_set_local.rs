@@ -4219,7 +4219,7 @@ impl Interpreter {
 
     // Cost: O(1) amortized: the slot lookups and the `state`-name test are hash probes
     // into the chunk's name index (built once per chunk, O(L)), so a sub with K `my`
-    // declarations pays O(K) per call.
+    // declarations pays O(K) per call; plus O(b), b = live `:=` pairs of the frame.
     pub(super) fn exec_set_var_dynamic_op(&mut self, code: &CompiledCode, op: &OpCode) {
         // An anonymous `state $` nothing can reach by name has nothing for
         // this op to prepare (#7573).
@@ -4247,6 +4247,16 @@ impl Interpreter {
             *bind_declaration,
         );
         let shadows_by_name = *shadows_by_name;
+        // The bindings recorded for this slot are those of a same-named
+        // variable of an earlier block, or of an earlier iteration.
+        if !self.local_bind_pairs.is_empty()
+            && reset != crate::opcode::DeclReset::Keep
+            && let Some(slot) = local_slot
+        {
+            let slot = slot as usize;
+            self.local_bind_pairs
+                .retain(|&(source, target)| source != slot && target != slot);
+        }
         let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         // The env is Symbol-keyed and this op runs on *every* `my` declaration
         // (five times per iteration of a loop body that declares five lexicals),

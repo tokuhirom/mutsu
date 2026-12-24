@@ -335,6 +335,7 @@ impl Compiler {
         // so its positions would not be the arguments' indices.
         let out_of_band_ok = lazy_named_ok && deferred_slips.is_empty();
         let mut named_entries: Vec<crate::opcode::NamedArgEntry> = Vec::new();
+        self.expect_late_writes_in(args);
         for (i, arg) in args.iter().enumerate() {
             if self.compile_deferred_slip(&deferred_slips, i, arg) {
                 continue;
@@ -1095,6 +1096,7 @@ impl Compiler {
         let immutable_topic_cb = self.method_binds_immutable_topic(target, &mname);
         let positional_indices = Self::arg_positional_indices(args);
         let deferred_slips = Self::deferred_slips(args);
+        self.expect_late_writes_in(args);
         for (i, arg) in args.iter().enumerate() {
             if self.compile_deferred_slip(&deferred_slips, i, arg) {
                 continue;
@@ -1296,6 +1298,7 @@ impl Compiler {
         // ADR-0054 S3: bake `|EXPR` positions before compiling the args
         // themselves, matching `compile_expr_method_on_var`/`_generic`.
         let arg_sources_idx = self.add_arg_sources_constant(args);
+        self.expect_late_writes_in(args);
         for arg in args {
             self.compile_method_arg(arg);
         }
@@ -1384,6 +1387,7 @@ impl Compiler {
         // ADR-0054 S3: bake `|EXPR` positions before compiling the args
         // themselves, matching the scalar `CallMethod`/`CallMethodMut` sites.
         let arg_sources_idx = self.add_arg_sources_constant(args);
+        self.expect_late_writes_in(args);
         for arg in args {
             self.compile_method_arg(arg);
         }
@@ -1430,6 +1434,7 @@ impl Compiler {
         // ADR-0054 S3: bake `|EXPR` positions before compiling the args
         // themselves, matching the scalar `CallMethod`/`CallMethodMut` sites.
         let arg_sources_idx = self.add_arg_sources_constant(args);
+        self.expect_late_writes_in(args);
         for arg in args {
             self.compile_method_arg(arg);
         }

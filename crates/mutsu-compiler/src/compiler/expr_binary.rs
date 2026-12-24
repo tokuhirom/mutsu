@@ -284,6 +284,9 @@ impl Compiler {
                     return;
                 }
                 // `current` is the leftmost non-matching operand
+                if let Some(first) = operands.last() {
+                    self.expect_late_writes(&[current, first]);
+                }
                 self.compile_expr(current);
                 // Operands were collected right-to-left, reverse to emit
                 // left-to-right
@@ -894,6 +897,7 @@ impl Compiler {
                 return;
             }
             let native_unsigned = self.native_int_binary_mode(left, right, &opcode);
+            self.expect_late_writes(&[left, right]);
             self.compile_expr(left);
             let left_call = self.last_call_func_ip();
             // `but`/`does` with a role initializer (`X but R(v)`, `99 does
@@ -947,6 +951,7 @@ impl Compiler {
         } else if let TokenKind::Ident(name) = op
             && matches!(name.as_str(), "~&" | "~|" | "~^")
         {
+            self.expect_late_writes(&[left, right]);
             self.compile_expr(left);
             self.compile_expr(right);
             self.reread_late_written_left(left, right);
@@ -958,6 +963,7 @@ impl Compiler {
                 modifier_idx: None,
             });
         } else {
+            self.expect_late_writes(&[left, right]);
             self.compile_expr(left);
             self.compile_expr(right);
             self.reread_late_written_left(left, right);

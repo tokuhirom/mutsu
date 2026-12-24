@@ -600,6 +600,9 @@ impl Compiler {
         arg: &Expr,
         compile: &dyn Fn(&mut Self, &Expr),
     ) -> bool {
+        if self.compile_late_cell(arg) {
+            return true;
+        }
         if let Some(source) = self.symbolic_container_source(arg) {
             self.compile_choice_arg_arm(callee, positional, below, &source, compile);
             return true;

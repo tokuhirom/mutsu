@@ -4509,6 +4509,16 @@ impl Interpreter {
                 }
                 *ip += 1;
             }
+
+            // Cost: O(1).
+            OpCode::DecontBelow(n) => {
+                if let Some(entry) = self.stack.iter_mut().nth_back(*n as usize)
+                    && entry.is_container_ref()
+                {
+                    *entry = std::mem::replace(entry, Value::NIL).into_deref();
+                }
+                *ip += 1;
+            }
             // Cost: see `Interpreter::list_assign_source`.
             OpCode::ListAssignRhs => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);

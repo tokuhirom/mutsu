@@ -2242,6 +2242,7 @@ impl Compiler {
                 } else {
                     let arity = args.len() as u32;
                     let arg_sources_idx = self.add_arg_sources_constant(args);
+                    self.expect_late_writes_in(args);
                     for arg in args {
                         self.note_slip_argument(arg);
                         self.compile_expr(arg);
@@ -2419,6 +2420,7 @@ impl Compiler {
             } else {
                 let arity = args.len() as u32;
                 let arg_sources_idx = self.add_arg_sources_constant(args);
+                self.expect_late_writes_in(args);
                 for arg in args {
                     self.note_slip_argument(arg);
                     self.compile_expr(arg);
@@ -2471,6 +2473,7 @@ impl Compiler {
                 let callee_name = name.resolve();
                 // A slip flattens once the arguments after it ran (#19135).
                 let deferred_slips = Self::deferred_slips(args);
+                self.expect_late_writes_in(args);
                 for (i, arg) in args.iter().enumerate() {
                     if self.compile_deferred_slip(&deferred_slips, i, arg) {
                         continue;
@@ -2572,6 +2575,7 @@ impl Compiler {
                 // (`$c.v.snitch = 9`) must hand the callee the attribute's
                 // container, not a copy of its value.
                 let accessor_ref_invocant = Self::lvalue_invocant_wants_accessor_ref(*name, args);
+                self.expect_late_writes_in(args);
                 for (i, arg) in args.iter().enumerate() {
                     // `start` keeps marking EVERY argument escaping, exactly as
                     // before; other calls mark only a closure literal.

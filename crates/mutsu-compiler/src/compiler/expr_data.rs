@@ -673,6 +673,7 @@ impl Compiler {
                 if let Expr::ArrayLiteral(items) = &elems[0] {
                     // A slip flattens once the elements after it ran (#19135).
                     let deferred_slips = Self::deferred_slips(items);
+                    let late = s.expect_late_writes_in(items);
                     for (i, item) in items.iter().enumerate() {
                         if !s.compile_deferred_slip(&deferred_slips, i, item) {
                             s.compile_expr(item);
@@ -683,6 +684,7 @@ impl Compiler {
                         s.reread_late_written_operands(&operands, |s, item, _| {
                             s.compile_expr(item)
                         });
+                        s.emit_late_values(&late, items.len());
                     }
                     s.emit_deferred_list_slips(&deferred_slips);
                     s.code.emit(OpCode::MakeRealArray(items.len() as u32));
@@ -708,6 +710,7 @@ impl Compiler {
                 }
             } else {
                 let deferred_slips = Self::deferred_slips(elems);
+                let late = s.expect_late_writes_in(elems);
                 for (i, elem) in elems.iter().enumerate() {
                     if !s.compile_deferred_slip(&deferred_slips, i, elem) {
                         s.compile_expr(elem);
@@ -716,6 +719,7 @@ impl Compiler {
                 if deferred_slips.is_empty() {
                     let operands: Vec<&Expr> = elems.iter().collect();
                     s.reread_late_written_operands(&operands, |s, elem, _| s.compile_expr(elem));
+                    s.emit_late_values(&late, elems.len());
                 }
                 s.emit_deferred_list_slips(&deferred_slips);
                 if single_with_trailing_comma {

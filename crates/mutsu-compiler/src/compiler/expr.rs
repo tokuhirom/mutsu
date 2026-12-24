@@ -49,6 +49,9 @@ impl Compiler {
     }
 
     pub(super) fn compile_expr(&mut self, expr: &Expr) {
+        if self.compile_late_cell(expr) {
+            return;
+        }
         self.expr_depth += 1;
         if self.implicit_underscore || self.implicit_named_underscore {
             self.note_implicit_slurpy_read(expr);

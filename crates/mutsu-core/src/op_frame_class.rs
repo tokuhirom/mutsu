@@ -82,6 +82,7 @@ impl OpCode {
             | OpCode::JumpIfTrue(..)
             | OpCode::Dup
             | OpCode::ReplaceBelow(..)
+            | OpCode::DecontBelow(..)
             | OpCode::Pop
             | OpCode::Return => FrameOpClass::Pure,
             OpCode::GetLocal(..) | OpCode::ReadonlyParamLocal(..) => FrameOpClass::LocalRead,

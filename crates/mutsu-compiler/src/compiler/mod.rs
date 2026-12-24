@@ -2123,6 +2123,9 @@ pub struct Compiler {
     /// them ([`late_writes`]), scanned once per unit and shared with every
     /// nested compiler.
     unit_writes: std::sync::Arc<late_writes::UnitWrites>,
+    /// The operands [`Self::expect_late_writes`] noted, by address, until they
+    /// are compiled.
+    late_cells: Vec<*const Expr>,
     /// The enclosing routines' [`Self::readonly_scalar_params`], seen by a nested
     /// closure body: a captured readonly parameter stays one there (#14209).
     enclosing_readonly_scalar_params: std::collections::HashSet<String>,
@@ -2746,6 +2749,7 @@ impl Compiler {
             with_tmp_sources: std::collections::HashMap::new(),
             rebound_scalars: Default::default(),
             unit_writes: Default::default(),
+            late_cells: Vec::new(),
             enclosing_readonly_scalar_params: std::collections::HashSet::new(),
             constant_vars_in_scope: std::collections::HashSet::new(),
             lexical_type_shadows: std::collections::HashSet::new(),

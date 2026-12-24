@@ -1885,6 +1885,7 @@ impl Compiler {
             let positional_indices = Self::arg_positional_indices(args);
             // A slip flattens once the arguments after it ran (#19135).
             let deferred_slips = Self::deferred_slips(args);
+            self.expect_late_writes_in(args);
             for (i, arg) in args.iter().enumerate() {
                 if self.compile_deferred_slip(&deferred_slips, i, arg) {
                     continue;
@@ -1960,6 +1961,7 @@ impl Compiler {
                     self.code.emit(OpCode::ContainerizePair);
                 }
             }
+            self.reread_late_written_args(None, args, &deferred_slips);
             self.emit_deferred_slip_args(&deferred_slips, args, |_| {
                 crate::opcode::RwArgCallee::CodeVar {
                     name_idx: code_var_idx,
@@ -1988,6 +1990,7 @@ impl Compiler {
             let arg_sources_idx = self.add_arg_sources_constant(&source_args);
             let positional_indices = Self::arg_positional_indices(args);
             let deferred_slips = Self::deferred_slips(args);
+            self.expect_late_writes_in(args);
             for (i, arg) in args.iter().enumerate() {
                 if self.compile_deferred_slip(&deferred_slips, i, arg) {
                     continue;
@@ -2045,6 +2048,7 @@ impl Compiler {
                     self.code.emit(OpCode::ContainerizePair);
                 }
             }
+            self.reread_late_written_args(None, args, &deferred_slips);
             self.emit_deferred_slip_args(&deferred_slips, args, |_| {
                 crate::opcode::RwArgCallee::Code
             });
