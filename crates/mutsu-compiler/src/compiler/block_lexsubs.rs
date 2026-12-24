@@ -55,8 +55,8 @@ impl Compiler {
     }
 
     /// The name of a declaration a closure may read as a lexical binding: a
-    /// `sub` or `multi` with a plain identifier name that no builtin answers
-    /// to, not `our`-scoped, exported, or carrying a user
+    /// `sub` or `multi` with a plain identifier name,
+    /// not `our`-scoped, exported, or carrying a user
     /// trait or alternate signatures. Anything else keeps the by-name
     /// dispatch. A `multi`'s binding is its family's dispatcher value, which
     /// holds every candidate visible at the block, an outer scope's included
@@ -102,13 +102,13 @@ impl Compiler {
         Self::plain_lexsub_ident(*name).then_some(*name)
     }
 
-    /// Whether `name` is a plain identifier that no builtin answers to.
+    /// Whether `name` is a plain identifier. A builtin's name counts: past the
+    /// block the call would reach the builtin instead (#23668).
     fn plain_lexsub_ident(name: Symbol) -> bool {
         name.with_str(|n| {
             n.starts_with(|c: char| c.is_alphabetic() || c == '_')
                 && n.chars()
                     .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '\''))
-                && !crate::builtin_functions::is_builtin_function(n)
         })
     }
 
