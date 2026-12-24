@@ -109,7 +109,7 @@ impl Compiler {
                     // lexical scope -- see `compile_synthetic_block_inline`.
                     // A genuine `Stmt::Block` is a real scope and keeps
                     // resetting normally (the `else` branch below).
-                    self.compile_synthetic_block_inline(inner);
+                    self.compile_sequence_value(stmt);
                 } else {
                     self.compile_block_inline(inner);
                 }
@@ -427,7 +427,7 @@ impl Compiler {
                             // `stmt` is a `SyntheticBlock` here (the other arm
                             // of this match) — see
                             // `compile_synthetic_block_inline`.
-                            self.compile_synthetic_block_inline(inner);
+                            self.compile_sequence_value(stmt);
                         }
                         self.pop_dynamic_scope_lexical(saved);
                         return;
