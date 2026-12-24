@@ -26,11 +26,10 @@ The rules:
 - Each issue carries the marker `<!-- eco-sweep-dist: KIND:DIST -->` and the
   `eco-sweep` label; that pair is how the next run finds it, so no state is
   kept in the repository.
-- A failing distribution with no open issue gets one (labels `todo:ticket`,
-  `ecosystem`, `lane:core`, `tier:S`, `eco-sweep`), up to `--max-new` per
-  run. A sweep cannot tell which code a failing distribution touches, so the
-  lane is the default `lane:core` from docs/lanes.md; triage moves it. One that already has an issue gets a comment only when what fails
-  changed (status, failing files or first failures).
+- A failing distribution with no open issue gets one (labels `bug`,
+  `ecosystem`, `tier:S`, `eco-sweep`), up to `--max-new` per run. One that
+  already has an issue gets a comment only when what fails changed (status,
+  failing files or first failures).
 - An open issue whose distribution is now green, excluded, or no longer in the
   ledger is closed with a comment.
 - A failing distribution whose issue was closed after the measured mutsu commit
@@ -64,10 +63,7 @@ EXCLUDE_LIST = os.path.join(REPO, "ecosystem", "exclude.txt")
 
 FAILING = ("red", "partial", "blocked_load")
 LABEL = "eco-sweep"
-# The lane must be one docs/lanes.md lists, or scripts/next-issue never
-# offers the issue (#22975); the self-test checks it.
-LABELS = ["todo:ticket", "ecosystem", "lane:core", "tier:S", LABEL]
-LANES_DOC = os.path.join(REPO, "docs", "lanes.md")
+LABELS = ["bug", "ecosystem", "tier:S", LABEL]
 MARKER = re.compile(r"<!-- eco-sweep-dist: (\w+):(.+?) -->")
 SIG = re.compile(r"<!-- eco-sweep-sig: ([0-9a-f]+) -->")
 FOOTER = "\n\n---\n_Filed by `scripts/ecosystem-sweep-issues.py` at the end of a sweep._\n"
@@ -351,12 +347,6 @@ def _self_test() -> int:
         nonlocal failures
         print(("ok    " if cond else "FAIL  ") + name)
         failures += 0 if cond else 1
-
-    with open(LANES_DOC, encoding="utf-8") as f:
-        listed = set(re.findall(r"^\| \d+ \| `(lane:[\w-]+)`", f.read(), re.M))
-    for label in LABELS:
-        if label.startswith("lane:"):
-            check(f"{label} is a lane docs/lanes.md lists", label in listed)
 
     def rec(dist, status, first="boom", version="1"):
         files = [{"path": "t/a.t", "cmp": "parity", "mutsu": {}, "raku": {}}]

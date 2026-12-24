@@ -478,7 +478,11 @@ impl Interpreter {
             if known_direct {
                 return None;
             }
-            return self.type_alias_target(constraint);
+            return self.type_alias_target(constraint).or_else(|| {
+                let (base, smiley) = crate::runtime::types::strip_type_smiley(constraint);
+                self.type_of_lexical_package(base)
+                    .map(|full| format!("{full}{}", smiley.unwrap_or("")))
+            });
         }
         // A compound name relative to the running package: `module Core {
         // role A::Item { method m(A::Item:D $x) } }` registers
