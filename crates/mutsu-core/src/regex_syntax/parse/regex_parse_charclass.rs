@@ -1054,7 +1054,45 @@ impl RegexParser<'_> {
 
     /// Parse combined character class like `+ xdigit - lower` or `+ :HexDigit - :Upper`.
     /// Also handles bracket classes: `+ [a..z] - [aeiou]`.
+    // Cost: O(n), n = bytes of `input`.
     pub fn parse_combined_class(&self, input: &str, mode: RegexParseMode) -> Option<RegexAtom> {
+        let mut refused = Vec::new();
+        let class = self.parse_class_parts(input, mode, &mut refused)?;
+        if refused.is_empty() {
+            return Some(class);
+        }
+        // `<-ws>`: a character where the rule does not match.
+        let tokens: Vec<RegexToken> = refused
+            .into_iter()
+            .map(|rule| RegexAtom::Lookaround {
+                pattern: RegexPattern::single_token(RegexAtom::Named(format!(".{rule}").into())),
+                negated: true,
+                is_behind: false,
+            })
+            .chain(std::iter::once(class))
+            .flat_map(|atom| RegexPattern::single_token(atom).tokens)
+            .collect();
+        Some(RegexAtom::Group(RegexPattern::from_syntax(
+            RegexPatternSyntax {
+                tokens,
+                anchor_start: false,
+                anchor_end: false,
+                ignore_case: false,
+                ignore_mark: false,
+                exact_mark: false,
+            },
+        )))
+    }
+
+    /// [`Self::parse_combined_class`] without the rules it takes away
+    /// (`-ws`, `-wb`), which are no single character and go to `refused`.
+    // Cost: as there.
+    fn parse_class_parts(
+        &self,
+        input: &str,
+        mode: RegexParseMode,
+        refused: &mut Vec<String>,
+    ) -> Option<RegexAtom> {
         let mut positive_items: Vec<ClassItem> = Vec::new();
         let mut negative_items: Vec<ClassItem> = Vec::new();
         // Positive user-defined grammar-token names (e.g. `+name-sep`) that must be
@@ -1209,6 +1247,10 @@ impl RegexParser<'_> {
                     // forms: positive tokens become subrule alternation branches,
                     // a negated token keeps the single-char CompositeClass
                     // negation (all the enumerated-class negative form supports).
+                    if !adding && is_whole_rule && !overrides_builtin {
+                        refused.push(class_name.to_string());
+                        continue;
+                    }
                     let fold = if is_grammar_token && mode == RegexParseMode::Match {
                         self.token_class_fold(class_name)
                     } else {
@@ -1296,6 +1338,7 @@ impl RegexParser<'_> {
             && negative_items.is_empty()
             && subrule_branches.is_empty()
             && inline_branches.is_empty()
+            && refused.is_empty()
         {
             return None;
         }
@@ -1305,7 +1348,8 @@ impl RegexParser<'_> {
                 // A negated user grammar token (`<-restricted>`) must resolve at
                 // match time, which the plain negated `CharClass` path cannot do —
                 // route it through `CompositeClass` (empty positive = "any char").
-                if negative_has_grammar_token {
+                // With nothing taken away but whole rules it is "any char" too.
+                if negative_has_grammar_token || negative_items.is_empty() {
                     return Some(RegexAtom::CompositeClass {
                         positive: positive_items,
                         negative: negative_items,
