@@ -391,7 +391,7 @@ impl Compiler {
                         // A branch with ENTER/LEAVE/... phasers is a real block
                         // scope, as in statement position, and pushes its
                         // value (#20847).
-                        c.compile_unhoisted_phaser_block(branch, PhaserBlockResult::Push)
+                        c.compile_phaser_branch(branch, PhaserBlockResult::Push)
                     } else {
                         c.compile_block_inline(branch)
                     }
@@ -437,7 +437,7 @@ impl Compiler {
                     value_on_stack: needs_value,
                 })
             });
-            self.compile_unhoisted_phaser_block(
+            self.compile_phaser_branch(
                 branch,
                 if needs_value {
                     PhaserBlockResult::Push

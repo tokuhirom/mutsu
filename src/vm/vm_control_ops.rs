@@ -143,7 +143,12 @@ impl Interpreter {
             let prior_marks = std::mem::take(&mut declared.prior_marks);
             self.restore_prior_marks(code, &prior_marks);
         }
-        self.topic_state.loop_local_vars.pop();
+        let env_only = self
+            .topic_state
+            .loop_local_vars
+            .pop()
+            .map(|declared| declared.env_only)
+            .unwrap_or_default();
         self.topic_state.active_loop_param_names.pop();
         self.topic_state.active_loop_rw_param_names.pop();
         if let Some(saved) = self.topic_state.loop_local_saved_env.pop() {
@@ -179,6 +184,9 @@ impl Interpreter {
                 // The key existed when it was saved, so `note_env_key` has
                 // already latched it.
                 self.env_mut().insert_sym(name_sym, val.clone());
+                if env_only.contains(&name_sym) {
+                    continue;
+                }
                 // Restore the local slot too: loop bodies mark every local
                 // `needs_env_sync`, so the shadowing `my` wrote the outer var's
                 // shared slot. `GetLocal`'s fast path returns a non-Nil slot value

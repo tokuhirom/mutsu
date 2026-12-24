@@ -6770,6 +6770,16 @@ impl Compiler {
         self.compile_phaser_block_scope(stmts, mode);
     }
 
+    /// [`Self::compile_unhoisted_phaser_block`] for a branch of an `if`: a
+    /// scope of its own, so past the branch a name it declares is the
+    /// enclosing variable again (`if 1 { my $x = 5; LEAVE ... }; $x`, #23440).
+    // Cost: O(n), n = size of the branch.
+    pub(super) fn compile_phaser_branch(&mut self, stmts: &[Stmt], mode: PhaserBlockResult) {
+        let saved = self.push_dynamic_scope_lexical();
+        self.compile_unhoisted_phaser_block(stmts, mode);
+        self.pop_dynamic_scope_lexical(saved);
+    }
+
     /// [`Self::compile_phaser_block_scope`], optionally compiling the body
     /// section as a `CATCH`/`CONTROL` region (see
     /// [`helpers_phaser_try::PhaserTryRegion`]).

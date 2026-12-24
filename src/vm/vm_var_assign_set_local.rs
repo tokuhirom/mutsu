@@ -4476,12 +4476,24 @@ impl Interpreter {
             // The coherence test only needs an O(1), conservative proof that
             // the slot still holds the same value; the shared identity helper
             // handles heap values by identity and scalars by value.
+            // The slot of the declaration itself is no evidence: it can hold
+            // what the previous iteration left there, as env can.
+            let owns_slot = local_slot.is_some() && crate::compiler::shadow_slots_active();
             let has_coherent_slot = code.local_slots_of(name_sym).iter().any(|&i| {
-                self.locals.get(i as usize).is_some_and(|slot| {
-                    crate::vm::vm_method_dispatch::cheaply_unchanged(slot, &prev)
-                })
+                !(owns_slot && local_slot == Some(i))
+                    && self.locals.get(i as usize).is_some_and(|slot| {
+                        crate::vm::vm_method_dispatch::cheaply_unchanged(slot, &prev)
+                    })
             });
-            if has_coherent_slot || shadows_by_name {
+            // Such a declaration hides the enclosing variable in env, so env
+            // takes its value back even when no slot of this frame holds it.
+            if owns_slot
+                && !has_coherent_slot
+                && let Some(scope) = self.topic_state.loop_local_vars.last_mut()
+            {
+                scope.env_only.insert(name_sym);
+            }
+            if owns_slot || has_coherent_slot || shadows_by_name {
                 // The shadowed variable's type record goes back with it: this
                 // declaration rewrites (`my Int $x`) or removes (an untyped
                 // `my $x`) `__mutsu_type::x` for the body only (#21717).

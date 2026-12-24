@@ -600,7 +600,7 @@ impl Compiler {
         self.with_element_tag_pending = has_element_source_capture;
         self.compile_if_value_branch(then_branch, |c| {
             if Self::has_inline_scope_phasers(then_branch) {
-                c.compile_unhoisted_phaser_block(then_branch, PhaserBlockResult::Push);
+                c.compile_phaser_branch(then_branch, PhaserBlockResult::Push);
             } else {
                 c.rw_tail_branch = rw_branch;
                 c.compile_stmts_value(then_branch);
@@ -631,7 +631,7 @@ impl Compiler {
             self.with_element_tag_pending = has_element_source_capture && else_topicalizes;
             self.compile_if_value_branch(else_branch, |c| {
                 if Self::has_inline_scope_phasers(else_branch) {
-                    c.compile_unhoisted_phaser_block(else_branch, PhaserBlockResult::Push);
+                    c.compile_phaser_branch(else_branch, PhaserBlockResult::Push);
                 } else {
                     c.rw_tail_branch = rw_branch;
                     c.compile_stmts_value(else_branch);
@@ -1005,7 +1005,7 @@ impl Compiler {
             // "mirrors" the ordinary arm without actually doing so for this
             // one case. Deliberately `has_block_leave_worthy_phasers`, not
             // `has_block_enter_leave_phasers` — see that function's doc.
-            self.compile_unhoisted_phaser_block(stmts, PhaserBlockResult::Discard);
+            self.compile_phaser_branch(stmts, PhaserBlockResult::Discard);
         } else {
             // A modifier body opens no `let`/`temp` frame of its own.
             self.compile_if_statement_branch_scoped(stmts, is_statement_modifier);
