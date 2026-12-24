@@ -3,7 +3,7 @@ use Test;
 # A return type, and a name after `does` or `hides`, that nothing declares is
 # refused when the program is compiled (#23520).
 
-plan 3;
+plan 4;
 
 subtest 'a type after returns or of' => {
     for 'sub foo() returns Été { }', 'sub foo() of Été { }' -> $code {
@@ -35,4 +35,14 @@ subtest 'a role that is not there' => {
     $proc.err.slurp(:close);
     lives-ok { EVAL 'role R1 { }; class A3 does R1 { }' }, 'a role that is there';
     lives-ok { EVAL 'class A4 { role R2 { }; also does R2 }' }, 'one the body declares';
+}
+
+subtest 'a type of the setting is always there' => {
+    for <Awaitable Iterator CX WrapDispatcher> -> $type {
+        lives-ok { EVAL "my \$f = sub (--> $type) \{ }; my \$g = -> --> $type \{ }; sub f() returns $type \{ }" },
+            $type;
+    }
+    lives-ok {
+        EVAL 'class A5 does Awaitable { method get-await-handle { }; method subscribe-awaiter(&) { } }'
+    }, 'does Awaitable';
 }
