@@ -1118,8 +1118,18 @@ impl Interpreter {
                     }
                     _ => value,
                 };
+                // A shaped array on either side decides what is stored; its
+                // elements are checked on the way.
+                let held = attributes.as_map().get(method).cloned();
+                let shaped = match held.filter(|_| attr_sigil == '@') {
+                    Some(held) => self.refill_shaped_array(&held, &value.deref_container())?,
+                    None => None,
+                };
+                let is_filled = shaped.is_some();
+                let value = shaped.unwrap_or(value);
                 // Element-level type check for @ attributes (e.g. `has @.a of int`)
                 if attr_sigil == '@'
+                    && !is_filled
                     && let Some(type_constraint) =
                         self.get_attr_type_constraint(class_name.as_str(), method)
                     && let ValueView::Array(items, ..) = value.view()

@@ -4,7 +4,7 @@ use crate::value::value_buf::make_buf;
 
 
 pub(crate) fn is_native_buf_constructible(cn: &str) -> bool {
-    cn != "utf8" && cn != "utf16" && crate::runtime::utils::is_buf_or_blob_class(cn)
+    !matches!(cn, "utf8" | "utf16" | "utf32") && crate::runtime::utils::is_buf_or_blob_class(cn)
 }
 
 /// The class a `Buf`/`Blob` name constructs: the short sized names are the

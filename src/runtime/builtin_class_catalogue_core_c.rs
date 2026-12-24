@@ -1,11 +1,11 @@
-//! Core rows 40..58 of the static class catalogue (ADR-19206 slice 2):
+//! Core rows 40..59 of the static class catalogue (ADR-19206 slice 2):
 //! their `ClassDef` literals, moved verbatim out of `build_builtin_registry`.
 //! See `builtin_class_catalogue_core`.
 
 use super::*;
 use crate::value::ValueMap;
 
-/// The class of core row `index` (one of rows 40..58).
+/// The class of core row `index` (one of rows 40..59).
 // Cost: O(s), s = the size of the class's literal sets.
 pub(super) fn build(index: usize) -> ClassDef {
     match index {
@@ -333,8 +333,22 @@ pub(super) fn build(index: usize) -> ClassDef {
                 alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
-        // utf8
+        // utf32
         57 => ClassDef {
+                parents: Vec::new(),
+                attributes: Default::default(),
+                native_methods: HashSet::new(),
+                mro: sym_mro(&["utf32"]),
+                attribute_types: HashMap::new(),
+                attribute_smileys: HashMap::new(),
+                attribute_built: HashMap::new(),
+                embedded_attributes: HashSet::new(),
+                wildcard_handles: Vec::new(),
+                alias_attributes: HashSet::new(),
+                class_level_attrs: ValueMap::default(),
+            },
+        // utf8
+        58 => ClassDef {
                 parents: Vec::new(),
                 attributes: Default::default(),
                 native_methods: HashSet::new(),

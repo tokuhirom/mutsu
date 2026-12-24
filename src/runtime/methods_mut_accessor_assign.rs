@@ -84,7 +84,19 @@ impl Interpreter {
                                 .map(|()| holder.into_deref()),
                         );
                     }
+                    // A shaped array on either side decides what is stored.
+                    let held = attributes.as_map().get(method).cloned();
+                    let shaped = match (sigil, &held) {
+                        (Some('@'), Some(held)) => {
+                            match self.refill_shaped_array(held, &args[0].deref_container()) {
+                                Ok(filled) => filled,
+                                Err(e) => return Some(Err(e)),
+                            }
+                        }
+                        _ => None,
+                    };
                     let assigned = match sigil {
+                        _ if let Some(shaped) = shaped => shaped,
                         Some(sigil @ ('@' | '%')) => {
                             let value = match self.own_seq_for_store(args[0].clone(), sigil) {
                                 Ok(value) => value,

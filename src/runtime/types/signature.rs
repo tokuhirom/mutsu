@@ -166,10 +166,6 @@ pub(crate) fn wrap_native_int_for_binding(
     constraint: &str,
     val: Value,
 ) -> Result<Value, crate::value::RuntimeError> {
-    use crate::runtime::native_types;
-    use num_bigint::BigInt as NumBigInt;
-    use num_traits::ToPrimitive;
-
     let (base, _) = strip_type_smiley(constraint);
     let Some(native_type) = interpreter.types.native_int_binding_type(constraint) else {
         return Ok(val);
@@ -189,36 +185,11 @@ pub(crate) fn wrap_native_int_for_binding(
             base
         )));
     }
-    let big_val = match val.view() {
-        // The common case, machine arithmetic and no allocation. An `Int` is
-        // always in range for the full-width types (the overflow errors below
-        // are about `BigInt`s), and the narrower ones wrap.
-        ValueView::Int(n) => {
-            return Ok(crate::native_values::wrap_native_int_value(native_type, n).unwrap_or(val));
-        }
-        ValueView::BigInt(n) => (**n).clone(),
-        _ => return Ok(val),
-    };
-    if native_types::is_in_native_range(native_type, &big_val) {
-        return Ok(val);
+    // The common case, machine arithmetic and no allocation.
+    if let ValueView::Int(n) = val.view() {
+        return Ok(crate::native_values::wrap_native_int_value(native_type, n).unwrap_or(val));
     }
-    // Full-width signed native types don't wrap — they should throw on overflow.
-    if matches!(native_type, "int" | "int64") {
-        return Err(crate::value::RuntimeError::cannot_unbox_bigint(
-            big_val.bits(),
-        ));
-    }
-    // Full-width unsigned types: positive overflow throws, negative values wrap.
-    if matches!(native_type, "uint" | "uint64") && big_val > NumBigInt::from(0u64) {
-        return Err(crate::value::RuntimeError::cannot_unbox_bigint(
-            big_val.bits(),
-        ));
-    }
-    let wrapped = native_types::wrap_native_int(native_type, &big_val);
-    Ok(wrapped
-        .to_i64()
-        .map(Value::int)
-        .unwrap_or_else(|| Value::bigint(wrapped)))
+    Interpreter::wrap_native_int_by_constraint(native_type, val)
 }
 
 /// Strip the [`Value::varref`] wrapper the caller tagged an lvalue argument

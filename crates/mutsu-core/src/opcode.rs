@@ -910,6 +910,9 @@ pub const CLIENT_CALLER_DEPTH: u32 = u32::MAX;
 /// Where the literal half of a call site's `literal_native_args` mask
 /// starts: bit `i` marks a native argument, bit `16 + i` a literal one.
 pub const LITERAL_MASK_SHIFT: u32 = 16;
+
+/// The [`OpCode::ExistsIndexAdv`] flag of a subscript that also has `:delete`.
+pub const EXISTS_THEN_DELETE: u32 = 1 << 12;
 pub const NOT_A_LOCAL: u32 = u32::MAX;
 
 /// Slot marker in [`OpCode::LoadRegexClosure`]'s capture list: a kebab-case
@@ -4767,7 +4770,8 @@ pub enum OpCode {
     ///        bits 4-7=adverb (0=None,1=Kv,2=NotKv,3=P,4=NotP,5=NotV,
     ///                         6=InvalidK,7=InvalidNotK,8=InvalidV),
     ///        bits 8-9=subscript kind (0=Unknown, 1=Positional `[ ]`,
-    ///                                 2=Associative `{ }` / `< >`)
+    ///                                 2=Associative `{ }` / `< >`),
+    ///        bit 12=`:delete` follows ([`EXISTS_THEN_DELETE`])
     ///
     /// The subscript kind is what lets the VM tell `$c[0]` from `$c{0}` on a
     /// target that is Associative but not Positional: raku reads the former
@@ -5139,8 +5143,9 @@ pub enum OpCode {
 
     // -- HyperFuncOp (>>[&func]<<) --
     /// Hyper over a named function, `@a »[&f]« @b`. Stack: `[left, right] →
-    /// [result]`, plus the (possibly mutated) left value on top when
-    /// `writeback` is set.
+    /// [result]`, plus the left value and a Bool on top when `writeback` is
+    /// set: True when the function changed the left value, which is then to
+    /// be stored back.
     ///
     /// Each element pair is passed to the function, looked up as a lexical
     /// `&name` first (`dispatch_hyper_func_call`); Hash operands pair by key.
