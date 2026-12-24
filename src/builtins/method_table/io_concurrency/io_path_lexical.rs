@@ -12,11 +12,23 @@
 
 use super::io_path_ctx::PathCtx;
 use crate::builtins::method_table::{Handler, MethodRow, Named, RowFlags};
-use crate::runtime::Interpreter;
+use crate::runtime::io_spec_lexical as lexical;
+use crate::runtime::{Interpreter, SpecKind};
 use crate::symbol::Symbol;
 use crate::value::{RuntimeError, Value, ValueView};
 use std::collections::HashMap;
-use std::path::Path;
+
+/// The path rules the receiver follows.
+// Cost: O(1).
+fn kind(ctx: &PathCtx) -> SpecKind {
+    Interpreter::io_path_spec_kind(&ctx.attributes)
+}
+
+/// The receiver's volume, dirname and basename.
+// Cost: O(p), p = chars of the path.
+fn split(ctx: &PathCtx) -> (String, String, String) {
+    lexical::split(kind(ctx), &ctx.path)
+}
 
 /// A zero-argument row.
 macro_rules! row0 {
@@ -135,30 +147,23 @@ pub(crate) fn resource_stringy(target: &Value) -> Option<Value> {
     Some(Value::str(ctx.path))
 }
 
-/// `IO::Path.gist`: the path as the `.IO` call that makes it.
+/// `IO::Path.gist`: the path as the `.IO` call that makes it. An absolute path
+/// with a volume or `\\` shows its canonical form.
 // Cost: O(p), p = chars of the path.
 fn gist_row(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     let ctx = PathCtx::of(target)?;
-    let p = &ctx.path;
-    let attributes = &ctx.attributes;
-    let original = Path::new(p);
-    let shown = if Interpreter::io_path_is_absolute_spec(attributes, p, original) {
-        if Interpreter::is_win32_spec(attributes) && (p.ends_with('/') || p.ends_with('\\')) {
-            p.clone()
-        } else if Interpreter::is_win32_spec(attributes) {
-            Interpreter::canonpath_win32(p, false)
-        } else if Interpreter::is_cygwin_spec(attributes) {
-            Interpreter::canonpath_cygwin(&p.replace('\\', "/"), false)
-        } else {
-            p.clone()
-        }
-    } else {
-        p.clone()
+    let kind = kind(&ctx);
+    let canonical = match kind {
+        SpecKind::Unix | SpecKind::Qnx => false,
+        SpecKind::Win32 => !ctx.path.ends_with(['/', '\\']),
+        SpecKind::Cygwin => true,
     };
-    Some(Ok(Value::str(format!(
-        "\"{}\".IO",
-        shown.replace('"', "\\\"")
-    ))))
+    let shown = if canonical && lexical::is_absolute(kind, &ctx.path) {
+        lexical::canonpath(kind, &ctx.path, false)
+    } else {
+        ctx.path
+    };
+    Some(Ok(Value::str(format!("\"{shown}\".IO"))))
 }
 
 /// `IO::Path.IO`: the path itself (`Empty` for a path-less `Distribution::Resource`).
@@ -221,7 +226,7 @@ fn basename_row(target: &Value, _args: &[Value]) -> Option<Result<Value, Runtime
 // Cost: O(p), p = chars of the path.
 pub(crate) fn basename(target: &Value) -> Option<String> {
     let ctx = PathCtx::of(target)?;
-    let (_, _, basename) = Interpreter::io_path_parts_spec(&ctx.path, &ctx.attributes);
+    let (_, _, basename) = split(&ctx);
     Some(basename)
 }
 
@@ -229,7 +234,7 @@ pub(crate) fn basename(target: &Value) -> Option<String> {
 // Cost: O(p), p = chars of the path.
 fn dirname_row(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     let ctx = PathCtx::of(target)?;
-    let (_, dirname, _) = Interpreter::io_path_parts_spec(&ctx.path, &ctx.attributes);
+    let (_, dirname, _) = split(&ctx);
     Some(Ok(Value::str(dirname)))
 }
 
@@ -237,7 +242,7 @@ fn dirname_row(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeE
 // Cost: O(p), p = chars of the path.
 fn volume_row(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     let ctx = PathCtx::of(target)?;
-    let (volume, _, _) = Interpreter::io_path_parts_spec(&ctx.path, &ctx.attributes);
+    let (volume, _, _) = split(&ctx);
     Some(Ok(Value::str(volume)))
 }
 
@@ -246,12 +251,11 @@ fn volume_row(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeEr
 // Cost: O(p), p = chars of the path.
 fn cleanup_row(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     let ctx = PathCtx::of(target)?;
-    let normalized = if Interpreter::is_win32_spec(&ctx.attributes) {
-        Interpreter::cleanup_io_path_lexical_win32(&ctx.path)
-    } else {
-        Interpreter::cleanup_io_path_lexical(&ctx.path)
-    };
-    Some(Ok(ctx.with_path(normalized)))
+    Some(Ok(ctx.with_path(lexical::canonpath(
+        kind(&ctx),
+        &ctx.path,
+        false,
+    ))))
 }
 
 /// `IO::Path.parts`: the `volume`, `dirname` and `basename` as an
@@ -259,7 +263,7 @@ fn cleanup_row(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeE
 // Cost: O(p), p = chars of the path.
 fn parts_row(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     let ctx = PathCtx::of(target)?;
-    let (volume, dirname, basename) = Interpreter::io_path_parts_spec(&ctx.path, &ctx.attributes);
+    let (volume, dirname, basename) = split(&ctx);
     let mut parts = HashMap::new();
     parts.insert("volume".to_string(), Value::str(volume));
     parts.insert("dirname".to_string(), Value::str(dirname));
@@ -278,63 +282,20 @@ fn parent_row(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeErr
     let mut levels = 1i64;
     if let Some(ValueView::Int(i)) = args.first().map(Value::view) {
         if i < 0 {
-            return Some(Err(RuntimeError::new(
-                "X::IO::ParentOutOfRange: Cannot go to a negative parent",
-            )));
+            return Some(Err(RuntimeError::new(format!(
+                "X::OutOfRange: Depth of .parent out of range. Is: {i}, should be in 0..*"
+            ))));
         }
         levels = i;
     }
-    if levels == 0 {
-        return Some(Ok(Value::make_instance(ctx.class, ctx.attributes)));
-    }
-    let sep = Interpreter::io_path_sep(&ctx.attributes);
-    let mut path = if Interpreter::is_cygwin_spec(&ctx.attributes) {
-        p.replace('\\', "/")
-    } else {
-        p.clone()
-    };
+    let mut path = p.clone();
     for _ in 0..levels {
-        // A bare current-directory path — with or without a trailing
-        // separator (`.`, `./`, `.\`) — has `..` as its parent, like
-        // raku (`'./'.IO.parent` is `".."`).
-        if path == "." || path == "./" || path == ".\\" {
-            path = "..".to_string();
-            continue;
+        let next = lexical::parent(kind(&ctx), &path);
+        // A root is its own parent.
+        if next == path {
+            break;
         }
-        // A path that is NOTHING BUT a chain of `..` segments
-        // (`..`, `../..`, `../../..`, ...) has no real directory
-        // component left to strip: raku's `.parent` stacks one
-        // more `..` instead of collapsing back to the previous
-        // level (`'..'.IO.parent` is `"../.."`, not `.`).
-        // Critically, this does NOT apply once a real name
-        // appears anywhere before the trailing `..` — `foo/..`,
-        // `/foo/..` and `../a/..` all still just strip their
-        // ordinary dirname (`foo`, `/foo`, `../a`), matching
-        // raku's `roast/S32-io/io-path-unix.t` exactly; only the
-        // *entirely*-dotdot dirname (`.`, `..`, `../..`, ...)
-        // marks a path with nothing further to remove.
-        let (volume, dirname, basename) = Interpreter::io_path_parts(&path);
-        let dirname_is_pure_dotdot = dirname == "."
-            || (volume.is_empty()
-                && !dirname.starts_with(['/', '\\'])
-                && !dirname.is_empty()
-                && dirname.split(['/', '\\']).all(|seg| seg == ".."));
-        if basename == ".." && dirname_is_pure_dotdot {
-            path = format!("{}{}{}", path, sep, "..");
-            continue;
-        }
-        let full_vol_dir = format!("{}{}", volume, dirname);
-        if dirname == "/" || dirname == "\\" {
-            let new_path = format!("{}{}", volume, dirname);
-            if new_path == path {
-                break;
-            }
-            path = new_path;
-        } else if dirname == "." && volume.is_empty() {
-            path = ".".to_string();
-        } else {
-            path = full_vol_dir;
-        }
+        path = next;
     }
     Some(Ok(ctx.with_path(path)))
 }
@@ -344,18 +305,13 @@ fn parent_row(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeErr
 pub(super) fn sibling_row(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     let ctx = PathCtx::of(target)?;
     let sibling_name = args.first().map(Value::to_string_value).unwrap_or_default();
-    let (volume, dirname, _) = Interpreter::io_path_parts(&ctx.path);
-    let dir_with_volume = format!("{}{}", volume, dirname);
-    let sibling_path = if dir_with_volume == "/" || dir_with_volume == "\\" {
-        format!("{}{}", dir_with_volume, sibling_name)
-    } else if dir_with_volume == "." {
-        sibling_name
-    } else if dir_with_volume.ends_with('/') || dir_with_volume.ends_with('\\') {
-        format!("{}{}", dir_with_volume, sibling_name)
-    } else {
-        format!("{}/{}", dir_with_volume, sibling_name)
-    };
-    Some(Ok(ctx.with_path(sibling_path)))
+    let (volume, dirname, _) = split(&ctx);
+    Some(Ok(ctx.with_path(lexical::join(
+        kind(&ctx),
+        &volume,
+        &dirname,
+        &sibling_name,
+    ))))
 }
 
 /// `IO::Path.add(*@children)`: a lexical join of each child, flattened, onto
@@ -394,42 +350,40 @@ fn extension_row(
     named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
     let ctx = PathCtx::of(target)?;
-    let p = &ctx.path;
     let subst = args.first().map(Value::to_string_value);
     let parts = named.get("parts").cloned();
     let joiner = named.get("joiner").cloned();
     Some((|| -> Result<Value, RuntimeError> {
+        let (volume, dirname, basename) = split(&ctx);
         let parts_spec = Interpreter::io_path_extension_parts_spec_of(parts.as_ref())?;
-        let selected_parts = parts_spec.select(Interpreter::io_path_extension_part_count(p));
+        let dots = basename.chars().filter(|&c| c == '.').count() as i64;
+        let selected = parts_spec.select(dots);
         let Some(subst) = subst else {
-            let Some(parts) = selected_parts else {
-                return Ok(Value::str(String::new()));
-            };
-            return Ok(Value::str(
-                Interpreter::io_path_extension_with_n_parts(p, parts).unwrap_or_default(),
-            ));
+            let extension = selected
+                .and_then(|n| Interpreter::io_path_extension_with_n_parts(&basename, n))
+                .unwrap_or_default();
+            return Ok(Value::str(extension));
         };
-        let Some(parts_to_replace) = selected_parts else {
-            return Ok(Value::make_instance(ctx.class, ctx.attributes.clone()));
+        // Without `:parts` a basename that has no extension gets one.
+        let selected = match selected {
+            None if parts.is_none() => Some(0),
+            selected => selected,
         };
-        let joiner = joiner.map(|v| v.to_string_value()).unwrap_or_else(|| {
-            if subst.is_empty() {
-                "".to_string()
-            } else {
-                ".".to_string()
+        let stem =
+            selected.and_then(|n| Interpreter::io_path_extension_strip_n_parts(&basename, n));
+        let new_basename = match stem {
+            Some(stem) => {
+                let joiner = joiner
+                    .map(|v| v.to_string_value())
+                    .unwrap_or_else(|| if subst.is_empty() { "" } else { "." }.to_string());
+                match format!("{stem}{joiner}{subst}") {
+                    empty if empty.is_empty() => ".".to_string(),
+                    name => name,
+                }
             }
-        });
-        let (dir_prefix, basename) = Interpreter::split_path_for_extension(p);
-        let Some(base_without_ext) =
-            Interpreter::io_path_extension_strip_n_parts(basename, parts_to_replace)
-        else {
-            return Ok(Value::make_instance(ctx.class, ctx.attributes.clone()));
+            None => basename,
         };
-        let mut new_basename = format!("{base_without_ext}{joiner}{subst}");
-        if new_basename.is_empty() {
-            new_basename = ".".to_string();
-        }
-        Ok(ctx.with_path(format!("{dir_prefix}{new_basename}")))
+        Ok(ctx.with_path(lexical::join(kind(&ctx), &volume, &dirname, &new_basename)))
     })())
 }
 
@@ -437,10 +391,9 @@ fn extension_row(
 // Cost: O(p), p = chars of the path.
 fn is_absolute_row(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     let ctx = PathCtx::of(target)?;
-    Some(Ok(Value::truth(Interpreter::io_path_is_absolute_spec(
-        &ctx.attributes,
+    Some(Ok(Value::truth(lexical::is_absolute(
+        kind(&ctx),
         &ctx.path,
-        Path::new(&ctx.path),
     ))))
 }
 
@@ -448,40 +401,28 @@ fn is_absolute_row(target: &Value, _args: &[Value]) -> Option<Result<Value, Runt
 // Cost: O(p), p = chars of the path.
 fn is_relative_row(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     let ctx = PathCtx::of(target)?;
-    Some(Ok(Value::truth(!Interpreter::io_path_is_absolute_spec(
-        &ctx.attributes,
+    Some(Ok(Value::truth(!lexical::is_absolute(
+        kind(&ctx),
         &ctx.path,
-        Path::new(&ctx.path),
     ))))
 }
 
-/// `IO::Path.succ`: the path with its basename incremented as a string.
+/// `IO::Path.succ`: the path incremented as the string it is.
 // Cost: O(p), p = chars of the path.
 fn succ_row(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     let ctx = PathCtx::of(target)?;
-    Some(Ok(step_basename(
-        &ctx,
-        crate::value::str_increment::string_succ,
-    )))
+    let next = crate::value::str_increment::string_succ(&ctx.path);
+    Some(Ok(ctx.with_path(next)))
 }
 
-/// `IO::Path.pred`: the path with its basename decremented as a string.
+/// `IO::Path.pred`: the path decremented as the string it is; dies where
+/// `Str.pred` fails (`"a".IO.pred`).
 // Cost: O(p), p = chars of the path.
 fn pred_row(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     let ctx = PathCtx::of(target)?;
-    Some(Ok(step_basename(
-        &ctx,
-        crate::value::str_increment::string_pred,
-    )))
-}
-
-fn step_basename(ctx: &PathCtx, step: fn(&str) -> String) -> Value {
-    let (volume, dirname, basename) = Interpreter::io_path_parts(&ctx.path);
-    let sep = Interpreter::io_path_sep(&ctx.attributes);
-    ctx.with_path(Interpreter::join_io_path_parts(
-        &volume,
-        &dirname,
-        &step(&basename),
-        sep,
-    ))
+    let previous = crate::value::str_increment::string_pred_checked(&ctx.path);
+    Some(match previous {
+        Some(path) => Ok(ctx.with_path(path)),
+        None => Err(RuntimeError::new("Decrement out of range")),
+    })
 }

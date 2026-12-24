@@ -379,7 +379,7 @@ fn role_decl_parts<'a>(input: &'a str, kw: &str, as_term: bool) -> PResult<'a, S
             is_export,
             export_tags,
             mut custom_traits,
-            written,
+            mut written,
         },
     ) = header::parse(name_start, rest)?;
     rest = after_header;
@@ -424,6 +424,7 @@ fn role_decl_parts<'a>(input: &'a str, kw: &str, as_term: bool) -> PResult<'a, S
     super::reject_duplicate_methods(&name, &body, true)?;
     super::reject_duplicate_attributes(&name, &body)?;
     // Handle `also is rw;` in the role body
+    written.extend(super::written_also_traits(&body));
     body.retain(|stmt| {
         if stmt_is_also_is_rw(stmt) {
             role_is_rw = true;
