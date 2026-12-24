@@ -1,8 +1,8 @@
 {
   "accepted_files": 15,
   "assertion_parity": 100.0,
-  "baseline_assertions": 204253,
-  "baseline_files": 5378,
+  "baseline_assertions": 204169,
+  "baseline_files": 5371,
   "dist_parity": 100.0,
   "distributions": 1727,
   "excluded_dists": [
@@ -26,18 +26,19 @@
   ],
   "file_parity": 100.0,
   "generated": "2026-12-24",
-  "generated_at": "2026-12-24T09:33:45Z",
-  "graded_distributions": 1369,
-  "green_distributions": 1369,
-  "mutsu_assertions": 204252,
-  "parity_files": 5378,
+  "generated_at": "2026-12-24T15:54:38Z",
+  "graded_distributions": 1367,
+  "green_distributions": 1367,
+  "mutsu_assertions": 204169,
+  "parity_files": 5371,
   "schema": 1,
   "status": {
     "blocked_dep": 3,
     "blocked_load": 8,
-    "green": 1372,
-    "no_baseline": 338,
-    "red": 6
+    "green": 1370,
+    "no_baseline": 336,
+    "red": 6,
+    "skipped": 4
   },
   "status_table": [
     [
@@ -46,11 +47,15 @@
     ],
     [
       "green",
-      1369
+      1367
     ],
     [
       "no_baseline",
-      338
+      336
+    ],
+    [
+      "skipped",
+      4
     ],
     [
       "excluded",
