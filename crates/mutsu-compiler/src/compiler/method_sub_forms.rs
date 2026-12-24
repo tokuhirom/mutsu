@@ -42,7 +42,9 @@ fn sub_form(stmt: &Stmt) -> Option<Stmt> {
     if !(*is_our || *is_my && handles.is_empty()) {
         return None;
     }
-    let (mut defs, aliases) = crate::parser::method_literal_params(param_defs.clone());
+    // A method takes any other named argument (`*%_`).
+    let effective = crate::method_signature_shared::effective_method_param_defs(param_defs, false);
+    let (mut defs, aliases) = crate::parser::method_literal_params(effective);
     if let Some(receiver) = defs.first_mut() {
         receiver.is_invocant = true;
     }

@@ -1,6 +1,6 @@
 use Test;
 
-plan 34;
+plan 35;
 
 # A `my method` is a routine lexical to the class body.
 {
@@ -90,6 +90,8 @@ throws-like 'my class C { my method hidden { } }; C.hidden', X::Method::NotFound
     is C.new.set(5), 5, 'a my method that is rw';
     is C.new.t(5), '5', 'a my method with a return type';
     dies-ok { C.new.t('a') }, '... and a typed parameter';
+    my class N { my method h { %_.keys.join }; method m { h(self, :x) } }
+    is N.m, 'x', 'a my method takes any named argument';
 }
 
 # An `our method` is one of the package too.
