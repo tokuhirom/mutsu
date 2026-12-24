@@ -186,7 +186,8 @@ pub fn interpreter_version() -> String {
     //      `main`).
     // 163: `OpCode::AssignThroughLocal`, `LocalHoldsContainer`, `StepThroughLocal` (#23584).
     // 164: `SignatureDecl::params` (#23585).
-    const CACHE_FORMAT_VERSION: u32 = 164;
+    // 165: `OpCode::UnpackCheck` (#23618).
+    const CACHE_FORMAT_VERSION: u32 = 165;
     // The exe mtime cannot change while this process runs, so stat it once —
     // every cache validation used to re-stat the (large) binary per module.
     static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();

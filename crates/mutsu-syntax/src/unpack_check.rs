@@ -9,24 +9,25 @@
 use crate::ast::{Expr, Literal, ParamDef, Stmt};
 use crate::symbol::Symbol;
 
-/// The runtime builtin the check calls: `(value, signature, min, max)`.
+/// The name of the check's call, `(value, signature, min, max)`, which the
+/// compiler turns into `OpCode::UnpackCheck`.
 pub const UNPACK_CHECK: &str = "__mutsu_unpack_check";
 
 /// `max` of a pattern that takes any number of positionals (`*@rest`).
-pub const UNBOUNDED: i64 = -1;
+pub const UNBOUNDED: i32 = -1;
 /// `max` of a pattern whose `|rest` takes every positional and name left over.
-pub const TAKES_ALL: i64 = -2;
+pub const TAKES_ALL: i32 = -2;
 /// `max` of a pattern that names both parts of a `Pair` and nothing else that
 /// a `Pair` lacks (`(:$key, :$value)`).
-pub const PAIR_PARTS: i64 = -3;
+pub const PAIR_PARTS: i32 = -3;
 /// `max` of any other pattern: only the binder can tell.
-pub const BINDER_ONLY: i64 = -4;
+pub const BINDER_ONLY: i32 = -4;
 
 /// The statement that checks the value of `target_name` against `sub_params`.
 // Cost: O(p), p = sub-parameters, nested ones included.
 pub fn check_stmt(target_name: &str, sub_params: &[ParamDef]) -> Stmt {
     let (min, max) = shape(sub_params);
-    let int = |n: i64| Expr::Literal(Literal::int(n));
+    let int = |n: i32| Expr::Literal(Literal::int(n.into()));
     let checked = sub_params.iter().map(checked_param).collect();
     Stmt::Expr(Expr::Call {
         name: Symbol::intern(UNPACK_CHECK),
@@ -56,7 +57,7 @@ fn is_unconstrained(param: &ParamDef) -> bool {
 /// The least and most positionals a pattern of unconstrained parameters takes
 /// (see the constants above for the `max` of the other kinds).
 // Cost: O(p), p = the parameters.
-fn shape(sub_params: &[ParamDef]) -> (i64, i64) {
+fn shape(sub_params: &[ParamDef]) -> (i32, i32) {
     if names_pair_parts(sub_params) {
         return (0, PAIR_PARTS);
     }
@@ -127,4 +128,20 @@ fn checked_param(param: &ParamDef) -> ParamDef {
         *nested = nested.iter().map(checked_param).collect();
     }
     checked
+}
+
+/// The value, the signature and the two counts of a [`check_stmt`] call.
+// Cost: O(1).
+pub fn check_parts<'a>(name: &Symbol, args: &'a [Expr]) -> Option<(&'a Expr, &'a Expr, i32, i32)> {
+    if *name != crate::sym!(UNPACK_CHECK) {
+        return None;
+    }
+    let [value, sig, min, max] = args else {
+        return None;
+    };
+    let count = |e: &Expr| match e {
+        Expr::Literal(n) => n.as_int().and_then(|n| i32::try_from(n).ok()),
+        _ => None,
+    };
+    Some((value, sig, count(min)?, count(max)?))
 }

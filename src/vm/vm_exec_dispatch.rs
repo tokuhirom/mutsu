@@ -3214,6 +3214,14 @@ impl Interpreter {
                 self.stack.push(normalized);
                 *ip += 1;
             }
+            // Cost: O(e), e = elements of the list taken apart; a bind when a parameter has a condition.
+            OpCode::UnpackCheck { min, max } => {
+                let sig = self.stack.pop().unwrap_or(Value::NIL);
+                let value = self.stack.pop().unwrap_or(Value::NIL);
+                self.check_unpack(&value, &sig, *min, *max)?;
+                self.stack.push(Value::NIL);
+                *ip += 1;
+            }
             // Cost: O(e), e = elements of a Slip operand (copied into a Seq); O(1) otherwise.
             OpCode::DeSlip => {
                 // A `.Slip`/`slip(...)` VALUE handed to a `**@`-slurpy consumer
