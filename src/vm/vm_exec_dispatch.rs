@@ -4877,6 +4877,10 @@ impl Interpreter {
             OpCode::MakeRealArrayOfVar { name_idx, slot } => {
                 if self.itemize_var_reads_bound_decont(code, *name_idx, *slot) {
                     self.exec_make_array_op(code, 1, true)?;
+                } else if let Some(slip) = self.stack.pop_if(|v| v.slip_is_itemized()) {
+                    // A Slip held in a `$` is one item: `[$slip].elems` is 1.
+                    self.stack
+                        .push(Value::real_array(vec![slip.with_slip_itemized(false)]));
                 } else {
                     self.exec_make_array_no_flatten_op(1)?;
                 }
