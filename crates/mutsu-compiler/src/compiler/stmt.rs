@@ -3448,7 +3448,9 @@ impl Compiler {
                 {
                     self.emit_readonly_param_cell_for(name);
                 }
-                if self.return_is_routine()
+                if self.in_routine_entry_phaser {
+                    self.code.emit(OpCode::ReturnFromNonRoutine(false, false));
+                } else if self.return_is_routine()
                     && self.definite_return_marks_nested
                     && !self.routine_top_stmt
                 {
@@ -3491,7 +3493,8 @@ impl Compiler {
                 });
             }
             Stmt::Fail(expr)
-                if self.fatal_call_name(crate::sym!("fail")) != crate::sym!("fail") =>
+                if self.in_routine_entry_phaser
+                    || self.fatal_call_name(crate::sym!("fail")) != crate::sym!("fail") =>
             {
                 self.compile_stmt(&Stmt::Die(expr.clone()));
             }
