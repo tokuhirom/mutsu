@@ -1,6 +1,6 @@
 # ADR-23782: Built-in subs bind their arguments once, from the declared signature
 
-- **Status**: Proposed (2026-12-25)
+- **Status**: Accepted (2026-12-25, tokuhirom)
 - **Issue**: [#23782](https://github.com/tokuhirom/mutsu/issues/23782)
 - **Related**: [#23701](https://github.com/tokuhirom/mutsu/issues/23701) (one group of the bugs),
   [ADR-11276](11276-built-in-methods-are-handler-rows.md) and
