@@ -11,7 +11,8 @@ pub fn array_literal(input: &str) -> PResult<'_, Expr> {
     let semilist = input
         .strip_prefix('[')
         .and_then(crate::parser::stmt::trace::semilist_open);
-    let result = array_literal_inner(input);
+    let result =
+        crate::parser::unclosed::bracketed("array composer", input, || array_literal_inner(input));
     match (&result, semilist) {
         (Ok((rest, _)), Some(list)) => list.close_after(rest),
         (Err(_), Some(list)) => list.abandon(),
@@ -218,7 +219,12 @@ pub fn finalize_array_sections(
 
 /// Build a fatal `X::Comp::FailGoal` parse error for an unterminated array
 /// composer (`[1,2` with no closing `]`).
+///
+/// A bracket inside it that nothing closes either is the one to report.
 fn array_fail_goal(pos: &str) -> PError {
+    if let Some(inner) = crate::parser::unclosed::error_at(pos) {
+        return inner;
+    }
     fail_goal_error_at("array composer", "']'", Some(pos))
 }
 
@@ -229,9 +235,14 @@ fn array_fail_goal(pos: &str) -> PError {
 /// source — matching Rakudo, whose FailGoal `.line` points at where parsing
 /// stopped (the EOF line), not the starter. Pass `None` to leave `.line` unset.
 pub fn fail_goal_error_at(dba: &str, goal: &str, pos: Option<&str>) -> PError {
+    fail_goal_error(dba, goal, 1, pos)
+}
+
+/// [`fail_goal_error_at`] for a construct that starts at line `starter`.
+// Cost: O(m), m = length of the message.
+pub fn fail_goal_error(dba: &str, goal: &str, starter: i64, pos: Option<&str>) -> PError {
     let message = format!(
-        "Unable to parse expression in {}; couldn't find final {} (corresponding starter was at line 1)",
-        dba, goal
+        "Unable to parse expression in {dba}; couldn't find final {goal} (corresponding starter was at line {starter})"
     );
     let mut attrs = crate::ast::compile_error::ErrAttrs::new();
     attrs.insert(
@@ -254,7 +265,9 @@ pub fn fail_goal_error_at(dba: &str, goal: &str, pos: Option<&str>) -> PError {
         Symbol::intern("X::Comp::FailGoal"),
         attrs,
     );
-    PError::fatal_with_exception(message, Box::new(exception))
+    let mut error = PError::fatal_with_exception(message, Box::new(exception));
+    error.remaining_len = pos.map(str::len);
+    error
 }
 
 /// Parse a hash constructor literal: %(key => value, :name, ...)
@@ -263,7 +276,11 @@ pub fn percent_hash_literal(input: &str) -> PResult<'_, Expr> {
     let semilist = input
         .strip_prefix("%(")
         .and_then(crate::parser::stmt::trace::semilist_open);
-    let result = percent_hash_literal_inner(input);
+    let parens = input.strip_prefix('%').unwrap_or(input);
+    let result =
+        crate::parser::unclosed::bracketed(crate::parser::unclosed::CONTEXTUALIZER, parens, || {
+            percent_hash_literal_inner(input)
+        });
     match (&result, semilist) {
         (Ok((rest, _)), Some(list)) => list.close_after(rest),
         (Err(_), Some(list)) => list.abandon(),

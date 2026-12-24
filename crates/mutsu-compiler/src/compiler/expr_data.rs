@@ -88,7 +88,9 @@ impl Compiler {
                 self.scalar_bind_autovivify = true;
                 self.bind_terminal = true;
                 self.bind_target_direct = true;
+                let saved_raw = std::mem::replace(&mut self.raw_list_elem_terminal, true);
                 self.compile_call_arg(expr);
+                self.raw_list_elem_terminal = saved_raw;
                 self.scalar_bind_autovivify = saved_av;
                 self.bind_terminal = saved_terminal;
             } else {
@@ -662,7 +664,7 @@ impl Compiler {
                             s.compile_expr(item)
                         });
                     }
-                    s.emit_deferred_slips(&deferred_slips);
+                    s.emit_deferred_list_slips(&deferred_slips);
                     s.code.emit(OpCode::MakeRealArray(items.len() as u32));
                 } else {
                     s.compile_expr(&elems[0]);
@@ -695,7 +697,7 @@ impl Compiler {
                     let operands: Vec<&Expr> = elems.iter().collect();
                     s.reread_late_written_operands(&operands, |s, elem, _| s.compile_expr(elem));
                 }
-                s.emit_deferred_slips(&deferred_slips);
+                s.emit_deferred_list_slips(&deferred_slips);
                 if single_with_trailing_comma {
                     s.code
                         .emit(OpCode::MakeRealArrayNoFlatten(elems.len() as u32));

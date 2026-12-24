@@ -2653,20 +2653,6 @@ impl Compiler {
                 } else {
                     name.as_str()
                 };
-                // Compile-time check: assigning a numeric literal to a typed
-                // numeric variable with a mismatched type (e.g. `my Num $n; $n = 42`)
-                // should produce X::Syntax::Number::LiteralType.
-                if matches!(op, AssignOp::Assign)
-                    && let Some(err) = self.check_literal_type_mismatch(effective_name, expr)
-                {
-                    let idx = self.code.add_constant(err);
-                    self.code.emit(OpCode::LoadConst(idx));
-                    self.code.emit(OpCode::Die {
-                        user_throw: false,
-                        list_arg: false,
-                    });
-                    return;
-                }
                 // A genuine `$*x = ...` assignment to a never-declared dynamic var
                 // throws X::Dynamic::NotFound. Only the plain Assign form (not `:=`)
                 // reaches here; param binding / element auto-viv / `my` decls use
@@ -2780,7 +2766,11 @@ impl Compiler {
                         self.scalar_bind_autovivify = true;
                         self.bind_terminal = true;
                         self.bind_target_direct = true;
+                        // An element of a `List` that holds a bare value binds
+                        // that value, as in a declaration.
+                        let saved_raw = std::mem::replace(&mut self.raw_list_elem_terminal, true);
                         self.compile_call_arg(expr);
+                        self.raw_list_elem_terminal = saved_raw;
                         self.scalar_bind_autovivify = false;
                         self.bind_terminal = false;
                     } else if let Expr::BareWord(word) = expr

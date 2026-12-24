@@ -723,6 +723,7 @@ impl Compiler {
                 // nested list inside an element is not marked as well.
                 let rw_arg_callee = self.pending_rw_arg_list_callee.take();
                 let named_arg_list = std::mem::take(&mut self.pending_named_arg_list);
+                let is_arg_list = named_arg_list || rw_arg_callee.is_some();
                 let is_root_list = self.expr_depth <= 1;
                 // Elements are stored into the list -> a closure element escapes.
                 let deferred_slips = Self::deferred_slips(elems);
@@ -774,6 +775,9 @@ impl Compiler {
                             && matches!(elem, Expr::Binary { op, .. } if *op == crate::token_kind::TokenKind::FatArrow)
                         {
                             c.mint_named_pair = true;
+                        }
+                        if is_arg_list {
+                            c.note_slip_argument(elem);
                         }
                         // A list literal keeps the containers a list in it holds.
                         let cells = (!c.suppress_list_var_alias)
@@ -856,7 +860,11 @@ impl Compiler {
                 if slip_cells {
                     self.emit_deferred_slip_cells(&deferred_slips);
                 }
-                self.emit_deferred_slips(&deferred_slips);
+                if is_arg_list {
+                    self.emit_deferred_slips(&deferred_slips);
+                } else {
+                    self.emit_deferred_list_slips(&deferred_slips);
+                }
                 self.code.emit(OpCode::MakeArray(elems.len() as u32));
             }
             Expr::BracketArray(elems, trailing_comma) => {
@@ -895,6 +903,7 @@ impl Compiler {
                         } else if c.compile_kept_container(item) {
                             continue;
                         }
+                        c.note_slip_argument(item);
                         c.compile_expr(item);
                         // A plain scalar variable positional (`\($a)`) captures the
                         // variable's *container*, so `$c[0]` aliases `$a` and

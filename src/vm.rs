@@ -705,6 +705,7 @@ mod vm_rebound_container_capture;
 mod vm_role_binding_observers;
 mod vm_role_capture_propagate;
 mod vm_shaped_array_assign;
+pub(crate) mod vm_shaped_bounds;
 mod vm_shaped_receiver;
 mod vm_shared_array_lane;
 mod vm_shared_element_store;

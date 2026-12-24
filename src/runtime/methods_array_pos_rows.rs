@@ -4,10 +4,11 @@
 //! refusals. They were an `Array` block of `call_method_with_values`.
 
 use super::methods::{
-    check_shaped_bounds, make_not_enough_dimensions_error, multidim_assign_pos,
+    make_not_enough_dimensions_error, multidim_assign_pos,
     multidim_at_pos, multidim_bind_pos, multidim_delete_pos, multidim_exists_pos,
     shaped_multidim_exists_pos,
 };
+use crate::vm::vm_shaped_bounds::check_shaped_bounds;
 use super::*;
 use crate::value::ValueView;
 

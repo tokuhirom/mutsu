@@ -111,9 +111,17 @@ impl UnitPasses {
         self.has_check
     }
 
-    /// Publish the sink warnings of a unit whose parse succeeded.
-    // Cost: O(w), w = sink warnings found.
-    pub(super) fn publish_sink_warnings(self) {
+    /// Publish the warnings of a unit whose parse succeeded: the variables
+    /// declared twice, then the sink warnings.
+    // Cost: O(w·l), w = warnings found, l = length of the line each is on.
+    pub(super) fn publish_warnings(mut self) {
+        for worry in self.redecl.take_worries() {
+            super::add_parse_worry(
+                format!("Redeclaration of symbol '{}'.", worry.symbol),
+                worry.line,
+                super::primary::span_text::here_pointer(worry.at),
+            );
+        }
         if let Some(sink) = self.sink {
             sink.publish();
         }

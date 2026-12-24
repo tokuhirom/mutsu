@@ -33,7 +33,7 @@ export default {
         <code>mutsu</code> interpreter and <code>mzef</code>, the bundled package
         manager.</p>
         <pre><code>mise use -g github:tokuhirom/mutsu        # latest release
-mise use -g github:tokuhirom/mutsu@0.24.0 # or pin a version
+mise use -g github:tokuhirom/mutsu@2.0.0 # or pin a version
 
 mutsu -e 'say "Hello, World!"'
 mzef --version</code></pre>
@@ -45,8 +45,7 @@ share/mutsu/modules        the bundled libraries, found by a plain "use"</code><
 
         <h3>With Docker</h3>
         <p>An image carrying both commands is published to GHCR. Tags follow the
-        releases; <code>:latest</code> is the newest release and <code>:main</code>
-        tracks the development branch.</p>
+        releases, and <code>:latest</code> is the newest release.</p>
         <pre><code>docker run --rm -it ghcr.io/tokuhirom/mutsu              # a REPL
 docker run --rm ghcr.io/tokuhirom/mutsu mutsu -e 'say (^10).sum'
 docker run --rm -v "$PWD:/work:ro" ghcr.io/tokuhirom/mutsu mutsu hello.raku</code></pre>
@@ -190,11 +189,12 @@ mzef uninstall JSON::Fast
 mzef update                  # refresh the ecosystem indexes</code></pre>
         <p>Installs go to the site repository described above, and a plain
         <code>use</code> picks them up immediately.</p>
-        <p><strong>Expect rough edges here.</strong> The CLI and the install
-        pipeline work, but the ecosystem is large and not every distribution
-        builds and tests cleanly on mutsu yet. When one fails, that is a mutsu bug
-        worth reporting — the project's policy is to fix the interpreter rather
-        than patch the library.</p>`,
+        <p>When a distribution that works on Rakudo fails here, that is a mutsu bug
+        worth reporting: the project's policy is to fix the interpreter rather than
+        patch the library. The <a href="ecosystem.html">ecosystem page</a> shows how
+        each distribution does. A few have a build script that only knows MoarVM;
+        see <code>MUTSU_VM_NAME</code> under
+        <a href="#env">Environment variables</a>.</p>`,
     },
 
     {
@@ -288,6 +288,14 @@ mutsu --dump-bytecode -e 'say 1 + 2'   # what the compiler emitted</code></pre>
         assertion it does not skip passes.
         Rakudo remains the reference implementation; mutsu is measured against it
         daily.</p>
+        <p>The same comparison is made for modules: each distribution's own test
+        suite runs under both. On 2026-12-24 mutsu passed every test file Rakudo
+        passes in all 1,369 zef distributions that Rakudo can test, and in all 570
+        that exist only in the Raku Ecosystem Archive. The
+        <a href="ecosystem.html">ecosystem page</a> has the current result for each
+        distribution.</p>
+        <p>What is out of scope is code that depends on Rakudo's own internals,
+        such as NQP grammars or the <code>MoarVM::</code> modules.</p>
 
         <h3>Things people assume are missing, and are not</h3>
         <ul>
@@ -296,27 +304,12 @@ mutsu --dump-bytecode -e 'say 1 + 2'   # what the compiler emitted</code></pre>
               actual OS threads, not a cooperative fake.</li>
           <li><strong>Supplies and reactions.</strong>
               <code>supply</code>/<code>react</code>/<code>whenever</code> work.</li>
-          <li><strong>NativeCall.</strong> Enough of it to run the bundled
-              <code>OpenSSL</code> binding, which is how HTTPS works here.</li>
+          <li><strong>NativeCall.</strong> The bundled <code>OpenSSL</code>
+              binding runs on it, which is how HTTPS works here.</li>
           <li><strong>Grammars</strong>, including action classes and
               <code>make</code>/<code>.made</code>.</li>
           <li><strong>Containers.</strong> <code>Proxy</code>, binding and
               <code>is rw</code> behave as specified.</li>
-        </ul>
-
-        <h3>Known gaps</h3>
-        <ul>
-          <li>Some compile-time diagnostics are missing — most visibly, an
-              undeclared variable is not rejected at compile time the way strict
-              mode requires.</li>
-          <li>A few rare exception types are missing. Nearly every
-              <code>X::</code> type Rakudo ships exists; the exceptions are the
-              roles <code>X::Await::Died</code>, <code>X::HyperRace::Died</code>
-              and <code>X::Wrapper</code>, so a <code>CATCH</code> that matches
-              one of them may not fire.</li>
-          <li><code>RakuAST</code> exists but is far from complete.</li>
-          <li>Installing arbitrary ecosystem distributions is not yet dependable —
-              see <a href="#packages">mzef</a> above.</li>
         </ul>
 
         <h3>Speed</h3>

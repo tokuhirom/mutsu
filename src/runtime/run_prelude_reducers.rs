@@ -152,7 +152,7 @@ sub METAOP_REDUCE_LISTINFIX(\op, $triangle = False) is implementation-detail {
 /// asks an operator for its `reducer`.
 // Cost: O(n), n = source bytes (one substring search when absent).
 pub(super) fn inject_reducers_prelude(source: &CodeText<'_>, stmts: &mut Vec<Stmt>) {
-    if !(source.contains("METAOP_REDUCE_") || source.contains(".reducer")) {
+    if !(source.contains("METAOP_REDUCE_") || source.contains("reducer")) {
         return;
     }
     use std::sync::OnceLock;

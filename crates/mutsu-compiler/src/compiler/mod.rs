@@ -1873,7 +1873,7 @@ pub struct Compiler {
     call_result_methods: std::collections::HashMap<String, Expr>,
     /// The invocant temporaries of `$o.m ~~ s///` whose fallback form is being
     /// compiled (`expr_call_result`).
-    subst_invocants: std::collections::HashSet<String>,
+    subst_invocants: std::collections::HashMap<String, Expr>,
     /// ADR-0059: when true we are compiling the operand of `return-rw`, i.e. an
     /// expression that denotes a *storage location* the routine is handing to
     /// its caller, not a value. Every subscript on the path to that location is
@@ -2461,6 +2461,10 @@ pub struct Compiler {
     /// copied into an Array or Hash, or its `for` loop cannot write through
     /// them. Read and cleared by that literal.
     slip_elements_copied: bool,
+    /// The next `|EXPR` is an argument of its own: a pair it slips becomes a
+    /// named argument. Anywhere else the pair stays an item with its own key.
+    /// Read and cleared by the `|`.
+    slip_is_argument: bool,
     /// Set by `Stmt::Expr` for exactly one call, when the top-level statement
     /// expression is directly a list-assignment (`($a,$b) = ...;`, no `my`)
     /// whose own rvalue is unconditionally discarded by the `SinkPop` that
@@ -2787,6 +2791,7 @@ impl Compiler {
             anon_scalar_arg_is_item: false,
             suppress_list_var_alias: false,
             slip_elements_copied: false,
+            slip_is_argument: false,
             sunk_list_assign_result: false,
             expr_depth: 0,
             synthetic_block_body: false,
@@ -4885,6 +4890,7 @@ impl Compiler {
             if matches!(expr, Expr::Binary { op, .. } if *op == TokenKind::FatArrow) {
                 self.mint_named_pair = true;
             }
+            self.note_slip_argument(expr);
             self.compile_expr(expr);
             if !Self::is_slip_interpolation_arg(expr) {
                 self.code.emit(OpCode::DeSlip);

@@ -271,8 +271,13 @@ impl Compiler {
                 self.code.emit(OpCode::StrBitNeg);
             }
             TokenKind::Pipe => {
+                let names_pair = std::mem::take(&mut self.slip_is_argument);
                 self.compile_slip_operand(expr);
-                self.code.emit(OpCode::MakeSlip);
+                self.code.emit(if names_pair {
+                    OpCode::MakeSlip
+                } else {
+                    OpCode::MakeListSlip(0)
+                });
             }
             _ => {
                 self.compile_expr(expr);
