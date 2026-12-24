@@ -12,8 +12,9 @@ impl Interpreter {
         name: &str,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        // The items of a list, or of the list a bound element's container holds.
         fn as_items(value: &Value) -> Option<Vec<Value>> {
-            match value.view() {
+            match value.deref_container().view() {
                 ValueView::Array(items, ..) => Some(items.iter().cloned().collect()),
                 ValueView::Seq(items) => Some(items.iter().cloned().collect()),
                 ValueView::Slip(items) => Some(items.iter().cloned().collect()),
@@ -22,7 +23,7 @@ impl Interpreter {
         }
 
         fn mapper_path(value: Value) -> Vec<Value> {
-            as_items(&value).unwrap_or_else(|| vec![value])
+            as_items(&value).unwrap_or_else(|| vec![value.deref_container()])
         }
 
         /// The classifier key an array/hash mapper yields for an index or key
