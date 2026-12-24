@@ -1260,10 +1260,12 @@ impl Interpreter {
     /// one.
     // Cost: O(1) hash probes, plus the key's length.
     fn package_code_variable(&self, name: &str, bare: &str) -> Option<Value> {
-        let package = self.current_package();
-        let in_package = leading_pseudo_packages(name).1 == Some("OUR") && package != "GLOBAL";
-        let value = if in_package {
-            self.get_our_var(&format!("&{package}::{bare}"))?
+        let package = self.current_package_sym();
+        let value = if leading_pseudo_packages(name).1 == Some("OUR")
+            && !crate::qualified::is_global_package(package)
+        {
+            let member = crate::qualified::qualified(package, Symbol::intern(bare));
+            self.get_our_var(&format!("&{}", member.as_str()))?
         } else {
             self.get_our_var(&format!("&{bare}"))?
         };
