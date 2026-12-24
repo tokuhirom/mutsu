@@ -221,21 +221,22 @@ impl Interpreter {
             || self.routine_stack.is_empty()
             || !self.lexicals.escaping_our_lexical_names.contains(name)
             || crate::qualified::is_qualified_str(name)
-            || !self.in_escaped_our_sub()
         {
             return None;
         }
+        let routine = self.running_escaped_our_sub()?;
         Some(
             self.lexicals
                 .escaped_our_lexical_cells
-                .get(name)
+                .get(&routine)
+                .and_then(|cells| cells.get(name))
                 .cloned()
                 .unwrap_or(Value::NIL),
         )
     }
 
-    /// Whether the innermost NAMED routine frame is one of the `our`-scoped
-    /// subs recorded by `RegisterSub` (`escaped_our_sub_names`). Anonymous
+    /// The package and name of the innermost NAMED routine frame when it is one
+    /// of the `our`-scoped subs of `RegisterSub` (`escaped_our_sub_names`). Anonymous
     /// block/closure frames (`<pointy-block>`, `<anon>`, empty names) are
     /// transparent — a nested `if`/bare block inside the sub still counts.
     /// Gates the escaped-cell resolution so a plain `my sub` that merely
@@ -244,24 +245,23 @@ impl Interpreter {
     /// escaped sub's persisted cell. Note: an escaped sub reached through a
     /// code var (`&OUR::f()`) is pushed as a *block* frame with its real name,
     /// so the walk keys on the NAME, not `is_block`.
-    fn in_escaped_our_sub(&self) -> bool {
+    // Cost: O(d), d = anonymous frames above the routine's.
+    fn running_escaped_our_sub(&self) -> Option<(Symbol, Symbol)> {
         for frame in self.routine_stack.iter().rev() {
             let name = frame.name.as_str();
+            let last = crate::qualified::last_segment(frame.name);
             if self.lexicals.escaped_our_sub_names.contains(name)
-                || self
-                    .lexicals
-                    .escaped_our_sub_names
-                    .contains(crate::qualified::last_segment(frame.name).as_str())
+                || self.lexicals.escaped_our_sub_names.contains(last.as_str())
             {
-                return true;
+                return Some((frame.package, last));
             }
             // A real (named) routine that is NOT an escaped our sub: its own
             // captures win — stop walking.
             if !name.is_empty() && !name.starts_with('<') {
-                return false;
+                return None;
             }
         }
-        false
+        None
     }
 
     /// Resolve a bare-name WRITE (`$a = v`, `$a++`, `$a += v`) of a block
