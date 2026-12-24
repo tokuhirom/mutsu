@@ -3,7 +3,7 @@ use Test;
 # How a core list routine reads one list or Range held in a `$` variable
 # (#23701).
 
-plan 34;
+plan 36;
 
 my $r = 1..4;
 my $l = (3, 1, 1);
@@ -23,6 +23,9 @@ is all($r).raku, 'all(1, 2, 3, 4)', 'all of a Range';
 is one($r).raku, 'one(1, 2, 3, 4)', 'one of a Range';
 is none($r).raku, 'none(1, 2, 3, 4)', 'none of a Range';
 is any($l).raku, 'any(3, 1, 1)', 'any of a List';
+
+is-deeply (0, slip($r)).List, (0, 1, 2, 3, 4), 'slip of a Range';
+is max(1..4, :by(-*)), 1, 'max of a Range that is not itemized, with :by';
 
 # max and min read a Range, and take any other itemized list as one value.
 is max($r), 4, 'max of a Range';

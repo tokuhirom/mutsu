@@ -21,7 +21,7 @@ enum LoneArg {
 // Cost: O(1).
 fn lone_arg_rule(name: &str) -> Option<(LoneArg, usize)> {
     Some(match name {
-        "sum" | "sort" | "reverse" | "permutations" | "any" | "all" | "one" | "none" => {
+        "sum" | "sort" | "reverse" | "permutations" | "any" | "all" | "one" | "none" | "slip" => {
             (LoneArg::Transparent, 0)
         }
         "max" | "min" => (LoneArg::TransparentRange, 0),
