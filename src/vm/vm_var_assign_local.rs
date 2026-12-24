@@ -194,20 +194,16 @@ impl Interpreter {
             raw_val
         };
         let name = &code.locals[idx];
-        self.check_readonly_for_modify(name)?;
-        // Bound array SLICE write-through (`@slice := @array[1,2]; @slice =
-        // ...`): the local's OWN elements are shared `ContainerRef` cells
-        // (from the bind-time slice promotion, roast/S09-subscript/slice.t). A
-        // whole-array assignment writes through each cell instead of
-        // replacing the slot, bounded by the slice's own (fixed) arity —
-        // extra RHS values are discarded, matching raku's bound-slice
-        // semantics.
+        self.check_whole_store_readonly(name, Symbol::intern(name))?;
+        // An `@` name bound to a List, a Range or a Blob is stored into, not
+        // replaced, as the statement-form `SetLocal` decides
+        // (`vm_bound_list_store`). The assignment's value is the bound List.
         if name.starts_with('@')
-            && crate::vm::vm_var_assign_set_local::is_bound_array_slice_holder(&self.locals[idx])
+            && crate::vm::vm_bound_list_store::is_bound_positional_store_target(&self.locals[idx])
         {
             let holder = self.locals[idx].clone();
-            let stored = self.store_through_bound_slice(&holder, &raw_val)?;
-            self.stack.push(stored);
+            self.store_into_bound_positional(&holder, &raw_val)?;
+            self.stack.push(holder.into_deref());
             return Ok(());
         }
         // A not-yet-run Seq (a gather, a `.map`) is read here, as the

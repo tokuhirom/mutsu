@@ -158,6 +158,9 @@ impl Interpreter {
         // hit) is the cold path.
         if !binding_decided_writable && self.lexicals.is_readonly_sym(code.const_sym(name_idx)) {
             let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+            if self.whole_store_decided_by_value(name, code.const_sym(name_idx)) {
+                return Ok(());
+            }
             // A term that IS its value (`constant term:<$x> =
             // Obj.new`, `constant x = ...`) bound to an object with a
             // user `STORE` is assignable, as a sigilless `my \x` is

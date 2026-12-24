@@ -394,9 +394,12 @@ fn parse_parenthesized_assign_lvalue_stmt() {
 }
 
 #[test]
-fn parse_parenthesized_bind_lvalue_stmt() {
-    let (rest, stmts) = program("($rv1, $rv2) := |(t2);").unwrap();
-    assert_eq!(rest, "");
-    assert_eq!(stmts.len(), 1);
-    assert!(matches!(&stmts[0], Stmt::Block(_)));
+fn parenthesized_bind_target_without_a_declarator_is_refused() {
+    // As in rakudo: only `my (...) := ...` and `:(...) := ...` bind a list.
+    let err = program("($rv1, $rv2) := |(t2);").unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("Cannot use bind operator with this left-hand side"),
+        "{err}"
+    );
 }
