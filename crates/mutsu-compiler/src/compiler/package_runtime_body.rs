@@ -60,7 +60,8 @@ impl Compiler {
         // `$?PACKAGE` in the body is the body's package, also inside a
         // routine whose own enclosing package is set (#18480).
         let saved_enclosing = self.enclosing_package.take();
-        let saved_our_names = self.enter_eval_package_ours(body, our_names.iter().cloned().collect());
+        let saved_our_names =
+            self.enter_eval_package_ours(body, our_names.iter().cloned().collect());
         let saved_lexicals = std::mem::replace(
             &mut self.package_body_lexicals,
             lexicals.iter().cloned().collect(),
