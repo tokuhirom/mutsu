@@ -51,6 +51,14 @@ impl Interpreter {
         if is_positional && vivify {
             self.positional_store_index_on_top()?;
         }
+        // `$p[1].push(3)` on an empty `Proxy` stores the Array it indexes.
+        if vivify
+            && let Some(at) = self.stack.len().checked_sub(2)
+            && self.stack[at].with_deref(Value::is_proxy_value)
+        {
+            let proxy = self.stack[at].deref_container();
+            self.stack[at] = self.vivify_proxy(&proxy, is_positional)?;
+        }
         // A Junction key threads the whole load over its values: every addressed
         // element is vivified to an `Array` and the call autothreads over a
         // Junction of the stored shared nodes (`%h{ any 0, 1 }.push: 42`).

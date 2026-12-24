@@ -926,20 +926,21 @@ impl Interpreter {
             && method_args.len() == 1
             && !self.types.class_has_user_method(class_name.as_str(), method)
         {
-            let key = match method {
-                "AT-POS" => crate::symbol::wk::array_storage(),
-                _ => crate::symbol::wk::hash_storage(),
+            let (key, assign) = match method {
+                "AT-POS" => (crate::symbol::wk::array_storage(), "ASSIGN-POS"),
+                _ => (crate::symbol::wk::hash_storage(), "ASSIGN-KEY"),
             };
-            let storage = attributes.as_map().get(key).map(Value::deref_container);
-            if let Some(storage) = storage {
-                return self.assign_method_lvalue_with_values(
-                    None,
-                    storage,
-                    method,
-                    method_args,
-                    value,
-                    preserve_hash_entries,
-                );
+            if attributes.as_map().contains_key(key)
+                && !self.types.class_has_user_method(class_name.as_str(), assign)
+            {
+                let mut args = method_args;
+                args.push(value);
+                if let Some(stored) =
+                    self.try_hash_storage_delegate_qualified(&target, assign, &args)
+                {
+                    return stored;
+                }
+                return self.call_method_with_values(target, assign, args);
             }
         }
         // `$obj.name = v` on a class with `has $.d handles *` where only the
