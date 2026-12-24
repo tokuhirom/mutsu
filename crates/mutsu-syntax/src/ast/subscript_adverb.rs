@@ -136,6 +136,22 @@ pub fn named_adverb_call(subscript: &Expr, pairs: Vec<Expr>) -> Option<Expr> {
     })
 }
 
+/// The list a slipped index (`|@keys`, `||@keys`) hands over: as the whole index
+/// of a subscript it selects what the bare list does.
+// Cost: O(p), p = the `|` prefixes written.
+pub fn unslipped_index(index: &Expr) -> &Expr {
+    let mut index = index;
+    while let Expr::Unary {
+        op: crate::token_kind::TokenKind::Pipe,
+        expr,
+        ..
+    } = index
+    {
+        index = expr;
+    }
+    index
+}
+
 /// The marker preceding a value adverb's runtime condition (`:k($ok)`) in a
 /// [`SUBSCRIPT_ADVERB_FN`] call.
 const ADVERB_COND_MARKER: &str = "__adverb_cond__";
@@ -415,14 +431,7 @@ pub fn subscript_adverb_expr_with_cond(
     // `%h{|@keys}:kv`: a slipped index is the flattened key list a plain
     // `%h{@keys}` slice already is. Left as `|EXPR` it would be spread across
     // the call's own arguments, shifting the adverb name out of place.
-    let index = match *index {
-        Expr::Unary {
-            op: crate::token_kind::TokenKind::Pipe,
-            expr,
-            ..
-        } => *expr,
-        other => other,
-    };
+    let index = unslipped_index(&index).clone();
     let mut args = vec![
         *target,
         index,
