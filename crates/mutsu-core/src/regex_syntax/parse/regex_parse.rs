@@ -442,7 +442,7 @@ pub fn validate_regex_declaration(pattern: &str, has_sym: bool) -> Result<(), Ru
     // where comments are written.
     let without_dropped;
     let pattern = if pattern.contains('#') {
-        without_dropped = drop_quantifiers_after_opener_comments(pattern);
+        without_dropped = blank_bracketed_comments(pattern);
         &without_dropped
     } else {
         crate::regex_syntax::check_spaces_in_bare_range(pattern)?;
@@ -465,11 +465,12 @@ pub fn validate_regex_declaration(pattern: &str, has_sym: bool) -> Result<(), Ru
     validate_regex_parse(&named)
 }
 
-/// `pattern` without the quantifiers rakudo drops: one that follows a bracketed
-/// comment right after a branch opener (`|| #|{x}? 'b'`) quantifies nothing and
-/// is no error (`RegexTreeParser::parse_sequence` drops it too).
+/// `pattern` with a blank for each bracketed comment, so a quantifier after one
+/// is read as that of the atom before it (`a #`{x}?`). One right after a branch
+/// opener (`|| #|{x}? 'b'`) quantifies nothing and is no error: rakudo drops it,
+/// as `RegexTreeParser::parse_sequence` does.
 // Cost: O(n * c), n = pattern length, c = comments of the pattern.
-fn drop_quantifiers_after_opener_comments(pattern: &str) -> String {
+fn blank_bracketed_comments(pattern: &str) -> String {
     let chars: Vec<char> = pattern.chars().collect();
     let mut out = String::with_capacity(pattern.len());
     let mut after_opener = false;
@@ -485,14 +486,16 @@ fn drop_quantifiers_after_opener_comments(pattern: &str) -> String {
                 && chars.get(start + 2).is_some_and(|&open| {
                     crate::source_comments::matching_bracket(open) == chars.get(end - 1).copied()
                 });
-            let mark = (end..chars.len()).find(|&at| !chars[at].is_whitespace());
-            if let Some(mark) =
-                mark.filter(|&at| after_opener && bracketed && matches!(chars[at], '*' | '+' | '?'))
-            {
-                out.extend(&chars[start..end]);
-                i = mark + 1;
-                if chars.get(i) == Some(&'?') {
-                    i += 1;
+            if bracketed {
+                out.push(' ');
+                let mark = (end..chars.len()).find(|&at| !chars[at].is_whitespace());
+                if let Some(mark) =
+                    mark.filter(|&at| after_opener && matches!(chars[at], '*' | '+' | '?'))
+                {
+                    i = mark + 1;
+                    if chars.get(i) == Some(&'?') {
+                        i += 1;
+                    }
                 }
                 continue;
             }

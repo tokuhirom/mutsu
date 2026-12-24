@@ -101,7 +101,7 @@ impl Interpreter {
 
 
     // Cost: O(n + e), n = input bytes, e = encoding registry name bytes.
-    pub(super) fn encode_with_encoding(
+    pub(crate) fn encode_with_encoding(
         &self,
         input: &str,
         encoding_name: &str,
