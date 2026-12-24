@@ -78,6 +78,9 @@ impl Interpreter {
             ));
         }
 
+        let lone_int = positional_args.len() == 1
+            && matches!(positional_args[0].view(), ValueView::Int(_));
+
         // Build spec list from positional args
         // If single arg is a list/array, use its elements as specs
         let specs = if positional_args.len() == 1 {
@@ -120,13 +123,21 @@ impl Interpreter {
             match spec.view() {
                 ValueView::Int(n) => {
                     let count = n;
-                    // A negative batching sublist length is out of range. A length
-                    // of 0 is allowed: it yields an empty sublist `()` (roast
-                    // S32-list/rotor.t exercises `(0..5).rotor(0, 1, *)`). The
-                    // infinite-loop case (a full spec cycle that never advances the
-                    // cursor, e.g. a lone `rotor(0)`) is caught in the loop below.
-                    if count < 0 {
+                    // One lone Int is `.batch`, whose length starts at 1. In a
+                    // cycle a length of 0 yields an empty sublist (roast
+                    // S32-list/rotor.t exercises `(0..5).rotor(0, 1, *)`).
+                    if lone_int && count < 1 {
                         return Err(rotor_count_out_of_range(count));
+                    }
+                    if count < 0 {
+                        return Err(rotor_out_of_range(
+                            count,
+                            "0..^Inf",
+                            format!(
+                                "Rotorizing sublist length is out of range. Is: {count}, should be \
+                                 in 0..^Inf; \nDid you mean to specify a Pair with => {count}?"
+                            ),
+                        ));
                     }
                     rotor_specs.push(RotorSpec {
                         count: RotorCount::Fixed(count as usize),
@@ -274,20 +285,7 @@ impl Interpreter {
                 Ok(Some(chunk)) => result.push(chunk),
                 Ok(None) => break,
                 Err(underflow) => {
-                    // Negative gap past start of list
-                    let mut attrs = HashMap::new();
-                    attrs.insert("got".to_string(), Value::int(underflow.new_pos));
-                    attrs.insert(
-                        "message".to_string(),
-                        Value::str(
-                            "Rotoring gap is too large and causes an index below zero".to_string(),
-                        ),
-                    );
-                    let ex = Value::make_instance(crate::sym!("X::OutOfRange"), attrs);
-                    let mut err =
-                        RuntimeError::new("X::OutOfRange: Rotoring gap is too large".to_string());
-                    err.exception = Some(Box::new(ex));
-                    return Err(err);
+                    return Err(rotor_gap_out_of_range(underflow.count, underflow.gap));
                 }
             }
         }
@@ -424,9 +422,23 @@ impl Interpreter {
 fn rotor_count_out_of_range(count: i64) -> RuntimeError {
     let msg =
         format!("Batching sublist length is out of range. Is: {count}, should be in 1..^Inf");
+    rotor_out_of_range(count, "1..^Inf", msg)
+}
+
+/// The `X::OutOfRange` of a negative gap larger than its sublist.
+fn rotor_gap_out_of_range(count: i64, gap: i64) -> RuntimeError {
+    let range = format!("-{count}..^Inf");
+    let msg = format!(
+        "Rotorizing gap is out of range. Is: {gap}, should be in {range}; \nEnsure a negative gap \
+         is not larger than the length of the sublist"
+    );
+    rotor_out_of_range(gap, &range, msg)
+}
+
+fn rotor_out_of_range(got: i64, range: &str, msg: String) -> RuntimeError {
     let mut attrs = HashMap::new();
-    attrs.insert("got".to_string(), Value::int(count));
-    attrs.insert("range".to_string(), Value::str("1..^Inf".to_string()));
+    attrs.insert("got".to_string(), Value::int(got));
+    attrs.insert("range".to_string(), Value::str(range.to_string()));
     attrs.insert("message".to_string(), Value::str(msg.clone()));
     let ex = Value::make_instance(crate::sym!("X::OutOfRange"), attrs);
     let mut err = RuntimeError::new(format!("X::OutOfRange: {msg}"));

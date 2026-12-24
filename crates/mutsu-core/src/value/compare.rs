@@ -58,6 +58,38 @@ fn rat_parts_to_f64(n: i64, d: i64) -> f64 {
     }
 }
 
+/// The order of two numbers of which one is an allomorph and one a float, or
+/// `None` for any other pair. The rational path orders the other allomorphs.
+// Cost: O(c), c = chars compared to break a tie.
+fn compare_num_allomorph(a: &Value, b: &Value) -> Option<i32> {
+    fn number(v: &Value) -> Option<(Value, bool)> {
+        match v.view() {
+            ValueView::Mixin(inner, mixins) => {
+                crate::value::types::allomorph_type_name(inner, mixins)
+                    .map(|_| ((**inner).clone(), true))
+            }
+            ValueView::Int(_)
+            | ValueView::BigInt(_)
+            | ValueView::Num(_)
+            | ValueView::Rat(..)
+            | ValueView::FatRat(..)
+            | ValueView::BigRat(..) => Some((v.clone(), false)),
+            _ => None,
+        }
+    }
+    let ((an, a_allomorph), (bn, b_allomorph)) = (number(a)?, number(b)?);
+    let float = |v: &Value| matches!(v.view(), ValueView::Num(_));
+    if !(a_allomorph || b_allomorph) || !(float(&an) || float(&bn)) {
+        return None;
+    }
+    let cmp = compare_values(&an, &bn);
+    Some(if cmp == 0 && a_allomorph && b_allomorph {
+        a.string_value_cow().cmp(&b.string_value_cow()) as i32
+    } else {
+        cmp
+    })
+}
+
 pub fn compare_values(a: &Value, b: &Value) -> i32 {
     fn compare_infinite_num_against_nonnumeric_str(num: f64, s: &str) -> Option<i32> {
         if !num.is_infinite() || s.trim().parse::<f64>().is_ok() {
@@ -209,6 +241,10 @@ pub fn compare_values(a: &Value, b: &Value) -> i32 {
             av.as_i64().cmp(&bv.as_i64()) as i32
         }
         _ => {
+            // A `NumStr` orders as its number, then as its string.
+            if let Some(cmp) = compare_num_allomorph(a, b) {
+                return cmp;
+            }
             if let (Some((an, ad)), Some((bn, bd))) = (to_rat_parts(a), to_rat_parts(b)) {
                 let cmp = compare_rat_parts((an, ad), (bn, bd)) as i32;
                 if cmp != 0 {

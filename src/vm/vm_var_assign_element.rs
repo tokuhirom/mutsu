@@ -682,6 +682,7 @@ impl Interpreter {
         // The subscript is a value: a `Proxy` key (`%h{$p} = v`) addresses
         // the element its FETCH answers, as the read side already does.
         self.fetch_proxy_on_top()?;
+        self.seq_subscript_on_top()?;
         // A user `postcircumfix` candidate decides which element is addressed.
         self.remap_index_through_user_postcircumfix(code, name_idx, is_positional, target_slot)?;
         // A `Failure` key is coerced with `.Str` by `postcircumfix:<{ }>`,

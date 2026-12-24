@@ -44,6 +44,9 @@ impl Interpreter {
             self.reify_array_for_index(&target, &index)?;
         }
 
+        if !is_zen {
+            self.seq_subscript_on_top()?;
+        }
         if !is_zen && let Some(index) = self.stack.pop() {
             let index = self.itemized_seq_subscript(index)?;
             self.stack.push(index);

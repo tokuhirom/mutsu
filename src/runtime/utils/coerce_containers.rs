@@ -457,8 +457,8 @@ where
                 if h.has_typed_keys() {
                     for (k, v) in h.iter() {
                         let key_obj = h.typed_key(k);
-                        let str_key = Value::hash_key_encode(&key_obj);
-                        if !matches!(key_obj.view(), ValueView::Str(_)) {
+                        let (str_key, record_original) = encode_key(&key_obj)?;
+                        if record_original {
                             original_keys.insert(str_key.clone(), key_obj);
                         }
                         map.insert(str_key, hash_stored_value_or(v.clone(), nil_value));
