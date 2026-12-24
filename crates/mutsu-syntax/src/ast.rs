@@ -4085,6 +4085,7 @@ pub mod implicit_args;
 mod param_default_ref;
 pub mod param_display;
 pub use param_default_ref::default_reads_earlier_param;
+pub mod core_named_type;
 pub mod decl_compound_assign;
 pub mod decl_modifier;
 pub mod decl_tail;
