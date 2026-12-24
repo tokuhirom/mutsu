@@ -320,8 +320,12 @@ impl Interpreter {
             }
         }
         if let Some((_, written)) = resolved_parent_name.split_once('[') {
-            // Arguments the header wrote; the rest are the role's defaults.
-            let written = parse_role_type_args(written.trim_end_matches(']')).len();
+            // The positional arguments the header wrote; the other values are
+            // the role's defaults and named arguments, which name nothing.
+            let written = parse_role_type_args(written.trim_end_matches(']'))
+                .iter()
+                .take_while(|arg| !arg.trim_start().starts_with(':'))
+                .count();
             crate::value::value_arg_role_display::note_value_arg_role(
                 resolved_parent_name,
                 base_role_name,
