@@ -33,6 +33,7 @@ impl Interpreter {
             Some(storage) => storage.resolve(),
             None => self.resolve_declared_type_name(&raw_role_name),
         };
+        let role_name_str = self.does_name_through_enum(role_name_str)?;
         let base_role_name = role_name_str
             .split_once('[')
             .map(|(base, _)| base)

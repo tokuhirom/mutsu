@@ -203,6 +203,20 @@ impl Interpreter {
         }
     }
 
+    /// Whether the subscript on top of the stack names a symbol its 6.e
+    /// pseudo-package does not hold: reading it is a Failure, and there is no
+    /// element to refer to.
+    // Cost: O(1), one hash lookup.
+    fn missing_symbol_on_top(&self) -> bool {
+        let [.., target, key] = self.stack.as_slice() else {
+            return false;
+        };
+        let (ValueView::Hash(items), ValueView::Str(key)) = (target.view(), key.view()) else {
+            return false;
+        };
+        items.pseudo_stash_6e && !items.contains_key(key.as_str())
+    }
+
     /// `Index` in ARGUMENT position ([`OpCode::IndexArgRef`]). Produces the
     /// element's container when the callee this argument is being compiled for
     /// binds it to the caller's location, and is `Index` otherwise.
@@ -239,7 +253,8 @@ impl Interpreter {
                 true,
             );
         }
-        if self.index_arg_callee_binds_container(code, mark)
+        if !self.missing_symbol_on_top()
+            && self.index_arg_callee_binds_container(code, mark)
             && let Some(cell) = self
                 .take_subscript_element_cell(mark.is_positional, true)
                 .or_else(|| self.take_subscript_slice_cells(mark.is_positional, true))

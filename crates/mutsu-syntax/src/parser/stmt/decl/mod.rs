@@ -19,7 +19,6 @@ mod my_decl_assign;
 mod my_decl_dispatch;
 mod my_decl_helpers;
 mod type_arg_decl;
-mod unknown_trait;
 mod use_decl;
 mod use_experimental;
 
@@ -36,7 +35,7 @@ pub(in crate::parser::stmt) use has_decl::has_decl;
 pub(in crate::parser::stmt) use helpers::parse_array_shape_suffix;
 pub(in crate::parser::stmt) use helpers::register_term_symbol_from_decl_name;
 pub(in crate::parser::stmt) use my_decl::{
-    infix_follows_declarator, is_bare_declaration, my_decl, my_decl_expr,
+    declared_site, infix_follows_declarator, is_bare_declaration, my_decl, my_decl_expr,
 };
 pub(in crate::parser::stmt) use my_decl_dispatch::our_routine;
 pub use use_decl::leading_version_pragma_end;

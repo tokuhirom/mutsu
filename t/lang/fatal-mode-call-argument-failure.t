@@ -132,9 +132,11 @@ is require_symbol_lookup_failure_is_exempt(), 'hello from the ResInner resources
 #     at all -- they compile to dedicated opcodes, not a call). A first
 #     version of this fix exploded `defined it-will-fail()` too, breaking
 #     that roast subtest.
+#     The failing routine is outside the fatal scope: inside it, `fail` is
+#     `die`.
+sub it-will-fail() { fail "oops" }
 sub defined_on_failure_is_exempt() {
     use fatal;
-    sub it-will-fail() { fail "oops" }
     my $x = defined it-will-fail();
     return $x;
 }

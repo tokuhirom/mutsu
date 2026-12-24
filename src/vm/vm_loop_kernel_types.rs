@@ -292,7 +292,12 @@ pub(super) fn num_method_call(
     };
     let method = match code.constants.get(name_idx as usize).map(|v| v.view()) {
         Some(ValueView::Str(s)) if &**s == "Num" => NumMethod::Num,
-        Some(ValueView::Str(s)) if &**s == "sqrt" => NumMethod::Sqrt,
+        // In 6.e the root of a negative number is a `Complex`.
+        Some(ValueView::Str(s))
+            if &**s == "sqrt" && !crate::builtins::math_prim::negative_domain_is_complex() =>
+        {
+            NumMethod::Sqrt
+        }
         Some(ValueView::Str(s)) if &**s == "numerator" => NumMethod::Numerator,
         Some(ValueView::Str(s)) if &**s == "denominator" => NumMethod::Denominator,
         _ => return None,

@@ -39,23 +39,23 @@ const TEXT = {
         かつてのツリーウォーク型インタプリタは取り除かれ、<code>Interpreter</code>
         という構造体がそのまま VM です。</p>
         <pre><code>ソースコード
-   │  パーサ        src/parser/     Raku の文法 → AST (Expr / Stmt)
+   │  パーサ        mutsu-syntax    Raku の文法 → AST (Expr / Stmt)
    ▼
   AST
-   │  コンパイラ    src/compiler/   AST → CompiledCode (命令列 + 定数プール)
+   │  コンパイラ    mutsu-compiler  AST → CompiledCode (命令列 + 定数プール)
    ▼
 CompiledCode
-   │  VM            src/vm/         オペランドスタック上で命令を実行
+   │  VM            mutsu (src/vm/) オペランドスタック上で命令を実行
    ▼                                 ├─ ホットなチャンク → Cranelift JIT (ネイティブコード)
 出力                               └─ 型の決まったルーチン → TRIR (型付き IR)</code></pre>
         <h3>パーサ</h3>
-        <p>${src('src/parser/')} はソースコードを AST に変換します。式が約 50 種類
-        （${src('src/ast.rs', 'Expr')}）、文が約 30 種類（<code>Stmt</code>）です。
+        <p>${src('crates/mutsu-syntax/src/parser/')} はソースコードを AST に変換します。式が約 50 種類
+        （${src('crates/mutsu-syntax/src/ast.rs', 'Expr')}）、文が約 30 種類（<code>Stmt</code>）です。
         Raku はパースの途中で副言語を切り替えます（正規表現・クォート・Pod は
         それぞれメインの文法の中に独自の文法を持ちます）。パーサはその切り替えに
         従って動きます。パースエラーは構造化されたエラーコードと行・桁を持ちます。</p>
         <h3>コンパイラ</h3>
-        <p>${src('src/compiler/')} は AST を 1 度たどって、ユニット・ルーチン・
+        <p>${src('crates/mutsu-compiler/src/compiler/')} は AST を 1 度たどって、ユニット・ルーチン・
         クロージャ本体ごとに <code>CompiledCode</code> チャンクを出力します。
         中身は、命令の配列、リテラルや名前を集約する<strong>定数プール</strong>
         （10 か所で使われる同じ文字列も 1 スロットで済みます）、そして各命令を
@@ -83,7 +83,7 @@ CompiledCode
       title: '値の格納方法',
       body: `
         <p>Raku のあらゆる値（<code>Int</code>、文字列、配列、オブジェクト、
-        クロージャ）は Rust の ${src('src/value/mod.rs', 'Value')} で表され、
+        クロージャ）は Rust の ${src('crates/mutsu-core/src/value/mod.rs', 'Value')} で表され、
         <code>Value</code> は <strong>8 バイト</strong>、つまり NaN-boxing された
         64 ビットのワード 1 つです。Perl 5 の <code>SV</code> にあたる役割を担い、
         ペイロードの種類が Perl 5 の SV ボディ型にあたります。</p>
@@ -108,9 +108,9 @@ page 0xFFF3..0xFFFF  kind タグ + インラインの値またはポインタ</c
           自分自身を指す弱参照。</li>
         </ul>
         <p>ビット配置を知っているのは
-        ${src('src/value/nanbox/mod.rs', 'src/value/nanbox/')} だけです。インタプリタの
+        ${src('crates/mutsu-core/src/value/nanbox/mod.rs', 'crates/mutsu-core/src/value/nanbox/')} だけです。インタプリタの
         他の部分はワードからデコードした借用 enum である
-        ${src('src/value/view.rs', 'ValueView')} を通して値を読むので、エンコーディングを
+        ${src('crates/mutsu-core/src/value/view.rs', 'ValueView')} を通して値を読むので、エンコーディングを
         変えても呼び出し側に手を入れる必要はありません。</p>
         <h3>コンテナ</h3>
         <p>Raku は値と、それを入れるコンテナを区別します。束縛した変数
@@ -188,7 +188,7 @@ page 0xFFF3..0xFFFF  kind タグ + インラインの値またはポインタ</c
         子が親を指し返すオブジェクト、自分自身を含むハッシュなどで、普通の Raku でも
         簡単にできます。循環コレクタはそのためにあります。</p>
         <h3>Gc&lt;T&gt;</h3>
-        <p>循環し得るペイロードは ${src('src/gc/gc_ptr.rs', 'Gc<T>')} です。これは
+        <p>循環し得るペイロードは ${src('crates/mutsu-core/src/gc/gc_ptr.rs', 'Gc<T>')} です。これは
         <code>GcBox</code> を包む <code>Arc</code> で、<code>GcBox</code> のヘッダには
         GC から見える強参照カウント、色、そして「バッファ済み」フラグがあります。
         循環し得ない型（数値、文字列、<code>Seq</code>）は普通の <code>Arc</code> の

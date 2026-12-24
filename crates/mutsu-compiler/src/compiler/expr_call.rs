@@ -2243,6 +2243,7 @@ impl Compiler {
                     let arity = args.len() as u32;
                     let arg_sources_idx = self.add_arg_sources_constant(args);
                     for arg in args {
+                        self.note_slip_argument(arg);
                         self.compile_expr(arg);
                     }
                     let operands: Vec<&Expr> = args.iter().collect();
@@ -2419,6 +2420,7 @@ impl Compiler {
                 let arity = args.len() as u32;
                 let arg_sources_idx = self.add_arg_sources_constant(args);
                 for arg in args {
+                    self.note_slip_argument(arg);
                     self.compile_expr(arg);
                 }
                 let operands: Vec<&Expr> = args.iter().collect();
@@ -2481,6 +2483,9 @@ impl Compiler {
                     {
                         self.compile_slip_operand(expr);
                         self.code.emit(OpCode::MakeSlip);
+                        self.mark_slip_arg(arg, i, |c| crate::opcode::RwArgCallee::Named {
+                            name_idx: c.code.add_constant(Value::str(callee_name.to_string())),
+                        });
                     } else {
                         self.compile_named_callee_arg(
                             Some(&callee_name),
@@ -2496,7 +2501,11 @@ impl Compiler {
                         c.compile_call_arg(arg)
                     });
                 }
-                self.emit_deferred_slips(&deferred_slips);
+                self.emit_deferred_slip_args(&deferred_slips, args, |c| {
+                    crate::opcode::RwArgCallee::Named {
+                        name_idx: c.code.add_constant(Value::str(callee_name.to_string())),
+                    }
+                });
                 let name_idx = self.code.add_constant(Value::str(name.resolve()));
                 if let Some(chain_idx) = self.lexical_import_chain_idx(*name) {
                     self.code.emit(OpCode::LexImportCall { chain_idx });

@@ -1790,6 +1790,11 @@ impl Compiler {
     }
 
     fn compile_expr_call_on_inner(&mut self, target: &Expr, args: &[Expr]) {
+        let own = match target {
+            Expr::CodeVar(name) => self.my_code_var(name),
+            _ => None,
+        };
+        let target = own.as_ref().unwrap_or(target);
         // `Foo(Any)` spelled as a call of the type object (a routine shares the
         // type's name, or an imported constant holds the type): the coercion
         // type, as `CallFunc` makes it.
@@ -1955,7 +1960,11 @@ impl Compiler {
                     self.code.emit(OpCode::ContainerizePair);
                 }
             }
-            self.emit_deferred_slips(&deferred_slips);
+            self.emit_deferred_slip_args(&deferred_slips, args, |_| {
+                crate::opcode::RwArgCallee::CodeVar {
+                    name_idx: code_var_idx,
+                }
+            });
             let name_idx = self.code.add_constant(Value::str(name.clone()));
             // A `&name` local in scope here is the callee's home, read through
             // ITS slot (see `OpCode::CallOnCodeVar::local_slot`).
@@ -2036,7 +2045,9 @@ impl Compiler {
                     self.code.emit(OpCode::ContainerizePair);
                 }
             }
-            self.emit_deferred_slips(&deferred_slips);
+            self.emit_deferred_slip_args(&deferred_slips, args, |_| {
+                crate::opcode::RwArgCallee::Code
+            });
             self.code.emit(OpCode::CallOnValue {
                 arity: args.len() as u32,
                 arg_sources_idx,

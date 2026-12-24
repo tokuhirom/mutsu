@@ -10,7 +10,7 @@
 
 use super::{Handler, MethodRow, RowFlags};
 use crate::builtins::method_table::Named;
-use crate::builtins::methods_0arg::temporal;
+use crate::builtins::methods_0arg::temporal::{self, Second};
 use crate::value::{RuntimeError, Value, ValueView};
 
 const fn row(owner: &'static str, name: &'static str, handler: Handler) -> MethodRow {
@@ -105,16 +105,10 @@ pub(crate) fn later_earlier(
         )));
     }
     if has_datetime_attrs(&attributes) {
-        let (year, month, day, hour, minute, second, timezone) =
-            temporal::datetime_attrs(&attributes.as_map());
-        Some(
-            datetime_later_earlier(
-                year, month, day, hour, minute, second, timezone, args, method,
-            )
-            .map(|v| {
-                rebless_datetime_result(keep_formatter(v, &attributes), class_name, &attributes)
-            }),
-        )
+        let parts = temporal::datetime_attrs(&attributes.as_map());
+        Some(datetime_later_earlier(parts, args, method).map(|v| {
+            rebless_datetime_result(keep_formatter(v, &attributes), class_name, &attributes)
+        }))
     } else if has_date_attrs(&attributes) {
         let (year, month, day) = temporal::date_attrs(&attributes.as_map());
         Some(
@@ -330,46 +324,31 @@ fn date_later_earlier(
 }
 
 /// DateTime.later / DateTime.earlier
-#[allow(clippy::too_many_arguments)]
 fn datetime_later_earlier(
-    year: i64,
-    month: i64,
-    day: i64,
-    hour: i64,
-    minute: i64,
-    second: f64,
-    timezone: i64,
+    parts: temporal::DateTimeParts,
     args: &[Value],
     method: &str,
 ) -> Result<Value, RuntimeError> {
     let sign: i64 = if method == "later" { 1 } else { -1 };
-    let sign_f: f64 = sign as f64;
-    let mut y = year;
-    let mut m = month;
-    let mut d = day;
-    let mut h = hour;
-    let mut mi = minute;
-    let mut s = second;
+    let (mut y, mut m, mut d, mut h, mut mi, mut s, timezone) = parts;
 
-    let clip_non_leap_second = |y: i64, m: i64, d: i64, h: i64, mi: i64, s: &mut f64, tz: i64| {
-        if *s < 60.0 {
+    let clip_non_leap_second = |y: i64, m: i64, d: i64, h: i64, mi: i64, s: &mut Second| {
+        if *s < 60 || temporal::validate_datetime(&(y, m, d, h, mi, s.clone(), timezone)).is_ok() {
             return;
         }
-        if temporal::validate_datetime(y, m, d, h, mi, *s, tz).is_ok() {
-            return;
-        }
-        let frac = (*s - 60.0).clamp(0.0, 0.999_999);
-        *s = 59.0 + frac;
+        *s = s.plus(-1);
     };
 
     let mut apply_pair = |key: &str, value: &Value| -> Result<(), RuntimeError> {
         let key_str = normalize_unit(key);
         match key_str.as_str() {
             "second" | "seconds" => {
-                let amount = value.to_f64() * sign_f;
-                let instant = temporal::datetime_to_instant_leap_aware(y, m, d, h, mi, s, timezone);
-                let (ny, nm, nd, nh, nmi, ns) =
-                    temporal::instant_to_datetime_leap_aware(instant + amount, timezone);
+                let amount = crate::runtime::coerce_to_numeric(value.clone());
+                let nanos = temporal::datetime_to_tai_nanos(&(y, m, d, h, mi, s.clone(), timezone));
+                let (ny, nm, nd, nh, nmi, ns, _) = temporal::tai_nanos_to_datetime(
+                    nanos + temporal::nanos_of(&amount) * i128::from(sign),
+                    timezone,
+                );
                 y = ny;
                 m = nm;
                 d = nd;
@@ -397,7 +376,7 @@ fn datetime_later_earlier(
                 d = nd;
                 h = in_day / 3_600;
                 mi = (in_day % 3_600) / 60;
-                clip_non_leap_second(y, m, d, h, mi, &mut s, timezone);
+                clip_non_leap_second(y, m, d, h, mi, &mut s);
             }
             "day" | "days" => {
                 let amount = value.to_f64() as i64 * sign;
@@ -406,7 +385,7 @@ fn datetime_later_earlier(
                 y = ny;
                 m = nm;
                 d = nd;
-                clip_non_leap_second(y, m, d, h, mi, &mut s, timezone);
+                clip_non_leap_second(y, m, d, h, mi, &mut s);
             }
             "week" | "weeks" => {
                 let amount = value.to_f64() as i64 * sign;
@@ -415,7 +394,7 @@ fn datetime_later_earlier(
                 y = ny;
                 m = nm;
                 d = nd;
-                clip_non_leap_second(y, m, d, h, mi, &mut s, timezone);
+                clip_non_leap_second(y, m, d, h, mi, &mut s);
             }
             "month" | "months" => {
                 let amount = value.to_f64() as i64 * sign;
@@ -426,7 +405,7 @@ fn datetime_later_earlier(
                 if d > max_d {
                     d = max_d;
                 }
-                clip_non_leap_second(y, m, d, h, mi, &mut s, timezone);
+                clip_non_leap_second(y, m, d, h, mi, &mut s);
             }
             "year" | "years" => {
                 let amount = value.to_f64() as i64 * sign;
@@ -435,7 +414,7 @@ fn datetime_later_earlier(
                 if d > max_d {
                     d = max_d;
                 }
-                clip_non_leap_second(y, m, d, h, mi, &mut s, timezone);
+                clip_non_leap_second(y, m, d, h, mi, &mut s);
             }
             // rakudo leaves the DateTime alone for a unit it does not know
             // (`:sec(5)`, `:min(1)`, `:frobs(2)`), without raising anything.
@@ -457,8 +436,7 @@ fn datetime_later_earlier(
             }
         }
     }
-    s = (s * 1_000_000.0).round() / 1_000_000.0;
-    Ok(temporal::make_datetime(y, m, d, h, mi, s, timezone))
+    Ok(temporal::make_datetime((y, m, d, h, mi, s, timezone)))
 }
 
 /// Normalize unit names (strip trailing 's', handle singular/plural).

@@ -70,6 +70,7 @@ impl Interpreter {
             // path (`try_native_builtin_construct`). Pure data assembly:
             // arg parsing + process-global supply ids + empty Supply
             // attributes. The process is only spawned later by `.start`.
+            self.require_named_encoding(&args)?;
             crate::runtime::methods_object_native_ctors_io::build_native_proc_async_value(*class_name, &args)
     }
 }

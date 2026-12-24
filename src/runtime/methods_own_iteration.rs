@@ -157,6 +157,38 @@ impl Interpreter {
             && self.has_user_method(&class, "list")
     }
 
+    /// The method of `target`'s own class that `method` reads the elements
+    /// from, `target` being an instance of a user quant-hash class:
+    /// `Bag.list` is written on `pairs`, `List` and `Array` on `list`.
+    // Cost: O(1) to decline by the name, else memoized method probes.
+    pub(crate) fn quanthash_own_list_source(
+        &mut self,
+        target: &Value,
+        method: &str,
+    ) -> Option<&'static str> {
+        if !matches!(method, "list" | "List" | "Array") || target.is_lazy_match_value() {
+            return None;
+        }
+        let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = target.view()
+        else {
+            return None;
+        };
+        if !attributes.contains_key(crate::symbol::wk::baggy_data()) {
+            return None;
+        }
+        let class = class_name.resolve();
+        if self.has_user_method(&class, method) {
+            return None;
+        }
+        ["list", "pairs"]
+            .into_iter()
+            .find(|source| self.has_user_method(&class, source))
+    }
+
     /// The answer of `minpairs` or `maxpairs` on an instance of a user
     /// quant-hash class that declares its own `pairs`, which these methods are
     /// written on, rather than the elements the instance carries.
@@ -206,6 +238,12 @@ impl Interpreter {
             && let Some(answer) = self.own_pairs_view(target, method)
         {
             return Some(answer);
+        }
+        if args.is_empty()
+            && let Some(source) = self.quanthash_own_list_source(target, method)
+        {
+            let elements = self.call_method_with_values(target.clone(), source, Vec::new());
+            return Some(elements.and_then(|e| self.call_method_with_values(e, method, Vec::new())));
         }
         if !VIA_ITERATOR.contains(&method)
             && !VIA_LIST.contains(&method)

@@ -392,7 +392,11 @@ fn my_decl_hoisting<'a>(
 
     // Destructuring: my ($a, $b) = expr  or  my Int:D ($x = 5)
     if rest.starts_with('(') {
-        return parse_destructuring_decl(rest, is_state, is_our, type_constraint, apply_modifier);
+        return crate::parser::unclosed::bracketed(
+            crate::parser::unclosed::MALFORMED_PARAMETER,
+            rest,
+            || parse_destructuring_decl(rest, is_state, is_our, type_constraint, apply_modifier),
+        );
     }
 
     // Parse variable
@@ -485,15 +489,16 @@ fn my_decl_hoisting<'a>(
         // Reject `!`/`?` twigils in `my` scope: `my $!foo` / `my $?FILE` are
         // invalid. Bare special variables (`my $!`, `my $?`) are still allowed.
         if (n.starts_with('!') || n.starts_with('?')) && n.len() > 1 {
-            let twigil = &n[..1];
-            let message = format!(
-                "Cannot use a '{}' twigil on a '{} ' variable",
-                twigil, scope_name
-            );
+            let name = format!("{}{n}", sigil as char);
+            if n.starts_with('?') {
+                let (message, error) =
+                    crate::parser::stmt::sub_param::reserved_twigil(&name, scope_name);
+                return Err(PError::fatal_with_exception(message, Box::new(error)));
+            }
             return Err(illegal_my_var_error(
                 "X::Syntax::Variable::Twigil",
-                &message,
-                &[("twigil", twigil), ("scope", scope_name)],
+                &format!("Cannot use a '!' twigil on a '{scope_name} {name}' variable"),
+                &[("name", &name), ("twigil", "!"), ("scope", scope_name)],
             ));
         }
         // `my &next = ...` declares a lexical routine that shadows the
@@ -512,6 +517,7 @@ fn my_decl_hoisting<'a>(
     // A bare sigil consumes exactly one byte; a source name always consumes
     // more, even when it is spelled like an anonymous binding's placeholder.
     let anonymous = declaration_name_input.len() - rest.len() == 1;
+    let declared_at = declared_site(declaration_name_input, rest);
     let written_colonpairs = crate::parser::written_name_colonpairs(
         &declaration_name_input[..declaration_name_input.len() - rest.len()],
     );
@@ -594,6 +600,7 @@ fn my_decl_hoisting<'a>(
         &mut hash_key_constraint,
     )?;
     state.anonymous = anonymous;
+    state.marks.declared_at = declared_at;
     if let Some(written) = written_colonpairs {
         state.marks.name_colonpairs = Some(written.into());
     }
@@ -670,7 +677,9 @@ fn parse_variable_traits<'a>(
             // Rakudo (`is TraitName <a b>` with a space is a parse error).
             let r2_immediate = r2;
             if trait_name == "readonly" {
-                return Err(super::unknown_trait::on_variable(&trait_name, after_is));
+                return Err(PError::from_typed(
+                    crate::ast::compile_error::CompileError::unknown_variable_trait(&trait_name),
+                ));
             }
             if trait_name == "default" && custom_traits.iter().any(|(t, _)| t == "default") {
                 super::duplicate_trait::warn("default", declared);
@@ -1088,4 +1097,17 @@ fn with_same_line_modifier(apply_modifier: bool, (rest, stmt): (&str, Stmt)) -> 
         return crate::parser::stmt::modifier::parse_statement_modifier(rest, stmt);
     }
     Ok((rest, stmt))
+}
+
+/// The place of the declared name written between `name` and `rest`, two
+/// tails of the unit's source.
+// Cost: O(1).
+pub(in crate::parser::stmt) fn declared_site(
+    name: &str,
+    rest: &str,
+) -> crate::ast::var_marks::DeclSite {
+    crate::ast::var_marks::DeclSite {
+        at: crate::parser::primary::source_span(name, rest).to,
+        worries: !crate::parser::stmt::simple::worries_suppressed(),
+    }
 }

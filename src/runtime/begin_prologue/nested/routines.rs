@@ -329,10 +329,13 @@ impl Walker<'_> {
                 // so a by-name read finds the caller's) or an auto-declared
                 // package variable, which the lifted block (repeating
                 // `no strict`) declares the same way: a package variable,
-                // which outlives that block (#10622).
+                // which outlives that block (#10622). A `constant` of an EVAL
+                // reads its caller's variable by name too.
                 if !self.unit_names.contains(&name)
                     && crate::env::is_plain_user_lexical(&name)
-                    && !(scope.is_none() && self.strict_is_off())
+                    && !(scope.is_none()
+                        && (self.strict_is_off()
+                            || (self.unit.is_eval && self.lifting_constant)))
                 {
                     return None;
                 }

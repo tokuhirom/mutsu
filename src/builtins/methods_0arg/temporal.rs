@@ -5,8 +5,12 @@ use std::collections::HashMap;
 use crate::value::temporal_core::format_year_part;
 pub(crate) use crate::value::temporal_core::{
     LEAP_SECONDS, civil_to_epoch_days, date_attrs, datetime_attrs, datetime_to_posix, daycount,
-    epoch_days_to_civil, format_date, format_datetime, instant_to_posix, leap_seconds_at,
-    make_date, make_date_with_formatter, posix_to_instant,
+    epoch_days_to_civil, format_date, format_datetime, instant_to_posix, make_date,
+    make_date_with_formatter, posix_to_instant,
+};
+pub(crate) use crate::value::temporal_second::{
+    DateTimeParts, Second, civil_of_seconds, datetime_to_tai_nanos, in_timezone, nanos_of,
+    posix_to_datetime, seconds_of_nanos, tai_nanos_to_datetime, tai_to_posix, whole_posix,
 };
 
 /// Check if a year is a leap year.
@@ -101,19 +105,16 @@ fn make_out_of_range_error(what: &str, got: String, range: &str) -> RuntimeError
 /// own `X::OutOfRange` for this specific rejection carries a `.comment`
 /// explaining why -- absent on the plain month/day/hour/minute/second-range
 /// rejections above -- along with the usual `.what`/`.got`/`.range`.
-fn make_leap_second_out_of_range_error(second: f64) -> RuntimeError {
+fn make_leap_second_out_of_range_error(second: &Second, comment: String) -> RuntimeError {
     let msg = format!(
-        "Second out of range. Is: {}, should be in 0..59.999999... (or leap second on a valid UTC insertion day)",
-        second
+        "Second out of range. Is: {}, should be in 0..^60; {comment}",
+        second.value().to_string_value()
     );
     let mut attrs = ValueMap::default();
     attrs.insert("what".to_string(), Value::str("Second".to_string()));
-    attrs.insert("got".to_string(), Value::num(second));
+    attrs.insert("got".to_string(), second.value().clone());
     attrs.insert("range".to_string(), Value::str("0..^60".to_string()));
-    attrs.insert(
-        "comment".to_string(),
-        Value::str("a leap second can occur only at 23:59".to_string()),
-    );
+    attrs.insert("comment".to_string(), Value::str(comment));
     attrs.insert("message".to_string(), Value::str(msg));
     RuntimeError::typed("X::OutOfRange", attrs)
 }
@@ -129,56 +130,42 @@ fn is_valid_utc_leap_second_day(year: i64, month: i64, day: i64) -> bool {
 }
 
 /// Validate full DateTime components, including leap-second legality.
-pub fn validate_datetime(
-    year: i64,
-    month: i64,
-    day: i64,
-    hour: i64,
-    minute: i64,
-    second: f64,
-    timezone: i64,
-) -> Result<(), RuntimeError> {
-    validate_date(year, month, day)?;
-    if !(0..=23).contains(&hour) {
-        return Err(make_temporal_out_of_range_error_int("Hour", hour, "0..23"));
+// Cost: O(l), l = leap seconds (a table of 28), for a second from 60 on; O(1)
+// otherwise.
+pub(crate) fn validate_datetime(parts: &DateTimeParts) -> Result<(), RuntimeError> {
+    let (year, month, day, hour, minute, second, _) = parts;
+    validate_date(*year, *month, *day)?;
+    if !(0..=23).contains(hour) {
+        return Err(make_temporal_out_of_range_error_int("Hour", *hour, "0..23"));
     }
-    if !(0..=59).contains(&minute) {
+    if !(0..=59).contains(minute) {
         return Err(make_temporal_out_of_range_error_int(
-            "Minute", minute, "0..^60",
+            "Minute", *minute, "0..^60",
         ));
     }
-    if second < 0.0 {
-        return Err(make_out_of_range_error(
-            "Second",
-            second.to_string(),
-            "0..60.999999...",
-        ));
+    if !(*second >= 0 && *second < 61) {
+        let got = second.value().to_string_value();
+        return Err(make_out_of_range_error("Second", got, "^61"));
     }
-    if second < 60.0 {
+    if *second < 60 {
         return Ok(());
-    }
-    if second >= 61.0 {
-        return Err(make_out_of_range_error(
-            "Second",
-            second.to_string(),
-            "0..60.999999...",
-        ));
     }
 
     // Leap second values [60, 61) are only valid at UTC 23:59 on an insertion day.
-    let posix_at_local_minute_start =
-        datetime_to_posix(year, month, day, hour, minute, 0.0, timezone);
-    let total_i = posix_at_local_minute_start.floor() as i64;
-    let day_secs = total_i.rem_euclid(86_400);
-    let epoch_days = (total_i - day_secs) / 86_400;
-    let (utc_year, utc_month, utc_day) = epoch_days_to_civil(epoch_days);
-    let utc_hour = day_secs / 3600;
-    let utc_minute = (day_secs % 3600) / 60;
-    if utc_hour != 23
-        || utc_minute != 59
-        || !is_valid_utc_leap_second_day(utc_year, utc_month, utc_day)
-    {
-        return Err(make_leap_second_out_of_range_error(second));
+    let (utc_year, utc_month, utc_day, utc_hour, utc_minute, _) =
+        civil_of_seconds(whole_posix(parts) - second.floor());
+    if utc_hour != 23 || utc_minute != 59 {
+        return Err(make_leap_second_out_of_range_error(
+            second,
+            "a leap second can occur only at 23:59".to_string(),
+        ));
+    }
+    if !is_valid_utc_leap_second_day(utc_year, utc_month, utc_day) {
+        let date = format_date(utc_year, utc_month, utc_day);
+        return Err(make_leap_second_out_of_range_error(
+            second,
+            format!("There is no leap second on UTC {date}"),
+        ));
     }
     Ok(())
 }
@@ -213,29 +200,32 @@ pub fn iso_week(year: i64, month: i64, day: i64) -> (i64, i64) {
     (thu_year, week_number)
 }
 
+/// The second an argument of `DateTime.new` or `clone` names: a number as it
+/// is, anything else numified.
+// Cost: O(1) for a number; O(n) for a string, n = its length.
+pub(crate) fn second_of(value: &Value) -> Second {
+    match value.view() {
+        ValueView::Str(_) | ValueView::Bool(_) | ValueView::Mixin(..) => {
+            Second::new(crate::runtime::coerce_to_numeric(value.clone()))
+        }
+        _ => Second::new(value.clone()),
+    }
+}
+
 /// Create a DateTime instance.
-pub fn make_datetime(
-    year: i64,
-    month: i64,
-    day: i64,
-    hour: i64,
-    minute: i64,
-    second: f64,
-    timezone: i64,
-) -> Value {
+// Cost: O(1).
+pub(crate) fn make_datetime(parts: DateTimeParts) -> Value {
+    // Store epoch for backward compat
+    let epoch_secs = datetime_to_posix(&parts);
+    let (year, month, day, hour, minute, second, timezone) = parts;
     let mut attrs = HashMap::new();
     attrs.insert("year".to_string(), Value::int(year));
     attrs.insert("month".to_string(), Value::int(month));
     attrs.insert("day".to_string(), Value::int(day));
     attrs.insert("hour".to_string(), Value::int(hour));
     attrs.insert("minute".to_string(), Value::int(minute));
-    attrs.insert("second".to_string(), Value::num(second));
+    attrs.insert("second".to_string(), second.value().clone());
     attrs.insert("timezone".to_string(), Value::int(timezone));
-    // Store epoch for backward compat
-    let epoch_days = civil_to_epoch_days(year, month, day);
-    let epoch_secs =
-        epoch_days as f64 * 86400.0 + hour as f64 * 3600.0 + minute as f64 * 60.0 + second
-            - timezone as f64;
     attrs.insert("epoch".to_string(), Value::num(epoch_secs));
     Value::make_instance(crate::sym!("DateTime"), attrs)
 }
@@ -310,32 +300,39 @@ fn temporal_invalid_format_error(invalid_str: &str, target: &str, format: &str) 
     err
 }
 
+/// The number `text` writes, when it is digits only and as many as `count`
+/// allows.
+// Cost: O(n), n = length of the text.
+fn digits(text: &str, count: impl std::ops::RangeBounds<usize>) -> Option<i64> {
+    if !count.contains(&text.chars().count()) {
+        return None;
+    }
+    text.chars().try_fold(0i64, |number, c| {
+        let digit = crate::builtins::unicode::unicode_decimal_digit_value(c)?;
+        number.checked_mul(10)?.checked_add(i64::from(digit))
+    })
+}
+
+/// The year, month and day of `yyyy-mm-dd`, unchecked: a year has four digits
+/// or more and may be signed, a month and a day have two.
+// Cost: O(n), n = length of the text.
+fn date_fields(text: &str) -> Option<(i64, i64, i64)> {
+    let (sign, rest) = match text.strip_prefix('-') {
+        Some(rest) => (-1, rest),
+        None => (1, text.strip_prefix('+').unwrap_or(text)),
+    };
+    let mut parts = rest.split('-');
+    let year = sign * digits(parts.next()?, 4..)?;
+    let month = digits(parts.next()?, 2..=2)?;
+    let day = digits(parts.next()?, 2..=2)?;
+    parts.next().is_none().then_some((year, month, day))
+}
+
 /// Parse an ISO 8601 date string (YYYY-MM-DD, -YYYY-MM-DD, +YYYY-MM-DD).
 pub fn parse_date_string(s: &str) -> Result<(i64, i64, i64), RuntimeError> {
     let make_err = || temporal_invalid_format_error(s, "Date", "yyyy-mm-dd");
 
-    // Handle leading sign
-    let (negative, rest) = if let Some(stripped) = s.strip_prefix('-') {
-        // Distinguish between -YYYY-MM-DD and just malformed
-        if stripped.contains('-') {
-            (true, stripped)
-        } else {
-            return Err(make_err());
-        }
-    } else if let Some(stripped) = s.strip_prefix('+') {
-        (false, stripped)
-    } else {
-        (false, s)
-    };
-
-    let parts: Vec<&str> = rest.split('-').collect();
-    if parts.len() != 3 {
-        return Err(make_err());
-    }
-    let year_abs = parts[0].parse::<i64>().map_err(|_| make_err())?;
-    let year = if negative { -year_abs } else { year_abs };
-    let month = parts[1].parse::<i64>().map_err(|_| make_err())?;
-    let day = parts[2].parse::<i64>().map_err(|_| make_err())?;
+    let (year, month, day) = date_fields(s).ok_or_else(make_err)?;
     validate_date(year, month, day)?;
     Ok((year, month, day))
 }
@@ -343,11 +340,7 @@ pub fn parse_date_string(s: &str) -> Result<(i64, i64, i64), RuntimeError> {
 /// Parse an ISO 8601 DateTime string.
 /// Supports: YYYY-MM-DDThh:mm:ssZ, YYYY-MM-DDThh:mm:ss+HH:MM, etc.
 /// Also supports leading + sign (e.g., +2000-01-01T12:00:00Z).
-type DateTimeParts = (i64, i64, i64, i64, i64, f64, i64);
-
-pub fn parse_datetime_string(s: &str) -> Result<DateTimeParts, RuntimeError> {
-    let s = s.strip_prefix('+').unwrap_or(s);
-
+pub(crate) fn parse_datetime_string(s: &str) -> Result<DateTimeParts, RuntimeError> {
     let make_err = || {
         temporal_invalid_format_error(
             s,
@@ -359,16 +352,15 @@ pub fn parse_datetime_string(s: &str) -> Result<DateTimeParts, RuntimeError> {
     // Split on T/t. A date-only string (`2023-03-04`) is valid: the time
     // defaults to midnight UTC (`DateTime.new("2023-03-04")` -> ...T00:00:00Z).
     let Some(t_pos) = s.find(['T', 't']) else {
-        // Keep the DateTime-flavored error for a malformed date-only string
-        // rather than the `Date`-flavored one `parse_date_string` would raise.
-        let (year, month, day) = parse_date_string(s).map_err(|_| make_err())?;
-        validate_datetime(year, month, day, 0, 0, 0.0, 0)?;
-        return Ok((year, month, day, 0, 0, 0.0, 0));
+        let (year, month, day) = date_fields(s).ok_or_else(make_err)?;
+        validate_date(year, month, day)?;
+        return Ok((year, month, day, 0, 0, 0.into(), 0));
     };
     let (date_part, time_tz_with_t) = s.split_at(t_pos);
     let time_tz = &time_tz_with_t[1..];
 
-    let (year, month, day) = parse_date_string(date_part)?;
+    let (year, month, day) = date_fields(date_part).ok_or_else(make_err)?;
+    validate_date(year, month, day)?;
 
     // Parse time and timezone
     // Time can end with Z, +HH:MM, -HH:MM, +HHMM, -HHMM, or nothing (implies UTC)
@@ -379,117 +371,88 @@ pub fn parse_datetime_string(s: &str) -> Result<DateTimeParts, RuntimeError> {
         (stripped, 0i64)
     } else if let Some(pos) = time_tz.rfind('+') {
         if pos > 0 {
-            let tz = parse_tz_offset(&time_tz[pos..])?;
+            let tz = parse_tz_offset(&time_tz[pos..]).ok_or_else(make_err)??;
             (&time_tz[..pos], tz)
         } else {
             (time_tz, 0)
         }
-    } else if let Some(pos) = time_tz[1..].rfind('-') {
-        let pos = pos + 1; // adjust for the skipped first char
-        let tz = parse_tz_offset(&time_tz[pos..])?;
+    } else if let Some(pos) = time_tz.rfind('-').filter(|pos| *pos > 0) {
+        let tz = parse_tz_offset(&time_tz[pos..]).ok_or_else(make_err)??;
         (&time_tz[..pos], tz)
     } else {
         (time_tz, 0)
     };
 
     let time_parts: Vec<&str> = time_part.split(':').collect();
-    if time_parts.len() < 2 {
+    let [hour, minute, second] = time_parts[..] else {
         return Err(make_err());
-    }
-    let hour = time_parts[0].parse::<i64>().map_err(|_| make_err())?;
-    let minute = time_parts[1].parse::<i64>().map_err(|_| make_err())?;
-    let second = if time_parts.len() > 2 {
-        let sec_norm = time_parts[2].replace(',', ".");
-        sec_norm.parse::<f64>().map_err(|_| make_err())?
-    } else {
-        0.0
     };
+    let hour = digits(hour, 2..=2).ok_or_else(make_err)?;
+    let minute = digits(minute, 2..=2).ok_or_else(make_err)?;
+    let second = parse_second(second).ok_or_else(make_err)?;
 
-    validate_datetime(year, month, day, hour, minute, second, timezone)?;
-    Ok((year, month, day, hour, minute, second, timezone))
+    let parts = (year, month, day, hour, minute, second, timezone);
+    validate_datetime(&parts)?;
+    Ok(parts)
 }
 
-/// Parse timezone offset string like "+05:30", "-05:00", "+0530", "-0500".
-fn parse_tz_offset(s: &str) -> Result<i64, RuntimeError> {
-    let make_err = || RuntimeError::new(format!("Invalid timezone offset: '{}'", s));
-    let sign = match s.chars().next() {
-        Some('+') => 1i64,
-        Some('-') => -1i64,
-        _ => return Err(make_err()),
+/// The seconds of a timestamp: `05` is an `Int`, `05.50` (or `05,50`) an exact
+/// `Rat`. At most twelve digits may follow the point.
+// Cost: O(n), n = length of the text.
+fn parse_second(text: &str) -> Option<Second> {
+    let Some((whole, fraction)) = text.split_once(['.', ',']) else {
+        return digits(text, 2..=2).map(Second::from);
     };
-    let rest = &s[1..];
-    let (hours, minutes) = if rest.contains(':') {
-        let parts: Vec<&str> = rest.split(':').collect();
-        if parts.len() != 2 {
-            return Err(make_err());
-        }
-        (
-            parts[0].parse::<i64>().map_err(|_| make_err())?,
-            parts[1].parse::<i64>().map_err(|_| make_err())?,
-        )
-    } else if rest.len() == 4 {
-        (
-            rest[..2].parse::<i64>().map_err(|_| make_err())?,
-            rest[2..].parse::<i64>().map_err(|_| make_err())?,
-        )
-    } else if rest.len() == 2 {
-        (rest.parse::<i64>().map_err(|_| make_err())?, 0)
-    } else {
-        return Err(make_err());
+    let places = fraction.chars().count() as u32;
+    let scale = 10i64.pow(places.min(12));
+    let numerator = digits(whole, 2..=2)? * scale + digits(fraction, 1..=12)?;
+    Some(Second::new(crate::value::make_rat(numerator, scale)))
+}
+
+/// The seconds of a timezone such as `+05:30`, `-0500` or `+09`; `None` when
+/// `text` has another shape.
+// Cost: O(n), n = length of the text.
+fn parse_tz_offset(text: &str) -> Option<Result<i64, RuntimeError>> {
+    let (sign, rest) = match text.strip_prefix('-') {
+        Some(rest) => (-1, rest),
+        None => (1, text.strip_prefix('+')?),
     };
-    if !(0..=59).contains(&minutes) {
-        return Err(make_out_of_range_error_int(
+    let (hours, minutes) = match rest.char_indices().nth(2) {
+        None => (rest, "00"),
+        Some((at, c)) => (&rest[..at], &rest[if c == ':' { at + 1 } else { at }..]),
+    };
+    let (hours, minutes) = (digits(hours, 2..=2)?, digits(minutes, 2..=2)?);
+    if minutes > 59 {
+        return Some(Err(make_out_of_range_error_int(
             "minutes of timezone",
             minutes,
             "0..^60",
-        ));
+        )));
     }
-    if hours < 0 {
-        return Err(make_err());
-    }
-    Ok(sign * (hours * 3600 + minutes * 60))
+    Some(Ok(sign * (hours * 3600 + minutes * 60)))
 }
 
-/// Julian Date from DateTime, as an exact `Rat`.
+/// Julian Date from DateTime: exact, unless the second is a `Num`.
 ///
 /// Rakudo computes `julian-date` as `modified-julian-date + 2_400_000.5`, and
-/// `2_400_000.5` is a `Rat` literal, so the whole expression stays rational.
-/// Computing it in `f64` instead produced binary-float noise
-/// (`2459573.015977199` where rakudo prints the exact `2459573.0159772`) and
-/// reported the result as `Num` rather than `Rat`.
-pub fn julian_date(
-    year: i64,
-    month: i64,
-    day: i64,
-    hour: i64,
-    minute: i64,
-    second: f64,
-) -> Result<Value, RuntimeError> {
+/// `2_400_000.5` is a `Rat` literal, so the expression stays rational for a
+/// rational second.
+// Cost: O(l), l = leap seconds (a table of 28).
+pub(crate) fn julian_date(parts: &DateTimeParts) -> Result<Value, RuntimeError> {
     crate::builtins::arith_add(
-        modified_julian_date(year, month, day, hour, minute, second)?,
+        modified_julian_date(parts)?,
         crate::value::make_rat(4_800_001, 2),
     )
 }
 
-/// Modified Julian Date from DateTime, as an exact `Rat`.
-///
-/// Rakudo: `self.daycount + (($hour * 60 + $minute) * 60 + $second) / 86400`,
-/// where `$second` is itself a `Rat` — the day fraction is exactly what
-/// [`day_fraction_rational`] already computes for `.day-fraction`, so both
-/// methods share it and the sum is done with the ordinary `Rat` arithmetic
-/// (which promotes to big rationals rather than overflowing).
-pub fn modified_julian_date(
-    year: i64,
-    month: i64,
-    day: i64,
-    hour: i64,
-    minute: i64,
-    second: f64,
-) -> Result<Value, RuntimeError> {
-    let (n, d) = day_fraction_rational(year, month, day, hour, minute, second);
+/// Modified Julian Date from DateTime: the days since 1858-11-17 plus the
+/// [`day_fraction`].
+// Cost: O(l), l = leap seconds (a table of 28).
+pub(crate) fn modified_julian_date(parts: &DateTimeParts) -> Result<Value, RuntimeError> {
+    let (year, month, day, ..) = parts;
     crate::builtins::arith_add(
-        Value::int(daycount(year, month, day)),
-        crate::value::make_rat(n, d),
+        Value::int(daycount(*year, *month, *day)),
+        day_fraction(parts)?,
     )
 }
 
@@ -507,117 +470,15 @@ pub fn seconds_in_day(year: i64, month: i64, day: i64) -> i64 {
     86_400
 }
 
-/// Day fraction returned as (numerator, denominator) so callers can build a
-/// Rat exactly as Rakudo does. Handles leap-second days where the divisor is
-/// 86401 instead of 86400.
-pub fn day_fraction_rational(
-    year: i64,
-    month: i64,
-    day: i64,
-    hour: i64,
-    minute: i64,
-    second: f64,
-) -> (i64, i64) {
-    let denom = seconds_in_day(year, month, day);
-    // Convert second to a rational with up to 6 decimal places (Raku stores
-    // fractional seconds as a Rat). For most cases second is an integer here
-    // when called from is-deeply tests, so we keep it simple.
-    // Use a 1/1_000_000 scale: numerator = (h*3600 + m*60)*1_000_000 + sec*1_000_000
-    let scale: i64 = 1_000_000;
-    let sec_scaled = (second * scale as f64).round() as i64;
-    let num_scaled = (hour * 3600 + minute * 60) * scale + sec_scaled;
-    let denom_scaled = denom * scale;
-    let g = gcd_i64(num_scaled.unsigned_abs() as i64, denom_scaled);
-    (num_scaled / g, denom_scaled / g)
-}
-
-fn gcd_i64(a: i64, b: i64) -> i64 {
-    let (mut a, mut b) = (a, b);
-    while b != 0 {
-        let t = b;
-        b = a % b;
-        a = t;
-    }
-    if a == 0 { 1 } else { a }
-}
-
-/// Convert DateTime components to a leap-aware instant value.
-/// Unlike `posix_to_instant(datetime_to_posix(...))`, this keeps leap second
-/// values (`second in [60, 61)`) distinct from the following `:00` second.
-pub fn datetime_to_instant_parts(
-    year: i64,
-    month: i64,
-    day: i64,
-    hour: i64,
-    minute: i64,
-    second: f64,
-    timezone: i64,
-) -> (i64, f64) {
-    let sec_floor = second.floor() as i64;
-    let sec_frac = second - sec_floor as f64;
-    let epoch_days = civil_to_epoch_days(year, month, day);
-    let posix_int = epoch_days * 86_400 + hour * 3_600 + minute * 60 + sec_floor - timezone;
-    let leap_secs = leap_seconds_at(posix_int as f64 + sec_frac);
-    let mut tai_int = posix_int + leap_secs;
-    if second >= 60.0 {
-        tai_int -= 1;
-    }
-    (tai_int, sec_frac)
-}
-
-pub fn datetime_to_instant_leap_aware(
-    year: i64,
-    month: i64,
-    day: i64,
-    hour: i64,
-    minute: i64,
-    second: f64,
-    timezone: i64,
-) -> f64 {
-    let (int_part, frac) =
-        datetime_to_instant_parts(year, month, day, hour, minute, second, timezone);
-    int_part as f64 + frac
-}
-
-/// Convert leap-aware instant value back to DateTime components in a timezone.
-pub fn instant_to_datetime_leap_aware_parts(
-    instant_int: i64,
-    instant_frac: f64,
-    timezone: i64,
-) -> (i64, i64, i64, i64, i64, f64) {
-    for &(threshold, cumulative) in LEAP_SECONDS.iter().skip(1) {
-        let leap_start = threshold + (cumulative - 1);
-        if instant_int == leap_start {
-            let local_int = (threshold - 1) + timezone;
-            let day_secs = local_int.rem_euclid(86_400);
-            let epoch_days = (local_int - day_secs) / 86_400;
-            let (y, m, d) = epoch_days_to_civil(epoch_days);
-            let h = day_secs / 3_600;
-            let mi = (day_secs % 3_600) / 60;
-            return (y, m, d, h, mi, 60.0 + instant_frac);
-        }
-    }
-    let mut posix_int = instant_int;
-    for _ in 0..3 {
-        let ls = leap_seconds_at(posix_int as f64);
-        posix_int = instant_int - ls;
-    }
-    let local_int = posix_int + timezone;
-    let day_secs = local_int.rem_euclid(86_400);
-    let epoch_days = (local_int - day_secs) / 86_400;
-    let (y, m, d) = epoch_days_to_civil(epoch_days);
-    let h = day_secs / 3_600;
-    let mi = (day_secs % 3_600) / 60;
-    (y, m, d, h, mi, (day_secs % 60) as f64 + instant_frac)
-}
-
-pub fn instant_to_datetime_leap_aware(
-    instant: f64,
-    timezone: i64,
-) -> (i64, i64, i64, i64, i64, f64) {
-    let instant_int = instant.floor() as i64;
-    let instant_frac = instant - instant_int as f64;
-    instant_to_datetime_leap_aware_parts(instant_int, instant_frac, timezone)
+/// The fraction of the day that has passed: a `Num` for a `Num` second, an
+/// exact `Rat` otherwise. A leap-second day has 86401 seconds.
+// Cost: O(l), l = leap seconds (a table of 28).
+pub(crate) fn day_fraction(parts: &DateTimeParts) -> Result<Value, RuntimeError> {
+    let (year, month, day, hour, minute, second, _) = parts;
+    crate::builtins::arith_div(
+        second.plus(hour * 3_600 + minute * 60).value().clone(),
+        Value::int(seconds_in_day(*year, *month, *day)),
+    )
 }
 
 #[cfg(test)]

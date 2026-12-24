@@ -30,6 +30,10 @@ pub struct SignatureDecl {
     /// Declaration traits written after the group (`our (%a, %b) is export`),
     /// applied to every declared variable.
     pub group_traits: GroupTraits,
+    /// Where the group was written: a copy of the declaration has the same
+    /// place, another declaration of its names does not.
+    #[serde(default)]
+    pub declared_at: super::var_marks::DeclSite,
 }
 
 /// The declaration traits a group carries for each of its variables.
@@ -40,6 +44,10 @@ pub struct GroupTraits {
     pub export_tags: Vec<String>,
     /// `is dynamic`.
     pub is_dynamic: bool,
+    /// Every other `is NAME` / `is NAME(ARG)`, as a
+    /// [`Stmt::VarDecl`]'s `custom_traits` holds them.
+    #[serde(default)]
+    pub custom: Vec<(String, Option<Expr>)>,
 }
 
 #[derive(Debug, Clone, Hash, serde::Serialize, serde::Deserialize)]

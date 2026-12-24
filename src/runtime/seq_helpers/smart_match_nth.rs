@@ -59,17 +59,45 @@ impl Interpreter {
         }
     }
 
-    /// The non-overlapping matches of `pattern` in `text` from `start`,
-    /// leftmost first.
+    /// The matches of the regex `adverbs` in `text` from `start`, leftmost
+    /// first: every way of matching under `:ex`, the first way at each
+    /// position under `:ov` (which `:ex` wins over), else the non-overlapping
+    /// ones.
     // Cost: O(n) plus per-match engine work, n = chars of `text`.
-    fn smart_match_nth_candidates(
+    fn multi_match_candidates(
         &mut self,
-        pattern: &str,
+        adverbs: &crate::value::RegexAdverbs,
         text: &str,
         start: ScanStart,
     ) -> Vec<RegexCaptures> {
-        let all = self.regex_match_non_overlapping_from(pattern, text, start.from);
-        start.apply(self.select_non_overlapping_matches(all))
+        let pattern = adverbs.pattern.to_string();
+        let candidates = if adverbs.exhaustive {
+            self.regex_match_all_with_captures_from(&pattern, text, start.from)
+        } else if adverbs.overlap {
+            self.regex_match_overlapping_from(&pattern, text, start.from)
+        } else {
+            let all = self.regex_match_non_overlapping_from(&pattern, text, start.from);
+            self.select_non_overlapping_matches(all)
+        };
+        start.apply(candidates)
+    }
+
+    /// `topic ~~ m:ov/pattern/` and `m:ex/pattern/`: set `$/` to the matches
+    /// and report whether there is any.
+    // Cost: as `multi_match_candidates`.
+    pub(super) fn smart_match_every(
+        &mut self,
+        adverbs: &crate::value::RegexAdverbs,
+        text: &str,
+        start: ScanStart,
+    ) -> bool {
+        let selected = self.multi_match_candidates(adverbs, text, start);
+        if selected.is_empty() {
+            self.clear_multi_match_state();
+            return false;
+        }
+        self.apply_multi_regex_captures(&selected, text);
+        true
     }
 
     /// `topic ~~ m:nth(NTH)/pattern/`: select the matches `nth` names, set
@@ -82,12 +110,12 @@ impl Interpreter {
     // `:nth`, n = chars of the topic, r = matches.
     pub(super) fn smart_match_nth(
         &mut self,
-        pattern: &str,
+        adverbs: &crate::value::RegexAdverbs,
         nth: &Value,
         text: &str,
         start: ScanStart,
     ) -> bool {
-        let candidates = self.smart_match_nth_candidates(pattern, text, start);
+        let candidates = self.multi_match_candidates(adverbs, text, start);
         let total = candidates.len();
         if let ValueView::Junction { kind, values } = nth.view() {
             let mut picked = Vec::with_capacity(values.len());
@@ -164,12 +192,12 @@ impl Interpreter {
     // r = matches.
     pub(super) fn smart_match_x(
         &mut self,
-        pattern: &str,
+        adverbs: &crate::value::RegexAdverbs,
         x: &Value,
         text: &str,
         start: ScanStart,
     ) -> bool {
-        let candidates = self.smart_match_nth_candidates(pattern, text, start);
+        let candidates = self.multi_match_candidates(adverbs, text, start);
         let Some((lo, hi)) = Self::match_x_bounds(x) else {
             self.clear_multi_match_state();
             return false;

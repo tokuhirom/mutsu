@@ -330,6 +330,17 @@ impl Interpreter {
         });
         let index =
             self.itemized_as_single_subscript(index, subscript_is_positional == Some(true))?;
+        // An index outside a shaped array is an error here too, except that a
+        // lone one asks whether the element exists for the adverbs that leave a
+        // missing one out.
+        let asks_existence = matches!(index.view(), ValueView::Int(_))
+            && matches!(
+                args[2].to_string_value().as_str(),
+                "k" | "v" | "kv" | "p" | "not-k"
+            );
+        if subscript_is_positional == Some(true) && !asks_existence {
+            self.shaped_subscript(&args[0], std::slice::from_ref(&index))?;
+        }
         let fatal = args.iter().skip(4).any(|a| {
             matches!(a.view(), ValueView::Str(s) if s.as_ref() == crate::ast::SUBSCRIPT_FATAL_MARKER)
         });

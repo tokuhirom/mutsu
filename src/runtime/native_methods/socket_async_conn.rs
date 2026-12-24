@@ -148,8 +148,12 @@ impl Interpreter {
                     self.encode_with_encoding(&text, &enc)?
                 }
             };
+            // The promise is kept with the number of bytes sent.
+            let sent = crate::runtime::native_methods::socket_async::async_socket_kept(Value::int(
+                bytes.len() as i64,
+            ));
             if bytes.is_empty() {
-                return Ok(crate::runtime::native_methods::socket_async::async_socket_kept(Value::TRUE));
+                return Ok(sent);
             }
             let mut stream = stream_arc
                 .lock()
@@ -161,7 +165,7 @@ impl Interpreter {
             stream
                 .flush()
                 .map_err(|e| RuntimeError::new(format!("flush failed: {}", e)))?;
-            Ok(crate::runtime::native_methods::socket_async::async_socket_kept(Value::TRUE))
+            Ok(sent)
         })();
         match result {
             Ok(v) => promise.keep(v, String::new(), String::new()),
@@ -193,7 +197,7 @@ pub(crate) fn async_socket_is_udp(attributes: &AttrMap) -> bool {
 /// The socket's text encoding: `.Supply(:enc(...))` / `.print(:enc(...))`
 /// wins over the `:enc` the socket was created with, which defaults to
 /// UTF-8.
-fn socket_encoding(args: &[Value], attributes: &AttrMap) -> String {
+pub(super) fn socket_encoding(args: &[Value], attributes: &AttrMap) -> String {
     crate::runtime::call_helpers::named_value(args, "enc")
         .map(|v| v.to_string_value())
         .or_else(|| attributes.get("enc").map(Value::to_string_value))

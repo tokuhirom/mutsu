@@ -6,27 +6,27 @@ For ongoing refactoring policy and roadmap, see `docs/parser-improvement-plan.md
 
 ## Scope and entry points
 
-- Runtime entry: `src/parse_dispatch.rs` -> `parse_source()`. By default (ADR-10723 Stage 3) a
+- Runtime entry: `crates/mutsu-syntax/src/parse_dispatch.rs` -> `parse_source()`. By default (ADR-10723 Stage 3) a
   compilation unit's parsed tree then goes through the RakuAST round trip
-  (`src/rakuast/frontend.rs`).
-- Parser entry: `src/parser/mod.rs` -> `parse_program(input)`
-- Statement loop: `src/parser/stmt.rs` -> `program()` -> `stmt_list()` -> `statement()`
-- Expression entry: `src/parser/expr.rs` -> `expression()`
+  (`crates/mutsu-syntax/src/rakuast/frontend.rs`).
+- Parser entry: `crates/mutsu-syntax/src/parser/mod.rs` -> `parse_program(input)`
+- Statement loop: `crates/mutsu-syntax/src/parser/stmt/` -> `program()` -> `stmt_list()` -> `statement()`
+- Expression entry: `crates/mutsu-syntax/src/parser/expr/` -> `expression()`
 
 `parse_program()` also handles `=finish` splitting and returns `(Vec<Stmt>, Option<String>)`.
 
 ## File responsibilities
 
-- `src/parser/mod.rs`: top-level parse orchestration and parse error wrapping
-- `src/parser/parse_result.rs`: `PResult` / `PError` and tiny parser primitives
-- `src/parser/helpers.rs`: whitespace/comment/Pod skipping (`ws`, `ws1`)
-- `src/parser/stmt.rs`: statement grammar and statement-level dispatch order
-- `src/parser/expr.rs`: operator precedence climbing and expression combinators
-- `src/parser/primary.rs`: literals, identifiers/calls, vars, blocks, hashes, regex literals
+- `crates/mutsu-syntax/src/parser/mod.rs`: top-level parse orchestration and parse error wrapping
+- `crates/mutsu-syntax/src/parser/parse_result.rs`: `PResult` / `PError` and tiny parser primitives
+- `crates/mutsu-syntax/src/parser/helpers.rs`: whitespace/comment/Pod skipping (`ws`, `ws1`)
+- `crates/mutsu-syntax/src/parser/stmt/`: statement grammar and statement-level dispatch order
+- `crates/mutsu-syntax/src/parser/expr/`: operator precedence climbing and expression combinators
+- `crates/mutsu-syntax/src/parser/primary/`: literals, identifiers/calls, vars, blocks, hashes, regex literals
 
 ## Statement dispatch order (important)
 
-`statement()` in `src/parser/stmt.rs` tries many forms in fixed order and returns the first match.
+`statement()` in `crates/mutsu-syntax/src/parser/stmt/` tries many forms in fixed order and returns the first match.
 Order changes can alter parse behavior.
 
 High-impact groups in current order:
@@ -51,7 +51,7 @@ Full-statement prefix paths that consume other terminators use the shared
 `primary::ident::statement_terminator` helper to restore them. A rewritten
 heredoc remainder that already contains its separator is retained as-is.
 
-In `src/parser/expr.rs`, `expression()` starts at ternary/fat-arrow level and descends:
+In `crates/mutsu-syntax/src/parser/expr/`, `expression()` starts at ternary/fat-arrow level and descends:
 
 1. `ternary` (`?? !!`)
 2. `or_expr` (`or`)
@@ -80,7 +80,7 @@ In `src/parser/expr.rs`, `expression()` starts at ternary/fat-arrow level and de
 
 ## Quote languages vs declared symbols
 
-Raku's named quote constructs (`Q`, `q`, `qq`, `qw`, `qx`, `m`, `s`, `S`, `tr`, `TR`, `rx`, ...) are spelled as ordinary identifiers, and a **declared** symbol of that name unconditionally removes the quote language spelled that way. `src/parser/quote_shadow.rs` is the single, name-agnostic implementation; every named quote entry point (`big_q_string`, `q_string`, `qx_string`, and `regex_lit` once at the top) calls `quote_lang_shadowed()`. Do NOT add a per-letter guard. The one exception is an explicit adverb (`s:g/…/…/`, `m:i/…/`, `q:w/…/`), which is unambiguously the quote language and wins over any declaration.
+Raku's named quote constructs (`Q`, `q`, `qq`, `qw`, `qx`, `m`, `s`, `S`, `tr`, `TR`, `rx`, ...) are spelled as ordinary identifiers, and a **declared** symbol of that name unconditionally removes the quote language spelled that way. `crates/mutsu-syntax/src/parser/quote_shadow.rs` is the single, name-agnostic implementation; every named quote entry point (`big_q_string`, `q_string`, `qx_string`, and `regex_lit` once at the top) calls `quote_lang_shadowed()`. Do NOT add a per-letter guard. The one exception is an explicit adverb (`s:g/…/…/`, `m:i/…/`, `q:w/…/`), which is unambiguously the quote language and wins over any declaration.
 
 ## Postcircumfix `{ }` after a term
 
@@ -131,7 +131,7 @@ When adding/changing grammar:
 3. If it is a statement form, place it carefully in `statement()` order.
 4. If it is an operator, place it in the correct precedence function.
 5. Reuse/create `TokenKind` variants only when needed by AST/compiler/runtime.
-6. Add focused unit tests near parser code (`src/parser/*` tests).
+6. Add focused unit tests near parser code (`crates/mutsu-syntax/src/parser/*` tests).
 7. Add/adjust prove tests in `t/*.t` for end-to-end behavior.
 
 ## Current limitations to keep in mind

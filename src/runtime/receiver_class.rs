@@ -196,10 +196,12 @@ impl Interpreter {
                 enum_type, value, ..
             } => {
                 let mut chain = vec![TypeId::from_symbol(enum_type)];
-                chain.extend_from_slice(&self.catalog_chain_for_name(match value {
-                    crate::value::EnumValue::Str(_) => "Str",
-                    crate::value::EnumValue::Int(_) => "Int",
-                    crate::value::EnumValue::Generic(_) => "Any",
+                chain.extend_from_slice(&self.catalog_chain_for_name(&match value {
+                    crate::value::EnumValue::Str(_) => Cow::Borrowed("Str"),
+                    crate::value::EnumValue::Int(_) => Cow::Borrowed("Int"),
+                    crate::value::EnumValue::Generic(v) => {
+                        Cow::Owned(crate::value::what_type_name(v))
+                    }
                 }));
                 Cow::Owned(chain)
             }

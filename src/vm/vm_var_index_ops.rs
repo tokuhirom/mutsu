@@ -1792,7 +1792,7 @@ impl Interpreter {
             } else {
                 None
             };
-        let index = if let Some(target_type) = quant_key_coerce_type {
+        let mut index = if let Some(target_type) = quant_key_coerce_type {
             let coerced =
                 self.try_compiled_method_or_interpret(index.clone(), &target_type, vec![])?;
             Self::sink_failure_to_error(coerced)?
@@ -1877,6 +1877,12 @@ impl Interpreter {
         }
         if is_positional && matches!(target.view(), ValueView::Array(..)) {
             crate::vm::vm_var_multidim_helpers::reject_pair_positional_index(&index)?;
+            if !matches!(index.view(), ValueView::Whatever | ValueView::HyperWhatever)
+                && let Some(mut within) =
+                    self.shaped_subscript(&target, std::slice::from_ref(&index))?
+            {
+                index = within.pop().unwrap_or(index);
+            }
         }
         if !is_positional && let Some(result) = self.pair_key_slice(&target, &index) {
             self.stack.push(result);
@@ -2304,7 +2310,7 @@ impl Interpreter {
                         // (not the Any type object of an ordinary hash miss),
                         // and as an `X::NoSuchSymbol` Failure from a 6.e stash.
                         if items.pseudo_stash_6e && !items.contains_key(key.as_str()) {
-                            Self::no_such_symbol_failure(&format!("<{}>", key.as_str()))
+                            Self::no_such_symbol_failure(&format!("MY::<{}>", key.as_str()))
                         } else {
                             Value::NIL
                         }
@@ -4472,6 +4478,7 @@ fn endpoint_as_exact_i64(v: &Value) -> Option<i64> {
         }
         ValueView::Rat(n, 1) => Some(n),
         ValueView::FatRat(n, 1) => Some(n),
+        ValueView::Enum { value, .. } => value.as_index_i64(),
         _ => None,
     }
 }
@@ -4488,6 +4495,7 @@ fn generic_range_endpoint_as_f64(val: &Value) -> f64 {
         ValueView::Int(i) => i as f64,
         ValueView::Num(f) => f,
         ValueView::Rat(n, d) | ValueView::FatRat(n, d) if d != 0 => crate::value::rat_to_f64(n, d),
+        ValueView::Enum { .. } => val.range_endpoint().to_f64(),
         _ => 0.0,
     }
 }

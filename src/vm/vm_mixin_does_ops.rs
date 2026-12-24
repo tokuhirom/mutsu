@@ -18,6 +18,7 @@ impl Interpreter {
         // `(role :: { ... })` on the RHS is the individual parametric role, not
         // the group; composition is group-keyed throughout, so narrow it back.
         let right = self.types.normalize_role_type_object(&right);
+        let right = self.enums_as_roles(right)?;
         let left = self.stack.pop().unwrap();
         // `$code but R` mixes into a closure clone of `$code`, as rakudo's
         // `.clone.^mixin` does: the result has its own `state` variables and
@@ -266,6 +267,7 @@ impl Interpreter {
         // `(role :: { ... })` on the RHS is the individual parametric role, not
         // the group; composition is group-keyed throughout, so narrow it back.
         let right = self.types.normalize_role_type_object(&right);
+        let right = self.enums_as_roles(right)?;
         // `does`/`but` on a type-object invocant (undefined scalars are stored
         // as Nil and act as the `Any` type object) is illegal *when composing a
         // role or another type* — there is no instance to compose into. Mixing a
@@ -341,6 +343,7 @@ impl Interpreter {
         tuple: bool,
     ) -> Result<(), RuntimeError> {
         let right = self.stack.pop().unwrap();
+        let right = self.enums_as_roles(right)?;
         let left = self.stack.pop().unwrap();
         // A `submethod BUILD`/`TWEAK` run by the composition reads and writes
         // its free variables the way any method body does: a captured lexical

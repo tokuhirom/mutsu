@@ -434,12 +434,7 @@ impl RegexParser<'_> {
             // is not a regex separator.
             if quote.is_none() && ch == ':' {
                 let rest: String = chars_vec[i + 1..].iter().collect();
-                if rest.starts_with("my ")
-                    || rest.starts_with("our ")
-                    || rest.starts_with("constant ")
-                    || rest.starts_with("let ")
-                    || rest.starts_with("temp ")
-                {
+                if mutsu_syntax::regex_source_scan::regex_declarator(&rest).is_some() {
                     while i < chars_vec.len() {
                         let c = chars_vec[i];
                         i += 1;

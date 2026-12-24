@@ -64,6 +64,7 @@ impl Interpreter {
                 *is_our,
                 compiled,
                 is_lexical_hoist,
+                *site,
             )?;
             // The dispatchees a parse-time `BEGIN` added to this declaration
             // (ADR-20879 R1) are candidates of every registration of it.
