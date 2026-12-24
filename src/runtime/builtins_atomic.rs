@@ -575,7 +575,7 @@ pub(super) fn cas_retry_matches(expected_seen: &Value, latest_seen: &Value) -> b
         (ValueView::Instance { id: a, .. }, ValueView::Instance { id: b, .. }) => a == b,
         (ValueView::Array(a, ..), ValueView::Array(b, ..)) => crate::gc::Gc::ptr_eq(&a, &b),
         (ValueView::Hash(a), ValueView::Hash(b)) => crate::gc::Gc::ptr_eq(&a, &b),
-        (ValueView::Seq(a), ValueView::Seq(b)) => std::sync::Arc::ptr_eq(&a, &b),
+        (ValueView::Seq(a), ValueView::Seq(b)) => a.is_same_object(&b),
         (ValueView::Slip(a), ValueView::Slip(b)) => a.same_storage(&b),
         _ => expected_seen == latest_seen,
     }
