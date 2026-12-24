@@ -2018,8 +2018,10 @@ impl RegexParser<'_> {
                         }
                         // `%<name>` without `=` is a bare hash variable — reserved.
                         if mode == RegexParseMode::Validate {
-                            PENDING_REGEX_ERROR
-                                .with(|e| *e.borrow_mut() = Some(make_hash_reserved_error()));
+                            PENDING_REGEX_ERROR.with(|e| {
+                                *e.borrow_mut() =
+                                    Some(misplaced_hash_error(tokens.is_empty() && !anchor_start))
+                            });
                             return None;
                         }
                         continue 'atoms;
@@ -2049,11 +2051,22 @@ impl RegexParser<'_> {
                         }
                         // Bare `%var` (no `=` aliasing) is a reserved hash interpolation.
                         if mode == RegexParseMode::Validate {
-                            PENDING_REGEX_ERROR
-                                .with(|e| *e.borrow_mut() = Some(make_hash_reserved_error()));
+                            PENDING_REGEX_ERROR.with(|e| {
+                                *e.borrow_mut() =
+                                    Some(misplaced_hash_error(tokens.is_empty() && !anchor_start))
+                            });
                             return None;
                         }
                         continue 'atoms;
+                    } else if mode == RegexParseMode::Validate
+                        && tokens.is_empty()
+                        && matches!(chars.peek(), Some('$' | ':' | '*'))
+                        && !anchor_start
+                    {
+                        // `%$x` and `%:x` name a hash too.
+                        PENDING_REGEX_ERROR
+                            .with(|e| *e.borrow_mut() = Some(make_hash_reserved_error()));
+                        return None;
                     }
                 }
                 // Handle :my, :our, :constant, :let, and :temp variable declarations
@@ -4090,6 +4103,15 @@ impl RegexParser<'_> {
                                         } else {
                                             continue;
                                         }
+                                    } else if mode == RegexParseMode::Validate
+                                        && is_hash_assertion(trimmed)
+                                    {
+                                        PENDING_REGEX_ERROR.with(|e| {
+                                            *e.borrow_mut() = Some(make_reserved_error(
+                                                "The use of a hash as a regex assertion is reserved",
+                                            ))
+                                        });
+                                        return None;
                                     } else if trimmed.starts_with('$')
                                         && mode == RegexParseMode::Validate
                                     {

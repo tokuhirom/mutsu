@@ -38,6 +38,44 @@
 
 use super::*;
 
+/// The positions an endless Range subscript selects from `len` elements: it
+/// stops at the end of the array (`@a[1..*]`), where a finite one also selects
+/// the positions past it (`@a[0..99]`). `None` for anything that is not an
+/// endless Range of integers from 0 up.
+// Cost: O(1).
+fn endless_range_in_reach(index: &Value, len: usize) -> Option<std::ops::Range<i64>> {
+    let from = match index.view() {
+        ValueView::Range(from, i64::MAX) | ValueView::RangeExcl(from, i64::MAX) => from,
+        ValueView::RangeExclStart(from, i64::MAX) | ValueView::RangeExclBoth(from, i64::MAX) => {
+            from.checked_add(1)?
+        }
+        ValueView::GenericRange {
+            start, excl_start, ..
+        } if crate::value::flat::is_infinite_range(index) => match start.view() {
+            ValueView::Int(from) => from.checked_add(i64::from(excl_start))?,
+            _ => return None,
+        },
+        _ => return None,
+    };
+    let to = i64::try_from(len).ok()?;
+    (from >= 0).then_some(from..to)
+}
+
+/// Whether a subscript of `index` may select several elements.
+// Cost: O(1).
+fn selects_a_slice(index: &Value) -> bool {
+    matches!(
+        index.view(),
+        ValueView::Array(..)
+            | ValueView::Range(..)
+            | ValueView::RangeExcl(..)
+            | ValueView::RangeExclStart(..)
+            | ValueView::RangeExclBoth(..)
+            | ValueView::GenericRange { .. }
+            | ValueView::Sub(_)
+    )
+}
+
 impl Interpreter {
     /// `Index` in receiver position. Produces the element's container when the
     /// program could have a raw-invocant callee, and is `Index` otherwise.
@@ -272,6 +310,14 @@ impl Interpreter {
             // a cell instead cannot leak the suppression onto the next one.
             self.dispatch.skip_postcircumfix_overload = false;
             self.stack.push(cell);
+            return Ok(());
+        }
+        if self.stack.last().is_some_and(selects_a_slice)
+            && self.index_arg_callee_writes_elements(code, mark)
+            && let Some(slice) = self.take_subscript_slice_cells(mark.is_positional, true)
+        {
+            self.dispatch.skip_postcircumfix_overload = false;
+            self.stack.push(slice);
             return Ok(());
         }
         // A List item that is the cell of a native variable stays a container
@@ -607,7 +653,16 @@ impl Interpreter {
         } else {
             index
         };
+        let in_reach = match target.view() {
+            // An array with a lazy tail does not know its end yet: the
+            // ordinary read answers a lazy slice.
+            ValueView::Array(items, _) if is_positional && items.lazy_tail.is_none() => {
+                endless_range_in_reach(&index, items.len())
+            }
+            _ => None,
+        };
         let keys: Vec<Value> = match index.view() {
+            _ if let Some(positions) = in_reach => positions.map(Value::int).collect(),
             ValueView::Array(items, _) => items.to_vec(),
             ValueView::Range(..)
             | ValueView::RangeExcl(..)

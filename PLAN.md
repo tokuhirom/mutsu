@@ -44,10 +44,7 @@ Four components:
   [BATTERIES.md](BATTERIES.md): adopt the upstream module verbatim and grow mutsu until it runs.
   Providing a module "natively" is banned going forward, and a performance measurement does not
   buy an exemption — speed justifies a transparent optimization, never a substitution under the
-  real module's name. The JSON interception is retired
-  ([#8183](https://github.com/tokuhirom/mutsu/issues/8183)), and `NativeCall` is being moved to
-  the vendored upstream module ([ADR-11203](docs/adr/11203-nativecall-runs-upstream-via-the-backend-neutral-path.md),
-  [#11203](https://github.com/tokuhirom/mutsu/issues/11203)).
+  real module's name.
 
 ### Release cadence and gate
 
@@ -60,44 +57,33 @@ Four components:
      [docs/ecosystem-parity.md](docs/ecosystem-parity.md): out-of-scope distributions
      (`exclude.txt`) and accepted divergences (ADR-0130) stay out of it.
   2. The ledger's "Regressed since the previous ledger" section is empty.
-  3. No open `release:A` issue.
+- **The gate is for a release, not for `main`** (user decision, 2026-12-25). Between releases the
+  sweeps are expected to be below 100%: regressions are fixed as ordinary `bug` work and hold up no
+  other merge.
 - **Release work starts 24 hours before the release** (user decision, 2026-12-24). From then on
   `main` takes only the release's own work, and development goes on in a `post-vX.Y` branch. The
   whole cycle, including the upstream survey for the next release, is in
   [docs/release-process.md](docs/release-process.md).
-- **Release mode.** In the days before that, only bug fixes, small fixes and localized perf
-  land. New issues are triaged:
-  - `release:A`: must fix before the release.
-  - `release:B`: a small, safe wrong-answer fix.
-  - `release:C`: a localized perf change.
-  - Anything structural waits for the next cycle and gets no label.
 - The mechanics of cutting a release are the
   [`cut-release`](.agents/skills/cut-release/SKILL.md) skill.
 
-### Next release — v2.0 on 2026-12-25
-
-(user decision, 2026-12-13)
-
-- Feature, refactoring and ADR-implementation merges stop on **2026-12-23 JST**; from then on only
-  bug fixes land. Until that date the lanes keep doing their own work as usual: the release is not
-  a reason to defer or shrink an ADR, a feature or a refactor.
-- The gate above applies. Ecosystem dist parity is **99.0%** (1338/1351, ledger 2026-12-15); the
-  remaining red/partial/blocked distributions are the ecosystem lane's queue.
+v2.0.0 went out on 2026-12-25 ([record](docs/releases/v2.0.md)). The next release has no date yet.
 
 ## Current phase (2026-12)
 
-roast and the fez ecosystem run essentially end to end: roast is a regression guard (§3), the
-nightly ecosystem sweep is at 99.0% dist parity, and the daily REA-only sweep (published on the
-site from the `rea-data` branch) is at 560/569. The work now is:
+roast is a regression guard (§3), and at v2.0.0 every in-scope distribution of the fez and REA sweeps
+passed. The current figures are on the
+[ecosystem page](https://tokuhirom.github.io/mutsu/ecosystem.html) and in the ledgers (see
+[Metrics](#metrics)). The work now is:
 
-1. **Performance.** The benchmark suite rows are mostly under Raku++; the clearly slow places are
-   the ones *off* the benchmarks, recorded as `todo:perf` issues. Prefer a fix to a cost shared by
-   many modules over tuning one slow module at a time — see §4.
-2. **Small bug fixes** — `bug` issues, ecosystem and REA regressions.
-3. **The rest of REA** — modules that do not run yet. A module that depends on rakudo internals
-   (NQP, the compiler grammar) is out of scope, and a module whose own bug only happens to work on
-   rakudo is not accommodated: such an issue is closed with the reason.
-4. **The open architecture projects** of §0.
+1. **Bug fixes** — `bug` issues, starting with what the sweeps report as regressed since v2.0.0.
+2. **Performance**, §4. Tuning has been paused since 2026-12-23 and resumes once the bug fixes have
+   settled (user decision, 2026-12-25): when the regressions the sweeps found after v2.0.0 are fixed.
+3. **The open architecture projects** of §0.
+
+A module that depends on rakudo internals (NQP, the compiler grammar) is out of scope, and a module
+whose own bug only happens to work on rakudo is not accommodated: such an issue is closed with the
+reason.
 
 ---
 
@@ -109,74 +95,30 @@ is gone, not when the new one mostly works. None is a background campaign to dro
 hard — keep working them alongside §1 (user decision, 2026-10-02). The list is open: a new project of this kind is added as one more item, with its ADR
 and its deletion criterion.
 
-- [x] **RakuAST is the frontend IR** — done
-      ([ADR-10723](docs/adr/10723-rakuast-is-the-frontend-ir.md) §6.130; roadmap
-      [#7564](https://github.com/tokuhirom/mutsu/issues/7564) closed 2026-12-15). Stages 1-3 are
-      complete: the parser builds typed RakuAST nodes, the default frontend is the round trip and the
-      legacy path is deleted. Stage 4 (slangs by execution, RakuDoc v2, `.DEPARSE`) and the leftover
-      RakuAST bugs are individual issues.
-- [ ] **Built-in methods are handler rows in the one method table** —
-      [ADR-11276](docs/adr/11276-built-in-methods-are-handler-rows.md),
-      [#11276](https://github.com/tokuhirom/mutsu/issues/11276): a built-in method is one
-      registered row `(owner, name, shape, flags, handler)`, and calls reach it through that row
-      and the call-site cache. This replaces the name-matching `match` cascades
-      (`builtins/methods_0arg/`, `builtins/methods_narg/`, the slow-path arms in
-      `runtime/methods*.rs`). Slices 1a/1b (the table, the `CallMethodMut` lane and its per-site
-      memo) have landed; the remaining slices and their live status are in ADR §10 and the issue
-      body; the end state (frame-bound built-ins, dispatch protocol intercepts, the `Seq` shape) is
-      [ADR-21132](docs/adr/21132-method-rows-end-state.md) /
-      [#21132](https://github.com/tokuhirom/mutsu/issues/21132), whose D6 is #11276's close
-      condition. Each slice deletes the arms it moves. The completion criterion is ADR §6 slice 5: the cascades,
-      `try_native_method_raw`'s name checks, `should_bypass_native_fastpath`,
-      `native_method_row_table.rs` and the `native_call_unmodeled` counter are deleted, so rows are
-      the only source of truth for both dispatch and `.^can`/`.^methods`. Progress is recorded in
-      ADR-11276 §9, not here.
 - [ ] **The slow-path fallbacks are retired.** AGENTS.md bans new slow-path / tree-walk
-      fallbacks. The marked ones are gone, and `make check-slow-path`
-      ([#11510](https://github.com/tokuhirom/mutsu/issues/11510)) fails on any
-      `TODO: compile to bytecode` marker and on a `call_method_with_values(` call under `src/vm/`
-      beyond the two recorded carriers. What is left is dynamic:
-      `scripts/slow-path-survey.sh` sums the distinct `Class.method` shapes that still enter
-      `run_instance_method` over `t/` and the roast whitelist. The completion
-      criterion is the deletion of `run_instance_method`'s role as a fallback and of the
-      `runtime/methods*.rs` slow-path cascades that serve **user-class** dispatch and the
-      `eval_block_value` carriers. The built-in cascades are the previous item's (ADR-11276); this
-      one covers what that ADR does not reach.
-- [ ] **`Interpreter` is split into subsystems, and the lower layers stop naming the upper ones** —
-      [ADR-10779](docs/adr/10779-interpreter-subsystems-and-upward-call-traits.md),
-      [#10779](https://github.com/tokuhirom/mutsu/issues/10779). `struct Interpreter` keeps only the
-      VM frame core and holds one type per subsystem. Each subsystem type owns its fields and states
-      its own thread policy in `fork_for_thread`. The `pending_*` side channels become explicit
-      parameters (D3); the end state of the remaining handoff fields is
-      [ADR-21711](docs/adr/21711-remaining-handoff-fields-end-state.md)
-      ([#21711](https://github.com/tokuhirom/mutsu/issues/21711)). The AST, parser, `Value`, `opcode`, `Env` and the GC reach the runtime only
-      through narrow traits (D5). The field map behind the subsystem list is
-      [docs/interpreter-state-map.md](docs/interpreter-state-map.md).
-      - [ ] Phase 3 — extract the subsystems, one per PR. `make check-interp-fields` blocks new
-            direct fields; an extraction adds its holder name to
-            `scripts/interp-fields.d/<subsystem>.txt`. Phases 1-2 (helpers moved down, the
-            field × file map) are done; which subsystems remain is in ADR-10779 §Implementation
-            status.
-      - [ ] Phase 4 — the crate split, a separate measured decision (ADR D7).
-      The completion criterion is reached when these are deleted:
-      - every `Interpreter` field outside the frame core and the subsystem holders;
-      - the `pending_*` handoff fields;
-      - the per-field body of `clone_for_thread`, which becomes one `fork_for_thread` call per
-        subsystem;
-      - every compiler → evaluator reference (done: the compiler is its own crate,
-        `mutsu-compiler`, ADR-22524).
+      fallbacks. The marked ones are gone, and `make check-slow-path` fails on a new
+      `TODO: compile to bytecode` marker or a `call_method_with_values(` call under `src/vm/`
+      beyond the two carriers it names ([#20195](https://github.com/tokuhirom/mutsu/issues/20195)).
+      What is left is the by-name resolver (`run_instance_method_celled`, whose shapes
+      `scripts/slow-path-survey.sh` counts) and the `eval_block_value` carriers. The item ends when
+      they are deleted.
+- [ ] **The evaluator is split into crates** —
+      [ADR-22566](docs/adr/22566-evaluator-split-prims-and-vm-crates.md),
+      [#22566](https://github.com/tokuhirom/mutsu/issues/22566): `mutsu-prims` below the runtime
+      and `mutsu-vm` above it. Accepted 2026-12-18 and not started; the user put the subsystem
+      split of ADR-10779, now finished, before it.
 
-      Progress is recorded in ADR-10779 §Implementation status, not here.
-- [ ] **The parser is its own crate (`mutsu-syntax`)** —
-      [ADR-21905](docs/adr/21905-parser-in-its-own-crate-for-external-tools.md),
-      [#21905](https://github.com/tokuhirom/mutsu/issues/21905): the tokenizer, parser and RakuAST
-      frontend move into a crate that external tools can depend on without the runtime. Done when
-      the parser builds as that crate with no dependency on the runtime.
-- [x] **Every documented `nqp::` op is implemented** — done
-      ([#11488](https://github.com/tokuhirom/mutsu/issues/11488) closed 2026-12-12):
-      [docs/nqp-op-coverage.md](docs/nqp-op-coverage.md) shows 574 / 574 reachable ops implemented,
-      with the rest recorded under "Not applicable". New representation-fidelity findings are
-      individual issues.
+Finished, so do not re-plan them: the RakuAST frontend
+([ADR-10723](docs/adr/10723-rakuast-is-the-frontend-ir.md)), the built-in method rows
+([ADR-11276](docs/adr/11276-built-in-methods-are-handler-rows.md),
+[ADR-21132](docs/adr/21132-method-rows-end-state.md)), the subsystems of `Interpreter`
+([ADR-10779](docs/adr/10779-interpreter-subsystems-and-upward-call-traits.md),
+[ADR-21711](docs/adr/21711-remaining-handoff-fields-end-state.md)), the parser crate `mutsu-syntax`
+([ADR-21905](docs/adr/21905-parser-in-its-own-crate-for-external-tools.md)), the `mutsu-core` and
+`mutsu-compiler` crates with the library on crates.io
+([ADR-22524](docs/adr/22524-evaluator-split-from-core-and-compiler-crates.md)), and the documented
+`nqp::` ops ([docs/nqp-op-coverage.md](docs/nqp-op-coverage.md)). What still turns up in them is an
+individual issue.
 
 RakuAST and the regex engine meet at the regex source tree ([ADR-0088](docs/adr/0088-rakuast-regex-boundary-tree.md)):
 a regex the parser keeps as a tree is both what RakuAST renders and what `RxVm` compiles, so the
@@ -184,7 +126,7 @@ RakuAST work may not reintroduce a regex kept only as source text.
 
 ---
 
-## 1. 🔋 Batteries — bundled libraries and distribution (main effort)
+## 1. 🔋 Batteries — bundled libraries and distribution
 
 42 libraries are vendored under `modules/` and resolved with zero configuration; the release-time
 gate runs their upstream suites against the shipped copies
@@ -217,26 +159,27 @@ phase all work end to end.
 ### B3. Distribution and tooling
 
 Release tarballs (4 targets), the GHCR container image, and `mise use -g github:tokuhirom/mutsu` all
-work; see `docs/mzef-install-pipeline.md`. The **REPL** (`--repl`,
+work; see `docs/mzef-install-pipeline.md`. The npm package (`@tokuhirom/mutsu`) and the Rust library
+(`mutsu` on crates.io) are published with each release. The **REPL** (`--repl`,
 `src/repl.rs`, plus the in-browser one at `site/repl.html`) and the **public WASM playground**
 (`site/playground.html`, deployed to GitHub Pages by `.github/workflows/pages.yml`) both ship.
 
 - [ ] **Language server** — designed in [docs/adr/0065-language-server-targets-ai-agents.md](docs/adr/0065-language-server-targets-ai-agents.md)
       (an AI agent is the primary consumer); implementation and status in
-      [docs/language-server.md](docs/language-server.md). Next is **S5b: `references`** — start
-      from [#7547](https://github.com/tokuhirom/mutsu/issues/7547) (a parser side table rather than
-      spans on AST variants; first measure the phantom-reference rate that parser backtracking
-      causes). S2's method half is deferred on a real design question (the receiver type); see
-      the ADR's S2 findings.
+      [docs/language-server.md](docs/language-server.md). What is left is S2's method half, deferred
+      on a real design question (the receiver type); see the ADR's S2 findings.
 - [ ] Debugger.
 - [ ] Native binary output.
 
 ### B4. Module-compatibility frontier (the base of batteries)
 
-- [ ] **★Ecosystem parity: per-distribution work** — the KPI itself is **built and running**; what
-      remains is turning red records green, one distribution (or one root cause) at a time. The
-      corpus is measured nightly and published, with per-distribution records and the chart
-      `ecosystem/history.svg` on the `ecosystem-data` branch (`scripts/ecosystem-ledger.sh pull`). Pick work one of two ways — by **root cause** from the clustered
+- [ ] **★Ecosystem parity: per-distribution work** — the KPI is **built and running**, for the fez
+      ecosystem and for the distributions only in the Raku Ecosystem Archive (REA). What remains is
+      keeping it green: turning red records green, one distribution (or one root cause) at a time. The
+      corpus is measured daily and published, with per-distribution records and the chart
+      `ecosystem/history.svg` on the `ecosystem-data` branch (`scripts/ecosystem-ledger.sh pull`),
+      and the REA records on the `rea-data` branch. Pick work one of two ways — by **root cause**
+      from the clustered
       issues (`scripts/ecosystem-tickets.py`, see docs/ecosystem-parity.md §9; the ten largest
       clusters are filed as GitHub issues), or by **distribution** (named, checked out with
       `scripts/checkout-dist.py`, or the next entry of
@@ -271,7 +214,7 @@ campaign". What is left:
 
 ## 3. roast — a regression guard
 
-1440 of the 1455 roast files are whitelisted, `integration/` included, and every remaining file is
+Every file Rakudo runs from its `spectest.data` passes, and every roast file that is not whitelisted is
 *non-goal*, *no oracle* or *unpassable*
 ([docs/roast-compatibility.md](docs/roast-compatibility.md#non-whitelisted-roast-files-and-why)).
 Roast is not a work source: keep the whitelist green, and pick up a remaining file only when other
@@ -279,14 +222,11 @@ work happens to unblock it.
 
 ---
 
-## 4. perf — the main effort of the current phase
+## 4. perf
 
-The benchmark-suite rows are under Raku++ in their medians (the native-kernel and container-access
-campaigns [#19288](https://github.com/tokuhirom/mutsu/issues/19288) and
-[#19294](https://github.com/tokuhirom/mutsu/issues/19294) closed 2026-12-15), and `JSON::Fast` is at
-its target ([#8673](https://github.com/tokuhirom/mutsu/issues/8673),
-[#14774](https://github.com/tokuhirom/mutsu/issues/14774) closed). What is left is the code the
-benchmarks do not cover.
+Tuning resumes after the bug fixes (see "Current phase"). Two recorded comparisons are its targets: the
+benchmark suite against rakudo and Raku++ (bench CI), and Anton's Raku-Application-Benchmarks
+([#21074](https://github.com/tokuhirom/mutsu/issues/21074)).
 
 **How to pick work.** Work from the recorded `todo:perf` issues; do not trawl the ecosystem ledger's
 run times for new slow distributions. Prefer a cost that many modules share — found by profiling
@@ -297,24 +237,26 @@ CI, never a local run; compare warm before asserting a win
 [ADR-0006](docs/adr/0006-baseline-interpreter-optimizations.md),
 [docs/perf-callpath-scouting.md](docs/perf-callpath-scouting.md).
 
-The shared heavy costs, in the order they pay off:
+The open shared costs are the
+[`perf:structural` issues](https://github.com/tokuhirom/mutsu/issues?q=is%3Aopen+label%3Aperf%3Astructural).
+The accepted designs among them that are not finished:
 
-- [ ] **The routine / method call frame** —
-      [#14633](https://github.com/tokuhirom/mutsu/issues/14633) (a call frame materializes no
-      name-keyed `Env`), [#8880](https://github.com/tokuhirom/mutsu/issues/8880) (a method call
-      re-resolves by name), [#18267](https://github.com/tokuhirom/mutsu/issues/18267) (the lean call
-      frame and call plan, ADR-18244 stage D) and
-      [#18274](https://github.com/tokuhirom/mutsu/issues/18274) (free variables as indexed outer
-      references), with the method-object / wrapped-call replay of
-      [ADR-12875](docs/adr/12875-wrapped-and-method-object-calls-replay-the-call-plan.md).
-      [#7573](https://github.com/tokuhirom/mutsu/issues/7573) measures it on roast
-      (`S04-declarations/state.t` is the one goal file still above rakudo).
-- [ ] **Module load cost** — [#18012](https://github.com/tokuhirom/mutsu/issues/18012) (a warm,
-      precompiled load re-runs BEGIN blocks and trait applications, ADR-0134 §1),
-      [#18003](https://github.com/tokuhirom/mutsu/issues/18003) (`is native` traits) and
-      [#7565](https://github.com/tokuhirom/mutsu/issues/7565) (`use Test` taxes hot loops).
-- [ ] **Application benchmarks** — [#21074](https://github.com/tokuhirom/mutsu/issues/21074),
-      Anton's Raku-Application-Benchmarks.
+- [ ] **The specializing tier** — [#22739](https://github.com/tokuhirom/mutsu/issues/22739)
+      (methods, [ADR-22739](docs/adr/22739-method-level-specializing-tier.md)),
+      [#23196](https://github.com/tokuhirom/mutsu/issues/23196) (subs and closures,
+      [ADR-23196](docs/adr/23196-specializing-tier-for-subs-and-closures.md)) and
+      [#22989](https://github.com/tokuhirom/mutsu/issues/22989) (native code and inlining,
+      [ADR-22989](docs/adr/22989-specialized-bodies-to-native-code.md)).
+- [ ] **Generational cycle candidates** — [#22946](https://github.com/tokuhirom/mutsu/issues/22946),
+      [ADR-22946](docs/adr/22946-generational-cycle-candidates.md).
+- [ ] **Regex programs to native code** — [#22757](https://github.com/tokuhirom/mutsu/issues/22757),
+      [ADR-22757](docs/adr/22757-rx-rule-calls-and-native-atom-runs.md).
+- [ ] **Accepted, not started** (user decision 2026-12-23: wait for the user's word) —
+      [ADR-23291](docs/adr/23291-a-name-free-expression-eval-runs-without-unit-preparation.md)
+      (a name-free `EVAL`) and
+      [ADR-23197](docs/adr/23197-subscripts-under-an-imported-operator-keep-their-fast-paths.md)
+      (subscripts under an imported operator).
+- [ ] **`is native` traits at module load** — [#18003](https://github.com/tokuhirom/mutsu/issues/18003).
 - Regex/grammar performance: read [ADR-0099](docs/adr/0099-regex-engine-performance-strategy.md)
   before touching it; new findings are individual `todo:perf` issues.
 - [ ] Opcode leftovers: [docs/opcode-design-review.md](docs/opcode-design-review.md) §2/§5/§6.
@@ -333,8 +275,8 @@ from the real dispatch table (ADR-0019 F1/F2).
 
 - [ ] **Non-blocking `await` — ADR-0020's rejected alternative (b), kept as a standing axis.**
       mutsu's `await` is a blocking condvar wait (`SharedPromise::wait`,
-      `src/value/value_async.rs`), as are `Lock`/`Semaphore` critical sections, so a blocked frame
-      costs an OS thread and nested `await` of depth N materializes ~N of them.
+      `crates/mutsu-core/src/value/value_async.rs`), as are `Lock`/`Semaphore` critical sections, so
+      a blocked frame costs an OS thread and nested `await` of depth N materializes ~N of them.
       [ADR-0020](docs/adr/0020-shared-worker-pool.md) §2 chose the elastic pool that makes this
       correct rather than deadlocking; rakudo instead parks the frame on a continuation
       (`$*AWAITER`) and returns the worker to a *capped* pool. Doing the same here means turning
@@ -400,14 +342,11 @@ signal "mutsu differs from raku **and** from the documented expectation" over a 
 |---|---|---|
 | Bundled libraries | **42 vendored**, upstream suites gated at release | 10+ bundled, all documented |
 | mzef | install / fetch / resolution / test phase all work E2E | Full pipeline on the real fez index |
-| Binary distribution | 4 release targets + GHCR image + mise ✅ | Achieved |
-| Ecosystem dist parity (release gate) | **99.0%** (1338/1351, ledger 2026-12-15) | 100% at every release |
-| REA-only sweep | **560 / 569** measurable dists (2026-12-15, daily, `rea-data` branch) | every in-scope dist green |
-| roast whitelist | **1440 / 1455** | Achieved; every remaining file is non-goal, no oracle or unpassable |
+| Binary distribution | 4 release targets + GHCR image + mise + npm + crates.io ✅ | Achieved |
+| Ecosystem dist parity (release gate) | `ecosystem/summary.md` on the `ecosystem-data` branch | 100% at every release |
+| REA-only sweep | `rea/summary.json` on the `rea-data` branch | every in-scope dist green at every release |
+| roast | [README](README.md) Status section, [docs/roast-compatibility.md](docs/roast-compatibility.md) | Achieved; every file outside the whitelist is non-goal, no oracle or unpassable |
 | GC / JIT | **default on** ✅ | Achieved |
-| RakuAST frontend (§0) | default and only frontend ✅ | Achieved |
-| `nqp::` op coverage (§0) | **574 / 574** ✅ | Achieved |
-| Built-in method rows (§0) | tracked in ADR-11276 §9 | every family migrated, then the cascades deleted |
-| Slow-path fallbacks (§0) | `make check-slow-path`, `scripts/slow-path-survey.sh` ([#11510](https://github.com/tokuhirom/mutsu/issues/11510)) | static sites banned ✅; survey shape count 0, then `run_instance_method` as a fallback deleted |
+| Slow-path fallbacks (§0) | `scripts/slow-path-survey.sh` | shapes at 0, then the by-name resolver deleted |
 | Startup vs raku | **0.04×** | maintain |
-| Benchmark suite vs Raku++ | medians under 1.0 on the bench CI | maintain; close the off-benchmark gaps (§4) |
+| Benchmark suite vs rakudo and Raku++ | bench CI (`bench-data` branch) | faster than both |

@@ -1,6 +1,7 @@
 # ADR-17800: A utf8-c8 synthetic stays in-band, and a literal U+10FFFD is escaped
 
-- **Status**: Proposed
+- **Status**: Accepted (maintainer decision 2026-12-25, after the fact: implemented, #17800 closed
+  2026-11-17)
 - **Date**: 2026-11-14
 - **Deciders**: tokuhirom, Claude
 - **Issue**: [#17800](https://github.com/tokuhirom/mutsu/issues/17800)

@@ -514,6 +514,12 @@ pub(crate) fn pure_smart_match(left: &Value, right: &Value) -> Option<bool> {
                         | ValueView::Seq(_)
                         | ValueView::Slip(_)
                         | ValueView::LazyList(_)
+                )
+                // A path compares its text.
+                && !matches!(
+                    left.view(),
+                    ValueView::Instance { class_name, .. }
+                        if Interpreter::is_io_path_lexical_class(class_name.as_str())
                 ) =>
         {
             Some(Interpreter::value_in_range(left, right))

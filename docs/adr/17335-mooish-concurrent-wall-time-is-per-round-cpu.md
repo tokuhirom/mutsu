@@ -1,6 +1,7 @@
 # ADR-17335: AttrX::Mooish t/090's wall time is per-round CPU, not waiting — what structural work closes it
 
-- **Status**: Proposed (2026-11-19; for the maintainer's decision, nothing implemented)
+- **Status**: Rejected (2026-12-25; proposed 2026-11-19). Nothing here was implemented: #17335 closed
+  on 2026-12-14 when its files passed inside the sweep's limit. The measurements still stand.
 - **Issue**: [#17335](https://github.com/tokuhirom/mutsu/issues/17335) (`todo:perf`, AttrX::Mooish
   `t/090-concurrent{,.custom}.rakutest`); side finding filed as
   [#18242](https://github.com/tokuhirom/mutsu/issues/18242)

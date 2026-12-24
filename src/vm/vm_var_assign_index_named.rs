@@ -1487,6 +1487,23 @@ impl Interpreter {
             Some(ValueView::Instance { class_name, .. })
                 if self.is_container_subclass(class_name.as_str())
         );
+        // The `my %m is Map` of the running routine's own unit is not in the
+        // env.
+        if declared_type.is_none()
+            && let Some(map) = self.bound_positional_store_holder(code, &var_name, var_sym)
+            && map.is_immutable_map()
+        {
+            return Err(if bind_mode {
+                RuntimeError::typed(
+                    "X::Bind",
+                    [("target".to_string(), Value::str_from("Map"))]
+                        .into_iter()
+                        .collect(),
+                )
+            } else {
+                crate::runtime::refuse_map_assignment(&map, &idx)
+            });
+        }
         if declared_type.as_deref().is_some_and(|t| t == "Map") && !is_shadowing_user_class {
             let is_ro_constant_hash = var_name.starts_with('%')
                 && self.lexicals.is_readonly(&var_name)
@@ -6697,6 +6714,9 @@ hash.insert(
             return self
                 .exec_index_assign_generic_op(code, is_positional)
                 .map_err(|err| crate::vm::vm_slip_element_store::name_slip_refusal(err, &list));
+        }
+        if let Some(result) = self.try_computed_capture_store(is_positional) {
+            return result;
         }
         let raw_val = self.stack.pop().unwrap_or(Value::NIL);
         // ADR-0040's store boundary, Proxy half — see the named op.

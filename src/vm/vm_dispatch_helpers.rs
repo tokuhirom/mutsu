@@ -271,7 +271,7 @@ impl Interpreter {
         // this arm it fell to `apply_reduction_op`'s catch-all
         // "Unsupported reduction operator" error (#9050).
         if normalized_op == "o" {
-            return Ok(self.compose_callables(left.clone(), right.clone()));
+            return self.compose_operands(left.clone(), right.clone());
         }
         // Set operators have native reduction implementations, but an imported
         // module may provide a more specific overload (for example, a range
@@ -1023,6 +1023,9 @@ impl Interpreter {
         } else {
             target
         };
+        if let Some(result) = self.call_coercion_type(&target, &args) {
+            return result;
+        }
         // A routine a trait composed a CALL-ME role into is called through
         // that role, whichever code object of it is called (ADR-11827).
         if let Some(current) = self.routine_call_me_view(&target) {

@@ -169,7 +169,6 @@ impl OpCode {
             | OpCode::RestoreTopic
             | OpCode::EnterPointyTopic
             | OpCode::ExitPointyTopic
-            | OpCode::ScalarizeRegexMatchResult
             | OpCode::TopicDotAssign(..)
             | OpCode::RoutineMagic
             | OpCode::BlockMagic
@@ -514,6 +513,7 @@ impl OpCode {
             | OpCode::RegisterDecl(..)
             | OpCode::ThrowUndeclaredRoutine(..)
             | OpCode::RegisterEnum(..)
+            | OpCode::RegisterEnumShell { .. }
             | OpCode::AugmentClass { .. }
             | OpCode::RegisterSubset { .. }
             | OpCode::ReactScope { .. }

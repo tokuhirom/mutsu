@@ -30,6 +30,7 @@ impl Compiler {
     /// slot exists, so the identical two-op tail boxes that slot. The cell
     /// outlives the callee frame because it is a GC'd `Gc<crate::value::ContainerCell>`, not a
     /// frame reference.
+    // ast-walkers: allow -- code generation: emits ops while it descends, it asks no question
     pub(super) fn compile_return_rw_arg(&mut self, arg: &Expr) {
         if !self.rw_tail_shape_is_container(arg) {
             self.compile_expr(arg);
@@ -717,6 +718,7 @@ impl Compiler {
 
     /// Check if an expression produces an array value that needs decontainerization
     /// for slurpy flattening at call sites.
+    // ast-walkers: allow -- a spine: follows the operand or the last statement that makes the value
     fn needs_decont(expr: &Expr) -> bool {
         match expr {
             Expr::ArrayVar(_) => true,
@@ -738,6 +740,7 @@ impl Compiler {
     /// `f(do { @a })` passes one item, while the marker's first argument is
     /// consumed as the value to install in an element and must retain the
     /// aggregate itself (`%h<k> := do { @a }`).
+    // ast-walkers: allow -- a spine: follows the operand or the last statement that makes the value
     fn bind_target_returns_aggregate(expr: &Expr) -> bool {
         match expr {
             Expr::ArrayVar(_) | Expr::HashVar(_) => true,
@@ -762,6 +765,7 @@ impl Compiler {
             .is_some_and(Self::bind_target_returns_aggregate_stmt)
     }
 
+    // ast-walkers: allow -- a spine: follows the operand or the last statement that makes the value
     fn bind_target_returns_aggregate_stmt(stmt: &Stmt) -> bool {
         match stmt {
             Stmt::Expr(expr) => Self::bind_target_returns_aggregate(expr),
@@ -802,6 +806,7 @@ impl Compiler {
     /// block argument genuinely outlives the call frame (it is stored in a
     /// Promise and run later on another thread), so the locals it captures and
     /// mutates must be promoted to shared `ContainerRef` cells (escape analysis).
+    // ast-walkers: allow -- code generation: emits ops while it descends, it asks no question
     pub(super) fn compile_call_arg_with_escape(&mut self, arg: &Expr, escaping: bool) {
         let arg = Self::peel_assign_parens(arg);
         if let Some(source) = self.symbolic_container_source(arg) {
@@ -914,7 +919,7 @@ impl Compiler {
         if !self.bind_target_direct
             && self.compile_container_choice(arg, |c, arm| {
                 c.call_arg_direct = is_call_arg;
-                c.compile_call_arg_with_escape(arm, escaping);
+                c.compile_call_arg_with_escape(&Self::positional_arm(arm), escaping);
             })
         {
             return;
@@ -1397,6 +1402,7 @@ impl Compiler {
                 return;
             }
             if self.compile_container_choice(arg, |c, arm| {
+                let arm = &*Self::positional_arm(arm);
                 c.compile_named_callee_arg(callee, positional, arm, escaping);
                 if let (Some(callee), Some(positional)) = (callee, positional) {
                     c.mark_arg_as_rw_container_candidate(callee, positional, arm);

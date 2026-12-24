@@ -582,7 +582,8 @@ impl Compiler {
                     let name_idx = self.code.add_constant(Value::str(name.clone()));
                     self.code.emit(OpCode::GetGlobal(name_idx));
                 } else if self.in_eval_unit
-                    && self.current_package == "GLOBAL"
+                    && self.runtime_current_package() == "GLOBAL"
+                    && !self.in_unit_package
                     && self.eval_outer_term_names.contains(name.as_str())
                     && self.lexical_types_in_scope.contains(name.as_str())
                 {
@@ -924,6 +925,9 @@ impl Compiler {
                         } else if let Some(name) = c.scalar_decl_container_name(item) {
                             // `\(my $w = 4)` captures the declared variable.
                             c.emit_wrap_var_ref(name);
+                        } else if let Some(name) = c.sigilless_local_container_name(item) {
+                            // `\(x)`: whatever container the term names.
+                            c.emit_wrap_var_ref(&name);
                         }
                     }
                 });
@@ -1928,7 +1932,12 @@ impl Compiler {
                     && self.emit_block_placeholder_die(body) => {}
             // Phaser expression (INIT/CHECK/END as rvalue)
             Expr::PhaserExpr { kind, body } => {
+                let entry_phaser = self.in_routine_entry_phaser;
+                self.in_routine_entry_phaser |= matches!(kind, PhaserKind::Enter)
+                    && self.return_is_routine()
+                    && self.routine_top_stmt;
                 self.compile_expr_phaser(kind, body);
+                self.in_routine_entry_phaser = entry_phaser;
             }
             Expr::Once { body } => {
                 self.compile_expr_once(body);
@@ -1988,7 +1997,21 @@ impl Compiler {
                     && self.emit_block_placeholder_die(body) => {}
             Expr::Gather(_) => {
                 if let Expr::Gather(body) = expr {
-                    let body = &Self::lower_sunk_list_repeat(body);
+                    let mut body = Self::lower_sunk_list_repeat(body);
+                    // The pull runs the statements in order; a nested block
+                    // runs its ENTER phasers first.
+                    if body.iter().any(|stmt| {
+                        matches!(
+                            stmt,
+                            Stmt::Phaser {
+                                kind: PhaserKind::Enter,
+                                ..
+                            }
+                        )
+                    }) {
+                        body = vec![Stmt::Block(body)];
+                    }
+                    let body = &body;
                     let idx = self.code.add_stmt(Stmt::Block(body.clone()));
                     // A gather body pulls lazily after this frame moves on, so a
                     // captured-and-mutated lexical it reads must be cell-promoted

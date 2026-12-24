@@ -156,7 +156,6 @@ impl Interpreter {
             | OpCode::MakePair
             | OpCode::MakeRoleInit
             | OpCode::NotDivisibleBy
-            | OpCode::ScalarizeRegexMatchResult
             | OpCode::SmartMatchExpr { .. }
             | OpCode::Spaceship
             | OpCode::StrCmpLocals { .. }
@@ -425,6 +424,7 @@ impl Interpreter {
             | OpCode::PreloadModule(..)
             | OpCode::RegisterDecl(..)
             | OpCode::RegisterEnum(..)
+            | OpCode::RegisterEnumShell { .. }
             | OpCode::ResetStateLocals { .. }
             | OpCode::RoutineScope { .. }
             | OpCode::RunCheckCode

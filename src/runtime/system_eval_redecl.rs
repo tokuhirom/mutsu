@@ -45,12 +45,7 @@ impl Interpreter {
         };
         // A forward stub body is a single `... { !!! }` / `{ ??? }` placeholder,
         // compiled to a lone `__mutsu_stub_die` / `__mutsu_stub_warn` call.
-        let body_is_stub = |body: &[Stmt]| -> bool {
-            let body_no_sl: Vec<_> = body.iter().filter(|s| !s.is_marker()).collect();
-            body_no_sl.len() == 1
-                && matches!(body_no_sl[0], Stmt::Expr(Expr::Call { name: fn_name, .. })
-                    if crate::ast::stub::is_marker(fn_name.as_str()))
-        };
+        let body_is_stub = crate::ast::stub::is_stub_body;
 
         // Within one class/role/grammar body, two `my`/`our`-scoped methods (or
         // tokens) of the same name are an X::Redeclaration (a plain `method`/`token`
@@ -65,8 +60,11 @@ impl Interpreter {
                         name,
                         is_my,
                         is_our,
+                        multi: false,
+                        body,
                         ..
-                    } => (name, *is_my, *is_our, "method"),
+                    // `my method foo {...}` announces the one that follows.
+                    } if !body_is_stub(body) => (name, *is_my, *is_our, "method"),
                     Stmt::TokenDecl {
                         name,
                         is_my,
@@ -113,6 +111,7 @@ impl Interpreter {
             let mut seen_tokens: HashMap<String, Claim> = HashMap::new();
             for s in body {
                 match s {
+                    Stmt::SubDecl { body, .. } if body_is_stub(body) => {}
                     Stmt::SubDecl { name, multi, .. } => {
                         let n = name.resolve().to_string();
                         if n.is_empty() {

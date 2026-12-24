@@ -138,9 +138,29 @@ pub(crate) fn positional_binds_container_at<'a>(
     if positional == crate::opcode::RWARG_POSITIONAL_UNKNOWN as usize {
         return params.any(|p| p.binds_caller_container() || p.is_does_target());
     }
+    let (positional, of_slice) = split_slice_positional(positional);
     params
         .nth(positional)
-        .is_some_and(|p| p.binds_caller_container() || p.is_does_target())
+        .is_some_and(|p| param_takes_container(p, of_slice))
+}
+
+/// The signature index in `positional`, and whether the question is about a
+/// slice argument ([`crate::opcode::RWARG_SLICE`]).
+// Cost: O(1).
+pub(crate) fn split_slice_positional(positional: usize) -> (usize, bool) {
+    let slice = crate::opcode::RWARG_SLICE as usize;
+    if positional >= slice && positional < crate::opcode::RWARG_NAMED as usize {
+        (positional - slice, true)
+    } else {
+        (positional, false)
+    }
+}
+
+/// Whether `p` needs the caller's container of its argument or, with
+/// `of_slice`, the containers of the argument's elements.
+// Cost: O(t), t = traits.
+pub(crate) fn param_takes_container(p: &crate::ast::ParamDef, of_slice: bool) -> bool {
+    p.binds_caller_container() || p.is_does_target() || (of_slice && p.takes_element_containers())
 }
 
 /// Whether a signature takes a named argument by the caller's container: a

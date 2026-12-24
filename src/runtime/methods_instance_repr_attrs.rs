@@ -51,16 +51,19 @@ impl crate::runtime::type_state::TypeState {
         attributes: &AttrMap,
         mixin: Option<&MixinOverrides>,
     ) -> Vec<(ClassAttributeDef, Value)> {
-        let class_attrs = self.collect_class_attributes_display_order(class_name);
+        let class_attrs = self.class_attribute_declarations(class_name);
         // A punned role's temporary class has been withdrawn by the time its
         // instance renders, but its attribute values remain on that instance.
         let class_attrs =
             if class_attrs.is_empty() && self.registry().roles.contains_key(class_name) {
                 self.collect_role_attributes_for_class(class_name)
+                    .into_iter()
+                    .map(|attr| (class_name.to_string(), attr))
+                    .collect()
             } else {
                 class_attrs
             };
-        let mut entries: Vec<(ClassAttributeDef, Option<String>)> = Vec::new();
+        let mut entries: Vec<(ClassAttributeDef, Option<String>, String)> = Vec::new();
         if let Some(mixins) = mixin {
             let mut seen = std::collections::HashSet::new();
             let mut roles: Vec<(i64, String)> = mixins
@@ -81,7 +84,7 @@ impl crate::runtime::type_state::TypeState {
             for (_, role) in roles {
                 for attr in self.collect_role_attributes_for_class(&role) {
                     if seen.insert((attr.name.clone(), attr.sigil)) {
-                        entries.push((attr, Some(role.clone())));
+                        entries.push((attr, Some(role.clone()), role.clone()));
                     }
                 }
             }
@@ -92,21 +95,35 @@ impl crate::runtime::type_state::TypeState {
         // share the same cells and must be rendered only once.
         let punned_role = mixin.is_some() && self.registry().roles.contains_key(class_name);
         if !punned_role {
-            entries.extend(class_attrs.into_iter().map(|attr| (attr, None)));
+            entries.extend(
+                class_attrs
+                    .into_iter()
+                    .map(|(declarer, attr)| (attr, None, declarer)),
+            );
         }
         let mut values = Vec::new();
-        for (attr, role) in entries {
+        for (attr, role, declarer) in entries {
             // Rakudo's `Mu.raku` lists the attributes `.new` builds: the public
             // ones and a private one declared `is built`.
-            let owner = role.as_deref().unwrap_or(class_name);
-            if !self.is_attribute_buildable(owner, &attr.name) {
+            // A private one hides no public one of a parent, which has an entry
+            // of its own.
+            let listed = if attr.is_public {
+                self.is_attribute_buildable(&declarer, &attr.name)
+            } else {
+                self.declares_built_attribute(&declarer, &attr.name)
+            };
+            if !listed {
                 continue;
             }
             // Reading a class attribute vivifies it, matching
             // `Attribute.get_value` in Rakudo (#11003).
             let value = match (&role, mixin) {
                 (Some(role), Some(mixins)) => mixins.role_attribute(role, &attr.name),
-                _ => attributes.get_vivify(attr.name.as_str()).cloned(),
+                // Classes that declare one name keep a value each.
+                _ => match self.qualified_attr_key(attributes, &declarer, &attr.name) {
+                    Some(key) => attributes.get_vivify(key.as_str()).cloned(),
+                    None => attributes.get_vivify(attr.name.as_str()).cloned(),
+                },
             };
             let Some(value) = value else { continue };
             values.push((attr, value));

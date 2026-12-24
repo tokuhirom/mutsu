@@ -197,7 +197,9 @@ use vm_frame_lexical::FrameLexicalCallSite;
 pub(crate) use vm_frame_lexical::{FrameLexicalClosureBodies, FrameLexicalTarget};
 pub(crate) use vm_helpers_lazy_adaptor::{is_infinite_operand, is_unbounded_operand};
 pub(crate) use vm_hoist_capture_cells::HoistPendingCell;
-pub(crate) use vm_lexsub_aliases::{LexSubAliasTable, LexSubLatestCells};
+pub(crate) use vm_lexsub_aliases::{
+    EscapedOurSubs, LexSubAliasOwners, LexSubAliasTable, LexSubLatestCells, foreign_owner,
+};
 pub(crate) use vm_lexsub_call_cells::{LexSubActivation, LexSubCallCells, LexSubCodeCapture};
 pub(crate) use vm_lexsub_free_cache::LexSubFreeCache;
 pub(crate) use vm_map_whatever_reuse::SiteWhateverClosures;
@@ -396,6 +398,7 @@ mod vm_for_loop_topic_source;
 mod vm_for_source_detach;
 pub(crate) use vm_for_source_detach::{LiveItems, hand_over_before_clear};
 mod vm_accessor_element_store;
+mod vm_bind_own_topic;
 mod vm_for_value_sequence;
 mod vm_gather_seq;
 mod vm_given_topic_alias;
@@ -717,7 +720,7 @@ mod vm_user_infix_candidates;
 mod vm_user_iterator_lazy;
 pub(crate) use vm_slot_type_constraint::StoreDecl;
 mod vm_attr_owner;
-mod vm_capture_element_store;
+pub(crate) mod vm_capture_element_store;
 mod vm_index_bind_result;
 pub(crate) mod vm_slip_element_store;
 mod vm_store_place;
@@ -758,6 +761,7 @@ mod vm_index_from_end;
 mod vm_index_range_slice;
 mod vm_index_var_ref;
 mod vm_index_zero_chain;
+mod vm_itemized_args;
 mod vm_iterbuf_raw_args;
 mod vm_keyless_subscript;
 #[cfg(feature = "jit")]

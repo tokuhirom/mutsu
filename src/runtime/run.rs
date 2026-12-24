@@ -744,7 +744,8 @@ impl Interpreter {
         // holding the declaration and its exit phasers. Those phasers belong to
         // the unit's scope, so lift them out where `split_block_phasers` sees
         // them (it only looks at the top-level statements).
-        let stmts = crate::runtime::resolution_call_sub::lift_will_exit_phasers(stmts);
+        let mut stmts = crate::runtime::resolution_call_sub::lift_will_exit_phasers(stmts);
+        crate::ast::prefix_phaser_decls::hoist_enter_terms(&mut stmts);
         let (pre_ph, enter_ph, success_ph, failure_ph, post_ph, body_main) =
             self.split_block_phasers(&stmts);
         // A top-level END is dropped from the body outright: it is installed
@@ -793,7 +794,7 @@ impl Interpreter {
                     }
                 })
                 .collect();
-            let our_decls = crate::runtime::resolution_call_sub::take_bare_our_decls(&mut body_main);
+            let our_decls = crate::runtime::resolution_call_sub::take_bare_decls(&mut body_main);
             body_main.splice(0..0, our_decls.into_iter().chain(enter_stmts));
         }
         // Re-insert top-level PRE/POST phasers the same way (rather than
@@ -828,7 +829,8 @@ impl Interpreter {
         // reorder below moves BEGIN-time declarations (a `sub`, a `class`)
         // to the head, ahead of the lexicals they use. Its verdict is
         // reported with the other CHECK-time ones below.
-        let forward_vars = self.check_routine_forward_vars(&body_main);
+        let forward_vars = Self::check_scope_variables(&body_main)
+            .and_then(|()| self.check_routine_forward_vars(&body_main));
         // So does the check of the types its declarations name.
         let undeclared_types = self.check_mainline_undeclared_types(&body_main);
         let prologue_len = crate::runtime::phasers::reorder_phasers(&mut body_main);
@@ -1303,7 +1305,7 @@ impl Interpreter {
         }
         let mut body_main = body_main;
         if !enter_ph.is_empty() {
-            let our_decls = crate::runtime::resolution_call_sub::take_bare_our_decls(body_main.to_mut());
+            let our_decls = crate::runtime::resolution_call_sub::take_bare_decls(body_main.to_mut());
             self.run_block_raw(&our_decls)?;
         }
         self.run_block_raw(&enter_ph)?;
@@ -1865,6 +1867,7 @@ fn tail_stmt_sinks_fresh_rvalue(stmts: &[Stmt]) -> bool {
         .is_some_and(stmt_tail_is_fresh_rvalue)
 }
 
+// ast-walkers: allow -- a spine: follows the last statement only
 fn stmt_tail_is_fresh_rvalue(stmt: &Stmt) -> bool {
     match stmt {
         // Bare `EVAL "..."` parses as a `Stmt::Call`; other bare sub calls
@@ -1888,6 +1891,7 @@ fn stmt_tail_is_fresh_rvalue(stmt: &Stmt) -> bool {
     }
 }
 
+// ast-walkers: allow -- a spine: follows the last statement only
 fn expr_is_fresh_rvalue(expr: &crate::ast::Expr) -> bool {
     use crate::ast::Expr;
     match expr {

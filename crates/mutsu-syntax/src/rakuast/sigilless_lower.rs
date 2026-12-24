@@ -53,6 +53,7 @@ fn binds_into_package_stash(expr: &Expr) -> bool {
     )
 }
 
+// ast-walkers: allow -- a lowering: builds the bind of a sigilless declaration
 pub(super) fn build_sigilless_bind_stmt(
     name: String,
     expr: Expr,

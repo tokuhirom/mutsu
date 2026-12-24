@@ -95,8 +95,8 @@ Everything that remains is a **missed application of this template**, and each s
    Gate: make test byte-identical for each slice.
    **Started (slice a)**: the wall API itself, `src/value/view.rs` (a `ValueView<'a>` mirror of all variants
    + `view()` + scalar accessors/constructors); design and migration recipe =
-   [nanbox-3b0-api-wall.md](nanbox-3b0-api-wall.md); ratchet =
-   `scripts/check-value-wall.sh` (built into `make test`; only monotonic decrease from baseline 17757 allowed);
+   [nanbox-3b0-api-wall.md](nanbox-3b0-api-wall.md); check =
+   `scripts/check-value-wall.sh` (part of `make test`; a ratchet from 17757 at first, a ban since the count reached 0);
    exemplar migrations = `vm_arith_ops.rs` / `vm_loop_writeback.rs` / `vm_native_map.rs`.
 2. **3b-1 representation switch**: swap `Value`'s internal representation to the NaN-box implementation via `#[cfg]`/newtype
    (only the accessor internals change). Update `value_size_guard` from 48→8.
