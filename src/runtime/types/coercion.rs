@@ -559,6 +559,12 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let (constraint, _) = strip_type_smiley(constraint);
         if let Some((target, source)) = parse_coercion_type(constraint) {
+            // `Str(Num(S))`: a value that is a Str already does not go through
+            // the inner coercion.
+            if source.is_some_and(is_coercion_constraint) && self.type_matches_value(target, &value)
+            {
+                return Ok(value);
+            }
             let intermediate = if let Some(src) = source {
                 self.try_coerce_value_for_constraint(src, value)?
             } else {
@@ -657,7 +663,17 @@ impl Interpreter {
         if let Some(subset) = subset
             && subset.base != *resolved_constraint
         {
-            return self.try_coerce_value_for_constraint(&subset.base, value);
+            let coerced = self.try_coerce_value_for_constraint(&subset.base, value.clone())?;
+            // `subset S of Str:D(Any)` refuses a coercion that answers a type
+            // object, as a parameter written `Str:D(Any)` does.
+            if let Some((target, _)) = parse_coercion_type(&subset.base)
+                && strip_type_smiley(target).1.is_some()
+                && !crate::value::failure_class::is_failure_value(&coerced)
+                && !self.type_matches_value(target, &coerced)
+            {
+                return Err(coerce_impossible_error(&subset.base, &value));
+            }
+            return Ok(coerced);
         }
         Ok(value)
     }

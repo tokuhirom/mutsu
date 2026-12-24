@@ -232,7 +232,8 @@ fn expand_assigned(decl: &SignatureDecl, init: &SignatureInit) -> (Vec<Stmt>, Ex
         name: tmp_name,
         expr: rhs,
         type_constraint: None,
-        is_state: false,
+        // The right side of a `state` group runs once, as its targets do.
+        is_state: is_state && !is_binding,
         is_our: false,
         is_dynamic: false,
         is_export: false,
