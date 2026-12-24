@@ -82,11 +82,14 @@ pub(in crate::parser) enum SiteIdent {
         multi: bool,
         proto: bool,
         /// The line the declaration starts on: a same-named routine of
-        /// another scope is told apart by it (`DocComment::line`).
+        /// another scope is told apart by it (`DocComment::line`), and so
+        /// are the parameters of the two.
         line: usize,
     },
     GrammarRule {
         name: String,
+        /// As a routine's.
+        line: usize,
     },
     Attr {
         /// `$!name`, `@!name`, ...
@@ -336,7 +339,7 @@ pub(in crate::parser) fn attach_stmt(start: &str, end: &str, stmt: &Stmt) {
         return;
     }
     if let Some((mut ident, unit)) = stmt_ident(stmt) {
-        if let SiteIdent::Routine { line, .. } = &mut ident {
+        if let SiteIdent::Routine { line, .. } | SiteIdent::GrammarRule { line, .. } = &mut ident {
             *line =
                 usize::try_from(crate::parser::primary::current_line_number(start)).unwrap_or(0);
         }
@@ -360,6 +363,14 @@ pub(in crate::parser) fn attach_unit_stmt(start: &str, stmt: &Stmt) {
 /// compiler carries it to the code object, where `.WHY` reads it.
 pub(in crate::parser) fn attach_anon(start: &str, end: &str, expr: &mut Expr) {
     // Checked before `active()`: this runs for every primary term parsed.
+    // A `class { }` / `role { }` term is a package as its statement form is:
+    // its attributes and methods are filed under it.
+    if let Expr::DoStmt(stmt) = expr
+        && matches!(**stmt, Stmt::ClassDecl { .. } | Stmt::RoleDecl { .. })
+    {
+        attach_stmt(start, end, stmt);
+        return;
+    }
     if !matches!(expr, Expr::AnonSub { .. } | Expr::AnonSubParams { .. }) || !active() {
         return;
     }
