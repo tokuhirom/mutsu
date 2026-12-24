@@ -3,7 +3,7 @@ use Test;
 # A scope's variables exist from its entry: what a sub stores in one before its
 # declaration runs is still there after a declaration without an initializer.
 
-plan 22;
+plan 24;
 
 store-scalar();
 my $scalar;
@@ -77,3 +77,11 @@ is EVAL('sub f(&b) { b(1) }; f -> $ { my @r = baz(), baz(); my $a; sub baz { $a+
 my @subs;
 for 1, 2 { later-one(); my $n; my $get = sub { $n }; @subs.push: $get; $n ~= 'x'; sub later-one { $n = $_ // 'none' } };
 is @subs.map({ .() }).join(' '), 'nonex nonex', 'a closure over it';
+
+class Log does Positional { has @.got; method push($x) { @!got.push($x); "pushed $x" } }
+note-it('first');
+my @log is Log;
+sub note-it($v) { @log.push($v) if $v ne 'first' }
+note-it('a');
+is @log.push('b'), 'pushed b', 'push on an object in a variable that a sub uses ahead';
+is @log.got.join(' '), 'a b', 'leaves the object in the variable';

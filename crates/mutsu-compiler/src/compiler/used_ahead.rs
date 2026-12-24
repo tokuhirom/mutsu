@@ -72,12 +72,26 @@ pub(super) fn used_ahead(stmts: &[Stmt]) -> HashSet<String> {
     if late.is_empty() {
         return late;
     }
-    let mut named = NamedVars::default();
+    let mut used = HashSet::new();
     for stmt in stmts {
-        if let Stmt::SubDecl { .. } = stmt {
+        if let Stmt::SubDecl {
+            param_defs, body, ..
+        } = stmt
+        {
+            let mut named = NamedVars::default();
             named.visit_stmt(stmt);
+            // The sub's own variables hide those of the scope.
+            for param in param_defs {
+                named.0.remove(&param.name);
+            }
+            for own in body {
+                if let Stmt::VarDecl { name, .. } = own {
+                    named.0.remove(name);
+                }
+            }
+            used.extend(named.0);
         }
     }
-    late.retain(|name| named.0.contains(name));
+    late.retain(|name| used.contains(name));
     late
 }
