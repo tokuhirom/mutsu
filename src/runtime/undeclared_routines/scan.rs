@@ -90,6 +90,8 @@ pub(super) struct Scan {
     /// `Decl`s after [`Scan::declare_term`] has taken them.
     enum_keys: Vec<String>,
     pub(super) line: i64,
+    /// The walk is past a `unit module` / `unit package` header.
+    unit_package: bool,
     /// The unit imports names the walker cannot see (use/require/...): skip
     /// the whole check rather than risk a false positive.
     pub(super) bail: bool,
@@ -329,7 +331,8 @@ impl<'ast> Visit<'ast> for Scan {
     }
 
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
-        if let Stmt::Package { name, .. } = stmt {
+        if let Stmt::Package { name, is_unit, .. } = stmt {
+            self.unit_package |= is_unit;
             for parent in crate::qualified::package_ancestors(*name).skip(1) {
                 self.declared.insert(parent.as_str().to_owned());
             }
@@ -489,6 +492,14 @@ impl<'ast> Visit<'ast> for Scan {
             // this parses to (a method's own bare `self` statement) and is
             // excluded explicitly.
             Stmt::Expr(Expr::BareWord(name)) if name != "self" => self.record_call(name),
+            // `also is TRAIT(ARG);` in a `unit module` names a trait.
+            Stmt::Expr(Expr::InfixFunc { right, .. })
+                if self.unit_package && crate::parser::stmt_also_is(stmt).is_some() =>
+            {
+                for argument in &right[1..] {
+                    self.visit_expr(argument);
+                }
+            }
             // An explicit-invocant call (`foo($obj: ...)`) is a method call.
             Stmt::Call { args, .. } if args.iter().any(|a| matches!(a, CallArg::Invocant(_))) => {
                 for a in args {

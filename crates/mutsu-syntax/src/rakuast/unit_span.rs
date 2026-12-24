@@ -39,6 +39,16 @@ pub(super) fn rest_span(rest: &[Stmt]) -> Option<crate::ast::SrcSpan> {
     Some(crate::ast::SrcSpan::new(from, end + tail))
 }
 
+/// The spans of a `unit role` built from a tree: neither its name nor its
+/// block has a written place.
+// Cost: O(1).
+pub(super) fn unknown_block() -> Box<crate::ast::parsed::PackageSpans> {
+    Box::new(crate::ast::parsed::PackageSpans {
+        name: Default::default(),
+        block: Default::default(),
+    })
+}
+
 /// The body of a `unit class` / `unit role` / `unit grammar` declaration, which
 /// holds the rest of its unit; `None` for any other statement.
 // Cost: O(1).

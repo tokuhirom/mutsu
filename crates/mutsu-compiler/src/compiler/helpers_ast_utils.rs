@@ -1232,6 +1232,7 @@ impl Compiler {
         matches!(
             stmt,
             Stmt::SetLine(..)
+                | Stmt::MainlineStart
                 | Stmt::Trace { .. }
                 | Stmt::LanguageVersion { .. }
                 | Stmt::Use { .. }

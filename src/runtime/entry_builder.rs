@@ -20,8 +20,6 @@ pub enum Entry {
     /// A REPL session the caller drives line by line and whose output it
     /// collects (the wasm site).
     ReplSession,
-    /// `--doc`'s `DOC INIT` blocks, whose output is collected.
-    DocInit,
     /// A library call that evaluates a program and returns its output.
     Library,
 }
@@ -41,7 +39,7 @@ impl Interpreter {
                 interpreter.io.set_immediate_stdout(true);
             }
             Entry::ReplSession => interpreter.set_program_path("<repl>"),
-            Entry::DocInit | Entry::Library => {}
+            Entry::Library => {}
         }
         interpreter
     }
