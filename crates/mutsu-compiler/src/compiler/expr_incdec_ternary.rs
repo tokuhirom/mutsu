@@ -226,7 +226,7 @@ impl Compiler {
 
     /// `expr++` / `++expr` (or the `--` forms) as an expression.
     // Cost: O(1) (compile time).
-    fn incdec_of(expr: Box<Expr>, op: &TokenKind, postfix: bool) -> Expr {
+    pub(super) fn incdec_of(expr: Box<Expr>, op: &TokenKind, postfix: bool) -> Expr {
         if postfix {
             Expr::PostfixOp {
                 op: op.clone(),

@@ -12,6 +12,20 @@ fn contained_junction(value: Value) -> Value {
     value
 }
 
+/// What `~~` answers for the `$/` a regex match left: `$/` holds the list of a
+/// `:g` match as one item, the operator answers the list itself.
+// Cost: O(1).
+pub(super) fn match_result_value(slash: Value) -> Value {
+    // A tag probe first: viewing the value would force a lazy Match.
+    if slash.is_array_view_value()
+        && let ValueView::Array(items, kind) = slash.view()
+        && kind.is_itemized()
+    {
+        return Value::array_with_kind(items.clone(), kind.decontainerize());
+    }
+    slash
+}
+
 impl Interpreter {
     pub(crate) fn eval_binary_with_junctions(
         &mut self,
@@ -210,6 +224,7 @@ impl Interpreter {
             } else {
                 slash
             };
+            let slash = match_result_value(slash);
             if slash.is_junction_value() {
                 Ok(Value::truth(matched))
             } else if matched {

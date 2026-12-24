@@ -108,7 +108,7 @@ fn stash_entry_root(expr: &Expr) -> Option<(Expr, Expr)> {
 
 impl Compiler {
     /// `++`/`--` on an element whose chain is rooted in something other than
-    /// a variable or a method call: a call (`f()[0]++`) or a declaration
+    /// a variable: a call (`f()[0]++`, `$o.h<k>++`) or a declaration
     /// (`(constant w = [1, 2])[0]++`).
     ///
     /// The nested increment reads the element and then writes it back with an
@@ -165,13 +165,6 @@ impl Compiler {
             && let Expr::PseudoStash(stash) = target.as_ref()
             && super::runtime_key_store::is_caller_stash(stash)
         {
-            return false;
-        }
-        // A method root (`$o.h<k>++`) keeps the two-evaluation path: its
-        // `IndexAssign` writes back through the method-lvalue machinery, which
-        // a write through a bound temporary bypasses -- a typed-key hash
-        // attribute then drops later writes made through the accessor (#10803).
-        if matches!(root, Expr::MethodCall { .. }) {
             return false;
         }
         if root.container_var_key().is_some() {
