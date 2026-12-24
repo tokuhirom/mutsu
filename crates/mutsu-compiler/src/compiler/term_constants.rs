@@ -72,6 +72,7 @@ impl Compiler {
                     if matches!(&**slot, Expr::Var(name)
                         if mutsu_syntax::anon_names::is_begin_value_slot(name)) =>
                 {
+                    self.note_published_constant(name);
                     self.slot_constants.push((qualified, expr.clone()));
                     continue;
                 }
@@ -80,9 +81,20 @@ impl Compiler {
                     None => continue,
                 },
             };
+            self.note_published_constant(name);
             let value_idx = self.code.add_constant(value);
             self.code.emit(OpCode::LoadConst(value_idx));
             self.publish_constant(qualified);
+        }
+    }
+
+    /// An `EVAL`ed program binds a constant it publishes in its own scope, as a
+    /// term of its caller is bound there: a type the program declares under
+    /// `name` comes first.
+    // Cost: O(|name|).
+    fn note_published_constant(&mut self, name: &str) {
+        if self.in_eval_unit {
+            self.eval_outer_term_names.insert(name.to_string());
         }
     }
 
@@ -160,6 +172,17 @@ impl Compiler {
         self.constant_vars_in_scope.remove(name);
         self.forget_constant(name);
         self.lexical_type_shadows.insert(name.to_string());
+    }
+
+    /// [`Self::shadow_constant_with_lexical_type`] for a `my enum` or a
+    /// `my subset`, which also shadows a term that an `EVAL`ed program finds
+    /// bound around it (a class or a role is read by its type-only key there).
+    // Cost: O(|name|).
+    pub(super) fn shadow_constant_with_enum_or_subset(&mut self, name: &str) {
+        self.shadow_constant_with_lexical_type(name);
+        if self.in_eval_unit && self.eval_outer_term_names.contains(name) {
+            self.lexical_type_shadows.insert(name.to_string());
+        }
     }
 
     /// Whether the bareword `name` names a sigil-less constant visible here —

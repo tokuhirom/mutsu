@@ -1,6 +1,6 @@
 use Test;
 
-plan 8;
+plan 15;
 
 # a constant in a nested block of an EVAL
 {
@@ -25,4 +25,17 @@ plan 8;
     is EVAL('if 0 { constant NeverB = 4 + 5 }; NeverB'), 9, 'a sum';
     is EVAL('if 0 { constant NeverC = 4.succ }; NeverC'), 5, 'a method call';
     is EVAL('sub f { constant NeverD = "ab".uc }; NeverD'), 'AB', 'in a sub that is not called';
+}
+
+# A type declared in a later block hides the constant of a block that ended.
+{
+    is EVAL('{ constant EvA = Int }; { my class EvA { }; EvA.^name }'), 'EvA', 'a my class';
+    is EVAL('{ constant EvB = 5 }; { my class EvB { }; EvB.^name }'), 'EvB',
+        'after a constant that is a literal';
+    is EVAL('{ constant EvC = 5 }; { my class EvC { method m { EvC.^name } }; EvC.m }'), 'EvC',
+        'in a method of the class';
+    is EVAL('{ constant EvD = 5 }; { my role EvD { }; EvD.^name }'), 'EvD', 'a my role';
+    is EVAL('{ constant EvE = 5 }; { my enum EvE <EvF>; EvE.^name }'), 'EvE', 'a my enum';
+    is EVAL('{ constant EvG = 5 }; { my subset EvG of Int; EvG.^name }'), 'EvG', 'a my subset';
+    is EVAL('{ constant EvH = 5 }; { my class EvH { } }; EvH'), 5, 'and not after that block';
 }
