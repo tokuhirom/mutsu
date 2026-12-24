@@ -16,6 +16,7 @@
 //! The walks below follow one path (a method chain, a block's value position)
 //! and rebuild it, which `ast_visit`'s every-child recursion cannot express.
 
+use super::deferred_slip::slip_operand;
 use crate::ast::{ContextKind, Expr, ParamDef, Stmt};
 use crate::ast_visit::{Visit, walk_expr};
 use crate::opcode::HeldCells;
@@ -203,6 +204,17 @@ fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
         Expr::Call { name, args, listop } => {
             let args = match (name.as_str(), args.as_slice()) {
                 ("reverse" | "sort" | "unique" | "squish", [list]) => vec![containers_arg(list)?],
+                // `for slip(@a) { $_++ }`, `slip(|@a).map(...)`. A list that is
+                // kept, or spread into another one, holds the values.
+                ("slip", [list]) if !link.kept => {
+                    let list = slip_operand(list).unwrap_or(list);
+                    let cells = if is_array_itself(list) {
+                        array_behind(list).clone()
+                    } else {
+                        link_source(list, link.below("slip"))?
+                    };
+                    vec![call_helper(CELL_LIST, cells)]
+                }
                 ("map", [block, list]) if is_block(block) => {
                     check_root(list)?;
                     let new_list = containers_arg(list);
@@ -465,6 +477,10 @@ fn check_root(expr: &Expr) -> Option<()> {
         {
             check_root(target)
         }
+        Expr::Call { name, args, .. } if *name == crate::sym!("slip") => match args.as_slice() {
+            [list] => check_root(slip_operand(list).unwrap_or(list)),
+            _ => None,
+        },
         _ => held_list(expr).map(|_| ()),
     }
 }
