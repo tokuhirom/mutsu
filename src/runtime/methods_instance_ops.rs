@@ -930,6 +930,9 @@ impl Interpreter {
                 && !self.grammar_has_user_method(class_name.as_str(), method)
             {
                 let cls = class_name.resolve();
+                if self.is_cathandle_open(&cls, method) {
+                    return Ok(target);
+                }
                 if crate::runtime::native_methods::native_method_blocks_on_other_thread(&cls, method) {
                     let snapshot = attributes.to_map();
                     return self.call_native_instance_method(&cls, &snapshot, method, args);
