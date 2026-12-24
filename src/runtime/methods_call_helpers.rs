@@ -244,11 +244,11 @@ impl Interpreter {
         if let Some(arg) = args.get(1).filter(|a| is_callable(a)) {
             let resolved_start = resolved
                 .first()
-                .and_then(|v| match v.view() {
-                    ValueView::Whatever => Some(arr_len),
+                .map(|v| match v.view() {
+                    ValueView::Whatever => arr_len,
                     // Any other offset counts as its integer value, an
                     // allomorph (`<2>`) included.
-                    _ => Some(crate::runtime::utils::to_int(v).max(0) as usize),
+                    _ => crate::runtime::utils::to_int(v).max(0) as usize,
                 })
                 .unwrap_or(0)
                 .min(arr_len);
