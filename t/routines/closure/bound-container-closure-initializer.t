@@ -4,7 +4,7 @@ use Test;
 # A closure in the initializer of `my @a := …` sees what the variable is bound
 # to, not the container the declaration made first (#23615).
 
-plan 12;
+plan 18;
 
 my @names := (1, 2).map({ @names.^name }).list;
 is-deeply @names, ('List', 'List'), 'a map over the initializer';
@@ -43,3 +43,29 @@ is count(), 3, 'a later bind is seen as well';
 
 my Int @typed := Array[Int].new(1, 2);
 is @typed.^name, 'Array[Int]', 'a typed declaration keeps what it is bound to';
+
+# A declarator list declares its variables before the right-hand side runs.
+{
+    my ($a, $b) := (1, { $a });
+    is $b(), 1, 'a bound list';
+}
+{
+    my ($a, @b) := (1, (2, { @b[0] }));
+    is @b[1](), 2, 'an array in a bound list';
+}
+{
+    my (:$x, :$y) := \(x => 1, y => { $x });
+    is $y(), 1, 'named elements';
+}
+{
+    my (Int $a, $b) := (3, { $a });
+    is $b(), 3, 'a typed element of a bound list';
+}
+{
+    my (Int $a, $b) = 4, { $a };
+    is $b(), 4, 'a typed element of an assigned list';
+}
+{
+    my (Int:D $a, $b) = 5, 6;
+    is $a + $b, 11, 'a definite type needs no default';
+}
