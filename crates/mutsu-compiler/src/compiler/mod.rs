@@ -1079,6 +1079,7 @@ mod outer_frame_vars;
 mod parse_time_begin_value;
 mod proto_hoist;
 mod pure_unit;
+mod reduction_named_args;
 mod topic_choice;
 mod topicless_with;
 mod unit_hidden_names;

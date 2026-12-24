@@ -1641,6 +1641,7 @@ impl Compiler {
                 self.code.emit(OpCode::DeitemizeZen);
             }
             // Reduction ([+] @arr)
+            Expr::Reduction { op, expr } if self.reduction_without_nameds(op, expr) => {}
             Expr::Reduction { op, expr } => {
                 // For short-circuit operators with a literal argument list, compile
                 // inline with short-circuit bytecode to preserve lazy evaluation semantics.
@@ -2143,7 +2144,7 @@ impl Compiler {
 
     /// Returns true if the expression might produce a Slip value when evaluated.
     /// Used to detect cases where argument flattening is needed before reduction.
-    fn expr_may_produce_slip(expr: &Expr) -> bool {
+    pub(super) fn expr_may_produce_slip(expr: &Expr) -> bool {
         // A prefix `|EXPR` (how a reduction operand's `|` is parsed) or a
         // `slip(...)` call.
         matches!(

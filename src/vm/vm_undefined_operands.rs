@@ -60,6 +60,25 @@ pub(crate) fn refuse_mu_operand(op: &str, left: &Value, right: &Value) -> Result
     Ok(())
 }
 
+/// Two versions as the core candidates of a comparison take them: an instance
+/// of an `is Version` class stands for the version it carries when the other
+/// operand is a version too (#23459). Any other pair is handed back.
+// Cost: O(1).
+pub(super) fn version_operands(left: Value, right: Value) -> (Value, Value) {
+    let version = |v: &Value| match v.view() {
+        ValueView::Version { .. } => Some(v.clone()),
+        ValueView::Instance { attributes, .. } => attributes
+            .as_map()
+            .get(crate::symbol::wk::version_payload())
+            .cloned(),
+        _ => None,
+    };
+    match version(&left).zip(version(&right)) {
+        Some(pair) => pair,
+        None => (left, right),
+    }
+}
+
 impl Interpreter {
     /// The numbers `left op right` works on when an operand is undefined. A
     /// `name` is the source name of its operand, for the warning.

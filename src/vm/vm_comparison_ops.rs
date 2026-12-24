@@ -1,6 +1,6 @@
 use super::vm_arith_ops::numeric_pair_through_cells;
 use super::vm_small_real_order::small_real_order;
-use super::vm_undefined_operands::refuse_mu_operand;
+use super::vm_undefined_operands::{refuse_mu_operand, version_operands};
 use super::*;
 
 /// Check if a value is a concrete numeric type object (undefined) used as an
@@ -401,6 +401,7 @@ impl Interpreter {
             if let Some(value) = vm.try_user_infix("infix:<==>", &l, &r)? {
                 return Ok(value);
             }
+            let (l, r) = version_operands(l, r);
             refuse_mu_operand("==", &l, &r)?;
             check_type_object_in_numeric_context(&l)?;
             check_type_object_in_numeric_context(&r)?;
@@ -647,6 +648,7 @@ impl Interpreter {
             if let Some(value) = vm.try_user_infix("infix:<<>", &l, &r)? {
                 return Ok(value);
             }
+            let (l, r) = version_operands(l, r);
             refuse_mu_operand("<", &l, &r)?;
             check_type_object_in_ordering_context(&l)?;
             check_type_object_in_ordering_context(&r)?;
@@ -698,6 +700,7 @@ impl Interpreter {
             if let Some(value) = vm.try_user_infix("infix:<<=>", &l, &r)? {
                 return Ok(value);
             }
+            let (l, r) = version_operands(l, r);
             refuse_mu_operand("<=", &l, &r)?;
             check_type_object_in_ordering_context(&l)?;
             check_type_object_in_ordering_context(&r)?;
@@ -749,6 +752,7 @@ impl Interpreter {
             if let Some(value) = vm.try_user_infix("infix:<>>", &l, &r)? {
                 return Ok(value);
             }
+            let (l, r) = version_operands(l, r);
             refuse_mu_operand(">", &l, &r)?;
             check_type_object_in_ordering_context(&l)?;
             check_type_object_in_ordering_context(&r)?;
@@ -800,6 +804,7 @@ impl Interpreter {
             if let Some(value) = vm.try_user_infix("infix:<>=>", &l, &r)? {
                 return Ok(value);
             }
+            let (l, r) = version_operands(l, r);
             refuse_mu_operand(">=", &l, &r)?;
             check_type_object_in_ordering_context(&l)?;
             check_type_object_in_ordering_context(&r)?;
