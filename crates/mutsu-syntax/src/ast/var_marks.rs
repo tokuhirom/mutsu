@@ -114,6 +114,41 @@ pub struct VarMarks {
     /// part of [`VarMarks::is_plain`]: the declaration compiles as the plain
     /// one it is.
     pub user_traits_lifted: bool,
+    /// Where a single variable's `my`/`our`/`state` declaration was written,
+    /// for the worry about declaring it again. Not part of
+    /// [`VarMarks::is_plain`]: it changes no execution path.
+    pub declared_at: DeclSite,
+}
+
+/// The place in the source a declared name ends at. It takes no part in a
+/// declaration's identity, as [`super::SrcSpan`] does not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct DeclSite {
+    /// The offset in the unit's source, `u32::MAX` for none.
+    pub at: u32,
+    /// Whether the compiler's worries are on there (`no worries`).
+    pub worries: bool,
+}
+
+impl DeclSite {
+    /// Whether a place was recorded.
+    // Cost: O(1).
+    pub fn is_some(self) -> bool {
+        self.at != u32::MAX
+    }
+}
+
+impl Default for DeclSite {
+    fn default() -> Self {
+        DeclSite {
+            at: u32::MAX,
+            worries: false,
+        }
+    }
+}
+
+impl std::hash::Hash for DeclSite {
+    fn hash<H: std::hash::Hasher>(&self, _state: &mut H) {}
 }
 
 /// How a declaration introduces a sigilless term (`my \x = 5`, `my \x := $y`,

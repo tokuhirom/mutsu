@@ -381,6 +381,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, Parse
         has_nested_group,
         init,
         group_traits: Default::default(),
+        declared_at: Default::default(),
     })
 }
 

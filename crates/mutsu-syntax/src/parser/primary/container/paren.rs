@@ -41,7 +41,9 @@ pub fn paren_expr(input: &str) -> PResult<'_, Expr> {
         .and_then(crate::parser::stmt::trace::semilist_open);
     // Parens open a fresh nesting context: nothing inside binds to a prefix
     // operator waiting outside the group.
-    let result = crate::parser::expr::without_pending_prefix(|| paren_expr_inner(input));
+    let result = crate::parser::unclosed::bracketed("parenthesized expression", input, || {
+        crate::parser::expr::without_pending_prefix(|| paren_expr_inner(input))
+    });
     match (&result, semilist) {
         (Ok((rest, _)), Some(list)) => list.close_after(rest),
         (Err(_), Some(list)) => list.abandon(),
@@ -445,7 +447,10 @@ fn paren_sections_tail(
                         .to_string(),
                 ));
             }
-            return Err(PError::expected("',' or ';' in parenthesized list"));
+            return Err(PError::expected_at(
+                "',' or ';' in parenthesized list",
+                input,
+            ));
         };
         let (input, _) = parse_char(input, sep)?;
         let (input, _) = ws(input)?;
