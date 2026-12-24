@@ -121,14 +121,15 @@ impl Interpreter {
     // Cost: O(r + t), r = keys of the mixin, t = the type check of the
     // inner value.
     pub(crate) fn mixin_does(&mut self, target: &Value, arg: &Value) -> Option<Value> {
-        let ValueView::Mixin(_, mixins) = target.view() else {
+        let ValueView::Mixin(inner, mixins) = target.view() else {
             return None;
         };
         // A key naming a mixed-in enum VALUE (`7 but Red` stores `Color =>
         // Red`) is the value's accessor, not a role: the mixin does not do the
         // enum's type (rakudo: `(7 but Red).does(Color)` is False).
         let mixes_role = |name: &str| {
-            mixins.get(name).is_some_and(|v| {
+            crate::value::types::mixin_key_is_type(inner, mixins, name)
+                && mixins.get(name).is_some_and(|v| {
                 !matches!(v.view(), ValueView::Enum { enum_type, .. } if enum_type.as_str() == name)
             })
         };
