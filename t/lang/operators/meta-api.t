@@ -4,7 +4,7 @@ use Test;
 # `.^api` (the metamodel `api` accessor) reads a type's declared `:api(...)`.
 # Previously mutsu (1) never stored the `:api` adverb (only `:ver`/`:auth`), and
 # (2) `.^api` wasn't a recognized ClassHOW method, so `Foo.^api` threw
-# `No such method 'api' for invocant of type 'Perl6::Metamodel::ClassHOW'`.
+# `No such method 'api' for invocant of type 'Metamodel::ClassHOW'`.
 # zef's `Zef::Pluggable !try-load` reads `Zef.^api`.
 
 plan 7;

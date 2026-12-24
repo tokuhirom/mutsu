@@ -23,8 +23,8 @@ pub enum Rebind {
     Term,
     /// A class, role, subset, enumeration or other package.
     Type,
-    /// A constant with a sigil or the variable of a placeholder: no target of
-    /// `:=` at all.
+    /// A constant with a sigil, a native variable or the variable of a
+    /// placeholder: no target of `:=` at all.
     NoTarget,
 }
 
@@ -68,12 +68,21 @@ fn names_no_target(name: &str) -> bool {
         || !base.is_empty() && base.bytes().all(|b| b.is_ascii_digit())
 }
 
+/// Whether a declaration's type is a native one (`int $x`), whose variable
+/// holds a value and no container.
+// Cost: O(|name|).
+fn is_native(type_constraint: Option<&str>) -> bool {
+    type_constraint.is_some_and(crate::native_types::is_native_type_name)
+}
+
 /// What a parameter lets `:=` do to its name.
 // Cost: O(t), t = traits of the parameter.
 fn param_rebind(def: &ParamDef) -> Rebind {
     if def.sigilless {
         Rebind::Term
-    } else if def.traits.iter().any(|t| t == "rw" || t == "copy") {
+    } else if def.traits.iter().any(|t| t == "rw")
+        || def.traits.iter().any(|t| t == "copy") && !is_native(def.type_constraint.as_deref())
+    {
         Rebind::Allowed
     } else if def.name.starts_with('&') {
         Rebind::Code
@@ -139,14 +148,17 @@ impl Ctx {
             name,
             marks,
             constant,
+            type_constraint,
             ..
         } = stmt
         {
+            let native =
+                !name.starts_with(['@', '%', '&']) && is_native(type_constraint.as_deref());
             let term_constant = matches!(constant, Some(ConstantSigil::Term));
             let sigilless = marks.term != TermMark::No || term_constant;
             let rebind = if sigilless {
                 Rebind::Term
-            } else if constant.is_some() {
+            } else if constant.is_some() || native {
                 Rebind::NoTarget
             } else if marks.pointy_readonly {
                 // The parameter of a `with` or `given` block.

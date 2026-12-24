@@ -90,6 +90,13 @@ impl Compiler {
         }
     }
 
+    /// The value of a `CallOn` argument, before its container is marked.
+    // Cost: O(n), n = nodes of `arg`.
+    pub(super) fn compile_call_on_arg_value(&mut self, arg: &Expr) {
+        self.compile_arg_expr(arg);
+        self.maybe_promote_attr_arg_read(arg);
+    }
+
     /// The two container-candidate producers of a `CallOn` argument: a plain
     /// variable/accessor source and a subscript source.
     // Cost: O(1).

@@ -244,17 +244,6 @@ impl Value {
                 crate::rakuast::type_object_isa(&actual, type_name)
             };
         }
-        // Perl6::Metamodel:: and Metamodel:: are equivalent namespaces
-        if let Some(short) = my_type.strip_prefix("Perl6::")
-            && short == type_name
-        {
-            return true;
-        }
-        if let Some(short) = type_name.strip_prefix("Perl6::")
-            && short == my_type
-        {
-            return true;
-        }
         // A builtin value's ancestors and roles come from the builtin type
         // catalog, the one ancestry oracle (ADR-0051 P2). A parameterized
         // role (`Positional[Int]`) narrows past the catalog's role names. An

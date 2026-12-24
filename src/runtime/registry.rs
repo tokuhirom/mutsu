@@ -592,7 +592,7 @@ pub(crate) struct Registry {
     /// now. The role is not in `roles` yet, so `.HOW` on its `Package` would
     /// fall through to `ClassHOW`; rakudo reports `ParametricRoleHOW`.
     pub(crate) roles_in_trait_dispatch: Vec<String>,
-    /// Type name -> the NATIVE `Perl6::Metamodel::*HOW` metaclass that type
+    /// Type name -> the NATIVE `Metamodel::*HOW` metaclass that type
     /// reports from `.HOW`. Populated when a type is minted at runtime through
     /// `Metamodel::<X>HOW.new_type(...)`: the metaclass the call was made on is
     /// the type's metaclass, so `Metamodel::ParametricRoleHOW.new_type(...).HOW`
@@ -1443,7 +1443,7 @@ impl Registry {
     /// Whether `class_name`'s metaobject is something other than the default
     /// one: a user metaclass instance (an EXPORTHOW declarator, `new_type`) or
     /// a metaobject with role layers mixed in. `class_how_values` also caches
-    /// the default `Perl6::Metamodel::*HOW` instance `.HOW` built for a plain
+    /// the default `Metamodel::*HOW` instance `.HOW` built for a plain
     /// class (`dispatch_how`), which is not a custom metaobject.
     // Cost: O(1) expected, one hash probe.
     pub(crate) fn class_has_custom_how(&self, class_name: &str) -> bool {
@@ -1451,7 +1451,7 @@ impl Registry {
         match self.class_how_values.get(class_name).map(Value::view) {
             None => false,
             Some(ValueView::Instance { class_name, .. }) => {
-                !class_name.as_str().starts_with("Perl6::Metamodel::")
+                !class_name.as_str().starts_with("Metamodel::")
             }
             Some(_) => true,
         }

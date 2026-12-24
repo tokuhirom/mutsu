@@ -449,12 +449,12 @@ impl Interpreter {
             }
             // Modulo 1 stops the decomposition (rakudo, lazy divisor list or not):
             // push n directly and stop
-            if matches!(d.view(), ValueView::Int(1)) {
+            if matches!(d.view(), ValueView::Int(1)) || d.as_num() == Some(1.0) {
                 result.push(n.clone());
                 stopped = true;
                 break;
             }
-            let (rem, quot) = if matches!(n.view(), ValueView::Num(_)) {
+            let (rem, quot) = if !receiver_is_int {
                 let rem = crate::builtins::arith::arith_mod(n.clone(), d.clone())?;
                 let diff = crate::builtins::arith::arith_sub(n.clone(), rem.clone());
                 let quot = crate::builtins::arith::arith_div(diff, d.clone())?;

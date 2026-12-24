@@ -29,7 +29,7 @@ impl Interpreter {
         let Some(spec) = return_spec else {
             return match result {
                 Ok(v) => Ok(v),
-                Err(e) if e.return_value.is_some() => Ok(e.return_value.unwrap()),
+                Err(e) if e.is_value_exit() => Ok(e.return_value.unwrap()),
                 Err(e) => Err(e),
             };
         };
@@ -68,7 +68,7 @@ impl Interpreter {
         if !definite {
             let value = match result {
                 Ok(v) => v,
-                Err(e) if e.return_value.is_some() => e.return_value.unwrap(),
+                Err(e) if e.is_value_exit() => e.return_value.unwrap(),
                 Err(e) => return Err(e),
             };
             return self.enforce_return_type_constraint_memo(spec, value, memo);
@@ -79,7 +79,7 @@ impl Interpreter {
                 self.sink_for_definite_return(&v)?;
                 self.evaluate_definite_return_value(spec)
             }
-            Err(e) if e.return_value.is_some() => {
+            Err(e) if e.is_value_exit() => {
                 let origin = e.return_origin();
                 let from_method = origin == crate::value::ReturnOrigin::Method;
                 let explicit = e.return_value.unwrap();

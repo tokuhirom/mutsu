@@ -312,8 +312,7 @@ impl Interpreter {
         // but R`).
         if let ValueView::Package(name) = target.view() {
             let resolved = name.resolve();
-            let bare = resolved.strip_prefix("Perl6::").unwrap_or(&resolved);
-            if bare.starts_with("Metamodel::") && bare.ends_with("HOW") {
+            if resolved.starts_with("Metamodel::") && resolved.ends_with("HOW") {
                 return Ok(native_how_instance("NQPClassHOW", &resolved));
             }
         }
@@ -323,7 +322,7 @@ impl Interpreter {
             && name.as_str() == crate::runtime::GENERIC_CLASS_TYPE
         {
             return Ok(native_how_instance(
-                "Perl6::Metamodel::GenericHOW",
+                "Metamodel::GenericHOW",
                 crate::runtime::GENERIC_CLASS_TYPE,
             ));
         }
@@ -340,7 +339,7 @@ impl Interpreter {
             let mut attrs = HashMap::new();
             attrs.insert("name".to_string(), Value::str(full_name.clone()));
             let how =
-                Value::make_instance(crate::sym!("Perl6::Metamodel::CurriedRoleHOW"), attrs);
+                Value::make_instance(crate::sym!("Metamodel::CurriedRoleHOW"), attrs);
             self.types.registry_mut()
                 .class_how_values
                 .insert(full_name, how.clone());
@@ -353,7 +352,7 @@ impl Interpreter {
             let resolved = name.resolve();
             if self.types.registry().roles_in_trait_dispatch.contains(&resolved) {
                 return Ok(native_how_instance(
-                    "Perl6::Metamodel::ParametricRoleHOW",
+                    "Metamodel::ParametricRoleHOW",
                     &resolved,
                 ));
             }
@@ -442,7 +441,7 @@ impl Interpreter {
                 crate::runtime::types::strip_type_smiley(&resolved).1,
                 Some(":D" | ":U")
             ) {
-                let how = native_how_instance("Perl6::Metamodel::DefiniteHOW", &resolved);
+                let how = native_how_instance("Metamodel::DefiniteHOW", &resolved);
                 self.types.registry_mut()
                     .class_how_values
                     .insert(resolved, how.clone());
@@ -483,7 +482,7 @@ impl Interpreter {
         if self.types.is_individual_role_type_object(target) {
             let display = self.role_type_object_display_name(target);
             let mut how =
-                native_how_instance("Perl6::Metamodel::ParametricRoleHOW", &display);
+                native_how_instance("Metamodel::ParametricRoleHOW", &display);
             // A role-declaration trait (`role Nom is description(...) { }`)
             // dispatches `trait_mod:<is>` with the role GROUP's own `Package`
             // as `$c` (mutsu has no other type object to hand it at that
@@ -596,17 +595,17 @@ impl Interpreter {
                 // A bare `package`/`module`/`grammar` reports its own metaclass
                 // rather than the default `ClassHOW`.
                 match kind {
-                    crate::ast::PackageKind::Package => "Perl6::Metamodel::PackageHOW",
-                    crate::ast::PackageKind::Module => "Perl6::Metamodel::ModuleHOW",
-                    crate::ast::PackageKind::Grammar => "Perl6::Metamodel::GrammarHOW",
+                    crate::ast::PackageKind::Package => "Metamodel::PackageHOW",
+                    crate::ast::PackageKind::Module => "Metamodel::ModuleHOW",
+                    crate::ast::PackageKind::Grammar => "Metamodel::GrammarHOW",
                 }
                 .to_string()
             } else if is_type_object && crate::rakuast::type_object_is_role(&type_name) {
                 // A RakuAST role (`RakuAST::Code`, `RakuAST::Sinkable`), as
                 // measured from rakudo (`src/rakuast/hierarchy.tsv`).
-                "Perl6::Metamodel::ParametricRoleHOW".to_string()
+                "Metamodel::ParametricRoleHOW".to_string()
             } else if is_type_object && crate::rakuast::type_object_is_package(&type_name) {
-                "Perl6::Metamodel::PackageHOW".to_string()
+                "Metamodel::PackageHOW".to_string()
             } else if is_type_object
                 && !self.types.registry().classes.contains_key(&type_name)
                 && !self.types.registry().roles.contains_key(&type_name)
@@ -619,7 +618,7 @@ impl Interpreter {
                 // = 1` brings the package `foo` into being with no `package`
                 // statement, so it has no `package_kinds` entry, but it is still a
                 // package and reports `PackageHOW`, not the default `ClassHOW`.
-                "Perl6::Metamodel::PackageHOW".to_string()
+                "Metamodel::PackageHOW".to_string()
             } else if is_type_object
                 && type_name
                     .split_once('[')
@@ -627,7 +626,7 @@ impl Interpreter {
             {
                 // `Blob[uint8]`, `Callable[Int]`: a core role curried with its
                 // arguments reports `CurriedRoleHOW` like a declared one.
-                "Perl6::Metamodel::CurriedRoleHOW".to_string()
+                "Metamodel::CurriedRoleHOW".to_string()
             } else if is_type_object
                 && (self.types.registry().roles.contains_key(&type_name) && !type_name.contains('[')
                 // The core roles mutsu models natively have no `RoleDef`; ask the
@@ -636,25 +635,25 @@ impl Interpreter {
                 // `Sequence`/`QuantHash`/`Scheduler`, so those reported `ClassHOW`).
                 || crate::runtime::types::is_builtin_role_name(&type_name))
             {
-                "Perl6::Metamodel::ParametricRoleGroupHOW".to_string()
+                "Metamodel::ParametricRoleGroupHOW".to_string()
             } else if self.types.registry().enum_types.contains_key(&type_name)
                 // `Bool` is the core enumeration (`Bool.^name` is `Bool`, its HOW
                 // `EnumHOW`), though mutsu keeps it as a builtin class.
                 || (is_type_object && type_name == "Bool")
             {
-                "Perl6::Metamodel::EnumHOW".to_string()
+                "Metamodel::EnumHOW".to_string()
             } else if self.types.registry().subsets.contains_key(&type_name)
                 || matches!(type_name.as_str(), "UInt" | "NativeInt")
             {
-                "Perl6::Metamodel::SubsetHOW".to_string()
+                "Metamodel::SubsetHOW".to_string()
             } else if crate::runtime::types::parse_coercion_type(&type_name).is_some() {
-                "Perl6::Metamodel::CoercionHOW".to_string()
+                "Metamodel::CoercionHOW".to_string()
             } else if self.class_is_grammar(&type_name) {
-                "Perl6::Metamodel::GrammarHOW".to_string()
+                "Metamodel::GrammarHOW".to_string()
             } else if is_type_object && is_native_type_name(&type_name) {
-                "Perl6::Metamodel::NativeHOW".to_string()
+                "Metamodel::NativeHOW".to_string()
             } else {
-                "Perl6::Metamodel::ClassHOW".to_string()
+                "Metamodel::ClassHOW".to_string()
             };
         let anonymous_mixin_layers = match type_name.as_str() {
             "Array" => 2,
@@ -1365,7 +1364,7 @@ impl Interpreter {
 
 }
 
-/// A meta-object for one of the native `Perl6::Metamodel::*HOW` classes,
+/// A meta-object for one of the native `Metamodel::*HOW` classes,
 /// tagged with the type it describes.
 fn native_how_instance(how_name: &str, type_name: &str) -> Value {
     let mut attrs = HashMap::new();

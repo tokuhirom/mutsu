@@ -293,7 +293,7 @@ pub(crate) fn is_exceptional_block_exit(err: &RuntimeError) -> bool {
         || err.is_redo()
         || err.is_goto()
         || err.is_proceed()
-        || err.is_succeed()
+        || err.is_any_succeed()
         || err.is_leave
         || err.is_resume()
         || err.is_react_done())

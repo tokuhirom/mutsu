@@ -282,6 +282,14 @@ pub(crate) fn native_function_2arg(
             {
                 return None;
             }
+            if matches!(arg1.view(), ValueView::Complex(..))
+                || matches!(arg2.view(), ValueView::Complex(..))
+            {
+                return crate::builtins::method_table::scalars::math::log_1(
+                    arg1,
+                    std::slice::from_ref(arg2),
+                );
+            }
             let x = runtime::to_float_value(arg1).unwrap_or(f64::NAN);
             let base_val = runtime::to_float_value(arg2).unwrap_or(f64::NAN);
             Some(Ok(crate::builtins::math_prim::log_base(x, base_val)))

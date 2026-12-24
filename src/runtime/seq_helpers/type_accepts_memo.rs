@@ -14,7 +14,7 @@
 //! - the receiver is a plain instance whose class decides its type checks: a
 //!   class the program declared, a registered class (a runtime mixin such as
 //!   AttrX::Mooish's `Attribute+{AttrX::Mooish::Attribute}`), a core catalog
-//!   class, or a core meta-object (`.HOW`, `Perl6::Metamodel::ClassHOW+{R}`)
+//!   class, or a core meta-object (`.HOW`, `Metamodel::ClassHOW+{R}`)
 //!   -- never a Match, a BOOT object or a `BOOTSTRAPATTR` (#17335);
 //! - the type is a registered class or role, a core role or catalog class, or
 //!   a core metamodel name (`Metamodel::GenericHOW`), named without a smiley
@@ -413,7 +413,7 @@ impl Interpreter {
     /// answer decided by its class alone, so the memo may key it by the
     /// class: a class the program declared, a registered class (a runtime
     /// mixin such as `Attribute+{R}`), a core catalog class, or a core meta
-    /// object (`Perl6::Metamodel::ClassHOW+{R}`, a `.HOW`). A Match (whose
+    /// object (`Metamodel::ClassHOW+{R}`, a `.HOW`). A Match (whose
     /// checks read its cursor), a BOOT object or `IterationBuffer` view (which
     /// smartmatch only their own `BOOT*` type) and a `BOOTSTRAPATTR` (an
     /// `Attribute` whose identity is in its attributes) keep the full check.
@@ -485,12 +485,12 @@ impl Interpreter {
 }
 
 /// Whether `name` is the class of a core meta-object (`.HOW`):
-/// `Perl6::Metamodel::ClassHOW`, or one with roles mixed in
-/// (`Perl6::Metamodel::ClassHOW+{AttrX::Mooish::ClassHOW}`).
+/// `Metamodel::ClassHOW`, or one with roles mixed in
+/// (`Metamodel::ClassHOW+{AttrX::Mooish::ClassHOW}`).
 // Cost: O(n) in the name's length plus a binary search of the core names.
 fn is_core_meta_object_class(name: &str) -> bool {
     let base = name.split_once("+{").map_or(name, |(base, _)| base);
-    base.strip_prefix("Perl6::Metamodel::")
+    base.strip_prefix("Metamodel::")
         .is_some_and(|bare| bare.ends_with("HOW") && crate::value::is_core_metamodel_name(bare))
 }
 
@@ -510,8 +510,6 @@ pub(super) fn memo_core_nominal_type(ty: &str) -> bool {
     crate::runtime::types::is_builtin_role_name(ty)
         || crate::builtin_types::catalog::builtin_type_info(ty).is_some()
         || ty
-            .strip_prefix("Perl6::")
-            .unwrap_or(ty)
             .strip_prefix("Metamodel::")
             .is_some_and(crate::value::is_core_metamodel_name)
 }

@@ -21,20 +21,20 @@ plan 22;
 
 role R { method m { 42 } }
 
-is R.HOW.^name, 'Perl6::Metamodel::ParametricRoleGroupHOW',
+is R.HOW.^name, 'Metamodel::ParametricRoleGroupHOW',
     'the installed name of a role is the role GROUP';
 is R.^name, 'R', 'the group reports the source-written name';
 
 # --- an individual parametric role: the declaration expression --------------
 
 my $decl = (role Zape2 { method z { 1 } });
-is $decl.HOW.^name, 'Perl6::Metamodel::ParametricRoleHOW',
+is $decl.HOW.^name, 'Metamodel::ParametricRoleHOW',
     'a role declaration expression evaluates to the INDIVIDUAL role';
 is $decl.^name, 'Zape2', 'the individual role reports the source-written name';
 is $decl.gist, '(Zape2)', 'and gists as an ordinary type object';
 
 my $param-decl = (role Zape[::T] { method t { T } });
-is $param-decl.HOW.^name, 'Perl6::Metamodel::ParametricRoleHOW',
+is $param-decl.HOW.^name, 'Metamodel::ParametricRoleHOW',
     'a PARAMETERIZED role declaration expression is an individual role too';
 is $param-decl.^name, 'Zape', 'and still reports the bare name';
 
@@ -48,35 +48,35 @@ nok $decl === Zape2, 'but it is not the same type object as the group';
 
 # `.^candidates` hands out individual roles, not groups.
 is R.^candidates.elems, 1, 'a single-declaration role group has one candidate';
-is R.^candidates[0].HOW.^name, 'Perl6::Metamodel::ParametricRoleHOW',
+is R.^candidates[0].HOW.^name, 'Metamodel::ParametricRoleHOW',
     'a candidate is an individual parametric role';
 
 # --- a parameterized role application: CurriedRoleHOW -----------------------
 
-is Zape[Int].HOW.^name, 'Perl6::Metamodel::CurriedRoleHOW',
+is Zape[Int].HOW.^name, 'Metamodel::CurriedRoleHOW',
     'applying type arguments to a role group yields a curried role';
 
 # --- punning: `.new` on a bare role gives an ordinary class -----------------
 
 my $punned = R.new;
 is $punned.m, 42, 'a punned role instance runs the role method';
-is $punned.HOW.^name, 'Perl6::Metamodel::ClassHOW',
+is $punned.HOW.^name, 'Metamodel::ClassHOW',
     'an instance of a punned role has an ordinary class metaclass';
-is $punned.^mro[0].HOW.^name, 'Perl6::Metamodel::ClassHOW',
+is $punned.^mro[0].HOW.^name, 'Metamodel::ClassHOW',
     'and the head of its MRO is that class, not the role group';
 ok $punned ~~ R, 'the punned class still does the role';
 nok $punned.WHAT === R, 'the punned class is NOT the role group type object';
 
 # --- controls: these already matched Rakudo and must keep doing so ----------
 
-is (class Foo { }).HOW.^name, 'Perl6::Metamodel::ClassHOW',
+is (class Foo { }).HOW.^name, 'Metamodel::ClassHOW',
     'control: a class declaration expression is a ClassHOW';
 class Bar does R { }
-is Bar.new.HOW.^name, 'Perl6::Metamodel::ClassHOW',
+is Bar.new.HOW.^name, 'Metamodel::ClassHOW',
     'control: an explicit class composing a role is a ClassHOW';
 
 # --- Metamodel::*HOW.new_type mints a type with THAT metaclass --------------
 
 my \zipi = Metamodel::ParametricRoleHOW.new_type(name => 'zape', group => 'Zape');
-is zipi.HOW.^name, 'Perl6::Metamodel::ParametricRoleHOW',
+is zipi.HOW.^name, 'Metamodel::ParametricRoleHOW',
     'new_type on a metaclass yields a type whose .HOW is that metaclass';

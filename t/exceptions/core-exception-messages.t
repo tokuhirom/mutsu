@@ -57,7 +57,7 @@ my @rows =
     (X::NYI::Available.new(available=>["a","b","c"],feature=>"F"), "Please install a, b or c for F support. "),
     (X::NYI::Available.new(available=>["a"],feature=>"F"), "Please install a for F support. "),
     (X::NYI::BigInt.new(op=>"op",big=>"b",side=>"left"), "Big integer b not yet supported on lefthand side of 'op' operator"),
-    (X::Nominalizable::NoKind.new(nominalizable=>Int), "Perl6::Metamodel::ClassHOW does not declare 'nominalizable_kind' method"),
+    (X::Nominalizable::NoKind.new(nominalizable=>Int), "Metamodel::ClassHOW does not declare 'nominalizable_kind' method"),
     (X::NotFoundInRepository.new(file=>"f",repos=>["a","b"]), "Could not find f in:\n    a\n    b"),
     (X::NotSingleGrapheme.new(characters=>"ab"), "\"\\c[LATIN SMALL LETTER A, LATIN SMALL LETTER B]\" did not resolve to a\nsingle grapheme"),
     (X::Numeric::CannotConvert.new(source=>Int,target=>Str,reason=>"r"), "Cannot convert Int to Str: r"),

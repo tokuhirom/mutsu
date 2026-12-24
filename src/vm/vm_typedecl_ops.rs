@@ -1556,12 +1556,7 @@ impl Interpreter {
         self.types
             .class_mro(how_class.as_str())
             .iter()
-            .any(|class| {
-                matches!(
-                    class.as_str(),
-                    "Metamodel::GrammarHOW" | "Perl6::Metamodel::GrammarHOW"
-                )
-            })
+            .any(|class| class.as_str() == "Metamodel::GrammarHOW")
     }
 
     /// Push the role group most recently installed by `RegisterRole`.

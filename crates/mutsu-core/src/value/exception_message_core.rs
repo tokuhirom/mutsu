@@ -572,7 +572,7 @@ const TEMPLATES: &[(&str, bool, &str)] = &[
     (
         "X::Nominalizable::NoKind",
         false,
-        "Perl6::Metamodel::ClassHOW does not declare 'nominalizable_kind' method",
+        "Metamodel::ClassHOW does not declare 'nominalizable_kind' method",
     ),
     (
         "X::NotEnoughDimensions",

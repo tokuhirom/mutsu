@@ -185,7 +185,8 @@ impl Interpreter {
         op_ip: usize,
         e: &RuntimeError,
     ) -> Option<usize> {
-        if !(e.is_succeed() || e.is_proceed()) || self.topic_state.inline_given_scopes.len() <= base
+        if !(e.is_any_succeed() || e.is_proceed())
+            || self.topic_state.inline_given_scopes.len() <= base
         {
             return None;
         }
@@ -200,7 +201,7 @@ impl Interpreter {
         op_ip: usize,
         e: &RuntimeError,
     ) -> Option<usize> {
-        let succeed = e.is_succeed();
+        let succeed = e.is_any_succeed();
         let op_ip = op_ip as u32;
         let scopes = &self.topic_state.inline_given_scopes;
         let (depth, target) = (base..scopes.len()).rev().find_map(|i| {

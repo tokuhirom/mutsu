@@ -1,4 +1,4 @@
-//! `Perl6::Metamodel::EnumHOW` metamethods.
+//! `Metamodel::EnumHOW` metamethods.
 //!
 //! `.^enum_values`, `.^elems`, `.^enum_from_value` and `.^enum_value_list` are
 //! EnumHOW-only: they answer from the enum's value list, in declaration order.
@@ -229,7 +229,7 @@ impl Interpreter {
 
 /// The error a non-enum HOW answers for an EnumHOW-only method. Raku
 /// reports these as an unresolvable caller on the HOW itself (e.g.
-/// `elems(Perl6::Metamodel::ClassHOW:D: C:U)`); mutsu reports the
+/// `elems(Metamodel::ClassHOW:D: C:U)`); mutsu reports the
 /// equivalent missing-method error, naming the HOW that lacks it.
 pub(crate) fn enum_how_method_missing(method: &str, type_value: &Value) -> RuntimeError {
     let owner = match type_value.view() {
