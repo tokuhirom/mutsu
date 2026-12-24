@@ -22,16 +22,19 @@ impl Interpreter {
         crate::runtime::methods_object_native_ctors_buf_num::build_native_num_value(&args)
     }
 
-    /// `Str`: the default constructor ignores positional args and yields the
-    /// empty string (mutsu is lenient where raku rejects a positional).
+    /// `Str`: the text of `:value`, or the empty string.
     /// `Bool` is intentionally not here: it is an enum, so `Bool.new` errors in
     /// `dispatch_new` before the basic-type arm.
     pub(super) fn ctor_str(
         &mut self,
         _c: &CtorCall<'_>,
-        _args: Vec<Value>,
+        args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
-        Ok(Value::str(String::new()))
+        let value = args.iter().rev().find_map(|arg| match arg.view() {
+            ValueView::Pair(key, value) if key == "value" => Some(value.to_str_context()),
+            _ => None,
+        });
+        Ok(Value::str(value.unwrap_or_default()))
     }
 
     /// `IntStr`, `NumStr`, `RatStr`, `ComplexStr`: `.new(numeric, string)` is
@@ -62,7 +65,7 @@ impl Interpreter {
         self.build_native_failure_value(&args)
     }
 
-    /// `Capture.new` is named-only (`Mu.new`): a positional arg dies. Its build
+    /// `Capture.new` is named-only (`Mu.new`). Its build
     /// signature is `:@list, :%hash`, so a `list`/`hash` named arg populates the
     /// Capture's positional/named parts; every other named arg is dropped (bless
     /// ignores unknown attributes), yielding an empty `\()`.
@@ -72,11 +75,6 @@ impl Interpreter {
         _c: &CtorCall<'_>,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
-        if args.iter().any(|a| !a.is_string_pair_value()) {
-            return Err(RuntimeError::new(
-                "Default constructor for 'Capture' only takes named arguments",
-            ));
-        }
         let mut positional = Vec::new();
         let mut named = ValueMap::default();
         for a in &args {

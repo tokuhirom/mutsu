@@ -93,7 +93,8 @@ pub(crate) fn missing_required_named_message(
     }
     format!(
         "Required named parameter '{}' not passed",
-        pd.name.trim_start_matches(['@', '%', '&']).trim_start_matches(':')
+        // `:$!x` binds the attribute, and is named by its bare name.
+        pd.name.trim_start_matches(['@', '%', '&']).trim_start_matches([':', '!', '.'])
     )
 }
 

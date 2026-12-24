@@ -21,9 +21,9 @@ is Complex.new(3, 4).WHAT.^name, 'Complex', 'WHAT is Complex';
 is Complex.new(1.5, 2.5).Str, '1.5+2.5i', 'Num components';
 is Complex.new(1/2, 3).Str, '0.5+3i', 'Rat component coerces to f64';
 
-# --- defaults (mutsu is more lenient than raku here; matches the interpreter) ---
+# --- defaults ---
 is Complex.new.Str, '0+0i', 'Complex.new with no args is 0+0i';
-is Complex.new(3).Str, '3+0i', 'Complex.new with one arg defaults im to 0';
+throws-like { Complex.new(3) }, X::Multi::NoMatch, 'one component is refused';
 is Complex.new(0, 0).Str, '0+0i', 'zero Complex';
 
 # --- arithmetic on a freshly constructed Complex ---

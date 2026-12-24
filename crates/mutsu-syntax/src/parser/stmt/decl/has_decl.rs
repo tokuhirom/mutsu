@@ -1227,13 +1227,20 @@ fn attribute<'a>(
             .is_some_and(crate::parser::stmt::class::role_decl::is_role_type_capture)
     {
         // :D attribute without a default or `is required` → X::Syntax::Variable::MissingInitializer
-        let twigil = if is_public { "." } else { "!" };
         let tc_display = if let Some(ref tc) = type_constraint {
             format!("{}:D", tc)
         } else {
             "Any:D".to_string()
         };
         let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+        let message = format!(
+            "Attribute definition of type {tc_display} needs to be marked as required or given an initializer"
+        );
+        attrs.insert("what", crate::ast::compile_error::ErrAttr::str("Attribute"));
+        attrs.insert(
+            "maybe",
+            crate::ast::compile_error::ErrAttr::str("marked as required or"),
+        );
         attrs.insert("type", crate::ast::compile_error::ErrAttr::str(tc_display));
         attrs.insert(
             "name",
@@ -1250,13 +1257,7 @@ fn attribute<'a>(
             attrs,
         );
         return Err(PError::fatal_with_exception(
-            format!(
-                "Variable '{}{}{}' of type '{}:D' must be initialized",
-                sigil as char,
-                twigil,
-                name,
-                type_constraint.as_deref().unwrap_or("Any")
-            ),
+            message,
             Box::new(ex),
         ));
     }
