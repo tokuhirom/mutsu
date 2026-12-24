@@ -105,7 +105,17 @@ pub fn wrap_dot_assign_with_terms(
 ) -> Expr {
     let source = target.clone();
     let method_call = method_call_fn(source.clone());
-    let expanded = expand_dot_assign(target, &method_call_fn, is_term);
+    // `l()[0] .= m`: the call runs once for the read and the store.
+    let expanded = match crate::ast::call_result::hoist_call_root(target.peel_parens().clone()) {
+        Ok((decl, element)) => {
+            let mut expanded = expand_dot_assign(element, &method_call_fn, is_term);
+            if let Expr::DoBlock { body, .. } = &mut expanded {
+                body.insert(0, decl);
+            }
+            expanded
+        }
+        Err(_) => expand_dot_assign(target, &method_call_fn, is_term),
+    };
     // The simple-variable expansion already carries the marker.
     if super::compound::expansion::is_dotty_assign(&expanded) {
         return expanded;
@@ -142,17 +152,6 @@ fn expand_dot_assign(
             *expanded
         }
         other => other,
-    };
-    // `l()[0] .= m`: the call runs once for the read and the store.
-    let target = match crate::ast::call_result::hoist_call_root(target) {
-        Ok((decl, element)) => {
-            let mut expanded = expand_dot_assign(element, method_call_fn, is_term);
-            if let Expr::DoBlock { body, .. } = &mut expanded {
-                body.insert(0, decl);
-            }
-            return expanded;
-        }
-        Err(target) => target,
     };
     if crate::ast::call_result::is_container_call(&target) {
         return dot_assign_to_call(target, method_call_fn);

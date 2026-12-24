@@ -432,6 +432,7 @@ impl Interpreter {
             OpCode::ApplyVarTrait { .. }
             | OpCode::AssignExprLocal(..)
             | OpCode::AssignReadOnly
+            | OpCode::AssignThroughLocal(..)
             | OpCode::BindLocalAggregate { .. }
             | OpCode::BindLocalScalar { .. }
             | OpCode::BindLocalValue { .. }
@@ -449,6 +450,7 @@ impl Interpreter {
             | OpCode::GetOuterCapture { .. }
             | OpCode::GetOuterVar { .. }
             | OpCode::GetScalarContainer { .. }
+            | OpCode::LocalHoldsContainer(..)
             | OpCode::MarkSigillessBindSource
             | OpCode::PublishExportStashVar { .. }
             | OpCode::ReactScope { .. }
@@ -461,8 +463,6 @@ impl Interpreter {
             | OpCode::SetVarDynamic { .. }
             | OpCode::ShareLazyArrayInit { .. }
             | OpCode::SigillessAggregateStore { .. }
-            | OpCode::AssignThroughLocal(..)
-            | OpCode::LocalHoldsContainer(..)
             | OpCode::StepThroughLocal { .. }
             | OpCode::VarTraitCtl { .. }
             | OpCode::WheneverScope { .. }

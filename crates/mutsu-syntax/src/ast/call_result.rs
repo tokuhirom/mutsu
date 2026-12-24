@@ -91,11 +91,14 @@ pub fn bind_call(mut call: Expr) -> (Vec<Stmt>, Expr) {
 /// expression comes back unchanged.
 // Cost: O(d), d = subscript depth.
 pub fn hoist_call_root(mut element: Expr) -> Result<(Stmt, Expr), Expr> {
-    fn root(expr: &mut Expr) -> &mut Expr {
-        match expr {
-            Expr::Index { target, .. } | Expr::MultiDimIndex { target, .. } => root(target),
-            other => other,
+    fn root(mut expr: &mut Expr) -> &mut Expr {
+        while matches!(expr, Expr::Index { .. } | Expr::MultiDimIndex { .. }) {
+            let (Expr::Index { target, .. } | Expr::MultiDimIndex { target, .. }) = expr else {
+                unreachable!("just matched");
+            };
+            expr = target;
         }
+        expr
     }
     if !matches!(element, Expr::Index { .. } | Expr::MultiDimIndex { .. }) {
         return Err(element);
