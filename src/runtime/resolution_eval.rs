@@ -1270,16 +1270,18 @@ impl Interpreter {
     /// variables are stored under their bare names.
     // Cost: O(1) for `GLOBAL`, else O(e), e = names visible in the env.
     fn package_our_names(&self, package: &str) -> HashSet<String> {
-        if package == "GLOBAL" {
+        if crate::qualified::is_global_name(package) {
             return HashSet::new();
         }
+        let package_sym = crate::qualified::known_symbol(package);
         let own_name = |key: &str| {
             let (sigil, rest) = match key.as_bytes().first() {
                 Some(b'@' | b'%' | b'&') => key.split_at(1),
                 _ => ("", key),
             };
-            let (owner, name) = crate::qualified::split_qualified(rest)?;
-            (owner == package).then(|| format!("{sigil}{name}"))
+            let (owner, name) =
+                crate::qualified::split_qualified(crate::qualified::known_symbol(rest))?;
+            (owner == package_sym).then(|| format!("{sigil}{name}"))
         };
         self.env
             .visible_keys_where(|key| own_name(key).is_some())
