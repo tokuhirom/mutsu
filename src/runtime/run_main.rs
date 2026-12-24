@@ -34,7 +34,14 @@ impl Interpreter {
     /// The body of `RUN-MAIN`, which the implicit `MAIN` handling shares.
     pub(super) fn run_main(&mut self, main: Value, mainline: Value) -> Result<(), RuntimeError> {
         let has_args_to_capture = self.resolve_function("ARGS-TO-CAPTURE").is_some();
-        let has_generate_usage = self.resolve_function("GENERATE-USAGE").is_some();
+        // A `my sub GENERATE-USAGE` beside the caller is a code value.
+        let lexical_generate_usage = self
+            .env
+            .get("&GENERATE-USAGE")
+            .map(Value::deref_container)
+            .filter(|code| matches!(code.view(), ValueView::Sub(_)));
+        let has_generate_usage =
+            lexical_generate_usage.is_some() || self.resolve_function("GENERATE-USAGE").is_some();
 
         // Install the default `&*ARGS-TO-CAPTURE` / `&*GENERATE-USAGE` dynamics
         // (unless the caller already set them) as real `Sub` values so
@@ -94,7 +101,11 @@ impl Interpreter {
             let usage = if has_generate_usage {
                 let mut args = vec![main];
                 args.extend(parsed.call_args());
-                self.call_function("GENERATE-USAGE", args)?.to_string_value()
+                match lexical_generate_usage {
+                    Some(code) => self.vm_call_on_value(code, args, None)?,
+                    None => self.call_function("GENERATE-USAGE", args)?,
+                }
+                .to_string_value()
             } else {
                 // The default generator sees the capture, so a sub-command's
                 // usage narrows to the candidates its first argument selects.
@@ -103,7 +114,7 @@ impl Interpreter {
             if help_requested {
                 self.io.emit_output(&format!("{usage}\n"));
             } else {
-                self.emit_stderr(&format!("{usage}\n"));
+                self.write_to_named_handle("$*ERR", &usage, true)?;
             }
         }
         self.run_main_exit(if help_requested { 0 } else { 2 })
