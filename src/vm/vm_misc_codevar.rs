@@ -896,6 +896,9 @@ impl Interpreter {
         name_idx: u32,
         dot_twigil_rmw: bool,
     ) -> Result<(), RuntimeError> {
+        if code.const_sym(name_idx) == crate::symbol::wk::topic() {
+            self.itemize_topic_assign_value();
+        }
         // A whole array/hash assign (`@!a = (...)`) always replaces the value, so
         // there is no stale-copy hazard; pass `None` as the pre-snapshot to force
         // the mirror.
@@ -915,6 +918,21 @@ impl Interpreter {
             }
         }
         r
+    }
+
+    /// The value about to be assigned to `$_`, on the stack top, goes into the
+    /// Scalar the topic holds: a `Seq` in it is one item, so a sink context
+    /// does not iterate the assignment's result and leaves the stored Seq
+    /// unread (`.=split('-')`, #23559). A topic that aliases a whole container
+    /// has no such Scalar.
+    // Cost: O(1).
+    fn itemize_topic_assign_value(&mut self) {
+        if self.topic_state.topic_container_source.is_none()
+            && self.stack.last().is_some_and(Value::is_seq_value)
+            && let Some(top) = self.stack.pop()
+        {
+            self.stack.push(Self::itemize_value(top));
+        }
     }
 
     /// `.=` metaop on the topic `$_` (`$_ = $_.meth`). Identical to `AssignExpr`

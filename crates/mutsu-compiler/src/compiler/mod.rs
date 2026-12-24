@@ -2208,6 +2208,10 @@ pub struct Compiler {
     /// outer binding has no slot in this chunk. Shared with the enclosing
     /// compilers, not copied (`enclosing_names`).
     enclosing_local_names: enclosing_names::EnclosingNames,
+    /// The routine is compiled on its own, away from the scopes it was
+    /// declared in, so `enclosing_local_names` does not tell which names they
+    /// declare. See [`Self::set_detached_from_scopes`].
+    detached_from_scopes: bool,
     /// This code's `@_` is the implicit slurpy the parser synthesized for a
     /// block that reads it, not a declared one, and no read of it has been
     /// compiled yet. rakudo declares the implicit `@_` where it first reads
@@ -2713,6 +2717,7 @@ impl Compiler {
             type_capture_locals: std::collections::HashSet::new(),
             enclosing_type_captures: std::collections::HashSet::new(),
             enclosing_local_names: enclosing_names::EnclosingNames::default(),
+            detached_from_scopes: false,
             implicit_underscore: false,
             implicit_named_underscore: false,
             next_body_is_pointy: false,
@@ -3815,6 +3820,7 @@ impl Compiler {
             self.local_map.keys(),
             sub.enclosing_scopes.clone(),
         );
+        sub.detached_from_scopes = self.detached_from_scopes;
         sub.enclosing_underscore_implicit = if self.local_map.contains_key("@_") {
             self.implicit_underscore
         } else {
@@ -4091,16 +4097,16 @@ impl Compiler {
         if !is_ancestor_shadow && prev == Some(slot) {
             self.code.multi_scope_slots.insert(slot);
         }
+        let shadows_enclosing_frame = prev.is_none()
+            && (self.enclosing_scope_may_declare(name)
+                || self.by_name_for_params.iter().any(|p| p == name));
         if let Some(frame) = self.local_scopes.last_mut().map(std::rc::Rc::make_mut) {
             // Only a genuine ancestor shadow needs the outer slot restored on exit.
             frame.insert(
                 name.to_string(),
                 if is_ancestor_shadow {
                     prev
-                } else if prev.is_none()
-                    && (self.enclosing_local_names.contains(name)
-                        || self.by_name_for_params.iter().any(|p| p == name))
-                {
+                } else if shadows_enclosing_frame {
                     // Cross-frame shadow: no outer slot exists in this chunk
                     // (a routine's outer lexical, or an enclosing `for`'s
                     // by-name loop parameter).
@@ -4553,6 +4559,23 @@ impl Compiler {
         }
     }
 
+    /// Compile a routine whose declaring scopes are not in view (the runtime
+    /// compiles a routine it registers ahead of the mainline from the
+    /// definition alone). A name used outside the nested block that declares
+    /// it is then taken for one of theirs: `module G { my $l; sub f { { my $l
+    /// = 5 }; $l = 3 } }` writes the module's `$l` (#23556).
+    // Cost: O(1).
+    pub fn set_detached_from_scopes(&mut self) {
+        self.detached_from_scopes = true;
+    }
+
+    /// Whether a scope around the code being compiled declares `name`, or may
+    /// declare it for all this compile can tell.
+    // Cost: as `EnclosingNames::contains`.
+    fn enclosing_scope_may_declare(&self, name: &str) -> bool {
+        self.detached_from_scopes || self.enclosing_local_names.contains(name)
+    }
+
     /// A block scope closes: record where each name it declared was visible,
     /// for the names an enclosing frame declares too. An op outside that range
     /// that names one names the enclosing frame's variable, though the chunk
@@ -4565,7 +4588,7 @@ impl Compiler {
         let end = self.code.ops.len() as u32;
         for name in frame.keys() {
             // The topic has its own capture rules.
-            if name != "_" && self.enclosing_local_names.contains(name) {
+            if name != "_" && self.enclosing_scope_may_declare(name) {
                 let sym = crate::symbol::Symbol::intern(name);
                 self.code.block_shadow_ranges.push((sym, start, end));
             }

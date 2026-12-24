@@ -1830,6 +1830,8 @@ pub(crate) fn is_identity_scalar_restore(current: &Value, val: &Value) -> bool {
 /// The topic `$_` is excluded: when it aliases a whole container (`given @a {
 /// .=reverse }`) the assignment writes back through the alias, and itemizing
 /// the result would wrap the container written back to `@a`.
+/// `Interpreter::itemize_topic_assign_value` handles the topic that holds a
+/// scalar.
 pub(crate) fn itemize_scalar_assign_result(name: &str, val: Value) -> Value {
     if name.starts_with('@') || name.starts_with('%') || name.starts_with('&') || name == "_" {
         val
