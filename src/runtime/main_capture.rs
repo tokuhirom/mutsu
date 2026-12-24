@@ -310,8 +310,8 @@ impl Interpreter {
             let variants = registry.enum_types.get(key)?;
             crate::runtime::builtins::enum_variant_by_name(key, variants, name)
         };
-        if let Some((head, name)) = text.rsplit_once("::") {
-            return value_of(&self.resolve_enum_type_key(head)?, name);
+        if let Some((head, name)) = crate::qualified::split_qualified(Symbol::intern(text)) {
+            return value_of(&self.resolve_enum_type_key(&head.resolve())?, &name.resolve());
         }
         let in_signature = candidates
             .iter()
