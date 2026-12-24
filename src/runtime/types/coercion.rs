@@ -378,7 +378,7 @@ impl Interpreter {
             // "xx": "Invalid Date string"); only a missing method goes on.
             // A qualified target (`IO::Path`) names no method of that name.
             Err(err)
-                if !method.contains("::") && !coercion_method_absent(&err, &method) =>
+                if !crate::qualified::is_qualified_str(&method) && !coercion_method_absent(&err, &method) =>
             {
                 return Err(err);
             }
