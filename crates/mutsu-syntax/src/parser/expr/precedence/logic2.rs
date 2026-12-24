@@ -235,11 +235,11 @@ pub fn or_or_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
 
 pub fn is_loose_not_or_so_prefix(input: &str) -> bool {
     (input.starts_with("not")
-        && !is_ident_char(input.as_bytes().get(3).copied())
+        && crate::parser::stmt::ends_word(&input[3..])
         && !input[3..].starts_with('(')
         && !followed_by_fat_arrow(&input[3..]))
         || (input.starts_with("so")
-            && !is_ident_char(input.as_bytes().get(2).copied())
+            && crate::parser::stmt::ends_word(&input[2..])
             && !input[2..].starts_with('(')
             && !followed_by_fat_arrow(&input[2..]))
 }

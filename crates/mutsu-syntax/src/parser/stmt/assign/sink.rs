@@ -76,37 +76,8 @@ fn assign_expr_or_comma_no_word_logical(input: &str) -> PResult<'_, Expr> {
         let (r, _) = ws(rest)?;
         // Chained *list* assignment to an `@`/`%` container absorbs the comma list
         // on its right (see [`parse_assign_expr_or_comma`]).
-        if r.starts_with(',')
-            && !r.starts_with(",,")
-            && let Some(expr) = list_assign_source(&assign_expr)
-        {
-            let (r2, _) = parse_char(r, ',')?;
-            let (r2, _) = ws(r2)?;
-            if !(r2.starts_with(';') || r2.is_empty() || r2.starts_with(['}', ')', ']'])) {
-                let mut items = vec![expr.clone()];
-                let (mut r_iter, second) = expression_no_word_logical(r2)?;
-                items.push(second);
-                loop {
-                    let (r3, _) = ws(r_iter)?;
-                    if !r3.starts_with(',') || r3.starts_with(",,") {
-                        r_iter = r3;
-                        break;
-                    }
-                    let (r3, _) = parse_char(r3, ',')?;
-                    let (r3, _) = ws(r3)?;
-                    if r3.starts_with(';') || r3.is_empty() || r3.starts_with('}') {
-                        r_iter = r3;
-                        break;
-                    }
-                    let (r3, next) = expression_no_word_logical(r3)?;
-                    items.push(next);
-                    r_iter = r3;
-                }
-                return Ok((
-                    r_iter,
-                    with_list_source(assign_expr, Expr::ArrayLiteral(items)),
-                ));
-            }
+        if starts_assigned_list(r) && list_assign_source(&assign_expr).is_some() {
+            return with_assigned_list(rest, assign_expr);
         }
         if r.starts_with(',') && !r.starts_with(",,") {
             let (r, _) = parse_char(r, ',')?;
@@ -135,6 +106,41 @@ fn assign_expr_or_comma_no_word_logical(input: &str) -> PResult<'_, Expr> {
         return Ok((rest, assign_expr));
     }
     parse_comma_or_expr_no_word_logical(input)
+}
+
+/// Whether a comma and one more item follow at `r`.
+// Cost: O(1).
+fn starts_assigned_list(r: &str) -> bool {
+    r.strip_prefix(',').is_some_and(|r| {
+        !r.starts_with(',')
+            && ws(r).is_ok_and(|(r, _)| !r.is_empty() && !r.starts_with([';', '}', ')', ']']))
+    })
+}
+
+/// `assign` with the comma list at `rest` in its source, if it is a list
+/// assignment to an `@`/`%` variable (`@a = %h = 1, 2`, `f(@a = 1, 2)`); any
+/// other expression comes back as it is.
+// Cost: O(n), n = length of the list.
+pub(in crate::parser) fn with_assigned_list(rest: &str, assign: Expr) -> PResult<'_, Expr> {
+    let (r, _) = ws(rest)?;
+    let Some(source) = list_assign_source(&assign).filter(|_| starts_assigned_list(r)) else {
+        return Ok((rest, assign));
+    };
+    let mut items = vec![source.clone()];
+    let mut r_iter = r;
+    loop {
+        let (r, _) = ws(r_iter)?;
+        if !r.starts_with(',') || r.starts_with(",,") {
+            return Ok((r, with_list_source(assign, Expr::ArrayLiteral(items))));
+        }
+        let (r, _) = ws(&r[1..])?;
+        if r.is_empty() || r.starts_with([';', '}', ')', ']']) {
+            return Ok((r, with_list_source(assign, Expr::ArrayLiteral(items))));
+        }
+        let (r, next) = expression_no_word_logical(r)?;
+        items.push(next);
+        r_iter = r;
+    }
 }
 
 /// The source of a list assignment to an `@`/`%` variable, which absorbs the

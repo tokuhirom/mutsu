@@ -1004,12 +1004,17 @@ pub(in crate::parser::primary) fn version_lit(input: &str) -> PResult<'_, Expr> 
     }
     // A version literal's parts are digits, dots, and short alpha markers
     // (`v6.c`, `v6c`), with `*`/`+` wildcards. `-` and `_` are NOT version
-    // characters — they are identifier joiners, so `v4-split` is the ordinary
+    // separators — `-` is an identifier joiner, so `v4-split` is the ordinary
     // identifier `v4-split`, not the version `v4` minus `split`. (Raku matches
     // the longest identifier first.)
     let (rest, version) = take_while1(rest, |c: char| {
-        c.is_ascii_alphanumeric() || c == '.' || c == '*' || c == '+'
+        c.is_alphanumeric() || matches!(c, '_' | '.' | '*' | '+')
     })?;
+    // A `+` ends the literal: `v1.2+.plus` calls a method.
+    let (version, rest) = match version.find('+') {
+        Some(at) => (&version[..=at], &input[2 + at..]),
+        None => (version, rest),
+    };
     // `v1..v2` is the range `v1 .. v2`: a version's parts are separated by a
     // single dot, so the run ends where `..` begins.
     let (version, rest) = match version.find("..") {
@@ -1020,7 +1025,7 @@ pub(in crate::parser::primary) fn version_lit(input: &str) -> PResult<'_, Expr> 
     // immediately followed by call parentheses, let the identifier parser
     // handle it so declared routines such as `sub v1 {}; v1()` win, and an
     // undeclared `v1()` receives the normal undeclared-routine diagnostic.
-    if version.bytes().all(|b| b.is_ascii_digit()) && rest.starts_with('(') {
+    if !version.contains(['.', '*', '+']) && rest.starts_with('(') {
         return Err(PError::expected("version number"));
     }
     // If the version chars are immediately followed by an identifier joiner
@@ -1117,6 +1122,11 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
     // .=method — mutating topic method call: $_ = $_.method(args)
     if let Some(stripped) = r.strip_prefix('=') {
         let (r, _) = ws(stripped)?;
+        // `.="$name"()`, `.=&f`, `.=[1]`: every call that is no plain method
+        // name is read as it is on a written `$_`.
+        if !r.starts_with(crate::parser::helpers::is_raku_identifier_start) {
+            return crate::parser::expr::parse_dot_assign(r, Expr::Var("_".to_string()));
+        }
         if let Ok((r, method_name)) = crate::parser::parse_result::take_while1(r, |c: char| {
             c.is_alphanumeric() || c == '_' || c == '-'
         }) {
@@ -1471,8 +1481,7 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
     // $_."$method"(). Mirrors the explicit-invocant path; quoted method names
     // require parenthesized arguments.
     //
-    // The `?` / `^` modifier may precede the quote (`.?"$name"()`, Red's
-    // inflator), exactly as it may on an explicit invocant (`$x.?"$name"()`,
+    // A modifier may precede the quote (`.?"$name"()`, Red's inflator), exactly as it may on an explicit invocant (`$x.?"$name"()`,
     // which has always parsed). This branch used to run before the modifier
     // was consumed, so the two spellings could not be combined on the topic and
     // the whole enclosing block failed to parse.
@@ -1480,6 +1489,10 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
         (stripped, Some('^'))
     } else if let Some(stripped) = r.strip_prefix('?') {
         (stripped, Some('?'))
+    } else if let Some(stripped) = r.strip_prefix('+') {
+        (stripped, Some('+'))
+    } else if let Some(stripped) = r.strip_prefix('*') {
+        (stripped, Some('*'))
     } else {
         (r, None)
     };
