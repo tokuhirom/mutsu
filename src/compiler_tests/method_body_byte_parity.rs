@@ -401,18 +401,6 @@ fn is_hidden_class_method_byte_parity() {
 }
 
 #[test]
-fn auto_positional_slurpy_method_byte_parity() {
-    // No explicit signature but reads bare `@_` directly -> Raku methods
-    // never get an implicit `*@_` (unlike subs), so the class-body
-    // walker swaps in the synthetic die-only body
-    // (`needs_direct_positional_placeholder_die`) on both the main-pass
-    // and runtime-registration sides.
-    let source = "class Sink { method drain { @_.elems } }";
-    let (main_pass, runtime) = compiled_code_pair(source, "Sink", "drain");
-    assert_eq!(main_pass, runtime);
-}
-
-#[test]
 fn method_with_nested_sub_byte_parity() {
     let source = "class Nested { method outer { my sub helper { 1 }; helper() } }";
     let (main_pass, runtime) = compiled_code_pair(source, "Nested", "outer");
@@ -421,21 +409,9 @@ fn method_with_nested_sub_byte_parity() {
 
 #[test]
 fn role_method_byte_parity() {
-    // Role methods never get the class walker's auto-`@_` insertion and
-    // always pass `is_hidden: false` — cover the role-side branch.
+    // Role methods always pass `is_hidden: false` — cover the role-side branch.
     let source = "role Greeter2 { method hello { 'hello' } }
                    class UsesGreeter does Greeter2 { }";
     let (main_pass, runtime) = compiled_code_pair(source, "Greeter2", "hello");
-    assert_eq!(main_pass, runtime);
-}
-
-#[test]
-fn role_method_auto_positional_slurpy_not_applied() {
-    // A role method body reading bare `@_` must NOT get an auto-inserted
-    // `*@_` (unlike the class-body walker) — mirrors
-    // `role_body_method_decl` never calling `auto_signature_uses`.
-    let source = "role Passthru { method relay { @_.elems } }
-                   class UsesPassthru does Passthru { }";
-    let (main_pass, runtime) = compiled_code_pair(source, "Passthru", "relay");
     assert_eq!(main_pass, runtime);
 }

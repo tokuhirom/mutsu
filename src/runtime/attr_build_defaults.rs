@@ -869,7 +869,7 @@ fn captured_lexical_cells(
         .code
         .free_var_syms
         .iter()
-        .filter(|sym| sym.with_str(crate::env::is_plain_user_lexical))
+        .filter(|sym| sym.with_str(crate::env::is_declaring_scope_lexical))
         .filter_map(|sym| {
             captured
                 .get(sym)
@@ -923,7 +923,7 @@ impl Interpreter {
         };
         let mut cells = crate::env_tier::SymMap::default();
         for sym in chunk.code.free_var_syms.iter() {
-            if !sym.with_str(crate::env::is_plain_user_lexical) {
+            if !sym.with_str(crate::env::is_declaring_scope_lexical) {
                 continue;
             }
             if let Some(value) = self.env.get_sym(*sym)

@@ -1135,14 +1135,16 @@ fn attribute<'a>(
     // Track whether user provided an explicit default (before auto-default)
     let has_explicit_default = default.is_some();
 
-    // A placeholder variable (`$^b`, `@_`, ...) used directly in an attribute
+    // A placeholder variable (`$^b`, `%_`, ...) used directly in an attribute
     // initializer cannot be captured by any signature -> X::Placeholder::Attribute.
+    // `@_` may be one of a routine around the class: `ast::stray_placeholders`
+    // judges it over the whole unit.
     if let Some(def) = default.as_ref()
         && let Some(ph) = crate::ast::collect_unattached_placeholders(std::slice::from_ref(
             &Stmt::Expr(def.clone()),
         ))
         .into_iter()
-        .next()
+        .find(|ph| ph != "@_")
     {
         let message = format!(
             "Cannot use placeholder parameter {} in an attribute initializer",
