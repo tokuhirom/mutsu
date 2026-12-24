@@ -10,6 +10,8 @@ pub enum OuterStash {
     At(usize),
     /// `OUTERS::` -- the innermost enclosing scope that declares the name.
     Any,
+    /// `UNIT::` -- the outermost scope of the compilation unit.
+    Unit,
 }
 
 /// Snapshot of the compiler's lexical-scope-sensitive state, saved on block
@@ -535,7 +537,8 @@ impl Compiler {
         bare.starts_with(['*', '&'])
     }
 
-    /// Which lexical-scope walk an `OUTER::` / `OUTERS::` pseudo-stash names.
+    /// Which lexical-scope walk an `OUTER::` / `OUTERS::` / `UNIT::` pseudo-stash
+    /// names.
     /// Returns `None` for any other stash (`MY::`, `CORE::`, a real package, ...).
     pub fn parse_outer_stash(stash: &str) -> Option<OuterStash> {
         if let Some((rest, depth)) = Self::parse_outer_prefix(stash)
@@ -545,6 +548,9 @@ impl Compiler {
         }
         if Self::parse_outers_prefix(stash).is_some_and(|rest| rest.is_empty()) {
             return Some(OuterStash::Any);
+        }
+        if stash == "UNIT::" {
+            return Some(OuterStash::Unit);
         }
         None
     }

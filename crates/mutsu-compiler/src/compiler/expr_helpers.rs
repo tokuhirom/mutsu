@@ -861,17 +861,13 @@ impl Compiler {
             self.emit_unit_var_access(bare_name.to_string());
             return;
         }
-        // $DYNAMIC:: variable access. Strip every leading DYNAMIC:: layer — a
-        // repeated chain (`$DYNAMIC::DYNAMIC::...::x`) still names the dynamic var
-        // `x`; going too high just yields an undefined value (roast pseudo-6c
-        // "no guts spillage"), never a lookup for the whole chained string.
-        if name.starts_with("DYNAMIC::") {
-            let mut bare_name = name;
-            while let Some(rest) = bare_name.strip_prefix("DYNAMIC::") {
-                bare_name = rest;
-            }
-            let name_idx = self.code.add_constant(Value::str(bare_name.to_string()));
-            self.code.emit(OpCode::GetDynamicVar(name_idx));
+        // `$DYNAMIC::x` is `DYNAMIC::<$x>`.
+        if name.starts_with("DYNAMIC::")
+            && let Some(subscript) = super::pseudo_stash_store::caller_variable_as_subscript(
+                &Expr::Var(name.to_string()),
+            )
+        {
+            self.compile_expr(&subscript);
             return;
         }
         // X::Dynamic::Package: dynamic variables cannot have package-like names
