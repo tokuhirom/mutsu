@@ -5450,6 +5450,7 @@ impl Compiler {
                     // A closure reads the block's type (#17711).
                     self.note_block_lexical_type(*name);
                     self.record_block_lexical_type_decl(*name);
+                    self.shadow_constant_with_enum_or_subset(&name.resolve());
                 }
                 for (variant, _) in variants {
                     let sym = Symbol::intern(variant);
@@ -5637,6 +5638,7 @@ impl Compiler {
                 // (#18217), as for a `my enum`.
                 self.code.my_declared_sym.insert(*name);
                 self.note_block_lexical_subset(*name);
+                self.shadow_constant_with_enum_or_subset(&name.resolve());
                 self.record_block_lexical_type_decl(*name);
                 self.emit_register_subset(stmt.clone())
             }
