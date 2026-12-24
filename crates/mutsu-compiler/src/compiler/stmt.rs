@@ -3267,10 +3267,13 @@ impl Compiler {
                 // Compile body. A sole `{ ... }` here is a nested bare block
                 // (C-style `loop` has no statement-modifier form), so its
                 // `state` restarts per iteration — no reset suppression.
-                if super::body_scans::header_names_body_decl(
-                    &[cond.as_ref(), step.as_ref()],
-                    &loop_body,
-                ) {
+                // A `$_ := ...` in the body is over at its end, as for `while`.
+                if Self::body_rebinds_topic(&loop_body)
+                    || super::body_scans::header_names_body_decl(
+                        &[cond.as_ref(), step.as_ref()],
+                        &loop_body,
+                    )
+                {
                     self.compile_loop_body_block(&loop_body);
                 } else {
                     self.compile_scope_restored_loop_body(&loop_body, body, false);

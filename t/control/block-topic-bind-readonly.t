@@ -3,7 +3,7 @@ use Test;
 # `$_ := $param` in an inner block binds that block's own topic. The outer one
 # keeps its value and stays writable.
 
-plan 11;
+plan 12;
 
 sub bare($y) { $_ = 1; { $_ := $y }; my $kept = $_; $_ = 3; "$kept $_" }
 is bare(2), '1 3', 'a bare block';
@@ -19,6 +19,8 @@ sub in-while($y) { $_ = 1; my $n = 1; while $n-- { $_ := $y }; $_ = 3; $_ }
 is in-while(2), 3, 'a while';
 sub in-loop($y) { $_ = 1; loop (my $i = 0; $i < 2; $i++) { $_ := $y }; $_ = 3; $_ }
 is in-loop(2), 3, 'a loop';
+sub in-repeat($y) { $_ = 1; my $n = 1; repeat { $_ := $y } while $n--; $_ = 3; $_ }
+is in-repeat(2), 3, 'a repeat';
 my &pointy = -> $y { $_ = 1; { $_ := $y }; $_ = 3; $_ };
 is pointy(2), 3, 'in a pointy block';
 
