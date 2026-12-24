@@ -3208,6 +3208,11 @@ pub enum Stmt {
         complaint: Option<Box<Expr>>,
         /// Language version active when this enum was declared (e.g., "6.c", "6.d", "6.e")
         language_version: String,
+        /// Stable per-declaration-site id, exactly as `ClassDecl::decl_id`: a
+        /// `my enum` whose name is another type's already is stored under
+        /// `Name\u{0}<decl_id>`, so it does not replace that type.
+        #[serde(with = "crate::ast::decl_id_serde")]
+        decl_id: u64,
         /// Where the name was written (ADR-10723 Stage 2); `None` for a
         /// declaration nobody wrote.
         #[serde(default)]

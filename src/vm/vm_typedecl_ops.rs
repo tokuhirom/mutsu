@@ -108,11 +108,17 @@ impl Interpreter {
             base_type,
             roles,
             language_version,
+            decl_id,
             ..
         } = stmt
         {
             if !*is_my {
                 self.note_main_unit_type(*name);
+            }
+            // A branch or loop body gives an outer same-named type its binding
+            // back on exit; a bare block does so for the names recorded below.
+            if *is_my && !name.as_str().is_empty() {
+                self.save_lexical_type_binding_for_scope_exit(name.as_str());
             }
             let result = loan_env!(
                 self,
@@ -122,7 +128,7 @@ impl Interpreter {
                     (*is_export).then_some(export_tags.as_slice()),
                     base_type.as_deref(),
                     roles,
-                    *is_my,
+                    is_my.then_some(*decl_id),
                 )
             )?;
             // A `my enum` is lexical: its type name and every variant name die
@@ -146,9 +152,18 @@ impl Interpreter {
             }
             // Store language revision metadata from the version captured at parse time
             if !name.as_str().is_empty() {
-                let key = self.enum_registry_key(name.as_str());
+                let key = self.types.enum_storage_key(
+                    self.enum_registry_key(name.as_str()),
+                    *is_my,
+                    *decl_id,
+                );
                 self.types
                     .store_language_revision_from_version(&key, language_version);
+                // The spelling's type-only key, as for a `my class`: a closure
+                // of the scope reads the type by it.
+                if *is_my {
+                    self.bind_lexical_type_keys(&key, &[name.as_str()]);
+                }
             }
             // Push the enum's Map value. In expression position — `my $e = enum Foo
             // <a b c>` or a bare `enum <a b c>` — this Map is the declaration's value;

@@ -319,6 +319,7 @@ pub fn walk_stmt_mut<V: VisitMut + ?Sized>(v: &mut V, s: &mut Stmt) {
             roles: _,
             complaint,
             language_version: _,
+            decl_id: _,
         } => {
             if let Some(block) = complaint {
                 v.visit_expr_mut(block);
