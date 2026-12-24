@@ -68,7 +68,7 @@ impl Interpreter {
             // The dispatchees a parse-time `BEGIN` added to this declaration
             // (ADR-20879 R1) are candidates of every registration of it.
             self.adopt_scope_proto_prototype(site.0, &name_str)?;
-            let key = Symbol::intern(&self.current_package_qualified(&name_str));
+            let key = Symbol::intern(self.current_package_qualified(&name_str));
             if !custom_traits.is_empty()
                 && let Some(def) = self.types.routines().proto_functions.get(&key)
             {

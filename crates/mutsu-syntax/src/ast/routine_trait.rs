@@ -67,6 +67,13 @@ pub fn is_core_mark(entry: &str) -> bool {
     matches!(entry, PURE_MARK | NODAL_MARK)
 }
 
+/// Whether a `custom_traits` entry is an internal mark that no source spelling
+/// stands for, unlike [`core_mark`]'s.
+// Cost: O(1).
+pub fn is_unspelled_mark(entry: &str) -> bool {
+    entry.starts_with("__") && !is_core_mark(entry)
+}
+
 /// What marks a routine's `custom_traits` entry as a `will` trait: the entry of
 /// `will prefix { … }` is `("will prefix", BLOCK)`. No `is` trait's name holds
 /// a space.
