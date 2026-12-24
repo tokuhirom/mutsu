@@ -24,6 +24,7 @@ pub(in crate::parser::expr) fn make_feed_node(op: FeedOp, left: Expr, right: Exp
 /// textually-leftmost operand — the one adjacent to a preceding `=`. For `==>`
 /// chains that is the deepest `source`; for `<==` chains the deepest `sink`.
 /// Used to split `my @a = … ==> …` so the declaration wraps that operand.
+// ast-walkers: allow -- a spine: follows a feed chain to its leftmost operand
 pub fn feed_leftmost_operand_mut(feed: &mut Expr) -> &mut Expr {
     match feed {
         Expr::Feed {

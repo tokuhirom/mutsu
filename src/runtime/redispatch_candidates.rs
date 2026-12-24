@@ -63,7 +63,7 @@ impl Interpreter {
         }
         let mut nominal = FunctionDef::clone(cand);
         for pd in std::sync::Arc::make_mut(&mut nominal.param_defs) {
-            pd.where_constraint = None;
+            crate::runtime::resolution_lazy_where::drop_where_clause(pd);
             if let Some(literal) = pd.literal_value.take()
                 && pd.type_constraint.is_none()
             {
