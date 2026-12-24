@@ -108,6 +108,10 @@ impl Interpreter {
                     | ValueView::RangeExclStart(..)
                     | ValueView::RangeExclBoth(..)
                     | ValueView::GenericRange { .. } => crate::runtime::value_to_list(&data_val),
+                    // `my @a[2] = %h` takes the pairs, as `my @a = %h` does.
+                    ValueView::Hash(_) if has_data_arg => {
+                        crate::runtime::value_to_list(&data_val)
+                    }
                     _ => vec![data_val.clone()],
                 };
                 // The elements of a one-dimensional array: a lone argument of
