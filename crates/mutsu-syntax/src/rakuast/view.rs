@@ -104,13 +104,13 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
         // A construct the parser built in its RakuAST shape (ADR-10723
         // Stage 2): rendered, not reconstructed.
         Stmt::Ast(node) => super::parsed_view::parsed_node(names, node).map(Some),
+        Stmt::Expr(Expr::InfixFunc { .. }) if crate::parser::stmt_also_is(stmt).is_some() => {
+            super::also_statements::standing(names, stmt).transpose()
+        }
         // An expression statement modified by `with`/`without` is wrapped in a
         // `DoStmt` so it keeps expression semantics. The wrapper has no RakuAST
         // counterpart, so convert the `Given` it carries instead of rendering a
         // `Statement::Expression` around it.
-        Stmt::Expr(Expr::InfixFunc { .. }) if crate::parser::stmt_also_is(stmt).is_some() => {
-            super::also_statements::standing(names, stmt).transpose()
-        }
         Stmt::Expr(Expr::DoStmt(inner))
             if matches!(
                 inner.as_ref(),
@@ -1202,34 +1202,9 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
             name.resolve().as_str(),
             args.as_deref(),
         )?)),
-        Stmt::RoleDecl {
-            name,
-            type_params,
-            type_param_defs,
-            is_export,
-            export_tags,
-            body,
-            is_rw,
-            is_lexical,
-            custom_traits,
-            marks,
-            ..
-        } => Ok(Some(statement_expression(super::role::view_node(
-            names,
-            super::role::RoleDecl {
-                name: *name,
-                type_params,
-                type_param_defs,
-                is_export: *is_export,
-                export_tags,
-                body,
-                is_rw: *is_rw,
-                is_lexical: *is_lexical,
-                custom_traits,
-                marks: marks.clone(),
-                is_unit: super::unit_span::unit_body(stmt).is_some(),
-            },
-        )?))),
+        Stmt::RoleDecl { .. } => {
+            Ok(super::role::view_declaration(names, stmt)?.map(statement_expression))
+        }
         Stmt::HasDecl { .. } => super::attribute_decl::view_node(names, stmt),
         // `v = EXPR` where `v` is a sigilless term: rakudo's left side is the
         // `Term::Name`, and the assignment is a list assignment (no `:item`).

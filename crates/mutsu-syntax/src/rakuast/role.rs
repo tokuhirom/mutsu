@@ -43,6 +43,44 @@ pub(super) struct RoleDecl<'a> {
     pub is_unit: bool,
 }
 
+/// The `RakuAST::Role` node of `stmt`, or `None` when it declares no role.
+// Cost: that of `view_node`.
+pub(super) fn view_declaration(
+    names: &NameScope,
+    stmt: &Stmt,
+) -> Result<Option<RakuAstNode>, ParseFailure> {
+    let Stmt::RoleDecl {
+        name,
+        type_params,
+        type_param_defs,
+        is_export,
+        export_tags,
+        body,
+        is_rw,
+        is_lexical,
+        custom_traits,
+        marks,
+        ..
+    } = stmt
+    else {
+        return Ok(None);
+    };
+    let role = RoleDecl {
+        name: *name,
+        type_params,
+        type_param_defs,
+        is_export: *is_export,
+        export_tags,
+        body,
+        is_rw: *is_rw,
+        is_lexical: *is_lexical,
+        custom_traits,
+        marks: marks.clone(),
+        is_unit: super::unit_span::unit_body(stmt).is_some(),
+    };
+    view_node(names, role).map(Some)
+}
+
 /// The `RakuAST::Role` node for a role declaration.
 // Cost: O(n), n = size of the role's body.
 pub(super) fn view_node(
