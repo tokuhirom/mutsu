@@ -205,9 +205,10 @@ pub struct DocComment {
     /// on the node that starts there).
     #[serde(default)]
     pub start: usize,
-    /// For a routine, the line its declaration starts on (0 when unknown):
-    /// two same-named routines of sibling scopes share a key, and `.WHY`
-    /// tells them apart by the routine's own `.line`.
+    /// For a routine, the line its declaration starts on, and for a
+    /// parameter that of its routine (0 when unknown): two same-named
+    /// routines of sibling scopes share a key, and `.WHY` tells them, and
+    /// their parameters, apart by the routine's own `.line`.
     #[serde(default)]
     pub line: usize,
 }

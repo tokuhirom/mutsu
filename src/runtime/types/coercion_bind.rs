@@ -31,7 +31,7 @@ impl Interpreter {
     ) -> Result<Value, CoercionBindError> {
         if let Some(src) = source
             && !self.type_matches_value(src, &value)
-            && !self.type_matches_value(target, &value)
+            && !self.matches_coercion_target(target, &value)
         {
             return Err(CoercionBindError::TypeCheck(
                 self.typecheck_binding_parameter_failure(display_name, constraint, &value),
@@ -48,13 +48,53 @@ impl Interpreter {
             Err(err) => return Err(CoercionBindError::Coerce(err)),
         };
         if !crate::value::failure_class::is_failure_value(&value)
-            && !self.type_matches_value(target, &value)
+            && !self.matches_coercion_target(target, &value)
         {
             return Err(CoercionBindError::Impossible(coerce_impossible_error(
                 constraint, &original,
             )));
         }
         Ok(value)
+    }
+
+    /// Whether the coercion target `target` names a registered or core type as
+    /// it is written. The parser spells a target that names a `my` class by its
+    /// storage name, so a lexical type of the same name in the running env is
+    /// the caller's, and not what the routine wrote (#23595).
+    // Cost: O(1) hashed probes.
+    pub(in crate::runtime) fn coercion_target_is_settled(&self, target: &str) -> bool {
+        crate::runtime::utils::is_known_type_constraint(target) || self.has_type_direct(target)
+    }
+
+    /// The name the coercion target `target` is registered under: itself when
+    /// it is settled, else what the running env binds it to.
+    // Cost: O(|target|) plus hashed probes.
+    pub(in crate::runtime) fn coercion_target_storage(&self, target: &str) -> String {
+        if self.coercion_target_is_settled(target) {
+            target.to_string()
+        } else {
+            self.lexical_env_remap_name(target)
+        }
+    }
+
+    /// [`Self::type_matches_value`] for the coercion target `target`, which no
+    /// type of the caller hides.
+    // Cost: hashed probes, plus the type match.
+    pub(in crate::runtime) fn matches_coercion_target(
+        &mut self,
+        target: &str,
+        value: &Value,
+    ) -> bool {
+        let hidden = !crate::runtime::utils::is_known_type_constraint(target)
+            && self.has_type_direct(target)
+            && self.type_name_binding(target).is_some_and(
+                |bound| matches!(bound.view(), ValueView::Package(ty) if ty.as_str() != target),
+            );
+        if hidden {
+            self.type_matches_value(&format!("CORE::{target}"), value)
+        } else {
+            self.type_matches_value(target, value)
+        }
     }
 
     /// Whether `err` is an exception thrown by a user `COERCE` method of
@@ -73,7 +113,7 @@ impl Interpreter {
         if class_name.starts_with("X::Coerce::") || class_name.starts_with("X::TypeCheck::Binding") {
             return false;
         }
-        let target = self.lexical_env_remap_name(target);
+        let target = self.coercion_target_storage(target);
         self.has_user_method_including_role(&target, "COERCE")
     }
 }

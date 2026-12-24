@@ -13,7 +13,7 @@ impl Interpreter {
     /// What the call whose result the local `slot` is bound to returned,
     /// without the cell the bind made in front of a container.
     // Cost: O(c), c = binding cells in front of the container.
-    fn bound_call_result(&self, slot: u32) -> Value {
+    pub(super) fn bound_call_result(&self, slot: u32) -> Value {
         let mut held = self
             .locals
             .get(slot as usize)

@@ -92,10 +92,21 @@ fn also_parent(parent: &str, parent_args: &[(String, Vec<Expr>)]) -> RoutineTrai
 /// The statement the parser reads `also is NAME;` / `also is NAME(ARG);` as.
 // Cost: O(|name|).
 pub(super) fn lower(name: &str, argument: Option<Expr>) -> Stmt {
+    clause("is", name, argument)
+}
+
+/// The statement the parser reads `also hides NAME;` as.
+// Cost: O(|name| + a), a = size of the arguments.
+pub(super) fn lower_hides(name: &str, args: Option<Vec<Expr>>) -> Stmt {
+    clause("hides", name, args.unwrap_or_default())
+}
+
+// Cost: O(|name|).
+fn clause(keyword: &str, name: &str, argument: impl IntoIterator<Item = Expr>) -> Stmt {
     let mut right = vec![Expr::BareWord(name.to_string())];
     right.extend(argument);
     Stmt::Expr(Expr::InfixFunc {
-        name: "is".to_string(),
+        name: keyword.to_string(),
         left: Box::new(Expr::BareWord("also".to_string())),
         right,
         modifier: None,
@@ -117,13 +128,29 @@ pub(super) fn argument(
     )
 }
 
+/// The node of an `also is TRAIT` that stands among the statements of a
+/// `unit module` / `unit package`, or `None` for any other statement.
+// Cost: O(a), a = size of the trait.
+pub(super) fn standing(
+    names: &NameScope,
+    stmt: &Stmt,
+) -> Option<Result<RakuAstNode, ParseFailure>> {
+    crate::parser::stmt_also_is(stmt)?;
+    let mut only = vec![stmt.clone()];
+    let written = crate::parser::written_also_traits(&mut only);
+    let [RoutineTrait::Also(item)] = written.as_slice() else {
+        return None;
+    };
+    Some(statement(names, item))
+}
+
 /// Take every `also is TRAIT;` out of a lowered `module` or `package` body,
 /// which has no parent to name.
 // Cost: O(s + a), s = statements of the body, a = size of the arguments.
 pub(super) fn take_for_package(body: &mut Vec<Stmt>) -> Vec<(String, Option<Expr>)> {
     let mut traits: Vec<_> = super::role::take_also_is(body)
         .into_iter()
-        .map(|(name, _)| (name, None))
+        .map(|parent| (parent.name, None))
         .collect();
     crate::parser::take_package_also(body, &mut traits);
     traits

@@ -906,6 +906,11 @@ impl Compiler {
                     },
                 )));
             }
+            Stmt::Expr(Expr::InfixFunc { .. })
+                if self.in_unit_package && crate::parser::stmt_also_is(stmt).is_some() =>
+            {
+                self.compile_unit_package_also(stmt);
+            }
             Stmt::Expr(expr)
                 if !Self::require_has_set(expr)
                     && let Some(symbols) = Self::static_require_import(expr) =>
