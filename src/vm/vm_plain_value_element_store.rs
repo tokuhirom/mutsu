@@ -50,7 +50,7 @@ impl Interpreter {
             | ValueView::RangeExclBoth(_, b)
                 if b != i64::MAX =>
             {
-                Value::array(crate::runtime::utils::value_to_list(&idx))
+                Value::array(crate::runtime::utils::value_to_list(idx))
             }
             _ => idx.clone(),
         };
@@ -103,7 +103,7 @@ impl Interpreter {
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
-            return Ok(Value::array(assigned));
+            Ok(Value::array(assigned))
         } else if let Some(pos) = crate::vm::vm_var_multidim_helpers::index_to_usize(&idx) {
             // Full-width element value, stored unconverted: encode_elems
             // masks to the node's element width (Buf[uint64] keeps all
@@ -125,9 +125,9 @@ impl Interpreter {
             if let Some(e) = resize_err {
                 return Err(e);
             }
-            return Ok(val);
+            Ok(val)
         } else {
-            return Err(RuntimeError::new("Index out of range"));
+            Err(RuntimeError::new("Index out of range"))
         }
     }
 
@@ -223,8 +223,8 @@ impl Interpreter {
         let idx = match idx.view() {
             ValueView::Array(keys, kind) if !kind.is_itemized() && keys.iter().any(counts) => {
                 let keys = keys
-                    .to_vec()
-                    .into_iter()
+                    .iter()
+                    .cloned()
                     .map(|key| self.counted_index(key, held))
                     .collect::<Result<Vec<_>, _>>()?;
                 Value::array(keys)
@@ -263,12 +263,10 @@ impl Interpreter {
     /// refusal of an index that names no container. `None` for a variable
     /// holding anything else.
     // Cost: O(1) besides the step and the assignment.
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn step_plain_value(
         &mut self,
         code: &CompiledCode,
-        name_idx: u32,
-        slot: Option<u32>,
+        (name_idx, slot): (u32, Option<u32>),
         raw: &Value,
         idx: &Value,
         is_positional: bool,

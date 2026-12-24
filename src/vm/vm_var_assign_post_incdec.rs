@@ -553,7 +553,7 @@ impl Interpreter {
         if let Some(raw) = container.as_ref()
             && let step = CompoundStore::step(!return_new, increment)
             && let Some(stepped) =
-                self.step_plain_value(code, name_idx, slot, raw, &idx_val, is_positional, step)
+                self.step_plain_value(code, (name_idx, slot), raw, &idx_val, is_positional, step)
         {
             let (old, new_val) = stepped?;
             self.stack.push(if return_new { new_val } else { old });
