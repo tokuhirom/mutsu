@@ -120,7 +120,7 @@ pub fn declarator_docs_of(node: &RakuAstNode) -> Option<(Option<String>, Option<
     declarator_docs::docs_of(node)
 }
 mod also_origins;
-mod also_rw;
+mod also_statements;
 mod anon_body_origins;
 pub mod arg_invocant;
 pub mod arg_list_queries;
@@ -167,7 +167,7 @@ mod infix_func;
 mod mixin_value;
 mod sink_propagation;
 mod type_capture_ctor;
-pub use infix_func::add_colonpair;
+pub use infix_func::{add_colonpair, is_reducible_flip_flop};
 mod angle_subscript;
 mod assign_ro;
 mod bracketed_infix;

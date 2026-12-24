@@ -543,7 +543,8 @@ impl Interpreter {
                 }
             }
             ValueView::LazyList(ll) => {
-                let forced = self.force_lazy_list_bridge(&ll)?;
+                // Only as far as the matches go: `2,4...*` has no end.
+                let forced = self.force_lazy_list_vm_n(&ll, total_matches + 1)?;
                 collect_nth_list_indices(&forced, total_matches, &mut indices)?;
             }
             // Bare `*` selects the last match.

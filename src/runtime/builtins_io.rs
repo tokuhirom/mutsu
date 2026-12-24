@@ -2,12 +2,16 @@ use super::*;
 use crate::symbol::Symbol;
 use crate::value::ValueView;
 
+/// The `X::IO::Null` of a path with a NUL character in it.
+// Cost: O(1).
+pub(crate) fn null_in_path() -> RuntimeError {
+    RuntimeError::new("X::IO::Null: Cannot use null character (U+0000) as part of the path")
+}
+
 /// Check for NUL bytes in a path and return X::IO::Null error if found.
 pub(super) fn check_null_in_path(path: &str) -> Result<(), RuntimeError> {
     if path.contains('\0') {
-        Err(RuntimeError::new(
-            "X::IO::Null: Found null byte in pathname",
-        ))
+        Err(null_in_path())
     } else {
         Ok(())
     }

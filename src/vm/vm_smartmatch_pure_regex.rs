@@ -218,6 +218,7 @@ impl Interpreter {
         } else {
             slash
         };
+        let slash = crate::vm::vm_helpers_junction::match_result_value(slash);
         let out = if negate {
             Value::truth(!matched)
         } else if matched || !(rhs_is_match_regex && slash.is_nil()) {

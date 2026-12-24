@@ -53,6 +53,7 @@ mod builtins_dd;
 mod builtins_eval_misc;
 mod builtins_feed;
 mod builtins_io;
+pub(crate) use builtins_io::null_in_path;
 mod builtins_io_dir;
 mod builtins_io_fs;
 mod builtins_io_stream;

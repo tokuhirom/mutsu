@@ -37,6 +37,9 @@ pub fn walk_routine_traits<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, items: &'as
                             v.visit_expr(arg);
                         }
                     }
+                    RoutineTrait::Also(item) => {
+                        walk_routine_traits(v, std::slice::from_ref(&**item))
+                    }
                     RoutineTrait::Unsupported(source) => v.visit_name(source, NameKind::Source),
                 }
             }
