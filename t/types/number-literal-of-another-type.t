@@ -19,6 +19,8 @@ subtest 'in a declaration' => {
     refused 'my Bool $x = 1', 1, 'Bool';
     refused 'my int $x = 4.5', 4.5, 'Int';
     refused 'my num $x = 4', 4, 'Num';
+    refused 'my Int $x = <42+0i>', <42+0i>, 'Int';
+    refused 'my num $x; $x = <42+0i>', <42+0i>, 'Num';
     refused 'state Int $x = 4.5', 4.5, 'Int';
     refused 'our Int $x = 4.5', 4.5, 'Int';
     refused 'my Int $x := 4.5', 4.5, 'Int';
@@ -74,5 +76,7 @@ subtest 'the message' => {
         ~ 'value with 4.Num or Num(4).', 'num';
     like message('my Bool $x = 1'), /'of type Int, or' .* 'as Bool::True.'/, 'Bool';
     like message('my Complex $x = 1'), /'of type Numeric, or' .* 'as <1+0i>.'/, 'Complex';
+    like message('my Rat $x = <42+0i>'), /'(<42+0i>)' .* 'of type Numeric, or' .* 'as 42.0.'/, 'Rat';
+    unlike message('my Rat $x = <42+3i>'), /'just write'/, 'a complex number with no other spelling';
     like message('my FatRat $x = 4.5'), /'of type Rational, or' .* 'as FatRat.new(9, 2).'/, 'FatRat';
 }

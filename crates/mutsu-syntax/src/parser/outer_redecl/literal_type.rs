@@ -76,12 +76,13 @@ impl NumericType {
     }
 }
 
-/// A real number written as a literal.
+/// A number written as a literal.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Number {
     Int(i64),
     Num(f64),
     Rat(i64, i64),
+    Complex(f64, f64),
 }
 
 impl Number {
@@ -105,6 +106,10 @@ impl Number {
                 Number::Num(n)
             }
             LitView::Rat(n, d) if n >= 0 && d > 0 => Number::Rat(n, d),
+            // `3i` is an expression too, and reads like `<0+3i>`.
+            LitView::Complex(re, im) if re != 0.0 && re.is_finite() && im.is_finite() => {
+                Number::Complex(re, im)
+            }
             _ => return None,
         };
         Some((number, literal))
@@ -116,6 +121,7 @@ impl Number {
             Number::Int(_) => matches!(wanted, NumericType::Int | NumericType::NativeInt),
             Number::Num(_) => matches!(wanted, NumericType::Num | NumericType::NativeNum),
             Number::Rat(..) => wanted == NumericType::Rat,
+            Number::Complex(..) => wanted == NumericType::Complex,
         }
     }
 
@@ -124,6 +130,7 @@ impl Number {
             Number::Int(_) => "Int",
             Number::Num(_) => "Num",
             Number::Rat(..) => "Rat",
+            Number::Complex(..) => "Complex",
         }
     }
 
@@ -132,6 +139,7 @@ impl Number {
             Number::Int(n) => n as f64,
             Number::Num(n) => n,
             Number::Rat(n, d) => n as f64 / d as f64,
+            Number::Complex(re, _) => re,
         }
     }
 
@@ -141,11 +149,15 @@ impl Number {
             Number::Int(n) => n.to_string(),
             Number::Num(n) => format_num_raku(n),
             Number::Rat(n, d) => rat_raku(n, d),
+            Number::Complex(re, im) => format!("<{re}{im:+}i>"),
         }
     }
 
     /// How the value is written as one of type `wanted`, where that is short.
     fn respelled(self, wanted: NumericType) -> Option<String> {
+        if matches!(self, Number::Complex(_, im) if im != 0.0) {
+            return None;
+        }
         let value = self.value();
         Some(match wanted {
             NumericType::Int | NumericType::NativeInt => match self {
@@ -171,7 +183,8 @@ impl Number {
     /// The type that takes both it and values of type `wanted`.
     fn common_type(self, wanted: NumericType) -> &'static str {
         match (wanted, self) {
-            (NumericType::Complex, _) => "Numeric",
+            (NumericType::Bool, Number::Complex(..)) => "Cool",
+            (NumericType::Complex, _) | (_, Number::Complex(..)) => "Numeric",
             (NumericType::FatRat, Number::Rat(..)) => "Rational",
             (NumericType::Bool, Number::Int(_)) => "Int",
             (NumericType::Bool, _) => "Cool",
