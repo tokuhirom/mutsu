@@ -60,6 +60,12 @@ impl Interpreter {
         }
     }
 
+    /// Whether `value` is an Associative container that is not Positional.
+    // Cost: O(1).
+    pub(crate) fn holds_keyed_container(value: &Value) -> bool {
+        is_keyed_container(value)
+    }
+
     /// The error rakudo raises for a SINGLE-level subscript store into a `$`
     /// that already holds a defined value the subscript's protocol does not
     /// apply to, or `None` when the store is legitimate.
