@@ -4,92 +4,123 @@
 //! the `=end TYPE` that closes a delimited block is written at the `=begin`'s
 //! own indentation:
 //!
-//! - inside a verbatim block (`code`, `input`, `output`, `comment`) an
-//!   indented `=end`/`=begin` is text, so the block runs to the `=end` at its
-//!   own indentation;
-//! - inside any other block, a same-type `=begin` nests at its own
-//!   indentation (an indented `=begin pod` / `=end pod` pair inside a
-//!   `=begin pod`, as Pod::Load's SYNOPSIS has), and a same-type `=end` at
-//!   another indentation than the innermost open block's is the RakuDoc syntax
-//!   error rakudo raises (`X::Syntax::InfixInTermPosition`).
+//! - inside a verbatim block (`code`, `input`, `output`, `comment`, `data`)
+//!   any other directive, an indented `=end`/`=begin` included, is text, so
+//!   the block runs to the `=end` at its own indentation;
+//! - inside any other block, a `=begin` nests at its own indentation (an
+//!   indented `=begin pod` / `=end pod` pair inside a `=begin pod`, as
+//!   Pod::Load's SYNOPSIS has), an `=end` of another type at the innermost
+//!   open block's indentation is `X::Syntax::Pod::BeginWithoutEnd`, and an
+//!   `=end` at another indentation is the RakuDoc syntax error rakudo raises
+//!   (`X::Syntax::InfixInTermPosition`), as is a block that is never closed.
 
-use super::helpers::{parse_pod_directive_line, validate_pod_table_not_empty};
+use super::helpers::parse_pod_directive_line;
 use super::parse_result::{PError, PResult};
+use std::cell::Cell;
 
 /// The blocks whose body is text: a directive inside one is not a directive.
-/// The same list as the RakuAST view's (`rakuast::pod_blocks`).
-const VERBATIM: &[&str] = &["code", "input", "output", "comment"];
+const VERBATIM: &[&str] = &["code", "input", "output", "comment", "data"];
 
-/// Skip the body of a `=begin target` block, from `body` (the line after the
-/// `=begin` line) to past its closing `=end target`; `margin` is the
-/// `=begin`'s indentation. Runs to the end of the source when no `=end`
-/// closes it.
+/// Skip the body of the `=begin target` block at `construct`, from `body`
+/// (the line after the `=begin` line) to past its closing `=end target`;
+/// `margin` is the `=begin`'s indentation.
 // Cost: O(n), n = length of the block's body.
-pub(super) fn skip_body<'a>(body: &'a str, target: &str, margin: &str) -> PResult<'a, &'a str> {
-    let verbatim = VERBATIM.contains(&target);
-    let is_table = target == "table";
+pub(super) fn skip_body<'a>(
+    construct: &'a str,
+    body: &'a str,
+    target: &str,
+    margin: &str,
+) -> PResult<'a, &'a str> {
     let mut remaining = body;
-    // The indentation of every open same-type block, the outermost first. A
-    // nested `=begin target` opens a block at its own indentation (Pod::Load's
-    // SYNOPSIS shows an indented `=begin pod` / `=end pod` pair inside its
-    // `=begin pod`), and an `=end target` closes the innermost one only at
-    // that block's indentation.
-    let mut open: Vec<&str> = vec![margin];
-    let mut content_lines: Vec<&str> = Vec::new();
-    // A verbatim block nested in this one (`=begin code` in a `=begin pod`)
-    // and its indentation: up to its own `=end`, a directive is its text
-    // (`=end pod` in it does not close the pod, #22962).
-    let mut inner_verbatim: Option<(&str, &str)> = None;
+    // The type and the indentation of every open block, the outermost first.
+    let mut open: Vec<(&str, &str)> = vec![(target, margin)];
     while !remaining.is_empty() {
         let line_end = remaining.find('\n').unwrap_or(remaining.len());
         let line = &remaining[..line_end];
         let next = remaining.get(line_end + 1..).unwrap_or_default();
-        let directive = parse_pod_directive_line(line);
         let indent = &line[..line.len() - line.trim_start().len()];
-        if let Some((inner, inner_indent)) = inner_verbatim {
-            if directive.is_some_and(|(d, t)| d == "end" && t == inner) && indent == inner_indent {
-                inner_verbatim = None;
-            }
-            if is_table && open.len() == 1 {
-                content_lines.push(line);
-            }
-            remaining = next;
-            continue;
-        }
-        if !verbatim
-            && let Some(("begin", inner)) = directive
-            && inner != target
-            && let Some(inner) = VERBATIM.iter().copied().find(|v| *v == inner)
-        {
-            inner_verbatim = Some((inner, indent));
-        }
-        if let Some((directive, directive_target)) = directive
-            && directive_target == target
-        {
-            let innermost = open.last().copied().unwrap_or(margin);
-            match directive {
-                "end" if indent == innermost => {
-                    open.pop();
-                    if open.is_empty() {
-                        if is_table {
-                            // Only an empty table is checked here: cell
-                            // content may hold arbitrary whitespace.
-                            validate_pod_table_not_empty(&content_lines)?;
-                        }
-                        return Ok((next, ""));
-                    }
+        let (innermost, block_indent) = open.last().copied().unwrap_or((target, margin));
+        let closes = indent == block_indent;
+        match parse_pod_directive_line(line) {
+            Some(("end", kind)) if closes && kind == innermost => {
+                open.pop();
+                if open.is_empty() {
+                    return Ok((next, ""));
                 }
-                "end" if !verbatim => return Err(misplaced_end_error(remaining, target)),
-                "begin" if !verbatim => open.push(indent),
-                _ => {}
             }
-        }
-        if is_table && open.len() == 1 {
-            content_lines.push(line);
+            _ if VERBATIM.contains(&innermost) || innermost == "ignore" => {}
+            Some(("end", kind)) if closes => {
+                return Err(wrong_end_error(construct, innermost, block_indent, kind));
+            }
+            Some(("end", _)) => return Err(misplaced_end_error(remaining, innermost)),
+            Some(("begin", kind)) if !kind.is_empty() => open.push((kind, indent)),
+            _ => {}
         }
         remaining = next;
     }
-    Ok(("", ""))
+    if open.last().is_some_and(|(kind, _)| *kind == "ignore") {
+        return Ok(("", ""));
+    }
+    Err(misplaced_end_error(construct, target))
+}
+
+thread_local! {
+    /// The block checked last (its address, its length): the parser skips the
+    /// same blanks once per alternative it tries.
+    static CHECKED: Cell<(usize, usize)> = const { Cell::new((0, 0)) };
+}
+
+/// Report what is wrong with the text of the Pod block between `construct`
+/// (its `=`, `margin` before it) and `after`: a formatting code without its
+/// end, a table without data.
+// Cost: O(n), n = length of the block; O(1) when asked again.
+pub(super) fn check_block<'a>(margin: &str, construct: &'a str, after: &str) -> PResult<'a, ()> {
+    let text = &construct[..construct.len() - after.len()];
+    let key = (text.as_ptr() as usize, text.len());
+    // Only a formatting code or a table can be wrong.
+    if !(text.contains(['<', '«']) || text.contains("table")) || CHECKED.get() == key {
+        return Ok((construct, ()));
+    }
+    match crate::rakuast::pod_unit::check(&format!("{margin}{text}")) {
+        Ok(()) => {
+            CHECKED.set(key);
+            Ok((construct, ()))
+        }
+        Err(why) => Err(PError::fatal_at(why.message.to_string(), construct)),
+    }
+}
+
+/// `X::Syntax::Pod::BeginWithoutEnd`: the `=end` of another block where the
+/// one of `kind` belongs.
+// Cost: O(1).
+fn wrong_end_error(construct: &str, kind: &str, indent: &str, instead: &str) -> PError {
+    let msg = if instead.is_empty() {
+        format!("'=begin' not terminated by matching '{indent}=end {kind}'")
+    } else {
+        format!(
+            "Expected \"=end {kind}\" to terminate \"=begin {kind}\"; found \"=end {instead}\" \
+             instead."
+        )
+    };
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    for (name, value) in [
+        ("message", msg.as_str()),
+        ("type", kind),
+        ("spaces", indent),
+        ("instead", instead),
+    ] {
+        attrs.insert(
+            name,
+            crate::ast::compile_error::ErrAttr::str(value.to_string()),
+        );
+    }
+    let ex = crate::ast::compile_error::CompileError::make_instance(
+        crate::symbol::Symbol::intern("X::Syntax::Pod::BeginWithoutEnd"),
+        attrs,
+    );
+    let mut err = PError::fatal_with_exception(msg, Box::new(ex));
+    err.remaining_len = Some(construct.len());
+    err
 }
 
 /// An `=end target` with no open `=begin target`: rakudo's RakuDoc syntax

@@ -19,6 +19,22 @@ const IMPLICIT: &[&str] = &[
 /// `Doc::Block.from-paragraphs(:@paragraphs, *%_)`.
 // Cost: O(a + n), a = arguments, n = size of the paragraphs.
 pub fn from_paragraphs(args: &[Item]) -> Result<Item, ParseFailure> {
+    build(args, None)
+}
+
+/// [`from_paragraphs`] for `$=pod`: a table is read whatever its text is, and
+/// one rakudo does not take is its error. `config` holds the block's pairs.
+// Cost: O(a + n), a = arguments, n = size of the paragraphs.
+pub(super) fn from_paragraphs_total(
+    args: &[Item],
+    config: Vec<Item>,
+) -> Result<Item, ParseFailure> {
+    build(args, Some(config))
+}
+
+// Cost: O(a + n), a = arguments, n = size of the paragraphs.
+fn build(args: &[Item], config: Option<Vec<Item>>) -> Result<Item, ParseFailure> {
+    let total = config.is_some();
     let mut raw = Vec::new();
     let mut rest = Vec::with_capacity(args.len());
     for arg in args {
@@ -39,13 +55,19 @@ pub fn from_paragraphs(args: &[Item]) -> Result<Item, ParseFailure> {
         return Ok(block);
     };
     let mut node = (*node).clone();
+    if let Some(config) = config.filter(|config| !config.is_empty()) {
+        super::doc_block_edit::set_config(&mut node, &Item::array(config))?;
+    }
     let paragraphs = marginalize(&str_field(&node, "margin"), raw)?;
     let kind = str_field(&node, "type");
     let mut out = Vec::new();
     match kind.as_str() {
         "comment" | "data" | "ignore" => out = paragraphs,
         "table" | "numtable" if paragraphs.first().is_some_and(is_str) => {
-            table(&mut node, &paragraphs, &mut out);
+            table(&mut node, &paragraphs, total, &mut out)?;
+        }
+        "table" | "numtable" if total && paragraphs.is_empty() => {
+            return Err(ParseFailure::new(super::pod_table::NO_DATA));
         }
         "table" | "numtable" => out = paragraphs,
         "defn" | "numdefn" => {
@@ -168,19 +190,31 @@ fn from_string_value(paragraph: &Item) -> Result<Item, ParseFailure> {
     }
 }
 
-/// The leading whitespace of a node paragraph (`""` when it has none).
+/// The leading whitespace of a paragraph: of a block, that of its first
+/// paragraph (`""` when it has none).
 // Cost: O(w + d), w = the whitespace, d = depth of the first paragraph.
 fn node_leading_ws(paragraph: &Item) -> String {
-    let ws = match paragraph.view() {
+    match paragraph.view() {
         ItemView::RakuAst(node) => match node.class {
-            RakuAstClass::DocBlock => super::doc_block_edit::leading_whitespace(node),
-            RakuAstClass::DocParagraph => super::doc_edit::leading_whitespace(node),
-            _ => return String::new(),
+            RakuAstClass::DocBlock => node
+                .fields
+                .iter()
+                .find(|f| f.name == Some("paragraphs"))
+                .and_then(|f| match &f.value {
+                    RakuAstFieldValue::List(items) => items.first(),
+                    _ => None,
+                })
+                .map(node_leading_ws)
+                .unwrap_or_default(),
+            RakuAstClass::DocParagraph => super::doc_edit::leading_whitespace(node)
+                .as_str()
+                .map(str::to_string)
+                .unwrap_or_default(),
+            _ => String::new(),
         },
-        ItemView::Str(_) => return leading_ws(&paragraph.to_string_value()).to_string(),
-        _ => return String::new(),
-    };
-    ws.as_str().map(str::to_string).unwrap_or_default()
+        ItemView::Str(_) => leading_ws(&paragraph.to_string_value()).to_string(),
+        _ => String::new(),
+    }
 }
 
 /// `!interpret-implicit-code-blocks(@paragraphs)`: lines indented deeper than
@@ -287,12 +321,25 @@ fn implicit_code(ws: &str, paragraph: Item) -> Item {
 /// paragraphs spell, and `:header-row(0)` when the legacy heuristic finds a
 /// header and none was configured.
 // Cost: O(n), n = size of the paragraphs.
-fn table(node: &mut RakuAstNode, paragraphs: &[Item], out: &mut Vec<Item>) {
+fn table(
+    node: &mut RakuAstNode,
+    paragraphs: &[Item],
+    total: bool,
+    out: &mut Vec<Item>,
+) -> Result<(), ParseFailure> {
     let text: String = paragraphs.iter().map(Item::to_string_value).collect();
     let lines: Vec<&str> = text.lines().collect();
-    let Some(table) = crate::rakuast::pod_table::read(&lines) else {
-        return;
+    let table = if total {
+        crate::rakuast::pod_table::read_total(&lines).map_err(ParseFailure::new)?
+    } else {
+        crate::rakuast::pod_table::read(&lines)
     };
+    let Some(table) = table else {
+        return Ok(());
+    };
+    if total {
+        table.check()?;
+    }
     for part in table.parts {
         out.push(match part {
             crate::rakuast::pod_table::TablePart::Row(row) => {
@@ -317,4 +364,5 @@ fn table(node: &mut RakuAstNode, paragraphs: &[Item], out: &mut Vec<Item>) {
         // `add-config` refuses only a non-block or a non-Str key.
         let _ = super::doc_block_edit::add_config(node, &key, &zero);
     }
+    Ok(())
 }

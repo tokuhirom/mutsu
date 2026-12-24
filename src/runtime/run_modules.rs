@@ -1322,25 +1322,23 @@ impl Interpreter {
             // module's own and goes with the load, or the loader's `my $x`
             // of the same name is refused its assignment.
             let readonly_mark = self.lexicals.enter_readonly_frame();
-            let result = match self.establish_pod_variables_from_stmts_in(
+            self.establish_pod_variables_from_stmts_in(
                 &module_source,
                 facts.pod_ranges.as_ref(),
                 module_ast.materialized_or_empty(),
                 module_docs,
-            ) {
-                Ok(()) => self.run_compunit(|interp| {
-                    // The unit's own `$=pod` is a compunit lexical from the
-                    // start of its mainline: without it the mainline read
-                    // climbs to an already-loaded ancestor package's document
-                    // (`unit module Sway::Config::CLI` after `use Sway::Config`).
-                    interp.register_unit_pod_before_mainline(unit_name.as_deref());
-                    interp.run_module_mainline(|interp| {
-                        interp.run_module_block(&module_ast, facts.has_block_phasers, code_slot)?;
-                        interp.restart_module_from_rewritten_cu()
-                    })
-                }),
-                Err(err) => Err(err),
-            };
+            );
+            let result = self.run_compunit(|interp| {
+                // The unit's own `$=pod` is a compunit lexical from the
+                // start of its mainline: without it the mainline read
+                // climbs to an already-loaded ancestor package's document
+                // (`unit module Sway::Config::CLI` after `use Sway::Config`).
+                interp.register_unit_pod_before_mainline(unit_name.as_deref());
+                interp.run_module_mainline(|interp| {
+                    interp.run_module_block(&module_ast, facts.has_block_phasers, code_slot)?;
+                    interp.restart_module_from_rewritten_cu()
+                })
+            });
             // A compile error the body raised for itself (a `use` of a module
             // nobody can find) is this module's, not the importer's: render it
             // under the module's file, with a snippet of its own source.

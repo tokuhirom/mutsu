@@ -888,6 +888,9 @@ impl Compiler {
             Stmt::RunCheckCode => {
                 self.code.emit(OpCode::RunCheckCode);
             }
+            Stmt::MainlineStart => {
+                self.code.emit(OpCode::MainlineStart);
+            }
             Stmt::NestedMethodCapture {
                 index,
                 group,
@@ -2773,7 +2776,11 @@ impl Compiler {
                         self.scalar_bind_autovivify = true;
                         self.bind_terminal = true;
                         self.bind_target_direct = true;
+                        // An element of a `List` that holds a bare value binds
+                        // that value, as in a declaration.
+                        let saved_raw = std::mem::replace(&mut self.raw_list_elem_terminal, true);
                         self.compile_call_arg(expr);
+                        self.raw_list_elem_terminal = saved_raw;
                         self.scalar_bind_autovivify = false;
                         self.bind_terminal = false;
                     } else if let Expr::BareWord(word) = expr
@@ -4075,7 +4082,7 @@ impl Compiler {
             // --- No-ops: these statements are handled elsewhere ---
             // CATCH/CONTROL are extracted by compile_try/compile_body_with_implicit_try
             Stmt::Catch(_) | Stmt::Control(_) => {}
-            // A `DOC` phaser runs only under `--doc` (`doc_mode`).
+            // A `DOC` phaser runs only under `--doc` , where `doc_mode` makes it the phaser it holds.
             Stmt::DocPhaser(_) => {}
             // HasDecl outside class context.
             Stmt::HasDecl { is_our, is_my, .. } => {
