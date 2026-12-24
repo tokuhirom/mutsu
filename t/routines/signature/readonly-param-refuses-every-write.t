@@ -122,8 +122,8 @@ is $x, 8, '... after a block with a CATCH';
 try my $prefixed := 3;
 is $prefixed, 3, 'a `try` without a block declares in the enclosing scope';
 
-my @seen;
-for (a => 1,) -> (:key($k) is copy, :$value) { $k = 5; @seen.push($k) }
-is-deeply @seen, [5], 'the alias of a named sub-parameter that is copy stays writable';
+my @copied;
+for (a => 1,) -> (:key($k) is copy, :$value) { $k = 5; @copied.push($k) }
+is-deeply @copied, [5], 'the alias of a named sub-parameter that is copy stays writable';
 
 done-testing;
