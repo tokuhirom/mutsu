@@ -2949,6 +2949,7 @@ impl Interpreter {
         let variants: &[(String, Option<Expr>)] =
             if let Some(known) = known {
                 computed = known
+                    .variants
                     .iter()
                     .map(|(key, val)| {
                         let host = crate::ast::HostValue::new(val.to_value());
@@ -3047,8 +3048,11 @@ impl Interpreter {
                 return Ok(Value::NIL);
             }
             if id != 0 {
-                std::sync::Arc::make_mut(&mut self.types.enum_shell_values)
-                    .insert(id, enum_variants.clone());
+                let shell = EnumShell {
+                    package: self.current_package(),
+                    variants: enum_variants.clone(),
+                };
+                std::sync::Arc::make_mut(&mut self.types.enum_shell_values).insert(id, shell);
             }
         }
         // Validate base type constraint if specified
@@ -3210,7 +3214,7 @@ impl Interpreter {
             // plain env key: `$s` is stored sigil-stripped as `"s"`, so a plain
             // insert here would make an enum key and a same-named scalar one
             // symbol (#7914). See `runtime::enum_bare_names`.
-            if !is_my && !is_anonymous && !self.at_module_toplevel() {
+            if !is_my && !is_anonymous && !self.at_module_toplevel() && !self.has_type(key) {
                 self.record_package_enum_key(key, enum_val.clone());
             }
             self.insert_enum_bare_value(key, enum_val);
@@ -3248,6 +3252,16 @@ impl Interpreter {
         }
         crate::builtins::map_hash_coerce::to_map(Value::hash(map))
     }
+}
+
+/// What the ahead-of-the-program registration of an enum left for the one in
+/// place.
+#[derive(Clone)]
+pub(crate) struct EnumShell {
+    /// The package the enum is in. The code that declares it may run with
+    /// another one current: a method body does.
+    pub(crate) package: String,
+    pub(crate) variants: Vec<(String, EnumValue)>,
 }
 
 /// Which registration of an enum declaration runs, with the declaration's

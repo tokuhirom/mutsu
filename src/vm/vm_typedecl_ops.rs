@@ -23,6 +23,20 @@ fn parent_spelling<'a>(spellings: &'a [(String, String)], qualified: &str) -> Op
         .map(|(_, written)| written.as_str())
 }
 
+/// The first trait of a class or role declaration that only a
+/// `trait_mod:<is>` candidate of the program can apply. With no candidate,
+/// rakudo takes `is NAME(ARG)` for an unknown parent. Rakudo's own candidates
+/// for `hidden`, `rw` and `implementation-detail` accept an argument.
+// Cost: O(t), t = traits on the declaration.
+fn user_type_trait(traits: &crate::opcode::DeclTraits) -> Option<&str> {
+    traits.iter().map(|(name, _)| name.as_str()).find(|name| {
+        !name.starts_with("__")
+            && !matches!(*name, "hidden" | "implementation-detail" | "rw")
+            && !crate::runtime::native_decl::is_native_type_trait(name)
+            && !crate::runtime::array_type_trait::is_array_type_trait(name)
+    })
+}
+
 impl Interpreter {
     // Cost: O(n + h), n = declarations and metadata in the selected plan, h = user-defined hooks
     // run during registration.
@@ -166,7 +180,16 @@ impl Interpreter {
             if *is_my && !name.as_str().is_empty() {
                 self.save_lexical_type_binding_for_scope_exit(name.as_str());
             }
-            let result = loan_env!(
+            let shell_package = (!*is_my)
+                .then(|| self.types.enum_shell_values.get(decl_id))
+                .flatten()
+                .map(|shell| shell.package.clone());
+            let saved_package = shell_package.map(|package| {
+                let saved = self.current_package();
+                self.set_current_package(package);
+                saved
+            });
+            let registered = loan_env!(
                 self,
                 register_enum_decl(
                     name.as_str(),
@@ -180,7 +203,17 @@ impl Interpreter {
                         EnumSite::Package(*decl_id)
                     },
                 )
-            )?;
+            );
+            // The type's key is the one the shell gave it too.
+            let type_key = self.types.enum_storage_key(
+                self.enum_registry_key(name.as_str()),
+                *is_my,
+                *decl_id,
+            );
+            if let Some(saved) = saved_package {
+                self.set_current_package(saved);
+            }
+            let result = registered?;
             // A `my enum` is lexical: its type name and every variant name die
             // with the enclosing block, so record them the way `DeclareVar`
             // records a `my $x`. Block exit otherwise propagated the variant
@@ -202,17 +235,12 @@ impl Interpreter {
             }
             // Store language revision metadata from the version captured at parse time
             if !name.as_str().is_empty() {
-                let key = self.types.enum_storage_key(
-                    self.enum_registry_key(name.as_str()),
-                    *is_my,
-                    *decl_id,
-                );
                 self.types
-                    .store_language_revision_from_version(&key, language_version);
+                    .store_language_revision_from_version(&type_key, language_version);
                 // The spelling's type-only key, as for a `my class`: a closure
                 // of the scope reads the type by it.
                 if *is_my {
-                    self.bind_lexical_type_keys(&key, &[name.as_str()]);
+                    self.bind_lexical_type_keys(&type_key, &[name.as_str()]);
                 }
             }
             // Push the enum's Map value. In expression position — `my $e = enum Foo
@@ -1400,6 +1428,13 @@ impl Interpreter {
                 let has_trait_mod = !traits_ran_in_shell
                     && (self.has_registry_or_lexical_trait_mod("trait_mod:<is>")
                         || self.has_any_trait_mod_is());
+                if !has_trait_mod
+                    && !traits_ran_in_shell
+                    && let Some(unknown) = user_type_trait(custom_traits)
+                {
+                    self.rollback_deferred_trait_class_decl(deferred_trait_rollback);
+                    return Err(self.types.unknown_parent_error(&storage_name, unknown));
+                }
                 if has_trait_mod && (!custom_traits.is_empty() || !deferred_traits.is_empty()) {
                     let type_obj = Value::package(Symbol::intern(&storage_name));
                     // Dispatch explicitly parsed custom traits (with args)
@@ -1464,11 +1499,6 @@ impl Interpreter {
                             Err(err) => return Err(err),
                         }
                     }
-                } else if !traits_ran_in_shell
-                    && let Some(unknown) = unknown_valued_trait(custom_traits)
-                {
-                    self.rollback_deferred_trait_class_decl(deferred_trait_rollback);
-                    return Err(self.types.unknown_parent_error(&storage_name, unknown));
                 }
                 // Raku desugars `is Parent` to `trait_mod:<is>($type, Parent)`; when a
                 // KNOWN-class parent matches a *typed* user candidate
@@ -2245,14 +2275,16 @@ impl Interpreter {
                     .registry()
                     .nested_shell_traits_applied
                     .contains(decl_id);
-            let has_trait_mod = (!pass.hoisted || pass.hoisted_nested)
-                && !traits_already_ran
-                && self.has_registry_or_lexical_trait_mod("trait_mod:<is>");
-            if (!pass.hoisted || pass.hoisted_nested) && *decl_id != 0 {
-                self.types
-                    .registry_mut()
-                    .nested_shell_traits_applied
-                    .insert(*decl_id);
+            let traits_run_here = (!pass.hoisted || pass.hoisted_nested) && !traits_already_ran;
+            let has_trait_mod =
+                traits_run_here && self.has_registry_or_lexical_trait_mod("trait_mod:<is>");
+            let untaken_trait = (traits_run_here && !has_trait_mod)
+                .then(|| user_type_trait(custom_traits))
+                .flatten();
+            if let Some(unknown) = untaken_trait
+                && !self.has_any_trait_mod_is()
+            {
+                return Err(self.types.unknown_parent_error(&qualified_name, unknown));
             }
             if has_trait_mod && (!custom_traits.is_empty() || !role_deferred.is_empty()) {
                 let type_obj = Value::package(Symbol::intern(&qualified_name));
@@ -2298,8 +2330,15 @@ impl Interpreter {
                         Err(err) => return Err(err),
                     }
                 }
-            } else if let Some(unknown) = unknown_valued_trait(custom_traits) {
-                return Err(self.types.unknown_parent_error(&qualified_name, unknown));
+            }
+            // Traits that were refused in the shell, or whose candidate is
+            // declared in the same code, are left to the declaration in place.
+            if (!pass.hoisted || (pass.hoisted_nested && untaken_trait.is_none())) && *decl_id != 0
+            {
+                self.types
+                    .registry_mut()
+                    .nested_shell_traits_applied
+                    .insert(*decl_id);
             }
 
             // A role declared inside a routine closes over that routine's
@@ -2467,30 +2506,4 @@ impl Interpreter {
             Err(RuntimeError::new("RegisterSubset expects SubsetDecl"))
         }
     }
-}
-
-/// The first `is NAME(value)` of a class or role that no core trait answers to:
-/// without a `trait_mod:<is>` to take it, `NAME` is an unknown parent.
-// Cost: O(t), t = traits.
-fn unknown_valued_trait(
-    custom_traits: &[(String, Option<crate::opcode::DeclTraitArg>)],
-) -> Option<&str> {
-    const CORE: [&str; 7] = [
-        "export",
-        "rw",
-        "hidden",
-        "repr",
-        "implementation-detail",
-        "DEPRECATED",
-        "ok",
-    ];
-    custom_traits
-        .iter()
-        .filter(|(name, value)| value.is_some() && !name.starts_with("__"))
-        .map(|(name, _)| name.as_str())
-        .find(|name| {
-            !CORE.contains(name)
-                && !crate::runtime::native_decl::is_native_type_trait(name)
-                && !crate::runtime::array_type_trait::is_array_type_trait(name)
-        })
 }

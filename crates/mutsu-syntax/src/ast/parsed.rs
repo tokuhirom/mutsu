@@ -555,7 +555,7 @@ impl Assign {
 
 /// Where a block was written: the block (from `->` when pointy), its braces and
 /// its statements. See [`ParsedBlock`].
-#[derive(Debug, Clone, Copy, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, Default, Hash, serde::Serialize, serde::Deserialize)]
 pub struct BlockSpans {
     pub span: SrcSpan,
     pub blockoid: SrcSpan,

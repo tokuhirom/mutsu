@@ -411,6 +411,7 @@ impl Interpreter {
             | OpCode::IndexAssignGeneric { .. }
             | OpCode::LeaveGuard { .. }
             | OpCode::LoopExitGuard { .. }
+            | OpCode::MainlineStart
             | OpCode::MakeAnonSub(..)
             | OpCode::MakeAnonSubParams(..)
             | OpCode::MakeBlockClosure(..)

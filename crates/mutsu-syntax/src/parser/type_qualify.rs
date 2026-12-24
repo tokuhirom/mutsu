@@ -32,7 +32,7 @@ pub fn qualify_program(stmts: &mut [Stmt]) {
     for stmt in stmts.iter() {
         decls.visit_stmt(stmt);
     }
-    if !decls.opens_package && !decls.block_use && !decls.shadows_core {
+    if !decls.opens_package && !decls.block_use && !decls.shadows_core && !decls.lexical_class {
         return;
     }
     let mut pass = Qualify {
@@ -40,6 +40,7 @@ pub fn qualify_program(stmts: &mut [Stmt]) {
         local_names: &decls.local_names,
         packages: Vec::new(),
         scopes: Vec::new(),
+        lexical_classes: Vec::new(),
         pinned: Vec::new(),
     };
     let later = later_core_types(stmts, true);
@@ -61,6 +62,9 @@ pub struct UnitQualify {
     local_names: HashSet<String>,
     /// Per top-level statement, the core-named `my` types a later one declares.
     later: Vec<HashSet<String>>,
+    /// The `my` classes and roles of the statements so far
+    /// ([`Qualify::lexical_classes`]).
+    lexical_classes: HashMap<String, String>,
     /// The `unit` packages an earlier statement opened: they hold the rest of
     /// the unit.
     open_units: Vec<Option<&'static str>>,
@@ -74,6 +78,7 @@ impl UnitQualify {
             declared: HashSet::new(),
             local_names: HashSet::new(),
             later: later_core_types(top, true),
+            lexical_classes: HashMap::new(),
             open_units: Vec::new(),
         }
     }
@@ -90,10 +95,18 @@ impl UnitQualify {
         self.declared.extend(decls.declared);
         self.local_names.extend(decls.local_names);
         let pinned = self.later.get(index).cloned().unwrap_or_default();
+        if self.open_units.is_empty() {
+            // A stub's site names the class its definition completes.
+            for (name, storage) in lexical_classes(std::slice::from_ref(stmt)) {
+                self.lexical_classes.entry(name).or_insert(storage);
+            }
+        }
         if self.open_units.is_empty()
             && !decls.opens_package
             && !decls.block_use
             && !decls.shadows_core
+            && !decls.lexical_class
+            && self.lexical_classes.is_empty()
             && pinned.is_empty()
         {
             return;
@@ -103,9 +116,11 @@ impl UnitQualify {
             local_names: &self.local_names,
             packages: self.open_units.clone(),
             scopes: vec![HashMap::new()],
+            lexical_classes: vec![std::mem::take(&mut self.lexical_classes)],
             pinned: vec![pinned],
         };
         pass.visit_stmt_mut(stmt);
+        self.lexical_classes = pass.lexical_classes.swap_remove(0);
         // A `unit` package the statement opened stays open for the ones after it.
         self.open_units = pass
             .packages
@@ -200,6 +215,45 @@ fn lexical_type(stmt: &Stmt, global: bool) -> Option<&str> {
     }
 }
 
+/// The name and declaration id of a `my` class or role.
+fn lexical_class(stmt: &Stmt) -> Option<(&str, u64)> {
+    match stmt {
+        Stmt::ClassDecl {
+            name,
+            is_lexical: true,
+            decl_id,
+            ..
+        }
+        | Stmt::RoleDecl {
+            name,
+            is_lexical: true,
+            decl_id,
+            ..
+        } if *decl_id != 0 => Some((name.as_str(), *decl_id)),
+        _ => None,
+    }
+}
+
+/// The `my` classes and roles `body` declares: source name to the storage name
+/// the run time registers them by outside a package (ADR-0047). A stub and its
+/// definition are one class, which the stub's site names.
+// Cost: O(n), n = statements of `body`.
+fn lexical_classes(body: &[Stmt]) -> HashMap<String, String> {
+    let mut classes = HashMap::new();
+    let mut pending: Vec<&Stmt> = body.iter().rev().collect();
+    while let Some(stmt) = pending.pop() {
+        if let crate::ast::sequence!(inner) = stmt {
+            // A traited declaration is wrapped with its metadata.
+            pending.extend(inner.iter().rev());
+        } else if let Some((name, id)) = lexical_class(stmt) {
+            classes
+                .entry(name.to_string())
+                .or_insert_with(|| format!("{name}\u{0}{id}"));
+        }
+    }
+    classes
+}
+
 /// For each statement of `body`, the names of core types that a `my` type
 /// declared at a later statement of `body` takes over.
 // Cost: O(n), n = statements of `body`.
@@ -267,6 +321,8 @@ struct PackageTypes<'a> {
     /// A `my` type takes the name of a core type (`my class DateTime is
     /// DateTime`), so type positions before it must keep the core meaning.
     shadows_core: bool,
+    /// A `my` class or role was seen ([`Qualify::lexical_classes`]).
+    lexical_class: bool,
     depth: usize,
     /// Routine bodies being walked. An `enum` or `subset` written inside one
     /// is that routine's lexical (the run time registers it under its bare
@@ -293,6 +349,7 @@ impl<'a> Visit<'a> for PackageTypes<'a> {
         }
         let is_routine = matches!(stmt, Stmt::SubDecl { .. } | Stmt::MethodDecl { .. });
         self.routine_depth += usize::from(is_routine);
+        self.lexical_class |= lexical_class(stmt).is_some();
         if let Some(name) = lexical_type(stmt, global) {
             self.local_names.insert(name.to_string());
             self.shadows_core |= is_core_type(name);
@@ -333,6 +390,12 @@ struct Qualify<'d> {
     /// the `my` classes it declares inside a package, under the storage name
     /// the run time registers them by (`Pkg::Name\u{0}<decl-id>`, ADR-0047).
     scopes: Vec<HashMap<String, String>>,
+    /// The `my` classes and roles each open statement list outside any package
+    /// declares, by source name, under their storage name. Only the target of
+    /// a coercion type (`Foo()`) is spelled by it: the coercion runs in the
+    /// scope of the caller, where another `my class Foo` may be the nearer one
+    /// (#23595).
+    lexical_classes: Vec<HashMap<String, String>>,
     /// Per open statement list, the core-named `my` types declared at a
     /// LATER statement than the one being visited. A type position names the
     /// scope as it stands where it is written, so it keeps the core type and
@@ -378,8 +441,15 @@ impl Qualify<'_> {
                 }
             }
         }
+        let classes = if self.packages.is_empty() {
+            lexical_classes(body.as_ref())
+        } else {
+            HashMap::new()
+        };
         self.scopes.push(scope);
+        self.lexical_classes.push(classes);
         f(self, body);
+        self.lexical_classes.pop();
         self.scopes.pop();
     }
 
@@ -454,6 +524,16 @@ impl Qualify<'_> {
         None
     }
 
+    /// The storage name of the innermost `my` class or role `name` in scope.
+    // Cost: O(s), s = open statement lists.
+    fn resolve_lexical_class(&self, name: &str) -> Option<String> {
+        self.lexical_classes
+            .iter()
+            .rev()
+            .find_map(|scope| scope.get(name))
+            .cloned()
+    }
+
     /// Whether an open package declares `name` as a package type: a stub
     /// `role Variable { ... }` that a later `my role Variable { }` completes
     /// names the package's type, not the core one (Build::Graph, #21778).
@@ -508,10 +588,13 @@ impl Qualify<'_> {
             let word = &spelling[start..end];
             // A smiley (`:D`) or a type capture (`::T`) follows a colon.
             let after_colon = start > 0 && bytes[start - 1] == b':';
-            match (!after_colon && !word.contains("::"))
-                .then(|| resolve(self, word))
-                .flatten()
-            {
+            let bare = !after_colon && !word.contains("::");
+            let class = || {
+                (spelling[end..].starts_with('('))
+                    .then(|| self.resolve_lexical_class(word))
+                    .flatten()
+            };
+            match bare.then(|| resolve(self, word).or_else(class)).flatten() {
                 Some(q) => {
                     out.push_str(&q);
                     changed = true;

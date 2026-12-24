@@ -25,22 +25,26 @@ fn table() -> &'static HashMap<&'static str, char> {
     })
 }
 
-/// The code point a numeric item spells: decimal, `0x`, `0o` or `0b`.
+/// The code point a numeric item spells, as `val` reads an integer: blanks
+/// around it, a `+`, `0x`, `0o`, `0b` or `0d`, and `_` between digits.
 // Cost: O(n), n = length of the item.
 fn number(item: &str) -> Option<char> {
-    let (digits, radix) = if let Some(d) = item.strip_prefix("0x") {
-        (d, 16)
-    } else if let Some(d) = item.strip_prefix("0o") {
-        (d, 8)
-    } else if let Some(d) = item.strip_prefix("0b") {
-        (d, 2)
-    } else {
-        (item, 10)
-    };
-    if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
-        return None;
+    let item = item.trim();
+    let item = item.strip_prefix('+').unwrap_or(item);
+    let (digits, radix) = [("0x", 16), ("0o", 8), ("0b", 2), ("0d", 10)]
+        .into_iter()
+        .find_map(|(prefix, radix)| Some((item.strip_prefix(prefix)?, radix)))
+        .unwrap_or((item, 10));
+    let mut code: u32 = 0;
+    for group in digits.split('_') {
+        if group.is_empty() {
+            return None;
+        }
+        for c in group.chars() {
+            code = code.checked_mul(radix)?.checked_add(c.to_digit(radix)?)?;
+        }
     }
-    char::from_u32(u32::from_str_radix(digits, radix).ok()?)
+    char::from_u32(code)
 }
 
 /// The key and value of the pair an entity `item` becomes.

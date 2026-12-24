@@ -440,11 +440,10 @@ impl Interpreter {
                         let last = &seeds[seeds.len() - 3..];
                         if (gaps[0] - gaps[1]).abs() < 1e-12 {
                             SeqMode::Arithmetic(gaps[1])
-                        } else if endpoint.is_none() {
-                            // An endless sequence still hands out its seeds.
-                            SeqMode::Undeducible(last.to_vec())
                         } else {
-                            return Err(sequence_deduction_error(last));
+                            // An endless sequence still hands out its seeds,
+                            // and a seed may be the end of another.
+                            SeqMode::Undeducible(last.to_vec())
                         }
                     }
                 } else {

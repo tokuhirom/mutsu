@@ -217,6 +217,8 @@ pub fn word_list_end(input: &str, open: &str, close: &str) -> Option<usize> {
 
 pub fn find_quote_word_close(input: &str, open: &str, close: &str) -> Option<usize> {
     let mut i = 0usize;
+    // The first closer read as a hyper operator.
+    let mut hyper: Option<usize> = None;
     let mut quoted_by: Option<char> = None;
     // A backslash takes the next character out of the text's syntax, inside a
     // quote and outside one (`«\"»`, `«a\»b»`).
@@ -250,6 +252,13 @@ pub fn find_quote_word_close(input: &str, open: &str, close: &str) -> Option<usi
                 .strip_prefix(close)
                 .is_some_and(|after| close == ">>" && after.starts_with('>'))
         {
+            // `«@a».abs()»`: a hyper call of the variable before it, when
+            // another closer ends the list.
+            if hyper_call_in_words(&input[..i], &rest[close.len()..]) {
+                hyper.get_or_insert(i);
+                i += close.len();
+                continue;
+            }
             return Some(i);
         }
         if quoted_by.is_none() && rest.starts_with("#`") {
@@ -301,7 +310,25 @@ pub fn find_quote_word_close(input: &str, open: &str, close: &str) -> Option<usi
         }
         i += ch_len;
     }
-    None
+    hyper
+}
+
+/// Whether a closer between `before` and `after` is the hyper operator of a
+/// method call on an interpolated variable: `@a».abs(`.
+// Cost: O(k), k = lengths of the variable's and the method's names.
+fn hyper_call_in_words(before: &str, after: &str) -> bool {
+    let is_name = |c: char| c.is_alphanumeric() || matches!(c, '_' | '-');
+    let before = before.strip_suffix("[]").unwrap_or(before);
+    let variable = before.trim_end_matches(is_name);
+    let name = &before[variable.len()..];
+    let Some(method) = after.strip_prefix('.') else {
+        return false;
+    };
+    let call = method.trim_start_matches(is_name);
+    name.starts_with(|c: char| c.is_alphabetic() || c == '_')
+        && variable.ends_with(['@', '$', '%'])
+        && call.len() < method.len()
+        && call.starts_with('(')
 }
 
 /// Find the closing `>` for `<...>`, handling nested `<>` pairs

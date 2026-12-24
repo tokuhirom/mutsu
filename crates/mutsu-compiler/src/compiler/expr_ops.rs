@@ -736,6 +736,17 @@ impl Compiler {
             });
             return;
         };
+        // `a RX= b` is `b X= a`: the assignment under the cross, with both its
+        // sides swapped back.
+        if meta == "R" && matches!(op, "X=" | "Z=") {
+            let list = &op[..1];
+            return self.compile_expr(&Expr::MetaOp {
+                meta: list.to_string(),
+                op: "RR=".to_string(),
+                left: Box::new(right.clone()),
+                right: Box::new(left.clone()),
+            });
+        }
         // List-associative chaining for X/Z: `a X b X c` is a single n-ary
         // cross/zip producing flat n-tuples, not left-nested pairs. Collect a
         // chain of identical (meta, op) MetaOps into one flat operand list and

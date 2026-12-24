@@ -1,5 +1,6 @@
 use super::*;
 use crate::symbol::Symbol;
+use super::declarator_docs::LineDoc;
 
 /// The parameterized type an Array or Hash with element-type metadata
 /// answers to `.WHAT` (`Array[Int]`, `Hash[Int,Str]`), from metadata that
@@ -53,6 +54,22 @@ pub(crate) fn embedded_container_type_name(target: &Value) -> Option<String> {
     match info.declared_type.clone() {
         Some(declared) => Some(declared),
         None => parameterized_container_name(target, &info),
+    }
+}
+
+/// Whether `target` is one candidate of a multi rather than its dispatcher.
+// Cost: O(1).
+fn is_multi_candidate(target: &Value) -> bool {
+    match target.view() {
+        ValueView::Sub(sub_data) => {
+            sub_data.env.get("__mutsu_multi_index").is_some()
+                || sub_data.env.get("__mutsu_lookup_candidate_idx").is_some()
+        }
+        ValueView::Instance { attributes, .. } => attributes
+            .as_map()
+            .get("__mutsu_lookup_candidate_idx")
+            .is_some(),
+        _ => false,
     }
 }
 
@@ -844,16 +861,8 @@ impl Interpreter {
             return Ok(why.clone());
         }
         // Return declarator doc comment attached to this type/package/sub
-        let keys: Vec<String> = match target.view() {
-            // A lexical type's storage name (`TC\0<decl_id>`) is documented
-            // under the name it was declared with.
-            ValueView::Package(name) => {
-                let storage = name.resolve();
-                match storage.split_once('\u{0}') {
-                    Some((declared, _)) => vec![storage.clone(), declared.to_string()],
-                    None => vec![storage],
-                }
-            }
+        let mut keys: Vec<String> = match target.view() {
+            ValueView::Package(name) => vec![name.resolve()],
             ValueView::Instance {
                 class_name,
                 attributes,
@@ -1067,6 +1076,13 @@ impl Interpreter {
             }
             _ => vec![],
         };
+        // A lexical type, and what it declares, is documented under the name
+        // it was declared with.
+        let declared: Vec<String> = keys
+            .iter()
+            .filter_map(|key| declarator_docs::declared_key(key))
+            .collect();
+        keys.extend(declared);
         // A routine declared in a loaded module is documented by that module's
         // table, not by the running unit's: same-named declarations of the
         // two (`&inc`) are different declarations (#12037).
@@ -1079,18 +1095,77 @@ impl Interpreter {
         {
             return Ok(pod);
         }
-        // A sub of the running unit is documented by the comment on its own
-        // declaration: a same-named sub (or multi candidate) of a sibling
+        // A routine of the running unit, or a parameter of one, is documented
+        // by the comment on its own declaration: a same-named one of a sibling
         // block files its comment under the same key, so the key alone picks
         // the wrong one (CommandLine::Usage's per-block `multi my-main`).
-        if let ValueView::Sub(sub_data) = target.view()
-            && declaring_unit == Some(crate::runtime::main_unit())
-            && let Some(pod) = self.declaration_line_why(&sub_data, target)
-        {
-            return Ok(pod);
+        let (line, is_param) = match target.view() {
+            ValueView::Sub(sub_data)
+                if declaring_unit == Some(crate::runtime::main_unit())
+                    && !sub_data.name.is_empty() =>
+            {
+                (sub_data.source_line.map(|line| line as usize), false)
+            }
+            ValueView::Instance { class_name, .. }
+                if crate::sym_in!(class_name, "Method" | "Submethod" | "Regex") =>
+            {
+                (declarator_docs::line_attribute(target, "line"), false)
+            }
+            // A routine by its name alone: a regex, or the dispatcher of a
+            // multi, which has the line of its first candidate.
+            ValueView::Routine { package, name, .. } => {
+                let (line, file) = self.routine_decl_location(package.as_str(), name.as_str());
+                let file = file.map(|file| Symbol::intern(&file));
+                let here = self.io.unit_of_source_sym(file) == crate::runtime::main_unit();
+                (line.filter(|_| here).map(|line| line as usize), false)
+            }
+            _ => (declarator_docs::owner_line(target), true),
+        };
+        let mut in_running_unit = true;
+        // The dispatcher of a multi, which is built with no line of its own,
+        // has no comment but its `proto`'s. (A sub built from a tree has no
+        // line either, and neither has its comment.)
+        let mut only_proto = matches!(target.view(), ValueView::Sub(sub_data)
+            if sub_data.source_line.is_none() && !sub_data.name.is_empty());
+        if let Some(line) = line.filter(|line| *line > 0) {
+            match self.declarator_docs.doc_on_line(line, |c| match c.kind {
+                DocDeclKind::Param => is_param && keys.contains(&c.key),
+                DocDeclKind::Sub | DocDeclKind::GrammarRule => {
+                    !is_param && keys.contains(&c.wherefore_name)
+                }
+                _ => false,
+            }) {
+                LineDoc::Documented(at) => {
+                    // A candidate's comment is not of the dispatcher, which
+                    // reads the same name and line.
+                    let of_candidate =
+                        self.declarator_docs.doc_comment_list[at].key.contains("/multi.");
+                    if of_candidate && !is_multi_candidate(target) {
+                        only_proto = true;
+                    } else {
+                        return Ok(self.listed_doc_why(at, target));
+                    }
+                }
+                LineDoc::Undocumented if declaring_unit.is_some() => return Ok(Value::NIL),
+                LineDoc::Undocumented if matches!(target.view(), ValueView::Routine { .. }) => {
+                    only_proto = true;
+                }
+                // It may still be of a loaded module, which names no file here.
+                LineDoc::Undocumented => in_running_unit = false,
+                LineDoc::Unknown => {}
+            }
         }
         // Try to find matching doc comment, checking cache first for each key
-        for key in keys.iter().cloned() {
+        for key in keys.iter().filter(|_| in_running_unit).cloned() {
+            if only_proto
+                && self
+                    .declarator_docs
+                    .doc_comments
+                    .get(&key)
+                    .is_none_or(|doc| !doc.is_proto && doc.line != 0)
+            {
+                continue;
+            }
             if let Some(cached) = self.declarator_docs.why_cache.get(&key) {
                 return Ok(cached.clone());
             }
@@ -1133,50 +1208,18 @@ impl Interpreter {
         Some(pod)
     }
 
-    /// `.WHY` of a sub of the running unit, from the routine comment whose
-    /// declaration starts on the sub's own line, when more than one comment
-    /// is filed under its name. `None` when the name is documented once (the
-    /// keyed lookup answers that) or no comment starts on that line.
-    // Cost: O(c + |doc|), c = declarator comments of the unit.
-    fn declaration_line_why(
-        &mut self,
-        sub_data: &crate::value::SubData,
-        target: &Value,
-    ) -> Option<Value> {
-        let line = usize::try_from(sub_data.source_line?).ok()?;
-        if line == 0 || sub_data.name.is_empty() {
-            return None;
+    /// The declarator block of the comment at `at` in `doc_comment_list`, the
+    /// same object however often it is asked for.
+    // Cost: O(|doc|).
+    fn listed_doc_why(&mut self, at: usize, target: &Value) -> Value {
+        let cache_key = format!("\u{0}{at}");
+        if let Some(cached) = self.declarator_docs.why_cache.get(&cache_key) {
+            return cached.clone();
         }
-        let wherefore = format!("&{}", sub_data.name.resolve());
-        let mut named = self.declarator_docs.doc_comment_list.iter().filter(|c| {
-            c.kind == crate::decl_doc::DocDeclKind::Sub
-                && !c.is_anonymous
-                && c.wherefore_name == wherefore
-        });
-        let first = named.next()?;
-        let mut others = named.peekable();
-        others.peek()?;
-        let comment = std::iter::once(first)
-            .chain(others)
-            .find(|c| c.line == line)?;
-        // A multi candidate's comment documents the candidate, not the
-        // family's dispatcher, which reads the same name and line.
-        let is_candidate = sub_data.env.get("__mutsu_multi_index").is_some()
-            || sub_data.env.get("__mutsu_lookup_candidate_idx").is_some();
-        if comment.key.contains("/multi.") != is_candidate {
-            return None;
-        }
-        let doc = comment.doc.clone();
-        if let Some(cached) = self.declarator_docs.why_object_cache.get(&sub_data.id) {
-            return Some(cached.clone());
-        }
-        let pod = make_pod_declarator(&doc, target.clone());
-        self.declarator_docs
-            .why_object_cache
-            .insert(sub_data.id, pod.clone());
-        Some(pod)
+        let pod = make_pod_declarator(&self.declarator_docs.doc_comment_list[at].doc, target.clone());
+        self.declarator_docs.why_cache.insert(cache_key, pod.clone());
+        pod
     }
-
 
     /// Dispatch .^name method
     pub(crate) fn dispatch_caret_name(&mut self, target: &Value) -> Result<Value, RuntimeError> {

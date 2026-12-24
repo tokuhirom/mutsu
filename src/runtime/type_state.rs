@@ -255,7 +255,7 @@ pub(crate) struct TypeState {
     pub(crate) poisoned_enum_aliases: std::sync::Arc<HashMap<String, String>>,
     /// The variants of each `our` enum installed ahead of the code that
     /// declares it, by `decl_id`: the declaration does not compute them again.
-    pub(crate) enum_shell_values: std::sync::Arc<HashMap<u64, Vec<(String, EnumValue)>>>,
+    pub(crate) enum_shell_values: std::sync::Arc<HashMap<u64, super::registration_sub::EnumShell>>,
     /// Per-scope stack of bare enum names introduced, for cleanup on scope exit.
     pub(crate) enum_scope_names: Vec<Vec<(String, u64)>>,
     /// Fully-qualified names of `my`-scoped classes/subs inside packages.

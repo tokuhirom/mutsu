@@ -1876,7 +1876,7 @@ pub struct Compiler {
     call_result_methods: std::collections::HashMap<String, Expr>,
     /// The invocant temporaries of `$o.m ~~ s///` whose fallback form is being
     /// compiled (`expr_call_result`).
-    subst_invocants: std::collections::HashSet<String>,
+    subst_invocants: std::collections::HashMap<String, Expr>,
     /// ADR-0059: when true we are compiling the operand of `return-rw`, i.e. an
     /// expression that denotes a *storage location* the routine is handing to
     /// its caller, not a value. Every subscript on the path to that location is
@@ -6630,7 +6630,10 @@ impl Compiler {
                 };
                 let sunk_tail = self.unit_tail_sinks
                     && matches!(stmt, Stmt::Expr(_) | Stmt::Call { .. } | Stmt::Block(_));
-                if is_last && !sunk_tail {
+                // `also is TRAIT;` of a unit package applies a trait; it has no value.
+                let declares_trait =
+                    self.in_unit_package && crate::parser::stmt_also_is(stmt).is_some();
+                if is_last && !sunk_tail && !declares_trait {
                     match stmt {
                         Stmt::Expr(expr) => {
                             // Tail expression becomes the body value -> escapes.

@@ -91,6 +91,9 @@ Follow the [`cut-release`](../.agents/skills/cut-release/SKILL.md) skill. Who do
    passed. The Docker image does not wait for this approval; it is published from the tag directly.
 5. **The session** verifies the release (the skill's step 6) and completes the record under
    `docs/releases/`.
+6. **The user** edits the release notes when they need it, for a known issue for example: a session is
+   not permitted to edit a GitHub Release, so it hands over the text. The generated notes stop at
+   125,000 characters, so a cycle with many pull requests loses the end of the list.
 
 ## 4. After the release: merge the post branch back
 

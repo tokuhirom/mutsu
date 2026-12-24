@@ -445,6 +445,9 @@ impl Interpreter {
             && let Some((qualifier, actual_method)) =
                 super::methods_qualified::split_method_qualifier_last(method)
         {
+            // `my class A` is registered under a name of its own.
+            let qualifier = self.lexical_env_remap_name(qualifier);
+            let qualifier = qualifier.as_str();
             // First try explicit method resolution
             if let Some(method_def) =
                 self.resolve_method(qualifier, actual_method, &method_args, &target)?

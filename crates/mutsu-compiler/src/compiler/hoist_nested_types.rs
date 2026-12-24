@@ -29,7 +29,8 @@
 
 use super::Compiler;
 use crate::ast::{Expr, NestedTypeShell, Stmt};
-use crate::ast_visit::{Visit, walk_stmt};
+use crate::ast_visit::{NameKind, Visit, walk_expr, walk_stmt};
+use std::collections::HashSet;
 
 /// Collects class/role declarations nested in code, each with the packages
 /// enclosing it.
@@ -45,6 +46,9 @@ struct NestedTypeDecls {
     /// Whether an enclosing class is itself declared inside code, so the body
     /// that would install this class's `our` routines may never run.
     in_shell_class: bool,
+    /// The names declared so far inside code, without their sigils: a value
+    /// that reads one is only known when that code runs.
+    code_names: HashSet<String>,
     found: Vec<NestedTypeShell>,
 }
 
@@ -58,6 +62,31 @@ impl NestedTypeDecls {
         walk_stmt(self, stmt);
         self.in_code = saved;
         self.packages.pop();
+    }
+
+    /// Whether a value of an enum reads a name declared inside code.
+    // Cost: O(n), n = size of the values.
+    fn reads_code_name(&self, variants: &[(String, Option<Expr>)]) -> bool {
+        struct Reads<'a> {
+            names: &'a HashSet<String>,
+            found: bool,
+        }
+        impl<'ast> Visit<'ast> for Reads<'_> {
+            fn visit_name(&mut self, name: &str, _kind: NameKind) {
+                self.found |= self.names.contains(bare(name));
+            }
+        }
+        if self.code_names.is_empty() {
+            return false;
+        }
+        let mut reads = Reads {
+            names: &self.code_names,
+            found: false,
+        };
+        for value in variants.iter().filter_map(|(_, value)| value.as_ref()) {
+            reads.visit_expr(value);
+        }
+        reads.found
     }
 
     fn record(&mut self, stmt: &Stmt) {
@@ -131,9 +160,14 @@ impl<'ast> Visit<'ast> for NestedTypeDecls {
             }
             Stmt::Package { name, .. } => self.walk_package(&name.resolve(), stmt),
             Stmt::EnumDecl {
-                name, is_my: false, ..
+                name,
+                is_my: false,
+                variants,
+                ..
             } if (self.in_code || self.in_shell_class) && !name.as_str().is_empty() => {
-                self.record(stmt);
+                if !self.reads_code_name(variants) {
+                    self.record(stmt);
+                }
             }
             // Transparent groupings: they open no scope that runs later.
             Stmt::SetLine(..) | crate::ast::sequence!(_) => walk_stmt(self, stmt),
@@ -144,6 +178,22 @@ impl<'ast> Visit<'ast> for NestedTypeDecls {
             }
         }
     }
+
+    fn visit_name(&mut self, name: &str, kind: NameKind) {
+        let declares = matches!(
+            kind,
+            NameKind::VarDecl | NameKind::Param | NameKind::BlockParam | NameKind::SubDecl
+        );
+        if declares && (self.in_code || self.in_shell_class) {
+            self.code_names.insert(bare(name).to_string());
+        }
+    }
+}
+
+/// A variable's name without its sigil.
+// Cost: O(1).
+fn bare(name: &str) -> &str {
+    name.trim_start_matches(['$', '@', '%', '&', '\\'])
 }
 
 /// The non-lexical classes and roles declared inside code anywhere in one
@@ -154,6 +204,7 @@ pub fn nested_type_decls(stmt: &Stmt) -> Vec<NestedTypeShell> {
         packages: Vec::new(),
         in_code: false,
         in_shell_class: false,
+        code_names: HashSet::new(),
         found: Vec::new(),
     };
     collector.visit_stmt(stmt);
@@ -168,6 +219,16 @@ fn our_subs_of(decl: &Stmt) -> Option<Stmt> {
     let (Stmt::ClassDecl { name, body, .. } | Stmt::Package { name, body, .. }) = decl else {
         return None;
     };
+    // A routine of a package calls the package's private ones, which only the
+    // package's own body binds.
+    if matches!(decl, Stmt::Package { .. })
+        && body.iter().any(|stmt| {
+            matches!(stmt, Stmt::SubDecl { scope, is_export: false, .. }
+                if *scope != crate::ast::SubScope::Our)
+        })
+    {
+        return None;
+    }
     let subs: Vec<Stmt> = body
         .iter()
         .filter(|stmt| match stmt {
@@ -200,14 +261,25 @@ fn our_subs_of(decl: &Stmt) -> Option<Stmt> {
 /// effect and reads no variable.
 // Cost: O(n), n = size of `expr`.
 fn is_plain_value(expr: &Expr) -> bool {
-    match expr {
-        Expr::Literal(_) => true,
-        Expr::Spelled(spelled) => is_plain_value(&spelled.expr),
-        Expr::ArrayLiteral(items) => items.iter().all(is_plain_value),
-        Expr::Unary { expr, .. } => is_plain_value(expr),
-        Expr::Binary { left, right, .. } => is_plain_value(left) && is_plain_value(right),
-        _ => false,
+    struct Plain(bool);
+    impl<'ast> Visit<'ast> for Plain {
+        fn visit_expr(&mut self, expr: &'ast Expr) {
+            self.0 &= matches!(
+                expr,
+                Expr::Literal(_)
+                    | Expr::Spelled(_)
+                    | Expr::ArrayLiteral(_)
+                    | Expr::Unary { .. }
+                    | Expr::Binary { .. }
+            );
+            if self.0 {
+                walk_expr(self, expr);
+            }
+        }
     }
+    let mut plain = Plain(true);
+    plain.visit_expr(expr);
+    plain.0
 }
 
 impl Compiler {

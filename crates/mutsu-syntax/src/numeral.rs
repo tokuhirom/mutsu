@@ -35,7 +35,7 @@ pub fn parse_numeral(text: &str) -> Result<Literal, NumeralError> {
     if let Some(number) = short_decimal(&body[start..]) {
         return Ok(number);
     }
-    if let Some((n, d)) = crate::ucd::numeric::vulgar_fraction_word(&body[start..]) {
+    if let Some((n, d)) = crate::ucd::numeric::vulgar_fraction_word(text) {
         return Ok(Literal::rat(n, d));
     }
     let mut reader = Reader {
