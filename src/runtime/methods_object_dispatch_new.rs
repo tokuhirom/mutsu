@@ -2136,7 +2136,20 @@ impl Interpreter {
                             _ => None,
                         })
                         .collect();
-                    for (declaring_class, attr) in per_class_attrs.iter().cloned() {
+                    // The most-derived declaration's copy *is* the bare entry
+                    // the public accessor reads: a second one would go stale
+                    // when a method writes `$!attr`. A declaration of another
+                    // sigil under the same name keeps its own key, and so does
+                    // a mixin type's, which is looked up level by level.
+                    let bare_is_own = |index: usize, class: &str, name: &str, sigil: char| {
+                        !class.contains("+{")
+                            && per_class_attrs.iter().enumerate().all(|(i, (_, other))| {
+                                other.name != name || (other.sigil == sigil && i >= index)
+                            })
+                    };
+                    for (index, (declaring_class, attr)) in
+                        per_class_attrs.iter().cloned().enumerate()
+                    {
                         let ClassAttributeDef {
                             name: attr_name,
                             default,
@@ -2147,7 +2160,10 @@ impl Interpreter {
                             ..
                         } = attr;
                         let qualified_key = format!("{}\0{}", declaring_class, attr_name);
-                        if attrs.contains_key(&qualified_key) {
+                        if attrs.contains_key(&qualified_key)
+                            || (attrs.contains_key(&attr_name)
+                                && bare_is_own(index, &declaring_class, &attr_name, sigil))
+                        {
                             continue;
                         }
                         // Constructor named arg provided → initialize this class's
@@ -2240,6 +2256,14 @@ impl Interpreter {
                                 match sigil {
                                     '@' => Value::real_array(Vec::new()),
                                     '%' => Value::hash(ValueMap::default()),
+                                    // An untyped attribute starts as `Any`;
+                                    // a typed one takes its type object below.
+                                    _ if self.types.registry().classes.get(&declaring_class).is_some_and(
+                                        |class| !class.attribute_types.contains_key(&attr_name),
+                                    ) =>
+                                    {
+                                        Value::package(crate::sym!("Any"))
+                                    }
                                     _ => Value::NIL,
                                 }
                             }

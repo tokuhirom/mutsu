@@ -586,7 +586,7 @@ impl Interpreter {
             encoding: if bin {
                 "bin".to_string()
             } else {
-                enc.unwrap_or_else(|| "utf-8".to_string())
+                enc.unwrap_or_else(|| "utf8".to_string())
             },
             file: Some(file),
             socket: None,

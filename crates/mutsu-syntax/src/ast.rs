@@ -4138,6 +4138,7 @@ pub use signature_decl::{
     GroupTraits, ParamTrait, SignatureDecl, SignatureGroup, SignatureInit, SignatureVar,
     scope_statements,
 };
+pub mod attr_twigils;
 pub mod regex_placeholders;
 pub mod result_decont;
 mod scope_members;

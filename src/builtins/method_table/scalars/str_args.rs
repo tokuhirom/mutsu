@@ -252,7 +252,7 @@ pub(crate) fn parse_base(target: &Value, args: &[Value]) -> Option<Result<Value,
         }
     };
     Some(with_str(target, |s| {
-        crate::builtins::parse_base::parse_base(s, radix)
+        Ok(crate::builtins::parse_base::parse_base(s, radix))
     }))
 }
 

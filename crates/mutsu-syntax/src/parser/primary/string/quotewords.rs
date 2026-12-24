@@ -16,12 +16,16 @@ pub fn parse_quotewords_items(
             break;
         }
         if let Some((next, quoted)) = parse_quotewords_quoted_atom(rest)? {
-            items.push(WordItem::Expr(quoted));
+            items.push(WordItem::Expr(if flags.val {
+                crate::rakuast::quoted_word_val(quoted)
+            } else {
+                quoted
+            }));
             rest = next;
             continue;
         }
 
-        let atom_len = find_quotewords_atom_end(rest);
+        let atom_len = find_quotewords_atom_end(rest, flags);
         if atom_len == 0 {
             return Err(crate::parser::primary::container::unclosed_word_quote(rest));
         }
@@ -121,15 +125,27 @@ pub fn parse_quotewords_quoted_atom(input: &str) -> Result<Option<(&str, Expr)>,
     Ok(None)
 }
 
-pub fn find_quotewords_atom_end(input: &str) -> usize {
+pub fn find_quotewords_atom_end(
+    input: &str,
+    flags: &crate::parser::primary::quote_adverbs::QuoteFlags,
+) -> usize {
     let mut escaped = false;
+    // An interpolation belongs to its word, blanks and quotes in it included.
+    let mut interpolated = 0;
     for (idx, ch) in input.char_indices() {
+        if idx < interpolated {
+            continue;
+        }
         // `qqww<a\"b>`: an escaped character is text of the word.
         if std::mem::take(&mut escaped) {
             continue;
         }
         if ch == '\\' {
             escaped = !input[idx + 1..].starts_with(char::is_whitespace);
+            continue;
+        }
+        if let Some(after) = flags.word_interpolation_end(&input[idx..]) {
+            interpolated = input.len() - after.len();
             continue;
         }
         if ch.is_whitespace()
@@ -202,6 +218,11 @@ pub fn quotewords_spelled_parts(
     let mut parts = Vec::new();
     let mut run_start = 0;
     let mut pos = 0;
+    let flags = if interpolates {
+        crate::parser::primary::quote_adverbs::QuoteFlags::qq_double()
+    } else {
+        crate::parser::primary::quote_adverbs::QuoteFlags::q_single()
+    };
     let flush = |parts: &mut Vec<QuoteWordsPart>, from: usize, to: usize| -> Option<()> {
         if from < to {
             parts.push(QuoteWordsPart::Text(if interpolates {
@@ -252,7 +273,7 @@ pub fn quotewords_spelled_parts(
             run_start = pos;
             continue;
         }
-        let atom_len = find_quotewords_atom_end(rest);
+        let atom_len = find_quotewords_atom_end(rest, &flags);
         // Whitespace, or a quote character that opens no quoted word.
         let step = match atom_len {
             0 => rest.chars().next().map_or(1, char::len_utf8),

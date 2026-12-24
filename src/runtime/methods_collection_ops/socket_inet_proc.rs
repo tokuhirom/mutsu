@@ -271,7 +271,16 @@ impl Interpreter {
             if host.is_empty() {
                 host = "127.0.0.1".to_string();
             }
-            self.io.dispatch_socket_connect(&[Value::str(host), Value::int(port as i64)])
+            let socket = self
+                .io
+                .dispatch_socket_connect(&[Value::str(host), Value::int(port as i64)])?;
+            self.with_handle_mut(&socket, |state| {
+                state.encoding = encoding;
+                state.nl_out = nl_out;
+                state.line_separators = line_separators;
+                Ok(())
+            })?;
+            Ok(socket)
         }
     }
 

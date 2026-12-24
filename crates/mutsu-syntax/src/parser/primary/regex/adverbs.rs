@@ -12,12 +12,9 @@ pub(super) fn validate_regex_pattern_or_perror(pattern: &str) -> Result<(), PErr
     crate::parse_hooks::validate_regex(pattern).map_err(PError::from_runtime)
 }
 
-pub(super) fn regex_adverb_error(
-    adverb: &str,
-    construct: Option<&str>,
-    message: impl Into<String>,
-) -> PError {
-    let message = message.into();
+/// `construct` does not take `adverb`.
+fn regex_adverb_error(adverb: &str, construct: &str) -> PError {
+    let message = format!("Adverb {adverb} not allowed on {construct}");
     let mut attrs = crate::ast::compile_error::ErrAttrs::new();
     attrs.insert(
         "message",
@@ -27,12 +24,10 @@ pub(super) fn regex_adverb_error(
         "adverb",
         crate::ast::compile_error::ErrAttr::str(adverb.to_string()),
     );
-    if let Some(c) = construct {
-        attrs.insert(
-            "construct",
-            crate::ast::compile_error::ErrAttr::str(c.to_string()),
-        );
-    }
+    attrs.insert(
+        "construct",
+        crate::ast::compile_error::ErrAttr::str(construct.to_string()),
+    );
     let ex = crate::ast::compile_error::CompileError::make_instance(
         Symbol::intern("X::Syntax::Regex::Adverb"),
         attrs,
@@ -73,10 +68,6 @@ pub(super) struct MatchAdverbs {
     /// Non-literal argument of `:continue(EXPR)` / `:c(EXPR)`. See `pos_expr`.
     pub(super) continue_expr: Option<Box<crate::ast::Expr>>,
     pub(super) nth: Option<String>,
-    /// The first match-time adverb name as written by the user (`g`, `global`,
-    /// `ov`, `ex`, ...). Used to report X::Syntax::Regex::Adverb.adverb when a
-    /// match-time adverb appears where it is not allowed (rx// / substitution).
-    pub(super) first_match_adverb: Option<String>,
 }
 
 /// True for boolean-switch regex adverbs that take no runtime value (unlike the
@@ -119,29 +110,20 @@ fn contains_dynamic_var(src: &str) -> bool {
     })
 }
 
-/// Reject adverbs that make no sense on a substitution. `:overlap`/`:ov` and
-/// `:exhaustive`/`:ex` are only meaningful for matching (there is no way to
-/// substitute overlapping matches), so Raku rejects them at compile time with
-/// X::Syntax::Regex::Adverb.
-pub(super) fn reject_subst_only_adverbs(adverbs: &MatchAdverbs) -> Result<(), PError> {
-    if adverbs.overlap {
-        return Err(regex_adverb_error(
-            adverbs.first_match_adverb.as_deref().unwrap_or("overlap"),
-            Some("substitution"),
-            "Adverb overlap not allowed on substitution",
-        ));
+/// Whether `construct` takes the regex adverb `name`: a regex literal takes none
+/// that says where to match, a substitution none that finds overlapping
+/// matches, and only a substitution has a replacement to give the case, the
+/// marks or the spacing of the match to.
+fn construct_takes(construct: &str, name: &str) -> bool {
+    match name {
+        "ov" | "overlap" | "ex" | "exhaustive" => construct == "m",
+        "g" | "global" | "p" | "pos" | "c" | "continue" | "x" | "nth" | "st" | "nd" | "rd"
+        | "th" => construct != "rx",
+        "ii" | "samecase" | "mm" | "samemark" | "ss" | "samespace" => {
+            matches!(construct, "s" | "S")
+        }
+        _ => true,
     }
-    if adverbs.exhaustive {
-        return Err(regex_adverb_error(
-            adverbs
-                .first_match_adverb
-                .as_deref()
-                .unwrap_or("exhaustive"),
-            Some("substitution"),
-            "Adverb exhaustive not allowed on substitution",
-        ));
-    }
-    Ok(())
 }
 
 /// Reject obsolete Perl 5 trailing regex modifiers (e.g., m/pattern/i, m/pattern/g).
@@ -274,6 +256,10 @@ pub(super) fn parse_match_adverbs<'a>(
             continue;
         }
 
+        if !construct_takes(construct, &name) {
+            return Err(regex_adverb_error(&name, construct));
+        }
+
         let mut arg: Option<&str> = None;
         if r.starts_with('(') {
             let Some((content, after)) = parenthesized(r) else {
@@ -337,30 +323,6 @@ pub(super) fn parse_match_adverbs<'a>(
             return Err(PError::fatal_with_exception(message, Box::new(ex)));
         }
 
-        // Record the first match-time adverb (those not allowed on rx// or
-        // substitution) under its written name, for error reporting.
-        if adverbs.first_match_adverb.is_none()
-            && matches!(
-                name.as_str(),
-                "g" | "global"
-                    | "ex"
-                    | "exhaustive"
-                    | "ov"
-                    | "overlap"
-                    | "p"
-                    | "pos"
-                    | "c"
-                    | "continue"
-                    | "nth"
-                    | "st"
-                    | "nd"
-                    | "rd"
-                    | "th"
-                    | "x"
-            )
-        {
-            adverbs.first_match_adverb = Some(name.clone());
-        }
         if name == "g" || name == "global" {
             adverbs.global = true;
         } else if name == "ex" || name == "exhaustive" {
@@ -438,11 +400,7 @@ pub(super) fn parse_match_adverbs<'a>(
             // Any other adverb — including the Perl 5 regex adverb `:P5` /
             // `:Perl5`, which Rakudo and roast dropped (ADR-0138) — is one this
             // construct does not take.
-            return Err(regex_adverb_error(
-                &name,
-                Some(construct),
-                format!("Adverb {name} not allowed on {construct}"),
-            ));
+            return Err(regex_adverb_error(&name, construct));
         }
 
         spec = r;

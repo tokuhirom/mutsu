@@ -8,13 +8,13 @@
 # One table per benchmark, keyed by the name its dashboard card carries (`+jit`
 # stripped, `@section` kept). Keys:
 #
-#   issues  open `todo:perf` (or `todo:deep`) issues on tokuhirom/mutsu whose
+#   issues  open `todo:perf` issues on tokuhirom/mutsu whose
 #           work closes the gap on this row, most specific first
 #   survey  an anchor in docs/rakupp-gap-survey.md that explains the row
 #   note    one plain-text sentence shown with the links (no markup)
 #
 # A row that has no issue gets one before it gets an entry: a `todo:perf`
-# issue on `lane:perf`, close condition "ratio <= 1.0x vs <rakudo|rakupp> on
+# issue, close condition "ratio <= 1.0x vs <rakudo|rakupp> on
 # the bench CI median". An entry may outlive its row's loss (rows near 1.0x
 # cross it both ways); it is then simply not listed. Remove it with its issue.
 
