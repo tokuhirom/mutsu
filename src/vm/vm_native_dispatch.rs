@@ -374,8 +374,10 @@ impl Interpreter {
         if let Some(leaves) = Self::shaped_routine_args(name_sym.as_str(), args) {
             *args = leaves;
         }
-        if let Some(read) = Self::itemized_routine_args(name_sym.as_str(), args) {
-            *args = read;
+        match self.bind_core_arguments(name_sym.as_str(), args) {
+            Ok(Some(bound)) => *args = bound,
+            Ok(None) => {}
+            Err(e) => return Some(Err(e)),
         }
         match self.list_subclass_args(name_sym.as_str(), args) {
             Ok(Some(lists)) => *args = lists,

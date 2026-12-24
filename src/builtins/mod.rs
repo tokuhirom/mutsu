@@ -25,6 +25,7 @@ pub(crate) mod mix_weight;
 pub(crate) mod naive_word_wrapper;
 pub(crate) mod native_base;
 pub(crate) mod pack;
+pub(crate) mod parameters;
 pub(crate) mod parse_base;
 pub(crate) mod primality;
 pub(crate) mod quanthash_coerce;

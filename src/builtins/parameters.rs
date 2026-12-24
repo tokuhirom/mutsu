@@ -1,0 +1,168 @@
+//! How the core list routines take their arguments (ADR-23782).
+//!
+//! A row says what the parameters of one routine are, and [`bind_arguments`]
+//! applies them before any handler runs, so that a handler sees one list and
+//! never asks which rule turns its arguments into it. The rows follow the
+//! signatures in `rakudo_candidates.txt`.
+//!
+//! Only the routines with a `+values` parameter have a row so far.
+
+use crate::value::{SeqView, Value, ValueView};
+
+/// What a `+values` parameter makes of a lone argument in a `$` container.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LoneItem {
+    /// It is the one value (`unique($array)` answers the array).
+    IsOneValue,
+    /// The routine also has an `@values` candidate, which sees through the
+    /// container of anything Positional (`reverse($array)`).
+    PositionalIsTheList,
+    /// The routine also has a `Range:D` candidate (`max($range)`).
+    RangeIsTheList,
+}
+
+/// The parameters of one routine: `lead` positionals, then `+values`.
+#[derive(Clone, Copy)]
+struct Row {
+    lead: usize,
+    lone_item: LoneItem,
+    /// Whether several values make a list. A routine that takes one, or that
+    /// names the arguments it was given in an error, sees them as they are.
+    several: bool,
+    /// The named parameters. A pair with another key is a value.
+    named: &'static [&'static str],
+}
+
+// Cost: O(1).
+fn row(routine: &str, args: &[Value]) -> Option<Row> {
+    use LoneItem::*;
+    // `sort(&by, @values)`: a routine in front of the values is no value.
+    let by = usize::from(args.len() > 1 && args[0].is_sub_value());
+    let (lead, lone_item, named): (usize, LoneItem, &'static [&'static str]) = match routine {
+        "any" | "all" | "one" | "none" | "slip" | "reverse" => (0, PositionalIsTheList, &[]),
+        "unique" | "repeated" | "squish" => (0, IsOneValue, &["as", "with"]),
+        "max" | "min" => (0, RangeIsTheList, &["by", "k", "v", "kv", "p"]),
+        "minmax" => (0, IsOneValue, &["by"]),
+        "sum" | "permutations" => (0, PositionalIsTheList, &[]),
+        "sort" => (by, PositionalIsTheList, &["by", "k"]),
+        "cache" => (0, IsOneValue, &[]),
+        "classify" | "categorize" => (1, IsOneValue, &["as", "into"]),
+        "reduce" | "produce" => (1, IsOneValue, &[]),
+        "head" | "tail" | "skip" => (1, IsOneValue, &[]),
+        _ => return None,
+    };
+    Some(Row {
+        lead,
+        lone_item,
+        several: !matches!(routine, "sum" | "permutations") && !(routine == "sort" && by == 1),
+        named,
+    })
+}
+
+/// The arguments of the core routine `name` as its parameters bind them: the
+/// values of `+values` become one list, in the place of the first of them, and
+/// the rest stays as it is. `None` when the arguments already have that form
+/// (a lone list, a lone plain value) or the routine has no row.
+///
+/// Binding reads no element, so a lazy list stays lazy and a `Seq` unread.
+// Cost: O(a), a = arguments and the items of the slips among them.
+pub(crate) fn bind_arguments(name: &str, args: &[Value]) -> Option<Vec<Value>> {
+    // Plain values only: a handler given `max(1, 2)` needs no list.
+    if args.iter().all(Value::is_scalar_leaf) {
+        return None;
+    }
+    let row = row(name, args)?;
+    let is_named = |arg: &Value| {
+        arg.is_any_pair_value()
+            && matches!(arg.view(), ValueView::Pair(key, _) if row.named.contains(&key.as_str()))
+    };
+    let mut values = args
+        .iter()
+        .enumerate()
+        .filter(|(_, arg)| !is_named(arg))
+        .skip(row.lead);
+    let (at, first) = values.next()?;
+    let list = match values.next() {
+        None => lone_value(first, row)?,
+        Some(_) if !row.several => return None,
+        Some(second) => {
+            let mut items = Vec::with_capacity(args.len());
+            for arg in [first, second.1]
+                .into_iter()
+                .chain(values.map(|(_, arg)| arg))
+            {
+                push_value(arg, &mut items);
+            }
+            Value::array(items)
+        }
+    };
+    let mut bound: Vec<Value> = args[..at].to_vec();
+    bound.push(list);
+    bound.extend(args[at + 1..].iter().filter(|arg| is_named(arg)).cloned());
+    Some(bound)
+}
+
+/// One of several values: itself, and only a slip gives its own.
+// Cost: O(1), or O(s) for a slip of s items.
+fn push_value(arg: &Value, items: &mut Vec<Value>) {
+    if arg.is_lazy_match_value() {
+        items.push(arg.clone());
+        return;
+    }
+    match arg.view() {
+        ValueView::Slip(elems) => items.extend(elems.iter().cloned()),
+        _ => items.push(arg.clone()),
+    }
+}
+
+/// The list a lone argument is, or `None` when the argument can stay: a list
+/// without a container is the list, and a value that is no list is one value
+/// to every handler.
+// Cost: O(1).
+fn lone_value(arg: &Value, row: Row) -> Option<Value> {
+    if arg.is_scalar_leaf() || arg.is_lazy_match_value() {
+        return None;
+    }
+    let (in_container, positional) = match arg.view() {
+        ValueView::Array(_, kind) => (kind.is_itemized(), true),
+        // A `Seq` is the list in a container too (`unique($seq)`), unlike a
+        // `List` that is still being read.
+        ValueView::Seq(body) if matches!(body.view(), SeqView::Seq | SeqView::ItemSeq) => {
+            return body
+                .view()
+                .is_item()
+                .then(|| arg.clone().deitemize_for_sigil_bind());
+        }
+        ValueView::Seq(body) => (body.view().is_item(), true),
+        ValueView::LazyList(list) if !list.in_list_context() => {
+            return list
+                .itemized
+                .then(|| arg.clone().deitemize_for_sigil_bind());
+        }
+        ValueView::LazyList(list) => (list.itemized, true),
+        ValueView::Hash(_) => (arg.hash_is_itemized(), false),
+        ValueView::Instance { .. } => (arg.instance_is_itemized(), true),
+        ValueView::Scalar(inner) => {
+            if row.lone_item == LoneItem::RangeIsTheList && inner.is_range() {
+                return Some(inner.clone());
+            }
+            let positional = inner.is_range()
+                || matches!(
+                    inner.view(),
+                    ValueView::Array(..) | ValueView::Seq(_) | ValueView::LazyList(_)
+                );
+            (true, positional)
+        }
+        // Not Iterable, so one value, which some handlers would take apart.
+        ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => (true, false),
+        _ => return None,
+    };
+    if !in_container {
+        return None;
+    }
+    if positional && row.lone_item == LoneItem::PositionalIsTheList {
+        return Some(arg.clone().deitemize_for_sigil_bind());
+    }
+    // A routine that takes one list refuses the value itself.
+    row.several.then(|| Value::array(vec![arg.clone()]))
+}
