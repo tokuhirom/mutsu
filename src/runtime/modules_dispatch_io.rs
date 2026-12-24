@@ -102,6 +102,7 @@ mod lvalue_container_return;
 mod lvalue_quanthash_store;
 mod quanthash_element_stringify;
 mod main_args;
+mod main_capture;
 mod main_usage;
 mod main_usage_program;
 pub(crate) mod mark_context;
