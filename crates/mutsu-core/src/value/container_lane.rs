@@ -9,6 +9,10 @@
 //!
 //! A program with one thread pays one relaxed load per access.
 
+use std::cell::Cell;
+use std::marker::PhantomData;
+use std::mem::ManuallyDrop;
+
 use super::container_lock::{
     ContainerStructGuard, STRIPE_LOCKS, StripeGuard, container_node_addr,
     multi_mutator_threads_live, stripe_index,
@@ -17,14 +21,55 @@ use super::{ContainerCell, Value};
 
 /// The exclusion a lane holds: empty while no second mutator thread has
 /// existed, or when a guard this thread already holds covers the container.
+///
+/// It is one flag: the stripes themselves wait in [`PARKED`], so a lane of a
+/// program with one thread moves no lock guards around and drops nothing.
 #[must_use]
 pub struct LaneGuard {
-    _held: Option<ContainerStructGuard>,
+    locked: bool,
+    /// The stripes belong to the thread that took them.
+    _thread: PhantomData<*const ()>,
+}
+
+thread_local! {
+    /// The stripes of this thread's live [`LaneGuard`]. A thread holds at most
+    /// one [`ContainerStructGuard`], so one place is enough. `ManuallyDrop`
+    /// keeps the thread-local free of a destructor.
+    static PARKED: Cell<Option<ManuallyDrop<ContainerStructGuard>>> = const { Cell::new(None) };
+}
+
+impl Drop for LaneGuard {
+    // Cost: O(1), one test when nothing is held.
+    #[inline(always)]
+    fn drop(&mut self) {
+        if self.locked {
+            release_parked();
+        }
+    }
+}
+
+// Cost: O(1).
+#[inline(never)]
+fn release_parked() {
+    drop(PARKED.take().map(ManuallyDrop::into_inner));
 }
 
 impl LaneGuard {
     /// No exclusion: nothing to exclude, or an enclosing guard does it.
-    pub const FREE: LaneGuard = LaneGuard { _held: None };
+    pub const FREE: LaneGuard = LaneGuard {
+        locked: false,
+        _thread: PhantomData,
+    };
+
+    // Cost: O(1).
+    fn park(guard: ContainerStructGuard) -> LaneGuard {
+        let before = PARKED.replace(Some(ManuallyDrop::new(guard)));
+        debug_assert!(before.is_none(), "a thread holds one container guard");
+        LaneGuard {
+            locked: true,
+            _thread: PhantomData,
+        }
+    }
 
     /// Exclude every other thread from the node at `node`. `None` when this
     /// thread already holds a guard that does not cover it (a thread holds
@@ -42,7 +87,7 @@ impl LaneGuard {
     #[inline(never)]
     fn node_locked(node: usize) -> Option<LaneGuard> {
         match ContainerStructGuard::acquire(node) {
-            Some(guard) => Some(LaneGuard { _held: Some(guard) }),
+            Some(guard) => Some(Self::park(guard)),
             None => ContainerStructGuard::held_covers(&[node]).then_some(Self::FREE),
         }
     }
@@ -66,10 +111,23 @@ impl LaneGuard {
         let node = container_node_addr(bound)?;
         let addr = std::ptr::from_ref(cell) as usize;
         let guard = match ContainerStructGuard::acquire_pair(addr, node) {
-            Some(guard) => LaneGuard { _held: Some(guard) },
+            Some(guard) => Self::park(guard),
             None => ContainerStructGuard::held_covers(&[addr, node]).then_some(Self::FREE)?,
         };
         cell.holds_binding(bound).then_some(guard)
+    }
+
+    /// [`Self::cell_holding`] on the shared side, for a run of in-range word
+    /// stores (`array_shared_store::store_word_in_range`): it excludes what
+    /// that store must exclude, and no other such store. `None` also when this
+    /// thread already holds a guard.
+    // Cost: O(1), a pair of stripes.
+    #[inline(never)]
+    pub fn cell_holding_shared(cell: &ContainerCell, bound: &Value) -> Option<LaneGuard> {
+        let node = container_node_addr(bound)?;
+        let addr = std::ptr::from_ref(cell) as usize;
+        let guard = ContainerStructGuard::acquire_shared_pair(addr, node)?;
+        cell.holds_binding(bound).then(|| Self::park(guard))
     }
 
     /// The container `cell` holds now, with every other thread excluded from
@@ -115,12 +173,12 @@ impl LaneGuard {
             // The node's stripe is added when that keeps the stripe order,
             // or when it is free: a thread never waits out of order.
             match guard.with_second(node) {
-                Ok(guard) => return Some((value, LaneGuard { _held: Some(guard) })),
+                Ok(guard) => return Some((value, Self::park(guard))),
                 Err(released) => drop(released),
             }
             let guard = ContainerStructGuard::acquire_pair(addr, node)?;
             if cell.holds_binding(&value) {
-                return Some((value, LaneGuard { _held: Some(guard) }));
+                return Some((value, Self::park(guard)));
             }
         }
     }

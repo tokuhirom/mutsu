@@ -87,13 +87,18 @@ pub(super) unsafe extern "C" fn kernel_upvalue_read_int(
     if crate::value::container_lock::multi_mutator_threads_live()
         && vm.lexicals.escaping_our_lexical_names.is_empty()
         && let Some(Some(v)) = vm.upvalues.get(slot as usize)
-        && let ValueView::ContainerRef(cell) = v.view()
-        && let Some(published) = cell.published_value()
-        && let ValueView::Int(n) = published.view()
     {
-        // SAFETY: `out` is writable (contract).
-        unsafe { *out = n };
-        return KERNEL_ELEM_OK;
+        let n = match v.view() {
+            // A read-only parameter, captured as a plain value.
+            ValueView::Int(n) => Some(n),
+            ValueView::ContainerRef(cell) => cell.published_value().and_then(|p| p.as_int()),
+            _ => None,
+        };
+        if let Some(n) = n {
+            // SAFETY: `out` is writable (contract).
+            unsafe { *out = n };
+            return KERNEL_ELEM_OK;
+        }
     }
     // A run may hold an array's guard here (ADR-23783 D4), under which another
     // cell cannot be read under its own.

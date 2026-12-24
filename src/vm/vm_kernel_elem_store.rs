@@ -5,7 +5,7 @@
 //! slot's word, its view, the `:=` binding cell's lock, the node's view and
 //! the cell guard's drop -- about half of a store's cost, all re-deriving an
 //! answer that cannot change during the run. The entry now resolves each
-//! stored array's node once ([`StoreNodes::resolve`]), as it resolves the
+//! stored array's node once ([`StoreTable::resolve`]), as it resolves the
 //! views of the arrays the region only reads (`kernel_elem_view`), and the
 //! store helpers write through it.
 //!
@@ -42,11 +42,14 @@ use crate::value::{ArrayData, ContainerCell};
 /// `push` from another thread waits for all of them.
 pub(super) const STRETCH_ITERATIONS: u32 = 256;
 
+/// Marks a [`named_key`].
+const NAMED: u32 = 1 << 31;
+
 /// The key of a by-name (captured) stored array in the table: its name
 /// constant, set apart from the local slots.
 // Cost: O(1).
 pub(super) fn named_key(name_idx: u32) -> u32 {
-    name_idx | (1 << 31)
+    name_idx | NAMED
 }
 
 /// An array one kernel run writes, or reads while other threads exist: its
@@ -70,7 +73,7 @@ impl Held {
     }
 
     /// Exclude every other thread from the array, still the one the entry
-    /// resolved. `None` when its cell was re-seated or its node is no longer
+    /// resolved; for a by-name store, every other access but in-range stores. `None` when its cell was re-seated or its node is no longer
     /// one the lane serves.
     // Cost: O(1), one relaxed load until a second mutator thread exists.
     #[inline(always)]
@@ -85,6 +88,11 @@ impl Held {
     #[inline(never)]
     fn guard_locked(&self) -> Option<LaneGuard> {
         let guard = match &self.bound {
+            // A by-name store only swaps words in range (ADR-18752), so it
+            // excludes structural writes and live readers, not its own kind.
+            Some((cell, word)) if self.key & NAMED != 0 => {
+                LaneGuard::cell_holding_shared(cell, word)?
+            }
             Some((cell, word)) => LaneGuard::cell_holding(cell, word)?,
             None => LaneGuard::node(Gc::as_ptr(&self.items) as usize)?,
         };

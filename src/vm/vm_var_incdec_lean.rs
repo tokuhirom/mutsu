@@ -142,7 +142,8 @@ impl Interpreter {
         // `value::aliased_mut`), the one the lean element store makes. No
         // borrow into this node is live across the write: `hash` is a `Gc`
         // handle, the `ValueView` and any cell guard it came from are dropped
-        // above, and `guard` excludes every other thread from the node. The key borrows the VM stack, not the node.
+        // above, and `guard` excludes every other thread from the node. The
+        // key borrows the VM stack, not the node.
         let data: &mut crate::value::HashData = unsafe { crate::value::gc_contents_mut(&hash) };
         // One probe: a present entry is stepped in place, an absent one
         // inserted. Every decline below happens before anything is written.

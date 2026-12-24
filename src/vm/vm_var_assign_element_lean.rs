@@ -22,9 +22,9 @@
 //!   or a private aggregate attribute slot the op's prologue has just
 //!   refreshed from the instance's cell (ADR-18356 D2,
 //!   `try_lean_attr_element_store`);
-//! - no user `postcircumfix` that could answer, and no `:=` pair recorded on the variable; a sigilless
-//!   alias record on the name only when it names a variable bound to the same
-//!   node;
+//! - no user `postcircumfix` that could answer, and no `:=` pair recorded on
+//!   the variable; a sigilless alias record on the name only when it names a
+//!   variable bound to the same node;
 //! - the container's embedded metadata (an ordinary `Array` / `Hash`, no type
 //!   meta, default or native backing; an array slot that takes a plain store,
 //!   or an index a little past the end of an untyped array,
@@ -544,8 +544,8 @@ impl Interpreter {
 
 /// Write `val` at `key` of the accepted hash node and return the store's
 /// result (what the caller pushes). `guard` is the one the node was accepted
-/// under; it is released before the displaced value drops. A present entry is replaced in place (`key` names it); an
-/// absent one is inserted under `owned` when the caller has the key as an
+/// under; it is released before the displaced value drops. A present entry is
+/// replaced in place (`key` names it); an absent one is inserted under `owned` when the caller has the key as an
 /// owned `String` already, else under a copy of `key`.
 // Cost: O(1) expected, plus O(k) to copy a borrowed new key.
 #[inline(always)]

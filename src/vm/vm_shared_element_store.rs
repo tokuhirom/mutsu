@@ -52,8 +52,8 @@ impl Interpreter {
     }
 
     /// The store of [`Self::try_shared_in_range_store`] with the index and
-    /// value given directly (the op's half of the store a loop kernel makes on a node its entry
-    /// resolved, `vm_kernel_elem_store::kernel_named_store_int`):
+    /// value given directly (a loop kernel makes the same store on a node its
+    /// entry resolved, `vm_kernel_elem_store::kernel_named_store_int`):
     /// `true` = `value` was written at `index`; `false` = nothing changed.
     /// The one implementation of the store's conditions and the store.
     // Cost: O(1).
