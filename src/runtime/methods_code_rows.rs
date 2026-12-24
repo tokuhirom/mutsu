@@ -398,6 +398,7 @@ impl Interpreter {
             }
             PrecQuery::Category => Value::str_from(crate::op_prec::routine_category(name.as_str())),
             PrecQuery::Properties => self.routine_properties(package, name, cell),
+            PrecQuery::Reducer => self.routine_reducer(package, name, cell),
             // `is implementation-detail` -- read back from the registered
             // `FunctionDef` (see `registration_sub.rs`'s
             // `is_implementation_detail: custom_traits.iter().any(...)`). A

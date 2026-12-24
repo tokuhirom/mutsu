@@ -228,10 +228,10 @@ pub(super) fn hash_op(body: &CompiledCode, at: usize, sc: &MakeScope<'_>) -> Opt
             ..
         } if matches!(
             (body.ops.get(at + 1), body.ops.get(at + 2)),
-            (Some(OpCode::MakeSlip), _)
+            (Some(OpCode::MakeSlip | OpCode::MakeListSlip(0)), _)
                 | (
                     Some(OpCode::LexImportBuiltinOp { .. }),
-                    Some(OpCode::MakeSlip)
+                    Some(OpCode::MakeSlip | OpCode::MakeListSlip(0))
                 )
         ) =>
         {
@@ -302,12 +302,12 @@ pub(super) fn seed_store_ok(def: &crate::runtime::MethodDef, idx: usize) -> bool
     }) && spec_seed_ok(def, idx)
 }
 
-/// The slot `@x = |e` refills when its `MakeSlip` is body op `at`.
+/// The slot `@x = |e` refills when its `MakeListSlip` is body op `at`.
 // Cost: O(1).
 pub(super) fn slip_refill_slot(body: &CompiledCode, at: usize) -> Option<u32> {
     match body.ops.get(at..at + 3)? {
         [
-            OpCode::MakeSlip,
+            OpCode::MakeListSlip(0),
             OpCode::CheckReadOnly(_),
             OpCode::SetLocal(slot),
         ] if body
