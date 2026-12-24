@@ -2099,7 +2099,9 @@ pub fn str_dot_ast_checked(
 ) -> Result<Item, ParseFailure> {
     // A unit numbered like an `EVAL`'s (`.fileline` is `EVAL_0:1`).
     let unit_name = crate::unit_source_file::next_eval_unit_name();
-    parse_unit_ast(names, source, unit_check, Some(&unit_name))
+    crate::parser::with_inherited_language_version(|| {
+        parse_unit_ast(names, source, unit_check, Some(&unit_name))
+    })
 }
 
 /// [`str_dot_ast_checked`] for a unit named `file` (`None`: the unit being

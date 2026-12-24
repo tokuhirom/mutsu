@@ -2220,7 +2220,11 @@ fn postfix_expr_loop_from<'a>(
             }
             // Check for || syntax: @a[|| @indices]
             // || takes a list and treats each element as a dimension separator.
-            if r.starts_with("||") && !r.starts_with("|||") {
+            // Before 6.e it is two `|` prefixes: a slip of the list.
+            if r.starts_with("||")
+                && !r.starts_with("|||")
+                && crate::parser::current_language_version_starts_with("6.e")
+            {
                 let r2 = &r[2..];
                 let (r2, _) = ws(r2)?;
                 // Parse comma-separated list of dimension expressions
@@ -2500,9 +2504,11 @@ fn postfix_expr_loop_from<'a>(
                 (HyperSliceAdverb::K, &r_adv[2..])
             } else if r_adv.starts_with(":v") && !is_ident_char(r_adv.as_bytes().get(2).copied()) {
                 (HyperSliceAdverb::V, &r_adv[2..])
+            } else if r_adv.starts_with(":p") && !is_ident_char(r_adv.as_bytes().get(2).copied()) {
+                // The core operator takes no `:p`; it answers the values.
+                (HyperSliceAdverb::V, &r_adv[2..])
             } else {
-                // Default to :kv if no adverb
-                (HyperSliceAdverb::Kv, r)
+                (HyperSliceAdverb::V, r)
             };
             expr = Expr::HyperSlice {
                 target: Box::new(expr),
@@ -2519,6 +2525,7 @@ fn postfix_expr_loop_from<'a>(
         // lvalue rewrite (`MultiDimIndexAssign`) and subscript adverbs then
         // apply unchanged.
         if rest.starts_with("{||")
+            && crate::parser::current_language_version_starts_with("6.e")
             && matches!(&expr, Expr::HashVar(_) | Expr::Var(_) | Expr::Index { .. })
         {
             let r = &rest[3..];
