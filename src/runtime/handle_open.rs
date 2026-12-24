@@ -501,6 +501,9 @@ impl Interpreter {
         truncate: bool,
         display_path: Option<&Path>,
     ) -> Result<Value, RuntimeError> {
+        if let Some(enc) = &enc {
+            self.require_encoding(enc)?;
+        }
         // The path `-` is the process's standard stream, as in Rakudo: STDOUT to
         // write or append, STDIN to read.
         if display_path.is_some_and(|d| d.as_os_str() == "-") && !(read && write) {

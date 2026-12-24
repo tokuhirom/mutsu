@@ -1000,6 +1000,7 @@ impl Interpreter {
                 && !has_proc_async_state
                 && !self.has_user_method(class_key, "new")
             {
+                self.require_named_encoding(&args)?;
                 let native = crate::runtime::methods_object_native_ctors_io::build_native_proc_async_value(
                     crate::sym!("Proc::Async"),
                     &args,
