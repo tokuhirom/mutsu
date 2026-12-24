@@ -1337,6 +1337,23 @@ pub enum CodeVarStore {
     Constant,
 }
 
+/// The parts of a list assignment to targets only the run time can size
+/// ([`OpCode::ListAssignStep`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+pub enum ListAssignStep {
+    /// `[target, index] → [index, width]`: the subscript with its `*` and
+    /// Ranges settled for `target`, as a list, and how many elements it
+    /// selects.
+    Width { is_positional: bool },
+    /// `[list] → [list]`: the values, read before any target is written. A
+    /// lazy list stays as it is.
+    Snapshot,
+    /// `[list, width] → [rest, values]`: the values of a target of `width`
+    /// past the first `offset`, and what follows them.
+    Take { offset: u32 },
+}
+
 /// What [`OpCode::HeldCells`] makes of an Array.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
 pub enum HeldCells {
@@ -3147,6 +3164,9 @@ pub enum OpCode {
     /// compiler emits as this op instead of a by-name call
     /// (`Interpreter::list_assign_rhs_value` is the one implementation).
     ListAssignRhs,
+    /// A step of a list assignment with a slice among its targets whose
+    /// width the source does not say (`(@a[@i], $b) = …`).
+    ListAssignStep(ListAssignStep),
     /// Mark a sunk `start` promise for Raku's deferred unhandled-exception
     /// diagnostic, then let the following `SinkPop` discard its value.
     MarkPromiseSink,

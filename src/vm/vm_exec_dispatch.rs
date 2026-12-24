@@ -4506,6 +4506,11 @@ impl Interpreter {
                 self.stack.push(val);
                 *ip += 1;
             }
+            // Cost: see `Interpreter::list_assign_step`.
+            OpCode::ListAssignStep(step) => {
+                self.list_assign_step(*step)?;
+                *ip += 1;
+            }
             // Cost: O(1), or O(k) for a Seq of k stored elements.
             OpCode::SeqToList => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
