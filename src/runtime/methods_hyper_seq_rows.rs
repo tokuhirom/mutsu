@@ -65,7 +65,10 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let (items, is_hyper) = hyper_seq_body(target)
             .ok_or_else(|| RuntimeError::new("map/grep on a non-hyper sequence"))?;
-        if items.len() < 1000 {
+        // `:k`, `:kv`, `:p` need the index within the whole sequence, which a
+        // batch does not know.
+        let adverbs = method == "grep" && args.len() > 1;
+        if items.len() < 1000 && !adverbs {
             let block = args.first().cloned().unwrap_or(Value::NIL);
             let result =
                 self.exec_hyper_race_map_grep(

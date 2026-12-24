@@ -2625,7 +2625,7 @@ impl Interpreter {
                     self.set_env_with_main_alias(&source_name, cell_val.clone());
                     self.update_local_if_exists(code, &source_name, &cell_val);
                 }
-                if !assigned_values.is_empty() {
+                if !assigned_values.is_empty() || (keys.is_empty() && !bind_mode) {
                     slice_assigned_rvalue = Some(Value::array(assigned_values));
                 }
             }
@@ -6771,6 +6771,7 @@ hash.insert(
         if is_positional {
             self.positional_store_index_on_top()?;
         }
+        self.seq_subscript_on_top()?;
         let idx = self.stack.pop().unwrap_or(Value::NIL);
         let idx = self.itemized_seq_subscript(idx)?;
         let target = self.stack.pop().unwrap_or(Value::NIL);

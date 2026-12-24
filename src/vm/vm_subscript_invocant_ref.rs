@@ -112,6 +112,7 @@ impl Interpreter {
             self.stack.push(cell);
             return Ok(());
         }
+        self.seq_subscript_on_top()?;
         // A slice receiver of a method that hands out its elements is the
         // `List` of the selected elements' own cells (#17401).
         if slice_cells
@@ -221,6 +222,7 @@ impl Interpreter {
             let index = self.itemized_as_single_subscript(index, true)?;
             self.stack.push(index);
         }
+        self.seq_subscript_on_top()?;
         // `f($x<a>)` while `$x` still holds `Any`: a parameter that binds the
         // element's container creates it, and `$x`'s, on its first write.
         let undefined_root = self.stack.len() >= 2
