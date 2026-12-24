@@ -1,6 +1,7 @@
 use super::*;
 use crate::ast::{CallArg, make_anon_sub};
 use crate::symbol::Symbol;
+use crate::value::{RegexLitValueExt, ValueView};
 
 impl Compiler {
     /// Compile the single operand of `return-rw` so that it yields a *container*
@@ -484,7 +485,29 @@ impl Compiler {
                 // `Lambda`/`AnonSubParams` form yet (that happens when this
                 // argument itself gets compiled).
                 | Expr::WhateverCurry(..)
-        )
+        ) || Self::is_topic_reading_regex(arg)
+    }
+
+    /// Whether `arg` is a regex literal whose pattern may read `$_`
+    /// (`m('xb', /"x{.value}"/)`): the callee matches it, but the `$_` is the
+    /// one of the scope the literal is written in (#23607), so it is captured
+    /// as a closure's would be. A pattern that cannot read `$_` keeps the
+    /// cheaper plain load.
+    // Cost: O(n), n = pattern length.
+    fn is_topic_reading_regex(arg: &Expr) -> bool {
+        let value = match arg {
+            Expr::Literal(v) => v.to_value(),
+            Expr::RegexLiteral { value, .. } => value.to_value(),
+            _ => return false,
+        };
+        let pattern = match value.view() {
+            ValueView::Regex(p) => p.to_string(),
+            ValueView::RegexWithAdverbs(a) => a.pattern.to_string(),
+            _ => return false,
+        };
+        ["$_", "$(", "@(", "{", "$."]
+            .iter()
+            .any(|s| pattern.contains(s))
     }
 
     /// Strip a fat-arrow named-argument wrapper (`key => value`) down to the
