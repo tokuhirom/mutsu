@@ -1122,7 +1122,6 @@ impl Compiler {
             // Setting this to false makes smart_match_op return $/ (Nil) on failure.
             rhs_is_match_regex: false,
             // LHS here is `$_`, a writable container.
-            lhs_is_literal: false,
             rhs_pure_regex,
             // The RHS is the regex constant, not the topic.
             rhs_is_bare_topic: false,
@@ -1169,7 +1168,6 @@ impl Compiler {
                 native_declared: None,
             })),
             rhs_is_match_regex: false,
-            lhs_is_literal: false,
             // Carries a `:pos`/`:continue` adverb, so never a "plain" regex.
             rhs_pure_regex: false,
             rhs_is_bare_topic: false,

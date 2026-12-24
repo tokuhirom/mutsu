@@ -3974,7 +3974,6 @@ impl Interpreter {
                 negate,
                 lhs,
                 rhs_is_match_regex,
-                lhs_is_literal,
                 rhs_pure_regex,
                 rhs_is_bare_topic,
             } => {
@@ -4002,7 +4001,6 @@ impl Interpreter {
                     *negate,
                     lhs.as_deref(),
                     *rhs_is_match_regex,
-                    *lhs_is_literal,
                     *rhs_pure_regex,
                     *rhs_is_bare_topic,
                     compiled_fns,
