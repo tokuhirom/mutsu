@@ -68,6 +68,7 @@ impl Interpreter {
             stack: self.stack[frame_base..].to_vec(),
             frame_base,
             kind,
+            routine: None,
         })
     }
 
@@ -105,6 +106,7 @@ impl Interpreter {
             stack: Vec::new(),
             frame_base,
             kind,
+            routine: None,
         });
     }
 
@@ -148,6 +150,9 @@ impl Interpreter {
             .is_none_or(crate::builtin_functions::is_builtin_function);
         if !builtin {
             self.arm_call(code, CallKind::Routine);
+            if let Some(call) = &mut self.async_state.task_park.armed_call {
+                call.routine = Some(code.const_sym(*name_idx));
+            }
         }
     }
 

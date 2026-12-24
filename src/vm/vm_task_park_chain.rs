@@ -59,7 +59,14 @@ impl Interpreter {
             // closure that did not join cannot be mistaken for one that did:
             // it needs no barrier.
             let can_replay = self.may_join_chain(&data.param_defs, code, code);
-            match self.take_armed_call(CallKind::Closure, 1, || can_replay) {
+            // A sub called by its name may run as its `&name` value.
+            let kind = match &self.async_state.task_park.armed_call {
+                Some(call) if code.is_routine && call.routine == Some(data.name) => {
+                    CallKind::Routine
+                }
+                _ => CallKind::Closure,
+            };
+            match self.take_armed_call(kind, 1, || can_replay) {
                 Some(call) => Some(call),
                 None => return TaskRootClaim::No,
             }
@@ -272,7 +279,11 @@ impl Interpreter {
             caller,
         });
         match park.resume_chain.pop() {
-            Some(frame) if frame.key == key => TaskRootClaim::Resume(Box::new(frame)),
+            // The same body entered again is the same frame, whether it was
+            // reached as a routine or as a `Sub` value.
+            Some(frame) if frame.key == key || code_key(code) == frame.key => {
+                TaskRootClaim::Resume(Box::new(frame))
+            }
             // The chain cannot be followed (it was not this frame that parked
             // below here): drop the rest, and run this frame fresh. Its
             // caller re-ran the call it parked at, so this is the call it made.

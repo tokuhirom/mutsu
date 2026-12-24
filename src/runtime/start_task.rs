@@ -122,6 +122,10 @@ pub(crate) struct ArmedAwait {
     /// it. A closure a builtin calls on a routine or method call's behalf
     /// (`map`'s block) is entered at the same depth, and must not.
     pub(crate) kind: CallKind,
+    /// The routine a [`CallKind::Routine`] op names. The name may run as a
+    /// `Sub` value, a closure frame then: a sub a parked frame declared is
+    /// reached through its `&name` once the frame is resumed.
+    pub(crate) routine: Option<crate::symbol::Symbol>,
 }
 
 /// The kind of call op an [`ArmedAwait`] came from, and the kind of frame
