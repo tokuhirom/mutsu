@@ -18,6 +18,13 @@ const OWN: RowFlags = RowFlags::ANY_ARGS
     .or(RowFlags::SLURPY)
     .or(RowFlags::ANY_NAMED);
 
+/// The rows a `WalkList` inherits from `List` name the arguments they bind.
+/// `ANY_NAMED` here would make every receiver's `.elems(:zzz)` leave its row
+/// (`some_row_binds_named` looks at the rows of every owner).
+const LIST: RowFlags = RowFlags::ANY_ARGS
+    .or(RowFlags::OBJECT_ARGS)
+    .or(RowFlags::SLURPY);
+
 macro_rules! row {
     ($name:literal, $handler:ident) => {
         MethodRow {
@@ -35,13 +42,16 @@ macro_rules! row {
 /// (rakudo: `class WalkList is List`).
 macro_rules! list_row {
     ($name:literal) => {
+        list_row!($name, &[])
+    };
+    ($name:literal, $named:expr) => {
         MethodRow {
             owner: "WalkList",
             name: $name,
             arity: 0,
             handler: Handler::Interp(|i, t, args, named| on_candidates(i, t, $name, args, named)),
-            flags: OWN,
-            named: &[],
+            flags: LIST,
+            named: $named,
         }
     };
 }
@@ -61,15 +71,15 @@ pub(super) static ROWS: &[MethodRow] = &[
     list_row!("Slip"),
     list_row!("elems"),
     list_row!("end"),
-    list_row!("first"),
-    list_row!("flat"),
+    list_row!("first", &["end", "k", "v", "kv", "p"]),
+    list_row!("flat", &["hammer"]),
     list_row!("gist"),
-    list_row!("grep"),
+    list_row!("grep", &["k", "v", "kv", "p"]),
     list_row!("head"),
     list_row!("iterator"),
     list_row!("kv"),
     list_row!("list"),
-    list_row!("map"),
+    list_row!("map", crate::builtins::method_table::MAP_NAMED),
     list_row!("pairs"),
     list_row!("raku"),
     list_row!("skip"),
