@@ -1331,7 +1331,7 @@ impl Compiler {
             let mut assigned = targets.iter();
             let result_targets: Vec<Expr> = written
                 .iter()
-                .map(|t| match t {
+                .map(|t| match t.peel_parens() {
                     Expr::ArrayLiteral(items) if is_scalar_list(t) => {
                         Expr::ArrayLiteral(assigned.by_ref().take(items.len()).cloned().collect())
                     }

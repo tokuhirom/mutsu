@@ -79,6 +79,8 @@ impl Interpreter {
             }
             let count = Value::int(count as i64);
             let head = self.call_method_with_values(from.clone(), "head", vec![count.clone()])?;
+            // Read now, or the elements still to be computed count as missing.
+            let head = self.call_method_with_values(head, "eager", vec![])?;
             let rest = self.call_method_with_values(from, "skip", vec![count])?;
             (rest, crate::runtime::value_to_list(&head))
         } else {

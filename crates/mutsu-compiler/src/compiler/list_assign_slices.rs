@@ -100,7 +100,7 @@ fn reads_again(target: &Expr) -> bool {
 pub(super) fn flatten_scalar_lists(targets: &[Expr]) -> Vec<Expr> {
     let mut flat = Vec::with_capacity(targets.len());
     for target in targets {
-        match target {
+        match target.peel_parens() {
             Expr::ArrayLiteral(items) if is_scalar_list(target) => flat.extend(items.clone()),
             _ => flat.push(target.clone()),
         }
@@ -110,7 +110,7 @@ pub(super) fn flatten_scalar_lists(targets: &[Expr]) -> Vec<Expr> {
 
 /// Whether `target` is a list of scalar variables.
 pub(super) fn is_scalar_list(target: &Expr) -> bool {
-    matches!(target, Expr::ArrayLiteral(items)
+    matches!(target.peel_parens(), Expr::ArrayLiteral(items)
         if !items.is_empty() && items.iter().all(|item| matches!(item, Expr::Var(_))))
 }
 
