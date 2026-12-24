@@ -30,26 +30,14 @@ impl Interpreter {
         // A placeholder directly in a signature-less `do`/`try`/`once`/`gather`
         // body or a pointy block, anywhere in the text (a routine body included),
         // is rejected when the text is compiled (#16303).
-        use crate::ast::stray_placeholders::{StrayPlaceholder, find_stray_placeholder};
+        use crate::ast::stray_placeholders::find_stray_placeholder;
         if let Some(stray) = find_stray_placeholder(stmts) {
-            let (class, ph, message) = match stray {
-                StrayPlaceholder::Block(ph) => (
-                    "X::Placeholder::Block",
-                    ph.clone(),
-                    format!(
-                        "Placeholder variable '{ph}' may not be used here because the \
-                         surrounding block does not take a signature."
-                    ),
-                ),
-                StrayPlaceholder::Signature(ph) => (
-                    "X::Signature::Placeholder",
-                    ph.clone(),
-                    format!("Placeholder variable '{ph}' cannot override existing signature"),
-                ),
-            };
+            let (class, ph, message) = stray.into_error();
             let mut attrs = ValueMap::default();
             attrs.insert("placeholder".to_string(), Value::str(ph));
-            attrs.insert("message".to_string(), Value::str(message));
+            // `X::AdHoc` holds its message as the payload.
+            let text = if class == "X::AdHoc" { "payload" } else { "message" };
+            attrs.insert(text.to_string(), Value::str(message));
             return Err(RuntimeError::typed(class, attrs));
         }
         if let Some(ph) = crate::ast::collect_unattached_placeholders(stmts)
