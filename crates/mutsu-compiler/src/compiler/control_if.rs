@@ -481,6 +481,8 @@ impl Compiler {
                 // discard it after the branch has resolved its saves.
                 self.code.emit(OpCode::Pop);
             }
+        } else if is_statement_modifier {
+            self.compile_modifier_body(branch);
         } else {
             self.with_branch_import_region(branch, is_statement_modifier, |c| {
                 c.compile_body_with_implicit_try(branch)
