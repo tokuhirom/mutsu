@@ -64,7 +64,7 @@ pub(crate) fn assign_tiers_wanted<T>(
 /// carries a literal or a refinement: it is in the trial-bind pool.
 // Cost: O(1).
 fn needs_bind_check(r: &MultiRank) -> bool {
-    r.arity_fits && !r.profile.unrelated && (r.nominal.0 > 0 || r.refinement[0] > 0)
+    r.arity_fits && !r.profile.unrelated && r.refinement[0] > 0
 }
 
 /// The tier (chain depth) of `items[..wanted]` and of every candidate in the

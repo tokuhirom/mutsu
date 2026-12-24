@@ -174,7 +174,7 @@ fn is_emoji_all(ch: char) -> bool {
 /// Main entry point: look up a Unicode property value for a character.
 /// Returns a Value (Bool for binary props, Str for string/enum props, etc.)
 pub(crate) fn unicode_property_value(ch: char, prop: &str) -> Value {
-    let prop = &*super::prop_names::canonical_property_name(prop);
+    let prop = super::prop_names::canonical_property_name(prop);
     // Check binary properties first
     if let Some(b) = super::binary_props::try_binary_property(ch, prop) {
         return Value::truth(b);
@@ -188,7 +188,7 @@ pub(crate) fn unicode_property_value(ch: char, prop: &str) -> Value {
         // Script
         "Script" | "sc" => Value::str_from(crate::builtins::unicode::unicode_script_name(ch)),
         // Age
-        "Age" => Value::str_from(super::age_table::unicode_age(ch as u32)),
+        "Age" | "age" => Value::str_from(super::age_table::unicode_age(ch as u32)),
         // Block
         "Block" | "blk" => Value::str(super::char_props::unicode_block(ch)),
         // Name
@@ -292,22 +292,18 @@ pub(crate) fn unicode_property_value(ch: char, prop: &str) -> Value {
         "Emoji_All" => Value::truth(is_emoji_all(ch)),
         // Not a property name: rakudo reads it as a property VALUE and answers
         // the property that value belongs to (`'a'.uniprop('Latin')` is the
-        // Script, `'a'.uniprop('Na')` the East_Asian_Width). A general
-        // category value, and anything unknown, answers the category.
+        // Script, `'a'.uniprop('Na')` the East_Asian_Width), and 0 for a name
+        // that is neither.
         _ => property_of_value_name(ch, prop),
     }
 }
 
 /// `uniprop` with a property VALUE name where a property name belongs.
-// Cost: O(s), s = the script count.
+// Cost: O(V * m), V = the value names known (~600), m = chars of `value`.
 fn property_of_value_name(ch: char, value: &str) -> Value {
-    if crate::builtins::unicode_script::is_script_name(value) {
-        return Value::str_from(crate::builtins::unicode::unicode_script_name(ch));
-    }
+    use crate::runtime::uniprop_value_names::{ValueOf, property_of_value};
     if matches!(value, "W" | "Na" | "F" | "H") {
-        return Value::str_from(east_asian_width_short(
-            &super::char_props::unicode_east_asian_width(ch),
-        ));
+        return unicode_property_value(ch, "East_Asian_Width");
     }
     // A Bidi_Class value (`L`, `S` and `N` read as the General_Category groups
     // below, the ambiguous `A` and `N` quirk aside).
@@ -336,13 +332,16 @@ fn property_of_value_name(ch: char, value: &str) -> Value {
     ) {
         return unicode_property_value(ch, "Bidi_Class");
     }
-    // A one-letter General_Category group (`L`, `M`, `N`, `P`, `S`, `Z`, `C`)
-    // is a binary property: does the character's category belong to it.
-    if matches!(value, "L" | "M" | "N" | "P" | "S" | "Z" | "C") {
-        let gc = crate::builtins::unicode::unicode_general_category(ch);
-        return Value::int(i64::from(gc.starts_with(value)));
+    let gc = crate::builtins::unicode::unicode_general_category(ch);
+    match property_of_value(value) {
+        // A General_Category group (`L`, `Letter`, `P`, ...) is a binary
+        // property: does the character's category belong to it.
+        Some(ValueOf::GcAggregate(members)) => Value::int(i64::from(members.contains(&gc))),
+        Some(ValueOf::GeneralCategory(_)) => Value::str_from(gc),
+        Some(ValueOf::Script(_)) => unicode_property_value(ch, "Script"),
+        Some(ValueOf::Block) => unicode_property_value(ch, "Block"),
+        None => Value::int(0),
     }
-    Value::str_from(crate::builtins::unicode::unicode_general_category(ch))
 }
 
 /// Get the property value for a codepoint (as u32), handling
@@ -357,7 +356,6 @@ pub(crate) fn unicode_property_value_for_codepoint(cp: u32, prop: Option<&str>) 
         };
     }
     let prop = prop.map(super::prop_names::canonical_property_name);
-    let prop = prop.as_deref();
     if (0xD800..=0xDFFF).contains(&cp) {
         return match prop {
             Some("General_Category") | Some("gc") | None => Value::str_from("Cs"),
@@ -380,6 +378,7 @@ pub(crate) fn unicode_property_value_for_codepoint(cp: u32, prop: Option<&str>) 
 /// `prop_name` is an optional property name (e.g., "sc" for Script). If None, the function
 /// tries general category, binary properties, script, and block in order.
 pub(crate) fn unimatch(ch: char, prop_value: &str, prop_name: Option<&str>) -> bool {
+    use crate::runtime::uniprop_value_names::{ValueOf, property_of_value};
     if let Some(pn) = prop_name {
         // Explicit property name given — check that specific property
         return unimatch_property(ch, prop_value, pn);
@@ -396,10 +395,23 @@ pub(crate) fn unimatch(ch: char, prop_value: &str, prop_name: Option<&str>) -> b
         return b;
     }
 
-    // 3. Script name
-    let script = crate::builtins::unicode::unicode_script_name(ch);
-    if script.eq_ignore_ascii_case(prop_value) {
-        return true;
+    // 3. The name of a value: a Script is the Script the character has, also
+    // where a block has that name too (U+0954 is in the block Devanagari, but
+    // its Script is Inherited).
+    match property_of_value(prop_value) {
+        Some(ValueOf::Script(script)) => {
+            return crate::builtins::unicode::unicode_script_name(ch) == script;
+        }
+        Some(ValueOf::GeneralCategory(gc)) => {
+            return crate::builtins::unicode::unicode_general_category(ch) == gc;
+        }
+        Some(ValueOf::GcAggregate(members)) => {
+            return members.contains(&crate::builtins::unicode::unicode_general_category(ch));
+        }
+        Some(ValueOf::Block) | None => {}
+    }
+    if matches!(prop_value, "W" | "Na" | "F" | "H") {
+        return east_asian_width_abbrev(ch) == prop_value;
     }
 
     // 4. Block name (case and underscores normalized)

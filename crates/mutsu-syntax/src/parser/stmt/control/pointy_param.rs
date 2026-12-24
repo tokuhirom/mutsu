@@ -127,6 +127,7 @@ fn parse_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
         if let Some(smiley) = super::super::sub_param::smiley_after_type_arguments(rest, r) {
             return Err(super::super::sub::invalid_param_smiley_error(smiley));
         }
+        super::super::sub_param::check_invalid_type_smiley(&tc, rest)?;
         let (r2, _) = ws(r)?;
         // `-> Int *@a`, `-> Int +@a` and their `%` forms.
         if let Some(kind) = crate::parser::stmt::sub_param::array_or_hash_slurpy(r2) {

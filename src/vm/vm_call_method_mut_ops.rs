@@ -128,7 +128,11 @@ impl Interpreter {
         let mut call_args = Vec::with_capacity(args.len() + 1);
         call_args.push(invocant_as_positional(target));
         call_args.extend(args);
-        let result = self.vm_call_on_value(callable, call_args, None)?;
+        let site = super::vm_closure_dispatch::TopicArgSite {
+            written_call: true,
+            ..Default::default()
+        };
+        let result = self.vm_call_on_value_at(callable, call_args, None, site)?;
         match modifier_idx.map(|idx| crate::vm::vm_value_helpers::const_str(code, idx)) {
             Some("+") | Some("*") => self.stack.push(Value::array(vec![result])),
             _ => self.stack.push(result),
