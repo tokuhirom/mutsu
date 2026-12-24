@@ -91,6 +91,7 @@ impl Interpreter {
             return Ok(());
         }
         let rhs = self.stack.last().cloned().unwrap_or(Value::NIL);
+        let rhs = self.read_before_aggregate_store(&aggregate, rhs)?;
         // `Array.STORE` / `Hash.STORE` type-check every element before they
         // replace the contents, so a failed store leaves the aggregate as it
         // was (#20802).
@@ -100,6 +101,32 @@ impl Interpreter {
             Some(stored) => self.stack.push(stored),
             None => self.stack.push(rhs),
         }
+        Ok(())
+    }
+
+    /// `OpCode::BoundAggregateStore`: `$t += 3` after `my $t := @a` assigns to
+    /// the Array, although `$t = 3` is refused: rakudo's `OP=` calls the
+    /// target's `STORE` (#23611). A scalar whose container merely holds an
+    /// Array has an itemized one, and is replaced as usual.
+    // Cost: as `exec_sigilless_aggregate_store_op`, plus the read-only check.
+    pub(super) fn exec_bound_aggregate_store_op(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        slot: u32,
+    ) -> Result<(), RuntimeError> {
+        let bound = if slot == u32::MAX {
+            self.env().get_sym(code.const_sym(name_idx)).cloned()
+        } else {
+            self.locals.get(slot as usize).cloned()
+        };
+        let stores = bound
+            .is_some_and(|held| Self::is_sigilless_assignable_aggregate(&held.deref_container()))
+            && self.exec_check_read_only_op(code, name_idx).is_err();
+        if stores {
+            self.exec_sigilless_aggregate_store_op(code, name_idx, slot)?;
+        }
+        self.stack.push(Value::truth(stores));
         Ok(())
     }
 

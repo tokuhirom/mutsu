@@ -2892,6 +2892,11 @@ impl Compiler {
                         self.code.emit(OpCode::Pop);
                         return;
                     }
+                    if modifies && self.unit_writes.bound.contains(effective_name) {
+                        self.compile_expr(expr);
+                        self.code.emit(OpCode::Pop);
+                        return;
+                    }
                     // Fuse `$local ~= rhs` into one instruction that reads the
                     // slot AFTER the RHS and appends in place (#8695). It
                     // performs its own store, so nothing is left to emit.

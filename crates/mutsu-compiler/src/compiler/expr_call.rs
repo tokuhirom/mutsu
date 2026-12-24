@@ -2638,7 +2638,7 @@ impl Compiler {
                         };
                         // ADR-0067's argument producer for a named argument
                         // (`f(:$!a)` into `:$a! is rw`, #20421).
-                        if accessor_ref_invocant.is_none() && Self::is_accessor_shaped_arg(right) {
+                        if accessor_ref_invocant.is_none() && Self::may_hand_out_container(right) {
                             self.mark_arg_as_rw_container_candidate(
                                 &name.resolve(),
                                 crate::opcode::RWARG_NAMED,
@@ -2691,7 +2691,7 @@ impl Compiler {
                                 outer_method.as_deref(),
                             );
                         } else if accessor_ref_invocant.is_none()
-                            && Self::is_accessor_shaped_arg(arg)
+                            && Self::may_hand_out_container(arg)
                         {
                             // ADR-0067's argument producer. Skipped entirely for
                             // an lvalue *invocant* call, whose argument 0 the E6

@@ -123,9 +123,7 @@ impl Interpreter {
         self.seq_subscript_on_top()?;
         // A slice receiver of a method that hands out its elements is the
         // `List` of the selected elements' own cells (#17401).
-        if slice_cells
-            && let Some(cells) = self.take_subscript_slice_cells(is_positional, false)
-        {
+        if slice_cells && let Some(cells) = self.take_subscript_slice_cells(is_positional, false) {
             self.dispatch.skip_postcircumfix_overload = false;
             self.stack.push(cells);
             return Ok(());

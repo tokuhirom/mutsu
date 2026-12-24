@@ -3283,6 +3283,11 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(1).
+            OpCode::ItemArgContainer(source) => {
+                self.exec_item_arg_container_op(code, *source);
+                *ip += 1;
+            }
+            // Cost: O(1).
             OpCode::ItemizeArg => {
                 let binds = self.item_arg_container().take();
                 if !self.stack.last().is_some_and(Value::is_container_ref) {
@@ -8393,6 +8398,12 @@ impl Interpreter {
             // (a slot read, or one env probe for a non-local name).
             OpCode::SigillessAggregateStore { name_idx, slot } => {
                 self.exec_sigilless_aggregate_store_op(code, *name_idx, *slot)?;
+                *ip += 1;
+            }
+            // Cost: O(n), n = elements stored when the name is bound to a
+            // mutable aggregate; otherwise O(1).
+            OpCode::BoundAggregateStore { name_idx, slot } => {
+                self.exec_bound_aggregate_store_op(code, *name_idx, *slot)?;
                 *ip += 1;
             }
             // Cost: O(c + e), c = binding cells in front of the container (1 in
