@@ -26,6 +26,7 @@ impl Interpreter {
         let type_constraints = &*plan.type_constraints;
 
         let has_build = plan.has_build && !plan.new_skips_phases;
+        let defers = plan.defers_initializers() && !plan.new_skips_phases;
         let mut attrs = match self.native_ctor_named_attrs(cn_resolved, args, plan)? {
             Ok(attrs) => attrs,
             Err(error) => return Some(Err(error)),
@@ -96,13 +97,14 @@ impl Interpreter {
             if attrs.contains_key(attr_sym) {
                 continue;
             }
-            // With a BUILD phase an initializer runs AFTER BUILD, and only
+            // With a BUILD phase (or an ancestor's TWEAK to run first,
+            // `ctor_early_tweaks`) an initializer runs AFTER BUILD, and only
             // where BUILD left the attribute alone (raku's order): seed the
             // slot now and defer the initializer, exactly as the full
             // constructor does (runtime/attr_build_defaults.rs). An
             // `is default(...)` value is not an initializer -- it belongs to
             // the container, so it holds before BUILD runs.
-            if has_build && default_expr.is_some() && !attr.default_is_trait {
+            if defers && default_expr.is_some() && !attr.default_is_trait {
                 let seed = self.native_deferred_seed(cn_resolved, plan, attr_idx);
                 // A seed default already known to evaluate to the very seed
                 // the slot gets: deferring it would put back what is there.

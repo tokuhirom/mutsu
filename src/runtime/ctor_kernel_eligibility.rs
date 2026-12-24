@@ -22,7 +22,7 @@ impl Interpreter {
     // Cost: O(n), n = attributes, plus the class-level registry probes.
     fn compute_ctor_kernel_class_ok(&mut self, class_name: Symbol, plan: &NativeCtorPlan) -> bool {
         let cn = class_name.as_str();
-        if plan.has_build
+        if plan.defers_initializers()
             || plan.has_build_overrides
             || !plan.attrs_fully_known
             || plan.has_custom_bless

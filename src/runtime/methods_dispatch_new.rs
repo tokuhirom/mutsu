@@ -619,7 +619,7 @@ impl Interpreter {
                 .then(|| self.types.attribute_build_override(cn_resolved, attr_name))
                 .flatten();
             let built_by_override = build_override.is_some();
-            let is_deferred = plan.has_build && (default.is_some() || built_by_override);
+            let is_deferred = plan.defers_initializers() && (default.is_some() || built_by_override);
             let val = if !is_deferred && let Some(build) = build_override.clone() {
                 // Rakudo calls the closure as `(object, type)`: the instance
                 // built so far and the attribute's type object.
@@ -1079,13 +1079,16 @@ impl Interpreter {
         // Run BUILD/TWEAK submethods in MRO order (base-first). The whole BUILD
         // walk (per-MRO-class registry probes + role-submethod ordering) is
         // skipped when the plan says no class or composed role declares one.
-        if plan.has_build {
+        if plan.defers_initializers() {
             crate::alloc_scope!("bless:build-phase");
             self.push_build_write_frame(&inv);
             self.stage_ancestor_attr_defaults(cn_resolved, class_name, &inv, &deferred_defaults);
             let build_result = self.run_bless_build_phase(class_name, &inv, &args);
             let build_writes = self.types.pop_build_write_frame();
-            build_result?;
+            // `fail` inside an ancestor's TWEAK: the Failure is the result.
+            if let Err(failure) = build_result? {
+                return Ok(failure);
+            }
             // Now that BUILD has had its say, apply the initializers it left
             // untouched (raku's order; see runtime/attr_build_defaults.rs).
             if !deferred_defaults.is_empty() {
@@ -1274,26 +1277,19 @@ impl Interpreter {
 
     /// The BUILD phase of `bless`: invoke every BUILD submethod (own and
     /// role-composed) across the MRO in base-first order against `inv`'s shared
-    /// attribute cell (every step sees — and mutates — the same live object).
-    /// Extracted from `dispatch_bless` so the `plan.has_build` gate can skip it
-    /// wholesale. (Unlike `run_build_phase`, a `fail` inside BUILD propagates as
-    /// an error here — the historical `bless` behavior.)
+    /// attribute cell (every step sees and mutates the same live object), with
+    /// the early TWEAK steps in between (`ctor_early_tweaks`). Unlike
+    /// `run_build_phase`, a `fail` inside BUILD propagates as an error here; a
+    /// `fail` inside an early TWEAK is `Ok(Err(failure))`.
+    #[allow(clippy::type_complexity)]
     fn run_bless_build_phase(
         &mut self,
         class_name: Symbol,
         inv: &Value,
         args: &[Value],
-    ) -> Result<(), RuntimeError> {
-        // Both fail modes Propagate -> the runner never returns `Ok(Err(..))`.
-        self.run_construction_phase_steps(
-            class_name,
-            inv,
-            args,
-            "BUILD",
-            super::ctor_phase_plan::PhaseFail::Propagate,
-            super::ctor_phase_plan::PhaseFail::Propagate,
-        )
-        .map(|_| ())
+    ) -> Result<Result<(), Value>, RuntimeError> {
+        let phase = super::ctor_phase_plan::ConstructionPhase::BlessBuild;
+        self.run_build_and_early_tweaks(class_name, inv, args, phase)
     }
 
     /// Run the TWEAK phase of construction: invoke every TWEAK submethod (own and
@@ -1315,13 +1311,14 @@ impl Interpreter {
     ) -> Result<Result<(), Value>, RuntimeError> {
         // `fail` inside TWEAK yields a Failure `.new` returns, not an error
         // (Raku: the Failure only throws when the object is used).
+        // The TWEAK steps that ran inside the BUILD phase are over.
+        let plan = self.native_ctor_plan(class_name);
         self.run_construction_phase_steps(
             class_name,
             inv,
             tweak_args,
-            "TWEAK",
-            super::ctor_phase_plan::PhaseFail::TweakFailure,
-            super::ctor_phase_plan::PhaseFail::TweakFailure,
+            super::ctor_phase_plan::ConstructionPhase::Tweak,
+            plan.early_tweaks.len()..plan.tweak_steps.len(),
         )
     }
 
@@ -1343,14 +1340,8 @@ impl Interpreter {
     ) -> Result<Result<(), Value>, RuntimeError> {
         // Historical asymmetry preserved: a role-submethod `fail` propagates as
         // an error, a class-step `fail` becomes the returned `Failure`.
-        self.run_construction_phase_steps(
-            class_name,
-            inv,
-            build_args,
-            "BUILD",
-            super::ctor_phase_plan::PhaseFail::Propagate,
-            super::ctor_phase_plan::PhaseFail::BuildFailure,
-        )
+        let phase = super::ctor_phase_plan::ConstructionPhase::Build;
+        self.run_build_and_early_tweaks(class_name, inv, build_args, phase)
     }
 
 

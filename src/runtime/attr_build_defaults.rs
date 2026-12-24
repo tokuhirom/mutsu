@@ -99,6 +99,15 @@ pub(crate) struct StagedAncestorDefaults {
     entries: Vec<(usize, DeferredAttrDefault)>,
 }
 
+/// Which classes' staged initializers are due.
+#[derive(Clone, Copy)]
+pub(crate) enum StagedUpTo {
+    /// Those of the classes before this one, base first.
+    Before(Symbol),
+    /// Those of this class too.
+    Through(Symbol),
+}
+
 impl DeferredAttrDefault {
     /// Defer `attr`'s own initializer, its slot seeded with `seed`.
     pub(crate) fn of(
@@ -201,14 +210,14 @@ impl Interpreter {
     }
 
 
-    /// Before the BUILD step of MRO class `owner`, apply the staged
-    /// initializers of every class before it (see
-    /// [`Self::stage_ancestor_attr_defaults`]).
+    /// Apply the staged initializers of the classes `up_to` covers (see
+    /// [`Self::stage_ancestor_attr_defaults`]): those before a class whose
+    /// BUILD step comes next, or also that class's own when its TWEAK does.
     pub(crate) fn apply_staged_ancestor_attr_defaults(
         &mut self,
         inv: &Value,
         cell: &crate::gc::Gc<crate::value::InstanceAttrs>,
-        owner: Symbol,
+        up_to: StagedUpTo,
     ) -> Result<(), RuntimeError> {
         let addr = crate::gc::Gc::as_ptr(cell) as usize;
         let (class_key, class_name, due, written) = {
@@ -219,11 +228,16 @@ impl Interpreter {
             let Some(staged) = frame.staged.as_mut() else {
                 return Ok(());
             };
+            let (StagedUpTo::Before(owner) | StagedUpTo::Through(owner)) = up_to;
             let Some(rank) = staged.mro.iter().position(|c| *c == owner) else {
                 return Ok(());
             };
+            let end = match up_to {
+                StagedUpTo::Before(_) => rank,
+                StagedUpTo::Through(_) => rank + 1,
+            };
             let (due, rest): (Vec<_>, Vec<_>) =
-                std::mem::take(&mut staged.entries).into_iter().partition(|(r, _)| *r < rank);
+                std::mem::take(&mut staged.entries).into_iter().partition(|(r, _)| *r < end);
             staged.entries = rest;
             if due.is_empty() {
                 return Ok(());
