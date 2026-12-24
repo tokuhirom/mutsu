@@ -68,8 +68,7 @@ impl Interpreter {
             );
             let mut attrs = HashMap::new();
             attrs.insert("message".to_string(), Value::str(msg.clone()));
-            let exception =
-                Value::make_instance(crate::sym!("X::Invalid::ComputedValue"), attrs);
+            let exception = Value::make_instance(crate::sym!("X::Invalid::ComputedValue"), attrs);
             let mut err = RuntimeError::new(msg);
             err.exception = Some(Box::new(exception));
             err
@@ -413,7 +412,10 @@ impl Interpreter {
                         );
                         {
                             let e = counts.entry(key).or_insert(crate::value::MixWeight::Int(0));
-                            *e = crate::builtins::mix_weight::add(e.clone(), crate::value::MixWeight::Int(1));
+                            *e = crate::builtins::mix_weight::add(
+                                e.clone(),
+                                crate::value::MixWeight::Int(1),
+                            );
                         }
                     }
                 }
@@ -462,7 +464,10 @@ impl Interpreter {
         }
 
         // A quant hash target takes the new weights itself, and is the answer.
-        if let Some(target) = into_target.as_ref().filter(|_| bag_counts.is_some() || mix_counts.is_some()) {
+        if let Some(target) = into_target
+            .as_ref()
+            .filter(|_| bag_counts.is_some() || mix_counts.is_some())
+        {
             let mut target = target.deref_container().descalarize().clone();
             if let Some(counts) = bag_counts {
                 target.with_bag_mut(|bag, _| {
@@ -500,7 +505,8 @@ impl Interpreter {
                 if let Some(new_value) = updated {
                     if has_proxy {
                         self.store_proxy_lvalue(&into_target_raw.unwrap(), new_value)?;
-                    } else if let Some(target) = into_target.as_ref().map(|t| t.clone().into_deref())
+                    } else if let Some(target) =
+                        into_target.as_ref().map(|t| t.clone().into_deref())
                         && Self::container_rebuild_in_place(&target, &new_value).is_some()
                     {
                         // The `:into` argument is the caller's aggregate itself:
@@ -518,7 +524,6 @@ impl Interpreter {
                 }
             }
         }
-
 
         // The standalone `.classify`/`.categorize` (no `:into` target) mints a
         // fresh `Hash[Mu,Mu]` (the `:{...}` shape); `classify-list`/`:into(%h)`
@@ -561,8 +566,6 @@ impl Interpreter {
         };
         result
     }
-
-
 }
 
 /// Wrap classify's bucket map in a `Hash`, marking it an *object hash*
@@ -584,8 +587,7 @@ fn itemize_bucket_value(mut v: Value, object_hash: bool) -> Value {
             let keys: Vec<String> = data.map.keys().cloned().collect();
             for k in keys {
                 if let Some(val) = data.map.remove(&k) {
-                    data.map
-                        .insert(k, itemize_bucket_value(val, object_hash));
+                    data.map.insert(k, itemize_bucket_value(val, object_hash));
                 }
             }
             // When the top-level result is an object hash (standalone
