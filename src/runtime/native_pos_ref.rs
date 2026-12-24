@@ -69,9 +69,9 @@ impl NativeRefKind {
         }
         // An allomorph (`<7>`) or an `Int` with a role mixed in.
         if let ValueView::Mixin(inner, _) = v.view()
-            && super::buf_elements::is_int(&inner)
+            && super::buf_elements::is_int(inner)
         {
-            return self.unbox_error(&inner);
+            return self.unbox_error(inner);
         }
         if let Some(error) = super::box_native::unbox_type_object_error(v, of) {
             return Some(error);

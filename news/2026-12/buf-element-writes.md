@@ -15,6 +15,3 @@ The list methods of an Array held in a variable, an element or an accessor hand
 out its element containers too: `$_++ for $aref.reverse` and `my $l =
 $aref.skip(1); $l[0] = 9` write the Array. `$seq[0]++` on a stored `Seq` is no
 longer lost.
-
-`floor` and `ceiling` of a `Num` answer an exact `Int` when called through
-`&floor` too (`@a.map(&floor)`).

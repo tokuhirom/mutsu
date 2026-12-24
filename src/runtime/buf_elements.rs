@@ -42,7 +42,7 @@ impl BufFill {
 
     /// Whether the elements are stored last to first.
     // Cost: O(1).
-    fn from_the_end(self) -> bool {
+    fn stores_backwards(self) -> bool {
         matches!(self, Self::Unshift | Self::Prepend)
     }
 }
@@ -117,7 +117,7 @@ pub(crate) fn is_int(v: &Value) -> bool {
         ValueView::Int(_) | ValueView::BigInt(_) | ValueView::Bool(_) => true,
         ValueView::Enum { value, .. } => matches!(value, crate::value::EnumValue::Int(_)),
         ValueView::Package(name) => name.as_str() == "Int",
-        ValueView::Mixin(inner, _) => is_int(&inner),
+        ValueView::Mixin(inner, _) => is_int(inner),
         _ => crate::value::numeric_payload::numeric_subclass_payload(v)
             .is_some_and(|payload| matches!(payload.view(), ValueView::Int(_) | ValueView::BigInt(_))),
     }
@@ -241,14 +241,14 @@ impl Interpreter {
         // `allocate` fills through a `Blob` of its own.
         let class_shown = if fill == BufFill::Allocate { "Blob" } else { class };
         for step in 0..count {
-            let i = if fill.from_the_end() { count - 1 - step } else { step };
+            let i = if fill.stores_backwards() { count - 1 - step } else { step };
             let item = std::mem::replace(&mut items[i], Value::NIL);
             match self.buf_element(class_shown, || format!("{each} element #{i}"), &item) {
                 Ok(element) => items[i] = element,
                 Err(error) => {
                     // The buffer had grown to its new length already, except at
                     // the front, where each element is a store of its own.
-                    let stored = if fill.from_the_end() {
+                    let stored = if fill.stores_backwards() {
                         items.split_off(i + 1)
                     } else {
                         items.truncate(i);

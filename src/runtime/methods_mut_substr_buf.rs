@@ -448,7 +448,7 @@ impl Interpreter {
         // `Any:U` and a third argument too many bind to no candidate.
         if no_offset
             || args.len() > 3
-            || replacement.is_some_and(|r| super::buf_elements::is_type_object(r))
+            || replacement.is_some_and(super::buf_elements::is_type_object)
         {
             return Err(crate::runtime::methods_signature_errors::builtin_method_no_match(
                 target, "splice", &args,
