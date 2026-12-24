@@ -5910,6 +5910,21 @@ pub enum OpCode {
         key_idx: u32,
         rebinds: bool,
         visible: bool,
+        /// `Some` right after a declaration whose scope opened with
+        /// [`ShareLaterDecl`](Self::ShareLaterDecl): whether the declaration
+        /// has an initializer, which replaces what was stored ahead of it.
+        ahead: Option<bool>,
+    },
+
+    /// At a scope's entry, publish an empty container under the constant (an
+    /// `OUTER::` key) for a variable the scope declares further down, so that
+    /// `{ OUTER::<$x> = 5 }; my $x` stores into the variable (#23567). A `$`
+    /// variable holds the type object `type_idx` names.
+    /// `rebinds`: a `$OUTER::x := ...` may name it, as in `BoxOuterRef`.
+    ShareLaterDecl {
+        key_idx: u32,
+        type_idx: u32,
+        rebinds: bool,
     },
 
     /// Indirect type lookup: pop string from stack, resolve to Package value.
