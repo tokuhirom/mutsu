@@ -309,10 +309,7 @@ fn comparison_tail_ops(rest: &str, mut left: Expr, mode: ExprMode) -> PResult<'_
                 r,
             ));
         }
-        return Err(PError::expected_at(
-            "X::Syntax::CannotMeta: Cannot do . because it is too fiddly",
-            r,
-        ));
+        return Err(cannot_meta_error("cross with", ".", "dotty-infix", r.len()));
     }
     // Detect Z. metaop misuse.
     if r.starts_with("Z.") && !r.starts_with("Z..") {
@@ -324,10 +321,7 @@ fn comparison_tail_ops(rest: &str, mut left: Expr, mode: ExprMode) -> PResult<'_
                 r,
             ));
         }
-        return Err(PError::expected_at(
-            "X::Syntax::CannotMeta: Cannot do . because it is too fiddly",
-            r,
-        ));
+        return Err(cannot_meta_error("zip with", ".", "dotty-infix", r.len()));
     }
     // A declared `multi infix:<eq>` (or another core comparison word) keeps the
     // core operator's level, which is this one: it is taken here, not at the

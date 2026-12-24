@@ -985,6 +985,19 @@ impl Interpreter {
                         }
                     }
                 }
+                // `>>.[1;0]` reads each element as `.[1;0]` does.
+                _ if modifier.is_none()
+                    && item_args.len() > 1
+                    && method == "AT-POS"
+                    && !matches!(item.view(), ValueView::Instance { .. }) =>
+                {
+                    let ndims = item_args.len() as u32;
+                    self.stack.push(item.clone());
+                    self.stack.extend(item_args);
+                    self.exec_multi_dim_index_op(ndims, true)?;
+                    results.push(self.stack.pop().unwrap_or(Value::NIL));
+                    method_is_nodal = true;
+                }
                 _ if modifier.is_none()
                     && item_args.len() == 1
                     && matches!(
