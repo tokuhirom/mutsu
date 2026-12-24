@@ -294,6 +294,9 @@ pub(crate) fn lazy_array_receiver_view(target: &Value, method: &str) -> Option<V
             | "unshift"
             | "prepend"
             | "splice"
+            // Refused, and the refusal names the array's own type.
+            | "rotate"
+            | "sort"
             | "STORE"
             | "BIND-POS"
             | "ASSIGN-POS"

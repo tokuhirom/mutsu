@@ -318,7 +318,7 @@ pub fn try_parse_no_paren_invocant_colon_call<'a>(
     rest_after_first_arg: &'a str,
 ) -> PResult<'a, Option<Expr>> {
     let (r_ws, _) = ws(rest_after_first_arg)?;
-    if !r_ws.starts_with(':') || r_ws.starts_with("::") {
+    if !r_ws.starts_with(':') || r_ws.starts_with("::") || r_ws.starts_with(":=") {
         return Ok((rest_after_first_arg, None));
     }
     // If the first arg is a colonpair (FatArrow Pair like :r, :!d, :name(val)),
