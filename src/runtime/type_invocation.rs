@@ -31,6 +31,8 @@ pub(super) fn coercion_type_literal(name: &str, source: &Value) -> Option<Value>
 
 /// `X::Coerce::Impossible` from type `source` into type `target`.
 pub(super) fn impossible_coercion(source: &str, target: &str, hint: &str) -> RuntimeError {
+    let source = crate::value::user_facing_type_name(source);
+    let target = crate::value::user_facing_type_name(target);
     let msg = format!("Impossible coercion from '{source}' into '{target}': {hint}");
     RuntimeError::typed(
         "X::Coerce::Impossible",

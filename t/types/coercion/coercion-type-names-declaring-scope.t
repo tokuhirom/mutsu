@@ -3,7 +3,7 @@ use Test;
 # The target of a coercion type is the type its declaration sees. A caller's
 # `my class` of the same name changes nothing (#23595).
 
-plan 18;
+plan 22;
 
 sub to-bool(Bool(Mu) $x) { $x.raku }
 sub to-int(Int() $x) { $x.raku }
@@ -72,4 +72,24 @@ is to-foo(1), 'outer', 'a class';
     is &from-int.signature.raku, ':(Date(Int) $x)', 'its name in a signature';
     try from-int("x");
     nok $!.message.contains("\0"), 'its name in an error';
+}
+
+# The source class names its coercion method after the class, not its scope
+{
+    my class Target { has $.v }
+    my class Source { method Target() { Target.new(v => 3) } }
+    sub convert(Target() $x) { $x.v }
+    is convert(Source.new), 3, 'the method of an instance';
+    is convert(Source), 3, 'the method of a type object';
+    try convert(5);
+    nok $!.message.contains("\0"), 'the names when no method is found';
+}
+{
+    my class Sub {...}
+    my class Base {
+        method Sub() { Sub.new }
+        method invocant(Sub(Base) \SELF:) { SELF }
+    }
+    my class Sub is Base { }
+    isa-ok Base.invocant, Sub, 'a coercive invocant of a stubbed class';
 }

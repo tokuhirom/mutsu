@@ -27,13 +27,18 @@ pub(crate) fn is_coercion_constraint(constraint: &str) -> bool {
 /// useful ("Impossible coercion from 'Supply'", not "... from 'Any'").
 pub(crate) fn diagnostic_type_name(value: &Value) -> String {
     match value.view() {
-        ValueView::Instance { class_name, .. } => class_name.resolve().to_string(),
-        ValueView::Package(name) => name.resolve().to_string(),
+        ValueView::Instance { class_name, .. } => {
+            crate::value::user_facing_type_name(&class_name.resolve()).into_owned()
+        }
+        ValueView::Package(name) => {
+            crate::value::user_facing_type_name(&name.resolve()).into_owned()
+        }
         _ => crate::runtime::value_type_name(value).to_string(),
     }
 }
 
 pub(crate) fn coerce_impossible_error(target: &str, got: &Value) -> RuntimeError {
+    let target = crate::value::user_facing_type_name(target);
     let msg = format!(
         "Impossible coercion from '{}' into '{}': no acceptable coercion method found",
         diagnostic_type_name(got),
@@ -163,14 +168,25 @@ fn gcd_i64(a: i64, b: i64) -> i64 {
     if b == 0 { a } else { gcd_i64(b, a % b) }
 }
 
+/// The method that coerces into `target`: the type's name, which for a `my`
+/// class under its storage name (`Pkg::T\u{0}<id>`) is `T`.
+// Cost: O(n), n = the length of `target`.
+fn coercion_method_name(target: &str) -> std::borrow::Cow<'_, str> {
+    if !target.contains('\u{0}') {
+        return std::borrow::Cow::Borrowed(target);
+    }
+    let shown = crate::value::user_facing_type_name(target).into_owned();
+    std::borrow::Cow::Owned(crate::qualified::last_segment(&shown).to_string())
+}
+
 impl Interpreter {
     /// The method of user class `class` that coerces into `target`, as
     /// Rakudo names it: the target type's full name (`method
     /// NativeCall::Types::Pointer { ... }` answers `Pointer()`, as
     /// Font::FreeType's `Face` does; `method M::T` answers `M::T()`), with a
     /// written name that aliases another type (`constant Pointer = ...`)
-    /// resolved first. The name as written is the fallback. `None` when the
-    /// class declares neither.
+    /// resolved first. The name as written is the fallback; a `my` class goes
+    /// by its short name. `None` when the class declares neither.
     // Cost: O(m), m = the class's MRO, per name probed.
     fn user_coercion_method(&mut self, class: &str, target: &str) -> Option<String> {
         if let Some(full) = self.resolve_type_alias_chain(target)
@@ -179,8 +195,9 @@ impl Interpreter {
         {
             return Some(full);
         }
-        self.types.class_has_user_method(class, target)
-            .then(|| target.to_string())
+        let method = coercion_method_name(target);
+        self.types.class_has_user_method(class, &method)
+            .then(|| method.into_owned())
     }
 
     /// Call coercion method `method` on `value`. A qualified name (`M::T`)
@@ -356,12 +373,13 @@ impl Interpreter {
         if self.matches_coercion_target(base_target, &result) {
             return Ok(result);
         }
-        if let Ok(coerced) = self.call_method_with_values(value.clone(), base_target, vec![]) {
+        let method = coercion_method_name(base_target);
+        if let Ok(coerced) = self.call_method_with_values(value.clone(), &method, vec![]) {
             // If the method returned a Failure, propagate it directly
             if is_failure_value(&coerced) {
                 return Ok(coerced);
             }
-            return self.checked_coercion(base_target, target, &value, base_target, coerced);
+            return self.checked_coercion(base_target, target, &value, &method, coerced);
         }
         // Buf/Blob (and their typed variants) are native types with no
         // registry::classes entry, so the user-class `new` fallback below
