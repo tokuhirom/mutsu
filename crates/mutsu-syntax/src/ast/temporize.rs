@@ -23,6 +23,9 @@ pub enum Target {
     /// An element of a variable or a deeper subscript, as the lvalue
     /// expression (`@a[1]`, `%h<k>`, `$s[1]<k>`).
     Element(Expr),
+    /// A method-call lvalue a compound assignment follows (`temp $o.m ~= "a"`),
+    /// as the `Stmt::TempMethodAssign` that saves it without assigning.
+    Method(Box<Stmt>),
     /// An operand that is not a container (`temp 5`, `temp &f`,
     /// `temp &f.wrap({ ... })`): it is evaluated, then
     /// `X::Localizer::NoContainer` is thrown, as in Rakudo.
@@ -165,6 +168,13 @@ pub fn expand(t: Temporized) -> Option<Stmt> {
     };
     let (stmt, name, index) = match target {
         Target::NoContainer(operand) => return Some(no_container(operand, is_temp)),
+        Target::Method(save) => {
+            let mut body = vec![*save];
+            if let Assigned::Compound(assignment) = assigned {
+                body.push(Stmt::Expr(assignment));
+            }
+            return Some(Stmt::SyntheticBlock(body));
+        }
         Target::Undefine(name) => {
             return Some(Stmt::Let {
                 name,

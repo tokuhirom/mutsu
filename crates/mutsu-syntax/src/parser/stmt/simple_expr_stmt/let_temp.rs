@@ -179,11 +179,11 @@ pub fn let_stmt(input: &str) -> PResult<'_, Stmt> {
     let rest = keyword("let", input).ok_or_else(|| PError::expected("let statement"))?;
     let (rest, _) = ws1(rest)?;
     // `let $obj.m = v`, `let Type.m = v`, a bare `let $obj.m;` (#18392).
-    if let Ok((expr_rest, expr)) = expression(rest)
-        && let Some(parsed) =
-            method_lvalue_temporize(&crate::parser::lowered_assignment(expr), expr_rest, false)
-    {
-        return parsed;
+    if let Ok((expr_rest, written)) = expression(rest) {
+        let expr = crate::parser::lowered_assignment(written.clone());
+        if let Some(parsed) = method_lvalue_temporize(&written, &expr, expr_rest, false) {
+            return parsed;
+        }
     }
     // Parse sigil + var name
     let sigil = rest
@@ -321,9 +321,9 @@ pub fn temp_stmt(input: &str) -> PResult<'_, Stmt> {
     if let Some(parsed) = temp_declaration_stmt(rest) {
         return parsed;
     }
-    if let Ok((expr_rest, expr)) = expression(rest) {
+    if let Ok((expr_rest, written)) = expression(rest) {
         // The forms below read the assignment's executable shape.
-        let expr = crate::parser::lowered_assignment(expr);
+        let expr = crate::parser::lowered_assignment(written.clone());
         // temp on a *multi-level* indexed lvalue: `temp $s[1]<k>[1] = 23`.
         // `expression` parses the whole `lvalue = value` into a nested
         // `IndexAssign` (its `target` is itself an `Index`). The single-level
@@ -369,7 +369,7 @@ pub fn temp_stmt(input: &str) -> PResult<'_, Stmt> {
                 temporize(true, Target::Element(expr), Assigned::No)?,
             );
         }
-        if let Some(parsed) = method_lvalue_temporize(&expr, expr_rest, true) {
+        if let Some(parsed) = method_lvalue_temporize(&written, &expr, expr_rest, true) {
             return parsed;
         }
     }

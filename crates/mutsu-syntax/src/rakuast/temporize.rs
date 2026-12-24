@@ -56,6 +56,8 @@ fn operand_node(names: &NameScope, target: &Target) -> Result<RakuAstNode, Parse
             },
         ),
         Target::Element(element) | Target::NoContainer(element) => view_expr(names, element),
+        // Only a compound assignment follows it, whose own target is viewed.
+        Target::Method(_) => Err(super::view::unsupported("temp over a method call")),
     }
 }
 
@@ -406,7 +408,9 @@ fn lower_method_assign(
 ) -> Result<Option<Stmt>, ParseFailure> {
     let (prefix, wrapper) = match node.class {
         RakuAstClass::ApplyPrefix => (node, None),
-        RakuAstClass::ApplyInfix => (named_child(node, "left")?, Some(node)),
+        RakuAstClass::ApplyInfix | RakuAstClass::ApplyDottyInfix => {
+            (named_child(node, "left")?, Some(node))
+        }
         _ => return Ok(None),
     };
     let Some(is_temp) = temporizer(prefix) else {
@@ -466,6 +470,42 @@ fn lower_method_assign(
         };
         (var_name, method_name, args, false, type_invocant)
     };
+    let compound = match wrapper {
+        Some(w) if is_attribute => {
+            if w.class == RakuAstClass::ApplyDottyInfix {
+                return Ok(None);
+            }
+            None
+        }
+        Some(w) if w.class == RakuAstClass::ApplyDottyInfix => {
+            Some(lower_dotty_assign(names, &with_left(w, operand), true)?)
+        }
+        Some(w) if infix_is_compound_assignment(w) => {
+            Some(lower_compound_assign_expr(names, &with_left(w, operand))?)
+        }
+        _ => None,
+    };
+    if let Some(assignment) = compound {
+        let save = Stmt::TempMethodAssign {
+            var_name,
+            method_name,
+            method_args,
+            value: None,
+            is_let: !is_temp,
+            is_attribute,
+            type_invocant,
+            invocant_expr,
+        };
+        return super::lower_parsed_stmt(
+            names,
+            crate::ast::parsed::ParsedStmt::Temporize(Box::new(Temporized {
+                is_temp,
+                target: Target::Method(Box::new(save)),
+                assigned: Assigned::Compound(assignment),
+            })),
+        )
+        .map(Some);
+    }
     let value = match wrapper {
         // A bare `temp $obj.m;` saves without assigning.
         None => None,

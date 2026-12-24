@@ -25,6 +25,8 @@ impl Compiler {
 }
 
 /// Whether one of `body`'s own statements declares a lexical class or role.
+/// An exported class does not count: a `use` of the unit finds it by the
+/// binding its `BEGIN` leaves.
 // Cost: O(s), s = statements of `body`.
 fn declares_lexical_type(body: &[Stmt]) -> bool {
     body.iter().any(|stmt| {
@@ -32,6 +34,7 @@ fn declares_lexical_type(body: &[Stmt]) -> bool {
             stmt,
             Stmt::ClassDecl {
                 is_lexical: true,
+                export_tags: None,
                 ..
             } | Stmt::RoleDecl {
                 is_lexical: true,
