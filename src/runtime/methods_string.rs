@@ -1,7 +1,7 @@
-use super::*;
 use super::methods_string_subst_repl::SubstCaseTransforms;
-use crate::value::ValueView;
+use super::*;
 use crate::core_ext::RegexCapturesRegexSpanFinishExt;
+use crate::value::ValueView;
 
 impl Interpreter {
     /// Expand a `:nth`/`:st`/`:nd`/`:rd`/`:th` adverb argument into a list of
@@ -20,16 +20,11 @@ impl Interpreter {
         )
     }
 
-
     /// The largest `:nth` Range endpoint still expanded eagerly by
     /// [`crate::runtime::methods_string::subst_nth_indices`]. A substitution can never have more matches
     /// than the subject has characters, so anything past this is only ever
     /// clamped away — and expanding it costs 8 bytes per index.
     const NTH_EAGER_RANGE_LIMIT: i64 = 100_000;
-
-
-
-
 
     // Cost: the slow path for `.subst` (closure replacement, `:nth`/`:x`/`:c`/`:p`,
     // case adverbs, non-Str invocants); plain `Str.subst(Str|Regex, Str, :g?)` is
@@ -124,9 +119,9 @@ impl Interpreter {
         // `.subst` with no matcher at all resolves to no candidate — Rakudo
         // throws X::Multi::NoMatch (roast .../multi-no-match.t). (A bare pattern
         // with no replacement is still valid: replacement defaults to "".)
-        let pattern = positional
-            .first()
-            .ok_or_else(|| super::methods_signature_errors::builtin_method_no_match(&target, "subst", args))?;
+        let pattern = positional.first().ok_or_else(|| {
+            super::methods_signature_errors::builtin_method_no_match(&target, "subst", args)
+        })?;
         // A named regex/token passed as a value (`&Named`, or a hash slot holding
         // it) is a `Routine` with `is_regex`. Normalize it to a `Regex` value
         // built from its source so the regex-pattern branch below drives the
@@ -197,9 +192,7 @@ impl Interpreter {
                 // A deferred Range (`:nth(2..*)`) selects a span of matches, so
                 // it is "multi" even though its indices are not known yet; a
                 // deferred `Whatever` selects exactly one and is not.
-                let deferred_nth_is_range = nth_deferred
-                    .iter()
-                    .any(deferred_nth_is_multi);
+                let deferred_nth_is_range = nth_deferred.iter().any(deferred_nth_is_multi);
                 let single_nth = nth_len == Some(1) && !deferred_nth_is_range;
                 let nth_is_multi = nth_len.is_some_and(|n| n > 1) || deferred_nth_is_range;
                 let result_is_list =
@@ -272,7 +265,9 @@ impl Interpreter {
 
                     // Apply :nth - select specific 1-based match indices
                     if let Some(ref nth_list) = nth {
-                        crate::runtime::methods_string_literal_subst::validate_subst_nth_list(nth_list)?;
+                        crate::runtime::methods_string_literal_subst::validate_subst_nth_list(
+                            nth_list,
+                        )?;
                         let total = selected.len();
                         let mut indices: Vec<usize> = Vec::new();
                         for &n in nth_list {
@@ -311,7 +306,8 @@ impl Interpreter {
                         text: &replacement_str,
                         transforms,
                     };
-                    let result = self.subst_replace_matches(&chars, &selected, &text, replacement)?;
+                    let result =
+                        self.subst_replace_matches(&chars, &selected, &text, replacement)?;
                     let match_var = subst_match_var(&selected, &text, result_is_list);
                     self.env.assign_match_var(match_var.clone());
                     self.publish_subst_capture_env(&match_var);
@@ -426,8 +422,7 @@ pub(super) fn is_deferred_nth_value(value: &Value) -> bool {
 /// Seq / lazy list (`1…3`). A Callable or `*` selects one.
 // Cost: O(1).
 pub(super) fn deferred_nth_is_multi(value: &Value) -> bool {
-    deferred_nth_range_end(value).is_some()
-        || is_nth_sequence(value)
+    deferred_nth_range_end(value).is_some() || is_nth_sequence(value)
 }
 
 /// A Seq or lazy list, or an argument list that ends in one
@@ -485,14 +480,8 @@ pub(super) fn subst_match_var(
                 .get_or_init(|| crate::runtime::MatchTarget::new(text))
                 .clone()
         });
-        Value::make_match_object_full(
-            c.from as i64,
-            c.to as i64,
-            &c.positional,
-            &c.named,
-            target,
-        )
-        .with_match_cursor_pos(c.narrowed_pos())
+        Value::make_match_object_full(c.from as i64, c.to as i64, &c.positional, &c.named, target)
+            .with_match_cursor_pos(c.narrowed_pos())
     };
     if result_is_list {
         Value::array(selected.iter().map(to_match).collect()).item()

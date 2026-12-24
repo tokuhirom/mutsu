@@ -168,7 +168,12 @@ impl Interpreter {
             if let Some(nth_val) = nth_arg.take() {
                 let callable = matches!(nth_val.view(), ValueView::Sub(_));
                 let resolved = self.resolve_callable_nth(&nth_val, selected.len())?;
-                if callable && crate::runtime::match_nth_callable::callable_nth_out_of_range(&resolved, selected.len()) {
+                if callable
+                    && crate::runtime::match_nth_callable::callable_nth_out_of_range(
+                        &resolved,
+                        selected.len(),
+                    )
+                {
                     selected.clear();
                 }
                 nth_arg = Some(resolved);
@@ -304,7 +309,6 @@ impl Interpreter {
             Ok(Value::NIL)
         }
     }
-
 
     /// Resolve :nth argument (Value) into a list of 1-based indices.
     /// Validates that values are positive and monotonically increasing.
@@ -559,7 +563,10 @@ impl Interpreter {
             // selects nothing (rather than erroring like a literal `:nth(0)`).
             ValueView::Sub(_) => {
                 let result = self.resolve_callable_nth(val, total_matches)?;
-                if !crate::runtime::match_nth_callable::callable_nth_out_of_range(&result, total_matches) {
+                if !crate::runtime::match_nth_callable::callable_nth_out_of_range(
+                    &result,
+                    total_matches,
+                ) {
                     return self.resolve_nth_value_indices(&result, total_matches);
                 }
             }
@@ -571,9 +578,6 @@ impl Interpreter {
         }
         Ok(indices)
     }
-
-
-
 }
 
 /// The value an adverb such as `:x($r)` or `:nth($n)` was given, out of the
