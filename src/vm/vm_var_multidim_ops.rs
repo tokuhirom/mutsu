@@ -434,6 +434,9 @@ impl Interpreter {
                 );
             }
             cur = cur.ensure_array_child(idx)?;
+            if !matches!(cur.view(), ValueView::Array(..)) {
+                return None;
+            }
         }
         None
     }
@@ -614,8 +617,13 @@ impl Interpreter {
             _ => target.clone(),
         };
 
+        let is_positional = matches!(cur.view(), ValueView::Array(..));
         for (i, dim) in dims.iter().enumerate() {
             let terminal = i + 1 == dims.len();
+            // A level of the other kind is no container to descend into.
+            if matches!(cur.view(), ValueView::Array(..)) != is_positional {
+                return Ok(None);
+            }
             let resolved = self
                 .resolve_whatever_code_index(dim, &cur)
                 .unwrap_or_else(|| dim.clone());
@@ -777,6 +785,64 @@ impl Interpreter {
         }
     }
 
+    /// Read the dimensions `rest` below a hash's value that is no hash: an
+    /// object answers with its own `AT-KEY`, and any other value with a
+    /// Failure. `None` for a value the general walk reads.
+    // Cost: O(k) `AT-KEY` calls, k = keys of the first dimension, plus the
+    // walk below their answers.
+    fn object_level_read(
+        &mut self,
+        value: &Value,
+        rest: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let first = normalize_multidim_dim(rest.first()?);
+        let object = value.deref_container().into_descalarized();
+        let has_keys = match object.view() {
+            ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => true,
+            ValueView::Instance { .. } => self.step_accessor(&object, false).is_some(),
+            _ => false,
+        };
+        if !has_keys && self.object_without_subscripts(&object) {
+            return Some(Ok(not_associative_leaves(&object, rest)));
+        }
+        if !has_keys || matches!(first.view(), ValueView::Whatever | ValueView::Sub(..)) {
+            return not_associative(value, rest).map(Ok);
+        }
+        let keys = match first.view() {
+            ValueView::Array(keys, ..) => keys.to_vec(),
+            _ => vec![first.clone()],
+        };
+        let mut answers = ValueMap::default();
+        for key in keys {
+            let name = Value::hash_key_encode(&key);
+            match self.try_compiled_method_or_interpret(object.clone(), "AT-KEY", vec![key]) {
+                Ok(answer) => answers.insert(name, answer),
+                Err(error) => return Some(Err(error)),
+            };
+        }
+        Some(self.multi_dim_hash_read(None, &answers, &first, &rest[1..]))
+    }
+
+    /// Read the dimensions `rest` below an array's element. A hash there is a
+    /// list of one, like any value that is no array: `@a[0;0]` is the hash
+    /// `@a[0]` and `@a[0;1]` is out of range.
+    // Cost: that of `multi_dim_index_read`.
+    fn multi_dim_element_read(
+        &mut self,
+        element: &Value,
+        rest: &[Value],
+    ) -> Result<Value, RuntimeError> {
+        let is_hash = element.with_deref(|v| matches!(v.descalarize().view(), ValueView::Hash(..)));
+        if rest.is_empty() || !is_hash {
+            return self.multi_dim_index_read(element, rest);
+        }
+        if let Some(answer) = scalar_level_read(element, rest) {
+            return Ok(answer);
+        }
+        let single = Value::array(vec![element.clone()]);
+        self.multi_dim_index_read(&single, rest)
+    }
+
     /// Read a value from a nested array using multi-dimensional indices.
     /// Each dimension can be:
     /// - A scalar (Int, Str, Num, Rat, WhateverCode) — index into that level
@@ -904,6 +970,9 @@ impl Interpreter {
         // (raku treats a scalar as a 1-element list under subscript). Without
         // this, deeper dimensions on scalar leaves would all collapse to Nil.
         if !matches!(target.view(), ValueView::Array(..) | ValueView::Hash(..)) {
+            if let Some(answer) = scalar_level_read(target, dims) {
+                return Ok(answer);
+            }
             let single = Value::array(vec![target.clone()]);
             return self.multi_dim_index_read(&single, dims);
         }
@@ -946,7 +1015,7 @@ impl Interpreter {
                 });
                 let mut out = Vec::with_capacity(items.len());
                 for item in items.iter() {
-                    let result = self.multi_dim_index_read(item, rest)?;
+                    let result = self.multi_dim_element_read(item, rest)?;
                     if has_more_multi {
                         // Flatten intermediate array results from deeper * or list dims
                         if let ValueView::Array(inner, ..) = result.view() {
@@ -983,7 +1052,7 @@ impl Interpreter {
                         });
                     let result = if let Some(level) = level {
                         if let Some(elem) = level.elem {
-                            self.multi_dim_index_read(&elem, rest)?
+                            self.multi_dim_element_read(&elem, rest)?
                         } else if level.is_real {
                             // A missing slot of a real Array reads as its
                             // element default, Any (indexing further into the
@@ -1047,7 +1116,7 @@ impl Interpreter {
                             return Ok(Value::NIL);
                         };
                         if let Some(elem) = level.elem {
-                            self.multi_dim_index_read(&elem, rest)?
+                            self.multi_dim_element_read(&elem, rest)?
                         } else if level.is_real {
                             // Out of bounds on a real Array: the element default
                             // (Any), like a single-dim OOB read; a List stays Nil.
@@ -1066,7 +1135,7 @@ impl Interpreter {
                                 return Ok(Value::NIL);
                             };
                             if let Some(elem) = level.elem {
-                                self.multi_dim_index_read(&elem, rest)?
+                                self.multi_dim_element_read(&elem, rest)?
                             } else if level.is_real {
                                 missing_multi_dim_read(rest, true)
                             } else {
@@ -1117,6 +1186,9 @@ impl Interpreter {
                         } else {
                             assoc_walk_level(inner)
                         };
+                        if let Some(answer) = this.object_level_read(&inner, rest) {
+                            return answer;
+                        }
                         this.multi_dim_index_read(&inner, rest)
                     }
                     None => Ok(missing_multi_dim_read(rest, false)),
@@ -1147,7 +1219,10 @@ impl Interpreter {
                     } else {
                         assoc_walk_level(inner)
                     };
-                    let result = self.multi_dim_index_read(&inner, rest)?;
+                    let result = match self.object_level_read(&inner, rest) {
+                        Some(answer) => answer?,
+                        None => self.multi_dim_index_read(&inner, rest)?,
+                    };
                     if has_more_multi && let ValueView::Array(items, ..) = result.view() {
                         out.extend(items.iter().cloned());
                     } else {
@@ -1939,6 +2014,17 @@ impl Interpreter {
         let rest = &dims[1..];
         let assoc = assoc_level(target, is_positional);
         for key in keys {
+            if assign_through_scalar(target, &key, is_positional)? {
+                self.multi_dim_assign_slice(
+                    target,
+                    rest,
+                    values,
+                    vi,
+                    is_positional,
+                    assigned_values,
+                )?;
+                continue;
+            }
             if assoc {
                 ensure_hash(target);
                 target
@@ -2048,6 +2134,9 @@ impl Interpreter {
             .next()
             .unwrap_or(Value::NIL);
         let rest = &dims[1..];
+        if assign_through_scalar(target, &key, is_positional)? {
+            return self.multi_dim_assign_scalar(target, rest, value, is_positional);
+        }
         // An array index that arrives as a non-Int scalar (`"0"`, `0e0`, `0/1`)
         // is coerced to its integer when the target is (or autovivifies to) an
         // array; only a genuine hash target keeps the string as a key.
@@ -2399,6 +2488,68 @@ fn missing_multi_dim_read(rest: &[Value], is_positional: bool) -> Value {
     }
 }
 
+/// What the dimensions `rest` read below a hash's value that does not do
+/// `Associative`: the Failure of its `AT-KEY`, one per selected leaf. `None`
+/// for a value to walk into.
+// Cost: O(E + d), E = selected leaves, d = dimensions.
+fn not_associative(value: &Value, rest: &[Value]) -> Option<Value> {
+    if rest.is_empty() {
+        return None;
+    }
+    let plain = value.deref_container().into_descalarized();
+    if matches!(plain.view(), ValueView::Nil | ValueView::Package(..)) {
+        return Some(missing_multi_dim_read(rest, false));
+    }
+    if !(crate::vm::vm_multidim_level_read::is_core_scalar(&plain)
+        || plain.is_range()
+        || matches!(plain.view(), ValueView::Array(..)))
+    {
+        return None;
+    }
+    Some(not_associative_leaves(&plain, rest))
+}
+
+/// The Failure of `value`'s `AT-KEY`, one per leaf that `rest` selects.
+// Cost: O(E + d), E = selected leaves, d = dimensions.
+fn not_associative_leaves(value: &Value, rest: &[Value]) -> Value {
+    let failure = || crate::runtime::any_at_key_value(value);
+    match missing_multi_dim_read(rest, true).as_list_items() {
+        Some(leaves) => Value::array(leaves.iter().map(|_| failure()).collect()),
+        None => failure(),
+    }
+}
+
+/// The dimensions `dims` read below a defined scalar, which is a list of one:
+/// index 0 is the value, any other is out of range. `None` for a target or a
+/// dimension the general walk reads.
+// Cost: O(n * d), n = indices of the first dimension, d = dimensions.
+fn scalar_level_read(target: &Value, dims: &[Value]) -> Option<Value> {
+    let plain = target.deref_container().into_descalarized();
+    if !(crate::vm::vm_multidim_level_read::is_core_scalar(&plain)
+        || matches!(plain.view(), ValueView::Hash(..)))
+    {
+        return None;
+    }
+    let index = |dim: &Value| match dim.view() {
+        ValueView::Int(i) => Some(i),
+        _ => None,
+    };
+    let out_of_range = |i: i64| RuntimeError::out_of_range_failure("Index", Value::int(i), "0..0");
+    match (normalize_multidim_dim(&dims[0]).view(), &dims[1..]) {
+        (ValueView::Int(i), _) if i > 0 => Some(out_of_range(i)),
+        (ValueView::Array(items, ..), []) if items.iter().any(|d| index(d) != Some(0)) => items
+            .iter()
+            .map(|d| match index(d)? {
+                0 => Some(target.clone()),
+                i if i > 0 => Some(out_of_range(i)),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()
+            .map(Value::array),
+        _ => None,
+    }
+}
+
 /// Read from a hash using one multi-dim dimension, recursing for the rest.
 /// The dimension may be a single key (scalar), a list of keys (slice), or
 /// `*` (all values). A missing key reads as `Nil`.
@@ -2528,6 +2679,42 @@ fn assign_pos_no_match(target: &Value, dims: &[Value], value: &Value) -> Runtime
     let mut err = RuntimeError::new(msg);
     err.exception = Some(Box::new(ex));
     err
+}
+
+/// Whether the assignment stores in `target` itself: a value that is no array
+/// is a list of one below a positional subscript, so index 0 names it and any
+/// other is out of range. Below an associative subscript a value that does
+/// not do `Associative` dies.
+// Cost: O(1).
+fn assign_through_scalar(
+    target: &Value,
+    key: &Value,
+    is_positional: bool,
+) -> Result<bool, RuntimeError> {
+    let plain = target.deref_container().into_descalarized();
+    let is_scalar = crate::vm::vm_multidim_level_read::is_core_scalar(&plain);
+    if !is_positional {
+        return if is_scalar || matches!(plain.view(), ValueView::Array(..)) {
+            Err(RuntimeError::new(format!(
+                "Type {} does not support associative indexing.",
+                crate::runtime::utils::value_type_name(&plain)
+            )))
+        } else {
+            Ok(false)
+        };
+    }
+    if !is_scalar && !matches!(plain.view(), ValueView::Hash(..)) {
+        return Ok(false);
+    }
+    match crate::vm::vm_var_multidim_helpers::index_to_usize(key) {
+        Some(0) => Ok(true),
+        Some(i) => Err(RuntimeError::out_of_range(
+            "Index",
+            Value::int(i as i64),
+            "0..0",
+        )),
+        None => Ok(false),
+    }
 }
 
 /// Whether this descent level must be walked as an Associative: the

@@ -93,6 +93,7 @@ mod numeric_subclass_repr;
 pub(crate) mod proxy_store;
 pub(crate) use builtins_multidim_exists_adverb::exists_among;
 pub(crate) use builtins_multidim_subscript::PositionalMissing;
+pub(crate) use builtins_multidim_subscript::any_at_key_value;
 pub(crate) use builtins_postcircumfix::container_descriptor_source;
 mod builtins_operators_coerce;
 mod builtins_operators_fallback;

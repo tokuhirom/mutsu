@@ -141,12 +141,14 @@ impl Value {
                 Some(ValueView::Str(kind)) if kind.as_str() == "Method" => "Method",
                 Some(ValueView::Str(kind)) if kind.as_str() == "Submethod" => "Submethod",
                 Some(ValueView::Str(kind)) if kind.as_str() == "WhateverCode" => "WhateverCode",
-                _ => "Sub",
+                _ => crate::value::type_name::routine_type_name(data.name),
             },
-            ValueView::WeakSub(_) => "Sub",
+            ValueView::WeakSub(_) => crate::value::type_name::value_type_name(self),
             ValueView::Routine {
-                is_regex: false, ..
-            } => "Sub",
+                is_regex: false,
+                name,
+                ..
+            } => crate::value::type_name::routine_type_name(name),
             ValueView::Regex(_)
             | ValueView::RegexWithAdverbs { .. }
             | ValueView::Routine { is_regex: true, .. } => "Regex",
@@ -420,7 +422,7 @@ impl Value {
                 ) || matches!(
                     self.view(),
                     ValueView::Package(name)
-                        if matches!(name.as_str(), "Sub" | "Routine" | "Method" | "Block" | "Code")
+                        if matches!(name.as_str(), "Sub" | "Operator" | "Routine" | "Method" | "Block" | "Code")
                 )
             }
             "Positional" => {

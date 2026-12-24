@@ -175,6 +175,9 @@ impl Interpreter {
                 }
             }
         }
+        if let Some(target) = into_target.as_ref() {
+            refuse_classify_target(&target.deref_container())?;
+        }
         let Some(mapper) = mapper else {
             return Ok(into_target.unwrap_or_else(|| Value::hash(ValueMap::default())));
         };
@@ -448,6 +451,25 @@ impl Interpreter {
             }
         }
 
+        // A quant hash target takes the new weights itself, and is the answer.
+        if let Some(target) = into_target.as_ref().filter(|_| bag_counts.is_some() || mix_counts.is_some()) {
+            let mut target = target.deref_container().descalarize().clone();
+            if let Some(counts) = bag_counts {
+                target.with_bag_mut(|bag, _| {
+                    let data = crate::value::gc_data_mut(bag);
+                    data.counts = counts;
+                    data.original_keys = Some(bag_originals);
+                });
+            } else if let Some(weights) = mix_counts {
+                target.with_mix_mut(|mix, _| {
+                    let data = crate::value::gc_data_mut(mix);
+                    data.weights = weights;
+                    data.original_keys = Some(mix_originals);
+                });
+            }
+            return Ok(target);
+        }
+
         // Write back result to the caller's variable if :into was specified
         {
             let has_proxy = into_target_raw
@@ -456,11 +478,7 @@ impl Interpreter {
             let has_varname = into_varname.is_some();
             if has_proxy || has_varname {
                 let mut updated: Option<Value> = None;
-                if let Some(counts) = bag_counts.clone() {
-                    updated = Some(Value::bag_typed_big(counts, bag_originals.clone()));
-                } else if let Some(counts) = mix_counts.clone() {
-                    updated = Some(Value::mix_with_original_keys(counts, mix_originals.clone()));
-                } else if into_target.is_some() {
+                if into_target.is_some() {
                     updated = Some(classify_finish_hash(
                         buckets.clone(),
                         object_keys.clone(),
@@ -491,12 +509,6 @@ impl Interpreter {
             }
         }
 
-        if let Some(counts) = bag_counts {
-            return Ok(Value::bag_typed_big(counts, bag_originals));
-        }
-        if let Some(counts) = mix_counts {
-            return Ok(Value::mix_with_original_keys(counts, mix_originals));
-        }
 
         // The standalone `.classify`/`.categorize` (no `:into` target) mints a
         // fresh `Hash[Mu,Mu]` (the `:{...}` shape); `classify-list`/`:into(%h)`
@@ -611,4 +623,18 @@ fn classify_finish_hash(
         }
     });
     hash
+}
+
+/// Refuse an `:into` target that counts nothing: an immutable Bag or Mix, and
+/// a Set of either kind, which has no `classify-list`.
+// Cost: O(1).
+fn refuse_classify_target(target: &Value) -> Result<(), RuntimeError> {
+    let name = crate::runtime::value_type_name(target);
+    match target.descalarize().view() {
+        ValueView::Bag(_, false) | ValueView::Mix(_, false) => Err(RuntimeError::new(format!(
+            "Cannot call 'classify-list' on an immutable '{name}'"
+        ))),
+        ValueView::Set(..) => Err(RuntimeError::meta_method_not_found("classify-list", name)),
+        _ => Ok(()),
+    }
 }

@@ -14,6 +14,7 @@
 //! nothing of hash fallback, `|` captures or defaults. The `for` copy was the
 //! complete one, and it is the one that survives here.
 
+use crate::ast::var_marks::{TermMark, with_term_mark};
 use crate::ast::{AssignOp, Expr, Stmt};
 use crate::symbol::Symbol;
 
@@ -607,7 +608,23 @@ fn positional_decl_stmt(sub: &crate::ast::ParamDef, value_expr: Expr) -> Stmt {
         || sub.sigilless
         || sub.traits.iter().any(|t| t == "rw" || t == "raw");
     if binds_container {
-        crate::ast::var_marks::bound_decl_group(decl_stmt(name.clone(), value_expr))
+        let mut decl = decl_stmt(name.clone(), value_expr);
+        if sub.sigilless {
+            // As `my \x := $value[0]` declares it: a term is read from its slot,
+            // also by a block nested in the body, and one bound to a bare value
+            // refuses an assignment.
+            if let Stmt::VarDecl {
+                has_initializer,
+                marks,
+                ..
+            } = &mut decl
+            {
+                *has_initializer = true;
+                marks.sigilless_decl = true;
+            }
+            decl = with_term_mark(decl, TermMark::Bound);
+        }
+        crate::ast::var_marks::bound_decl_group(decl)
     } else {
         let mut decl = decl_stmt(name.clone(), value_expr);
         if let Stmt::VarDecl { marks, .. } = &mut decl {
@@ -644,12 +661,12 @@ pub fn destructure_declaring(
             .iter()
             .any(|p| p.slurpy && p.sigilless && p.name == *name)
         {
-            *stmt = crate::ast::var_marks::with_term_mark(
+            *stmt = with_term_mark(
                 decl_stmt(
                     name.clone(),
                     std::mem::replace(expr, Expr::Literal(crate::ast::Literal::NIL)),
                 ),
-                crate::ast::var_marks::TermMark::Readonly,
+                TermMark::Readonly,
             );
         }
     }

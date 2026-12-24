@@ -202,6 +202,22 @@ pub(crate) fn to_set(target: Value, what: &str) -> Result<Value, RuntimeError> {
     Ok(Value::set_typed(elems, original_keys))
 }
 
+/// The number a text weight stands for; `X::Str::Numeric` when it is none.
+// Cost: O(n), n = chars of `text`.
+pub(crate) fn str_weight(text: &str) -> Result<Value, RuntimeError> {
+    crate::value::str_numeric::parse_raku_str_to_numeric(text)
+        .ok_or_else(|| crate::builtins::methods_0arg::str_numeric_error(text))
+}
+
+/// A list or a hash as a weight is the number of its elements.
+// Cost: O(1).
+fn elems_weight(v: &Value) -> Option<usize> {
+    match v.view() {
+        ValueView::Hash(h) => Some(h.len()),
+        _ => v.as_list_items().map(|items| items.len()),
+    }
+}
+
 /// Bag weight of a pair value: a non-positive weight drops the key, a fractional
 /// or string weight is coerced to an `Int`. `what` only affects which lazy error
 /// is raised by the caller.
@@ -224,7 +240,7 @@ fn pair_weight(v: &Value) -> Result<BigInt, RuntimeError> {
                     v.to_string_value()
                 )));
             }
-            Ok(BigInt::from(n as i64))
+            Ok(num_traits::FromPrimitive::from_f64(n.trunc()).unwrap_or_default())
         }
         ValueView::Rat(n, d) if d != 0 => Ok(BigInt::from(n / d)),
         ValueView::FatRat(n, d) if d != 0 => Ok(BigInt::from(n / d)),
@@ -232,16 +248,8 @@ fn pair_weight(v: &Value) -> Result<BigInt, RuntimeError> {
         ValueView::Complex(_, _) => Err(RuntimeError::new(
             "X::Numeric::CannotConvert: Cannot convert Complex to Int".to_string(),
         )),
-        ValueView::Str(s) => {
-            // Strings must be numeric to be valid bag weights
-            match s.parse::<BigInt>() {
-                Ok(i) => Ok(i),
-                Err(_) => Err(RuntimeError::new(format!(
-                    "X::Str::Numeric: Cannot convert string '{}' to a number",
-                    *s
-                ))),
-            }
-        }
+        ValueView::Str(s) => pair_weight(&str_weight(&s)?),
+        _ if let Some(elems) = elems_weight(v) => Ok(BigInt::from(elems)),
         _ => Ok(BigInt::from(i64::from(v.truthy()))),
     }
 }
@@ -273,6 +281,10 @@ pub(crate) fn to_bag(target: Value, what: &str) -> Result<Value, RuntimeError> {
         original_keys: &mut ValueMap,
         item: &Value,
     ) -> Result<(), RuntimeError> {
+        // An element a `:=` or a list destructuring gave a container.
+        if item.is_container_ref() {
+            return add_item(counts, original_keys, &item.deref_container());
+        }
         let item = crate::runtime::utils::strip_quanthash_mixin_elem(item);
         match item.view() {
             ValueView::Pair(k, v) => {
@@ -310,6 +322,9 @@ pub(crate) fn to_bag(target: Value, what: &str) -> Result<Value, RuntimeError> {
         value: &Value,
         flatten: bool,
     ) -> Result<(), RuntimeError> {
+        if value.is_container_ref() {
+            return flatten_into(counts, original_keys, &value.deref_container(), flatten);
+        }
         match value.view() {
             ValueView::Array(items, kind) if flatten && !kind.is_itemized() => {
                 for item in items.iter() {
@@ -408,7 +423,13 @@ pub(crate) fn to_bag(target: Value, what: &str) -> Result<Value, RuntimeError> {
             // and hashes need to be expanded.
             let items = value_to_list(&target);
             if items.is_empty()
-                && !matches!(target.view(), ValueView::Array(_, _) | ValueView::Hash(_))
+                && !matches!(
+                    target.view(),
+                    ValueView::Array(..)
+                        | ValueView::Hash(_)
+                        | ValueView::Set(..)
+                        | ValueView::Mix(..)
+                )
             {
                 // Single non-collection value
                 add_item(&mut counts, &mut original_keys, &target)?;
@@ -468,6 +489,7 @@ pub(crate) fn mix_pair_weight(v: &Value) -> Result<f64, RuntimeError> {
         }
         ValueView::Rat(n, d) if d != 0 => Ok(crate::value::rat_to_f64(n, d)),
         ValueView::Bool(b) => Ok(if b { 1.0 } else { 0.0 }),
+        ValueView::Complex(re, 0.0) => Ok(re),
         ValueView::Complex(_, _) => {
             let mut err = RuntimeError::new(
                 "Cannot convert Complex to Real; use .re or .im to extract components",
@@ -488,50 +510,13 @@ pub(crate) fn mix_pair_weight(v: &Value) -> Result<f64, RuntimeError> {
             Err(err)
         }
         ValueView::Str(s) => {
-            // Try to parse the string as a number
-            if let Ok(n) = s.parse::<f64>() {
-                if n.is_infinite() || n.is_nan() {
-                    let mut err = RuntimeError::new(format!(
-                        "Cannot convert string to number: base-10 number must begin with valid digits or '.' in '{}' (Str)",
-                        *s
-                    ));
-                    err.exception = Some(Box::new(Value::make_instance(
-                        crate::sym!("X::Str::Numeric"),
-                        [
-                            ("source".to_string(), Value::str(s.to_string())),
-                            (
-                                "reason".to_string(),
-                                Value::str_from(
-                                    "base-10 number must begin with valid digits or '.'",
-                                ),
-                            ),
-                        ]
-                        .into_iter()
-                        .collect::<crate::value::AttrMap>(),
-                    )));
-                    return Err(err);
-                }
-                Ok(n)
-            } else {
-                let mut err = RuntimeError::new(format!(
-                    "Cannot convert string to number: base-10 number must begin with valid digits or '.' in '{}' (Str)",
-                    *s
-                ));
-                err.exception = Some(Box::new(Value::make_instance(
-                    crate::sym!("X::Str::Numeric"),
-                    [
-                        ("source".to_string(), Value::str(s.to_string())),
-                        (
-                            "reason".to_string(),
-                            Value::str_from("base-10 number must begin with valid digits or '.'"),
-                        ),
-                    ]
-                    .into_iter()
-                    .collect::<crate::value::AttrMap>(),
-                )));
-                Err(err)
+            let number = str_weight(&s)?;
+            match number.view() {
+                ValueView::Complex(..) => mix_pair_weight(&number),
+                _ => Ok(number.to_f64()),
             }
         }
+        _ if let Some(elems) = elems_weight(v) => Ok(elems as f64),
         _ => {
             if v.truthy() {
                 Ok(1.0)
@@ -558,8 +543,8 @@ pub(crate) fn mix_pair_weight_value(v: &Value) -> Result<Value, RuntimeError> {
         | ValueView::BigRat(..)
         | ValueView::FatRat(..) => Ok(v.clone()),
         ValueView::Bool(b) => Ok(Value::int(i64::from(b))),
-        // Str / other coercible types fall back to the validated f64 — none of
-        // these carry exactly-representable rationals through this path.
+        ValueView::Str(s) => str_weight(&s),
+        _ if let Some(elems) = elems_weight(v) => Ok(Value::int(elems as i64)),
         _ => Ok(Value::num(f)),
     }
 }
@@ -587,6 +572,9 @@ fn mix_add_item_with_keys(
     item: &Value,
     flatten: bool,
 ) -> Result<(), RuntimeError> {
+    if item.is_container_ref() {
+        return mix_add_item_with_keys(weights, original_keys, &item.deref_container(), flatten);
+    }
     let item = crate::runtime::utils::strip_quanthash_mixin_elem(item);
     match item.view() {
         ValueView::Pair(k, v) => {

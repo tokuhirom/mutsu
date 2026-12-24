@@ -226,13 +226,8 @@ impl Compiler {
                 continue;
             };
             let mut stateful = cf.is_cached;
-            // A flip-flop keeps per-clone state too.
             visit_code(&cf.code, &mut |c| {
-                stateful |= !c.state_locals.is_empty()
-                    || c.has_once
-                    || c.ops
-                        .iter()
-                        .any(|op| matches!(op, OpCode::FlipFlopExpr { .. }));
+                stateful |= !c.state_locals.is_empty() || c.has_once;
             });
             if stateful {
                 names.remove(&name);

@@ -7,20 +7,20 @@ impl Interpreter {
     pub(crate) fn encode_string_buffer(
         &self,
         input: &str,
-        encoding: &str,
+        written: &str,
         replacement: Option<&str>,
     ) -> Result<Value, RuntimeError> {
         let encoding = self
-            .io.find_encoding(encoding)
+            .io.find_encoding(written)
             .map(|e| e.name.as_str())
-            .unwrap_or(encoding)
+            .unwrap_or(written)
             .to_lowercase();
         let class = match encoding.as_str() {
             "utf16" | "utf-16" => "utf16",
             "utf8" | "utf-8" => "utf8",
             _ => "Blob[uint8]",
         };
-        let bytes = self.encode_with_encoding_and_replacement(input, &encoding, replacement)?;
+        let bytes = self.encode_with_encoding_and_replacement(input, written, replacement)?;
         Ok(crate::value::value_buf::make_buf_from_raw_bytes(
             Symbol::intern(class),
             bytes,
@@ -52,7 +52,7 @@ impl Interpreter {
             }
             // A replacement is text in the target codec, and must itself be
             // encodable, even when the input needs no replacement.
-            let repl_encoded = self.encode_with_encoding(repl, &encoding)?;
+            let repl_encoded = self.encode_with_encoding(repl, encoding_name)?;
             match encoding.as_str() {
                 "ascii" => {
                     return Ok(input
@@ -156,6 +156,9 @@ impl Interpreter {
                     }
                     let (encoded, _used_encoding, _had_errors) = enc.encode(input);
                     return Ok(encoded.into_owned());
+                }
+                if self.io.find_encoding(encoding_name).is_none() {
+                    return Err(unknown_encoding_error(encoding_name));
                 }
                 Ok(input.as_bytes().to_vec())
             }
@@ -343,6 +346,18 @@ fn encoding_display_name(enc: &str) -> String {
 }
 
 /// The `X::AdHoc` message Raku raises when a codepoint cannot be encoded.
+/// The `X::Encoding::Unknown` of a name no encoding has.
+// Cost: O(n), n = bytes of `name`.
+fn unknown_encoding_error(name: &str) -> RuntimeError {
+    let mut attrs = crate::value::ValueMap::default();
+    attrs.insert(
+        "message".to_string(),
+        Value::str(format!("Unknown string encoding '{name}'")),
+    );
+    attrs.insert("name".to_string(), Value::str_from(name));
+    RuntimeError::typed("X::Encoding::Unknown", attrs)
+}
+
 fn encode_codepoint_error(enc: &str, ch: char) -> RuntimeError {
     RuntimeError::new(format!(
         "Error encoding {} string: could not encode codepoint {}",

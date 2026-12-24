@@ -195,7 +195,7 @@ pub fn enum_raku_repr(enum_type: &str, key: &str) -> String {
 pub fn uni_raku_repr(text: &str, form: &str) -> String {
     let codepoints: Vec<String> = text
         .chars()
-        .map(|c| format!("0x{:04X}", c as u32))
+        .map(|c| format!("0x{:04x}", c as u32))
         .collect();
     let suffix = if form.is_empty() {
         String::new()
@@ -1419,22 +1419,25 @@ pub fn setbagmix_raku(v: &Value) -> Option<String> {
 /// renders `Set+{R}.new()`, not `set()`, since there is no coercer spelling
 /// that carries the role.
 pub fn setbagmix_raku_named(v: &Value, type_override: Option<&str>) -> Option<String> {
+    // A parameterized one is written so that its elements are checked again:
+    // `Set[Int].new(1)`, `Bag[Int].new-from-pairs(1=>2)`.
+    let shown = crate::value::quanthash_render::quanthash_type_name(v)?;
+    let type_name = type_override.unwrap_or(&shown);
+    let parameterized = type_name.contains('[');
+    let plain = type_override.is_none() && !parameterized;
+    let weighted = |pairs: String| match pairs.is_empty() || !parameterized {
+        true => format!("({pairs}).{type_name}"),
+        false => format!("{type_name}.new-from-pairs({pairs})"),
+    };
     match v.view() {
         // An empty *immutable* Set/Bag/Mix renders via its lowercase coercer
         // (`set()`/`bag()`/`mix()`) in Raku, not the non-empty form. The empty
         // mutable variants keep their non-empty form (`SetHash.new()` /
         // `().BagHash` / `().MixHash`), so only special-case the immutable ones.
-        ValueView::Set(s, false) if s.is_empty() && type_override.is_none() => {
-            Some("set()".to_string())
-        }
-        ValueView::Bag(b, false) if b.is_empty() && type_override.is_none() => {
-            Some("bag()".to_string())
-        }
-        ValueView::Mix(m, false) if m.is_empty() && type_override.is_none() => {
-            Some("mix()".to_string())
-        }
-        ValueView::Set(s, mutable) => {
-            let type_name = type_override.unwrap_or(if mutable { "SetHash" } else { "Set" });
+        ValueView::Set(s, false) if s.is_empty() && plain => Some("set()".to_string()),
+        ValueView::Bag(b, false) if b.is_empty() && plain => Some("bag()".to_string()),
+        ValueView::Mix(m, false) if m.is_empty() && plain => Some("mix()".to_string()),
+        ValueView::Set(s, _) => {
             let ptr = crate::gc::Gc::as_ptr(&s) as usize;
             let elems = crate::value::with_quanthash_render_guard(ptr, || {
                 let mut keys: Vec<&String> = s.iter().collect();
@@ -1447,8 +1450,7 @@ pub fn setbagmix_raku_named(v: &Value, type_override: Option<&str>) -> Option<St
             .unwrap_or_else(|| "...".to_string());
             Some(format!("{}.new({})", type_name, elems))
         }
-        ValueView::Bag(b, mutable) => {
-            let type_name = type_override.unwrap_or(if mutable { "BagHash" } else { "Bag" });
+        ValueView::Bag(b, _) => {
             let ptr = crate::gc::Gc::as_ptr(&b) as usize;
             let pairs = crate::value::with_quanthash_render_guard(ptr, || {
                 let mut keys: Vec<(&String, &num_bigint::BigInt)> = b.iter().collect();
@@ -1459,10 +1461,9 @@ pub fn setbagmix_raku_named(v: &Value, type_override: Option<&str>) -> Option<St
                     .join(",")
             })
             .unwrap_or_else(|| "...".to_string());
-            Some(format!("({}).{}", pairs, type_name))
+            Some(weighted(pairs))
         }
-        ValueView::Mix(m, mutable) => {
-            let type_name = type_override.unwrap_or(if mutable { "MixHash" } else { "Mix" });
+        ValueView::Mix(m, _) => {
             let ptr = crate::gc::Gc::as_ptr(&m) as usize;
             let pairs = crate::value::with_quanthash_render_guard(ptr, || {
                 let mut keys: Vec<(&String, &crate::value::MixWeight)> = m.iter().collect();
@@ -1476,7 +1477,7 @@ pub fn setbagmix_raku_named(v: &Value, type_override: Option<&str>) -> Option<St
                     .join(",")
             })
             .unwrap_or_else(|| "...".to_string());
-            Some(format!("({}).{}", pairs, type_name))
+            Some(weighted(pairs))
         }
         _ => None,
     }
