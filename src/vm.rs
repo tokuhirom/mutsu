@@ -134,7 +134,9 @@ mod vm_baggy_subclass_delegate;
 mod vm_bitwise_ops;
 mod vm_call_frame;
 pub(crate) use vm_call_frame::{VmCallFrame, VmCallFrameSpill};
-pub(crate) use vm_return_check_frame::{ReturningRoutine, is_own_failed_check, last_line};
+pub(crate) use vm_return_check_frame::{
+    ReturningRoutine, frame_name, is_own_failed_check, last_line,
+};
 mod vm_begin_time_error;
 mod vm_block_operator;
 mod vm_call_atomic;

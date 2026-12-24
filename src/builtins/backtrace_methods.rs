@@ -43,13 +43,20 @@ pub(crate) fn frame_str(attributes: &Gc<InstanceAttrs>) -> String {
     )
 }
 
-/// The routine kind a frame's `Str` names: `method`, `submethod` or `sub`.
+/// The kind of code a frame's `Str` names: `method`, `submethod`, `sub` or
+/// `block`.
 // Cost: O(1).
 fn frame_kind(map: &crate::value::AttrMap) -> &'static str {
     if map.get("is-submethod").is_some_and(Value::truthy) {
         "submethod"
     } else if map.get("is-method").is_some_and(Value::truthy) {
         "method"
+    } else if map.get("is-block").is_some_and(Value::truthy)
+        || map
+            .get("subname")
+            .is_some_and(|name| name.to_string_value() == "<unit>")
+    {
+        "block"
     } else {
         "sub"
     }
@@ -66,14 +73,9 @@ fn frame_kind_of(frame: &Value) -> &'static str {
 
 /// The un-terminated `  in <subtype> <name> at <file> line <n>` body.
 ///
-/// A frame with no subname is an anonymous block, and Rakudo renders it as
-/// `  in block  at ...` (an empty name after the subtype), not as a `sub`.
+/// Anonymous code has an empty name after its kind (`  in block  at ...`).
 fn frame_entry(kind: &str, subname: &str, file: &str, line: &str) -> String {
-    if subname == "<unit>" || subname.is_empty() {
-        format!("  in block {} at {} line {}", subname, file, line)
-    } else {
-        format!("  in {} {} at {} line {}", kind, subname, file, line)
-    }
+    format!("  in {kind} {subname} at {file} line {line}")
 }
 
 /// The `Backtrace::Frame.code` value: mutsu does not retain the actual
@@ -124,15 +126,11 @@ pub(crate) fn frame_code_value(attributes: &Gc<InstanceAttrs>) -> Value {
     )
 }
 
-/// A `Backtrace::Frame` is a "routine" frame when it has a real subname
-/// (not the synthetic `<unit>` bottom frame and not an anonymous block).
+/// A `Backtrace::Frame` is a "routine" frame unless it is an anonymous block
+/// or a unit's mainline. An anonymous `sub` is one, without a name.
+// Cost: O(1).
 pub(crate) fn frame_is_routine(attributes: &Gc<InstanceAttrs>) -> bool {
-    let subname = attributes
-        .as_map()
-        .get("subname")
-        .map(|v| v.to_string_value())
-        .unwrap_or_default();
-    !subname.is_empty() && subname != "<unit>"
+    frame_kind(&attributes.as_map()) != "block"
 }
 
 /// The `frames` list of a `Backtrace` instance.
@@ -270,6 +268,10 @@ pub(crate) fn outer_caller_idx(frames: &[Value], start: i64) -> Vec<usize> {
     }
     let mut out = Vec::new();
     for (offset, frame) in frames.iter().enumerate().skip(start as usize + 1) {
+        // The setting's frames enclose no code of the program (`EVAL`).
+        if is_setting(frame) {
+            continue;
+        }
         out.push(offset);
         if is_routine(frame) {
             break;
@@ -280,18 +282,19 @@ pub(crate) fn outer_caller_idx(frames: &[Value], start: i64) -> Vec<usize> {
 
 /// Render one `nice` entry for the frame at `idx`.
 ///
-/// An anonymous frame borrows its enclosing scope's name (Rakudo does the
-/// same, which is how `  in block <unit> at ...` gets its name), and reports
-/// the index that name came from so the caller can resume the scan past it.
+/// A frame that is no routine (a block, an `EVAL`'s mainline) borrows its
+/// enclosing scope's name and file (Rakudo does the same, which is how
+/// `  in block <unit> at ...` gets its name), and reports the index they came
+/// from so the caller can resume the scan past it.
 fn nice_entry(frames: &[Value], idx: usize) -> (String, Option<usize>) {
     let frame = &frames[idx];
-    let file = frame_field(frame, "file");
     let line = frame_field(frame, "line");
     let subname = subname_of(frame);
-    if subname.is_empty()
+    if !is_routine(frame)
         && let Some(&caller) = outer_caller_idx(frames, idx as i64).first()
     {
         let name = subname_of(&frames[caller]);
+        let file = frame_field(&frames[caller], "file");
         return (
             format!(
                 "{}\n",
@@ -300,6 +303,7 @@ fn nice_entry(frames: &[Value], idx: usize) -> (String, Option<usize>) {
             Some(caller),
         );
     }
+    let file = frame_field(frame, "file");
     (
         format!(
             "{}\n",

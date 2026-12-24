@@ -842,7 +842,7 @@ impl Interpreter {
             // by-name call records it (`RoutineFrame::code`, #17944).
             self.push_routine_with_visibility(
                 data.package,
-                data.name,
+                crate::vm::frame_name(data.name),
                 call_line,
                 call_file,
                 def_file,

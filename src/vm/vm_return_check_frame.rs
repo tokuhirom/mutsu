@@ -33,11 +33,22 @@ impl ReturningRoutine {
     pub(crate) fn of_closure(data: &crate::value::SubData, cc: &CompiledCode) -> Self {
         Self {
             package: data.package,
-            name: data.name,
+            name: frame_name(data.name),
             def_file: data.source_file_sym(),
             is_hidden_from_backtrace: false,
             line: last_line(cc),
         }
+    }
+}
+
+/// The name a routine declared as `name` has on the routine stack: an
+/// anonymous one is told from a unit's nameless frame by its sentinel.
+// Cost: O(1).
+pub(crate) fn frame_name(name: Symbol) -> Symbol {
+    if name.is_empty() {
+        crate::symbol::wk::anon_routine()
+    } else {
+        name
     }
 }
 
