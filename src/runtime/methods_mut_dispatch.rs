@@ -434,7 +434,8 @@ impl Interpreter {
                 .or_else(|| self.var_type_constraint(target_var))
                 .or_else(|| bound_of.clone())
             {
-                Value::package(Symbol::intern(&tc))
+                // A `CORE::` pin only steers the type check (#23111).
+                Value::package(Symbol::intern(tc.strip_prefix("CORE::").unwrap_or(&tc)))
             } else if code_var {
                 Value::package(crate::sym!("Callable"))
             } else if matches!(target_var, "$/" | "$!" | "/" | "!") {
@@ -463,7 +464,8 @@ impl Interpreter {
                 .or_else(|| self.var_type_constraint(target_var))
                 .or(bound_of)
             {
-                Value::package(Symbol::intern(&tc))
+                // A `CORE::` pin only steers the type check (#23111).
+                Value::package(Symbol::intern(tc.strip_prefix("CORE::").unwrap_or(&tc)))
             } else if code_var {
                 Value::package(crate::sym!("Callable"))
             } else {

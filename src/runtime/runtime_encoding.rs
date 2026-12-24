@@ -82,6 +82,9 @@ impl Interpreter {
         // the existing package class. Keep the qualified name when that
         // package member exists; namespaced lexical types with no package
         // member continue through the env remap below.
+        if let Some(own) = self.package_type_behind_lexical(name) {
+            return own.resolve();
+        }
         if crate::qualified::is_qualified_str(name) {
             let registry = self.types.registry();
             if registry.classes.contains_key(name)

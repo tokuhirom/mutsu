@@ -319,6 +319,15 @@ impl Interpreter {
                     .insert(base_role_name.to_string());
             }
         }
+        if let Some((_, written)) = resolved_parent_name.split_once('[') {
+            // Arguments the header wrote; the rest are the role's defaults.
+            let written = parse_role_type_args(written.trim_end_matches(']')).len();
+            crate::value::value_arg_role_display::note_value_arg_role(
+                resolved_parent_name,
+                base_role_name,
+                &role_arg_values[..written.min(role_arg_values.len())],
+            );
+        }
         self.types.queue_role_how_specialize(cx.name, base_role_name, role.role_id);
         cx.out
             .composed_roles_list

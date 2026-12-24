@@ -313,6 +313,11 @@ impl Interpreter {
         if matches!(package_name.as_str(), "CORE" | "SETTING") {
             return Some(self.core_stash_member(&package_name, key));
         }
+        if key.starts_with(|c: char| c.is_alphabetic() || c == '_')
+            && let Some(ty) = self.package_type_behind_lexical(&format!("{package_name}::{key}"))
+        {
+            return Some(Some(Value::package(ty)));
+        }
         if stash_needs_whole_build(package, &package_name) {
             // The root stash answers a sigiled `$x` / `@x` / `%x` key per key
             // too (#9171); every other whole-build package, and `GLOBAL`'s

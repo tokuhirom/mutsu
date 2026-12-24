@@ -106,6 +106,10 @@ impl Interpreter {
                 return Ok(());
             }
         }
+        if let Some(ty) = self.package_type_behind_lexical(name) {
+            self.stack.push(Value::package(ty));
+            return Ok(());
+        }
         // A `my enum` key this code lexically sees (declared here or in an
         // enclosing scope it was written in) is that key, ahead of a nested
         // package type of the same spelling: `my enum <Header Body>` in a
