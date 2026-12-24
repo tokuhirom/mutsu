@@ -7202,7 +7202,7 @@ impl Interpreter {
             } => {
                 self.sync_source_line(code, *ip);
                 self.run_take_deferring_op(|vm| {
-                    vm.exec_hyper_func_op(
+                    let mutated = vm.exec_hyper_func_op(
                         code,
                         *name_idx,
                         *dwim_left,
@@ -7210,7 +7210,11 @@ impl Interpreter {
                         *writeback,
                         None,
                         compiled_fns,
-                    )
+                    )?;
+                    if *writeback {
+                        vm.stack.push(Value::truth(mutated));
+                    }
+                    Ok(())
                 })?;
                 self.suspend_after_take_deferring_op(code, *ip)?;
                 *ip += 1;

@@ -15,7 +15,7 @@ impl Interpreter {
         writeback: bool,
         func_override: Option<Value>,
         compiled_fns: &CompiledFns,
-    ) -> Result<(), RuntimeError> {
+    ) -> Result<bool, RuntimeError> {
         let right = self.stack.pop().unwrap_or(Value::NIL);
         let left = self.stack.pop().unwrap_or(Value::NIL);
         let left_itemized = crate::vm::vm_hyper_ops::is_itemized_operand(&left);
@@ -82,7 +82,7 @@ impl Interpreter {
         if matches!(left.view(), ValueView::Hash(..)) || matches!(right.view(), ValueView::Hash(..))
         {
             let stack_before = self.stack.len();
-            self.exec_hyper_func_op_hash(
+            let mutated = self.exec_hyper_func_op_hash(
                 left,
                 right,
                 &name,
@@ -101,7 +101,7 @@ impl Interpreter {
                         ));
                 }
             }
-            return Ok(());
+            return Ok(mutated);
         }
         let both_scalar =
             !crate::vm::vm_hyper_ops::is_listy(&left) && !crate::vm::vm_hyper_ops::is_listy(&right);
@@ -114,7 +114,7 @@ impl Interpreter {
                 self.stack.push(Value::array(Vec::new()));
             }
             self.stack.push(Value::array(Vec::new()));
-            return Ok(());
+            return Ok(false);
         }
         let length_mismatch = || {
             RuntimeError::new(format!(
@@ -172,6 +172,7 @@ impl Interpreter {
         let mut results = Vec::with_capacity(result_len);
         let mut mutated_left: Vec<Value> =
             Vec::with_capacity(if do_writeback { result_len } else { 0 });
+        let mut changed = false;
         for i in 0..result_len {
             let l = if left_len == 0 {
                 Value::int(0)
@@ -197,8 +198,9 @@ impl Interpreter {
                     compiled_fns,
                 )?;
                 results.push(result);
-                let updated = self.env().get(&synth).cloned().unwrap_or(l);
+                let updated = self.env().get(&synth).cloned().unwrap_or_else(|| l.clone());
                 self.env_mut().remove(&synth);
+                changed |= !updated.same_binding(&l);
                 mutated_left.push(updated);
             } else {
                 let call_args = vec![l, r.clone()];
@@ -237,8 +239,7 @@ impl Interpreter {
             let writeback_val = if do_writeback {
                 wrap(self, mutated_left)
             } else {
-                // No mutation happened; restore the original left value so the
-                // compiler-emitted store is a harmless no-op.
+                // Nothing was mutated: the emitted store is skipped.
                 left.clone()
             };
             self.stack.push(finish(result));
@@ -247,7 +248,7 @@ impl Interpreter {
             let result = wrap(self, results);
             self.stack.push(finish(result));
         }
-        Ok(())
+        Ok(changed)
     }
 
     /// Hash variant of `exec_hyper_func_op`: apply a code-ref to hash values
@@ -265,7 +266,7 @@ impl Interpreter {
         dwim_right: bool,
         writeback: bool,
         compiled_fns: &CompiledFns,
-    ) -> Result<(), RuntimeError> {
+    ) -> Result<bool, RuntimeError> {
         let probe_left: Vec<Value> = match left.view() {
             ValueView::Hash(m) => m.values().cloned().collect(),
             _ => vec![left.clone()],
@@ -348,6 +349,7 @@ impl Interpreter {
         // the symbolic-operator hyper op fix in `hyper_op_pair`
         // (vm_hyper_ops.rs).
         let mut original_keys: ValueMap = ValueMap::default();
+        let mut changed = false;
         for key in keys {
             let l = match &la {
                 Some(m) => m.get(&key).cloned().unwrap_or_else(|| identity.clone()),
@@ -377,8 +379,9 @@ impl Interpreter {
                     crate::runtime::types::make_varref_value(synth.clone(), l.clone(), None);
                 let call_args = vec![varref, r];
                 let v = self.dispatch_hyper_func_call(name, func_value, call_args, compiled_fns)?;
-                let updated = self.env().get(&synth).cloned().unwrap_or(l);
+                let updated = self.env().get(&synth).cloned().unwrap_or_else(|| l.clone());
                 self.env_mut().remove(&synth);
+                changed |= !updated.same_binding(&l);
                 result.insert(key.clone(), v);
                 mutated.insert(key, updated);
             } else {
@@ -423,7 +426,7 @@ impl Interpreter {
         } else {
             self.stack.push(result_hash);
         }
-        Ok(())
+        Ok(changed)
     }
 
     /// Dispatch a single per-element call of a hyper function-op. Lexical

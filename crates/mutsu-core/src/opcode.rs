@@ -5121,8 +5121,9 @@ pub enum OpCode {
 
     // -- HyperFuncOp (>>[&func]<<) --
     /// Hyper over a named function, `@a »[&f]« @b`. Stack: `[left, right] →
-    /// [result]`, plus the (possibly mutated) left value on top when
-    /// `writeback` is set.
+    /// [result]`, plus the left value and a Bool on top when `writeback` is
+    /// set: True when the function changed the left value, which is then to
+    /// be stored back.
     ///
     /// Each element pair is passed to the function, looked up as a lexical
     /// `&name` first (`dispatch_hyper_func_call`); Hash operands pair by key.
