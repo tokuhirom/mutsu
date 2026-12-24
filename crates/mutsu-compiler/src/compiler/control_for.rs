@@ -1053,6 +1053,7 @@ impl Compiler {
                 source_items_are_bare: self.receiver_provably_yields_bare_items(iterable)
                     || self.is_readonly_scalar_iterable(iterable),
                 source_has_bare_items: Self::list_literal_has_bare_items(iterable)
+                    || has_rw && !has_copy && Self::choice_has_bare_operand(iterable)
                     || self.is_element_loop_source(iterable),
                 param_sigilless: param_def.as_ref().is_some_and(|d| d.sigilless),
                 param_raw: has_raw && !has_rw && !has_copy,

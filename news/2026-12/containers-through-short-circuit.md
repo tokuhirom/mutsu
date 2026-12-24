@@ -9,3 +9,5 @@
   variables and elements took a bracketed operator before.
 - `($x //= 3)++`, `($x //= 3) = 4` and `f($x ||= 3)` reach the variable that was
   assigned, and `for $a || $b -> $x is rw` aliases the one chosen.
+- `for $a // @b { … }` iterates `@b` when the operator chooses it. It ran once,
+  with the whole array as the topic.

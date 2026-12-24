@@ -4,7 +4,7 @@ use Test;
 # assignment used as the container it assigned to, and a `for` parameter or a
 # pair that takes the container an operator chose (#23496).
 
-plan 42;
+plan 44;
 
 sub infix:<foo>($a, $b) { $a * 10 + $b }
 sub bump($x is rw) { $x++ }
@@ -130,4 +130,14 @@ class A {
     my %h = a => $a.x;
     $a.x = 7;
     is %h<a>, 6, 'a hash copies the value';
+}
+
+{
+    my $u;
+    my @a = 1, 2;
+    my @seen;
+    @seen.push($_) for $u // @a;
+    is @seen, '1 2', 'for iterates the array an operator chose';
+    for $u // @a -> $x is rw { $x++ }
+    is @a, '2 3', 'and aliases its elements';
 }

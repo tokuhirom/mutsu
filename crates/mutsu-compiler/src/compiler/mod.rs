@@ -5875,7 +5875,9 @@ impl Compiler {
             iterable = expr.peel_parens();
         }
         matches!(iterable, Expr::ArrayLiteral(items)
-            if items.iter().any(Self::list_literal_item_is_bare))
+        if items.iter().any(|item| {
+            Self::list_literal_item_is_bare(item) || Self::choice_has_bare_operand(item)
+        }))
     }
 
     /// Whether one ITEM of a list literal is provably not a `Scalar` container
