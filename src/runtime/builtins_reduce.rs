@@ -72,6 +72,12 @@ impl Interpreter {
         if items.is_empty() {
             return Ok(Vec::new());
         }
+        // `&infix:<,>` takes the whole prefix at once, as `[\\,]` does.
+        if is_list_infix(&callable) {
+            return (1..=items.len())
+                .map(|n| self.call_sub_value(callable.clone(), items[..n].to_vec()))
+                .collect();
+        }
         if items.len() == 1 {
             return Ok(vec![items[0].clone()]);
         }
@@ -242,6 +248,9 @@ impl Interpreter {
                 }
                 None => Value::NIL,
             });
+        }
+        if is_list_infix(&callable) {
+            return self.call_sub_value(callable, items);
         }
         if items.len() == 1 {
             // A single-element reduce returns the element's *value* coerced to the
@@ -546,10 +555,13 @@ impl Interpreter {
             // multi-way call) answered `(9, 12)` where raku says `(9, 12).Seq`.
             return Ok(Value::seq(vec![]));
         }
-        let columns: Vec<Value> = raw_inputs.iter().map(|v| (*v).clone()).collect();
+        let mut columns: Vec<Value> = raw_inputs.iter().map(|v| (*v).clone()).collect();
+        // The single-argument rule (`+@lol`): a lone list is the list of columns.
+        if let [only] = &columns[..] {
+            columns = self.slurped_infix_operands(",", std::slice::from_ref(only))?;
+        }
         let combine = crate::value::RowCombine::With {
             func: combiner.clone(),
-            fold: true,
         };
         if let Some(pipe) = Self::lazy_zip_pipe(&columns, combine) {
             return Ok(pipe);
@@ -614,16 +626,21 @@ impl Interpreter {
         )))
     }
 
-    /// Combine one row of a `zip(..., :with(&op))` by the operator's
+    /// Combine one row of a `zip(..., :with(&op))` or `cross` by the operator's
     /// associativity (or all at once for the multi-arg set operators). The
-    /// single home for this rule: the eager `zip:with` and the lazy
-    /// `PipeAdaptor::Zip` both call it.
+    /// single home for this rule: the eager `zip:with` and
+    /// `cross:with` and the lazy `PipeAdaptor` stages all call it.
     // Cost: O(n) combiner calls, n = elements in the row.
     pub(crate) fn zip_with_combine_row(
         &mut self,
         combiner: &Value,
         elements: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        // A lone element is an operator's own business (`infix:<,>` makes a
+        // list of it).
+        if elements.len() == 1 && infix_routine_name(combiner).is_some() {
+            return self.call_sub_value(combiner.clone(), elements);
+        }
         if elements.len() <= 1 {
             return Ok(elements.into_iter().next().unwrap_or(Value::NIL));
         }
@@ -632,7 +649,7 @@ impl Interpreter {
             // multi-arg semantics (e.g. set symmetric difference).
             return self.call_sub_value(combiner.clone(), elements);
         }
-        match op_associativity(combiner) {
+        match self.callable_reduce_assoc(combiner) {
             OpAssoc::Right => {
                 // Right-associative: fold from right
                 let mut rev = elements.into_iter().rev();
@@ -704,21 +721,39 @@ fn is_thunky_reduce_op(callable: &Value) -> bool {
 
 /// Check if a combiner operator needs all elements passed at once
 /// (multi-arg semantics) rather than pairwise folding. This is true
-/// for set operators like (^)/⊖ where multi-arg behavior differs
-/// from left-fold.
+/// for the list-associative operators, whose n-ary call is not a left fold
+/// (`(^)`, `,`, `Z`, `|`).
 fn combiner_needs_multi_arg(func: &Value) -> bool {
-    let name_str = match func.view() {
-        ValueView::Routine { name, .. } => name.resolve(),
-        _ => return false,
+    is_list_infix(func)
+        || infix_routine_name(func).is_some_and(|op| {
+            matches!(
+                op.as_str(),
+                "(^)" | "⊖" | "(-)" | "∖" | "(|)" | "∪" | "(&)" | "∩" | "(.)" | "⊍" | "(+)" | "⊎"
+            )
+        })
+}
+
+/// Whether `func` is the core routine of an operator whose one call takes
+/// every operand (`infix:<,>`, `infix:<Z>`).
+// Cost: O(1), a string match.
+fn is_list_infix(func: &Value) -> bool {
+    infix_routine_name(func).is_some_and(|op| {
+        matches!(
+            op.as_str(),
+            "," | "X" | "Z" | "|" | "&" | "^" | "minmax" | "^^" | "xor"
+        )
+    })
+}
+
+/// The operator a core routine value (`&infix:<op>`) names.
+// Cost: O(1).
+fn infix_routine_name(func: &Value) -> Option<String> {
+    let ValueView::Routine { name, .. } = func.view() else {
+        return None;
     };
-    let op = name_str
-        .strip_prefix("infix:<")
-        .and_then(|s: &str| s.strip_suffix('>'))
-        .unwrap_or(&name_str);
-    matches!(
-        op,
-        "(^)" | "⊖" | "(-)" | "∖" | "(|)" | "∪" | "(&)" | "∩" | "(.)" | "⊍" | "(+)" | "⊎"
-    )
+    let name = name.resolve();
+    let op = name.strip_prefix("infix:<")?.strip_suffix('>')?;
+    Some(op.to_string())
 }
 
 /// Determine the associativity of an operator from its name.
