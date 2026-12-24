@@ -70,10 +70,14 @@ impl Compiler {
                     _ => return false,
                 },
                 // `(a => Int).value`
-                Expr::MethodCall { target, name, args, .. }
-                    if name.as_str() == "value" && args.is_empty() =>
-                {
-                    match target.peel_parens() {
+                Expr::MethodCall {
+                    target, name, args, ..
+                } if name.as_str() == "value" && args.is_empty() => {
+                    let pair = match target.peel_parens() {
+                        Expr::PositionalPair(pair) => pair.peel_parens(),
+                        pair => pair,
+                    };
+                    match pair {
                         Expr::Binary {
                             op: TokenKind::FatArrow,
                             right,
