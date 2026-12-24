@@ -91,6 +91,11 @@ impl crate::runtime::type_state::TypeState {
     /// candidate of the same role group (`my role R[$x] { }; my role R[$x, $y]
     /// { }`) or the completion of a stub (`my role R { ... }`), so it reuses
     /// that declaration's storage name instead of minting its own.
+    /// `lexical_decl_id` is the declaration's id, 0 for one that is not `my`.
+    /// `bound` is the storage name the declared name reads as where the
+    /// declaration runs: a `do` block opens no declaration frame, so the
+    /// record of a role whose block ended is told by its restored binding
+    /// (#23723).
     ///
     /// A compound name the source wrote (`my role Entry::Handler`) is left
     /// unmangled: it is also reached by its package-qualified spelling
@@ -105,17 +110,20 @@ impl crate::runtime::type_state::TypeState {
         name: &str,
         qualified: &str,
         current_package: &str,
-        is_my_scoped: bool,
         has_source_compound_name: bool,
-        decl_id: u64,
+        lexical_decl_id: u64,
+        bound: Option<Symbol>,
     ) -> (String, bool) {
-        if let Some(storage) = self.lexical_role_continuation(qualified) {
+        if let Some(storage) = self
+            .lexical_role_continuation(qualified)
+            .filter(|storage| bound.is_some_and(|bound| bound.as_str() == storage))
+        {
             return (storage, true);
         }
         // A `my role R { }` completes a package-scoped stub `role R { ... }`
         // of the same package, as a `my class` completes a class stub
         // (Build::Graph's `role Plugin { ... }` / `my role Plugin`, #21778).
-        if is_my_scoped
+        if lexical_decl_id != 0
             && self
                 .registry()
                 .roles
@@ -130,10 +138,10 @@ impl crate::runtime::type_state::TypeState {
                     Symbol::intern(name),
                     Symbol::intern(current_package),
                 ));
-        if !is_my_scoped || decl_id == 0 || written_compound {
+        if lexical_decl_id == 0 || written_compound {
             return (qualified.to_string(), false);
         }
-        let storage = format!("{qualified}\u{0}{decl_id}");
+        let storage = format!("{qualified}\u{0}{lexical_decl_id}");
         self.record_lexical_class_pending(qualified.to_string(), storage.clone());
         (storage, true)
     }

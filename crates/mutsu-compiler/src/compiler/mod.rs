@@ -3634,6 +3634,37 @@ impl Compiler {
         }
     }
 
+    /// Record which parameters of an inline map/grep callback are read-only,
+    /// as compiling the callback on its own does. `alias_param`: the callback
+    /// is a pointy block with one parameter and no traits (`-> $x { }`), which
+    /// has no `ParamDef`. Answers the names among them that `body` may write,
+    /// for the caller to mark: the loop binds the parameters itself.
+    // Cost: O(p * n), p = parameters, n = AST nodes of the body.
+    pub fn seed_readonly_callback_params(
+        &mut self,
+        params: &[String],
+        param_defs: &[crate::ast::ParamDef],
+        alias_param: bool,
+        body: &[Stmt],
+    ) -> Vec<String> {
+        self.note_decont_scalar_params(param_defs);
+        if alias_param
+            && let [param] = params
+            && param != "_"
+            && !param.starts_with(['@', '%', '&', '*', '\\'])
+        {
+            self.readonly_scalar_params.insert(param.clone());
+        }
+        params
+            .iter()
+            .filter(|param| {
+                self.readonly_scalar_params.contains(*param)
+                    && crate::ast::scalar_writes::writes_scalar(body, param)
+            })
+            .cloned()
+            .collect()
+    }
+
     /// Give the chunk a hidden local slot for each of an inline map/grep
     /// callback's plain scalar parameters (sigil-less names), in order, so the
     /// body reads them with `GetLocal` instead of by name (#22907). The loop
