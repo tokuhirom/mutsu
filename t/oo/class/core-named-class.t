@@ -4,7 +4,7 @@ use lib 't/lib';
 # A class or role declared under a core type's name is a type of its own: the
 # values of the core type are none of its instances (#23539).
 
-plan 47;
+plan 52;
 
 {
     class Range { method elems { 99 }; method who { 'mine' } }
@@ -94,3 +94,14 @@ class Doer does Numeric { }
     ok OfCore.parse('12'), '... and parses';
     is names(OfOurs) ~ ' ' ~ OfOurs.mine, 'OfOurs Grammar Grammar Match Capture Cool Any Mu mine', '... and the program\'s when it says so';
 }
+
+# An inner declaration of a name that is taken outside of its block.
+is EVAL('my role Iterator { method x { 7 } }; { class Iterator does Iterator { }; Iterator.new.x }'), 7,
+    'a class composes the outer role it is named after';
+is EVAL('my class Iterable { method x { 7 } }; my $in = do { class Iterable { method x { 8 } }; Iterable.x }; $in ~ Iterable.x'), '87',
+    'a class in a block shadows the outer one';
+is EVAL('my class Zork { method x { 1 } }; my $in; BEGIN { my class Zork { method x { 2 } }; $in = Zork.x }; $in ~ Zork.x'), '21',
+    'and so does one in a BEGIN block';
+lives-ok { EVAL 'my role Zork { }; INIT { my class Zork { } }' }, 'or in an INIT block';
+throws-like 'my class Iterator { }; class Foo does Iterator { }', X::Composition::NotComposable,
+    message => 'Iterator is not composable, so Foo cannot compose it';
