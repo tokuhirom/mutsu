@@ -1070,7 +1070,7 @@ impl RegexParser<'_> {
                 is_behind: false,
             })
             .chain(std::iter::once(class))
-            .flat_map(|atom| RegexPattern::single_token(atom).tokens)
+            .flat_map(|atom| RegexPattern::single_token(atom).tokens.clone())
             .collect();
         Some(RegexAtom::Group(RegexPattern::from_syntax(
             RegexPatternSyntax {
