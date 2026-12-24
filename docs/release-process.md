@@ -135,12 +135,22 @@ not to `main`.
 
 1. Merge `main` (with the version bump) into the post branch.
 2. Open one pull request from the head of the post branch into `main`. It needs the usual CI and
-   nothing more. The post branch keeps moving, so take a fixed commit, then bring over what landed
-   in the meantime with a second pull request.
-3. Tell every running session to open its pull requests against `main` again and to change the base
-   of the open ones. Drop the post branch from `ci.yml` when nothing targets it any more.
-4. Close the issues whose fixes went into the post branch: `Closes` did not close them.
-5. Run both full ecosystem sweeps and [RakuLaws](rakulaws.md), and file or hand out what regressed.
+   nothing more. The post branch keeps moving, so take a fixed commit.
+3. Once it has merged, tell every running session to open its pull requests against `main` again and
+   to change the base of the open ones.
+4. **Check that nothing is left only on the post branch** (user decision, 2026-12-25). A pull request
+   with auto-merge can still land there after step 2. Both of these must print nothing:
+
+   ```bash
+   git fetch origin main post-vX.Y
+   git log --oneline origin/main..origin/post-vX.Y
+   gh api 'repos/tokuhirom/mutsu/pulls?state=open&base=post-vX.Y' --jq '.[].number'
+   ```
+
+   Bring over what is left with another pull request, and check again. Then drop the branch from
+   `ci.yml`.
+5. Close the issues whose fixes went into the post branch: `Closes` did not close them.
+6. Run both full ecosystem sweeps and [RakuLaws](rakulaws.md), and file or hand out what regressed.
    This finds a lot after a busy cycle (36 distributions and 3 laws in v2.0), so do it early rather
    than in the last days before the next release.
 
