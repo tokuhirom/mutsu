@@ -1,6 +1,6 @@
 # ADR-23784: A call pays for the frame features its routine uses, one by one
 
-- **Status**: Proposed (2026-12-25)
+- **Status**: Accepted (2026-12-25, tokuhirom)
 - **Issue**: [#23784](https://github.com/tokuhirom/mutsu/issues/23784)
 - **Related**: [ADR-18393](18393-slot-frame-without-env-overlay.md) (its D2 proposed the
   `frame_needs` bits; its Amendment A1 left lifting them to a new ADR),
