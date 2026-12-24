@@ -26,3 +26,8 @@ A run of RakuLaws found these differences from Rakudo (#23511):
 - `/$q/` and `/"$q"/` with `q` in the variable do not match the base of a marked `q`.
 - `Encoding::Registry.find` answers the same object for every name of an encoding.
 - `$uni[*-2 .. *]` and `$uni[*-2, *-1]` count from the end.
+- `chrs(101, 769)` and `~$uni` are in NFC, as every other string.
+- `uniprop` and regexes know `Indic_Conjunct_Break` (`InCB`) and `ExtPict`, and
+  `Extended_Pictographic` follows the current Unicode.
+- `"\x[1F80]b".tclc` keeps the titlecase letter `ᾈ`.
+- `0b1_` and `0x1__2` are syntax errors, and `<0b1_>` is a `Str`.

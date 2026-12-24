@@ -1104,22 +1104,12 @@ both	S14-roles/parameterized	a role that names itself with its parameter
 #23512	S15-literals/numbers	a string that is a vulgar fraction is its value, and rounds down to an Int
 #23512	S15-literals/numbers	a vulgar fraction after a whole number is added to it
 #23512	S15-literals/numbers	it cannot be used as a digit, not even beside another
-both	S15-nfg/case-change	a letter that becomes several keeps its marks on the first
-#23511	S15-nfg/case-change	a marked letter is not the bare letter to a regex
-#23511	S15-nfg/cases	a letter with marks and joiners is one character, whichever way it is made
-#23511	S15-nfg/concat	a string does not depend on where it was cut and joined again
-#23511	S15-nfg/concat	joining code points one at a time gives the string of them all
-#23511	S15-nfg/graphemes	a long Uni has the characters of its parts
 both	S15-nfg/graphemes	and with a combining mark between the two
 both	S15-nfg/graphemes	emoji, flags, conjuncts, Hangul and prepended marks break as UAX #29 says
 both	S15-nfg/graphemes	every pair of classes breaks, or does not, as UAX #29 says
 both	S15-nfg/graphemes	longer sequences break as UAX #29 says
-#23511	S15-nfg/graphemes	n times a letter with its marks is n characters, and in NFC n times what one of them is
 #23513	S15-nfg/one-engine	a buf16 written to a file and read as utf-16 is the text of its units, characters put together
 #23513	S15-nfg/one-engine	the marks behind a letter are one character with it, read from such a file
-#23511	S15-nfg/roundtrip	chrs undoes ords, and chrs of any code points is their string
-#23511	S15-string-types/cases	the raku of a Uni is upper case hex in a call of new, its gist in angle brackets
-#23511	S15-string-types/uni	a Uni as a string is a Str, whose code points are the NFC ones
 #23512	S15-unicode-information/cases	the name or the label of a code point
 both	S15-unicode-information/cases	the properties that few implementations know
 #23512	S15-unicode-information/cases	uniprop without a property is the General_Category
@@ -1297,7 +1287,6 @@ both	S26-documentation/why-more	a comment after the parameters, on their line, i
 #23524	S29-context/die	die with a text throws an X::AdHoc with that message, left in $!
 #23524	S29-context/eval	$?FILE and a backtrace name the file
 #23524	S29-context/eval	the file in a backtrace is named exactly as it was given
-#23511	S29-conversions/conversions	ord sees the composed character
 #23513	S29-os/system	the encoding of the pipes is utf8 unless :enc says another
 #23513	S29-os/system	the output of a program can be split at a separator, as the text can
 #23513	S29-os/system	with :bin as bytes
@@ -1333,9 +1322,7 @@ both	S32-container/cat	a Hash gives its pairs
 both	S32-container/cat	a pattern matches on the lines that cat joins as on their text
 both	S32-container/cat	cat of nothing is empty, cat of one value or list is its values
 both	S32-container/cat	several lists, divided by commas or by ;, follow one another
-#23511	S32-encoding/encoding	bytes that are no UTF-8 come through a program as utf8-c8 and are the same bytes when written as it
-#23511	S32-encoding/encoding	every alternative name finds the same encoding
-#23511	S32-encoding/encoding	the case of a name does not matter
+#23573	S32-encoding/encoding	bytes that are no UTF-8 come through a program as utf8-c8 and are the same bytes when written as it
 #23520	S32-exceptions/compile-errors	types that are not there in a return type, or after hides and does
 #23520	S32-exceptions/compile-errors	what is not closed says what was opened and what would close it
 #23520	S32-exceptions/declaration-errors	comments, Pod and quotes that do not end
@@ -1541,44 +1528,19 @@ both	S32-num/rounders	round(x) is within 0.5 of x (Num)
 #23502	S32-num/sqrt	x.sqrt is sqrt(x)
 #23502	S32-num/zero-denominator	the types themselves are false
 #23516	S32-scalar/defined	undefine of what is not a variable dies and leaves it; of one a routine lends, it undefines that
-#23511	S32-str/case	wordcase is tclc of each word: a letter and the word characters after it, with - or ' inside
-#23511	S32-str/case	wordcase takes another filter, and a condition on the words
-#23511	S32-str/case-mapping	characters with a mapping of their own: ß, ŉ, the ligatures, ǆ, Greek with marks or iota
-#23511	S32-str/case-mapping	the number of characters after a mapping is that of the mapped text: marks that do not compose stay one character
-#23511	S32-str/cool-strings	a substr-rw that is bound: what it is given is in the string and is what it then says, again and again
-#23511	S32-str/cool-strings	chop takes a count of any kind, and one past the beginning leaves nothing
-#23511	S32-str/encode	an encoding that does not exist throws
-#23511	S32-str/encode	utf8-c8 strings concatenate and still give their bytes
-#23511	S32-str/encode-tables	and it never joins the characters beside it: no mark, no joiner, no half of a pair
-#23511	S32-str/indent	each line is indented on its own, and the line ends stay
-#23511	S32-str/indent	indent by n puts more of the same white space, or n spaces after what is there
-#23511	S32-str/indent	the count may be a number of any kind, or a string that is one
-#23511	S32-str/index	nothing is found from a position past the end
-#23511	S32-str/numeric-strings	a malformed :radix<...> is refused: the radix, the digits, an underscore at an end, no bracket
-#23511	S32-str/numeric-strings	a radix prefix with a digit the radix does not have, with nothing, or with something after it, is refused
+both	S32-str/index	rindex up to a position is the last place at or before it
 both	S32-str/numeric-strings	i alone, with U+2212 before it, is minus i
-#23511	S32-str/points	comb with a block dies, and does not call it
+both	S32-str/points-find	rindex from the end itself is rindex without a start
 #23528	S32-str/points-numbers	a character that is no digit says where it is
 #23528	S32-str/points-numbers	a radix out of range says which
 #23528	S32-str/points-numbers	the bytes written down in encode.t
 #23528	S32-str/points-numbers	utf8-c8 gives any bytes back
 #23528	S32-str/points-numbers	utf8-c8 of surrogates and numbers beyond 0x10FFFF lives
-#23511	S32-str/search	a position below zero or beyond any Int size is a Failure of X::OutOfRange that says what it got
-#23511	S32-str/split	a regex that matches the empty string splits between the characters
-#23511	S32-str/split	lines of lines, each ended by a line end, are the lines
-#23511	S32-str/split	the last line end may be left out
-#23511	S32-str/split	the number of lines
-#23511	S32-str/split	with :!chomp the lines keep their ends and make the string
+both	S32-str/search	rindex from a position past the end finds nothing
 both	S32-str/sprintf	%e has one digit before the point, also when rounding carries or the number is a power of ten
-#23511	S32-str/sprintf-flags	%g and %G: so many digits that count, the e form below 0.0001 and from the precision up
+#23571	S32-str/sprintf-flags	%g and %G: so many digits that count, the e form below 0.0001 and from the precision up
 both	S32-str/sprintf-flags	%g has no exponent from 0.0001 up, also with few digits
 both	S32-str/sprintf-flags	a mantissa that rounds up to ten is one, with the next power
-#23511	S32-str/substr	substr(0) and substr(0, chars) are the string
-#23511	S32-str/trim	chomp takes one line end off the end
-#23511	S32-str/trim	chomp takes only one line end
-#23511	S32-str/trim	chop takes the last character
-#23511	S32-str/trim	chop(0) changes nothing, chop(chars) leaves nothing
-#23511	S32-str/trim	chop(n) takes the last n characters
 #23515	S32-temporal/DateTime	Duration arithmetic is the arithmetic of its seconds
 #23515	S32-temporal/DateTime	a fraction of a second is written with six digits
 #23515	S32-temporal/DateTime	a leap second lies between 23:59:59 and the next midnight

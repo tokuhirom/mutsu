@@ -234,10 +234,10 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
         "tc" => Some(Ok(Value::str(crate::builtins::unicode::titlecase_string(
             &arg.to_string_value(),
         )))),
-        "tclc" => Some(Ok(Value::str(crate::value::tclc_str(
+        "tclc" => Some(Ok(Value::str(crate::builtins::unicode::tclc_str(
             &arg.to_string_value(),
         )))),
-        "wordcase" => Some(Ok(Value::str(crate::value::wordcase_str(
+        "wordcase" => Some(Ok(Value::str(crate::builtins::unicode::wordcase_str(
             &arg.to_string_value(),
         )))),
         // Cost: O(1) when nothing is chomped (see chomp_value); O(n) otherwise, n =

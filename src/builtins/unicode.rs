@@ -18,6 +18,26 @@ pub(crate) fn titlecase_string(s: &str) -> String {
     result.nfc().collect()
 }
 
+/// `.tclc`: the first character in titlecase, the others in lowercase.
+// Cost: O(n), n = bytes of `s`.
+pub(crate) fn tclc_str(s: &str) -> String {
+    use crate::grapheme_break::UnicodeSegmentation;
+
+    let Some(first) = s.graphemes(true).next() else {
+        return String::new();
+    };
+    let mut result = case_convert_grapheme(first, CaseOp::Title);
+    // Letter by letter: Rakudo's `.tclc` knows no final sigma.
+    result.extend(s[first.len()..].chars().flat_map(char::to_lowercase));
+    crate::builtins::nfc(result)
+}
+
+/// `.wordcase`: [`tclc_str`] of each word, the rest unchanged.
+// Cost: O(n), n = bytes of `s`.
+pub(crate) fn wordcase_str(s: &str) -> String {
+    crate::value::wordcase_with(s, tclc_str)
+}
+
 /// Grapheme-aware uppercase conversion.
 /// When a base character in a grapheme cluster expands during case conversion
 /// (e.g., ligature ff -> FF), combining marks are placed after the first

@@ -883,7 +883,7 @@ pub fn current_time_secs_f64() -> f64 {
 pub use display::is_core_metamodel_name;
 pub use display::user_facing_type_name;
 pub use display::with_quanthash_render_guard;
-pub use display::{format_complex, tclc_str, wordcase_segments, wordcase_str};
+pub use display::{format_complex, wordcase_segments, wordcase_with};
 pub use display::{is_internal_anon_type_name, is_nameless_anon_type_name};
 pub use enum_display::{
     enum_display_name, is_package_enum_declared_name, note_enum_display_name,

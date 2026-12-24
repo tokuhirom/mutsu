@@ -3,7 +3,7 @@ use Test;
 # A mark belongs to the character before it, and a byte that `utf8-c8` marks as
 # not valid is one character that nothing composes with (#23511).
 
-plan 26;
+plan 35;
 
 {
     my $a = 775;
@@ -57,4 +57,21 @@ plan 26;
     is-deeply $uni[*-2, *-1].List, (2, 3), '... one by one';
     is-deeply $uni[1 .. *].List, (2, 3), '... from a place';
     is $uni[*-1], 3, 'the last one';
+}
+
+{
+    ok chrs(101, 769) eq "\xE9", 'the sub chrs composes too';
+    is chrs(101, 769).ord, 0xE9, '... and ord sees the composed character';
+    my $uni = Uni.new(68, 775, 803);
+    ok ~$uni eq $uni.Str, 'a Uni under ~ is its Str';
+    is (~$uni).codes, 2, '... in NFC';
+}
+
+{
+    is-deeply ("\x[94D]", "\x[915]", "\x[300]", 'a').map(*.uniprop('Indic_Conjunct_Break')).List,
+        ('Linker', 'Consonant', 'Extend', 'None'), 'uniprop Indic_Conjunct_Break';
+    is "\x[915]".uniprop('InCB'), 'Consonant', '... by its short name';
+    ok "\x[1F600]".uniprop('ExtPict'), 'uniprop ExtPict';
+    nok "\x[2605]".uniprop('Extended_Pictographic'), 'a star is none (Unicode 17)';
+    ok "\x[94D]" ~~ /<:InCB<Linker>>/, 'InCB in a regex';
 }

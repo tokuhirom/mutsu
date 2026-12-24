@@ -116,32 +116,32 @@ fn check_multi_underscore(input: &str) -> Result<(), PError> {
         let run_len = i - run_start;
         let followed_by_digit = bytes.get(i).is_some_and(u8::is_ascii_digit);
         if run_len >= 2 && saw_digit && followed_by_digit {
-            const COMPLAINT: &str = "Only isolated underscores are allowed inside numbers";
-            let sorrow = crate::ast::compile_error::CompileError::make_exception(
-                "X::Comp::AdHoc",
-                &[
-                    (
-                        "message",
-                        crate::ast::compile_error::ErrAttr::str(COMPLAINT.to_string()),
-                    ),
-                    (
-                        "payload",
-                        crate::ast::compile_error::ErrAttr::str(COMPLAINT.to_string()),
-                    ),
-                ],
-            );
-            return Err(PError::comp_group(
-                sorrow,
-                false,
-                "Confused",
-                COMPLAINT.to_string(),
-            ));
+            return Err(repeated_underscores());
         }
         if !followed_by_digit {
             break;
         }
     }
     Ok(())
+}
+
+/// Rakudo's error for a run of underscores between two digits.
+fn repeated_underscores() -> PError {
+    const COMPLAINT: &str = "Only isolated underscores are allowed inside numbers";
+    let sorrow = crate::ast::compile_error::CompileError::make_exception(
+        "X::Comp::AdHoc",
+        &[
+            (
+                "message",
+                crate::ast::compile_error::ErrAttr::str(COMPLAINT.to_string()),
+            ),
+            (
+                "payload",
+                crate::ast::compile_error::ErrAttr::str(COMPLAINT.to_string()),
+            ),
+        ],
+    );
+    PError::comp_group(sorrow, false, "Confused", COMPLAINT.to_string())
 }
 
 fn hex_alpha_value(c: char) -> Option<u32> {
@@ -232,8 +232,22 @@ fn parse_prefixed_radix<'a>(
     let mut end = 0;
     let mut clean = String::new();
     for c in rest.chars() {
+        // One underscore stands before a digit (`0x_F_F`); any other is not
+        // part of the number.
         if c == '_' {
-            end += c.len_utf8();
+            let after = rest[end..].trim_start_matches('_');
+            let digit_follows = after
+                .chars()
+                .next()
+                .and_then(&digit_value)
+                .is_some_and(|v| v < radix);
+            if !digit_follows {
+                break;
+            }
+            if rest[end + 1..].starts_with('_') {
+                return Some(Err(repeated_underscores()));
+            }
+            end += 1;
             continue;
         }
         if let Some(v) = digit_value(c) {

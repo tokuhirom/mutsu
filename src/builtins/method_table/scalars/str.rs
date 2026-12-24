@@ -172,13 +172,19 @@ pub(crate) fn tc(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError>
 /// `Str.tclc`.
 // Cost: O(n), n = chars of the invocant.
 pub(crate) fn tclc(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
-    Ok(Value::str(with_str(target, crate::value::tclc_str)))
+    Ok(Value::str(with_str(
+        target,
+        crate::builtins::unicode::tclc_str,
+    )))
 }
 
 /// `Str.wordcase` with no `:filter` / `:where`.
 // Cost: O(n), n = chars of the invocant (one segmenting pass, tclc per word).
 pub(crate) fn wordcase(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
-    Ok(Value::str(with_str(target, crate::value::wordcase_str)))
+    Ok(Value::str(with_str(
+        target,
+        crate::builtins::unicode::wordcase_str,
+    )))
 }
 
 /// `Str.flip`: the graphemes in reverse order.

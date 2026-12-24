@@ -2,7 +2,7 @@ use Test;
 
 # #23511: case mappings of more than one character, wordcase, .raku of a Uni.
 
-plan 28;
+plan 35;
 
 is-deeply "\x[587]".tc.ords.List, (0x535, 0x582), 'ech yiwn: only the first letter is capital in .tc';
 is-deeply "\x[587]".uc.ords.List, (0x535, 0x552), '... both are in .uc';
@@ -44,3 +44,11 @@ is-deeply "ab".split(/x*/).List, ("", "a", "b", ""), 'the empty match in a longe
     $r = "ABCDEF";
     is "$r|$s", "ABCD|gABCDEF ding", '... and replaces what it stored last';
 }
+
+is "\x[1F80]B".tclc.ords.List, (0x1F88, 98), 'tclc of a letter with an iota subscript is its titlecase letter';
+is "\x[1F88]b".wordcase.ords.List, (0x1F88, 98), '... and stays one in wordcase';
+is "\x[FB01]\x[301]".tclc.ords.List, (70, 769, 105), 'tclc keeps a mark on the first letter of a ligature';
+is "\x[391]\x[3A3]".tclc.ords.List, (0x391, 0x3C3), 'tclc knows no final sigma';
+is <0b1_ 0x1_ 0b1__0 0x_1 0b1_0>.map(*.^name).List, <Str Str Str IntStr IntStr>, 'a stray underscore in a radix word';
+throws-like '0b1_', X::Syntax::Confused, 'a radix literal does not end in an underscore';
+throws-like '0x1__2', X::Comp::Group, '... and has no two in a row';
