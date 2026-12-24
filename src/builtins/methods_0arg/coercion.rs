@@ -326,8 +326,16 @@ pub(crate) fn value_to_capture(target: &Value) -> Result<Value, RuntimeError> {
         | ValueView::RangeExclStart(start, end)
         | ValueView::RangeExclBoth(start, end) => {
             let mut named = ValueMap::default();
-            named.insert("min".to_string(), Value::int(start));
-            named.insert("max".to_string(), Value::int(end));
+            // `1..Inf` holds its open end as the largest (or smallest) integer.
+            let infinite = super::is_infinite_range(target);
+            let bound = |n: i64| match n {
+                i64::MAX => Value::num(f64::INFINITY),
+                i64::MIN => Value::num(f64::NEG_INFINITY),
+                n => Value::int(n),
+            };
+            named.insert("min".to_string(), bound(start));
+            named.insert("max".to_string(), bound(end));
+            named.insert("infinite".to_string(), Value::truth(infinite));
             named.insert(
                 "excludes-min".to_string(),
                 Value::truth(matches!(
@@ -342,7 +350,7 @@ pub(crate) fn value_to_capture(target: &Value) -> Result<Value, RuntimeError> {
                     ValueView::RangeExcl(..) | ValueView::RangeExclBoth(..)
                 )),
             );
-            named.insert("is-int".to_string(), Value::TRUE);
+            named.insert("is-int".to_string(), Value::truth(!infinite));
             Ok(Value::capture(vec![], named))
         }
         ValueView::GenericRange {
@@ -359,6 +367,10 @@ pub(crate) fn value_to_capture(target: &Value) -> Result<Value, RuntimeError> {
             let is_int = matches!(start.view(), ValueView::Int(_) | ValueView::BigInt(_))
                 && matches!(end.view(), ValueView::Int(_) | ValueView::BigInt(_));
             named.insert("is-int".to_string(), Value::truth(is_int));
+            named.insert(
+                "infinite".to_string(),
+                Value::truth(super::is_infinite_range(target)),
+            );
             Ok(Value::capture(vec![], named))
         }
         // Duration / Instant expose their seconds as a `tai` named (a Rat),

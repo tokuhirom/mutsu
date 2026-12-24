@@ -1,5 +1,6 @@
 use super::immediate_call::continues_expression;
 use super::*;
+use crate::parser::stmt::simple::lookup_compile_time_constant;
 
 /// `::(EXPR)` glued (no whitespace between `::` and `(`) — the indirect
 /// declarator name form (`sub ::(name) (...) {...}`, `method ::(name) {...}`).
@@ -20,7 +21,12 @@ pub fn parse_indirect_decl_name(input: &str) -> PResult<'_, (String, Expr)> {
     {
         s.to_string()
     } else if let Expr::BareWord(s) = &expr {
-        s.clone()
+        // A constant names its value (`class ::(name)`).
+        lookup_compile_time_constant(s).unwrap_or_else(|| s.clone())
+    } else if let Expr::Var(var) = &expr
+        && let Some(value) = lookup_compile_time_constant(var)
+    {
+        value
     } else if let Expr::Var(var) = &expr
         && let Some(value) = crate::parser::stmt::simple::begin_at_parse::begin_time_value(var)
         && !value.is_nil()
@@ -32,6 +38,20 @@ pub fn parse_indirect_decl_name(input: &str) -> PResult<'_, (String, Expr)> {
         INDIRECT_DECL_NAME.to_string()
     };
     Ok((rest, (name, expr)))
+}
+
+/// The name of a declarator that takes a `::(EXPR)` name only when `EXPR` is
+/// known while compiling (`role ::($name)`, `package ::("P")`), or a plain one.
+// Cost: O(l), l = the length of the name as written.
+pub fn declared_or_known_name(input: &str) -> PResult<'_, String> {
+    if !input.starts_with("::(") {
+        return crate::parser::stmt::qualified_ident(input);
+    }
+    let (rest, (name, _)) = parse_indirect_decl_name(input)?;
+    if name == INDIRECT_DECL_NAME {
+        return Err(PError::expected("a name known at compile time"));
+    }
+    Ok((rest, name))
 }
 
 /// The name a declarator carries when its `::(EXPR)` name is not a literal.

@@ -330,6 +330,40 @@ pub fn array_or_hash_slurpy(input: &str) -> Option<&'static str> {
     }
 }
 
+/// The type of a parameter that is the literal `value`.
+// Cost: O(1).
+pub fn literal_param_type(value: &crate::ast::Literal) -> Option<&'static str> {
+    use crate::ast::LitView;
+    Some(match value.view() {
+        LitView::Int(_) | LitView::BigInt(_) => "Int",
+        LitView::Num(_) => "Num",
+        LitView::Rat(..) | LitView::FatRat | LitView::BigRat => "Rat",
+        LitView::Str(_) => "Str",
+        LitView::Bool(_) => "Bool",
+        LitView::Complex(..) => "Complex",
+        _ => return None,
+    })
+}
+
+/// The literal a term constant `name` holds: the program's own, or a core
+/// numeric constant no declaration shadows.
+// Cost: O(s), s = open scopes.
+pub fn constant_literal(name: &str) -> Option<crate::ast::Literal> {
+    use crate::parser::stmt::simple;
+    if let Some(value) = simple::lookup_literal_constant(name) {
+        return Some(value);
+    }
+    let value = match name {
+        "Inf" => f64::INFINITY,
+        "pi" | "\u{03C0}" => std::f64::consts::PI,
+        "tau" | "\u{03C4}" => std::f64::consts::TAU,
+        "e" | "\u{1D452}" => std::f64::consts::E,
+        _ => return None,
+    };
+    let shadowed = simple::binds_term_name(name);
+    (!shadowed).then(|| crate::ast::Literal::num(value))
+}
+
 /// Read what may follow a literal parameter's value into `p`: traits, a `where`
 /// clause and a default (`1 is copy where 2 = 1`).
 // Cost: O(n), n = length of the clauses.

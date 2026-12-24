@@ -289,6 +289,9 @@ impl Interpreter {
         for value in &values {
             self.reify_nested_map_grep_for_read(value)?;
         }
+        if !kind.renders_gist() {
+            refuse_joined_junction(&values)?;
+        }
         // A lone Junction argument to `put` autothreads: each eigenstate is
         // put on its own line (`put 1|2` => "1\n2\n").
         if kind == OutputKind::Put
@@ -357,7 +360,7 @@ impl Interpreter {
     }
 
     /// Recursively collect put lines from a value, threading through Junctions.
-    fn collect_put_lines(
+    pub(crate) fn collect_put_lines(
         &mut self,
         v: &Value,
         lines: &mut Vec<String>,
@@ -386,7 +389,11 @@ impl Interpreter {
     }
 
     /// Recursively collect .Str output from a value, threading through Junctions.
-    fn collect_str_threaded(&mut self, v: &Value, out: &mut String) -> Result<(), RuntimeError> {
+    pub(crate) fn collect_str_threaded(
+        &mut self,
+        v: &Value,
+        out: &mut String,
+    ) -> Result<(), RuntimeError> {
         // A Range with a `Real`-object endpoint renders its elements.
         if Self::is_object_endpoint_range(v) {
             let expanded = self.object_endpoint_range_for_str(v.clone())?;
@@ -453,4 +460,20 @@ fn flatten_slip_args(values: Vec<Value>) -> Vec<Value> {
     out.into_iter()
         .filter(|value| !value.is_string_pair_value())
         .collect()
+}
+
+/// Several arguments of `print`/`put` are joined as native strings, which a
+/// Junction among them is not; only a lone one autothreads.
+// Cost: O(a), a = arguments.
+pub(crate) fn refuse_joined_junction(values: &[Value]) -> Result<(), RuntimeError> {
+    let refused = values.len() > 1
+        && values
+            .iter()
+            .any(|v| matches!(v.view(), ValueView::Junction { .. }));
+    if refused {
+        return Err(RuntimeError::new(
+            "This type cannot unbox to a native string: P6opaque, Junction",
+        ));
+    }
+    Ok(())
 }

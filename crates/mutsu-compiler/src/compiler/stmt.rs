@@ -5825,10 +5825,7 @@ impl Compiler {
                 if let Some(&slot) = self.local_map.get(name) {
                     self.code.emit(OpCode::GetLocal(slot));
                 } else {
-                    let idx = self
-                        .code
-                        .add_constant(Value::str(self.qualify_variable_name(name)));
-                    self.code.emit(OpCode::GetGlobal(idx));
+                    self.emit_assigned_by_name(name);
                 }
             }
             _ => {

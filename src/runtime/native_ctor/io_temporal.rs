@@ -11,7 +11,7 @@ impl Interpreter {
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
         let class_name = &c.class_name;
-            Ok(self.build_io_cathandle(*class_name, &args))
+            self.build_io_cathandle(*class_name, &args)
     }
 
     /// `Date`.

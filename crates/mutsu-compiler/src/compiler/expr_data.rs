@@ -979,6 +979,16 @@ impl Compiler {
         };
         let target = routine_pad.as_ref().unwrap_or(target);
 
+        // `MY::<$x>` before the scope's own `my $x`.
+        if matches!(target, Expr::PseudoStash(stash) if stash == "MY::")
+            && let Some(name) = super::pseudo_stash_store::qualified_name("MY::", index)
+            && self.emit_later_decl_read(&name, 0)
+        {
+            self.bind_terminal = saved_terminal;
+            self.raw_list_elem_terminal = saved_raw_list_elem_terminal;
+            return;
+        }
+
         // `MY::<$x>` (and its `OUTER::`/`LEXICAL::` forms) with a literal key:
         // the pad description lists only that key's entry when the frame
         // declares it, so the read stops building every lexical in scope

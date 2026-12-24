@@ -954,6 +954,16 @@ impl Interpreter {
         err
     }
 
+    /// The bytes a buffer is written to a file as: all of each element's,
+    /// where [`Self::extract_buf_bytes`] keeps only its low one.
+    // Cost: O(b), b = the buffer's bytes.
+    pub fn extract_buf_raw_bytes(val: &Value) -> Vec<u8> {
+        if let ValueView::Instance { attributes, .. } = val.view() {
+            return crate::value::value_buf::buf_raw_bytes_or_empty(&attributes);
+        }
+        Vec::new()
+    }
+
     pub fn extract_buf_bytes(val: &Value) -> Vec<u8> {
         if let ValueView::Instance { attributes, .. } = val.view() {
             return crate::value::value_buf::buf_bytes_or_empty(&attributes);
