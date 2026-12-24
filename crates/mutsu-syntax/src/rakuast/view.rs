@@ -686,7 +686,7 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
                     "method with `handles`",
                 ),
                 (
-                    custom_traits.iter().any(|(t, _)| t.starts_with("__")),
+                    routine_traits::has_unspelled_mark(custom_traits),
                     "method with an internal trait",
                 ),
             ];
