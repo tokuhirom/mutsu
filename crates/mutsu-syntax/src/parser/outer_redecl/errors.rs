@@ -15,6 +15,9 @@ pub fn scope_diagnostic_error(diag: ScopeDiagnostic) -> ParseFailure {
             build_self_initializer_error(&symbol, line)
         }
         ScopeDiagnostic::Rebind(symbol, why, line) => build_rebind_error(&symbol, why, line),
+        ScopeDiagnostic::NoBindTarget(line) => {
+            build_bind_error("X::Bind", NO_BIND_TARGET.to_string(), None, line)
+        }
         ScopeDiagnostic::HeredocHiddenName(symbol, line) => {
             build_heredoc_error("X::Syntax::Heredoc::HiddenName", &symbol, line)
         }
@@ -24,24 +27,35 @@ pub fn scope_diagnostic_error(diag: ScopeDiagnostic) -> ParseFailure {
     }
 }
 
-/// Build the compile-time error rakudo raises for a `:=` to a parameter or a
-/// term: `X::Bind::Rebind`, whose `target` is the name.
+/// The message of a `:=` whose left side names no container.
+pub const NO_BIND_TARGET: &str = "Cannot use bind operator with this left-hand side";
+
+/// Build the compile-time error rakudo raises for a `:=` to a name its
+/// declaration fixed: `X::Bind::Rebind`, whose `target` is the name.
 fn build_rebind_error(symbol: &str, why: Rebind, line: i64) -> ParseFailure {
     let reason = match why {
         Rebind::Term => "it is a term and terms cannot be rebound",
         Rebind::Code => "Code items cannot be rebound",
-        Rebind::Parameter | Rebind::Allowed => {
+        Rebind::Type => "Types cannot be rebound",
+        Rebind::Parameter | Rebind::Allowed | Rebind::NoTarget => {
             "it was bound in a signature and variables\n\
              bound in signatures cannot be rebound unless they were declared with the\n\
              'is rw' or 'is copy' traits"
         }
     };
     let message = format!("Cannot bind to '{symbol}' because {reason}");
+    build_bind_error("X::Bind::Rebind", message, Some(symbol), line)
+}
+
+/// A bind error of `class` with its `target`, if it names one.
+fn build_bind_error(class: &str, message: String, target: Option<&str>, line: i64) -> ParseFailure {
     let mut attrs = crate::ast::compile_error::ErrAttrs::new();
-    attrs.insert(
-        "target",
-        crate::ast::compile_error::ErrAttr::str(symbol.to_string()),
-    );
+    if let Some(target) = target {
+        attrs.insert(
+            "target",
+            crate::ast::compile_error::ErrAttr::str(target.to_string()),
+        );
+    }
     attrs.insert(
         "message",
         crate::ast::compile_error::ErrAttr::str(message.clone()),
@@ -56,7 +70,7 @@ fn build_rebind_error(symbol: &str, why: Rebind, line: i64) -> ParseFailure {
     }
     err.exception = Some(Box::new(
         crate::ast::compile_error::CompileError::make_instance(
-            crate::symbol::Symbol::intern("X::Bind::Rebind"),
+            crate::symbol::Symbol::intern(class),
             attrs,
         ),
     ));

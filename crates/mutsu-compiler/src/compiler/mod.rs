@@ -1210,6 +1210,7 @@ mod require_stubs;
 mod runtime_key_store;
 mod static_info;
 mod static_outer;
+mod symbolic_name_store;
 mod type_alias_resolve;
 mod type_decl_names;
 mod type_decl_value;

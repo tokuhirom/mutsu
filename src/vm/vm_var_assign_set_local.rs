@@ -1587,27 +1587,14 @@ impl Interpreter {
             // the bare name (this runs on every declaration).
             if !self.lexicals.no_readonly_vars() {
                 let sym = code.locals_sym.get(idx).copied();
-                if name.starts_with('&') {
-                    // A code variable is marked under its exact `&name` key,
-                    // never under the bare name (#18414): the bare key is a
-                    // same-named `$name`'s, whose readonly mark (a parameter
-                    // `$c`) a `my &c` declaration must leave alone.
-                    match sym {
-                        Some(sym) => self.lexicals.unmark_readonly_sym(sym),
-                        None => self.lexicals.unmark_readonly(name),
-                    }
-                } else {
-                    // A scalar local is already stored sigil-less, so the strip
-                    // is a no-op and the slot's pre-interned symbol IS the bare
-                    // name's (equal strings intern to equal symbols) — the
-                    // common case, and the one that runs per declaration (#7736).
-                    // An `@`/`%` slot's bare symbol is memoized per symbol.
-                    match sym {
-                        Some(sym) => self.lexicals.unmark_readonly_sym(sigilless_sym(sym)),
-                        None => self
-                            .lexicals
-                            .unmark_readonly(name.trim_start_matches(['$', '@', '%'])),
-                    }
+                // A scalar local is stored under its bare name, which is the
+                // key of its mark; `&name`, `@name` and `%name` keep their
+                // sigil. The bare key belongs to a same-named `$name`, whose
+                // mark (a parameter `$c`) a `my &c` or `my @c` must leave
+                // alone (#18414, #23442).
+                match sym {
+                    Some(sym) => self.lexicals.unmark_readonly_sym(sym),
+                    None => self.lexicals.unmark_readonly(name.trim_start_matches('$')),
                 }
             }
             // A self-recursive closure declaration (`my $f = -> $n { $f($n-1) }`)
@@ -4789,19 +4776,8 @@ pub(super) fn builtin_value_type_exact_named(tc: &str, value: &Value) -> bool {
     }
 }
 
-/// `sym` with its leading `$`/`@`/`%` sigils removed (`@a` -> `a`, `a` ->
-/// `a`), memoized per symbol: the bare key a declaration's readonly mark is
-/// cleared under.
-// Cost: O(1) on a hit (one atomic load); one intern once per symbol.
-fn sigilless_sym(sym: Symbol) -> Symbol {
-    static BARE: crate::symbol::SymbolSymMemo = crate::symbol::SymbolSymMemo::new();
-    BARE.get(sym, |text| {
-        Symbol::intern(text.trim_start_matches(['$', '@', '%']))
-    })
-}
-
-/// [`sigilless_sym`] that strips `&` too: the bare key a bind's readonly mark
-/// is set under.
+/// `sym` with its leading sigil removed (`@a` -> `a`, `a` -> `a`), memoized per
+/// symbol: the bare key a bind's readonly mark is set under.
 // Cost: O(1) on a hit (one atomic load); one intern once per symbol.
 fn sigilless_or_code_sym(sym: Symbol) -> Symbol {
     static BARE: crate::symbol::SymbolSymMemo = crate::symbol::SymbolSymMemo::new();

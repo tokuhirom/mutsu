@@ -407,7 +407,8 @@ pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         let after = &r[2..];
         let (after, _) = ws(after)?;
         if let Ok((r2, rhs)) = ternary_mode(after, mode) {
-            match unwrap_grouped_lvalue(expr.clone()) {
+            match expr.clone() {
+                Expr::Grouped(_) => return Err(PError::no_bind_target(input)),
                 Expr::Var(name) => {
                     return Ok((
                         r2,

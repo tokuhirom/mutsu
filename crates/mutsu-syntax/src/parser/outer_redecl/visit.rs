@@ -104,14 +104,14 @@ impl VisitMut for Ctx {
                 name,
                 op: AssignOp::Bind,
                 expr,
-                ..
+                target_is_sigilless,
             } => {
                 let key = name.clone();
                 // What a `BEGIN` that already ran left in a variable is bound
                 // to it by its replay, a parameter included.
                 let replayed = self.in_begin && matches!(expr, Expr::Literal(_) | Expr::Host(_));
-                if !replayed && !self.in_signature_bind {
-                    self.check_rebind(&key);
+                if !replayed {
+                    self.check_rebind(&key, *target_is_sigilless);
                 }
                 self.reference_decl_name(&key);
                 walk_stmt_mut(self, stmt);
@@ -131,12 +131,33 @@ impl VisitMut for Ctx {
             // whose defaults and `where` clauses are in that scope. Closures
             // still see outer lexicals, so this is a normal nested scope.
             Stmt::SubDecl {
-                params, param_defs, ..
+                name,
+                params,
+                param_defs,
+                ..
             }
             | Stmt::MethodDecl {
-                params, param_defs, ..
+                name,
+                is_my: true,
+                params,
+                param_defs,
+                ..
             }
             | Stmt::ProtoDecl {
+                name,
+                params,
+                param_defs,
+                ..
+            } => {
+                self.note_routine(&name.resolve());
+                let seeds = param_keys(params, param_defs);
+                let rebinds = param_rebinds(param_defs.iter());
+                self.scoped(seeds, |c| {
+                    c.note_params(rebinds);
+                    walk_stmt_mut(c, stmt)
+                });
+            }
+            Stmt::MethodDecl {
                 params, param_defs, ..
             } => {
                 let seeds = param_keys(params, param_defs);
@@ -174,15 +195,37 @@ impl VisitMut for Ctx {
                 walk_stmt_mut(self, stmt);
                 self.in_signature_bind = outer;
             }
+            Stmt::TokenDecl {
+                name,
+                is_my,
+                param_defs,
+                ..
+            }
+            | Stmt::RuleDecl {
+                name,
+                is_my,
+                param_defs,
+                ..
+            } => {
+                if *is_my {
+                    self.note_routine(&name.resolve());
+                }
+                let rebinds = param_rebinds(param_defs.iter());
+                self.scoped(Vec::new(), |c| {
+                    c.note_params(rebinds);
+                    walk_stmt_mut(c, stmt)
+                });
+            }
+            Stmt::ClassDecl { name, .. }
+            | Stmt::RoleDecl { name, .. }
+            | Stmt::Package { name, .. } => {
+                self.note_type(&name.resolve());
+                self.scoped(Vec::new(), |c| walk_stmt_mut(c, stmt));
+            }
             // Bodies that open a new lexical scope but preserve outer
             // visibility. An attribute's default is a thunk with its own
             // scope (rakudo accepts `has $.a = $y; my $y`).
             Stmt::Phaser { .. }
-            | Stmt::TokenDecl { .. }
-            | Stmt::RuleDecl { .. }
-            | Stmt::ClassDecl { .. }
-            | Stmt::RoleDecl { .. }
-            | Stmt::Package { .. }
             | Stmt::PackageRuntimeBody { .. }
             | Stmt::AugmentClass { .. }
             | Stmt::HasDecl { .. }
@@ -191,6 +234,17 @@ impl VisitMut for Ctx {
             | Stmt::Catch(_)
             | Stmt::Control(_)
             | Stmt::React { .. } => self.scoped(Vec::new(), |c| walk_stmt_mut(c, stmt)),
+            Stmt::SubsetDecl { name, .. } => {
+                self.note_type(&name.resolve());
+                walk_stmt_mut(self, stmt);
+            }
+            Stmt::EnumDecl { name, variants, .. } => {
+                self.note_type(&name.resolve());
+                for (key, _) in variants.iter() {
+                    self.note_rebind(key, true, Rebind::Term);
+                }
+                walk_stmt_mut(self, stmt);
+            }
             Stmt::Loop {
                 init,
                 cond,
@@ -338,16 +392,25 @@ impl VisitMut for Ctx {
 
     fn visit_expr_mut(&mut self, expr: &mut Expr) {
         match expr {
-            Expr::Var(n) => self.reference_var('$', n),
+            Expr::Var(n) => {
+                self.note_placeholder('$', n);
+                self.reference_var('$', n);
+            }
             // The body binds where the heredoc starts, here; whether it means
             // the same where it is written is settled once the walk gets there.
             Expr::HeredocInterpolation(content, closes) => self.start_heredoc(content, *closes),
-            Expr::ArrayVar(n) => self.reference_var('@', n),
-            Expr::HashVar(n) => self.reference_var('%', n),
+            Expr::ArrayVar(n) => {
+                self.note_placeholder('@', n);
+                self.reference_var('@', n);
+            }
+            Expr::HashVar(n) => {
+                self.note_placeholder('%', n);
+                self.reference_var('%', n);
+            }
             Expr::AssignExpr { name, is_bind, .. } => {
                 let key = name.clone();
                 if *is_bind {
-                    self.check_rebind(&key);
+                    self.check_rebind(&key, false);
                 }
                 self.reference_decl_name(&key);
                 walk_expr_mut(self, expr);
