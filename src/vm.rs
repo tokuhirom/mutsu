@@ -702,6 +702,7 @@ mod vm_range_real_endpoint;
 mod vm_rebound_container_capture;
 mod vm_role_binding_observers;
 mod vm_role_capture_propagate;
+mod vm_shaped_array_assign;
 mod vm_shaped_receiver;
 mod vm_shared_array_lane;
 mod vm_shared_element_store;

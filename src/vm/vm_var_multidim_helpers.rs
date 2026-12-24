@@ -227,6 +227,22 @@ pub(super) fn assign_array_multidim(
     indices: &[Value],
     val: Value,
 ) -> Result<(), RuntimeError> {
+    // A native element is stored in its width (`my int8 @a[2;2]`).
+    let native = target.with_deref(|t| match t.view() {
+        ValueView::Array(items, kind)
+            if indices.len() == 1 || kind == crate::value::ArrayKind::Shaped =>
+        {
+            items
+                .value_type
+                .clone()
+                .filter(|ty| ty.starts_with(|c: char| c.is_ascii_lowercase()))
+        }
+        _ => None,
+    });
+    let val = match native {
+        Some(ty) => Interpreter::wrap_native_int_by_constraint(&ty, val)?,
+        None => val,
+    };
     array_multidim_store(target, indices, val, false, 1)
 }
 

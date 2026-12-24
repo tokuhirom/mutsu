@@ -513,6 +513,38 @@ impl RuntimeError {
         ))
     }
 
+    /// A negative big integer stored into an unsigned native.
+    pub fn cannot_unbox_negative_bigint() -> Self {
+        Self::new("Cannot unbox negative bigint into native unsigned integer".to_string())
+    }
+
+    /// X::Assignment::ArrayShapeMismatch - a shaped array assigned to an array
+    /// of another shape.
+    pub fn array_shape_mismatch(source: &[usize], target: &[usize]) -> Self {
+        let text = |shape: &[usize]| {
+            shape
+                .iter()
+                .map(usize::to_string)
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let list =
+            |shape: &[usize]| Value::array(shape.iter().map(|&d| Value::int(d as i64)).collect());
+        let mut attrs = ValueMap::default();
+        attrs.insert("action".to_string(), Value::str("assign".to_string()));
+        attrs.insert("source-shape".to_string(), list(source));
+        attrs.insert("target-shape".to_string(), list(target));
+        attrs.insert(
+            "message".to_string(),
+            Value::str(format!(
+                "Cannot assign an array of shape {} to an array of shape {}",
+                text(source),
+                text(target)
+            )),
+        );
+        Self::typed("X::Assignment::ArrayShapeMismatch", attrs)
+    }
+
     /// X::IllegalDimensionInShape - Illegal dimension in shaped array declaration
     pub fn illegal_dimension_in_shape(dim: i64) -> Self {
         let msg = format!(

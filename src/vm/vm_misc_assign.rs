@@ -596,6 +596,9 @@ impl Interpreter {
             let current_shape = current_val
                 .as_ref()
                 .and_then(|v| v.with_deref(crate::runtime::utils::shaped_array_shape));
+            if let Some(copied) = self.assign_from_shaped(current_val.as_ref(), &assigned)? {
+                assigned = copied;
+            }
             // Only preserve the old shape if the new value is NOT already shaped
             let assigned_has_own_shape = crate::runtime::utils::shaped_array_shape(&assigned)
                 .is_some()

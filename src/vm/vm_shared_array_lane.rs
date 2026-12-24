@@ -75,7 +75,10 @@ impl Interpreter {
                     if let Err(err) = self.check_container_element_types(name, target, &items) {
                         return Some(Err(err));
                     }
-                    let items = self.wrap_native_int_items(None, name, items);
+                    let items = match self.wrap_native_int_items(None, name, items) {
+                        Ok(items) => items,
+                        Err(err) => return Some(Err(err)),
+                    };
                     let front = matches!(method, "unshift" | "prepend");
                     let result = self.celled_array_extend(name, items, front)?;
                     crate::vm::vm_stats::record_dispatch_entry_intercept(
@@ -137,7 +140,10 @@ impl Interpreter {
                 if let Err(err) = self.check_container_element_types(name, target, &items) {
                     return Some(Err(err));
                 }
-                let items = self.wrap_native_int_items(None, name, items);
+                let items = match self.wrap_native_int_items(None, name, items) {
+                    Ok(items) => items,
+                    Err(err) => return Some(Err(err)),
+                };
                 let front = matches!(method, "unshift" | "prepend");
                 Some(Ok(self.shared_array_extend(name, items, front)))
             }

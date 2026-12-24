@@ -1721,25 +1721,18 @@ impl Interpreter {
                         attrs.insert(storage_key, flattened);
                     }
                 }
-                // For @-sigiled attributes with shaped array declarations,
-                // convert user-provided values to shaped arrays preserving shape.
+                // A value for an `@` attribute with a declared shape is
+                // assigned into that shape.
                 for attr in &class_attrs_info {
-                    let attr_name = &attr.name;
-                    let storage_key =
-                        super::attribute_storage_key(&class_attrs_info, attr_name, attr.sigil);
                     if attr.sigil == '@'
                         && let Some(dims) = &attr.declared_shape
-                        && let Some(val) = attrs.get(storage_key)
-                        && !matches!(val.view(), ValueView::Array(_, ArrayKind::Shaped))
+                        && let storage_key =
+                            super::attribute_storage_key(&class_attrs_info, &attr.name, attr.sigil)
+                        && let Some(value) = attrs.get(storage_key).cloned()
                     {
-                        let items = match val.view() {
-                            ValueView::Array(items, _) => (**items).clone(),
-                            _ => crate::value::ArrayData::new(vec![val.clone()]),
-                        };
-                        let shaped =
-                            Value::array_with_kind(crate::gc::Gc::new(items), ArrayKind::Shaped);
-                        crate::runtime::utils::mark_shaped_array(&shaped, Some(dims));
-                        attrs.insert(storage_key, shaped);
+                        let stored =
+                            self.shaped_attr_value(class_key, &attr.name, dims, Some(&value))?;
+                        attrs.insert(storage_key, stored);
                     }
                 }
                 self.enforce_attribute_where_constraints(class_key, &class_attrs_info, &attrs)?;
@@ -1879,6 +1872,13 @@ impl Interpreter {
                             sigil,
                             &attr_type_constraints,
                         );
+                        if let Some(dims) = class_attrs_info
+                            .iter()
+                            .find(|attr| attr.sigil == '@' && attr.name == attr_name)
+                            .and_then(|attr| attr.declared_shape.as_deref())
+                        {
+                            seed = self.shaped_attr_value(class_key, &attr_name, dims, None)?;
+                        }
                         if let Some(name) = descriptor_name {
                             seed.stamp_descriptor_name(name);
                         }
