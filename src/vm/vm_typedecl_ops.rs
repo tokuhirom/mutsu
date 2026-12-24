@@ -1876,13 +1876,13 @@ impl Interpreter {
             // A `my role` is stored under its declaration-site storage name
             // (ADR-0047 P1, #9894); see `lexical_role_storage_name`.
             let source_qualified_name = qualified_name;
-            let bound = self
-                .env()
-                .get(&source_qualified_name)
-                .and_then(|bound| match bound.view() {
-                    ValueView::Package(storage) => Some(storage),
-                    _ => None,
-                });
+            let bound =
+                self.env()
+                    .get(&source_qualified_name)
+                    .and_then(|bound| match bound.view() {
+                        ValueView::Package(storage) => Some(storage),
+                        _ => None,
+                    });
             let (qualified_name, is_mangled) = self.types.lexical_role_storage_name(
                 &name_str,
                 &source_qualified_name,
