@@ -1115,8 +1115,12 @@ impl Interpreter {
             .and_then(|info| info.param_defs)
             .ok_or_else(|| RuntimeError::new("__mutsu_sig_bind expects a Signature"))?;
         let names: Vec<String> = defs.iter().map(|p| p.name.clone()).collect();
-        let (positional, named) = Self::signature_capture_like(rhs)
-            .unwrap_or_else(|| (vec![rhs.clone()], Default::default()));
+        let capture = match rhs.unwrap_varref().view() {
+            ValueView::Capture { .. } => rhs.clone(),
+            _ => self.call_method_with_values(rhs.clone(), "Capture", Vec::new())?,
+        };
+        let (positional, named) = Self::signature_capture_like(&capture)
+            .unwrap_or_else(|| (vec![capture.clone()], Default::default()));
         let mut call_args = positional;
         call_args.extend(named.iter().map(|(k, v)| Value::pair(k.clone(), v.clone())));
         // The binder declares into the current env: bind in a scratch copy

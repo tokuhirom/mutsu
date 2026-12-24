@@ -97,6 +97,7 @@ pub fn walk_method_assign_decl<'ast, V: Visit<'ast> + ?Sized>(
 pub fn walk_signature_decl<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, decl: &'ast SignatureDecl) {
     let SignatureDecl {
         vars,
+        params,
         group_shape: _,
         is_state: _,
         is_our: _,
@@ -108,6 +109,9 @@ pub fn walk_signature_decl<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, decl: &'ast
     } = decl;
     for variable in vars {
         v.visit_signature_var(variable);
+    }
+    for param in params.iter().flatten() {
+        v.visit_param(param);
     }
     names(v, type_constraint.iter(), NameKind::Type);
     if let Some(expr) = group_default {
