@@ -141,7 +141,7 @@ impl Interpreter {
                     // A sigilless name bound to a mutable Array/Hash assigns
                     // into it (see `vm_sigilless_aggregate_store`).
                     if kind == crate::ast::ReadonlyKind::ImmutableValue
-                        && Self::is_sigilless_assignable_aggregate(&bound.deref_container())
+                        && Self::sigilless_store_goes_into(&bound.deref_container())
                     {
                         self.sigilless_store_context().set(true);
                         return Ok(());

@@ -4099,7 +4099,7 @@ impl Interpreter {
             // `SigillessAggregateStore` just stored into in place (ADR-19693
             // D1): the target sees the write, so neither the by-name copy nor
             // the caller's slot drain has anything to do for this hop.
-            let target_holds_node = Self::is_sigilless_assignable_aggregate(&val)
+            let target_holds_node = Self::sigilless_store_goes_into(&val)
                 && self
                     .env()
                     .get(&current_alias)

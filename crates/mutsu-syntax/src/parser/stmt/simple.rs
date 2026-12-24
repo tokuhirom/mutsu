@@ -597,6 +597,12 @@ pub(in crate::parser) fn snapshot_scopes() -> Vec<LexicalScope> {
     SCOPES.with(|scopes| scopes.borrow().clone())
 }
 
+/// Take the scope stack, leaving a fresh one.
+// Cost: O(1).
+pub(in crate::parser) fn take_scopes() -> Vec<LexicalScope> {
+    SCOPES.with(|scopes| scopes.replace(vec![LexicalScope::default()]))
+}
+
 pub(in crate::parser) fn restore_scopes(scopes: Vec<LexicalScope>) {
     SCOPES.with(|current| *current.borrow_mut() = scopes);
 }

@@ -413,6 +413,7 @@ impl Interpreter {
         // (ADR-17558 §7.23) when the innermost unit guard is this module's
         // source; a `require` or repository load without one retains nothing.
         let unit_parse = crate::unit_source_text::UnitParseGuard::enter_module(&code);
+        let importer_scopes = crate::parser::set_aside_unit_scopes();
         let (result, parse_effects) = crate::compile_time_loader::with_parse_effects(|| {
             self.parse_module_with_loader(|| match unit {
                 Some(unit) => crate::anon_names::with_content_unit(unit.parse_session(), parse),
@@ -431,6 +432,13 @@ impl Interpreter {
         // is silent, #22945).
         let tagged_warnings = crate::parser::take_parse_warnings();
         let (type_names, enum_type_names, enum_value_names) = crate::parser::cached_type_names();
+        // The type names join the importer's, as a cache hit replays them.
+        crate::parser::put_back_unit_scopes(importer_scopes);
+        crate::parser::replay_cached_type_names(
+            &type_names,
+            &enum_type_names,
+            &enum_value_names,
+        );
         // The declarator docs stay published for the caller (the module's
         // `$=pod` is established from them) and are cached for a later hit.
         let decl_docs = crate::parser::decl_doc::take_unit_docs();
