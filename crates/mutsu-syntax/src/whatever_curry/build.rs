@@ -284,8 +284,8 @@ pub fn count_whatever(expr: &Expr) -> usize {
             init_sum + last_contrib
         }
         // A bare `*` endpoint of a range is its open end; any other endpoint
-        // primes as an operand does (`*-3 .. *-1` is arity 2), and so does the
-        // operand of the prefix `^*`.
+        // primes as an operand does (`*-3 .. *-1` is arity 2), and so do the
+        // operands of the prefix `^*` and of the metaoperator `S..`.
         Expr::Binary {
             op:
                 TokenKind::DotDot
@@ -297,7 +297,7 @@ pub fn count_whatever(expr: &Expr) -> usize {
             form,
         } => {
             let placeholders = |endpoint: &Expr| {
-                if is_whatever(endpoint) && *form != BinaryForm::CaretPrefix {
+                if is_whatever(endpoint) && *form == BinaryForm::Infix {
                     0
                 } else {
                     count_whatever(endpoint)

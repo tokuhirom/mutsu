@@ -169,7 +169,7 @@ impl VisitMut for Replacer<'_> {
             }
             // A bare `*` endpoint of a range is its open end, not a
             // placeholder: `(*-2 .. *)(5)` is `3..Inf`. `count_whatever`
-            // skips it too. In `^*` it is the operand of a prefix, and primes.
+            // skips it too. An operand of the prefix `^*` or of `S..` primes.
             Expr::Binary {
                 left,
                 op:
@@ -179,7 +179,7 @@ impl VisitMut for Replacer<'_> {
                     | TokenKind::CaretDotDotCaret,
                 right,
                 form,
-            } if *form != BinaryForm::CaretPrefix => {
+            } if *form == BinaryForm::Infix => {
                 for endpoint in [left, right] {
                     if !is_whatever(endpoint) {
                         self.visit_expr_mut(endpoint);
