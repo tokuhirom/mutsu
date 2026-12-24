@@ -111,6 +111,39 @@ impl Interpreter {
         Ok(fetched)
     }
 
+    /// The list `target` with the value of every `Proxy` among its elements in
+    /// its place, for a native method that computes with the elements'
+    /// values (`(1, $proxy).sum`); `None` when it holds none.
+    // Cost: O(e), e = elements, plus one FETCH per Proxy.
+    pub(crate) fn list_with_proxies_fetched(
+        &mut self,
+        target: &Value,
+    ) -> Option<Result<Value, RuntimeError>> {
+        let ValueView::Array(items, kind) = target.view() else {
+            return None;
+        };
+        if !holds_proxy_element(target) {
+            return None;
+        }
+        // A FETCH runs user code, which may reach this list.
+        let items = items.to_vec();
+        let mut fetched = Vec::with_capacity(items.len());
+        for item in items {
+            fetched.push(if is_proxy_element(&item) {
+                match self.auto_fetch_proxy(&item.deref_container()) {
+                    Ok(value) => value,
+                    Err(e) => return Some(Err(e)),
+                }
+            } else {
+                item
+            });
+        }
+        Some(Ok(Value::array_with_kind(
+            crate::gc::Gc::new(crate::value::ArrayData::new(fetched)),
+            kind,
+        )))
+    }
+
     /// The element-wise twin of [`Self::fetch_proxy_for_store`], for a whole
     /// container store or construction (`my @a = (1, $p, 3)`, `[1, $p]`).
     /// Discriminated by `ArrayKind` exactly like `itemize_real_array_elements`:
@@ -171,6 +204,54 @@ impl Interpreter {
         }
         Ok(value)
     }
+}
+
+/// Whether the core list method `method` computes its answer from the values of
+/// the elements, instead of handing the elements on.
+// Cost: O(1).
+pub(crate) fn computes_with_elements(method: &str) -> bool {
+    matches!(
+        method,
+        "sum"
+            | "min"
+            | "max"
+            | "minmax"
+            | "Set"
+            | "SetHash"
+            | "Bag"
+            | "BagHash"
+            | "Mix"
+            | "MixHash"
+            | "classify"
+            | "categorize"
+            | "produce"
+    )
+}
+
+/// Whether a row with the name facts `facts` must leave the call on `target`
+/// to the full path, which runs the FETCH of the `Proxy`s among the elements
+/// before the row renders them or computes with them.
+// Cost: O(1) unless the name is one of these; else O(e), e = elements (nested
+// ones too for a renderer).
+#[inline]
+pub(crate) fn row_owes_element_fetch(facts: u8, target: &Value) -> bool {
+    use crate::builtins::method_table::name_fact::{COMPUTES_ELEMENTS, RENDERS_ELEMENTS};
+    (facts & RENDERS_ELEMENTS != 0 && Interpreter::holds_nested_proxy(target))
+        || (facts & COMPUTES_ELEMENTS != 0 && holds_proxy_element(target))
+}
+
+/// Whether the list `target` has a `Proxy` among its elements.
+// Cost: O(e), e = elements.
+pub(crate) fn holds_proxy_element(target: &Value) -> bool {
+    matches!(target.view(), ValueView::Array(items, ..) if items.iter().any(is_proxy_element))
+}
+
+/// Whether the element `item` is a `Proxy`, or the cell of one
+/// (`@a[0] := $proxy`).
+// Cost: O(1).
+fn is_proxy_element(item: &Value) -> bool {
+    item.is_proxy_value()
+        || (item.is_container_ref() && item.with_deref(|inner| inner.is_proxy_value()))
 }
 
 /// Whether a container-mutator argument carries a `Proxy` that the store

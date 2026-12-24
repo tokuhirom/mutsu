@@ -1969,7 +1969,11 @@ impl Compiler {
                 // The VM takes the bound value and its source variables; the
                 // sources derive from the RHS.
                 let rhs = rhs.peel_parens();
+                // The element of a QuantHash or a Buf is bound as a reference.
+                let raw = matches!(rhs, Expr::Index { .. }) || self.raw_list_elem_terminal;
+                let saved_raw = std::mem::replace(&mut self.raw_list_elem_terminal, raw);
                 self.compile_call_arg(rhs);
+                self.raw_list_elem_terminal = saved_raw;
                 self.emit_index_bind_sources(rhs);
                 self.code.emit(OpCode::IndexBindValue);
             }
