@@ -244,7 +244,7 @@ impl Interpreter {
     pub(super) fn builtin_succeed(&self, args: &[Value]) -> Result<Value, RuntimeError> {
         // `succeed(5, 6)` leaves the whole argument List, as rakudo's
         // `succeed(| --> Nil)` candidate does; one argument is passed as is.
-        Err(super::when_clause_depth::succeed_error(match args {
+        Err(self.succeed_error(match args {
             [] => None,
             [single] => Some(single.clone()),
             multiple => Some(Value::array(multiple.to_vec())),

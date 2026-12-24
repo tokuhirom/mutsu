@@ -34,8 +34,8 @@ impl Interpreter {
         }
         // `STMT when COND` is a plain conditional: a `succeed` in it needs an
         // enclosing clause.
-        let clause = (!statement_modifier)
-            .then(crate::runtime::when_clause_depth::WhenClauseGuard::new);
+        let clause =
+            (!statement_modifier).then(crate::runtime::when_clause_depth::WhenClauseGuard::new);
         let run = self.run_range(code, run_start, end, compiled_fns);
         drop(clause);
         match run {

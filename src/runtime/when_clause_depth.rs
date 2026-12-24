@@ -34,14 +34,24 @@ impl Drop for WhenClauseGuard {
     }
 }
 
-/// What an explicit `succeed` raises: the signal carrying `value` under a
-/// `when`/`default` body, the catchable `X::ControlFlow` otherwise.
-// Cost: O(1).
-pub(crate) fn succeed_error(value: Option<Value>) -> RuntimeError {
-    if WHEN_CLAUSE_DEPTH.with(Cell::get) == 0 {
-        return RuntimeError::control_flow_illegal(Control::Succeed, "succeed", "when clause");
+impl super::Interpreter {
+    /// What an explicit `succeed` raises: the signal carrying `value` under a
+    /// `when`/`default` body, the catchable `X::ControlFlow` otherwise. A
+    /// flattened ladder (`OpCode::GivenEnter`) runs its clause bodies inline,
+    /// so its open scope record stands for the clause.
+    // Cost: O(g), g = open inline `given` scopes; O(1) under a clause.
+    pub(crate) fn succeed_error(&self, value: Option<Value>) -> RuntimeError {
+        let in_clause = WHEN_CLAUSE_DEPTH.with(Cell::get) > 0
+            || self
+                .topic_state
+                .inline_given_scopes
+                .iter()
+                .any(|scope| scope.ladder_ip.is_some());
+        if !in_clause {
+            return RuntimeError::control_flow_illegal(Control::Succeed, "succeed", "when clause");
+        }
+        let mut signal = RuntimeError::succeed_signal();
+        signal.return_value = value;
+        signal
     }
-    let mut signal = RuntimeError::succeed_signal();
-    signal.return_value = value;
-    signal
 }
