@@ -193,6 +193,8 @@ pub fn first_code_difference(a: &CompiledCode, b: &CompiledCode) -> Option<Strin
         needs_cell_regex,
         authoritative_free_vars,
         routine_scoped_free,
+        my_over_our,
+        shadowed_body_lexicals,
         self_capture_decl_locals,
         captures_own_declaration,
         eval_routine_scoped_names,

@@ -40,6 +40,9 @@ pub struct ScopeFrame {
     /// from the scope's start (`EVAL` before `my $y` names it, #10511).
     /// Compile-time only, like `scalar_types`.
     predeclared: std::collections::HashSet<String>,
+    /// Those of `predeclared` that are `our` declarations. Compile-time only,
+    /// like `scalar_types`.
+    our_names: std::collections::HashSet<String>,
     /// Sigilless declarations later in this scope's source. A closure compiled
     /// before one must retain the type that was visible at its definition.
     future_sigilless: std::collections::HashSet<String>,
@@ -139,10 +142,20 @@ impl ScopeFrame {
         self.readonly_scalars.contains(name)
     }
 
-    /// Note that this scope's statement list declares `name` somewhere.
+    /// Note that this scope's statement list declares `name` somewhere, with
+    /// `our` when `is_our`.
     // Cost: O(|name|).
-    pub fn note_predeclared(&mut self, name: &str) {
+    pub fn note_predeclared(&mut self, name: &str, is_our: bool) {
         self.predeclared.insert(name.to_string());
+        if is_our {
+            self.our_names.insert(name.to_string());
+        }
+    }
+
+    /// Whether this scope's statement list declares `name` with `our`.
+    // Cost: O(|name|).
+    pub fn declares_our(&self, name: &str) -> bool {
+        self.our_names.contains(name)
     }
 
     // Cost: O(|name|).
@@ -188,6 +201,7 @@ impl FromIterator<(String, Option<u32>)> for ScopeFrame {
         Self {
             slots: iter.into_iter().collect(),
             scalar_types: HashMap::new(),
+            our_names: Default::default(),
             predeclared: std::collections::HashSet::new(),
             future_sigilless: std::collections::HashSet::new(),
             types_ahead: HashMap::new(),

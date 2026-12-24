@@ -4424,6 +4424,7 @@ impl Compiler {
                             self.compile_stmt_discarding_value(s);
                         }
                     }
+                    let own_my = self.scope_my_beside_our();
                     self.pop_dynamic_scope_lexical(lexical_scope);
                     let (_, decls) = self.block_decl_tracker.pop().unwrap_or_default();
                     self.set_package_scope_own_slots(
@@ -4433,7 +4434,11 @@ impl Compiler {
                     );
                     if !decls.is_empty() {
                         let decls = self.code.add_constant(Value::array(
-                            decls.into_iter().map(Value::str).collect::<Vec<_>>(),
+                            decls
+                                .into_iter()
+                                .map(Value::str)
+                                .chain(own_my.into_iter().map(|n| Value::pair(n, Value::TRUE)))
+                                .collect::<Vec<_>>(),
                         ));
                         if let OpCode::PackageScope { decls_idx, .. } = &mut self.code.ops[pkg_idx]
                         {

@@ -680,3 +680,63 @@ pub(super) fn loop_param_slot_hazard(stmts: &[Stmt]) -> bool {
     walk_stmts(&mut scan, stmts);
     scan.found
 }
+
+/// Collects the variables declared in the nested scopes of a statement that run
+/// in the statement's own chunk: blocks, branches and loop bodies.
+#[derive(Default)]
+struct NestedDeclNames<'ast> {
+    names: std::collections::BTreeSet<&'ast str>,
+}
+
+impl<'ast> Visit<'ast> for NestedDeclNames<'ast> {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        if is_scope_declaration(stmt) {
+            return;
+        }
+        if let Stmt::VarDecl { name, .. } = stmt {
+            self.names.insert(name);
+        }
+        walk_stmt(self, stmt);
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        if !is_code_object(expr) {
+            walk_expr(self, expr);
+        }
+    }
+
+    // A regex code block is a closure of its own.
+    fn visit_regex_node(&mut self, _node: &'ast RegexNode) {}
+}
+
+impl super::Compiler {
+    /// Give the variables of a class or role body that a nested scope of the
+    /// body statement `stmts` declares again a slot in the statement's chunk,
+    /// seeded from the env on entry. The nested declaration is then a shadow
+    /// with a slot of its own, as it is in one chunk with both declarations;
+    /// without it, it took the only slot of the name and the chunk's end wrote
+    /// that back over the body's variable (#23622). Returns the slots.
+    // Cost: O(n), n = size of `stmts`; nothing outside a body statement unit.
+    pub(super) fn seed_shadowed_body_lexicals(&mut self, stmts: &[Stmt]) -> Vec<u32> {
+        if !self.body_statement_unit {
+            return Vec::new();
+        }
+        let mut nested = NestedDeclNames::default();
+        walk_stmts(&mut nested, stmts);
+        let mut own = OwnDeclNames::default();
+        walk_stmts(&mut own, stmts);
+        let names: Vec<&str> = nested
+            .names
+            .into_iter()
+            .filter(|name| !own.0.contains(name))
+            .filter(|name| {
+                self.package_body_lexicals.contains(*name)
+                    || self.enclosing_package_ours.contains(*name)
+            })
+            .collect();
+        names
+            .into_iter()
+            .map(|name| self.declare_local(name))
+            .collect()
+    }
+}

@@ -1159,6 +1159,7 @@ mod list_item_cells;
 mod literal_index_assign;
 mod loop_param_slots;
 mod method_body_captures;
+mod my_over_our;
 mod pending_dynamics;
 pub mod readonly_return_params;
 mod routine_block_return;
@@ -1774,6 +1775,10 @@ pub struct Compiler {
     /// throws, a failed `shell` dies and a user `sink` method runs. Unset for
     /// an `EVAL`, a REPL line and a routine body, whose tail is their value.
     pub unit_tail_sinks: bool,
+    /// Whether the unit is one statement of a class or role body. The body goes
+    /// on after it, so a tail block or branch keeps a scope of its own: inlined
+    /// as a unit's tail is, its `my $q` would write the body's `$q` (#23622).
+    pub body_statement_unit: bool,
     /// Whether the enclosing lexical scope contains a routine (sub/method).
     /// Used to decide whether `return` in a non-routine block should perform
     /// a non-local return (via CX::Return) or throw X::ControlFlow::Return.
@@ -1781,6 +1786,14 @@ pub struct Compiler {
     /// Names declared by the routines (method/sub bodies) enclosing the code
     /// being compiled; see `CompiledCode::routine_scoped_free`.
     pub routine_scoped_names: std::collections::HashSet<String>,
+    /// The names this unit declares with `our` anywhere (`my_over_our.rs`);
+    /// `None` until the unit's statements were scanned.
+    unit_our_names: Option<std::sync::Arc<std::collections::HashSet<String>>>,
+    /// Those of `unit_our_names` that mean an enclosing `my` in this body.
+    my_over_our: std::collections::HashSet<String>,
+    /// What the class body being compiled declares at its own level
+    /// (`my_over_our.rs`).
+    class_body_names: Option<my_over_our::ClassBodyNames>,
     /// ADR-0037 §2.3: set only for an EVAL unit whose `context => $ctx` named
     /// a routine that had already exited the dynamic call stack when the
     /// `EVAL` ran (decided once, at EVAL entry, by `builtin_eval`). Only
@@ -2666,9 +2679,13 @@ impl Compiler {
             unit_tail_on_stack: false,
             parse_time_begin_unit: false,
             unit_tail_sinks: false,
+            body_statement_unit: false,
             in_closure_body: false,
             lexically_in_routine: false,
             routine_scoped_names: std::collections::HashSet::new(),
+            unit_our_names: None,
+            my_over_our: Default::default(),
+            class_body_names: None,
             eval_context_dead_routine: false,
             lexically_in_block: false,
             lexically_in_method: false,
@@ -3805,6 +3822,7 @@ impl Compiler {
             }
         }
         sub.enclosing_scopes = self.full_scope_chain();
+        self.inherit_my_over_our(sub);
         sub.enclosing_unit_root = self.unit_root_index();
         // Code nested in a closure body is still inside it (ADR-12529).
         sub.in_closure_body |= self.in_closure_body;
@@ -3945,6 +3963,7 @@ impl Compiler {
     /// (`routine_scoped_names`). Run once the code's free variables are final.
     // Cost: O(f), f = the code's free variables.
     pub fn record_routine_scoped_free(&mut self) {
+        self.record_my_over_our();
         if self.routine_scoped_names.is_empty() {
             return;
         }
@@ -6387,6 +6406,7 @@ impl Compiler {
         self.seed_type_aliases(stmts);
         self.seed_outer_write_names(stmts);
         self.rebound_scalars = std::sync::Arc::new(rebound_scalars::rebound_scalars(stmts));
+        self.note_unit_our_names(stmts);
         self.captured_writes = std::sync::Arc::new(late_writes::captured_writes(stmts));
         if !self.fold_root {
             return self.compile_unit(stmts);
@@ -6530,6 +6550,7 @@ impl Compiler {
         // line for `use` to find it (`apply_module_export` looks up
         // `GLOBAL::EXPORT`); hoisting the prefix under the package registered
         // it as `Foo::EXPORT` and the export sub was silently never called.
+        let body_slots = self.seed_shadowed_body_lexicals(stmts);
         if !self.pure_expression_unit {
             self.hoist_unit_declarations(stmts);
         }
@@ -6584,7 +6605,9 @@ impl Compiler {
             let tail_index =
                 crate::ast::last_value_stmt_index(stmts, crate::ast::TailSkip::Markers);
             for (i, stmt) in stmts.iter().enumerate() {
-                let is_last = Some(i) == tail_index;
+                let is_last = Some(i) == tail_index
+                    && !(self.body_statement_unit
+                        && matches!(stmt, Stmt::Block(_) | Stmt::If { .. }));
                 // A sunk tail expression or call compiles exactly as any other
                 // statement, `SinkPop` included (`unit_tail_sinks`).
                 // A tail bare `{ ... }` is sunk the same way: compiled as a
@@ -6800,6 +6823,13 @@ impl Compiler {
         // routines.
         self.trir_forward_finish();
         self.code.compute_needs_env_sync();
+        // The statement after this one is another chunk: it reads the body's
+        // variable from the env.
+        for slot in body_slots {
+            self.code.needs_env_sync[slot as usize] = true;
+            let name = Symbol::intern(&self.code.locals[slot as usize]);
+            self.code.shadowed_body_lexicals.push(name);
+        }
         self.take_compiled()
     }
 

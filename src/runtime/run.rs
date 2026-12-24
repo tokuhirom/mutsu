@@ -1508,6 +1508,7 @@ impl Interpreter {
         let (mut compiler, compile_unit) = self.block_compiler();
         compiler.static_class_hidden = self.current_class_is_hidden();
         compiler.package_body_lexicals = lexicals.clone();
+        compiler.body_statement_unit = true;
         compiler.enter_role_body();
         let _unit_file = crate::unit_source_file::UnitSourceFileGuard::enter(compile_unit);
         let (mut code, mut fns) = compiler.compile(stmts);
@@ -1530,7 +1531,9 @@ impl Interpreter {
         // `mem::take(self)` + `VM::new` ping-pong), exactly like the VM-side
         // `vm_run_block_raw`. `run_nested` saves/resets/restores the per-execution
         // registers and flags env_dirty so the outer locals re-sync from env.
+        let published = self.publish_shadowed_body_lexicals(code);
         let result = self.run_nested_declaration_body(code, compiled_fns);
+        self.withdraw_shadowed_body_lexicals(published);
         // Slice F (env<->locals coherence): a deferred class/role body that
         // mutates an outer lexical (`class C { $tracker = 99 }`) writes it into
         // `env` by name; record those names so the caller (the class/role

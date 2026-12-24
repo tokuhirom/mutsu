@@ -101,6 +101,13 @@ impl Interpreter {
         if self.running_frame_declares_local(name) {
             return None;
         }
+        // The running code means an enclosing `my` of this name (#23622).
+        if self
+            .running_code()
+            .is_some_and(|code| code.my_over_our.contains(&name_sym))
+        {
+            return None;
+        }
         // Every candidate built below ends in this name's own `<sigil><bare>`
         // spelling, so a name no stored `our` variable carries under ANY package
         // cannot match one — skip the whole chain walk (#7571). The index is

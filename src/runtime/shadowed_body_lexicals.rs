@@ -1,0 +1,71 @@
+//! A class body's own variables, while a statement of the body shadows them.
+//!
+//! ```raku
+//! class C { my $q = 3; sub f { $q }; { my $q = 5; say f() } }   # raku: 3
+//! ```
+//!
+//! The routines of a class or role body read its lexicals from the package
+//! store, which the body fills when it ends. Until then they find them by name
+//! in the env, where a block of the body that calls them has put its own `$q`.
+//! For such a statement the body's variables are in the store while it runs
+//! (`CompiledCode::shadowed_body_lexicals`, #23622).
+
+use super::registration_class_body_exit::share_body_static_scalar;
+use super::*;
+
+impl Interpreter {
+    /// Put the body's variables the statement `code` shadows in the package
+    /// store, sharing their containers with the env. Returns the names put
+    /// there: one the store already holds (a body run again) stays as it is.
+    // Cost: O(s), s = `code.shadowed_body_lexicals`; 0 for nearly all code.
+    pub(super) fn publish_shadowed_body_lexicals(&mut self, code: &CompiledCode) -> Vec<Symbol> {
+        if code.shadowed_body_lexicals.is_empty() {
+            return Vec::new();
+        }
+        let package = self.current_package();
+        let mut published = Vec::new();
+        for &name in &code.shadowed_body_lexicals {
+            let bare = name.as_str();
+            // An `our` variable is read from the package's own variables.
+            if self.has_our_var(
+                crate::qualified::qualified_var(self.current_package_sym(), name).as_str(),
+            ) {
+                continue;
+            }
+            let Some(value) = self.env.get_sym(name).cloned() else {
+                continue;
+            };
+            let shared = share_body_static_scalar(bare, value);
+            self.env.insert_sym(name, shared.clone());
+            let added = self.lexicals.package_lexicals_write(|table| {
+                let store = table.entry(package.clone()).or_default();
+                let added = !store.contains_key(bare);
+                if added {
+                    store.insert(bare.to_string(), shared);
+                }
+                added
+            });
+            if added {
+                published.push(name);
+            }
+        }
+        published
+    }
+
+    /// Take back what [`Self::publish_shadowed_body_lexicals`] put in the
+    /// store: the body's exit records the final values.
+    // Cost: O(p), p = `published`.
+    pub(super) fn withdraw_shadowed_body_lexicals(&mut self, published: Vec<Symbol>) {
+        if published.is_empty() {
+            return;
+        }
+        let package = self.current_package();
+        self.lexicals.package_lexicals_write(|table| {
+            if let Some(store) = table.get_mut(&package) {
+                for name in &published {
+                    store.remove(name.as_str());
+                }
+            }
+        });
+    }
+}
