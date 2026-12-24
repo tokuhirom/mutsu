@@ -19,6 +19,18 @@ use crate::builtins::arith::range::range_bounds;
 use crate::value::{Value, ValueView};
 use num_traits::Zero;
 
+/// The endpoints of a Range, an enum member as the value it stands for.
+// Cost: O(1).
+fn numeric_bounds(range_val: &Value) -> Option<(Value, Value, bool, bool)> {
+    let (start, end, excl_start, excl_end) = range_bounds(range_val)?;
+    Some((
+        start.range_endpoint(),
+        end.range_endpoint(),
+        excl_start,
+        excl_end,
+    ))
+}
+
 /// The i64 Range variants use `i64::MIN`/`i64::MAX` as a sentinel for an open
 /// (`-Inf`/`Inf`/`*`) end. The sentinel only means "open" when it appears
 /// alone: `int64.Range` is the genuine full-i64 range and has concrete bounds.
@@ -53,7 +65,7 @@ fn endpoints_are_int(range_val: &Value, start: &Value, end: &Value) -> bool {
 /// that is not a Range. The one rule `int-bounds` and `minmax` share.
 // Cost: O(1).
 pub(crate) fn range_is_int(range_val: &Value) -> Option<bool> {
-    let (start, end, ..) = range_bounds(range_val)?;
+    let (start, end, ..) = numeric_bounds(range_val)?;
     Some(endpoints_are_int(range_val, &start, &end))
 }
 
@@ -121,7 +133,7 @@ fn add_int(v: &Value, delta: i64) -> Value {
 /// `(from, to)` integer bounds of a Range, or `None` when the range has none.
 /// Returns `None` for a non-Range value too — callers gate on the type first.
 pub(crate) fn range_int_bounds(range_val: &Value) -> Option<(Value, Value)> {
-    let (start, end, excl_start, excl_end) = range_bounds(range_val)?;
+    let (start, end, excl_start, excl_end) = numeric_bounds(range_val)?;
     if open_i64_end(range_val) {
         return None;
     }
@@ -147,7 +159,7 @@ pub(crate) fn range_int_bounds(range_val: &Value) -> Option<(Value, Value)> {
 /// end, where the excluded bound cannot be named as a concrete value. Callers
 /// turn that into `X::AdHoc: Cannot return minmax on Range with excluded ends`.
 pub(crate) fn range_minmax(range_val: &Value) -> Option<Result<(Value, Value), ()>> {
-    let (start, end, excl_start, excl_end) = range_bounds(range_val)?;
+    let (start, end, excl_start, excl_end) = numeric_bounds(range_val)?;
     if endpoints_are_int(range_val, &start, &end) {
         let min = add_int(&start, i64::from(excl_start));
         let max = add_int(&end, -i64::from(excl_end));

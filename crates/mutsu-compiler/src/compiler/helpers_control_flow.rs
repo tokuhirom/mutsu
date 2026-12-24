@@ -1498,6 +1498,11 @@ impl Compiler {
             // So the sink applies only when `phaser_is_last_in_body` is true.
             let discards_tail_value = phaser_is_last_in_body || sink_tail;
             self.hoist_pending_dynamic_decls(&main_stmts);
+            let handlers: Vec<&[Stmt]> = [catch_stmts.as_deref(), control_stmts.as_deref()]
+                .into_iter()
+                .flatten()
+                .collect();
+            self.predeclare_handler_visible(&main_stmts, &handlers);
             for (i, stmt) in main_stmts.iter().enumerate() {
                 let is_last = i == main_stmts.len() - 1 && !discards_tail_value;
                 // Keep the final expression's value on the stack so the try
@@ -1767,7 +1772,7 @@ impl Compiler {
         }
         let rewritten_args = Self::rewrite_stmt_call_args(&name.resolve(), args);
         self.compile_expr(&Expr::Call {
-            name,
+            name: self.fatal_call_name(name),
             args: Self::call_args_to_expr_args(&rewritten_args),
             listop: false,
         });

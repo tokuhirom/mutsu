@@ -1,7 +1,8 @@
 //! `Date.ACCEPTS` and `DateTime.ACCEPTS` for those classes and their
 //! subclasses (#18818).
 
-use crate::value::temporal_core::{date_attrs, datetime_attrs, datetime_to_posix};
+use crate::value::temporal_core::{date_attrs, datetime_attrs};
+use crate::value::temporal_second::datetime_to_tai_nanos;
 use crate::value::{Value, ValueView};
 
 impl crate::runtime::Interpreter {
@@ -40,10 +41,8 @@ impl crate::runtime::Interpreter {
                     && date_attrs(&topic_attrs.as_map()) == date_attrs(&matcher_attrs.as_map())
             }
             ("DateTime", Some("DateTime")) => {
-                let (y, mo, d, h, mi, s, tz) = datetime_attrs(&topic_attrs.as_map());
-                let (ry, rmo, rd, rh, rmi, rs, rtz) = datetime_attrs(&matcher_attrs.as_map());
-                datetime_to_posix(y, mo, d, h, mi, s, tz)
-                    == datetime_to_posix(ry, rmo, rd, rh, rmi, rs, rtz)
+                datetime_to_tai_nanos(&datetime_attrs(&topic_attrs.as_map()))
+                    == datetime_to_tai_nanos(&datetime_attrs(&matcher_attrs.as_map()))
             }
             _ => false,
         };

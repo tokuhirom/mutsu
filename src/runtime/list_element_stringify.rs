@@ -71,6 +71,15 @@ impl crate::Interpreter {
         Self::list_needs_interpreter(value, &mut Ancestors::new())
     }
 
+    /// A range between two objects (`$date .. $later`), whose elements answer
+    /// their own `Str`: a `Date` runs its formatter.
+    // Cost: O(1).
+    fn is_object_range(value: &Value) -> bool {
+        let is_object = |end: &Value| matches!(end.view(), ValueView::Instance { .. });
+        matches!(value.view(), ValueView::GenericRange { start, end, .. }
+            if is_object(start) && is_object(end))
+    }
+
     fn list_needs_interpreter(value: &Value, above: &mut Ancestors) -> bool {
         // Tag-probed: this runs on every `~`/`eq` operand and every
         // interpolated value (`exec_string_concat_op`), so the overwhelmingly
@@ -79,7 +88,7 @@ impl crate::Interpreter {
         // kinds that can neither be a list nor wrap one, so a rejection here is
         // exactly the `_ => false` arm of the match.
         if !value.may_hide_a_stringifiable_list() && !value.is_pair_or_hash_value() {
-            return false;
+            return value.is_range() && Self::is_object_range(value);
         }
         // The list may arrive itemized (`$[...]`, e.g. bound to a `Mu $got`
         // parameter) or behind a `ContainerRef` cell; stringification looks
@@ -300,6 +309,10 @@ impl crate::Interpreter {
                     *item = text.remove(0);
                 }
                 Ok(Value::hash(data))
+            }
+            ValueView::GenericRange { .. } if Self::is_object_range(value) => {
+                let items = crate::runtime::utils::value_to_list(value);
+                Ok(Value::seq(self.resolve_elements(items.iter(), above)?))
             }
             _ => Ok(value.clone()),
         }

@@ -77,8 +77,12 @@ impl RegexParseHost for Interpreter {
         Interpreter::interpolate_assertion_undefined_error(value)
     }
 
-    fn check_undeclared_vars_in_pattern(&self, pattern: &str) -> Option<RuntimeError> {
-        Interpreter::check_undeclared_vars_in_pattern(self, pattern)
+    fn check_undeclared_vars_in_pattern(
+        &self,
+        pattern: &str,
+        is_text: bool,
+    ) -> Option<RuntimeError> {
+        Interpreter::check_undeclared_vars_in_pattern(self, pattern, is_text)
     }
 }
 

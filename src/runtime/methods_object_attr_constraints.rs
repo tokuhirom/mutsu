@@ -20,13 +20,14 @@ impl Interpreter {
     /// package in effect, or a bare call to a sub declared beside a `unit
     /// class` (`where { check-locale($_) }`) dies with "Unknown function" and
     /// the constraint reads as failed (ecosystem `Date::Calendar::Gregorian`).
+    /// A predicate that dies hands its exception on, as rakudo's does.
     // Cost: O(P), P = cost of evaluating and invoking the predicate.
     pub(crate) fn check_attribute_where_constraint(
         &mut self,
         pred: &crate::opcode::DeclTraitArg,
         value: &Value,
         scope: AttrWhereScope,
-    ) -> bool {
+    ) -> Result<bool, RuntimeError> {
         let saved_unit = self.current_unit;
         if let Some(unit) = scope.unit {
             self.current_unit = unit;
@@ -67,7 +68,7 @@ impl Interpreter {
         &mut self,
         pred: &crate::opcode::DeclTraitArg,
         value: &Value,
-    ) -> bool {
+    ) -> Result<bool, RuntimeError> {
         // The implicit topic `$_` is seeded to the candidate value BEFORE
         // evaluating the predicate, unconditionally -- mirroring the subset
         // `where`-predicate's own inline execution (`type_matches_value`'s
@@ -98,20 +99,7 @@ impl Interpreter {
         // `uses_topic` branch this replaced is no longer needed.
         let saved_topic = self.env().get("_").cloned();
         self.env_mut().insert("_".to_string(), value.clone());
-        let pred_val = match self.eval_decl_trait_arg(pred) {
-            Ok(v) => v,
-            Err(_) => {
-                match saved_topic {
-                    Some(v) => {
-                        self.env_mut().insert("_".to_string(), v);
-                    }
-                    None => {
-                        self.env_mut().remove("_");
-                    }
-                }
-                return false;
-            }
-        };
+        let pred_val = self.eval_decl_trait_arg(pred);
         match saved_topic {
             Some(v) => {
                 self.env_mut().insert("_".to_string(), v);
@@ -126,7 +114,17 @@ impl Interpreter {
         // (`42|3`) is threaded, and a plain value/type is compared. Calling the
         // predicate directly only worked for Callables and mis-handled a Junction
         // predicate (S02-types/whatever.t "compile time Junction in `where`").
-        self.smart_match_values(value, &pred_val)
+        let pred_val = pred_val?;
+        // A block sees the value without a container, as a subset's does.
+        if let ValueView::Sub(data) = pred_val.view()
+            && data.compiled_code.is_some()
+            && data.takes_topic()
+        {
+            let mut why = None;
+            let accepted = self.call_subset_predicate(pred_val.clone(), value.clone(), &mut why);
+            return why.map_or(Ok(accepted), |error| Err(*error));
+        }
+        self.try_smart_match(value, &pred_val)
     }
 
     /// The attribute type constraints of `class_name`'s MRO, shared. A registered
@@ -278,7 +276,7 @@ impl Interpreter {
                     _ => vec![value.clone()],
                 };
                 for element in elements {
-                    if !self.check_attribute_where_constraint(pred, &element, scope) {
+                    if !self.check_attribute_where_constraint(pred, &element, scope)? {
                         let err = self.type_check_assignment_failure(
                             &format!("{}!{}", sigil, attr_name),
                             "<anon>",
@@ -289,7 +287,7 @@ impl Interpreter {
                 }
                 continue;
             }
-            if !self.check_attribute_where_constraint(pred, value, scope) {
+            if !self.check_attribute_where_constraint(pred, value, scope)? {
                 // Rakudo throws a typed X::TypeCheck::Assignment, naming the
                 // anonymous `where` refinement as the expected type.
                 let err = self.type_check_assignment_failure(

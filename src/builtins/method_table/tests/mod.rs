@@ -86,7 +86,7 @@ fn sample(shape: DispatchShape) -> Value {
         DispatchShape::MixHash => Value::mix_hash([("a".to_string(), 1.5)].into_iter().collect()),
         DispatchShape::Date => crate::builtins::methods_0arg::temporal::make_date(2024, 3, 5),
         DispatchShape::DateTime => {
-            crate::builtins::methods_0arg::temporal::make_datetime(2024, 3, 5, 7, 8, 9.0, 0)
+            crate::builtins::methods_0arg::temporal::make_datetime((2024, 3, 5, 7, 8, 9.into(), 0))
         }
         DispatchShape::Instant => {
             crate::builtins::method_table::instances_sample("Instant", Value::int(1_000_000_010))

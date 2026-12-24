@@ -700,6 +700,13 @@ impl Interpreter {
                 let invocant = args.remove(0);
                 return self.call_method_with_values(invocant, name.as_str(), args);
             }
+            // A method an enum has of its own (`Mon.can('key')[0]`): a role's,
+            // which is neither a class nor a catalog type.
+            if !args.is_empty() && package == crate::sym!("Enumeration") {
+                let mut args = args;
+                let invocant = args.remove(0);
+                return self.call_method_with_values(invocant, name.as_str(), args);
+            }
             if !crate::qualified::is_global_package(package) {
                 let fq = crate::qualified::qualified_text(package, name)
                     .as_str()

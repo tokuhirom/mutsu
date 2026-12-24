@@ -14,6 +14,9 @@ use crate::ast::parse_failure::ParseFailure;
 pub struct ParseHooks {
     /// Validate a regex literal's pattern as the regex engine parses it.
     pub validate_regex: fn(&str) -> Result<(), ParseFailure>,
+    /// Validate the body of a `token` / `rule` / `regex` declaration; the flag
+    /// says whether it is a `:sym<...>` candidate, which may use `<sym>`.
+    pub validate_regex_declaration: fn(&str, bool) -> Result<(), ParseFailure>,
     /// Note the source text a parse reads (the deferral builtins it mentions).
     pub note_source: fn(&str),
     /// Enter the profiler's parse region; the guard leaves it when dropped.
@@ -81,6 +84,15 @@ pub fn install(hooks: &'static ParseHooks) {
 pub fn validate_regex(pattern: &str) -> Result<(), ParseFailure> {
     match HOOKS.get() {
         Some(h) => (h.validate_regex)(pattern),
+        None => Ok(()),
+    }
+}
+
+/// [`ParseHooks::validate_regex_declaration`]; `Ok` with no runtime.
+// Cost: the regex engine's parse of `pattern`.
+pub fn validate_regex_declaration(pattern: &str, has_sym: bool) -> Result<(), ParseFailure> {
+    match HOOKS.get() {
+        Some(h) => (h.validate_regex_declaration)(pattern, has_sym),
         None => Ok(()),
     }
 }

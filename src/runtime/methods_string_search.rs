@@ -63,7 +63,7 @@ impl Interpreter {
         // It matches against the WHOLE subject from `$pos` (`:c($pos)`), not a
         // copied suffix, so a lookbehind or `<<` sees what precedes `$pos` and
         // `^` stays anchored at the start of the string.
-        if let ValueView::Regex(..) = needle.view() {
+        if let ValueView::Regex(..) | ValueView::RegexWithAdverbs(..) = needle.view() {
             let from = idx.byte_at(&text, start);
             let target = crate::runtime::MatchTarget::of_subject(&text);
             let min_pos = text[..from].chars().count();

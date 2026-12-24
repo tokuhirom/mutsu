@@ -92,22 +92,11 @@ fn datetime_clone_row(
     if !has_datetime_attrs(&attributes) {
         return None;
     }
-    let (year, month, day, hour, minute, second, timezone) =
-        temporal::datetime_attrs(&attributes.as_map());
+    let parts = temporal::datetime_attrs(&attributes.as_map());
     let formatter = attributes.as_map().get(crate::sym!("formatter")).cloned();
     Some(
-        datetime_clone(
-            year,
-            month,
-            day,
-            hour,
-            minute,
-            second,
-            timezone,
-            formatter,
-            named.pairs(),
-        )
-        .map(|v| rebless_datetime_result(v, class_name, &attributes)),
+        datetime_clone(parts, formatter, named.pairs())
+            .map(|v| rebless_datetime_result(v, class_name, &attributes)),
     )
 }
 
@@ -147,15 +136,10 @@ pub(crate) fn truncated_to(target: &Value, args: &[Value]) -> Option<Result<Valu
         return None;
     };
     if has_datetime_attrs(&attributes) {
-        let (year, month, day, hour, minute, second, timezone) =
-            temporal::datetime_attrs(&attributes.as_map());
-        Some(
-            datetime_truncated_to(year, month, day, hour, minute, second, timezone, args).map(
-                |v| {
-                    rebless_datetime_result(keep_formatter(v, &attributes), class_name, &attributes)
-                },
-            ),
-        )
+        let parts = temporal::datetime_attrs(&attributes.as_map());
+        Some(datetime_truncated_to(parts, args).map(|v| {
+            rebless_datetime_result(keep_formatter(v, &attributes), class_name, &attributes)
+        }))
     } else if has_date_attrs(&attributes) {
         let (year, month, day) = temporal::date_attrs(&attributes.as_map());
         Some(
@@ -186,28 +170,16 @@ pub(crate) fn in_timezone(
     if !has_datetime_attrs(&attributes) {
         return None;
     }
-    let (year, month, day, hour, minute, second, timezone) =
-        temporal::datetime_attrs(&attributes.as_map());
-    let result = match offset {
-        Some(arg) => datetime_in_timezone(
-            year,
-            month,
-            day,
-            hour,
-            minute,
-            second,
-            timezone,
-            arg.to_f64() as i64,
-        ),
-        None => Ok(temporal::make_datetime(
-            year, month, day, hour, minute, second, timezone,
-        )),
-    };
-    Some(
-        result.map(|v| {
-            rebless_datetime_result(keep_formatter(v, &attributes), class_name, &attributes)
-        }),
-    )
+    let mut parts = temporal::datetime_attrs(&attributes.as_map());
+    if let Some(offset) = offset {
+        // Leap-second aware: 23:59:60 survives a round trip unchanged.
+        parts = temporal::in_timezone(&parts, offset.to_f64() as i64);
+    }
+    Some(Ok(rebless_datetime_result(
+        keep_formatter(temporal::make_datetime(parts), &attributes),
+        class_name,
+        &attributes,
+    )))
 }
 
 /// Date.clone with optional overrides.
@@ -242,18 +214,12 @@ pub(crate) fn date_clone(
 }
 
 /// DateTime.clone with optional overrides.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn datetime_clone(
-    mut year: i64,
-    mut month: i64,
-    mut day: i64,
-    mut hour: i64,
-    mut minute: i64,
-    mut second: f64,
-    mut timezone: i64,
+    parts: temporal::DateTimeParts,
     existing_formatter: Option<Value>,
     args: &[Value],
 ) -> Result<Value, RuntimeError> {
+    let (mut year, mut month, mut day, mut hour, mut minute, mut second, mut timezone) = parts;
     let mut formatter = existing_formatter;
     for arg in args {
         if let ValueView::Pair(key, value) = arg.view() {
@@ -263,7 +229,7 @@ pub(crate) fn datetime_clone(
                 "day" => day = value.to_f64() as i64,
                 "hour" => hour = value.to_f64() as i64,
                 "minute" => minute = value.to_f64() as i64,
-                "second" => second = value.to_f64(),
+                "second" => second = temporal::second_of(value),
                 "timezone" => timezone = value.to_f64() as i64,
                 // A type object (`:formatter(Callable)`, what `.now.formatter` returns)
                 // resets to the default formatter.
@@ -275,9 +241,10 @@ pub(crate) fn datetime_clone(
             }
         }
     }
-    temporal::validate_datetime(year, month, day, hour, minute, second, timezone)?;
+    let parts = (year, month, day, hour, minute, second, timezone);
+    temporal::validate_datetime(&parts)?;
     Ok(temporal::with_formatter(
-        temporal::make_datetime(year, month, day, hour, minute, second, timezone),
+        temporal::make_datetime(parts),
         formatter,
     ))
 }
@@ -312,73 +279,41 @@ fn date_truncated_to(
 }
 
 /// DateTime.truncated-to
-#[allow(clippy::too_many_arguments)]
 fn datetime_truncated_to(
-    year: i64,
-    month: i64,
-    day: i64,
-    _hour: i64,
-    _minute: i64,
-    _second: f64,
-    timezone: i64,
+    parts: temporal::DateTimeParts,
     args: &[Value],
 ) -> Result<Value, RuntimeError> {
+    let (year, month, day, hour, minute, second, timezone) = parts;
     let unit = args
         .first()
         .map(|v| v.to_string_value())
         .unwrap_or_default();
-    match unit.as_str() {
-        "year" => Ok(temporal::make_datetime(year, 1, 1, 0, 0, 0.0, timezone)),
-        "month" => Ok(temporal::make_datetime(year, month, 1, 0, 0, 0.0, timezone)),
+    let ((year, month, day), hour, minute, second) = match unit.as_str() {
+        "year" => ((year, 1, 1), 0, 0, 0),
+        "month" => ((year, month, 1), 0, 0, 0),
         "week" => {
             let days = temporal::civil_to_epoch_days(year, month, day);
-            let dow = temporal::day_of_week(days);
-            let monday = days - (dow - 1);
-            let (ny, nm, nd) = temporal::epoch_days_to_civil(monday);
-            Ok(temporal::make_datetime(ny, nm, nd, 0, 0, 0.0, timezone))
+            let monday = days - (temporal::day_of_week(days) - 1);
+            (temporal::epoch_days_to_civil(monday), 0, 0, 0)
         }
-        "day" => Ok(temporal::make_datetime(
-            year, month, day, 0, 0, 0.0, timezone,
-        )),
-        "hour" => Ok(temporal::make_datetime(
-            year, month, day, _hour, 0, 0.0, timezone,
-        )),
-        "minute" => Ok(temporal::make_datetime(
-            year, month, day, _hour, _minute, 0.0, timezone,
-        )),
-        "second" => Ok(temporal::make_datetime(
-            year,
-            month,
-            day,
-            _hour,
-            _minute,
-            _second.floor(),
-            timezone,
-        )),
-        _ => Err(RuntimeError::new(format!(
-            "Unknown truncation unit '{}'",
-            unit
-        ))),
-    }
-}
-
-/// DateTime.in-timezone
-#[allow(clippy::too_many_arguments)]
-fn datetime_in_timezone(
-    year: i64,
-    month: i64,
-    day: i64,
-    hour: i64,
-    minute: i64,
-    second: f64,
-    old_tz: i64,
-    new_tz: i64,
-) -> Result<Value, RuntimeError> {
-    // Use leap-second-aware instant conversion to correctly handle leap seconds
-    // (e.g. 23:59:60 must survive a timezone round-trip unchanged).
-    let (instant_int, instant_frac) =
-        temporal::datetime_to_instant_parts(year, month, day, hour, minute, second, old_tz);
-    let (ny, nm, nd, nh, nmi, ns) =
-        temporal::instant_to_datetime_leap_aware_parts(instant_int, instant_frac, new_tz);
-    Ok(temporal::make_datetime(ny, nm, nd, nh, nmi, ns, new_tz))
+        "day" => ((year, month, day), 0, 0, 0),
+        "hour" => ((year, month, day), hour, 0, 0),
+        "minute" => ((year, month, day), hour, minute, 0),
+        "second" => ((year, month, day), hour, minute, second.floor()),
+        _ => {
+            return Err(RuntimeError::new(format!(
+                "Unknown truncation unit '{}'",
+                unit
+            )));
+        }
+    };
+    Ok(temporal::make_datetime((
+        year,
+        month,
+        day,
+        hour,
+        minute,
+        second.into(),
+        timezone,
+    )))
 }

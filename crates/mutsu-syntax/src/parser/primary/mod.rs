@@ -1,8 +1,8 @@
 pub mod container;
 // Re-exported so other parser subtrees (e.g. crate::parser::expr postfix
 // parsing) can build the same X::Comp::FailGoal for unterminated brackets.
-pub use container::fail_goal_error_at;
 pub(in crate::parser) use container::sequence_from_first_seed;
+pub use container::{fail_goal_error, fail_goal_error_at};
 pub use container::{lift_list_infix_in_arg_list, try_parse_sequence_arg_list};
 pub use container::{spelled_subscript_index_expr, word_list_end};
 // Exposed for declarator trait-argument sugar (`is TraitName<a b>`), which
@@ -574,6 +574,44 @@ pub use container::{
     item_statements_parts,
 };
 pub use string::{QuoteWordsPart, normalized_quote, quotewords_spelled_parts, word_quote_items};
+
+/// Whether only whitespace separates `input` from a line break before it.
+// Cost: O(h + w), h = leaked heredoc regions, w = whitespace stepped back over.
+pub(in crate::parser) fn line_break_before(input: &str) -> bool {
+    source_offset(input).is_some_and(|at| {
+        ORIGINAL_SOURCE.with(|s| {
+            let origin = s.borrow();
+            let before = origin.text.as_deref().and_then(|text| text.get(..at));
+            before.is_some_and(|b| b[b.trim_end().len()..].contains(['\n', '\r']))
+        })
+    })
+}
+
+/// The source being parsed, as a number of its own.
+// Cost: O(1).
+pub(in crate::parser) fn source_unit() -> usize {
+    ORIGINAL_SOURCE.with(|s| s.borrow().ptr)
+}
+
+/// The opening bracket just before `input` in the unit's source, with only
+/// whitespace between.
+// Cost: O(h + w), h = leaked heredoc regions, w = whitespace stepped back over.
+pub(in crate::parser) fn bracket_before(input: &str) -> Option<crate::parser::unclosed::Opener> {
+    let from = source_offset(input)?;
+    ORIGINAL_SOURCE.with(|s| {
+        let origin = s.borrow();
+        let before = origin.text.as_deref()?.get(..from)?.trim_end();
+        let bracket = before.chars().next_back()?;
+        let at = before.len() - bracket.len_utf8();
+        let opens = matches!(bracket, '(' | '[' | '{' | '<' | '«' | '\'');
+        opens.then(|| crate::parser::unclosed::Opener {
+            unit: origin.ptr,
+            bracket,
+            at,
+            line: origin.line_base + newlines_before(origin.newlines(), at) + 1,
+        })
+    })
+}
 
 /// Compute the 1-based line number of `input` within the original source.
 pub(in crate::parser) fn current_line_number(input: &str) -> i64 {

@@ -53,7 +53,7 @@ impl Interpreter {
         let base: &[&str] = match value {
             EnumValue::Int(_) => &["Int", "Cool"],
             EnumValue::Str(_) => &["Str", "Cool"],
-            EnumValue::Generic(_) => &[],
+            EnumValue::Generic(v) => generic_base(v),
         };
         if !base.is_empty()
             && !crate::builtins::method_introspection::native_method_declared("Enumeration", method)
@@ -71,6 +71,19 @@ impl Interpreter {
 
 }
 
+/// The native types whose rows a member holding the plain value `v` answers.
+// Cost: O(1).
+fn generic_base(v: &Value) -> &'static [&'static str] {
+    match v.view() {
+        ValueView::Bool(_) => &["Bool", "Int", "Cool"],
+        ValueView::BigInt(_) => &["Int", "Cool"],
+        ValueView::Rat(..) | ValueView::BigRat(..) => &["Rat", "Cool"],
+        ValueView::Num(_) => &["Num", "Cool"],
+        ValueView::Complex(..) => &["Complex", "Cool"],
+        _ => &[],
+    }
+}
+
 /// Whether an enum member has `method` for `.^can`: a row of its shape's
 /// roles, its base type's row, or one of the views of the enumeration.
 // Cost: a few set probes.
@@ -86,7 +99,7 @@ pub(crate) fn enum_member_has_method(target: &Value, method: &str) -> bool {
         .chain(match value {
             EnumValue::Int(_) => ["Int", "Cool"].as_slice(),
             EnumValue::Str(_) => ["Str", "Cool"].as_slice(),
-            EnumValue::Generic(_) => [].as_slice(),
+            EnumValue::Generic(v) => generic_base(v),
         })
         .any(|owner| {
             (0..4).any(|arity| {

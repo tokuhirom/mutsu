@@ -309,12 +309,7 @@ pub fn inject_implicit_rule_ws(pattern: &str) -> String {
             }
             if c == ':' && brace_depth == 0 {
                 let rest: String = chars[i + 1..].iter().collect();
-                if rest.starts_with("my ")
-                    || rest.starts_with("our ")
-                    || rest.starts_with("constant ")
-                    || rest.starts_with("let ")
-                    || rest.starts_with("temp ")
-                {
+                if crate::regex_source_scan::regex_declarator(&rest).is_some() {
                     while i < chars.len() {
                         let ch = chars[i];
                         out.push(ch);

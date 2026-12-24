@@ -510,6 +510,7 @@ fn rebind_staged_decls(decl: &SignatureDecl) -> Result<Option<Vec<Stmt>>, ParseF
         return Ok(None);
     };
     let mut out = Vec::new();
+    let mut staged = false;
     let last = stmts.len().saturating_sub(1);
     for (i, stmt) in stmts.into_iter().enumerate() {
         match stmt {
@@ -526,6 +527,7 @@ fn rebind_staged_decls(decl: &SignatureDecl) -> Result<Option<Vec<Stmt>>, ParseF
                 "@__destructure_tmp__" | "%__destructure_tmp__"
             ) =>
             {
+                staged = true;
                 out.push(Stmt::VarDecl {
                     marks: Default::default(),
                     anonymous: false,
@@ -544,6 +546,16 @@ fn rebind_staged_decls(decl: &SignatureDecl) -> Result<Option<Vec<Stmt>>, ParseF
                     where_constraint: None,
                 });
             }
+            // The staged capture of a list bound through a signature
+            // (`my (:$w) := ...`), and the bindings made from it.
+            decl @ Stmt::VarDecl { .. } if matches!(&decl, Stmt::VarDecl { name, .. } if name.starts_with("__sig_bind_tmp_")) =>
+            {
+                staged = true;
+                out.push(decl);
+            }
+            // A target declared ahead of the right-hand side: the bare
+            // declaration outside the gate is that one.
+            Stmt::VarDecl { .. } if !staged => {}
             Stmt::VarDecl {
                 name,
                 expr,
@@ -571,6 +583,7 @@ fn rebind_staged_decls(decl: &SignatureDecl) -> Result<Option<Vec<Stmt>>, ParseF
                         ..
                     },
                 ] if custom_traits.is_empty() && marks.is_plain() && marks.bound => {
+                    staged = true;
                     out.push(Stmt::Assign {
                         name: name.clone(),
                         expr: expr.clone(),
@@ -580,9 +593,11 @@ fn rebind_staged_decls(decl: &SignatureDecl) -> Result<Option<Vec<Stmt>>, ParseF
                 }
                 _ => return Ok(None),
             },
-            other @ (Stmt::MarkReadonly(..) | Stmt::If { .. }) => out.push(other),
+            other @ (Stmt::MarkReadonly(..) | Stmt::If { .. } | Stmt::Assign { .. }) => {
+                out.push(other)
+            }
             _ => return Ok(None),
         }
     }
-    Ok(Some(out))
+    Ok(staged.then_some(out))
 }

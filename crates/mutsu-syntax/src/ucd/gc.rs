@@ -9,7 +9,7 @@
 //! segmentation properties -- so a JSON decode paid it 23,520 times.
 //!
 //! It is now a table lookup against [`super::gc_data`], which is generated
-//! from the pinned Unicode 17 UCD (see `gc_gen`). Three tiers, cheapest first:
+//! from the pinned Unicode 18 UCD (see `gc_gen`). Three tiers, cheapest first:
 //!
 //! | codepoint | structure | cost |
 //! | --- | --- | --- |

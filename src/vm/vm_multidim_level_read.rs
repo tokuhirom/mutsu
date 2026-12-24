@@ -21,8 +21,6 @@ use crate::value::container_lock::ContainerStructGuard;
 
 /// What one positional level of a multi-dim read sees.
 pub(super) struct LevelElem {
-    /// The level's length when the element was read.
-    pub(super) len: usize,
     /// The element, cloned under the stripe; `None` past the end.
     pub(super) elem: Option<Value>,
     /// Whether the level is a real `Array` (a miss reads `Any`), not a `List`.
@@ -38,7 +36,6 @@ pub(super) fn multidim_level_elem(target: &Value, i: usize) -> Option<LevelElem>
     };
     let _structure = ContainerStructGuard::acquire_for(None, target);
     Some(LevelElem {
-        len: items.len(),
         elem: items.get(i).cloned(),
         is_real: kind.is_real_array(),
     })
