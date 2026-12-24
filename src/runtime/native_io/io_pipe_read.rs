@@ -227,6 +227,31 @@ impl Interpreter {
         })
     }
 
+    /// `.encoding($name)` on `target` when it is a pipe that can be read: its
+    /// text is read in that encoding from now on, or as bytes for a `Nil`.
+    // Cost: O(e), e = registered encodings.
+    pub(crate) fn set_pipe_encoding(
+        &self,
+        target: &Value,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let name = args.first()?;
+        let ValueView::Instance { attributes, .. } = target.view() else {
+            return None;
+        };
+        PipeReader::of(&attributes.as_map())?;
+        if name.is_nil() {
+            attributes.insert("bin".to_string(), Value::TRUE);
+            return Some(Ok(Value::NIL));
+        }
+        let name = name.to_string_value();
+        Some(self.require_encoding(&name).map(|()| {
+            attributes.insert("bin".to_string(), Value::FALSE);
+            attributes.insert("enc".to_string(), Value::str(name.clone()));
+            Value::str(self.pipe_encoding_name(&name))
+        }))
+    }
+
     /// `method` on `target` when it is a pipe that can be read: a pipe reaches
     /// the `IO::Handle` rows it inherits, but has no entry in the handle table.
     // Cost: see [`Self::io_pipe_read_method`].
@@ -236,10 +261,10 @@ impl Interpreter {
         method: &str,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        let pipe = match target.view() {
-            ValueView::Instance { attributes, .. } => PipeReader::of(&attributes.as_map())?,
-            _ => return None,
+        let ValueView::Instance { attributes, .. } = target.view() else {
+            return None;
         };
+        let pipe = PipeReader::of(&attributes.as_map())?;
         self.io_pipe_read_method(&pipe, method, args)
     }
 

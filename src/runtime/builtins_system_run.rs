@@ -130,6 +130,12 @@ impl Interpreter {
         opts: ProcOptions,
         first_arg_io_path: bool,
     ) -> Result<Value, RuntimeError> {
+        // The encoding is that of the pipes: without one it is not looked at.
+        if let Some(enc) = &opts.enc
+            && (opts.capture_out || opts.capture_err || opts.capture_in)
+        {
+            self.require_encoding(enc)?;
+        }
         let program = &positional[0];
         let rest_args = &positional[1..];
         // run() defaults the child's working directory to the dynamic $*CWD
