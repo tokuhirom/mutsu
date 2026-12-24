@@ -153,10 +153,3 @@ fn reset_atomic_var_key_decl_removes_only_retired_value_key_from_dirty_set() {
         "declaration retirement must not clear the bare name"
     );
 }
-
-fn env_str(interp: &Interpreter, name: &str) -> Option<String> {
-    interp.env.get(name).and_then(|v| match v.view() {
-        ValueView::Str(s) => Some(s.to_string()),
-        _ => None,
-    })
-}
