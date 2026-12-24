@@ -26,7 +26,11 @@ and the nightly sweeps. At ~100 merges a day, PR runs queued for 5-15 minutes pe
 - **The frontend has no opt-out to test.** The default level is what `prove t/` runs. The write
   direction of the RakuAST layer has its own ratchet, `scripts/rakuast-frontend.sh eval-check` (in
   `test-suites`): every file in `ci/rakuast-ast-eval-passing.txt` runs as `EVAL(slurp($f).AST)` and
-  must still pass. It replaced the `MUTSU_RAKUAST=convert` test mode. Run it with a release build
+  must still pass. A PR that leaves the front end alone (`scripts/ci-docs-only.sh --front-end`: the
+  parser, the RakuAST layer, the compiler, the ratchet's scripts) runs only the listed files it adds
+  or changes and those it adds to the list (`eval-check --since <commit>`,
+  [ADR-23780](adr/23780-builds-share-one-feature-set-and-ci-spends-fewer-runner-minutes.md)); every
+  other run takes the whole list, so an existing file broken from elsewhere shows on `main`. It replaced the `MUTSU_RAKUAST=convert` test mode. Run it with a release build
   and the precompile cache removed (CI is always cold, and a warm cache hid failures).
 - **The `.AST` text has its own ratchet** (`scripts/ast-text-corpus.sh check`, `test-suites`): a pinned
   sample of roast files whose `.AST` text, hashed per statement, is rakudo 2026.09's
@@ -34,6 +38,8 @@ and the nightly sweeps. At ~100 merges a day, PR runs queued for 5-15 minutes pe
   statements that matched when it was last updated (`ci/ast-text-corpus/identical.tsv`, only ever
   grows). A listed statement that stops matching fails the step; a roast file that changed since the
   golden was made is skipped. After a roast re-vendor or a rakudo bump, run `golden` then `update`.
+- **How busy the runners are**: `scripts/ci-load.py` prints, per hour, how long jobs waited and how
+  many ran at once, and the runner minutes spent on cancelled runs.
 - **CI on `main` runs hourly** (`schedule`, `23 * * * *`) and on `workflow_dispatch`. The `changes`
   job looks up the head of the last green non-PR run on `main` and classifies the diff since then
   exactly as it would a push: an unchanged `main` skips every build job, and a stretch of
