@@ -921,6 +921,9 @@ impl Compiler {
                             && !name.contains("::")
                         {
                             c.emit_wrap_var_ref(name);
+                        } else if let Some(name) = c.scalar_decl_container_name(item) {
+                            // `\(my $w = 4)` captures the declared variable.
+                            c.emit_wrap_var_ref(name);
                         }
                     }
                 });

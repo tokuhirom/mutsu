@@ -191,7 +191,9 @@ fn render(target: &Value, method: &str) -> Option<Result<Value, RuntimeError>> {
                 .get(crate::sym!("name"))
                 .map(Value::view)
             {
-                Some(Ok(Value::str(name.to_string())))
+                Some(Ok(Value::str(
+                    crate::value::user_facing_type_name(&name).into_owned(),
+                )))
             } else {
                 Some(Ok(Value::str(String::new())))
             }

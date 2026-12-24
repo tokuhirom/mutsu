@@ -312,6 +312,7 @@ pub(crate) fn fat_rat_with_epsilon(
 fn fat_rat_from_rat(rat: Value) -> Value {
     match rat.view() {
         ValueView::Rat(n, d) => Value::fat_rat_raw(n, d),
+        ValueView::BigRat(n, d) => Value::bigfatrat(n.clone(), d.clone()),
         _ => Value::fat_rat_raw(0, 1),
     }
 }

@@ -440,14 +440,27 @@ impl Compiler {
         }
     }
 
-    /// Run the compound assignment `expr` (`$k //= 3`), whose result is the
-    /// container it assigned to: the expression that names that one. `None`,
+    /// Run the compound assignment `expr` (`$k //= 3`, `l() += 3`), whose
+    /// result is the container it assigned to: the expression that names that
+    /// one. `None`,
     /// with nothing emitted, for any other expression.
     // Cost: O(n), n = nodes of `expr`.
     fn compound_assigned_source(&mut self, expr: &Expr) -> Option<Expr> {
-        let Expr::CompoundAssign { target, rhs, .. } = expr else {
+        let Expr::CompoundAssign {
+            target,
+            rhs,
+            expanded,
+            ..
+        } = expr
+        else {
             return None;
         };
+        // `l() += 3`: the temporary bound to what the call returned.
+        if let Some(result) = crate::ast::call_result::bound_temporary(expanded) {
+            self.outside_container_position(|c| c.compile_expr(expr));
+            self.code.emit(OpCode::Pop);
+            return Some(result);
+        }
         if !Self::reads_back(target, rhs) {
             return None;
         }

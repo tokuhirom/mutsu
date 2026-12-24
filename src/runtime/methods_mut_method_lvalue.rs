@@ -936,6 +936,29 @@ impl Interpreter {
                 self.resolve_user_method_or_accessor(class_name.as_str(), method),
                 Some(UserMethodOrAccessor::Accessor)
             );
+        // `$h.AT-KEY("a") = v` for a class that `is Hash` (`.AT-POS` for
+        // `is Array`): the element is one of the storage it inherited.
+        if matches!(method, "AT-POS" | "AT-KEY")
+            && method_args.len() == 1
+            && !self.types.class_has_user_method(class_name.as_str(), method)
+        {
+            let (key, assign) = match method {
+                "AT-POS" => (crate::symbol::wk::array_storage(), "ASSIGN-POS"),
+                _ => (crate::symbol::wk::hash_storage(), "ASSIGN-KEY"),
+            };
+            if attributes.as_map().contains_key(key)
+                && !self.types.class_has_user_method(class_name.as_str(), assign)
+            {
+                let mut args = method_args;
+                args.push(value);
+                if let Some(stored) =
+                    self.try_hash_storage_delegate_qualified(&target, assign, &args)
+                {
+                    return stored;
+                }
+                return self.call_method_with_values(target, assign, args);
+            }
+        }
         // `$obj.name = v` on a class with `has $.d handles *` where only the
         // delegate has `name`: forward the assignment to the delegate.
         if method_args.is_empty()
@@ -1467,10 +1490,12 @@ impl Interpreter {
         // expose the container for rebinding).
         let rw_attr_target = crate::runtime::methods_mut_rw_attr::rw_method_attribute_target(&method_def.body);
         if method_refuses_lvalue_store(&method_def) {
-            return Err(RuntimeError::new(format!(
-                "X::Assignment::RO: method '{}' is not rw",
-                method
-            )));
+            // It runs all the same. A value it returns is refused by name,
+            // while an array or a hash is a container of its own.
+            let saved_sources = self.dispatch.take_pending_call_arg_sources();
+            let result = self.call_method_with_values(target.clone(), method, method_args);
+            self.dispatch.set_pending_call_arg_sources(saved_sources);
+            return self.assign_through_rw_result(result?, value);
         }
         // A private scalar a parent and a child both declare is stored once per
         // declaring class (`Owner\0x`, ADR-0121): the store goes to the copy

@@ -331,8 +331,15 @@ impl<'ast> Visit<'ast> for Scan {
     }
 
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
-        if let Stmt::Package { name, is_unit, .. } = stmt {
+        if let Stmt::Package { is_unit, .. } = stmt {
             self.unit_package |= is_unit;
+        }
+        if let Stmt::Package { name, .. }
+        | Stmt::ClassDecl { name, .. }
+        | Stmt::RoleDecl { name, .. }
+        | Stmt::SubsetDecl { name, .. }
+        | Stmt::EnumDecl { name, .. } = stmt
+        {
             for parent in crate::qualified::package_ancestors(*name).skip(1) {
                 self.declared.insert(parent.as_str().to_owned());
             }

@@ -278,63 +278,30 @@ impl Interpreter {
         if hidden_set.is_empty() {
             return mro;
         }
-        // Build set of all entries to hide: hidden classes + their composed roles
-        let mut to_hide: HashSet<String> = HashSet::new();
-        for hidden in &hidden_set {
-            to_hide.insert(hidden.clone());
-            // Also add the base name (strip type params)
-            let hidden_base = hidden
-                .split_once('[')
-                .map(|(b, _)| b)
-                .unwrap_or(hidden.as_str());
-            to_hide.insert(hidden_base.to_string());
-            // Also hide roles composed by the hidden class (try both full and base name)
-            let composed_full = self
-                .types.registry()
-                .class_composed_roles
-                .get(hidden.as_str())
-                .cloned();
-            let composed_base = self
-                .types.registry()
-                .class_composed_roles
-                .get(hidden_base)
-                .cloned();
-            let composed = composed_full.or(composed_base).unwrap_or_default();
-            for role in &composed {
-                let base = role
-                    .split_once('[')
-                    .map(|(b, _)| b)
-                    .unwrap_or(role.as_str());
-                to_hide.insert(base.to_string());
-                // And roles composed by those roles
-                self.collect_hidden_roles(base, &mut to_hide);
-            }
-            // Also check role_parents for the hidden entry (in case it's a punned role)
-            self.collect_hidden_roles(hidden_base, &mut to_hide);
+        fn base(full: &str) -> &str {
+            full.split_once('[').map_or(full, |(base, _)| base)
         }
+        let is_hidden =
+            |name: &str| hidden_set.contains(name) || hidden_set.iter().any(|h| base(h) == name);
+        // A role stands behind the class that composes it, and is left out
+        // with that class only: `C1 hides C0 does R0` keeps its own R0.
+        let classes = self.classhow_mro_names_without_does_roles(invocant);
+        let mut next_class = 0;
+        let mut class_kept = true;
         mro.into_iter()
             .filter(|v| {
-                if let ValueView::Package(name) = v.view() {
-                    !to_hide.contains(name.as_str())
-                } else {
-                    true
+                let ValueView::Package(name) = v.view() else {
+                    return true;
+                };
+                let name = name.as_str();
+                if let Some(at) = classes[next_class..].iter().position(|c| base(c) == name) {
+                    next_class += at + 1;
+                    class_kept = !is_hidden(name);
+                    return class_kept;
                 }
+                class_kept && !is_hidden(name)
             })
             .collect()
-    }
-
-    pub(super) fn collect_hidden_roles(&self, role_name: &str, to_hide: &mut HashSet<String>) {
-        if let Some(parents) = self.types.registry().role_parents.get(role_name) {
-            for parent in parents {
-                let base = parent
-                    .split_once('[')
-                    .map(|(b, _)| b)
-                    .unwrap_or(parent.as_str());
-                if self.types.registry().roles.contains_key(base) && to_hide.insert(base.to_string()) {
-                    self.collect_hidden_roles(base, to_hide);
-                }
-            }
-        }
     }
 
     /// [`Self::classhow_mro_names`] with the purely-`does`-composed roles

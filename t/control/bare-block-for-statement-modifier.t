@@ -71,10 +71,10 @@ plan 29;
 
 # --- other statement modifiers ----------------------------------------------
 
-ok ({ 42 } if 1) ~~ Block, 'bare block with the `if` modifier stays a Block in a term';
-ok ({ 42 } unless 0) ~~ Block, 'bare block with the `unless` modifier stays a Block';
-ok ({ $_ * 2 } given 21) ~~ Block, 'bare block with the `given` modifier stays a Block';
-ok ({ $_ + 1 } with 41) ~~ Block, 'bare block with the `with` modifier stays a Block';
+is ({ 42 } if 1), 42, 'a bare block with the `if` modifier runs in a term';
+is ({ 42 } unless 0), 42, 'so does one with the `unless` modifier';
+is ({ $_ * 2 } given 21), 42, 'and with the `given` modifier';
+is ({ $_ + 1 } with 41), 42, 'and with the `with` modifier';
 
 {
     my $n = 0;
