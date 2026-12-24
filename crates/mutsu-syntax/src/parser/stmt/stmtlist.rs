@@ -649,7 +649,14 @@ fn stmt_list_inner(
                 // The replay of a class compose that ran the bodies of the
                 // roles it does (#20911), which follows the declaration.
                 let mut compose_replay: Vec<Stmt> = Vec::new();
-                if let Some(decl) = crate::ast::package_header::declaration(&stmt)
+                // `class Range { }` leaves the core `Range` alone: it composes as
+                // the lexical type the unit compiles it as (#23539).
+                let core_named = crate::ast::package_header::declaration(&stmt)
+                    .filter(|_| super::simple::statement_package().is_none())
+                    .and_then(crate::ast::core_named_type::lexical_copy);
+                if let Some(decl) = core_named
+                    .as_ref()
+                    .or_else(|| crate::ast::package_header::declaration(&stmt))
                     && !super::simple::in_package_body()
                     && let Stmt::ClassDecl { name, .. }
                     | Stmt::RoleDecl { name, .. }

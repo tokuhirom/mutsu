@@ -1226,16 +1226,27 @@ impl Interpreter {
             // be visible to the whole mainline ahead of the nested `use` that
             // asked for them — and, as a live term binding, shadow a
             // same-named type there (#9963). The in-position `use` installs
-            // them from the export tables.
+            // them from the export tables. So are the names of its exported
+            // lexical types (`my class Range is export`), which would hide the
+            // core type of the name from the whole mainline (#23551). A
+            // `require` puts the module's packages where its caller finds them,
+            // and a package with a core type's name is one of those types.
             if !import {
+                let requiring = self.module.require_propagates_missing_module;
                 let leaked_terms: Vec<Symbol> = self
                     .env
-                    .keys()
-                    .filter(|k| {
+                    .iter()
+                    .filter(|(k, v)| {
                         !env_snapshot.contains(k)
-                            && crate::runtime::term_names::term_spelling(k.as_str()).is_some()
+                            && (crate::runtime::term_names::term_spelling(k.as_str()).is_some()
+                                || matches!(v.view(), ValueView::Package(target)
+                                    if target.as_str().contains('\u{0}')
+                                        && !(requiring
+                                            && crate::ast::core_named_type::is_core_type_name(
+                                                k.as_str(),
+                                            ))))
                     })
-                    .copied()
+                    .map(|(k, _)| *k)
                     .collect();
                 for key in leaked_terms {
                     self.env.remove_sym(key);

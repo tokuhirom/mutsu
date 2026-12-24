@@ -89,7 +89,9 @@ pub fn token_decl(input: &str) -> PResult<'_, Stmt> {
     // here (the Regex becomes importable under `&n`) and the rest are accepted
     // and dropped, which is strictly better than the hard parse error a single
     // unimplemented trait used to make of the whole compilation unit.
-    let (rest, traits) = crate::parser::stmt::parse_sub_traits_pub(rest)?;
+    let at = rest;
+    let (rest, traits) = crate::parser::stmt::parse_sub_traits_pub(at)?;
+    crate::parser::stmt::sub::refuse_on_non_operator(&traits, "regex", &name, at)?;
     let (is_export, export_tags) = (traits.is_export, traits.export_tags);
 
     let (rest, _) = ws(rest)?;

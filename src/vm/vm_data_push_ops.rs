@@ -1,6 +1,6 @@
 //! Fast-path `@arr.push(val)` op, split from `vm_data_ops` (§7-8 file split).
 use super::*;
-use crate::value::RuntimeError;
+use crate::value::{NativeNilStore, RuntimeError};
 
 impl Interpreter {
     /// Storing Nil into a fresh array element resets it to the element
@@ -180,7 +180,6 @@ impl Interpreter {
             // been spawned anywhere — and `Digest::SHA1`, whose message schedule
             // relies on that truncation, then produced a silently wrong digest.
             let val = self.checked_push_element(decl, target_name, target_sym, val)?;
-            let val = self.wrap_native_int_push_value(decl, target_name, val);
             let target = dispatch_target.clone();
             // Track B/Track C: a `state @a` under an active thread context is a
             // shared `ContainerRef` cell. Push INTO the cell under its lock
@@ -369,7 +368,6 @@ impl Interpreter {
         // `Digest::SHA1`'s message schedule relies on that truncation, a `sha1`
         // call after any `start` silently produced a WRONG digest.
         let val = self.checked_push_element(decl, target_name, target_sym, val)?;
-        let val = self.wrap_native_int_push_value(decl, target_name, val);
 
         // The reference-push path above may replace a plain env value with a
         // shared cell. Re-read that live target before choosing the native
@@ -524,6 +522,15 @@ impl Interpreter {
             Some(items) => items.iter().collect(),
             None => vec![&val],
         };
+        if NativeNilStore::for_type(&type_name).is_some() {
+            let items = items_to_check.into_iter().cloned().collect();
+            let mut growth = self.native_growth(&type_name, "push", items);
+            return match (growth.refused, &slip_items) {
+                (Some(refused), _) => Err(refused),
+                (None, Some(_)) => Ok(Value::slip(growth.values)),
+                (None, None) => Ok(growth.values.pop().unwrap_or(val)),
+            };
+        }
         for item in items_to_check {
             if !self.declared_type_accepts(&type_name, item)? {
                 // A rejected element push reports "for an element of @a"
@@ -540,29 +547,6 @@ impl Interpreter {
                 self.coerced_elements(&type_name, items.to_vec())?,
             ))),
             None => self.coerced_element(&type_name, val),
-        }
-    }
-
-    /// Wrap a pushed value (or every element of a pushed `Slip`) to the native
-    /// integer width of `target_name`'s element type. A no-op for boxed arrays.
-    fn wrap_native_int_push_value(
-        &mut self,
-        decl: StoreDecl<'_>,
-        target_name: &str,
-        val: Value,
-    ) -> Value {
-        let Some(constraint) = self.native_int_element_constraint(decl, target_name) else {
-            return val;
-        };
-        match val.view() {
-            ValueView::Slip(items) => Value::slip(
-                items
-                    .iter()
-                    .map(|v| Self::wrap_native_int_by_constraint(&constraint, v.clone()))
-                    .map(|r| r.unwrap_or(Value::NIL))
-                    .collect(),
-            ),
-            _ => Self::wrap_native_int_by_constraint(&constraint, val.clone()).unwrap_or(val),
         }
     }
 
@@ -590,7 +574,8 @@ impl Interpreter {
     }
 
     /// Wrap every element of a multi-argument push/append onto a native integer
-    /// array (`my uint8 @e; @e.push(1, 300, 2)` stores `1, 44, 2`).
+    /// array (`my uint8 @e; @e.push(1, 300, 2)` stores `1, 44, 2`). A value
+    /// that fits no native integer is left for the store to refuse.
     pub(crate) fn wrap_native_int_items(
         &mut self,
         decl: StoreDecl<'_>,
@@ -602,7 +587,12 @@ impl Interpreter {
         };
         items
             .into_iter()
-            .map(|v| Self::wrap_native_int_by_constraint(&constraint, v.clone()).unwrap_or(v))
+            .map(|v| {
+                if matches!(v.view(), ValueView::BigInt(_)) {
+                    return v;
+                }
+                Self::wrap_native_int_by_constraint(&constraint, v.clone()).unwrap_or(v)
+            })
             .collect()
     }
 }

@@ -158,9 +158,6 @@ pub enum MetaNs {
     /// `__mutsu_eval_role::<qualified-name>` — a role declared inside an `EVAL`
     /// with `my` scope.
     EvalRole,
-    /// `__mutsu_ff_state::<scope>::<site-id>` — one flip-flop operator's latch
-    /// state, per dynamic scope. Built with [`MetaNs::key_pair`].
-    FfState,
     /// `__mutsu_gather_self_ref::<name>` — the name is the aggregate a `gather`
     /// is being assigned to, so a self-mention inside must not reify it.
     GatherSelfRef,
@@ -301,7 +298,6 @@ impl MetaNs {
         MetaNs::ConstantVar,
         MetaNs::ModuleMerge,
         MetaNs::EvalRole,
-        MetaNs::FfState,
         MetaNs::GatherSelfRef,
         MetaNs::InlinePackageProto,
         MetaNs::InlinePackageSub,
@@ -359,7 +355,6 @@ impl MetaNs {
             MetaNs::ConstantVar => "__mutsu_constant_var::",
             MetaNs::ModuleMerge => "__mutsu_module_merge::",
             MetaNs::EvalRole => "__mutsu_eval_role::",
-            MetaNs::FfState => "__mutsu_ff_state::",
             MetaNs::GatherSelfRef => "__mutsu_gather_self_ref::",
             MetaNs::InlinePackageProto => "__mutsu_inline_package_proto_preregistered::",
             MetaNs::InlinePackageSub => "__mutsu_inline_package_sub_preregistered::",
@@ -693,7 +688,6 @@ mod tests {
                 "::" as &str,
             ),
             (MetaNs::Compunit, "__mutsu_compunit::GLOBAL::f", "::"),
-            (MetaNs::FfState, "__mutsu_ff_state::GLOBAL::f", "::"),
             (
                 MetaNs::InlinePackageProto,
                 "__mutsu_inline_package_proto_preregistered::GLOBAL::f",

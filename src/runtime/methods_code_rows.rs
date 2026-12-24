@@ -26,7 +26,7 @@ impl Interpreter {
             let mut sub_data = crate::value::SubData {
                 fixtures: None,
                 package: Symbol::intern(package),
-                name: Symbol::intern(name),
+                name: assumed_name(Symbol::intern(name)),
                 params: crate::value::empty_params(),
                 param_defs: crate::value::empty_param_defs(),
                 body: std::sync::Arc::new(vec![]),
@@ -88,7 +88,7 @@ impl Interpreter {
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
         let wrapper = self
-            .routine_handle_assuming(target, "assumed.", "GLOBAL", CodeOp::Assuming, args, true)
+            .routine_handle_assuming(target, "", "GLOBAL", CodeOp::Assuming, args, true)
             .expect("`assuming` always builds a wrapper")?;
         let ValueView::Sub(data) = wrapper.view() else {
             unreachable!("assuming wrapper must be a Sub");
@@ -113,6 +113,9 @@ impl Interpreter {
         let _ = (target, data, &args);
         if op == CodeOp::Assuming {
             let mut next = (*data).clone();
+            if !data.is_bare_block {
+                next.name = assumed_name(data.name);
+            }
             let make_failure =
                 |sub_data: &crate::value::SubData, expected: Value, symbol: String| {
                     let mut ex_attrs = std::collections::HashMap::new();
@@ -384,6 +387,17 @@ impl Interpreter {
             PrecQuery::Prec => self.routine_prec(package, name, cell),
             PrecQuery::Precedence => self.routine_prec_field(package, name, cell, "prec"),
             PrecQuery::Associative => self.routine_prec_field(package, name, cell, "assoc"),
+            PrecQuery::Thunky => self.routine_prec_field(package, name, cell, "thunky"),
+            // `Code.iffy` is the constant 0; only `Operator.iffy` is a Bool.
+            PrecQuery::Iffy if crate::op_prec::routine_category(name.as_str()).is_empty() => {
+                Value::int(0)
+            }
+            PrecQuery::Iffy => {
+                let iffy = self.routine_prec_field(package, name, cell, "iffy");
+                Value::truth(!iffy.to_string_value().is_empty())
+            }
+            PrecQuery::Category => Value::str_from(crate::op_prec::routine_category(name.as_str())),
+            PrecQuery::Properties => self.routine_properties(package, name, cell),
             // `is implementation-detail` -- read back from the registered
             // `FunctionDef` (see `registration_sub.rs`'s
             // `is_implementation_detail: custom_traits.iter().any(...)`). A
@@ -433,4 +447,14 @@ impl Interpreter {
         }
         Some(Value::truth(crate::runtime::methods_instance_ops::sub_body_is_yada_stub(&data.body)))
     }
+}
+
+/// The name of the routine `.assuming` makes of one named `name`, as in
+/// Rakudo: `assumed.f`. It is no operator's name, so priming an operator gives
+/// a plain `Sub`.
+// Cost: O(n), n = name length.
+fn assumed_name(name: Symbol) -> Symbol {
+    let name = name.as_str();
+    let name = if name == "<anon>" { "" } else { name };
+    Symbol::intern(&format!("assumed.{name}"))
 }

@@ -1015,13 +1015,24 @@ impl Compiler {
             && right.len() == 1
             && modifier.is_none()
         {
-            // Stable across processes, so a cached compile names the same
-            // flip-flop state cell a fresh one does (ADR-11756 §2.3).
-            let site_id = crate::ast::stable_hash::stable_hash(&(name, left, &right[0]));
+            // The operator is on or off per clone of the block it is in, as a
+            // `state` variable of that block is.
+            let state_name = format!("__mutsu_flip_flop_{}", self.tmp_counter);
+            self.tmp_counter += 1;
+            let state_slot = self.alloc_local(&state_name);
+            let off = self.code.add_constant(Value::int(0));
+            self.code.emit(OpCode::LoadConst(off));
+            let key = super::compile_session::state_key(
+                &self.current_package,
+                &state_name,
+                self.code.ops.len(),
+            );
+            self.code.state_locals.push((state_slot as usize, key));
+            self.code.emit(OpCode::StateVarInit(state_slot, key));
             let ff_idx = self.code.emit(OpCode::FlipFlopExpr {
                 lhs_end: 0,
                 rhs_end: 0,
-                site_id,
+                state_slot,
                 exclude_start,
                 exclude_end,
                 is_fff,

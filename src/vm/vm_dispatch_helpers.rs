@@ -333,6 +333,11 @@ impl Interpreter {
                     if let Some(callable) = self.env().get(&format!("&{}", infix_name)).cloned() {
                         return self.vm_call_on_value(callable, args, None);
                     }
+                    // An operator a `use` imported is bound in the unit's
+                    // import set, not in the env.
+                    if let Some(callable) = self.active_lexical_import_value(&infix_name) {
+                        return self.vm_call_on_value(callable, args, None);
+                    }
                     if let Some(callable) = self.env().get(&format!("&{}", normalized_op)).cloned()
                     {
                         return self.vm_call_on_value(callable, args, None);
