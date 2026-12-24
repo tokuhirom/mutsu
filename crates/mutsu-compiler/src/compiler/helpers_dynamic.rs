@@ -91,12 +91,16 @@ impl Compiler {
         // the declarations compiled in it (see `decl_scope_depth`).
         let owns_decls =
             !dynamic_reads_transparent && !std::mem::take(&mut self.next_scope_decl_transparent);
+        let source_block = std::mem::take(&mut self.next_scope_is_source_block);
         if owns_decls {
             self.decl_scope_depth += 1;
         } else {
             // A desugar's scope is no block: the routines it declares are
             // the enclosing scope's (ADR-20766 leaves them alone).
             self.decl_transparent_levels.push(self.local_scopes.len());
+            if !source_block {
+                self.mark_scope_no_block();
+            }
         }
         // `std::mem::take` resets the current-scope constant set: the entered
         // block starts with no constants of its own, so an inner `constant X`

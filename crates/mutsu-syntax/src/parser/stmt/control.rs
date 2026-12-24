@@ -155,6 +155,7 @@ fn p5_foreach_error() -> PError {
 
 mod conditional_binding;
 mod conditionals;
+pub use conditionals::rw_block_param;
 mod for_loops;
 mod for_params;
 pub use for_params::{FOR_UNPACK, FOR_UNPACK_ARRAY, indexed_unpack_name};

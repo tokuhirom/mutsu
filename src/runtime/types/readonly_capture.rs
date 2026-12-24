@@ -18,8 +18,11 @@
 //! which of the scalar variables the body writes were readonly in the creating
 //! frame, and entry ([`crate::runtime::lexical_state::LexicalState::reconcile_captured_readonly`]) puts the
 //! registry back in that state for the duration of the call -- journaled, so the
-//! caller's own marks return when the call does. Only *written* free variables
-//! matter, because a write is the only thing the registry is consulted for.
+//! caller's own marks return when the call does. For a write only the *written*
+//! free variables matter. The registry also says that a variable names a value
+//! with no container, which a read asks about (`.VAR`, `=:=`, a bind), so those
+//! marks are recorded for the variables the body reads
+//! ([`crate::value::ReadonlySnapshot::bound_reads`]).
 //!
 //! A class or role **method** has the same problem with no code object to
 //! carry the record (#11054): `my $v; class FH { method m($t) { $v = $t } }`
@@ -54,18 +57,20 @@ static NO_READONLY_AT_DECLARATION: LazyLock<CapturedReadonly> =
     LazyLock::new(|| snapshot(Vec::new(), true));
 
 fn snapshot(marks: Vec<(Symbol, ReadonlyKind)>, at_declaration: bool) -> CapturedReadonly {
-    snapshot_with_topic(marks, at_declaration, None)
+    snapshot_with_topic(marks, at_declaration, None, Vec::new())
 }
 
 fn snapshot_with_topic(
     marks: Vec<(Symbol, ReadonlyKind)>,
     at_declaration: bool,
     topic: Option<Option<ReadonlyKind>>,
+    bound_reads: Vec<(Symbol, ReadonlyKind)>,
 ) -> CapturedReadonly {
     Arc::new(ReadonlySnapshot {
         marks: marks.into_boxed_slice(),
         at_declaration,
         topic,
+        bound_reads: bound_reads.into_boxed_slice(),
     })
 }
 
@@ -82,7 +87,7 @@ fn topic_only_snapshot(topic: Option<ReadonlyKind>) -> CapturedReadonly {
             Some(ReadonlyKind::ImmutableDeep),
             Some(ReadonlyKind::TypeObject),
         ]
-        .map(|kind| snapshot_with_topic(Vec::new(), false, Some(kind)))
+        .map(|kind| snapshot_with_topic(Vec::new(), false, Some(kind), Vec::new()))
     });
     let index = match topic {
         None => 0,
@@ -164,8 +169,9 @@ impl crate::runtime::lexical_state::LexicalState {
 
     /// Record, for a code object being created from `code` right now, which of
     /// the variables it writes are readonly in the creating frame. `None` when
-    /// the code writes no free variable, so there is nothing to reconcile later.
-    // Cost: O(w), w = scalar free variables `code` writes; O(1) when nothing is readonly.
+    /// the code writes no free variable and reads none bound straight to a
+    /// value, so there is nothing to reconcile later.
+    // Cost: O(v), v = scalar free variables of `code`; O(1) when nothing is readonly.
     pub(crate) fn capture_readonly_state(&self, code: &CompiledCode) -> Option<CapturedReadonly> {
         // A block that writes `$_` and is called with no argument writes the
         // topic of the scope it was created in (#19067). One that only reads
@@ -177,10 +183,14 @@ impl crate::runtime::lexical_state::LexicalState {
         let topic_is_outer = !code.is_routine
             && (code.writes_topic || (code.reads_topic && !code.locals_sym.contains(&topic_sym)));
         let topic = topic_is_outer.then(|| self.readonly_kind_sym(topic_sym));
+        let bound_reads = self.containerless_reads(code);
         if code.free_var_writes.is_empty()
             && code.free_var_container_writes.is_empty()
             && code.nested_sub_written_free.is_empty()
         {
+            if !bound_reads.is_empty() {
+                return Some(snapshot_with_topic(Vec::new(), false, topic, bound_reads));
+            }
             return topic.map(topic_only_snapshot);
         }
         if self.no_readonly_vars() {
@@ -197,11 +207,26 @@ impl crate::runtime::lexical_state::LexicalState {
                 record.push((sym, kind));
             }
         }
-        Some(if record.is_empty() && topic.is_none() {
+        Some(if record.is_empty() && topic.is_none() && bound_reads.is_empty() {
             Arc::clone(&NO_READONLY_CAPTURES)
         } else {
-            snapshot_with_topic(record, false, topic)
+            snapshot_with_topic(record, false, topic, bound_reads)
         })
+    }
+
+    /// The scalar free variables of `code` that name a value with no container
+    /// of its own in the running frame.
+    // Cost: O(v), v = free variables of `code`; O(1) when nothing is readonly.
+    fn containerless_reads(&self, code: &CompiledCode) -> Vec<(Symbol, ReadonlyKind)> {
+        if self.no_readonly_vars() {
+            return Vec::new();
+        }
+        code.free_var_syms
+            .iter()
+            .filter(|sym| is_reconcilable(**sym))
+            .filter_map(|sym| Some((*sym, self.readonly_kind_sym(*sym)?)))
+            .filter(|(_, kind)| *kind != ReadonlyKind::Alias)
+            .collect()
     }
 
     /// Snapshot the readonly marks of the frame a declaration (a method, a
@@ -272,6 +297,11 @@ impl crate::runtime::lexical_state::LexicalState {
                     Some(kind) => self.mark_readonly_sym_with(topic, kind),
                     None => self.unmark_readonly_sym(topic),
                 }
+            }
+        }
+        for (sym, kind) in &record.bound_reads {
+            if self.readonly_kind_sym(*sym) != Some(*kind) {
+                self.mark_readonly_sym_with(*sym, *kind);
             }
         }
         // Nothing written (and, without `include_reads`, nothing to read back): the
