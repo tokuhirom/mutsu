@@ -7,20 +7,19 @@ definitions: [docs/ecosystem-parity.md](../docs/ecosystem-parity.md).
 
 | metric | value |
 |---|---|
-| **dist parity** (published headline) | **99.4%** (1361/1369) |
-| file parity | 99.7% (5360/5377) |
-| assertion parity | 99.8% |
-| accepted divergences (out of the KPI, ADR-0130) | 16 file(s) |
+| **dist parity** (published headline) | **99.8%** (1366/1369) |
+| file parity | 99.9% (5374/5380) |
+| assertion parity | 100.0% |
+| accepted divergences (out of the KPI, ADR-0130) | 13 file(s) |
 | out-of-scope distributions (`exclude.txt`, out of the KPI) | 17 |
 
 | status | distributions |
 |---|---|
 | `blocked_dep` | 3 |
-| `blocked_load` | 2 |
-| `green` | 1361 |
-| `no_baseline` | 336 |
-| `partial` | 5 |
-| `red` | 3 |
+| `green` | 1366 |
+| `no_baseline` | 338 |
+| `partial` | 2 |
+| `red` | 1 |
 | out of scope (`exclude.txt`, any status) | 17 |
 
 ## Regressed since the previous ledger
@@ -32,14 +31,9 @@ distributions whose new release is not green. Every failing
 distribution, regressed or not, also has an `eco-sweep` issue
 (scripts/ecosystem-sweep-issues.py).
 
-- `EC` 0.6.6: green → partial (3 files lost parity: `t/basic.t`, `t/speccheck.t`, `t/synopsis.t`)
-- `Markdown::Lex` 0.2.0: green → partial (3 files lost parity: `t/02-inline.rakutest`, `t/04-streaming.rakutest`, `t/05-pathological.rakutest`)
-- `Math::Matrix` 0.4.2: green → partial (5 files lost parity: `t/020-constructors.rakutest`, `t/030-property-bool.rakutest`, `t/031-property-num.rakutest`, …)
-- `Protocol::Postgres` 0.0.13: green → red (2 files lost parity: `t/02-roundtrip.rakutest`, `t/03-vectors.rakutest`)
-- `VERS` 0.0.3: green → red (1 file lost parity: `t/01-basic.rakutest`)
-- `Version::Nginx` 0.0.1: green → partial (1 file lost parity: `t/01-basic.rakutest`)
-- `Version::Raku` 0.0.2: green → partial (1 file lost parity: `t/01-basic.rakutest`)
-- `Zef::Configuration` 0.0.14: green → blocked_load
+- `GD` 0.0.5: green → partial (3 files lost parity: `t/010-load.rakutest`, `t/020-synopsis.rakutest`, `t/030-polygon.rakutest`)
+- `PDF` 0.6.17: green → partial (2 files lost parity: `t/cos-type-xref.t`, `t/io-util.t`)
+- `RSV` 0.0.1: green → red (1 file lost parity: `t/simple-cases.rakutest`)
 
 ## Distributions
 
@@ -220,7 +214,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `Benchmark` | 2.1 | green | 2/2 |
 | `Benchy` | 1.001001 | green | 1/1 |
 | `Bencode` | 0.2 | green | 1/1 |
-| `BigRoot` | 0.1.1 | green | 2/2 |
+| `BigRoot` | 0.1.1 | green | 3/3 |
 | `Bin::Utils` | 0.0.2 | green | 3/3 |
 | `BinaryHeap` | 2.1.3 | green | 6/6 |
 | `bird` | 0.1.11 | green | 1/1 |
@@ -374,7 +368,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `Data::Dump` | 0.0.18 | green | 9/9 |
 | `Data::Dump::Tree` | 2.9.4 | green | 16/16 |
 | `Data::ExampleDatasets` | 0.2.4 | green | 2/2 |
-| `Data::Generators` | 0.1.11 | green | 8/8 |
+| `Data::Generators` | 0.1.11 | green | 9/9 |
 | `Data::Geographics` | 0.1.5 | no_baseline | — |
 | `Data::GroupBreaks` | 0.1.0 | green | 1/1 |
 | `Data::Importers` | 0.1.8 | green | 1/1 |
@@ -423,7 +417,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `DateTime::TimeZone` | 0.10.2 | green | 2/2 |
 | `DateTime::Timezones` | 0.4.2 | green | 4/4 |
 | `DateTime::US` | 0.1.6 | green | 8/8 |
-| `Datum` | 0.12.2 | no_baseline | — |
+| `Datum` | 0.12.3 | no_baseline | — |
 | `Dawa` | 0.0.11 | green | 5/5 |
 | `DAWG` | 0.1.6 | green | 6/6 |
 | `DB::DuckDB` | 1.5.0 | no_baseline | — |
@@ -505,13 +499,13 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `Duckie` | 0.0.17 | green | 1/1 |
 | `Duckula` | 2.7.1 | green | 4/4 |
 | `EBNF::Grammar` | 0.1.6 | green | 5/5 |
-| `EC` | 0.6.6 | partial | 1/4 |
+| `EC` | 0.6.6 | green | 4/4 |
 | `ECMA262Regex` | 1.2 | green | 3/3 |
 | `Ecosystem` | 0.0.34 | no_baseline | — |
 | `Ecosystem::Archive` | 0.0.5 | no_baseline | — |
 | `Ecosystem::Archive::Update` | 0.0.31 | no_baseline | — |
 | `Ecosystem::Cache` | 0.0.6 | no_baseline | — |
-| `EcosystemMakerFaker` | 0.1.1 | blocked_load | — |
+| `EcosystemMakerFaker` | 0.1.1 | no_baseline | — |
 | `Edit::Files` | 0.0.7 | green | 1/1 |
 | `EEL` | 0.3 | green | 36/36 |
 | `EERPG` | 0.0.2 | green | 11/11 |
@@ -602,7 +596,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `Games::BubbleBreaker` | 0.0.1 | no_baseline | — |
 | `Games::TauStation::DateTime` | 1.001006 | green | 8/8 |
 | `Gauge` | 1.0.3 | blocked_load | — |
-| `GD` | 0.0.5 | green | 4/4 |
+| `GD` | 0.0.5 | partial | 1/4 |
 | `GD::Raw` | 0.8 | green | 1/1 |
 | `GDBM` | 0.1.4 | green | 2/2 |
 | `Geo::Basic` | 0.0.5 | green | 5/5 |
@@ -720,14 +714,14 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `HTML::Strip` | 0.1.3 | green | 1/1 |
 | `HTML::Tag` | 0.1.2 | green | 4/4 |
 | `HTML::Template` | 0.0.1 | green | 3/3 |
-| `HTTP::Core` | 0.2.0 | green | 2/2 |
+| `HTTP::Core` | 0.2.0 | green | 1/1 |
 | `HTTP::Easy` | 1.3 | green | 1/1 |
 | `HTTP::HPACK` | 1.0.3 | green | 2/2 |
 | `HTTP::RequestTarget::Raw` | 0.1.0 | green | 1/1 |
 | `HTTP::Roles` | 0.2.3 | green | 1/1 |
 | `HTTP::Server::Async` | 0.2 | green | 8/8 |
 | `HTTP::Server::Async::Plugins::Router::Simple` | 0.1.2 | green | 1/1 |
-| `HTTP::Server::Logger` | 0.1.4 | green | 2/2 |
+| `HTTP::Server::Logger` | 0.1.4 | green | 1/1 |
 | `HTTP::Server::Middleware::JSON` | 0.0.3 | green | 1/1 |
 | `HTTP::Server::Router` | 0.1.7 | no_baseline | — |
 | `HTTP::Server::Router::YAML` | 0.0.1 | no_baseline | — |
@@ -967,7 +961,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `Map::Match` | 0.0.10 | green | 1/1 |
 | `Map::Ordered` | 0.0.9 | green | 1/1 |
 | `Markdown::Grammar` | 0.6.4 | green | 7/7 |
-| `Markdown::Lex` | 0.2.0 | partial | 2/5 |
+| `Markdown::Lex` | 0.2.0 | green | 5/5 |
 | `Markup::Calendar` | 0.2.3 | green | 2/2 |
 | `Marpa` | 1.0.1 | green | 1/1 |
 | `Marrow` | 0.1.5 | green | 2/2 |
@@ -1012,7 +1006,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `Math::Libgsl::Sort` | 0.0.4 | green | 1/1 |
 | `Math::Libgsl::Statistics` | 0.0.3 | green | 1/1 |
 | `Math::Libgsl::Wavelet` | 0.0.4 | green | 1/1 |
-| `Math::Matrix` | 0.4.2 | partial | 6/11 |
+| `Math::Matrix` | 0.4.2 | green | 11/11 |
 | `Math::Nearest` | 0.0.7 | green | 5/5 |
 | `Math::NIntegrate` | 0.0.14 | green | 27/27 |
 | `Math::NumberTheory` | 0.1.4 | green | 19/19 |
@@ -1039,7 +1033,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `Mathematica::Serializer` | 0.2.1 | green | 3/3 |
 | `MCP` | 0.33.6 | green | 10/10 |
 | `MCP::Client` | 0.6.2 | green | 25/25 |
-| `MCP::Server` | 0.7.2 | green | 23/23 |
+| `MCP::Server` | 0.7.2 | green | 24/24 |
 | `MCP::Server::Tool::Ask` | 0.1.5 | green | 5/5 |
 | `MCP::Server::Tool::FileSystem` | 0.3.6 | no_baseline | — |
 | `MCP::Server::Tool::Shell` | 0.4.5 | green | 13/13 |
@@ -1215,7 +1209,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `P5unlink` | 0.0.1 | green | 1/1 |
 | `Pakku` | chou.5 | green | 4/4 |
 | `Parameterizable` | 0.0.4 | green | 2/2 |
-| `ParaSeq` | 0.2.7 | green | 46/46 |
+| `ParaSeq` | 0.2.7 | green | 48/48 |
 | `Parse::Paths` | 0.1.3 | green | 1/1 |
 | `Pastebin::Gist` | 1.004002 | no_baseline | — |
 | `Pastebin::Shadowcat` | 2.001003 | no_baseline | — |
@@ -1226,7 +1220,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `paths` | 10.3 | green | 1/1 |
 | `PatternMatching` | 0.1.2 | green | 2/2 |
 | `PB-Lottery` | 0.0.1 | green | 8/8 |
-| `PDF` | 0.6.17 | green | 31/31 |
+| `PDF` | 0.6.17 | partial | 29/31 |
 | `PDF::API6` | 0.2.12 | no_baseline | — |
 | `PDF::Class` | 0.6.0 | green | 2/2 |
 | `PDF::Combiner` | 0.0.1 | no_baseline | — |
@@ -1234,7 +1228,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `PDF::Document` | 0.0.10 | no_baseline | — |
 | `PDF::Extract` | 0.0.4 | no_baseline | — |
 | `PDF::Font::Loader` | 0.8.15 | green | 4/4 |
-| `PDF::Font::Loader::CSS` | 0.0.1 | green | 1/1 |
+| `PDF::Font::Loader::CSS` | 0.0.1 | no_baseline | — |
 | `PDF::Font::Loader::HarfBuzz` | 0.0.2 | no_baseline | — |
 | `PDF::Grammar` | 0.3.6 | green | 10/10 |
 | `PDF::ISO_32000` | 0.0.13 | green | 2/2 |
@@ -1290,7 +1284,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `Proc::Editor` | 0.0.2 | green | 1/1 |
 | `Proc::Q` | 1.001003 | green | 5/5 |
 | `Proc::ZMQed` | 0.1.1 | no_baseline | — |
-| `Prof` | 0.14.2 | green | 1/1 |
+| `Prof` | 0.14.3 | green | 1/1 |
 | `Progress::Bar` | 1.0.1 | no_baseline | — |
 | `Prompt` | 0.0.11 | green | 1/1 |
 | `Prompt::Expand` | 0.0.5 | green | 1/1 |
@@ -1298,7 +1292,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `Property::Text::Controls` | 1.1.0 | green | 2/2 |
 | `Protocol` | 0.0.1 | green | 2/2 |
 | `Protocol::MQTT` | 0.0.4 | green | 4/4 |
-| `Protocol::Postgres` | 0.0.13 | red | 0/2 |
+| `Protocol::Postgres` | 0.0.13 | green | 2/2 |
 | `Proxee` | 1.001004 | no_baseline | — |
 | `ProxyCreds` | 0.1.0 | green | 1/1 |
 | `ProxyDigest` | 0.1.0 | green | 1/1 |
@@ -1344,7 +1338,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `RakudoPrereq` | 1.001005 | green | 2/2 |
 | `Rakuest` | 0.8.2 | green | 5/5 |
 | `Rakuish` | 1.38.2 | green | 60/60 |
-| `RakuPM` | 1.18.4 | green | 27/27 |
+| `RakuPM` | 1.18.5 | green | 27/27 |
 | `RakuPMVerifyTmp` | 0.1.1 | green | 1/1 |
 | `RakupodObject` | 0.0.7 | no_baseline | — |
 | `RakuRename` | 0.3 | no_baseline | — |
@@ -1388,7 +1382,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `RPi::Device::PiGlow` | 0.0.5 | green | 2/2 |
 | `RPi::Device::SMBus` | 0.0.7 | green | 2/2 |
 | `RPi::Device::ST7036` | 1.0.0 | green | 1/1 |
-| `RSV` | 0.0.1 | green | 1/1 |
+| `RSV` | 0.0.1 | red | 0/1 |
 | `Russian` | 0.0.1 | green | 5/5 |
 | `Ryml` | 0.0.1 | green | 1/1 |
 | `SaaS::TCO::Benchmark` | 1.0.0 | no_baseline | — |
@@ -1462,7 +1456,7 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `Spreadsheet::Libxlsxio` | 0.0.3 | green | 2/2 |
 | `Spreadsheet::ODS` | 0.1 | no_baseline | — |
 | `Spreadsheet::XLSX` | 0.3.5 | no_baseline | — |
-| `SQL::Abstract` | 0.0.9 | red | 0/1 |
+| `SQL::Abstract` | 0.0.9 | green | 1/1 |
 | `SQL::Builder` | 0.2.0 | green | 11/11 |
 | `SQL::Builder::ExecuteWithDBIish` | 0.0.1 | no_baseline | — |
 | `SQL::NamedPlaceholder` | 0.1.2 | green | 7/7 |
@@ -1691,10 +1685,10 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `vars` | 0.0.8 | green | 1/1 |
 | `vCard::Parser` | 0.0.2 | green | 4/4 |
 | `Veida::Image` | 0.1.0 | no_baseline | — |
-| `VERS` | 0.0.3 | red | 0/1 |
+| `VERS` | 0.0.3 | green | 1/1 |
 | `Version::Conan` | 0.0.3 | green | 2/2 |
-| `Version::Nginx` | 0.0.1 | partial | 1/2 |
-| `Version::Raku` | 0.0.2 | partial | 1/2 |
+| `Version::Nginx` | 0.0.1 | green | 2/2 |
+| `Version::Raku` | 0.0.2 | green | 2/2 |
 | `Version::Repology` | 0.0.6 | green | 7/7 |
 | `Version::RubyGems` | 0.0.1 | green | 2/2 |
 | `Version::Semver` | 0.0.2 | green | 2/2 |
@@ -1771,4 +1765,4 @@ distribution, regressed or not, also has an `eco-sweep` issue
 | `YAMLStar` | 0.1.28 | green | 1/1 |
 | `Zeco` | 0.0.3 | no_baseline | — |
 | `zef` | 1.1.4 | green | 5/5 |
-| `Zef::Configuration` | 0.0.14 | blocked_load | — |
+| `Zef::Configuration` | 0.0.14 | green | 1/1 |
