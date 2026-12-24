@@ -121,11 +121,8 @@ impl Interpreter {
         }
 
         // Check for invalid adverb combos — die at runtime
-        match adverb_bits {
-            6..=8 => {
-                return Err(self.exists_adverb_conflict(flags, effective_negated));
-            }
-            _ => {}
+        if matches!(adverb_bits, 6..=8) {
+            return Err(self.exists_adverb_conflict(flags, effective_negated));
         }
 
         // Plain :exists returns a Bool, even when a Junction key threads the

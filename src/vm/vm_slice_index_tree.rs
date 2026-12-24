@@ -48,7 +48,7 @@ impl Interpreter {
                     return Ok(index.clone());
                 }
                 let mut resolved = Vec::with_capacity(items.len());
-                for item in items.to_vec() {
+                for item in items.iter().cloned() {
                     resolved.push(if matches!(item.view(), ValueView::Whatever) {
                         Value::array((0..len as i64).map(Value::int).collect())
                     } else {
