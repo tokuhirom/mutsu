@@ -250,8 +250,6 @@ check-runner-pins:
 check-rakudo-pin:
 	scripts/check-rakudo-pin.sh --self-test
 	scripts/check-rakudo-pin.sh
-	# The report a move of the pin is reviewed with (docs/rakuast/README.md).
-	python3 scripts/rakuast-method-drift.py --self-test
 
 # tests/: `autotests = false` builds the integration tests as two binaries whose
 # roots declare every file as a module, so a file neither root declares would

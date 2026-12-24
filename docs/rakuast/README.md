@@ -82,4 +82,5 @@ It compares the committed table with the regenerated one and prints, per
 renamed, and whether mutsu has a row for each. Every removed or renamed method
 that mutsu has a row for is updated in the same PR or gets its own issue. The
 last section lists the rows for methods that Rakudo does not have at all; do not
-add to it while upstream's names are unsettled.
+add to it while upstream's names are unsettled. No CI job runs the script; run
+it with `--self-test` after changing it.
