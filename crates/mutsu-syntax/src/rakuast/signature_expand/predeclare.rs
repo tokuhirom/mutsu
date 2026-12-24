@@ -11,6 +11,7 @@
 //! the same shape the BEGIN-prologue split (`runtime::begin_prologue::
 //! destructure`) gives the whole expansion.
 
+use crate::ast::var_marks::{DeclSite, VarMarks};
 use crate::ast::{AssignOp, Expr, SignatureDecl, Stmt};
 
 /// A target declared ahead of the RHS.
@@ -56,10 +57,14 @@ pub(super) fn predeclared_names(decl: &SignatureDecl) -> Vec<Predeclared> {
         .collect()
 }
 
-/// The default-initialized declarations of `names`, run before the RHS.
+/// The default-initialized declarations of `names`, run before the RHS, for
+/// the group written at `declared_at`.
 // Cost: O(v), v = names.
-pub(super) fn predeclarations(targets: &[Predeclared]) -> impl Iterator<Item = Stmt> + '_ {
-    targets.iter().map(|target| {
+pub(super) fn predeclarations(
+    targets: &[Predeclared],
+    declared_at: DeclSite,
+) -> impl Iterator<Item = Stmt> + '_ {
+    targets.iter().map(move |target| {
         let name = &target.name;
         let expr = if name.starts_with('@') {
             Expr::ArrayLiteral(Vec::new())
@@ -69,7 +74,8 @@ pub(super) fn predeclarations(targets: &[Predeclared]) -> impl Iterator<Item = S
             super::native_type_default(&target.type_constraint)
         };
         Stmt::VarDecl {
-            marks: crate::ast::var_marks::VarMarks {
+            marks: VarMarks {
+                declared_at,
                 signature_element: true,
                 ..Default::default()
             },

@@ -11,6 +11,7 @@ pub fn single_quoted_string(input: &str) -> PResult<'_, Expr> {
     let mut current = String::new();
     loop {
         if rest.is_empty() {
+            crate::parser::unclosed::quote("single quotes", input);
             return Err(PError::expected("closing '"));
         }
         if let Some(after_quote) = rest.strip_prefix('\'') {

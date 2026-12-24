@@ -54,6 +54,7 @@ pub(super) fn expand(decl: &SignatureDecl, rhs: Expr) -> Vec<Stmt> {
             marks: crate::ast::var_marks::VarMarks {
                 sigilless_decl: var.sigilless,
                 signature_element: true,
+                declared_at: decl.declared_at,
                 term: if var.sigilless {
                     TermMark::Bound
                 } else {

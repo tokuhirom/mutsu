@@ -2,7 +2,7 @@
 //!
 //! Test-only. Both `ucd::gc_gen` and `builtins::unicode_script_gen` answer the same
 //! question -- "which property does this codepoint have?" -- from the pinned
-//! Unicode 17 UCD files. Both bake the answer into the same three-tier shape.
+//! Unicode 18 UCD files. Both bake the answer into the same three-tier shape.
 
 use std::fmt::Write as _;
 
@@ -53,31 +53,6 @@ pub fn derive_ucd_table(source: &str, names: &[&str], ignored: &[&str]) -> Vec<u
         }
     }
     table
-}
-
-/// MoarVM classifies the still-reserved tails of CJK extensions D, F and G
-/// as ideographs. Apply that block-level compatibility rule to either the GC
-/// or Script table after reading the standard UCD property data.
-pub fn apply_moar_cjk_tails(table: &mut [u8], fallback: u8, ideograph: u8) -> usize {
-    const BLOCKS: &str = include_str!("data/Blocks-17.0.0.txt");
-    let mut changed = 0;
-    for (start, end, name) in property_ranges(BLOCKS) {
-        if !matches!(
-            name,
-            "CJK Unified Ideographs Extension D"
-                | "CJK Unified Ideographs Extension F"
-                | "CJK Unified Ideographs Extension G"
-        ) {
-            continue;
-        }
-        for cp in start..=end {
-            if table[cp as usize] == fallback {
-                table[cp as usize] = ideograph;
-                changed += 1;
-            }
-        }
-    }
-    changed
 }
 
 /// The three tiers derived from a per-codepoint table: ASCII, the BMP trie,
