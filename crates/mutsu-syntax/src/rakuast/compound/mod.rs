@@ -5,7 +5,6 @@
 //! hand-built tree share it.
 
 use crate::ast::parse_failure::ParseFailure;
-mod callon;
 pub mod expansion;
 pub mod lower;
 pub mod op;

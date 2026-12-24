@@ -516,7 +516,7 @@ impl Interpreter {
 /// state the engine installs, never a lexical the class body declared.
 /// Persisting one as a static would shadow the live value for every later read
 /// under this package (a `where` regex's `<?{ $/ }>` in a class-scoped `subset`).
-fn is_match_state_name(name: &str) -> bool {
+pub(crate) fn is_match_state_name(name: &str) -> bool {
     name == "/" || name == "\u{a2}" || (!name.is_empty() && name.bytes().all(|b| b.is_ascii_digit()))
 }
 

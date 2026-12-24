@@ -662,6 +662,11 @@ impl Interpreter {
             (k, Some(e))
         } else if object_hash_key_type.is_some() {
             (self.which_key(&idx_val), None)
+        } else if is_positional {
+            // `@a[1.5]++` steps `@a[1]`, as `@a[1.5] += 1` does.
+            let index =
+                crate::vm::vm_positional_index_key::positional_index_as_int(idx_val.clone());
+            (index.to_string_value(), None)
         } else {
             (idx_val.to_string_value(), None)
         };
@@ -1243,7 +1248,7 @@ impl Interpreter {
                 done
             } else if let Some(res) =
                 container_value.with_array_mut(|arr, _| -> Result<bool, RuntimeError> {
-                    if let Ok(i) = idx_val.to_string_value().parse::<usize>() {
+                    if let Ok(i) = key.parse::<usize>() {
                         // Container identity (§3): no sigil carve-out — a
                         // shared array mutates through the backing node for
                         // every holder, matching index assignment.

@@ -344,9 +344,22 @@ impl Interpreter {
         self.with_root_as_list(code, name_idx, slot, slip_as_list, op)
     }
 
+    /// Run `op`, which stores into an element of the variable, with a `Proxy`
+    /// the variable holds replaced by what it FETCHes.
+    // Cost: `op`'s, plus one FETCH for a `Proxy`.
+    pub(crate) fn with_proxy_root<R>(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        slot: Option<u32>,
+        op: impl FnOnce(&mut Self) -> Result<R, RuntimeError>,
+    ) -> Result<R, RuntimeError> {
+        self.with_root_as_list(code, name_idx, slot, |_| None, op)
+    }
+
     /// Run `op` with the value of the variable replaced by the list `listed`
-    /// makes of it.
-    // Cost: `op`'s and `listed`'s.
+    /// makes of it, and a `Proxy` by what it FETCHes.
+    // Cost: `op`'s and `listed`'s, plus one FETCH for a `Proxy`.
     fn with_root_as_list<R>(
         &mut self,
         code: &CompiledCode,
@@ -361,6 +374,24 @@ impl Interpreter {
         let unit = match slot {
             Some(_) => None,
             None => self.unit_lexical_slot(name.as_str(), Some(name)),
+        };
+        let root = match slot {
+            Some(slot) => self.locals.get(slot),
+            None => unit.as_ref().or_else(|| self.env().get_sym(name)),
+        };
+        // A `Proxy` stands for what it FETCHes: the element belongs to that.
+        let proxy = root
+            .filter(|root| root.with_deref(Value::is_proxy_value))
+            .map(Value::deref_container);
+        let fetched = match &proxy {
+            Some(proxy) => Some(self.auto_fetch_proxy(proxy)?),
+            None => None,
+        };
+        let listed = |held: &Value| match &fetched {
+            Some(fetched) if held.with_deref(Value::is_proxy_value) => {
+                Some(listed(fetched).unwrap_or_else(|| fetched.clone()))
+            }
+            _ => listed(held),
         };
         let root = match slot {
             Some(slot) => self.locals.get(slot),

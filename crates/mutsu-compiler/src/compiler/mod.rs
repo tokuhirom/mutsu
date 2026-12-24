@@ -1069,7 +1069,7 @@ mod attr_aggregate_slot;
 mod class_body_inline;
 mod code_var_direct_call;
 mod deferred_slip;
-mod expr_incdec_method;
+mod expr_call_result;
 mod fatalize;
 mod for_param_where;
 mod lazy_named_arg;
@@ -1867,6 +1867,12 @@ pub struct Compiler {
     /// to a cell. Cleared while compiling the inner `target` so only the outermost
     /// index is terminal.
     bind_terminal: bool,
+    /// The method call each temporary of `$o.m() OP= v` was bound to, for the
+    /// store that assigns through the method (`expr_call_result`).
+    call_result_methods: std::collections::HashMap<String, Expr>,
+    /// The invocant temporaries of `$o.m ~~ s///` whose fallback form is being
+    /// compiled (`expr_call_result`).
+    subst_invocants: std::collections::HashSet<String>,
     /// ADR-0059: when true we are compiling the operand of `return-rw`, i.e. an
     /// expression that denotes a *storage location* the routine is handing to
     /// its caller, not a value. Every subscript on the path to that location is
@@ -2678,6 +2684,8 @@ impl Compiler {
             scalar_bind_autovivify: false,
             imported_var_source: None,
             bind_terminal: false,
+            call_result_methods: Default::default(),
+            subst_invocants: Default::default(),
             rw_return_operand: false,
             rw_tail: false,
             rw_tail_elems_only: false,

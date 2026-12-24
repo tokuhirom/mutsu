@@ -3172,12 +3172,13 @@ impl Interpreter {
                         // which the per-call OTF recompile below cannot.
                         if !is_builtin && let Some(shared) = self.imported_state_body_for_def(&def)
                         {
-                            let pkg_sym = self.current_package_sym();
+                            // The routine's own package: its registration id,
+                            // which scopes its `state`, is recorded there.
                             let result = self.call_shared_state_body(
                                 &shared,
                                 args,
                                 compiled_fns,
-                                pkg_sym,
+                                def.package,
                                 name_sym,
                                 site,
                             )?;

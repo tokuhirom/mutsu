@@ -1074,7 +1074,7 @@ struct ClassTraits {
 /// The expression of a class trait's argument: a words quote (`is ctype<long>`)
 /// or the parenthesised list of `is trait(ARG)`.
 // Cost: O(n), n = size of the argument.
-fn trait_argument(
+pub(super) fn trait_argument(
     names: &NameScope,
     owner: &RakuAstNode,
     argument: &RakuAstNode,
@@ -1603,7 +1603,7 @@ fn lower_class(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailu
         is_rw: class_is_rw,
         is_hidden,
         hidden_parents,
-        custom_traits: written_traits,
+        custom_traits: mut written_traits,
         trusts,
     } = class_traits(names, node)?;
     prepend_trusts(&mut body, trusts);
@@ -1617,7 +1617,10 @@ fn lower_class(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFailu
             parent,
         );
     }
-    let class_is_rw = super::also_rw::take(&mut body) || class_is_rw;
+    let also = super::also_statements::take(&mut body);
+    let class_is_rw = also.is_rw || class_is_rw;
+    let is_hidden = also.is_hidden || is_hidden;
+    written_traits.extend(also.custom_traits);
     let repr = match node.fields.iter().find(|f| f.name == Some("repr")) {
         Some(_) => Some(leaf_str(node, "repr")?),
         None => None,
@@ -1817,11 +1820,14 @@ fn lower_grammar(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFai
         is_rw,
         is_hidden,
         hidden_parents,
-        custom_traits: written_traits,
+        custom_traits: mut written_traits,
         trusts,
     } = class_traits(names, node)?;
     prepend_trusts(&mut body, trusts);
-    if is_rw || is_hidden || !hidden_parents.is_empty() {
+    let also = super::also_statements::take(&mut body);
+    let is_hidden = also.is_hidden || is_hidden;
+    written_traits.extend(also.custom_traits);
+    if !hidden_parents.is_empty() {
         return Err(unsupported(node));
     }
     // With no written parent a grammar inherits `Grammar`, which the parser
@@ -1847,8 +1853,8 @@ fn lower_grammar(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFai
         name: crate::symbol::Symbol::intern(&head.name),
         name_expr: None,
         parents,
-        class_is_rw: false,
-        is_hidden: false,
+        class_is_rw: is_rw || also.is_rw,
+        is_hidden,
         is_lexical: head.is_lexical,
         hidden_parents: Vec::new(),
         does_parents,
@@ -2018,11 +2024,14 @@ fn lower_package(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, ParseFai
     if !matches!(scope.as_str(), "our" | "my" | "unit") {
         return Err(unsupported(node));
     }
+    let mut body = lower_package_body(lower_block(names, named_child(node, "body")?)?);
+    let mut custom_traits = super::package_traits::lower(names, node)?;
+    custom_traits.extend(super::also_statements::take_for_package(&mut body));
     Ok(Stmt::Package {
         name: crate::symbol::Symbol::intern(&call_name_str(node)?),
-        body: lower_package_body(lower_block(names, named_child(node, "body")?)?),
+        body,
         kind,
-        custom_traits: super::package_traits::lower(names, node)?,
+        custom_traits,
         is_unit: scope == "unit",
         is_my: scope == "my",
         decl_id: crate::ast::next_class_decl_id(),

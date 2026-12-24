@@ -194,6 +194,10 @@ fn is_valid_reduction_op(op: &str) -> bool {
     {
         return true;
     }
+    // Rakudo reads a reduction with a flip-flop, but has no routine to run it.
+    if crate::rakuast::is_reducible_flip_flop(s) {
+        return true;
+    }
     // Set operators in parenthesized and unicode form
     if matches!(
         s,

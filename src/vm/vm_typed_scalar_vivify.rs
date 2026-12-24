@@ -104,7 +104,7 @@ impl Interpreter {
             return Ok(());
         }
         let Some(type_name) = self.scalar_type_object_name(code, name_idx, target_slot) else {
-            return Ok(());
+            return self.vivify_proxy_root(code, name_idx, target_slot, positional);
         };
         self.vivify_typed_scalar_cold(code, name_idx, target_slot, positional, index, &type_name)
     }
