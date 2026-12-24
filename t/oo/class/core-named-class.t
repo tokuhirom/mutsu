@@ -4,7 +4,7 @@ use lib 't/lib';
 # A class or role declared under a core type's name is a type of its own: the
 # values of the core type are none of its instances (#23539).
 
-plan 52;
+plan 54;
 
 {
     class Range { method elems { 99 }; method who { 'mine' } }
@@ -105,3 +105,8 @@ is EVAL('my class Zork { method x { 1 } }; my $in; BEGIN { my class Zork { metho
 lives-ok { EVAL 'my role Zork { }; INIT { my class Zork { } }' }, 'or in an INIT block';
 throws-like 'my class Iterator { }; class Foo does Iterator { }', X::Composition::NotComposable,
     message => 'Iterator is not composable, so Foo cannot compose it';
+{
+    use VersionedCoreNamed;
+    is VersionedCoreNamed::Range.who, 'versioned', 'a unit module with a version keeps its types';
+    is VersionedCoreNamed::Grammar.parse('a').Str, 'a', 'and its grammar';
+}
