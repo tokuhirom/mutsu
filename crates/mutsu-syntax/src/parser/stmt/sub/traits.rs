@@ -221,14 +221,14 @@ pub fn parse_sub_traits_upto(mut input: &str, limit: Option<usize>) -> PResult<'
             } else if trait_name == "DEPRECATED" {
                 // Will capture parenthesized arg below
                 custom_traits.push(("DEPRECATED".to_string(), None));
+            } else if let Some(mark) = crate::ast::routine_trait::core_mark(trait_name) {
+                custom_traits.push((mark.to_string(), None));
             } else if trait_name != "assoc"
                 && trait_name != "equiv"
                 && trait_name != "tighter"
                 && trait_name != "looser"
                 && trait_name != "readonly"
                 && trait_name != "hidden-from-backtrace"
-                && trait_name != "nodal"
-                && trait_name != "pure"
             {
                 // Placeholder — will be updated with arg below if present
                 custom_traits.push((trait_name.to_string(), None));

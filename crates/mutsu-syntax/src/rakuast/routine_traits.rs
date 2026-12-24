@@ -218,6 +218,7 @@ pub(super) fn add_flags(
 pub(super) fn is_unlowered_internal(name: &str) -> bool {
     name.starts_with("__")
         && name != crate::op_prec::PREC_TRAIT
+        && !crate::ast::routine_trait::is_core_mark(name)
         && name != crate::compile_time_loader::PARSE_SCOPE_DEPTH_TRAIT
         && name != crate::compile_time_loader::PARSE_SCOPE_ORDER_TRAIT
 }

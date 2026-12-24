@@ -123,6 +123,24 @@ impl Interpreter {
             {
                 data.routine_cell.note_op_prec(prec);
             }
+            if let ValueView::Sub(data) = val.view() {
+                let deprecated = custom_traits.iter().find_map(|(t, arg)| {
+                    if t == "DEPRECATED" {
+                        arg.is_none().then(String::new)
+                    } else {
+                        t.strip_prefix("DEPRECATED:").map(str::to_string)
+                    }
+                });
+                let hidden = data
+                    .compiled_code
+                    .as_ref()
+                    .is_some_and(|code| code.is_hidden_from_backtrace);
+                data.routine_cell.note_declared_traits(
+                    custom_traits.iter().map(|(t, _)| t.as_str()),
+                    hidden,
+                    deprecated.as_ref(),
+                );
+            }
             // Anonymous routine literals carry their custom `is` traits in the
             // pooled declaration just like named subs do. Apply them after the
             // closure value exists so traits such as `Sub::Memoized` can wrap

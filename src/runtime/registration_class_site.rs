@@ -155,7 +155,7 @@ impl CompiledClassDeclPlanRegistrationClassSiteExt for CompiledClassDeclPlan {
 
     /// The part of [`Self::reentry_is_static`] that does not depend on the
     /// body statements: a non-stub class with a fixed
-    /// name, no custom traits or metaclass, no parent or role arguments
+    /// name, no internal trait marker or metaclass, no parent or role arguments
     /// evaluated per entry, and attribute declaration-time expressions that
     /// read no lexical of the declaring frame.
     // Cost: O(a + m), a = attributes, m = methods.
@@ -171,7 +171,9 @@ impl CompiledClassDeclPlanRegistrationClassSiteExt for CompiledClassDeclPlan {
         self.decl_id != 0
             && !self.is_stub
             && self.name_chunk.is_none()
-            && self.custom_traits.is_empty()
+            // A user trait (`is rec(1)`) runs once, on the type the first
+            // registration made; only the internal markers are per entry.
+            && !self.custom_traits.iter().any(|(t, _)| t.starts_with("__"))
             && self.declarator.is_none()
             && self.body_parents.is_empty()
             && self.repr.is_none()

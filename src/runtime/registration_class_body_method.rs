@@ -209,6 +209,11 @@ impl Interpreter {
         let method_cell =
             crate::runtime::minted_meta_objects::adopted_routine_cell(&decl.custom_traits)
                 .unwrap_or_default();
+        method_cell.note_declared_traits(
+            decl.custom_traits.iter().map(|(t, _)| t.as_str()),
+            decl.is_hidden_from_backtrace,
+            deprecated_message.as_ref(),
+        );
         let def = MethodDef {
             value_prototype: decl.value_prototype.map(|site| std::sync::Arc::new(
                 crate::value::RoutinePrototype::new(site, method_cell.clone()))),

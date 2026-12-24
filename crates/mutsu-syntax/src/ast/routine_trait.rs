@@ -45,6 +45,28 @@ pub enum TraitArgument {
     Operator(String),
 }
 
+/// The `custom_traits` entries of `is pure` and `is nodal`. Neither changes how
+/// the routine runs; the object answers `.is-pure` / `.nodal` (#23411). Like
+/// every `__` entry they are no trait of the user's.
+pub const PURE_MARK: &str = "__is_pure";
+pub const NODAL_MARK: &str = "__is_nodal";
+
+/// The entry the parser keeps for the core trait `name`, if it keeps one.
+// Cost: O(1).
+pub fn core_mark(name: &str) -> Option<&'static str> {
+    match name {
+        "pure" => Some(PURE_MARK),
+        "nodal" => Some(NODAL_MARK),
+        _ => None,
+    }
+}
+
+/// Whether a `custom_traits` entry is one of [`core_mark`]'s.
+// Cost: O(1).
+pub fn is_core_mark(entry: &str) -> bool {
+    matches!(entry, PURE_MARK | NODAL_MARK)
+}
+
 /// What marks a routine's `custom_traits` entry as a `will` trait: the entry of
 /// `will prefix { … }` is `("will prefix", BLOCK)`. No `is` trait's name holds
 /// a space.

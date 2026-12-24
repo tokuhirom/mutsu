@@ -56,7 +56,10 @@ pub(super) fn view_node(
     let (trait_names, trait_args) = proto.traits;
     // A proto that adopts a slang's parse-time stand-in (ADR-19903) holds
     // that live object, as a method does ("method with an internal trait").
-    if trait_args.iter().any(|(t, _)| t.starts_with("__")) {
+    if trait_args
+        .iter()
+        .any(|(t, _)| t.starts_with("__") && !crate::ast::routine_trait::is_core_mark(t))
+    {
         return Err(unsupported("proto with an internal trait"));
     }
     let has_traits = !trait_names.is_empty() || !trait_args.is_empty();
