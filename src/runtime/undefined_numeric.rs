@@ -107,7 +107,7 @@ pub(crate) fn is_io_path(value: &Value) -> bool {
     )
 }
 
-fn wants_defined(owner: &str, type_name: &str, method: &str) -> RuntimeError {
+pub(super) fn wants_defined(owner: &str, type_name: &str, method: &str) -> RuntimeError {
     RuntimeError::parameter_invalid_concreteness(owner, type_name, method, "self", true, true)
 }
 

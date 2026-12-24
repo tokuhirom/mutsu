@@ -935,7 +935,7 @@ impl Interpreter {
         self.drive_user_iterator_items(iterable).map(Some)
     }
 
-    /// The elements of an instance of a `Seq` or `Range` subclass: the value
+    /// The elements of an instance of a `Seq`, `Range` or quant-hash subclass: the value
     /// it carries, read through the base type's own `list`. Iteration (`for`,
     /// `map`, `@`-assignment) reads `self.iterator`, never a `list` the subclass
     /// declares -- that one answers an explicit `.list` only (#16013); a
@@ -945,6 +945,12 @@ impl Interpreter {
         &mut self,
         iterable: &Value,
     ) -> Result<Option<Vec<Value>>, RuntimeError> {
+        // The weights of a `Set`, `Bag` or `Mix` subclass, as pairs (#23644).
+        if let Some(weights) = crate::builtins::native_base::quanthash_payload(iterable) {
+            let own_iterator = matches!(iterable.view(), ValueView::Instance { class_name, .. }
+                if self.has_user_method(&class_name.resolve(), "iterator"));
+            return Ok((!own_iterator).then(|| crate::runtime::utils::value_to_list(&weights)));
+        }
         if !crate::builtins::native_base::has_iterable_payload(iterable) {
             return Ok(None);
         }

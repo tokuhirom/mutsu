@@ -43,7 +43,11 @@ impl Interpreter {
             return None;
         }
         let cn = class_name.resolve();
-        if self.has_user_method_including_role(&cn, method) {
+        // `list` reads the class's own `pairs`, and `List` its own `list`: the
+        // instance dispatch answers (`own_iteration_view`).
+        if self.has_user_method_including_role(&cn, method)
+            || self.quanthash_own_list_source(target, method).is_some()
+        {
             return None;
         }
         attributes

@@ -1083,6 +1083,7 @@ mod proto_hoist;
 mod pure_unit;
 mod reduction_named_args;
 mod topic_choice;
+mod topic_writing_matcher;
 mod topicless_with;
 mod typed_scalar_container;
 mod unit_hidden_names;
@@ -5995,18 +5996,25 @@ impl Compiler {
     }
 
     /// Whether `expr` provably evaluates to a value that has no container of
-    /// its own — a literal, or an operator result built only out of such.
+    /// its own — a literal, or the result of an operator or a method that
+    /// always makes a new value.
     ///
     /// Used to decide whether a bare block invoked as `$b(EXPR)` binds its
     /// implicit `$_` to something assignable: raku rejects `{ $_ = 5 }(7)`
     /// ("Cannot assign to an immutable value") but accepts `{ $_ = 9 }($v)`
     /// and `{ $_ = 9 }(@a[0])`, which alias the caller's container. Deliberately
     /// conservative — anything that could denote an lvalue (a variable, a
-    /// subscript, an attribute, a call result) answers `false`, so a missed
+    /// subscript, an attribute, any other call) answers `false`, so a missed
     /// shape only leaves today's behaviour in place instead of inventing a
     /// throw raku does not have.
+    // Cost: O(d), d = nesting of parentheses and prefix operators.
     pub fn expr_yields_container_less_value(expr: &Expr) -> bool {
         use crate::token_kind::TokenKind;
+        const ANSWERS_A_VALUE: &[&str] = &[
+            "abs", "elems", "chars", "uc", "lc", "tc", "fc", "succ", "pred", "Int", "Num", "Rat",
+            "Str", "Bool", "Numeric", "floor", "ceiling", "round", "truncate", "sqrt", "sign",
+            "chr", "ord", "join", "raku", "gist", "defined", "end",
+        ];
         match expr {
             Expr::Grouped(inner) => Self::expr_yields_container_less_value(inner),
             // `$x.self` hands out the value, not `$x`.
@@ -6026,9 +6034,7 @@ impl Compiler {
                     && Self::expr_yields_container_less_value(expr)
             }
             // An arithmetic/string operator always mints a fresh value.
-            Expr::Binary {
-                left, op, right, ..
-            } => {
+            Expr::Binary { op, .. } => {
                 matches!(
                     op,
                     TokenKind::Plus
@@ -6038,9 +6044,11 @@ impl Compiler {
                         | TokenKind::Percent
                         | TokenKind::StarStar
                         | TokenKind::Tilde
-                ) && Self::expr_yields_container_less_value(left)
-                    && Self::expr_yields_container_less_value(right)
+                )
             }
+            Expr::StringInterpolation(_) => true,
+            // These answer a number, a string or a truth value.
+            Expr::MethodCall { name, .. } => ANSWERS_A_VALUE.contains(&name.as_str()),
             _ => false,
         }
     }

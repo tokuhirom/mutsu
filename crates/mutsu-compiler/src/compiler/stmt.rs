@@ -3972,7 +3972,11 @@ impl Compiler {
                 is_statement_modifier,
             } => {
                 let rw_branch = std::mem::take(&mut self.rw_tail_branch);
-                self.compile_expr(cond);
+                let topic = Expr::Var("_".to_string());
+                match super::topic_writing_matcher::topic_writing_call(&topic, cond) {
+                    Some(call) => self.compile_expr(&call),
+                    None => self.compile_expr(cond),
+                }
                 let when_idx = self.code.emit(OpCode::When {
                     body_end: 0,
                     statement_modifier: *is_statement_modifier,

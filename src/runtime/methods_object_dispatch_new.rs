@@ -2509,6 +2509,18 @@ impl Interpreter {
                     {
                         Ok(Value::make_instance(name, HashMap::new()))
                     }
+                    // `CX::Warn.new(message => "x")`, a hand-built control
+                    // exception: its named arguments are its attributes.
+                    n if n.starts_with("CX::") && super::exception_control::is_control_class(n) =>
+                    {
+                        let mut attrs = HashMap::new();
+                        for arg in &args {
+                            if let ValueView::Pair(key, value) = arg.view() {
+                                attrs.insert(key.to_string(), value.clone());
+                            }
+                        }
+                        Ok(Value::make_instance(name, attrs))
+                    }
                     _ => {
                         // A qualified type nobody ever declared (`Foo::Bar.new`
                         // where `Foo` was never a class/role/module/package)

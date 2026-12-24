@@ -60,8 +60,8 @@ pub(crate) fn refusal(
         "local" if is_datetime => core,
         _ => return None,
     };
-    Some(RuntimeError::parameter_invalid_concreteness(
-        owner, type_name, method, "self", true, true,
+    Some(crate::runtime::undefined_numeric::wants_defined(
+        owner, type_name, method,
     ))
 }
 

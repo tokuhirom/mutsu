@@ -1970,6 +1970,13 @@ impl RegexParser<'_> {
                         });
                         continue 'atoms;
                     }
+                    // An `@` that starts no variable (`/a @ b/`) is no metacharacter.
+                    if next.is_none_or(|ch| ch.is_whitespace() || matches!(ch, ')' | ']')) {
+                        PENDING_REGEX_ERROR.with(|e| {
+                            *e.borrow_mut() = Some(make_unrecognized_metachar_error('@'));
+                        });
+                        return None;
+                    }
                     // `@...` is always an array interpolation (e.g. `@var`, `@$aref`,
                     // `@var[0]`). Consume the reference opaquely and leave any trailing
                     // construct (like `[0]` / `$aref`) for subsequent iterations.

@@ -63,6 +63,10 @@ fn answered_by_the_instance(method: &str) -> bool {
             | "Capture"
             | "new"
             | "bless"
+            // These hand the object itself on.
+            | "take"
+            | "emit"
+            | "return"
             // Type tests ask about the subclass: `MyStr.new.isa(MyStr)` is
             // True, which the `Str` payload cannot know (#12907).
             | "isa"
@@ -83,6 +87,9 @@ fn returns_the_instance(payload: &Value, method: &str) -> bool {
             matches!(method, "Rat" | "Numeric" | "Real")
         }
         ValueView::Pair(..) | ValueView::ValuePair(..) => method == "Pair",
+        ValueView::Set(_, mutable) => method == if mutable { "SetHash" } else { "Set" },
+        ValueView::Bag(_, mutable) => method == if mutable { "BagHash" } else { "Bag" },
+        ValueView::Mix(_, mutable) => method == if mutable { "MixHash" } else { "Mix" },
         // `Str.Str` and `Str.Stringy` are `self`: `S.new(value => "x").Str` is
         // the `S` (ADR-11276 §9.183).
         ValueView::Str(_) => matches!(method, "Str" | "Stringy"),
@@ -207,6 +214,9 @@ pub(crate) fn redirect(target: &Value, method: &str) -> Option<Value> {
     if answered_by_the_instance(method) && !stringifies_as_payload(&payload, method) {
         return None;
     }
+    if prints_the_instance(&payload, method) {
+        return None;
+    }
     (!returns_the_instance(&payload, method)).then_some(payload)
 }
 
@@ -231,6 +241,29 @@ fn stringifies_as_payload(payload: &Value, method: &str) -> bool {
     }
 }
 
+/// The `Set`, `Bag` or `Mix` an instance of a quant-hash subclass carries.
+// Cost: O(1).
+pub(crate) fn quanthash_payload(value: &Value) -> Option<Value> {
+    let ValueView::Instance { attributes, .. } = value.view() else {
+        return None;
+    };
+    attributes
+        .as_map()
+        .get(crate::symbol::wk::baggy_data())
+        .cloned()
+}
+
+/// Whether `method` prints the `gist` of a quant-hash subclass, which names
+/// the subclass (`B(x)`), where the payload's names the base (#23644).
+// Cost: O(1).
+fn prints_the_instance(payload: &Value, method: &str) -> bool {
+    matches!(method, "say" | "note")
+        && matches!(
+            payload.view(),
+            ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
+        )
+}
+
 /// Answer a native method called on an instance with a native base, in the
 /// cascades: the coercers that return the instance itself, and every other
 /// method the payload answers natively, on the payload. `None` leaves the call
@@ -249,7 +282,10 @@ pub(crate) fn dispatch(
     if args.is_empty() && returns_the_instance(&payload, method) {
         return Some(Ok(target.clone()));
     }
-    if answered_by_the_instance(method) || own_row_answers(target, method_sym, args.len()) {
+    if answered_by_the_instance(method)
+        || prints_the_instance(&payload, method)
+        || own_row_answers(target, method_sym, args.len())
+    {
         return None;
     }
     match args {

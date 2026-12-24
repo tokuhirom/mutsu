@@ -459,7 +459,12 @@ impl<'ast> Visit<'ast> for TopicWriteScan {
                 expr,
                 ..
             } if is_topic(expr) => self.found = true,
-            Expr::TopicDotAssign(_) | Expr::Subst { .. } => self.found = true,
+            Expr::TopicDotAssign(_)
+            | Expr::Subst { .. }
+            | Expr::Transliterate {
+                non_destructive: false,
+                ..
+            } => self.found = true,
             _ if is_code_object(expr) => {}
             _ => walk_expr(self, expr),
         }
