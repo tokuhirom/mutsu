@@ -16,6 +16,10 @@ pub fn parse_raku_str_to_numeric(input: &str) -> Option<Value> {
         return Some(Value::int(0));
     }
 
+    if let Some((n, d)) = crate::ucd::numeric::vulgar_fraction_word(s) {
+        return Some(crate::value::make_rat(n, d));
+    }
+
     // Normalize U+2212 MINUS SIGN to ASCII hyphen-minus
     let normalized = normalize_minus(s);
     let s = normalized.as_ref();

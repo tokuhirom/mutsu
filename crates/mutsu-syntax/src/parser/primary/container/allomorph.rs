@@ -63,6 +63,9 @@ pub fn angle_word_literal(word: &str) -> Literal {
     } else {
         word
     };
+    if let Some((n, d)) = crate::ucd::numeric::vulgar_fraction_word(word) {
+        return Literal::allomorph(word, Literal::rat(n, d));
+    }
     if let Some(rat) = parse_angle_rat_word(parse_word) {
         return Literal::allomorph(word, rat);
     }

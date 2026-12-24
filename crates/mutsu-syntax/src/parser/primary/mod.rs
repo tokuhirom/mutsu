@@ -1035,6 +1035,7 @@ fn primary_term<'a>(input: &'a str, fresh: &mut bool) -> PResult<'a, Expr> {
         // text it was written as.
         fn numish_slang<'a>(input: &'a str, parsed: PResult<'a, Expr>) -> PResult<'a, Expr> {
             let (rest, expr) = parsed?;
+            number::refuse_glued_word(rest)?;
             let source = &input[..input.len() - rest.len()];
             crate::parser::stmt::simple::numish_hook(expr, source).map(|expr| (rest, expr))
         }

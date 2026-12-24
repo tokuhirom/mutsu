@@ -3,7 +3,7 @@ mod binary_props;
 mod char_props;
 mod insc_table;
 mod lookup;
-mod prop_names;
+pub(crate) mod prop_names;
 mod text_seg;
 
 pub(crate) use binary_props::try_binary_property;

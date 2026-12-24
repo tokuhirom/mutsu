@@ -10,9 +10,11 @@
 //! (`nqp_uniprop_data`). A property mutsu cannot answer is an error rather
 //! than a handle that would later produce a confidently wrong integer.
 
+use super::uniprop_value_names::{GC_AGGREGATES, ValueOf, property_of_value};
 use super::nqp_uniprop_data::{
     BINARY_PROPERTIES, GENERAL_CATEGORY_ALIASES, GENERAL_CATEGORY_VALUES, SCRIPT_VALUES,
 };
+use crate::builtins::uniprop::prop_names::name_matches;
 use crate::value::{RuntimeError, Value};
 
 /// MoarVM's property code for `General_Category`.
@@ -41,19 +43,6 @@ fn iarg(args: &[Value], i: usize) -> i64 {
 
 fn sarg(args: &[Value], i: usize) -> String {
     args.get(i).map(|v| v.to_string_value()).unwrap_or_default()
-}
-
-/// MoarVM's name rule for properties and property values: the exact
-/// spelling, or that spelling lowercased (`latin` finds `Latin`, `LATIN` does
-/// not -- measured).
-// Cost: O(m), m = chars of `name`.
-fn name_matches(input: &str, name: &str) -> bool {
-    input == name
-        || (input.len() == name.len()
-            && input
-                .bytes()
-                .zip(name.bytes())
-                .all(|(a, b)| a == b.to_ascii_lowercase()))
 }
 
 /// What a property code names, among the properties mutsu answers.
@@ -92,20 +81,6 @@ fn unsupported_prop(op: &str, code: i64) -> RuntimeError {
     ))
 }
 
-/// MoarVM's General_Category aggregates: the property code, its names and the
-/// categories it groups. Each is a binary property (measured: `C` leaves out
-/// `Cn`, `LC` is `Lu`/`Ll`/`Lt`).
-const GC_AGGREGATES: [(i64, &[&str], &[&str]); 8] = [
-    (74, &["L", "Letter"], &["Lu", "Ll", "Lt", "Lm", "Lo"]),
-    (75, &["LC", "Cased_Letter"], &["Lu", "Ll", "Lt"]),
-    (78, &["M", "Mark", "Combining_Mark"], &["Mn", "Mc", "Me"]),
-    (82, &["N", "Number"], &["Nd", "Nl", "No"]),
-    (97, &["P", "Punctuation", "punct"], &["Pc", "Pd", "Ps", "Pe", "Pi", "Pf", "Po"]),
-    (104, &["S", "Symbol"], &["Sm", "Sc", "Sk", "So"]),
-    (114, &["Z", "Separator"], &["Zs", "Zl", "Zp"]),
-    (38, &["C", "Other"], &["Cc", "Cf", "Cs", "Co"]),
-];
-
 /// The property code `nqp::unipropcode($name)` answers: a property's own
 /// name, or -- as MoarVM's one name table has it -- the name of a value of
 /// General_Category, Script or Block, which stands for its property
@@ -117,28 +92,15 @@ fn prop_code(name: &str) -> Option<i64> {
 
 // Cost: O(V * m), V = General_Category, Script and Block values (~550).
 fn value_name_code(name: &str) -> Option<i64> {
-    if let Some(&(code, ..)) = GC_AGGREGATES
-        .iter()
-        .find(|(_, names, _)| names.iter().any(|n| name_matches(name, n)))
-    {
-        return Some(code);
-    }
-    if GENERAL_CATEGORY_VALUES
-        .iter()
-        .any(|&(abbrev, long)| name_matches(name, abbrev) || name_matches(name, long))
-    {
-        return Some(PROP_GENERAL_CATEGORY);
-    }
-    if SCRIPT_VALUES.iter().any(|&(long, aliases)| {
-        name_matches(name, long) || aliases.iter().any(|a| name_matches(name, a))
-    }) {
-        return Some(PROP_SCRIPT);
-    }
-    (0..crate::builtins::unicode_blocks::BLOCK_COUNT)
-        .any(|i| {
-            crate::builtins::unicode_blocks::block_value_names(i).any(|n| name_matches(name, n))
-        })
-        .then_some(PROP_BLOCK)
+    Some(match property_of_value(name)? {
+        ValueOf::GcAggregate(members) => GC_AGGREGATES
+            .iter()
+            .find(|(_, _, m)| *m == members)
+            .map(|&(code, ..)| code)?,
+        ValueOf::GeneralCategory(_) => PROP_GENERAL_CATEGORY,
+        ValueOf::Script(_) => PROP_SCRIPT,
+        ValueOf::Block(_) => PROP_BLOCK,
+    })
 }
 
 // Cost: O(P * m), P = properties known (~60), m = chars of `name`.

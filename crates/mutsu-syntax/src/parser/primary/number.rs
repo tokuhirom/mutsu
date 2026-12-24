@@ -26,6 +26,13 @@ fn imaginary(text: &str, im: f64) -> Expr {
     })
 }
 
+pub(super) fn is_superscript_digit(c: char) -> bool {
+    matches!(
+        c,
+        '\u{2070}' | '\u{00B9}' | '\u{00B2}' | '\u{00B3}' | '\u{2074}'..='\u{2079}'
+    )
+}
+
 fn strip_imaginary_suffix(rest: &str) -> Option<&str> {
     let after = rest
         .strip_prefix('i')
@@ -144,6 +151,30 @@ fn check_multi_underscore(input: &str) -> Result<(), PError> {
     Ok(())
 }
 
+/// Refuse a word operator or statement modifier glued to the end of a number
+/// (`1x 4`, `0x⒋`, `1if $c`): a number ends where no word goes on, so rakudo
+/// reads neither (`Confused`). A postfix the program declared (`5min`) is fine.
+// Cost: O(w), w = length of the word after the number.
+pub(super) fn refuse_glued_word(rest: &str) -> Result<(), PError> {
+    if !rest.starts_with(|c: char| c.is_ascii_alphabetic()) {
+        return Ok(());
+    }
+    let end = rest
+        .find(|c: char| !(c.is_alphabetic() || c.is_ascii_digit() || c == '_'))
+        .unwrap_or(rest.len());
+    let word = &rest[..end];
+    let modifier = matches!(
+        word,
+        "if" | "unless" | "with" | "without" | "for" | "while" | "until" | "given" | "when"
+    );
+    if (modifier || crate::core_infix_names::rakudo_declares_infix(word))
+        && crate::parser::stmt::simple::match_user_declared_postfix_op(rest).is_none()
+    {
+        return Err(make_confused_error("a word glued to a number"));
+    }
+    Ok(())
+}
+
 fn hex_alpha_value(c: char) -> Option<u32> {
     match c {
         'a'..='f' => Some(10 + (c as u32 - 'a' as u32)),
@@ -252,11 +283,14 @@ fn parse_prefixed_radix<'a>(
     if clean.is_empty() {
         return None;
     }
-    // Reject if the next character is a Unicode numeric that wasn't a valid digit for this radix
+    // A vulgar fraction (`0xF½`) and a superscript power (`0xF²`) are postfixes
+    // of the number; any other Unicode numeral is no digit of this radix.
     let remaining = &rest[end..];
     if let Some(next_ch) = remaining.chars().next()
         && next_ch.is_numeric()
         && !next_ch.is_ascii_digit()
+        && !is_superscript_digit(next_ch)
+        && crate::ucd::numeric::unicode_rat_value(next_ch).is_none()
     {
         return Some(Err(PError::expected(
             "confused by Unicode numeric character after radix literal",
@@ -815,22 +849,6 @@ pub(super) fn generic_radix(input: &str) -> PResult<'_, Expr> {
 
 /// Parse a single Unicode numeric literal (vulgar fractions and superscript digits).
 pub(super) fn unicode_numeric_literal(input: &str) -> PResult<'_, Expr> {
-    fn is_superscript_digit(c: char) -> bool {
-        matches!(
-            c,
-            '\u{2070}'
-                | '\u{00B9}'
-                | '\u{00B2}'
-                | '\u{00B3}'
-                | '\u{2074}'
-                | '\u{2075}'
-                | '\u{2076}'
-                | '\u{2077}'
-                | '\u{2078}'
-                | '\u{2079}'
-        )
-    }
-
     let first = input
         .chars()
         .next()
