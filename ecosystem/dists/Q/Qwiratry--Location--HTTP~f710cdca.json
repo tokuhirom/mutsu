@@ -25,7 +25,7 @@
         "nok": 1,
         "ok": 0,
         "plan": 11,
-        "secs": 2.45,
+        "secs": 3.2,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -39,7 +39,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 2.51,
+        "secs": 2.65,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -53,7 +53,7 @@
         "nok": 1,
         "ok": 0,
         "plan": 7,
-        "secs": 96.86,
+        "secs": 85.4,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -67,7 +67,7 @@
         "nok": 5,
         "ok": 5,
         "plan": 5,
-        "secs": 6.29,
+        "secs": 8.27,
         "skip": 5,
         "todo": 0,
         "verdict": "fail"
@@ -81,7 +81,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.74,
+        "secs": 2.32,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -93,10 +93,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "6b9545b8",
+    "mutsu_commit": "bcff1e4a",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",

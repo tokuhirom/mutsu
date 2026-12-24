@@ -11,22 +11,23 @@
   "dist": "Version::Nginx",
   "files": [
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Cannot resolve caller Real(Version::Nginx:D: ); none of these signatures matches:",
         "nok": 0,
-        "ok": 20,
+        "ok": 4,
         "plan": 20,
-        "secs": 0.11,
+        "secs": 0.1,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/01-basic.rakutest",
       "raku": {
         "nok": 0,
         "ok": 20,
         "plan": 20,
-        "secs": 0.47,
+        "secs": 0.48,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -38,7 +39,7 @@
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 0.07,
+        "secs": 0.04,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -48,7 +49,7 @@
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 0.5,
+        "secs": 0.55,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -60,10 +61,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-23",
+    "date": "2026-12-24",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "6b9545b8",
+    "mutsu_commit": "bcff1e4a",
     "mutsu_version": "1.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -74,13 +75,13 @@
     "index": "fez",
     "url": "https://360.zef.pm/V/ER/VERSION_NGINX/9b3257489c22cb2ae86be7722871cb8961989d81.tar.gz"
   },
-  "status": "green",
+  "status": "partial",
   "totals": {
     "baseline_assertions": 28,
     "baseline_files": 2,
-    "mutsu_assertions": 28,
-    "parity_files": 2,
-    "regressed_files": 0
+    "mutsu_assertions": 12,
+    "parity_files": 1,
+    "regressed_files": 1
   },
   "version": "0.0.1"
 }
