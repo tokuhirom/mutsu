@@ -73,7 +73,20 @@ impl Interpreter {
         if class_name.starts_with("X::Coerce::") || class_name.starts_with("X::TypeCheck::Binding") {
             return false;
         }
-        let target = self.lexical_env_remap_name(target);
+        let target = self.coercion_target_storage(target);
         self.has_user_method_including_role(&target, "COERCE")
+    }
+
+    /// The registered name of the coercion target spelled `target`: that of a
+    /// lexical class in scope, except for a core type's spelling. The compiler
+    /// has replaced that one where a lexical class shadows it, and the env this
+    /// runs against may be a caller's, whose `my class Bool` is not the `Bool`
+    /// of `sub proclaim(Bool(Mu) $cond)` (#23595).
+    // Cost: O(1) for a core type; otherwise one env lookup.
+    pub(super) fn coercion_target_storage(&self, target: &str) -> String {
+        if crate::builtin_types::catalog::builtin_type_info(target).is_some() {
+            return target.to_string();
+        }
+        self.lexical_env_remap_name(target)
     }
 }

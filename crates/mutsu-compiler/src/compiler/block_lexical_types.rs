@@ -219,8 +219,23 @@ impl Compiler {
     /// such a constraint is resolved here, where the declaration is known.
     /// `None` for any other constraint, including an undeclared core type.
     ///
+    /// A coercion type (`Bool(Mu)`) resolves its target and its source.
+    ///
     /// Cost: O(s), s = scope frames, after an O(1) core-type probe.
     pub(super) fn shadowed_core_type_constraint(&self, constraint: &str) -> Option<String> {
+        if let Some((target, rest)) = constraint.split_once('(') {
+            let (source, tail) = rest.rsplit_once(')')?;
+            let new_target = self.shadowed_core_type_constraint(target);
+            let new_source = self.shadowed_core_type_constraint(source);
+            if new_target.is_none() && new_source.is_none() {
+                return None;
+            }
+            return Some(format!(
+                "{}({}){tail}",
+                new_target.as_deref().unwrap_or(target),
+                new_source.as_deref().unwrap_or(source),
+            ));
+        }
         let (base, smiley) = crate::value::missing_param::strip_type_smiley(constraint);
         crate::builtin_types::catalog::builtin_type_info(base)?;
         let registered = self

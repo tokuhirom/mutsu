@@ -386,7 +386,7 @@ impl Interpreter {
         // class` never matches `registry().classes` and every such coercion
         // falls straight through to `X::Coerce::Impossible`
         // (`roast/S12-coercion/parameterized.t`).
-        let remapped_base_target = self.lexical_env_remap_name(base_target);
+        let remapped_base_target = self.coercion_target_storage(base_target);
         if self.types.registry().classes.contains_key(&remapped_base_target) {
             // Wrap Pair values in a Scalar container so they are passed as
             // positional arguments to COERCE/new rather than being flattened
@@ -610,7 +610,7 @@ impl Interpreter {
             // `Str()`, ...) run no user code that could observe it, so they
             // skip the binding (it would cost two interns per Test assertion).
             // A `my class` registers under a mangled name, hence the remap.
-            let class_key = self.lexical_env_remap_name(&resolved_target);
+            let class_key = self.coercion_target_storage(&resolved_target);
             if !self.types.registry().classes.contains_key(class_key.as_str()) {
                 return self.try_coerce_value_with_method(&resolved_target, intermediate);
             }
