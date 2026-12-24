@@ -680,13 +680,15 @@ impl Interpreter {
             .iter()
             .filter_map(|pd| pd.captured_type_name())
             .collect();
-        // Only a bare identifier starting uppercase is considered; anything
-        // decorated (`Positional[Int]`, `Int:D`, lowercase native, …) is skipped.
-        if rt.is_empty()
-            || !rt.starts_with(|c: char| c.is_ascii_uppercase())
+        // Only an identifier starting uppercase, with or without a smiley, is
+        // considered; anything else (`Positional[Int]`, lowercase native, …)
+        // is skipped.
+        let written = rt;
+        let rt = crate::type_smiley::strip_type_smiley(rt);
+        if !rt.starts_with(char::is_uppercase)
             || !rt
                 .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+                .all(|c| c.is_alphanumeric() || c == '_' || c == '-')
         {
             return Ok(());
         }
@@ -706,16 +708,11 @@ impl Interpreter {
             return Ok(());
         }
         let suggestions = self.types.suggest_type_names(rt);
-        let mut message = format!("Type '{}' is not declared", rt);
-        if suggestions.len() == 1 {
-            message.push_str(&format!(". Did you mean '{}'?", suggestions[0]));
-        } else if suggestions.len() > 1 {
-            let quoted: Vec<String> = suggestions.iter().map(|s| format!("'{}'", s)).collect();
-            message.push_str(&format!(
-                ". Did you mean any of these: {}?",
-                quoted.join(", ")
-            ));
-        }
+        let refusal = match via_trait {
+            true => format!("Invalid typename '{written}'"),
+            false => format!("Type '{written}' is not declared"),
+        };
+        let message = super::undeclared_decl_type::with_suggestions(refusal, &suggestions);
         let mut attrs = ValueMap::default();
         attrs.insert("message".to_string(), Value::str(message));
         attrs.insert(
@@ -726,11 +723,11 @@ impl Interpreter {
         // (with `typename`); a `-->` signature arrow is X::Undeclared (with
         // `what` => "Type", `symbol`).
         if via_trait {
-            attrs.insert("typename".to_string(), Value::str(rt.to_string()));
+            attrs.insert("typename".to_string(), Value::str(written.to_string()));
             Err(RuntimeError::typed("X::InvalidType", attrs))
         } else {
             attrs.insert("what".to_string(), Value::str("Type".to_string()));
-            attrs.insert("symbol".to_string(), Value::str(rt.to_string()));
+            attrs.insert("symbol".to_string(), Value::str(written.to_string()));
             Err(RuntimeError::typed("X::Undeclared", attrs))
         }
     }

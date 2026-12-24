@@ -19,7 +19,12 @@ fn loop_header_item(input: &str) -> PResult<'_, Stmt> {
         let (rest, _) = ws1(rest)?;
         // Only handle simple scalar declarations (no type constraint).
         // Typed declarations like `my int $i` fall through to statement().
+        let name_input = rest;
         if let Ok((rest, name)) = crate::parser::stmt::lexical_var_name(rest) {
+            let marks = crate::ast::var_marks::VarMarks {
+                declared_at: crate::parser::stmt::decl::declared_site(name_input, rest),
+                ..Default::default()
+            };
             // var_name strips the sigil; VarDecl name does not include the sigil
             let (rest, _) = ws(rest)?;
             if rest.starts_with('=') && !rest.starts_with("==") && !rest.starts_with("=>") {
@@ -29,7 +34,7 @@ fn loop_header_item(input: &str) -> PResult<'_, Stmt> {
                 return Ok((
                     rest,
                     Stmt::VarDecl {
-                        marks: Default::default(),
+                        marks,
                         anonymous: false,
                         name,
                         expr,
@@ -62,7 +67,7 @@ fn loop_header_item(input: &str) -> PResult<'_, Stmt> {
             return Ok((
                 rest,
                 Stmt::VarDecl {
-                    marks: Default::default(),
+                    marks,
                     anonymous: false,
                     name,
                     expr: Expr::Literal(crate::ast::Literal::NIL),

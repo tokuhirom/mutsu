@@ -1776,7 +1776,7 @@ fn settle_unit(
         // is the answer outright, as it always was.
         return Err(render_parse_error(source, error));
     }
-    passes.publish_sink_warnings();
+    passes.publish_warnings();
     decl_doc::finish_unit();
     // Every decision the parser and its whole-unit passes make
     // about the unit's terms is made: they can carry where they

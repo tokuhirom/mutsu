@@ -64,7 +64,7 @@ pub(super) fn written_key_type(tc: &str) -> Option<&str> {
 
 /// `message` followed by rakudo's suggestions, `. Did you mean 'Num'?`.
 // Cost: O(s), s = the length of the suggestions.
-fn with_suggestions(message: String, suggestions: &[String]) -> String {
+pub(super) fn with_suggestions(message: String, suggestions: &[String]) -> String {
     match suggestions {
         [] => message,
         [one] => format!("{message}. Did you mean '{one}'?"),

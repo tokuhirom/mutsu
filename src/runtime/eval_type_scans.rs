@@ -697,6 +697,44 @@ impl<'a> TypeArgs<'a> {
         }
     }
 
+    /// Judges the return type `tc` of a routine with the body `body`.
+    // Cost: O(b) plus the cost of `check_declared`, b = statements in the body.
+    fn check_returned(&mut self, tc: &str, body: &[Stmt]) {
+        if crate::ast::routine_trait::return_type_is_trait(body) {
+            self.check_declared(tc, UndeclaredType::OfTrait);
+        } else {
+            self.check_declared(tc, UndeclaredType::Return);
+        }
+    }
+
+    /// Judges the names a class header composes or hides (`does Foo`, `hides
+    /// Foo`). One that `body` declares belongs to an `also does` in it.
+    // Cost: O(b) plus the probes of `is_known` per name, b = size of the body.
+    fn check_composed<'n>(&mut self, names: impl Iterator<Item = &'n String>, body: &[Stmt]) {
+        let mut inner: Option<HashSet<String>> = None;
+        for name in names {
+            let Some(base) = super::undeclared_decl_type::nominal_name(name) else {
+                continue;
+            };
+            if self.is_known(base) {
+                continue;
+            }
+            let inner = inner.get_or_insert_with(|| {
+                let mut own = TypeDecls {
+                    harvest: None,
+                    out: DeclaredTypes::default(),
+                };
+                for stmt in body {
+                    own.collect_declared(stmt);
+                }
+                own.out.types
+            });
+            if !inner.contains(base) {
+                self.check_declared(name, UndeclaredType::OfTrait);
+            }
+        }
+    }
+
     // Cost: as `is_known`.
     fn check_key(&mut self, key: &str) {
         if self.judge_declarations
@@ -796,8 +834,11 @@ impl<'a> TypeArgs<'a> {
             Stmt::ClassDecl {
                 parents,
                 does_parents,
+                hidden_parents,
+                body,
                 ..
             } => {
+                self.check_composed(does_parents.iter().chain(hidden_parents), body);
                 if parents.is_empty() && does_parents.is_empty() {
                     let mut own = TypeDecls {
                         harvest: None,
@@ -910,13 +951,14 @@ impl<'ast> Visit<'ast> for TypeArgs<'_> {
                     return_type: Some(tc),
                     body,
                     ..
+                }
+                | Stmt::ProtoDecl {
+                    return_type: Some(tc),
+                    body,
+                    ..
                 } = stmt
                 {
-                    if crate::ast::routine_trait::return_type_is_trait(body) {
-                        v.check_declared(tc, UndeclaredType::OfTrait);
-                    } else {
-                        v.check_declared(tc, UndeclaredType::Return);
-                    }
+                    v.check_returned(tc, body);
                 }
                 walk_stmt(v, stmt)
             },
@@ -951,8 +993,14 @@ impl<'ast> Visit<'ast> for TypeArgs<'_> {
             |v| &mut v.captures,
             added,
             |v| {
-                if let Expr::AnonSubParams { return_type, .. } = expr {
-                    v.check(return_type.as_deref());
+                if let Expr::AnonSubParams {
+                    return_type: Some(tc),
+                    body,
+                    ..
+                } = expr
+                {
+                    v.check(Some(tc));
+                    v.check_returned(tc, body);
                 }
                 walk_expr(v, expr)
             },

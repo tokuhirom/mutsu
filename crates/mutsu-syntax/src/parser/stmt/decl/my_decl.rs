@@ -507,6 +507,7 @@ fn my_decl_hoisting<'a>(
     // A bare sigil consumes exactly one byte; a source name always consumes
     // more, even when it is spelled like an anonymous binding's placeholder.
     let anonymous = declaration_name_input.len() - rest.len() == 1;
+    let declared_at = declared_site(declaration_name_input, rest);
     let written_colonpairs = crate::parser::written_name_colonpairs(
         &declaration_name_input[..declaration_name_input.len() - rest.len()],
     );
@@ -589,6 +590,7 @@ fn my_decl_hoisting<'a>(
         &mut hash_key_constraint,
     )?;
     state.anonymous = anonymous;
+    state.marks.declared_at = declared_at;
     if let Some(written) = written_colonpairs {
         state.marks.name_colonpairs = Some(written.into());
     }
@@ -1085,4 +1087,17 @@ fn with_same_line_modifier(apply_modifier: bool, (rest, stmt): (&str, Stmt)) -> 
         return crate::parser::stmt::modifier::parse_statement_modifier(rest, stmt);
     }
     Ok((rest, stmt))
+}
+
+/// The place of the declared name written between `name` and `rest`, two
+/// tails of the unit's source.
+// Cost: O(1).
+pub(in crate::parser::stmt) fn declared_site(
+    name: &str,
+    rest: &str,
+) -> crate::ast::var_marks::DeclSite {
+    crate::ast::var_marks::DeclSite {
+        at: crate::parser::primary::source_span(name, rest).to,
+        worries: !crate::parser::stmt::simple::worries_suppressed(),
+    }
 }

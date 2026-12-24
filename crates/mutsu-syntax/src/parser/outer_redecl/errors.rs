@@ -24,7 +24,59 @@ pub fn scope_diagnostic_error(diag: ScopeDiagnostic) -> ParseFailure {
         ScopeDiagnostic::HeredocAmbiguousName(symbol, line) => {
             build_heredoc_error("X::Syntax::Heredoc::AmbiguousName", &symbol, line)
         }
+        ScopeDiagnostic::LiteralType(literal) => build_literal_type_error(*literal),
+        ScopeDiagnostic::RedeclaredSymbol(symbol, line) => {
+            let message = format!("Redeclaration of symbol '{symbol}'.");
+            build_redeclaration_error(&symbol, "symbol", message, line)
+        }
+        ScopeDiagnostic::RedeclaredRoutine(name, line) => {
+            let message =
+                format!("Redeclaration of routine '{name}'. Did you mean to declare a multi-sub?");
+            build_redeclaration_error(&name, "routine", message, line)
+        }
     }
+}
+
+/// Build the `X::Syntax::Number::LiteralType` rakudo raises for a number whose
+/// variable is of another numeric type.
+fn build_literal_type_error(literal: super::literal_type::MistypedLiteral) -> ParseFailure {
+    use crate::ast::compile_error::{CompileError, ErrAttr, ErrAttrs};
+    let mut attrs = ErrAttrs::new();
+    let vartype = crate::symbol::Symbol::intern(&literal.vartype);
+    attrs.insert("varname", ErrAttr::str(literal.varname));
+    attrs.insert("vartype", ErrAttr::package(vartype));
+    attrs.insert("value", ErrAttr::Lit(literal.value));
+    attrs.insert("suggestiontype", ErrAttr::str(literal.suggestiontype));
+    attrs.insert("native", ErrAttr::int(literal.native));
+    attrs.insert("message", ErrAttr::str(literal.message.clone()));
+    let mut err = ParseFailure::new(literal.message);
+    err.set_code(Some(RuntimeErrorCode::ParseGeneric));
+    if literal.line > 0 {
+        attrs.insert("line", ErrAttr::int(literal.line));
+        err.set_line(Some(literal.line as usize));
+    }
+    let class = crate::symbol::Symbol::intern("X::Syntax::Number::LiteralType");
+    err.exception = Some(Box::new(CompileError::make_instance(class, attrs)));
+    err
+}
+
+/// Build the `X::Redeclaration` rakudo raises for a name its scope has already;
+/// `what` is the kind of name.
+fn build_redeclaration_error(symbol: &str, what: &str, message: String, line: i64) -> ParseFailure {
+    use crate::ast::compile_error::{CompileError, ErrAttr, ErrAttrs};
+    let mut attrs = ErrAttrs::new();
+    attrs.insert("symbol", ErrAttr::str(symbol.to_string()));
+    attrs.insert("what", ErrAttr::str(what.to_string()));
+    attrs.insert("message", ErrAttr::str(message.clone()));
+    let mut err = ParseFailure::new(message);
+    err.set_code(Some(RuntimeErrorCode::ParseGeneric));
+    if line > 0 {
+        attrs.insert("line", ErrAttr::int(line));
+        err.set_line(Some(line as usize));
+    }
+    let class = crate::symbol::Symbol::intern("X::Redeclaration");
+    err.exception = Some(Box::new(CompileError::make_instance(class, attrs)));
+    err
 }
 
 /// The message of a `:=` whose left side names no container.
