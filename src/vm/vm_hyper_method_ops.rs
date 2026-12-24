@@ -1554,9 +1554,7 @@ impl Interpreter {
         call_args.extend_from_slice(extra_args);
         let result = self.vm_call_on_value(callable.clone(), call_args, None);
         match modifier {
-            Some("?") => {
-                Ok(result.unwrap_or_else(|_| Value::package(crate::symbol::wk::any())))
-            }
+            Some("?") => Ok(result.unwrap_or_else(|_| Value::package(crate::symbol::wk::any()))),
             Some("+") => Ok(iterable_instance_list(vec![result?])),
             Some("*") => Ok(iterable_instance_list(result.into_iter().collect())),
             _ => result,

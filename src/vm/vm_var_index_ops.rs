@@ -3516,7 +3516,12 @@ impl Interpreter {
                     match i {
                         Some(i) if i >= 0 => {
                             if let Some((start, end, _excl_start, excl_end)) = range_params(range) {
-                                int_range_element(range, start, int_range_last(range, end, excl_end), i)
+                                int_range_element(
+                                    range,
+                                    start,
+                                    int_range_last(range, end, excl_end),
+                                    i,
+                                )
                             } else {
                                 let items = crate::runtime::utils::value_to_list(range);
                                 items.get(i as usize).cloned().unwrap_or(Value::NIL)
@@ -3531,7 +3536,11 @@ impl Interpreter {
                 let range = &target;
                 if let Some((start, end, _excl_start, excl_end)) = range_params(range) {
                     let last = int_range_last(range, end, excl_end);
-                    Value::array((a..b).map(|i| int_range_element(range, start, last, i)).collect())
+                    Value::array(
+                        (a..b)
+                            .map(|i| int_range_element(range, start, last, i))
+                            .collect(),
+                    )
                 } else {
                     // value_to_list fallback (string/degenerate ranges). An
                     // out-of-bounds index yields Nil, matching raku:
