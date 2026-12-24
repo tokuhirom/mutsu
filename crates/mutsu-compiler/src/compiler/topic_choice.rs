@@ -142,17 +142,44 @@ impl Compiler {
         Self::topic_choice(topic).is_some()
     }
 
+    /// Whether an operand the `for` source or list item `expr` may answer has
+    /// provably no container (`$k // 3`), so an `is rw` parameter refuses it.
+    // Cost: O(a), a = operands of the choice.
+    pub(super) fn choice_has_bare_operand(expr: &Expr) -> bool {
+        let mut pending = Vec::new();
+        pending.extend(super::container_choice::Choice::of(expr));
+        while let Some(choice) = pending.pop() {
+            for arm in choice.arms() {
+                match super::container_choice::Choice::of(arm) {
+                    Some(nested) => pending.push(nested),
+                    None if matches!(arm.peel_parens(), Expr::Literal(_)) => return true,
+                    None => {}
+                }
+            }
+        }
+        false
+    }
+
     /// Tag (or clear the tag for) the operand a choice branch just left on
     /// the stack.
     // Cost: O(|name|).
     fn emit_choice_branch_tag(&mut self, operand: &Expr, as_item: bool) {
+        let source = Self::choice_operand_source(operand);
         if as_item {
-            // A `for` source: the operand is the loop's one item, as `for $c`
-            // iterates `$c` once whatever it holds.
-            self.code.emit(OpCode::Itemize);
-            self.code.emit(OpCode::MakeArray(1));
+            // A `for` source: a scalar is the loop's one item, as `for $c`
+            // iterates `$c` once whatever it holds; an array, a list or a
+            // call's result is iterated.
+            if source.is_some() || matches!(operand.peel_parens(), Expr::Var(_)) {
+                self.code.emit(OpCode::Itemize);
+                self.code.emit(OpCode::MakeArrayOfRefs(1));
+            } else if let Some(name) = Self::for_iterable_source_name(operand.peel_parens()) {
+                let slot = self.local_map.get(name.as_str()).copied();
+                let name_idx = self.code.add_constant(Value::str(name));
+                self.code.emit(OpCode::TagContainerRef(name_idx, slot));
+                return;
+            }
         }
-        match Self::choice_operand_source(operand) {
+        match source {
             Some(name) => {
                 let slot = self.local_map.get(name).copied();
                 let name_idx = self.code.add_constant(Value::str(name.to_string()));

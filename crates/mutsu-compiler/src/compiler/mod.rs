@@ -4861,9 +4861,9 @@ impl Compiler {
         }
     }
 
-    /// The name by-name readers find the variable `name` under. A
-    /// multi-parameter `for` loop binds its parameters to fresh hidden
-    /// `__mutsu_for_mparam_N` slots, while a `WrapVarRef` tag or an argument
+    /// The name by-name readers find the variable `name` under. A `for` loop
+    /// binds its parameters to fresh hidden slots (`__mutsu_for_param_N`,
+    /// `__mutsu_for_mparam_N`), while a `WrapVarRef` tag or an argument
     /// source named the declared spelling. A reader that resolved that
     /// spelling by name found another slot of the chunk -- a later loop's
     /// `$name`, or a later `my $name` -- and bound its unset value:
@@ -4874,7 +4874,7 @@ impl Compiler {
         if let Some(&slot) = self.local_map.get(name)
             && let Some(hidden) = self.code.locals.get(slot as usize)
             && hidden != name
-            && hidden.starts_with("__mutsu_for_mparam_")
+            && crate::binding_desc::is_hidden_for_param(hidden)
         {
             return std::borrow::Cow::Owned(hidden.clone());
         }
@@ -5876,7 +5876,9 @@ impl Compiler {
             iterable = expr.peel_parens();
         }
         matches!(iterable, Expr::ArrayLiteral(items)
-            if items.iter().any(Self::list_literal_item_is_bare))
+        if items.iter().any(|item| {
+            Self::list_literal_item_is_bare(item) || Self::choice_has_bare_operand(item)
+        }))
     }
 
     /// Whether one ITEM of a list literal is provably not a `Scalar` container
@@ -6033,6 +6035,30 @@ impl Compiler {
                 && *name == crate::sym!("list")
                 && matches!(target.as_ref(), Expr::Var(_))
         )
+    }
+
+    /// What the loop does with a `Failure` its iterable evaluates to.
+    // Cost: O(d), d = parentheses around the iterable.
+    fn for_failed_source(&self, iterable: &Expr) -> crate::opcode::FailedSource {
+        use crate::opcode::FailedSource;
+        use crate::token_kind::TokenKind;
+        match iterable.peel_parens() {
+            // These answer one of their operands, container included.
+            Expr::Binary {
+                op: TokenKind::AndAnd | TokenKind::OrOr | TokenKind::SlashSlash,
+                ..
+            } => FailedSource::IsItem,
+            // A sigilless variable may stand for a container.
+            Expr::BareWord(name) if self.names_sigilless_binding(name) => FailedSource::IsItem,
+            Expr::Call { .. }
+            | Expr::BareWord(_)
+            | Expr::Unary { .. }
+            | Expr::Binary { .. }
+            | Expr::CallOn { .. } => FailedSource::Throws,
+            Expr::MethodCall { name, .. } if *name != crate::sym!("item") => FailedSource::Throws,
+            Expr::Index { .. } | Expr::SymbolicDeref { .. } => FailedSource::ThrowsIfMissing,
+            _ => FailedSource::IsItem,
+        }
     }
 
     /// Check if the for-loop iterable involves a `.reverse` call on a container.

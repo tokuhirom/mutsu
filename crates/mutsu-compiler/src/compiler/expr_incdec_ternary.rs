@@ -18,12 +18,21 @@ impl Compiler {
         op: TokenKind,
         postfix: bool,
     ) -> bool {
-        if matches!(
+        let is_dynamic_entry = matches!(
             expr.peel_parens(),
-            Expr::SymbolicDerefAssign { .. } | Expr::LvalueCall { .. }
-        ) && let Some(source) = self.symbolic_container_source(expr)
+            Expr::Index { target, .. }
+                if matches!(target.as_ref(), Expr::PseudoStash(stash) if stash == "DYNAMIC::")
+        );
+        if (is_dynamic_entry
+            || matches!(
+                expr.peel_parens(),
+                Expr::SymbolicDerefAssign { .. }
+                    | Expr::LvalueCall { .. }
+                    | Expr::CompoundAssign { .. }
+            ))
+            && let Some(source) = self.symbolic_container_source(expr)
         {
-            // `($::($n) = 4)++`, `(($c ?? $a !! $b) = 4)++`
+            // `DYNAMIC::{$k}++`, `($::($n) = 4)++`, `(($c ?? $a !! $b) = 4)++`, `($k //= 3)++`
             self.compile_expr(&Self::incdec_of(Box::new(source), &op, postfix));
             return true;
         }
@@ -54,11 +63,83 @@ impl Compiler {
             self.compile_expr(&Self::incdec_of(Box::new(element), &op, postfix));
             return true;
         }
+        // `($k // 3)++`: a left operand that is no variable is refused below.
+        if matches!(expr.peel_parens(), Expr::Binary { left, .. } if Self::choice_reads_twice(left))
+            && self.compile_container_choice(expr, |c, arm| {
+                c.compile_expr(&Self::incdec_of(
+                    Box::new(arm.peel_parens().clone()),
+                    &op,
+                    postfix,
+                ));
+            })
+        {
+            return true;
+        }
+        // `($o.attr // 3)++`: the accessor is called once, so the container
+        // chosen gets a name.
+        if matches!(expr.peel_parens(), Expr::Binary { .. }) && self.is_container_choice(expr) {
+            self.compile_with_chosen(expr, |chosen| {
+                Self::incdec_of(Box::new(chosen), &op, postfix)
+            });
+            return true;
+        }
         let Some(desugared) = Self::distribute_incdec(expr.peel_parens(), &op, postfix) else {
             return false;
         };
         self.compile_expr(&desugared);
         true
+    }
+
+    /// Compile what `used` makes of a variable bound to the container the
+    /// conditional `choice` chooses.
+    // Cost: O(n), n = nodes of the conditional and of what `used` makes.
+    pub(super) fn compile_with_chosen(&mut self, choice: &Expr, used: impl FnOnce(Expr) -> Expr) {
+        let name = Self::next_incdec_temp("chosen");
+        let mut decl = Self::incdec_temp_decl(&name, choice.clone());
+        if let Stmt::VarDecl {
+            bind,
+            has_initializer,
+            ..
+        } = &mut decl
+        {
+            *bind = Some(crate::ast::bind_decl::BindKind::Scalar);
+            *has_initializer = false;
+        }
+        self.compile_expr(&Expr::desugar_block(vec![
+            crate::ast::var_marks::with_bound_mark(decl),
+            Stmt::Expr(used(Expr::Var(name))),
+        ]));
+    }
+
+    /// A temporary's name, unique per compile so a nested form cannot capture
+    /// an outer one's.
+    // Cost: O(1).
+    fn next_incdec_temp(what: &str) -> String {
+        static NEXT_TEMP: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let id = NEXT_TEMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        format!("__mutsu_incdec_{what}_{id}")
+    }
+
+    /// `my $name = expr`.
+    // Cost: O(1).
+    fn incdec_temp_decl(name: &str, expr: Expr) -> Stmt {
+        Stmt::VarDecl {
+            marks: Default::default(),
+            anonymous: true,
+            name: name.to_string(),
+            expr,
+            type_constraint: None,
+            is_state: false,
+            is_our: false,
+            is_dynamic: false,
+            is_export: false,
+            export_tags: Vec::new(),
+            custom_traits: Vec::new(),
+            has_initializer: true,
+            constant: None,
+            bind: None,
+            where_constraint: None,
+        }
     }
 
     /// The scalar a bind expression names: `($x := EXPR)`, `(my $x := EXPR)`
@@ -113,29 +194,11 @@ impl Compiler {
         // A literal subscript (`%h<k>`, `@a[0]`) reads the same twice; any
         // other is bound once to a temporary, unique per compile so a nested
         // form cannot capture an outer one's.
-        static NEXT_TEMP: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let (index_expr, decl) = if matches!(index.as_ref(), Expr::Literal(_)) {
             (index.as_ref().clone(), None)
         } else {
-            let id = NEXT_TEMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let name = format!("__mutsu_incdec_index_{id}");
-            let decl = Stmt::VarDecl {
-                marks: Default::default(),
-                anonymous: true,
-                name: name.clone(),
-                expr: index.as_ref().clone(),
-                type_constraint: None,
-                is_state: false,
-                is_our: false,
-                is_dynamic: false,
-                is_export: false,
-                export_tags: Vec::new(),
-                custom_traits: Vec::new(),
-                has_initializer: true,
-                constant: None,
-                bind: None,
-                where_constraint: None,
-            };
+            let name = Self::next_incdec_temp("index");
+            let decl = Self::incdec_temp_decl(&name, index.as_ref().clone());
             (Expr::Var(name), Some(decl))
         };
         let assign = Expr::IndexAssign {

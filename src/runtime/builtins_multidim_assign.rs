@@ -8,12 +8,66 @@ impl Interpreter {
 
 
 
+    /// `$obj.a{1} = v` on an Array and `$obj.h[1] = v` on a Hash, whose
+    /// subscript is of the other kind: an Array does no Associative, and a Hash
+    /// is the one element of itself, so index 0 assigns the attribute. `None`
+    /// for a store the container takes.
+    // Cost: O(1), besides the assignment for index 0.
+    fn store_under_other_subscript(
+        &mut self,
+        call: &crate::lvalue_call_values::ValueIndexAssignMethodArgs<'_>,
+        current: &Value,
+        index: &Value,
+        value: &Value,
+        positional: bool,
+    ) -> Option<Result<Value, RuntimeError>> {
+        let held = current.deref_container();
+        let held = held.descalarize();
+        if !positional {
+            let is_array = matches!(held.view(), ValueView::Array(..));
+            return if is_array {
+                self.scalar_subscript_protocol_error(held, false).map(Err)
+            } else {
+                None
+            };
+        }
+        let ValueView::Int(at) = index.view() else {
+            return None;
+        };
+        if !Self::holds_keyed_container(held) {
+            return None;
+        }
+        if at != 0 {
+            return Some(Err(RuntimeError::out_of_range("Index", index.clone(), "0..0")));
+        }
+        Some(self.assign_accessor_itself(call, value))
+    }
+
+    /// `$obj.a = value` for the accessor of an element store.
+    // Cost: O(a) besides the assignment, a = the accessor's arguments.
+    fn assign_accessor_itself(
+        &mut self,
+        call: &crate::lvalue_call_values::ValueIndexAssignMethodArgs<'_>,
+        value: &Value,
+    ) -> Result<Value, RuntimeError> {
+        let args = [
+            call.invocant.clone(),
+            call.method.clone(),
+            call.method_args.cloned().unwrap_or_else(|| Value::real_array(Vec::new())),
+            value.clone(),
+            call.target_var.clone(),
+        ];
+        self.builtin_assign_method_lvalue(&args)
+    }
+
     /// Handle `$obj.method<key> = value` — index assignment through a method accessor.
     /// Gets the current container (hash/array) via the accessor, modifies it, writes back.
+    /// `positional` tells whether the subscript was written with `[ ]`.
     // Cost: O(n + t), n = copied aggregate elements, t = key validation/coercion cost.
     pub(super) fn builtin_index_assign_method_lvalue(
         &mut self,
         args: &[Value],
+        positional: bool,
     ) -> Result<Value, RuntimeError> {
         if let Some(stored) = self.try_accessor_hash_elem_store_lane(args) {
             return stored;
@@ -31,7 +85,7 @@ impl Interpreter {
         let method = call.method.to_string_value();
         let method_args = Self::sub_call_args_from_value(call.method_args);
         if let Some(keys) = crate::runtime::builtins_method_lvalue_slice::method_lvalue_slice_keys(call.index) {
-            return self.index_assign_method_lvalue_slice(args, call.index_pos, keys);
+            return self.index_assign_method_lvalue_slice(args, call.index_pos, keys, positional);
         }
         let index = call.index.clone();
         let raw_value = call.value.clone();
@@ -144,7 +198,7 @@ impl Interpreter {
             // the element store autovivifies one and STOREs it through the
             // Proxy, then writes into what the Proxy now holds.
             if !is_bind && (matches!(fetched.view(), ValueView::Package(_)) || fetched.is_nil()) {
-                let fresh = if matches!(index.view(), ValueView::Int(_)) {
+                let fresh = if positional {
                     Value::real_array(Vec::new())
                 } else {
                     Value::hash(crate::value::ValueMap::default())
@@ -172,15 +226,21 @@ impl Interpreter {
                 &index,
             ));
         }
+        if !is_bind
+            && let Some(done) =
+                self.store_under_other_subscript(&call, &current, &index, &value, positional)
+        {
+            return done;
+        }
         // `$p.a[*-1] = v`: an index that depends on the number of elements
         // is known only now. `*` and an open Range name several elements.
         let index = self.length_relative_store_index(index, &current);
         if let Some(keys) = crate::runtime::builtins_method_lvalue_slice::method_lvalue_slice_keys(&index) {
-            return self.index_assign_method_lvalue_slice(args, call.index_pos, keys);
+            return self.index_assign_method_lvalue_slice(args, call.index_pos, keys, positional);
         }
         // A Slip's element is stored to through its own container, or refused.
         if !is_bind
-            && matches!(index.view(), ValueView::Int(_))
+            && positional
             && let Some(stored) = crate::vm::vm_slip_element_store::store_into_slip(
                 &current,
                 &index.to_string_value(),
@@ -196,7 +256,7 @@ impl Interpreter {
             && let Some(existing) = Self::existing_element_container(
                 &current,
                 &index,
-                matches!(index.view(), ValueView::Int(_)),
+                positional,
             )
             && matches!(existing.view(), ValueView::Proxy { storer, .. } if !storer.is_nil())
         {
@@ -231,23 +291,28 @@ impl Interpreter {
         // An object that implements the subscript protocol itself (a class
         // with its own ASSIGN-POS, a `CArray[T]` mixin) takes the store through
         // it, as rakudo does; the accessor's container paths below would
-        // replace it with a fresh aggregate. The bracket form is not passed
-        // down, so an Int index is the positional one.
+        // replace it with a fresh aggregate.
         if !is_bind
             && let Some(result) = self.assign_through_object_location(
                 &current,
                 &index,
                 &value,
-                matches!(index.view(), ValueView::Int(_)),
+                positional,
             )
         {
             result?;
             return Ok(value);
         }
+        if !is_bind && crate::runtime::buf_elements::is_buffer_with_elements(
+            current.deref_container().descalarize(),
+        ) && let Some(stored) = self.store_into_plain_value(&current, &index, &value, positional)
+        {
+            return stored;
+        }
         // A hash-entry location (vivified when empty) is stored into in place
         // (#11355); see `rw_location_container`.
         let (current, in_place) =
-            Self::rw_location_container(current, matches!(index.view(), ValueView::Int(_)));
+            Self::rw_location_container(current, positional);
         // Slice 2a: the accessor may return a shared `ContainerRef` cell (e.g. a
         // Pair value aliasing a `=`-array-shared scalar `my $a = @src`). Deref it
         // for the element modify; the shared-Arc propagation below
@@ -269,7 +334,6 @@ impl Interpreter {
         let current = if is_bind {
             current
         } else {
-            let positional = matches!(index.view(), ValueView::Int(_) | ValueView::Sub(_));
             self.vivify_accessor_container(&target, &method, &method_args, &current, positional)?
                 .map_or(current, deref_lvalue_value)
         };
@@ -302,7 +366,6 @@ impl Interpreter {
         // on). Falling through instead found neither a Hash nor an Array to
         // store into, reported success, and wrote a detached `Any` back over the
         // caller's variable.
-        let index_is_positional = matches!(index.view(), ValueView::Int(_));
         let index_key = match index.view() {
             ValueView::Array(items, _) if items.len() == 1 => items[0].to_string_value(),
             ValueView::Seq(items) if items.len() == 1 => items[0].to_string_value(),
@@ -324,7 +387,7 @@ impl Interpreter {
         };
         if let Some(err) = Self::pair_subscript_store_refusal(
             &current,
-            index_is_positional,
+            positional,
             Some(index_key.as_str()),
         ) {
             return Err(err);
@@ -333,7 +396,7 @@ impl Interpreter {
         // real container, so the subscript addresses it and rakudo STOREs into
         // it (`Crane::At.at($root, @path){$step} = $value` landing on a
         // colonpair chain's leaf array, which is every nested `Crane.add`).
-        if !index_is_positional
+        if !positional
             && let Some(aggregate) =
                 Self::pair_subscript_aggregate(&current, Some(index_key.as_str()))
         {
@@ -427,12 +490,9 @@ impl Interpreter {
         // as a plain container. Instance-internal mutation travels through
         // the shared attribute cell, so no write-back is needed.
         if let ValueView::Instance { class_name, .. } = current.view() {
-            // An Int index may be either bracket (`[1]` or `{1}`), so the other
-            // protocol method stands in when the preferred one is absent; any
-            // other index is an associative subscript (`<k>`, `{"k"}`) and
-            // never reaches `ASSIGN-POS` -- Red's ColumnMethods has an
-            // ASSIGN-POS and serves `<k>` through AT-KEY.
-            let (primary, secondary) = if matches!(index.view(), ValueView::Int(_)) {
+            // `<k>` never reaches `ASSIGN-POS`: Red's ColumnMethods has one
+            // and serves `<k>` through AT-KEY.
+            let (primary, secondary) = if positional {
                 ("ASSIGN-POS", Some("ASSIGN-KEY"))
             } else {
                 ("ASSIGN-KEY", None)
@@ -475,7 +535,7 @@ impl Interpreter {
             // accessor is one raku refuses to assign through anyway, so calling
             // it here would add a side effect for nothing.
             if let Some(accessor) =
-                self.object_subscript_accessor(&current, matches!(index.view(), ValueView::Int(_)))
+                self.object_subscript_accessor(&current, positional)
                 && self
                     .resolve_method(&cn, accessor, std::slice::from_ref(&idx_arg), &current)?
                     .is_some_and(|def| Self::method_is_rw_capable(&def))
@@ -765,7 +825,7 @@ impl Interpreter {
         // A method handing back a `Seq` (`$s.comb[0] = 1`): its element is
         // written through the container it is, or refused itself.
         if (plain_receiver || matches!(target.view(), ValueView::Instance { .. }))
-            && index_is_positional
+            && positional
             && !is_bind
             && matches!(current.view(), ValueView::Seq(_))
         {
@@ -790,9 +850,18 @@ impl Interpreter {
         // An instance's accessor (an rw attribute, or an rw method's location)
         // holding such a value is refused the same way (#11653).
         if (plain_receiver || matches!(target.view(), ValueView::Instance { .. }))
-            && let Some(err) = self.scalar_subscript_protocol_error(&current, index_is_positional)
+            && let Some(err) = self.scalar_subscript_protocol_error(&current, positional)
         {
-            return Err(err);
+            return match index.view() {
+                // Index 0 of a scalar is the container that holds it.
+                ValueView::Int(0) if positional && !is_bind => {
+                    self.assign_accessor_itself(&call, &value)
+                }
+                ValueView::Int(_) if positional && !is_bind => {
+                    Err(RuntimeError::out_of_range("Index", index.clone(), "0..0"))
+                }
+                _ => Err(err),
+            };
         }
 
         // The accessor handed back the attribute's own container: store into
@@ -898,7 +967,7 @@ impl Interpreter {
                 // Hash into it, as rakudo does, and the setter below installs
                 // it (#11653). A non-rw accessor refuses that write-back.
                 _ if current.is_nil() || current.is_any_type_object() => {
-                    if index_is_positional {
+                    if positional {
                         let idx = crate::runtime::to_int(&index).max(0) as usize;
                         let mut items = vec![Value::package(crate::symbol::wk::any()); idx];
                         items.push(effective_value.clone());

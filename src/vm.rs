@@ -591,6 +591,7 @@ mod vm_nested_quanthash_store;
 mod vm_optional_miss;
 mod vm_outer_frame_vars;
 mod vm_pair_accessor_lane;
+mod vm_plain_value_element_store;
 mod vm_positional_subclass_producers;
 mod vm_refused_element;
 mod vm_topic_read_gate;

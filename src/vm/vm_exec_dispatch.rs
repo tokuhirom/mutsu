@@ -3464,18 +3464,27 @@ impl Interpreter {
                     *ip += 1;
                     return Ok(());
                 }
+                // A conditional's arm (`v => (c ?? $x !! 0)`) jumps to the op
+                // that takes what it chose.
+                let mut next = *ip + 1;
+                while let Some(OpCode::Jump(target)) = code.ops.get(next)
+                    && let Ok(target) = usize::try_from(*target)
+                    && target > next
+                {
+                    next = target;
+                }
                 // The value of a named argument `:$x`: the next op turns the
                 // VarRef into the variable's cell, so no binder reads the
                 // declared type it would otherwise carry (#19399).
                 let named_arg = matches!(
-                    code.ops.get(*ip + 1),
+                    code.ops.get(next),
                     Some(OpCode::MakeNamedArg {
                         readonly: false,
                         ..
                     })
                 );
                 let captures_topic = matches!(
-                    code.ops.get(*ip + 1),
+                    code.ops.get(next),
                     Some(
                         OpCode::MakePair
                             | OpCode::MakeNamedArg {
@@ -3491,7 +3500,7 @@ impl Interpreter {
                 // still needs its element cell, even though the mark has not
                 // executed yet (#19738).
                 let scalar_bind_source = matches!(
-                    code.ops.get(*ip + 1..*ip + 4),
+                    code.ops.get(next..next + 3),
                     Some([
                         OpCode::MarkBindContext,
                         OpCode::MarkVarDeclContext,

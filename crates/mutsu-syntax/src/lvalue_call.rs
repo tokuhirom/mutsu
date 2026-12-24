@@ -30,8 +30,7 @@ pub const ASSIGN_CALLABLE: &str = "__mutsu_assign_callable_lvalue";
 pub const INCDEC_NAMED_SUB: &str = "__mutsu_incdec_named_sub_lvalue";
 /// `$obj.method(...)[$i] = $v`.
 pub const INDEX_ASSIGN_METHOD: &str = "__mutsu_index_assign_method_lvalue";
-/// [`INDEX_ASSIGN_METHOD`] written with `[ ]` and an index that is no integer
-/// literal: the index is converted to the `Int` it names first.
+/// [`INDEX_ASSIGN_METHOD`] written with `[ ]`.
 pub const INDEX_ASSIGN_METHOD_POS: &str = "__mutsu_index_assign_method_pos_lvalue";
 /// `$obj.method(...)[$i]:delete`.
 pub const INDEX_DELETE_METHOD: &str = "__mutsu_index_delete_method_lvalue";
@@ -184,8 +183,7 @@ pub fn index_assign_method(
     value: Expr,
     writeback: String,
 ) -> Expr {
-    let names_int = matches!(&index, Expr::Literal(lit) if lit.as_int().is_some());
-    let form = if is_positional && !names_int {
+    let form = if is_positional {
         LvalueCallForm::IndexAssignMethodPos
     } else {
         LvalueCallForm::IndexAssignMethod
