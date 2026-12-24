@@ -155,6 +155,18 @@ impl ProcessStash {
         self.0.populated.store(true, Ordering::Relaxed);
     }
 
+    /// Take `key` out of the process stash (`PROCESS::<$x>:delete`).
+    // Cost: O(|key|), one hash probe under the write lock.
+    pub(crate) fn remove(&self, key: &str) {
+        if self.is_populated() {
+            self.0
+                .entries
+                .write()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(key);
+        }
+    }
+
     /// Store `value` into the container `key` is bound to (`PROCESS::<$x> :=
     /// $var`), leaving the binding itself in place. `false` when `key` holds
     /// a plain value (or is unpublished), which the caller then replaces.

@@ -240,6 +240,13 @@ impl Interpreter {
                 .or_else(|| self.env().get_sym(code.const_sym(name_idx)).cloned())
         {
             self.refuse_keyless_delete(&target)?;
+            if let Some(index) = self.stack.last().cloned()
+                && let Some(answer) = self.delete_from_stash(&target, &index)
+            {
+                self.stack.pop();
+                self.stack.push(answer?);
+                return Ok(());
+            }
         }
         // A whole-container `:=` bound variable (`my %g := %h`) holds a shared
         // `ContainerRef` cell. The delete logic operates on plain Hash/Array

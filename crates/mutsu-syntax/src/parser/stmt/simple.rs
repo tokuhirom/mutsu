@@ -129,11 +129,12 @@ pub(in crate::parser) use compile_consts::{
     enable_experimental_will_complain, experimental_cached_enabled,
     experimental_will_complain_enabled, finish_block_anon_states, is_test_assertion_callable,
     lookup_compile_time_constant, lookup_enum_value_text, lookup_export_tag_constant,
-    lookup_int_constant, lookup_operator_constant, lookup_static_list_constant,
-    mark_current_scope_routine_body, mark_current_scope_self_available, pop_scope,
-    prepend_anon_state_decls, push_scope, push_scope_without_params, quoted_newline,
-    record_anon_state_name, register_compile_time_constant, register_enum_value_text,
-    register_export_tag_constant, register_int_constant, register_loaded_use_exports,
+    lookup_int_constant, lookup_literal_constant, lookup_operator_constant,
+    lookup_static_list_constant, mark_current_scope_routine_body,
+    mark_current_scope_self_available, pop_scope, prepend_anon_state_decls, push_scope,
+    push_scope_without_params, quoted_newline, record_anon_state_name,
+    register_compile_time_constant, register_enum_value_text, register_export_tag_constant,
+    register_int_constant, register_literal_constant, register_loaded_use_exports,
     register_operator_constant, register_static_list_constant, register_use_exports,
     register_use_exports_deferring_routines, restore_worries, self_available, set_quoted_newline,
     set_trace_pragma, suppress_worries, trace_pragma_active, truncate_current_scope_anon_states,
@@ -276,6 +277,8 @@ pub(in crate::parser) struct LexicalScope {
     /// Constants with an integer value (`constant N = 3`): name → value, which
     /// the colon pair of an extended name (`sub a:x(N * 2)`) may compute with.
     int_constants: HashMap<String, i64>,
+    /// Term constants whose value is a literal, by name.
+    literal_constants: HashMap<String, crate::ast::Literal>,
     /// Constants whose value is a list of colon pairs (`constant TAGS =
     /// |(:a, :b)`): name → the pair keys, for an `is export(TAGS)` trait.
     export_tag_constants: HashMap<String, Vec<String>>,

@@ -161,7 +161,8 @@ impl OpCode {
             | OpCode::MakeLambda(..)
             | OpCode::MakeBlockClosure(..)
             | OpCode::CaptureNestedMethodEnv(..)
-            | OpCode::BoxOuterRef { .. } => FrameOpClass::Closure,
+            | OpCode::BoxOuterRef { .. }
+            | OpCode::ShareLaterDecl { .. } => FrameOpClass::Closure,
             OpCode::SetTopic
             | OpCode::GetGivenPointyTopic
             | OpCode::SaveTopic

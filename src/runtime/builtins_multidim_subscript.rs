@@ -495,6 +495,7 @@ impl Interpreter {
         // promoting a slot in it would be invisible to the source.
         let mut target_is_real_hash = assoc_instance.is_none();
         let mut quanthash_source: Option<Value> = None;
+        let mut stash_source: Option<Value> = None;
         let target = match target.view() {
             ValueView::Instance {
                 class_name,
@@ -506,6 +507,7 @@ impl Interpreter {
                 // adverb path so `EXPORT::TAG::{...}:p` can return the same
                 // key/value pairs as a real hash.
                 target_is_real_hash = false;
+                stash_source = Some(target.clone());
                 match attributes.as_map().get(crate::sym!("symbols")).map(Value::view) {
                     Some(ValueView::Hash(symbols)) => Value::hash((**symbols).clone()),
                     _ => Value::hash(ValueMap::default()),
@@ -931,6 +933,12 @@ impl Interpreter {
         if delete_after && let Some(inst) = assoc_instance.as_ref() {
             for idx in &indices {
                 self.call_method_with_values(inst.clone(), "DELETE-KEY", vec![idx.clone()])?;
+            }
+        } else if delete_after && let Some(stash) = stash_source {
+            for idx in &indices {
+                if let Some(removed) = self.delete_from_stash(&stash, idx) {
+                    removed?;
+                }
             }
         } else if delete_after && let Some(source) = quanthash_source {
             // `$qh{...}:delete:k` and friends: the rows above were read from the
