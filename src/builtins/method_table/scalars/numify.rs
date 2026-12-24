@@ -121,5 +121,4 @@ pub(crate) fn numify_str(s: &str) -> Option<Value> {
         return Some(Value::int(i));
     }
     crate::runtime::str_numeric::parse_raku_str_to_numeric(s)
-        .or_else(|| crate::builtins::methods_0arg::parse_raku_int_from_str(s))
 }

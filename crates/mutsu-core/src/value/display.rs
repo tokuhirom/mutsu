@@ -320,15 +320,15 @@ pub fn tclc_str(s: &str) -> String {
     result
 }
 
-/// Apply wordcase to a string: find words matching `<ident>+ % <[ - ' ]>`
+/// Apply wordcase to a string: find words matching `[<:L> \w*]+ % <[ - ' ]>`
 /// and apply tclc to each word. Non-word characters pass through unchanged.
 pub fn wordcase_str(s: &str) -> String {
     wordcase_with(s, tclc_str)
 }
 
 /// Split `s` into (segment, is_word) runs the way Raku's `wordcase` does: a
-/// "word" starts with an alphabetic/underscore character and may join further
-/// identifiers via `-`/`'`. Non-word characters are returned as their own
+/// "word" starts with a letter (`_` is none, so `_foo` has the word `foo`) and
+/// may join further ones via `-`/`'`. Non-word characters are returned as their own
 /// (segment, false) runs so callers can rebuild the string verbatim.
 pub fn wordcase_segments(s: &str) -> Vec<(String, bool)> {
     let chars: Vec<char> = s.chars().collect();
@@ -337,12 +337,12 @@ pub fn wordcase_segments(s: &str) -> Vec<(String, bool)> {
     let mut i = 0;
     let mut gap_start = 0;
     while i < len {
-        if chars[i].is_alphabetic() || chars[i] == '_' {
+        if chars[i].is_alphabetic() {
             if gap_start < i {
                 segments.push((chars[gap_start..i].iter().collect(), false));
             }
             let word_start = i;
-            // Consume first ident: [alpha|_] \w*
+            // Consume the first letter and the word characters after it
             i += 1;
             while i < len && (chars[i].is_alphanumeric() || chars[i] == '_') {
                 i += 1;
@@ -352,7 +352,7 @@ pub fn wordcase_segments(s: &str) -> Vec<(String, bool)> {
                 if i < len
                     && (chars[i] == '-' || chars[i] == '\'')
                     && i + 1 < len
-                    && (chars[i + 1].is_alphabetic() || chars[i + 1] == '_')
+                    && chars[i + 1].is_alphabetic()
                 {
                     i += 1; // consume separator
                     i += 1; // consume first char of next ident

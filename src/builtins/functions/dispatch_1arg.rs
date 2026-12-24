@@ -252,9 +252,7 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
                     type_name,
                 ))));
             }
-            let mut s = arg.to_string_value();
-            s.pop();
-            Some(Ok(Value::str(s)))
+            Some(crate::builtins::method_table::scalars::str::chop(arg, &[]))
         }
         "trim" => Some(Ok(Value::str(arg.to_string_value().trim().to_string()))),
         "trim-leading" => Some(Ok(Value::str(

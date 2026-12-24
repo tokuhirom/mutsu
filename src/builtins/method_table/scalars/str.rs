@@ -13,7 +13,7 @@
 
 use super::{Handler, MethodRow, RowFlags};
 use crate::builtins::grapheme_index::with_str;
-use crate::value::{RuntimeError, Value, ValueView};
+use crate::value::{RuntimeError, Value};
 
 /// Zero-argument rows owned by `$owner`.
 macro_rules! rows {
@@ -242,51 +242,25 @@ pub(crate) fn chomp(target: &Value, _args: &[Value]) -> Result<Value, RuntimeErr
     Ok(crate::builtins::chomp_value(target))
 }
 
-/// `Str.chop(Int() $n)`: drops the last `$n` characters (all of them when
-/// `$n` is at least the length; none when it is not positive). `$n` is
-/// coerced as `.Int` does: a `Str` is parsed, any other number truncated.
-// Cost: O(n), n = chars of the invocant (result copied).
-fn chop_n(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
-    let mut arg = args.first()?;
-    // An allomorph count reads its number.
-    if let ValueView::Mixin(inner, _) = arg.view() {
-        arg = inner;
-    }
-    let n = match arg.view() {
-        ValueView::Int(i) => i.max(0) as usize,
-        ValueView::BigInt(bi) => {
-            use num_traits::{Signed, ToPrimitive};
-            if bi.is_negative() {
-                0
-            } else {
-                bi.to_usize().unwrap_or(usize::MAX)
-            }
-        }
-        // A plain string coerces like `.Int` (parse an integer literal).
-        ValueView::Str(s) => s.trim().parse::<usize>().unwrap_or(1),
-        // Any other number (Num/Rat/FatRat/allomorph) truncates toward zero:
-        // `.chop(3.6)` chops 3.
-        _ => {
-            let f = arg.to_f64();
-            if f.is_finite() && f > 0.0 {
-                f.trunc() as usize
-            } else {
-                0
-            }
-        }
-    };
-    Some(Ok(with_str(target, |s| {
-        let keep = s.chars().count().saturating_sub(n);
-        Value::str(s.chars().take(keep).collect())
-    })))
+/// `text` without its last `n` characters.
+// Cost: O(k) amortized, k = chars kept, once the grapheme index is cached.
+fn chopped(target: &Value, n: usize) -> Value {
+    crate::builtins::grapheme_index::with_str_index(target, |text, idx| {
+        let keep = idx.len().saturating_sub(n);
+        Value::str_from(&text[..idx.byte_at(text, keep)])
+    })
 }
 
-/// `Str.chop`: drops the last character.
+/// `Str.chop(Int() $n)`: drops the last `$n` characters (all of them when
+/// `$n` is at least the length; none when it is not positive).
+// Cost: O(n), n = chars of the invocant (result copied).
+pub(crate) fn chop_n(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    let count = super::str_numeric::int_argument(args.first()?)?;
+    Some(count.map(|n| chopped(target, usize::try_from(n).unwrap_or(0))))
+}
+
+/// `Str.chop`: drops the last character (`"\r\n"` is one).
 // Cost: O(n), n = chars of the invocant (result copied).
 pub(crate) fn chop(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
-    Ok(with_str(target, |s| {
-        let mut chars = s.chars();
-        chars.next_back();
-        Value::str_from(chars.as_str())
-    }))
+    Ok(chopped(target, 1))
 }

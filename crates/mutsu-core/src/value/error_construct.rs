@@ -707,6 +707,7 @@ impl RuntimeError {
         attrs.insert("what".to_string(), Value::str(what.to_string()));
         attrs.insert("got".to_string(), got);
         attrs.insert("range".to_string(), Value::str(range.to_string()));
+        attrs.insert("comment".to_string(), Value::package(crate::sym!("Any")));
         attrs.insert("message".to_string(), Value::str(msg));
         let ex = Value::make_instance(crate::sym!("X::OutOfRange"), attrs);
         let mut failure_attrs = HashMap::new();

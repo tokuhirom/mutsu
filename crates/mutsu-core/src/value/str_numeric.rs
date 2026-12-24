@@ -44,7 +44,9 @@ pub fn parse_raku_str_to_numeric(input: &str) -> Option<Value> {
 
     // Try generic radix `:base<digits>`
     if body.starts_with(':') {
-        return try_parse_generic_radix(body).map(|v| apply_sign(v, sign));
+        return try_parse_generic_radix(body)
+            .map(|v| apply_sign(v, sign))
+            .or_else(|| try_parse_fraction(body, sign));
     }
 
     // Try multiplicative notation `N*B**K` (e.g., `2*10**3`, `0b1111*10**3`)
@@ -79,11 +81,6 @@ pub fn parse_raku_str_to_numeric(input: &str) -> Option<Value> {
     try_parse_plain_int(body, sign)
 }
 
-/// Inspect a string that failed `parse_raku_str_to_numeric` and classify the
-/// failure the way rakudo's X::Str::Numeric does: returns `(pos, reason)` where
-/// `pos` is the 0-based character index at which parsing stopped and `reason`
-/// is the human-readable explanation. Returns `None` when the string actually
-/// IS a valid number (so callers can treat `None` as "no error").
 /// Escape control characters the way Raku renders them inside an
 /// `X::Str::Numeric.source-indicator` (backspace -> `\b`, tab -> `\t`, ...),
 /// leaving printable characters untouched.
@@ -144,58 +141,17 @@ pub fn build_source_indicator(source: &str, pos: usize) -> String {
     )
 }
 
+/// Inspect a string that failed `parse_raku_str_to_numeric` and classify the
+/// failure the way rakudo's X::Str::Numeric does: returns `(pos, reason)` where
+/// `pos` is the 0-based character index at which parsing stopped and `reason`
+/// is the human-readable explanation. Returns `None` when the string actually
+/// IS a valid number (so callers can treat `None` as "no error").
+// Cost: O(n) after the parse, n = chars of `s`.
 pub fn str_numeric_failure(s: &str) -> Option<(usize, String)> {
     if parse_raku_str_to_numeric(s).is_some() {
         return None;
     }
-    let end = numeric_prefix_end_byte(s);
-    if end == 0 {
-        // Nothing number-like at the front.
-        Some((
-            0,
-            "base-10 number must begin with valid digits or '.'".to_string(),
-        ))
-    } else {
-        // A valid number was parsed but extra non-whitespace follows it.
-        let char_pos = s[..end].chars().count();
-        Some((char_pos, "trailing characters after number".to_string()))
-    }
-}
-
-/// Scan the leading numeric token (skipping leading whitespace) of `s` and
-/// return the byte index just past it, or 0 when the string does not begin with
-/// a number. Handles the common int/decimal/scientific/signed forms; exotic
-/// forms (radix, complex, fractions) are not scanned precisely but still yield a
-/// non-zero prefix when they start with digits, which is enough to distinguish
-/// "trailing characters" from "no leading number".
-fn numeric_prefix_end_byte(s: &str) -> usize {
-    let bytes = s.as_bytes();
-    let n = bytes.len();
-    let mut i = 0;
-    while i < n && (bytes[i] as char).is_ascii_whitespace() {
-        i += 1;
-    }
-    if i < n && (bytes[i] == b'+' || bytes[i] == b'-') {
-        i += 1;
-    }
-    let mut saw_digit = false;
-    while i < n {
-        let c = bytes[i];
-        if c.is_ascii_digit() || c == b'_' {
-            saw_digit = true;
-            i += 1;
-        } else if c == b'.' {
-            i += 1;
-        } else if (c == b'e' || c == b'E') && saw_digit {
-            i += 1;
-            if i < n && (bytes[i] == b'+' || bytes[i] == b'-') {
-                i += 1;
-            }
-        } else {
-            break;
-        }
-    }
-    if saw_digit { i } else { 0 }
+    Some(super::str_numeric_failure::classify(s))
 }
 
 /// Normalize U+2212 MINUS SIGN to ASCII hyphen-minus.
@@ -453,7 +409,10 @@ fn try_parse_generic_radix(body: &str) -> Option<Value> {
     if digits_body.is_empty() {
         return None;
     }
-    if digits_body.starts_with('_') || digits_body.ends_with('_') {
+    if digits_body.starts_with('_') || digits_body.ends_with('_') || digits_body.contains("__") {
+        return None;
+    }
+    if digits_body.ends_with('.') || digits_body.contains(char::is_whitespace) {
         return None;
     }
 
@@ -520,6 +479,22 @@ fn try_parse_fraction(body: &str, sign: i32) -> Option<Value> {
 /// When `allow_sign` is true, the part can have a leading +/- sign.
 fn parse_fraction_part(s: &str, allow_sign: bool) -> Option<(i64, i64)> {
     let (part_sign, body) = if allow_sign { strip_sign(s) } else { (1, s) };
+
+    // A part in a base of its own: `0x1F/2`, `1/:3<12>`.
+    let radix = if body.starts_with(':') {
+        try_parse_generic_radix(body)
+    } else if body.starts_with('0') && body.len() >= 3 {
+        try_parse_0_radix(body)
+    } else {
+        None
+    };
+    if let Some(value) = radix {
+        return match apply_sign(value, part_sign).view() {
+            ValueView::Int(n) => Some((n, 1)),
+            ValueView::Rat(n, d) => Some((n, d)),
+            _ => None,
+        };
+    }
 
     if let Some(dot_pos) = body.find('.') {
         // Decimal part (e.g., "42.15" or "15.45")

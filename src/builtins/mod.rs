@@ -67,29 +67,17 @@ use num_traits::{One, Signed, Zero};
 
 pub(crate) use crate::value::split_lines::split_lines_with_chomp;
 
-/// Remove exactly one trailing newline sequence (\r\n, \n, or \r).
-pub(crate) fn chomp_one(s: &str) -> String {
-    if let Some(stripped) = s.strip_suffix("\r\n") {
-        stripped.to_string()
-    } else if let Some(stripped) = s.strip_suffix('\n') {
-        stripped.to_string()
-    } else if let Some(stripped) = s.strip_suffix('\r') {
-        stripped.to_string()
-    } else {
-        s.to_string()
-    }
-}
-
-/// `chomp` of a value: a plain Str with no trailing line break is returned
+/// `chomp` of a value: a plain Str that ends in no line break is returned
 /// as-is (shared, not copied); anything else is stringified and chomped.
 // Cost: O(1) when nothing is chomped from a plain Str; O(n) otherwise, n = chars.
 pub(crate) fn chomp_value(v: &Value) -> Value {
+    use crate::value::split_lines::without_final_line_break;
     if let Some(s) = v.as_str()
-        && !s.ends_with(['\n', '\r'])
+        && without_final_line_break(s).len() == s.len()
     {
         return v.clone();
     }
-    Value::str(chomp_one(&v.to_string_value()))
+    Value::str_from(without_final_line_break(&v.to_string_value()))
 }
 
 pub(crate) use crate::value::flat::is_infinite_range;

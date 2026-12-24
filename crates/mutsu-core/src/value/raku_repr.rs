@@ -195,7 +195,7 @@ pub fn enum_raku_repr(enum_type: &str, key: &str) -> String {
 pub fn uni_raku_repr(text: &str, form: &str) -> String {
     let codepoints: Vec<String> = text
         .chars()
-        .map(|c| format!("0x{:04X}", c as u32))
+        .map(|c| format!("0x{:04x}", c as u32))
         .collect();
     let suffix = if form.is_empty() {
         String::new()

@@ -51,10 +51,10 @@ fn plain_param(name: &str) -> ParamDef {
 impl Interpreter {
     /// Create a Proxy for `substr-rw` binding over the source variable's shared
     /// cell, which the VM hands over: FETCH returns the current window of the
-    /// cell's string; STORE splices into it. Like rakudo's, the window's length
-    /// follows each STORE: after `$r = "ZZ"` the Proxy spans the two new chars,
-    /// so a later `$r = "W"` replaces both (#9216). The length lives in a
-    /// `ContainerRef` cell both closures capture.
+    /// cell's string; STORE splices into it. Like rakudo's, what STORE replaces
+    /// follows each STORE: after `$r = "ZZ"` it is the two new chars, so a later
+    /// `$r = "W"` replaces both (#9216). That length lives in a `ContainerRef`
+    /// cell the STORE closure captures; FETCH keeps the original one.
     // Cost: O(n), n = chars of the variable's string (the window is resolved
     // against it once).
     pub(crate) fn make_substr_rw_proxy(
@@ -131,6 +131,11 @@ impl Interpreter {
         env.insert(LEN_VAR.to_string(), Value::int(len as i64).into_container_ref());
         env.insert(START_VAR.to_string(), Value::int(start as i64));
         env.insert(TARGET_VAR.to_string(), target);
+        // Reading always gives the window as it was first cut, however long the
+        // last stored text is: after `$r := $s.substr-rw(1, 4); $r = "q"` `$r`
+        // is four characters of `$s`.
+        let mut fetch_env = env.clone();
+        fetch_env.insert(LEN_VAR.to_string(), Value::int(len as i64));
         let target_expr = || Expr::Var(TARGET_VAR.to_string());
         let window = || {
             vec![
@@ -151,7 +156,7 @@ impl Interpreter {
             "__sub_rw_fetch",
             (vec!["$".to_string()], vec![plain_param("$")]),
             fetch_body,
-            env.clone(),
+            fetch_env,
         );
 
         let mut store_body = vec![Stmt::Expr(crate::lvalue_call::assign_named_sub(

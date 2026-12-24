@@ -2429,6 +2429,10 @@ pub(crate) struct EncodingEntry {
     pub alternative_names: Vec<String>,
     /// If Some, this is a user-registered encoding (the Value is the type object).
     pub user_type: Option<Value>,
+    /// The one object `Encoding::Registry.find` answers for a built-in
+    /// encoding, whichever of its names was asked for. Every copy of the
+    /// table shares it.
+    pub object: std::sync::Arc<std::sync::OnceLock<Value>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

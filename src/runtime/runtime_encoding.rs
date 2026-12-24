@@ -574,16 +574,19 @@ pub(crate) fn builtin_encodings() -> Vec<EncodingEntry> {
             name: "utf8".to_string(),
             alternative_names: vec!["utf-8".to_string()],
             user_type: None,
+            object: Default::default(),
         },
         EncodingEntry {
             name: "utf8-c8".to_string(),
             alternative_names: vec!["utf-8-c8".to_string()],
             user_type: None,
+            object: Default::default(),
         },
         EncodingEntry {
             name: "ascii".to_string(),
             alternative_names: Vec::new(),
             user_type: None,
+            object: Default::default(),
         },
         EncodingEntry {
             name: "iso-8859-1".to_string(),
@@ -595,11 +598,13 @@ pub(crate) fn builtin_encodings() -> Vec<EncodingEntry> {
                 "iso_8859_1".to_string(),
             ],
             user_type: None,
+            object: Default::default(),
         },
         EncodingEntry {
             name: "utf16".to_string(),
             alternative_names: vec!["utf-16".to_string()],
             user_type: None,
+            object: Default::default(),
         },
         EncodingEntry {
             name: "utf16le".to_string(),
@@ -609,6 +614,7 @@ pub(crate) fn builtin_encodings() -> Vec<EncodingEntry> {
                 "utf-16-le".to_string(),
             ],
             user_type: None,
+            object: Default::default(),
         },
         EncodingEntry {
             name: "utf16be".to_string(),
@@ -618,21 +624,25 @@ pub(crate) fn builtin_encodings() -> Vec<EncodingEntry> {
                 "utf-16-be".to_string(),
             ],
             user_type: None,
+            object: Default::default(),
         },
         EncodingEntry {
             name: "windows-932".to_string(),
             alternative_names: vec!["windows932".to_string()],
             user_type: None,
+            object: Default::default(),
         },
         EncodingEntry {
             name: "windows-1251".to_string(),
             alternative_names: vec!["windows1251".to_string()],
             user_type: None,
+            object: Default::default(),
         },
         EncodingEntry {
             name: "windows-1252".to_string(),
             alternative_names: vec!["windows1252".to_string()],
             user_type: None,
+            object: Default::default(),
         },
     ]
 }
