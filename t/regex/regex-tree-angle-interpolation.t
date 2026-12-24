@@ -7,7 +7,7 @@ use Test;
 # RakuAST::Regex::Assertion::InterpolatedVar shape while the established
 # runtime parser keeps their match-time value semantics.
 
-plan 22;
+plan 20;
 
 my @parts = <a b>;
 my $aggregate = /<@parts>/;
@@ -72,19 +72,6 @@ ok 'emu' ~~ $constructed,
     'a constructed angle array assertion keeps match-time binding';
 
 my %labels = a => '';
-is Q[/<%labels>/].AST.gist, q:to/END/.chomp, 'an angle hash assertion retains the same measured model class';
-RakuAST::StatementList.new(
-  RakuAST::Statement::Expression.new(
-    expression => RakuAST::QuotedRegex.new(
-      body => RakuAST::Regex::Assertion::InterpolatedVar.new(
-        sequential => False,
-        var        => RakuAST::Var::Lexical.new("\%labels")
-      )
-    )
-  )
-)
-END
-my $hash-node = Q[/<%labels>/].AST.statements[0].expression.body;
-ok $hash-node ~~ RakuAST::Regex::Assertion::InterpolatedVar,
-    'the angle hash assertion has its dedicated node type';
-is $hash-node.var.name, '%labels', 'the angle hash assertion retains its sigil';
+throws-like { Q[/<%labels>/].AST }, X::Syntax::Reserved,
+    message => /'The use of a hash as a regex assertion is reserved'/,
+    'an angle hash assertion is reserved';

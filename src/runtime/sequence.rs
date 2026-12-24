@@ -385,6 +385,15 @@ impl Interpreter {
             return Ok(Value::seq(out));
         }
 
+        // A string stepping towards a number (`"5" ... 7`, `"c" ... 1`) uses
+        // `.succ` or `.pred` until a term equals the number.
+        let string_to_number = matches!(
+            seeds.as_slice(),
+            [seed] if matches!(seed.view(), ValueView::Str(_))
+        ) && endpoint.as_ref().is_some_and(|ep| {
+            !matches!(ep.view(), ValueView::Bool(_)) && Self::seq_value_to_f64(ep).is_some()
+        });
+
         // Determine generation mode
         let mode = if generator.is_some() {
             SeqMode::Closure
@@ -426,11 +435,12 @@ impl Interpreter {
                             SeqMode::Geometric(r2)
                         }
                     } else {
-                        if seeds.len() == 3 {
-                            return Err(sequence_deduction_error(&seeds));
+                        // The last three seeds decide, whatever came before.
+                        let gaps = &diffs[diffs.len() - 2..];
+                        if (gaps[0] - gaps[1]).abs() >= 1e-12 {
+                            return Err(sequence_deduction_error(&seeds[seeds.len() - 3..]));
                         }
-                        // For longer histories, follow the most recent trend.
-                        SeqMode::Arithmetic(diffs[diffs.len() - 1])
+                        SeqMode::Arithmetic(gaps[1])
                     }
                 } else {
                     SeqMode::Arithmetic(diffs[diffs.len() - 1])
@@ -493,6 +503,8 @@ impl Interpreter {
                     } else {
                         SeqMode::Arithmetic(-1.0)
                     }
+                } else if string_to_number {
+                    SeqMode::Arithmetic(Self::seq_string_step_to_number(&seeds[0], ep))
                 } else {
                     SeqMode::Arithmetic(1.0)
                 }
@@ -786,7 +798,8 @@ impl Interpreter {
                 endpoint.as_ref().map(Value::view),
                 Some(ValueView::Str(s)) if s.chars().count() == 1
             );
-        let string_steps = is_string_seq && (seeds.len() > 1 || endpoint.is_none());
+        let string_steps =
+            is_string_seq && (seeds.len() > 1 || endpoint.is_none() || string_to_number);
         let digit_string_radix = if is_string_seq
             && let Some(ValueView::Str(ep)) = endpoint.as_ref().map(Value::view)
             && let Some(seed_len) = seeds.iter().find_map(|v| match v.view() {

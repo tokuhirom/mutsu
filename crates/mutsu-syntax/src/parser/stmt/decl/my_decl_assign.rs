@@ -530,9 +530,7 @@ fn handle_simple_assign(input: &str, s: MyDeclState) -> PResult<'_, Stmt> {
         }
     };
     let expr = match expr {
-        expr if is_scalar
-            && matches!(&expr, Expr::MetaOp { meta, .. } if matches!(meta.as_str(), "X" | "Z" | "S")) =>
-        {
+        expr if is_scalar && super::super::assign::is_list_infix_source(&expr) => {
             let stmt = Stmt::Expr(super::super::assign::wrap_list_infix_left_operand(
                 expr,
                 |value| {

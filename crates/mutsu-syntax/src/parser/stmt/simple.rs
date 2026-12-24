@@ -693,6 +693,10 @@ pub(in crate::parser) const PREC_CONCAT: i32 = 30;
 pub(in crate::parser) const PREC_REPLICATION: i32 = 35;
 pub(in crate::parser) const PREC_ADDITIVE: i32 = 40;
 pub(in crate::parser) const PREC_MULTIPLICATIVE: i32 = 50;
+/// The tightest an infix declared `is tighter(&infix:<*>)` can get by further
+/// steps. From here to [`PREC_POWER`] the levels are those just looser than
+/// `**`, which are tighter than a symbolic prefix.
+pub(in crate::parser) const PREC_TIGHTER_THAN_MULTIPLICATIVE: i32 = 55;
 pub(in crate::parser) const PREC_POWER: i32 = 60;
 pub(in crate::parser) const PREC_PREFIX: i32 = 70;
 
