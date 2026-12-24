@@ -50,6 +50,20 @@ fn affix(target: &Value, needle: &Value, is_prefix: bool) -> Result<Value, Runti
     )))
 }
 
+/// Whether `index`/`rindex` can read `needle` through its string form without
+/// asking whether it is a list of needles.
+// Cost: O(1).
+pub(crate) fn is_scalar_needle(needle: &Value) -> bool {
+    matches!(
+        needle.view(),
+        ValueView::Str(_)
+            | ValueView::Int(_)
+            | ValueView::Num(_)
+            | ValueView::Rat(..)
+            | ValueView::Bool(_)
+    )
+}
+
 /// The one-needle `index` candidate: the first grapheme position or `Nil`.
 // Cost: O(p + m) amortized, p = match position, m = chars of the needle; the
 // byte offset is converted through the cached grapheme index.

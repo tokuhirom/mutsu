@@ -82,6 +82,30 @@ pub(crate) fn is_numericish_matcher(v: &Value) -> bool {
     }
 }
 
+/// `~~` between two plain numbers of which one is a big integer or rational:
+/// their `==`. `None` for any other pair.
+// Cost: O(1) for any other pair, else O(d), d = digits of the bigger operand.
+pub(crate) fn big_number_match(left: &Value, right: &Value) -> Option<bool> {
+    let big = |v: &Value| matches!(v.view(), ValueView::BigInt(_) | ValueView::BigRat(..));
+    let equal = crate::vm::vm_comparison_ops::numbers_equal;
+    if !big(left) && !big(right) {
+        return None;
+    }
+    match (left.view(), right.view()) {
+        (ValueView::Mixin(..), _) | (_, ValueView::Mixin(..)) => None,
+        (ValueView::Complex(re, im), _) if is_numericish_matcher(right) => {
+            Some(im == 0.0 && equal(&Value::num(re), right))
+        }
+        (_, ValueView::Complex(re, im)) if is_numericish_matcher(left) => {
+            Some(im == 0.0 && equal(left, &Value::num(re)))
+        }
+        _ if is_numericish_matcher(left) && is_numericish_matcher(right) => {
+            Some(equal(left, right))
+        }
+        _ => None,
+    }
+}
+
 /// `Iterable ~~ Numeric`: `Numeric.ACCEPTS` compares `topic == self`, so a
 /// list, a buffer, a hash, a QuantHash or a Seq smart-matched against a number
 /// numifies through its own `.Numeric` -- the element count of a list, hash,
@@ -281,6 +305,10 @@ pub(crate) fn pure_smart_match(left: &Value, right: &Value) -> Option<bool> {
                 Some(false)
             }
         }
+
+        // `Numeric.ACCEPTS` is `==`, which reads an operand too big for the
+        // arms below exactly: `10**30 ~~ 1e30`.
+        _ if big_number_match(left, right).is_some() => big_number_match(left, right),
 
         // Numeric equality
         (ValueView::Int(a), ValueView::Int(b)) => Some(a == b),
