@@ -654,7 +654,9 @@ impl Interpreter {
             index
         };
         let in_reach = match target.view() {
-            ValueView::Array(items, _) if is_positional => {
+            // An array with a lazy tail does not know its end yet: the
+            // ordinary read answers a lazy slice.
+            ValueView::Array(items, _) if is_positional && items.lazy_tail.is_none() => {
                 endless_range_in_reach(&index, items.len())
             }
             _ => None,

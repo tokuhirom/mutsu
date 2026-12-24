@@ -5,7 +5,7 @@ use Test;
 # variables a slice argument was taken from; a routine that does not, or a
 # native parameter, does not change what the argument hands over.
 
-plan 12;
+plan 15;
 
 {
     sub bump(@p) { @p[0] = 9 }
@@ -56,4 +56,12 @@ plan 12;
     my $x := @a.tail;
     $x = 5;
     is-deeply @a, ['b', 5], 'and once a thread has run';
+}
+
+{
+    my @a = lazy 1..5;
+    is-deeply @a[1..*].map(* + 1)[^3].List, (3, 4, 5), 'an endless range over a lazy array reads its tail';
+    my @b = 1, 2;
+    is-deeply @b[0..3].map(*.defined).List, (True, True, False, False), 'a finite range goes past the end';
+    is-deeply @b[1..*].map(* + 1).List, (3,), 'an endless one stops there';
 }
