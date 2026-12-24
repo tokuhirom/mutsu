@@ -1217,6 +1217,11 @@ impl Interpreter {
                 target
             });
         }
+        if method == "gist"
+            && let Some(head) = self.gist_prefix(&target)?
+        {
+            return Ok(head);
+        }
         if pull_one {
             body.reify(|source, out| self.pull_seq_source(source, out))?;
         } else {
@@ -2008,10 +2013,13 @@ pub(super) fn lazy_lane_reification(
     .then_some(policy)
 }
 
-/// The count a `.head` call reads (`seq_prefix::prefix_call`), for the
-/// lazy lanes that force only that prefix of a lazy list.
+/// The count a `.head` call reads (`seq_prefix::prefix_call`) or a `.gist`
+/// shows, for the lazy lanes that force only that prefix of a lazy list.
 // Cost: O(1).
 pub(super) fn gather_head_bound(method: &str, args: &[Value]) -> Option<usize> {
+    if method == "gist" && args.is_empty() {
+        return Some(crate::vm::vm_gist_prefix::GIST_PULL);
+    }
     match crate::builtins::method_table::seq_prefix::prefix_call(method, args)? {
         crate::builtins::method_table::seq_prefix::PrefixCall::Head { n, .. } => Some(n),
         _ => None,
