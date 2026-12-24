@@ -52,12 +52,12 @@ impl Compiler {
     pub(super) fn compile_container_identity(&mut self, left: &Expr, right: &Expr) {
         // `(my $e := @b[1]) =:= @b[1]`: store first, then ask about the variable,
         // which knows its container; the value of the expression does not.
-        if let Some(name) = stored_scalar(left) {
+        let stored = stored_scalar(left).map(|name| Expr::Var(name.to_string()));
+        if stored.is_some() {
             self.compile_expr(left);
             self.code.emit(OpCode::Pop);
-            self.compile_container_identity(&Expr::Var(name.to_string()), right);
-            return;
         }
+        let left = stored.as_ref().unwrap_or(left);
         // `CORE::<&uc>` is the routine `&CORE::uc` is.
         let (left_routine, right_routine) = (setting_routine(left), setting_routine(right));
         let left = left_routine.as_ref().unwrap_or(left);
