@@ -449,28 +449,12 @@ pub(crate) fn pure_smart_match(left: &Value, right: &Value) -> Option<bool> {
             Some(b)
         }
 
-        // Hash ~~ Hash: structural equality
+        // Hash ~~ Hash is `self eqv m`, which may run user code: a different
+        // type or size answers here, the rest in the interpreter's matcher.
         (ValueView::Hash(lmap), ValueView::Hash(rmap)) => {
-            // A `Hash` and a `Map` are different types (`self eqv m`).
-            if left.is_immutable_map() != right.is_immutable_map() {
-                return Some(false);
-            }
-            if lmap.len() != rmap.len() {
-                return Some(false);
-            }
-            for (k, lv) in lmap.iter() {
-                match rmap.get(k) {
-                    Some(rv) => {
-                        // For nested hashes, recurse; `?` answers `None` for a
-                        // pair that cannot be resolved without the interpreter.
-                        if !pure_smart_match(lv, rv)? {
-                            return Some(false);
-                        }
-                    }
-                    None => return Some(false),
-                }
-            }
-            Some(true)
+            let differs =
+                left.is_immutable_map() != right.is_immutable_map() || lmap.len() != rmap.len();
+            differs.then_some(false)
         }
 
         // Set ~~ Bag: all set elements must exist in Bag with count 1
@@ -532,49 +516,12 @@ pub(crate) fn pure_smart_match(left: &Value, right: &Value) -> Option<bool> {
 
         // Range ~~ Range: LHS is subset of RHS
         (_, _) if left.is_range() && right.is_range() => {
-            let r_str = Interpreter::range_has_string_endpoints(right);
-            let (_, _, l_es, l_ee) = Interpreter::range_exclusivity(left);
-            let (_, _, r_es, r_ee) = Interpreter::range_exclusivity(right);
-            if r_str {
-                let (l_min_s, l_max_s) = Interpreter::range_raw_string_bounds(left);
-                let (r_min_s, r_max_s) = Interpreter::range_raw_string_bounds(right);
-                let min_ok = if r_es {
-                    l_min_s > r_min_s || (l_min_s == r_min_s && l_es)
-                } else {
-                    l_min_s >= r_min_s
-                };
-                let max_ok = if r_ee {
-                    l_max_s < r_max_s || (l_max_s == r_max_s && l_ee)
-                } else {
-                    l_max_s <= r_max_s
-                };
-                Some(min_ok && max_ok)
-            } else {
-                let (l_min, l_max) = Interpreter::range_raw_bounds_f64(left);
-                let (r_min, r_max) = Interpreter::range_raw_bounds_f64(right);
-                let min_ok = if r_es {
-                    l_min > r_min || (l_min == r_min && l_es)
-                } else {
-                    l_min >= r_min
-                        || (l_min.is_nan() && r_min.is_nan())
-                        || (l_min.is_nan() && r_min.is_infinite() && r_min < 0.0)
-                };
-                let max_ok = if r_ee {
-                    l_max < r_max || (l_max == r_max && l_ee)
-                } else {
-                    l_max <= r_max
-                        || (l_max.is_nan() && r_max.is_nan())
-                        || (l_max.is_nan() && r_max.is_infinite() && r_max > 0.0)
-                };
-                Some(min_ok && max_ok)
-            }
+            Some(Interpreter::range_in_range(left, right))
         }
 
         // Range ~~ Numeric: numify range (element count) and compare
         (_, _) if left.is_range() && right.is_numeric() => {
-            let elems = Interpreter::range_elems_f64(left);
-            let rval = right.to_f64();
-            Some(elems == rval)
+            Some(Interpreter::range_count_equals(left, right))
         }
 
         // Value ~~ Range: containment check

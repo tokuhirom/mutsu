@@ -556,18 +556,16 @@ pub(super) fn fill_sequence_cache(
     while items.len() < needed {
         let last = items.last().cloned().unwrap_or(Value::int(0));
         let next = match spec {
-            crate::value::SequenceSpec::Arithmetic { step, all_int } => {
-                if *all_int {
-                    if let ValueView::Int(n) = last.view() {
-                        Value::int(n + step)
-                    } else {
-                        let n = last.to_f64();
-                        Value::num(n + *step as f64)
-                    }
-                } else {
-                    let n = last.to_f64();
-                    Value::num(n + *step as f64)
-                }
+            crate::value::SequenceSpec::Arithmetic { step } => {
+                let sum = match last.view() {
+                    ValueView::Int(n) => n.checked_add(*step).map(Value::int),
+                    _ => None,
+                };
+                // Past `i64` the terms go on as big integers.
+                sum.or_else(|| {
+                    crate::builtins::arith::arith_add(last.clone(), Value::int(*step)).ok()
+                })
+                .unwrap_or(last)
             }
             crate::value::SequenceSpec::GeometricRat { num, den } => {
                 crate::runtime::Interpreter::seq_mul_rat(&last, *num, *den)
