@@ -3198,6 +3198,11 @@ impl Interpreter {
                 self.exec_make_slip_at_op(*depth as usize)?;
                 *ip += 1;
             }
+            // Cost: O(e + d), as `MakeSlipAt`.
+            OpCode::MakeListSlip(depth) => {
+                self.exec_make_list_slip_op(*depth as usize)?;
+                *ip += 1;
+            }
             // Cost: O(e), e = elements of the Array (each one promoted to a cell the first time).
             OpCode::ArrayElementCells(depth) => {
                 self.exec_array_element_cells_op(*depth as usize);

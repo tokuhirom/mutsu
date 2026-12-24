@@ -363,6 +363,7 @@ impl LightClosureShape {
                 // Value constructors over stack operands.
                 | OpCode::MakeRange
                 | OpCode::MakeSlip
+                | OpCode::MakeListSlip(0)
                 | OpCode::MakeArray(_)
                 | OpCode::MakeArrayOfRefs(_)
                 | OpCode::ContainerizePair

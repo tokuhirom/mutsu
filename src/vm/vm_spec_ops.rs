@@ -439,7 +439,7 @@ pub(super) enum SOp {
     /// in its `my` `k`: a value its type admits, but not `Nil` (the store
     /// would reset it).
     SeedSet { k: u8, param: u16 },
-    /// `@x = |e` (`MakeSlip`, `CheckReadOnly`, `SetLocal`) on the run's own
+    /// `@x = |e` (`MakeListSlip`, `CheckReadOnly`, `SetLocal`) on the run's own
     /// `@` `k`: a plain Array's elements, refilled in place.
     SlipRefill(u8),
     /// `@a[$i]` passed to the code value this many arguments below it.

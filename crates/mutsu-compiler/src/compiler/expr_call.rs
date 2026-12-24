@@ -2243,6 +2243,7 @@ impl Compiler {
                     let arity = args.len() as u32;
                     let arg_sources_idx = self.add_arg_sources_constant(args);
                     for arg in args {
+                        self.note_slip_argument(arg);
                         self.compile_expr(arg);
                     }
                     let operands: Vec<&Expr> = args.iter().collect();
@@ -2419,6 +2420,7 @@ impl Compiler {
                 let arity = args.len() as u32;
                 let arg_sources_idx = self.add_arg_sources_constant(args);
                 for arg in args {
+                    self.note_slip_argument(arg);
                     self.compile_expr(arg);
                 }
                 let operands: Vec<&Expr> = args.iter().collect();
