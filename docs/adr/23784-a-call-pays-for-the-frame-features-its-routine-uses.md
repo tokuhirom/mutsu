@@ -55,18 +55,47 @@ both are possible.
 | place | features | what is done |
 | --- | --- | --- |
 | at the instruction | `once`, `samewith`, `callframe`, `CALLER::`, closures, inner routines | nothing on entry; the instruction finds or builds what it needs from the frame record (ADR-20479's promotion) |
-| in the body's prologue | defaults that are expressions or blocks, `where`, coercions | compiled as ordinary instructions at the start of the body, run only when the argument is missing or needs the check |
+| in the binding prologue | defaults that are expressions or blocks, `where`, coercions | the parameter's compiled chunk, run when its turn comes in the binding (D3) |
 | at entry and exit | `state`, dynamic variables, `is rw` results, return types, `nqp::usecapture` | one step for each bit that is set |
 
-**D3. Both paths use the same steps.** The general path becomes the light frame with every step run.
+**D3. Binding keeps its order and its errors.** The prologue goes through the parameters from left to
+right. For each one it takes the argument or runs the default, then checks the type, then runs
+`where`. A later default sees the earlier parameters. This is what rakudo does and what mutsu does
+today:
+
+```raku
+sub f($a where { print "wa "; True }, $b = do { print "db "; 1 },
+      $c where { print "wc "; True } = do { print "dc "; 2 }) { say "body" }
+f(1);        # wa db dc wc body
+f(1, 2, 3);  # wa wc body
+```
+
+A `multi` is different, because `where` takes part in the choice. The dispatcher runs the `where` of
+a candidate while it decides, and the winner is entered with the mark "constraints checked"
+(`LightBindTrust` today), so its prologue runs the defaults and skips those checks:
+
+```raku
+multi m(Int $a where { print "w1 "; False }) { }
+multi m(Int $a where { print "w2 "; True }, $b = do { print "d "; 1 }) { }
+m(5);        # w1 w2 d
+```
+
+An `only` routine has no such step and runs its `where` in the prologue. In both cases the chunk is
+the one that was compiled with the routine and sits in its `ParamDef`, reached by the functions the
+general path calls (`eval_param_where_value`, `eval_param_default_value`). So the exception, its
+message, its line and its backtrace are the general path's. The two examples and a table of failing
+binds (wrong type, failing `where`, a default that dies, too few arguments; `only` and `multi`; sub,
+method and closure) are committed as tests before step 2 and must not change.
+
+**D4. Both paths use the same steps.** The general path becomes the light frame with every step run.
 A step is a function that both call, so the two cannot drift. `UNKNOWN` runs them all. When the last
 bit has a step, the general path has no code of its own and is removed.
 
-**D4. The three kinds of callee share it.** Subs, methods and closures each have light paths and
+**D5. The three kinds of callee share it.** Subs, methods and closures each have light paths and
 gates today. They keep their own front (how the callee is found and `self` is bound) and share the
 bits and the steps.
 
-**D5. The light path is tested against the general one.** A test switch runs every call with all
+**D6. The light path is tested against the general one.** A test switch runs every call with all
 steps. The nightly run executes `t/` both ways, and a difference is a bug in a step.
 
 ## Order of work
@@ -75,11 +104,19 @@ By how often the feature is seen and how much it costs. Each step is its own PR,
 instructions and in time.
 
 1. The bits, with today's behaviour unchanged: the gate functions become one mask.
-2. Expression and block defaults, positional and named (closes #22802).
+2. Expression and block defaults and `where`, positional and named (closes #22802). It starts after
+   the change that compiles every parameter expression once and keeps it in the `ParamDef`, which is
+   being made separately.
 3. `state` and `once`.
 4. Dynamic variables, `samewith`.
 5. The rest of closures (#17497), inner routines, captures.
 6. Methods and closures on the same steps; then remove the general path.
+
+**Together with the specializing tier.** Performance work resumes with the tier (ADR-23196,
+ADR-22989): first the bodies that stop early, then N4 (inlining) and N5. Step 1 here comes before
+N4, because N4 has to know which callees need a frame of their own and should read that from the
+same bits. Steps 2 to 5 do not touch the tier and can go beside N4 and N5. Step 6 waits for N5,
+which decides which of the older paths are still needed.
 
 ## Expected gain
 
