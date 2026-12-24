@@ -23,7 +23,8 @@ pub struct NumeralError {
 }
 
 /// The number `text` stands for; blanks around it do not count, and a text of
-/// blanks only is `0`.
+/// blanks only is `0`. A vulgar fraction (`½`) is a number when it is the whole
+/// text.
 // Cost: O(n) for a number of up to 18 digits, else O(n^2) in its digits.
 pub fn parse_numeral(text: &str) -> Result<Literal, NumeralError> {
     let body = text.trim_end();
@@ -32,6 +33,9 @@ pub fn parse_numeral(text: &str) -> Result<Literal, NumeralError> {
         return Ok(Literal::int(0));
     }
     if let Some(number) = short_decimal(&body[start..]) {
+        return Ok(number);
+    }
+    if let Some(number) = vulgar_fraction(text) {
         return Ok(number);
     }
     let mut reader = Reader {
@@ -45,6 +49,26 @@ pub fn parse_numeral(text: &str) -> Result<Literal, NumeralError> {
             pos: text[..reader.pos].chars().count(),
             reason,
         })
+}
+
+/// `text` with the decimal digits of every script written as ASCII ones.
+// Cost: O(n), n = chars of `text`.
+pub fn ascii_digits(text: &str) -> String {
+    text.chars()
+        .map(|c| crate::ucd::numeric::unicode_decimal_digit_ascii(c).unwrap_or(c))
+        .collect()
+}
+
+/// The `Rat` of a text that is one vulgar fraction and nothing else.
+// Cost: O(1).
+fn vulgar_fraction(text: &str) -> Option<Literal> {
+    let mut chars = text.chars();
+    let c = chars.next().filter(|c| !c.is_ascii())?;
+    if chars.next().is_some() || !matches!(c, '¼'..='¾' | '⅐'..='⅞' | '↉') {
+        return None;
+    }
+    let (numerator, denominator) = crate::ucd::numeric::unicode_rat_value(c)?;
+    Some(Literal::big_rat(numerator.into(), denominator.into()))
 }
 
 /// The value of one digit of any radix: a decimal digit of any script, or a

@@ -409,38 +409,17 @@ fn split_quotish_words(
             rest = r;
             continue;
         }
+        if let Some((len, pair)) = colonpair_word(rest)? {
+            words.extend(pair);
+            rest = &rest[len..];
+            continue;
+        }
         let word_len = find_quotish_word_end(rest, delims, &flags);
         if word_len == 0 {
             return Err(unclosed_word_quote(rest));
         }
         let (word, r) = rest.split_at(word_len);
-        // `:<a b>` inside the quote words is that quote-word list: the colon only
-        // separates it from what precedes.
-        if let Some(inner) = word.strip_prefix(":<").and_then(|w| w.strip_suffix('>')) {
-            for w in split_angle_words(inner) {
-                words.push(WordItem::Expr(Expr::Literal(
-                    crate::parser::angle_word_literal(w),
-                )));
-            }
-            rest = r;
-            continue;
-        }
-        // `:16<ff>` is a word that is a number, not a term.
-        if word.starts_with(':') && crate::numeral::parse_numeral(word).is_ok() {
-            words.push(WordItem::Expr(Expr::Literal(angle_word_literal(word))));
-        } else if word.starts_with(':')
-            && let Ok((remaining, expr)) = expression(word)
-            && remaining.is_empty()
-        {
-            words.push(WordItem::Expr(Expr::MethodCall {
-                target: Box::new(expr),
-                name: Symbol::intern("item"),
-                args: vec![],
-                modifier: None,
-                quoted: false,
-                sugar: false,
-            }));
-        } else if word.contains('$')
+        if word.contains('$')
             || word.contains('@')
             || word.contains('%')
             || word.contains('&')
@@ -549,57 +528,67 @@ fn skip_quotish_embedded_comment(input: &str) -> Option<&str> {
     }
 }
 
-/// Where the colonpair that opens `input` (`:name`, `:<word>`, `:name<word>`,
-/// `:name(...)`, `:name[...]`) ends, or `None` when `input` does not open with one.
-// Cost: O(n), n = length of the colonpair.
-fn colonpair_word_len(input: &str) -> Option<usize> {
-    let after = input.strip_prefix(':')?;
-    let mut len = 1usize;
-    let mut chars = after.char_indices().peekable();
-    match chars.peek() {
-        Some(&(_, c)) if c.is_alphabetic() || c == '_' => {
-            while let Some(&(i, c)) = chars.peek() {
-                if c.is_alphanumeric() || c == '_' || c == '-' {
-                    len = 1 + i + c.len_utf8();
-                    chars.next();
-                } else {
-                    break;
-                }
-            }
-        }
-        Some(&(_, '<')) => {}
-        _ => return None,
-    }
-    let tail = &input[len..];
-    let (open, close) = match tail.chars().next() {
-        Some('<') => ('<', '>'),
-        Some('(') => ('(', ')'),
-        Some('[') => ('[', ']'),
-        Some('{') => ('{', '}'),
-        Some('«') => ('«', '»'),
-        _ => return Some(len),
+/// The colonpair a word list reads at `input`: the bytes it takes and the items
+/// it stands for, which are the pair or the words of `:<a b>` (whose colon only
+/// separates them from what precedes). `None` when `input` starts with none.
+///
+/// Fails on a name whose value does not parse (`:a(1`).
+// Cost: a parse of the colonpair.
+pub fn colonpair_word(input: &str) -> Result<Option<(usize, Vec<WordItem>)>, PError> {
+    let Some(after) = input.strip_prefix(':') else {
+        return Ok(None);
     };
-    let mut depth = 0usize;
-    for (i, c) in tail.char_indices() {
-        if c == open {
-            depth += 1;
-        } else if c == close {
-            depth -= 1;
-            if depth == 0 {
-                return Some(len + i + c.len_utf8());
+    let digits = after.len() - after.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    match after[digits..].chars().next() {
+        // `:16<ff>` is a word that is a number.
+        Some('<') => {
+            let Some(end) = find_quote_word_close(&after[digits + 1..], "<", ">") else {
+                return Ok(None);
+            };
+            let len = 1 + digits + 1 + end + 1;
+            let word = &input[..len];
+            if digits == 0 {
+                let words = split_angle_words(&word[2..len - 1])
+                    .into_iter()
+                    .map(|w| WordItem::Expr(Expr::Literal(angle_word_literal(w))))
+                    .collect();
+                return Ok(Some((len, words)));
             }
+            return Ok(crate::numeral::parse_numeral(word).is_ok().then(|| {
+                (
+                    len,
+                    vec![WordItem::Expr(Expr::Literal(angle_word_literal(word)))],
+                )
+            }));
         }
+        Some(c) if c.is_alphabetic() || c == '_' => {}
+        Some('!' | '$' | '@' | '%' | '&') if digits == 0 => {}
+        _ => return Ok(None),
     }
-    // An unclosed bracket: the colonpair is just its name.
-    (len > 1).then_some(len)
+    let (rest, pair) = match crate::parser::primary::colonpair_expr(input) {
+        Ok(parsed) => parsed,
+        Err(error) if error.is_fatal() => return Err(error),
+        Err(_) => return Ok(None),
+    };
+    let len = input[..input.len() - rest.len()].trim_end().len();
+    let item = Expr::MethodCall {
+        target: Box::new(pair),
+        name: Symbol::intern("item"),
+        args: vec![],
+        modifier: None,
+        quoted: false,
+        sugar: false,
+    };
+    Ok(Some((len, vec![WordItem::Expr(item)])))
+}
+
+/// Whether a colonpair starts at `input`, which ends the word before it.
+// Cost: as [`colonpair_word`].
+pub fn starts_colonpair_word(input: &str) -> bool {
+    !matches!(colonpair_word(input), Ok(None))
 }
 
 fn find_quotish_word_end(input: &str, delims: Option<(&str, &str)>, flags: &QuoteFlags) -> usize {
-    // A colonpair opening the word is a word of its own (`«a:<b>c»` is `a`, `b`,
-    // `c`); one inside a word ends it first.
-    if let Some(len) = colonpair_word_len(input) {
-        return len;
-    }
     let mut escaped = false;
     // An interpolation belongs to its word, blanks and quotes in it included
     // (`«$h{ "a" }»`, `«{ 1 + 2 }x»`).
@@ -620,7 +609,8 @@ fn find_quotish_word_end(input: &str, delims: Option<(&str, &str)>, flags: &Quot
             interpolated = input.len() - after.len();
             continue;
         }
-        if idx > 0 && c == ':' && colonpair_word_len(&input[idx..]).is_some() {
+        // A colonpair is a word of its own (`«a:<b>c»` is `a`, `b`, `c`).
+        if idx > 0 && c == ':' && starts_colonpair_word(&input[idx..]) {
             return idx;
         }
         if let Some((open, close)) = delims {

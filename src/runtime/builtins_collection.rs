@@ -54,33 +54,13 @@ pub(crate) fn builtin_val(args: &[Value]) -> Value {
         Value::mixin(val, mixins)
     }
 
-    // Try Unicode vulgar fractions (single character like ½, ⅓, ¼, etc.)
-    if let Some(rat_val) = try_parse_unicode_fraction(word) {
-        return make_allomorphic(rat_val, &original);
-    }
-
     // Use the comprehensive Raku numeric string parser
-    if let Some(numeric) = crate::runtime::str_numeric::parse_raku_str_to_numeric(word) {
+    if let Some(numeric) = crate::runtime::str_numeric::parse_raku_str_to_numeric(&original) {
         return make_allomorphic(numeric, &original);
     }
 
     // Plain string (not parseable as a number)
     Value::str(original.to_string())
-}
-
-/// Try to parse a single Unicode vulgar fraction character (½, ⅓, ¼, etc.)
-fn try_parse_unicode_fraction(s: &str) -> Option<Value> {
-    let mut chars = s.chars();
-    let ch = chars.next()?;
-    // Must be exactly one character
-    if chars.next().is_some() {
-        return None;
-    }
-    let (n, d) = crate::builtins::unicode::unicode_rat_value(ch)?;
-    if d == 0 {
-        return None;
-    }
-    Some(crate::value::make_rat(n, d))
 }
 
 /// The elements one argument of `set` / `bag` / `mix` contributes: the
