@@ -225,36 +225,21 @@ impl Interpreter {
         };
 
         Some((|| match target.view() {
-            ValueView::Hash(items) => {
-                let mut lines = Vec::with_capacity(items.len());
-                for (k, v) in items.iter() {
-                    lines.push(format_pair(self, Value::str(k.to_string()), v.clone())?);
+            _ if let Some(entries) = crate::builtins::associative_entries(target) => {
+                if crate::runtime::sprintf_directive_count(&fmt) == 1 {
+                    let lines = entries
+                        .into_iter()
+                        .map(|(k, _)| format_one(self, k))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    return Ok(Value::str(lines.join("\n")));
                 }
-                Ok(Value::str(lines.join("\n")))
-            }
-            ValueView::Bag(items, _) => {
-                let mut lines = Vec::with_capacity(items.len());
-                for (k, v) in items.iter() {
-                    lines.push(format_pair(
-                        self,
-                        items.typed_key(k),
-                        Value::from_bigint(v.clone()),
-                    )?);
+                if !entries.is_empty() {
+                    super::sprintf::validate_sprintf_directives(&fmt, 2)?;
                 }
-                Ok(Value::str(lines.join("\n")))
-            }
-            ValueView::Set(items, _) => {
-                let mut lines = Vec::with_capacity(items.len());
-                for k in items.iter() {
-                    lines.push(format_pair(self, items.typed_key(k), Value::TRUE)?);
-                }
-                Ok(Value::str(lines.join("\n")))
-            }
-            ValueView::Mix(items, _) => {
-                let mut lines = Vec::with_capacity(items.len());
-                for (k, v) in items.iter() {
-                    lines.push(format_pair(self, items.typed_key(k), v.to_value())?);
-                }
+                let lines = entries
+                    .into_iter()
+                    .map(|(k, v)| format_pair(self, k, v))
+                    .collect::<Result<Vec<_>, _>>()?;
                 Ok(Value::str(lines.join("\n")))
             }
             _ => {

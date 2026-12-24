@@ -54,11 +54,6 @@ pub(crate) fn builtin_val(args: &[Value]) -> Value {
         Value::mixin(val, mixins)
     }
 
-    // Try Unicode vulgar fractions (single character like ½, ⅓, ¼, etc.)
-    if let Some(rat_val) = try_parse_unicode_fraction(word) {
-        return make_allomorphic(rat_val, &original);
-    }
-
     // Use the comprehensive Raku numeric string parser
     if let Some(numeric) = crate::runtime::str_numeric::parse_raku_str_to_numeric(word) {
         return make_allomorphic(numeric, &original);
@@ -66,21 +61,6 @@ pub(crate) fn builtin_val(args: &[Value]) -> Value {
 
     // Plain string (not parseable as a number)
     Value::str(original.to_string())
-}
-
-/// Try to parse a single Unicode vulgar fraction character (½, ⅓, ¼, etc.)
-fn try_parse_unicode_fraction(s: &str) -> Option<Value> {
-    let mut chars = s.chars();
-    let ch = chars.next()?;
-    // Must be exactly one character
-    if chars.next().is_some() {
-        return None;
-    }
-    let (n, d) = crate::builtins::unicode::unicode_rat_value(ch)?;
-    if d == 0 {
-        return None;
-    }
-    Some(crate::value::make_rat(n, d))
 }
 
 /// The elements one argument of `set` / `bag` / `mix` contributes: the
@@ -92,6 +72,16 @@ fn slurpy_elements(arg: &Value) -> Vec<Value> {
     let mut out = Vec::new();
     crate::runtime::types::flatten_into_slurpy(std::slice::from_ref(arg), &mut out);
     out
+}
+
+/// `set`, `bag` and `mix` take elements only: `bag(a => 2)` passes a named
+/// argument, which none of their candidates has.
+// Cost: O(a), a = arguments.
+fn refuse_named_elements(name: &str, args: &[Value]) -> Result<(), RuntimeError> {
+    if args.iter().any(|a| matches!(a.view(), ValueView::Pair(..))) {
+        return Err(crate::runtime::undefined_numeric::routine_no_match(name, args));
+    }
+    Ok(())
 }
 
 impl Interpreter {
@@ -159,6 +149,7 @@ impl Interpreter {
     }
 
     pub(super) fn builtin_set(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+        refuse_named_elements("set", args)?;
         let args = self.reify_finite_closure_args(args)?;
         // Check for lazy inputs
         for arg in &args {
@@ -252,6 +243,26 @@ impl Interpreter {
             ) {
                 return Ok(held);
             }
+            // `Set($bag)` is `$bag.Set`, not a Set of that one Bag.
+            let coerced = match (name, held.descalarize().view()) {
+                (_, ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)) => {
+                    use crate::builtins::quanthash_coerce::{to_bag, to_mix, to_mixhash, to_set};
+                    let held = held.descalarize().clone();
+                    Some(match name {
+                        "Set" | "SetHash" => to_set(held, name),
+                        "Bag" | "BagHash" => to_bag(held, name),
+                        "Mix" => to_mix(held, name),
+                        _ => to_mixhash(held),
+                    }?)
+                }
+                _ => None,
+            };
+            if let Some(coerced) = coerced {
+                return Ok(crate::runtime::utils::with_set_mutability(
+                    coerced,
+                    name.ends_with("Hash"),
+                ));
+            }
         }
         let args = self.reify_finite_closure_args(args)?;
         // The keying layer below is interpreter-free, so resolve any
@@ -279,6 +290,7 @@ impl Interpreter {
     }
 
     pub(super) fn builtin_bag(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+        refuse_named_elements("bag", args)?;
         let args = self.reify_finite_closure_args(args)?;
         // Check for lazy inputs
         for arg in &args {
@@ -348,6 +360,7 @@ impl Interpreter {
     }
 
     pub(super) fn builtin_mix(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+        refuse_named_elements("mix", args)?;
         let args = self.reify_finite_closure_args(args)?;
         // Check for lazy inputs
         for arg in &args {

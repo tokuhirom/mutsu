@@ -7,12 +7,23 @@ use crate::ast::{Expr, SignatureDecl};
 /// The shared expansion validates the signature copy budget before calling.
 // Cost: O(n), n = signature nodes.
 pub(super) fn binding_result(decl: &SignatureDecl) -> Expr {
-    let params: Vec<_> = decl
-        .vars
+    // With no runtime there is no `Signature` object to yield.
+    crate::parse_hooks::make_signature(&param_defs(decl), decl.type_constraint.clone())
+        .map_or(Expr::Literal(crate::ast::Literal::NIL), Expr::Host)
+}
+
+/// The parameters the declarator list `decl` stands for.
+// Cost: O(n), n = signature nodes.
+pub(super) fn param_defs(decl: &SignatureDecl) -> Vec<crate::ast::ParamDef> {
+    if let Some(params) = &decl.params {
+        return params.clone();
+    }
+    decl.vars
         .iter()
         .map(|var| {
             let mut param = crate::ast::ParamDef::sigilless_term(&var.name);
             param.sigilless = var.sigilless;
+            param.multi_invocant = true;
             param.named = var.is_named;
             param.slurpy = var.is_slurpy;
             param.required = !var.is_named && !var.is_optional && !var.is_slurpy;
@@ -37,8 +48,5 @@ pub(super) fn binding_result(decl: &SignatureDecl) -> Expr {
             }
             param
         })
-        .collect();
-    // With no runtime there is no `Signature` object to yield.
-    crate::parse_hooks::make_signature(&params, decl.type_constraint.clone())
-        .map_or(Expr::Literal(crate::ast::Literal::NIL), Expr::Host)
+        .collect()
 }

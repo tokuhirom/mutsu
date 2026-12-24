@@ -239,6 +239,119 @@ pub(super) fn lower_parsed(subscript: Expr, pairs: Vec<Expr>) -> Result<Expr, Pa
         .ok_or_else(|| ParseFailure::new("subscript adverb: unsupported combination"))
 }
 
+/// The colonpair expressions of `adverbs`.
+// Cost: O(a), a = adverbs.
+fn colonpairs_of(adverbs: &[(String, Expr)]) -> Vec<Expr> {
+    adverbs
+        .iter()
+        .map(|(key, value)| Expr::Binary {
+            left: Box::new(Expr::Literal(crate::ast::Literal::str(key.clone()))),
+            op: crate::token_kind::TokenKind::FatArrow,
+            right: Box::new(value.clone()),
+            form: Default::default(),
+        })
+        .collect()
+}
+
+/// The adverb rules of a multi-dimensional subscript, or `None` where the
+/// adverbs expand as written.
+///
+/// Before 6.e, `postcircumfix:<[; ]>` has a candidate for each single adverb
+/// and `postcircumfix:<{; }>` for `:exists` alone, so anything else matches no
+/// signature; only a shaped hash takes any. In 6.e one candidate takes them
+/// all: a false adverb beside another does nothing, and it refuses the
+/// combinations it has no answer for by name.
+// Cost: O(a log a), a = adverbs, plus copying the subscript.
+fn multidim_adverbs(subscript: &Expr, adverbs: &[(String, Expr)], six_e: bool) -> Option<Expr> {
+    let Expr::MultiDimIndex {
+        target,
+        is_positional,
+        ..
+    } = subscript
+    else {
+        return None;
+    };
+    if !six_e {
+        let only = match adverbs {
+            [(key, _)] => Some(key.as_str()),
+            _ => None,
+        };
+        if *is_positional {
+            return match only {
+                Some(_) => None,
+                None => subscript_adverb::named_adverb_call(subscript, colonpairs_of(adverbs)),
+            };
+        }
+        // A lone `:delete` lowers to a builtin that makes the same distinction.
+        let lone_delete = only == Some("delete")
+            && !matches!(&adverbs[0].1, Expr::Literal(v) if matches!(v.view(), crate::ast::LitView::Bool(false)));
+        if only == Some("exists") || lone_delete {
+            return None;
+        }
+        let refused = subscript_adverb::named_adverb_call(subscript, colonpairs_of(adverbs))?;
+        let Some(shaped) = subscript_adverb::expand(subscript.clone(), adverbs, six_e) else {
+            return Some(refused);
+        };
+        return Some(Expr::Ternary {
+            cond: Box::new(Expr::Call {
+                name: crate::symbol::Symbol::intern(subscript_adverb::IS_SHAPED_HASH_FN),
+                args: vec![target.as_ref().clone()],
+                listop: false,
+            }),
+            then_expr: Box::new(shaped),
+            else_expr: Box::new(refused),
+        });
+    }
+    let literal = |value: &Expr| match value {
+        Expr::Literal(v) => match v.view() {
+            crate::ast::LitView::Bool(b) => Some(b),
+            _ => None,
+        },
+        _ => None,
+    };
+    let values = adverbs
+        .iter()
+        .map(|(key, value)| literal(value).map(|on| (key.as_str(), on)))
+        .collect::<Option<Vec<_>>>()?;
+    let kept: Vec<usize> = (0..values.len())
+        .filter(|&i| values[i].1 || values[i].0 == "exists")
+        .collect();
+    if kept.is_empty() || (kept.len() == 1 && adverbs.len() == 1) {
+        return None;
+    }
+    let mut names: Vec<String> = kept
+        .iter()
+        .map(|&i| match values[i] {
+            (key, true) => key.to_string(),
+            (key, false) => format!("!{key}"),
+        })
+        .collect();
+    names.sort();
+    names.dedup();
+    let has = |name: &str| names.iter().any(|n| n == name);
+    let shapes = names
+        .iter()
+        .filter(|n| matches!(n.as_str(), "k" | "v" | "kv" | "p"))
+        .count();
+    let refused = shapes > 1
+        || (has("exists") && (has("k") || has("v")))
+        || (has("!exists") && names.len() > 1);
+    if refused {
+        return Some(subscript_adverb::build_adverb_error_call(
+            "slice",
+            &target.sigiled_var_name().unwrap_or_default(),
+            Some(target),
+            &names,
+            &[],
+        ));
+    }
+    if kept.len() == adverbs.len() {
+        return None;
+    }
+    let kept: Vec<(String, Expr)> = kept.iter().map(|&i| adverbs[i].clone()).collect();
+    subscript_adverb::expand(subscript.clone(), &kept, six_e)
+}
+
 /// `subscript` with the builtin or user adverbs `adverbs` (key, value) applied:
 /// the shapes the compiler executes. `None` for a combination with no shape.
 // Cost: O(a), a = adverbs.
@@ -250,6 +363,7 @@ fn apply_adverbs(subscript: Expr, adverbs: &[(String, Expr)]) -> Option<Expr> {
         ..
     } = &subscript
         && matches!(index.as_ref(), Expr::HyperWhatever)
+        && crate::parser::current_language_version().starts_with("6.e")
         && let [(key, Expr::Literal(value))] = adverbs
         && matches!(value.view(), crate::ast::LitView::Bool(true))
         && let Some(adverb) = hyperslice::adverb(key)
@@ -263,24 +377,15 @@ fn apply_adverbs(subscript: Expr, adverbs: &[(String, Expr)]) -> Option<Expr> {
         .iter()
         .any(|(key, _)| !subscript_adverb::is_builtin_name(key))
     {
-        return named_subscript(
-            &subscript,
-            adverbs
-                .iter()
-                .map(|(key, value)| Expr::Binary {
-                    left: Box::new(Expr::Literal(crate::ast::Literal::str(key.clone()))),
-                    op: crate::token_kind::TokenKind::FatArrow,
-                    right: Box::new(value.clone()),
-                    form: Default::default(),
-                })
-                .collect(),
-        );
+        return named_subscript(&subscript, colonpairs_of(adverbs));
     }
-    if let Some(expanded) = subscript_adverb::expand(
-        subscript.clone(),
-        adverbs,
-        crate::parser::current_language_version().starts_with("6.e"),
-    ) {
+    let six_e = crate::parser::current_language_version().starts_with("6.e");
+    if matches!(subscript, Expr::MultiDimIndex { .. })
+        && let Some(answer) = multidim_adverbs(&subscript, adverbs, six_e)
+    {
+        return Some(answer);
+    }
+    if let Some(expanded) = subscript_adverb::expand(subscript.clone(), adverbs, six_e) {
         return Some(expanded);
     }
     if adverbs

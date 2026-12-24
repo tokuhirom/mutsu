@@ -250,6 +250,7 @@ impl OpCode {
             | OpCode::MakeSlipAt(..)
             | OpCode::ArrayElementCells(..)
             | OpCode::DeSlip
+            | OpCode::UnpackCheck { .. }
             | OpCode::Decont
             | OpCode::DecontListElems
             | OpCode::DeitemizeForBind

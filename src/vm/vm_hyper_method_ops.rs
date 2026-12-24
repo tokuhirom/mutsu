@@ -420,84 +420,6 @@ impl Interpreter {
         self.locals_set_by_name(code, var, new_val);
     }
 
-    /// `$b>>++` / `$b>>--` on a Bag/Mix/Set: apply the postfix op to each weight,
-    /// return the *original* QuantHash, and write the in/decremented weights back
-    /// to the source variable. A Bag count that reaches <= 0 (a Mix weight that
-    /// reaches 0.0) removes the element; an immutable Bag/Mix/Set has read-only
-    /// weights and errors like Raku ("postfix:<--> requires mutable arguments").
-    fn exec_hyper_quant_postfix(
-        &mut self,
-        code: &CompiledCode,
-        target: &Value,
-        target_var: Option<&str>,
-        increment: bool,
-    ) -> Result<(), RuntimeError> {
-        let is_mutable = matches!(
-            target.view(),
-            ValueView::Bag(_, true) | ValueView::Mix(_, true) | ValueView::Set(_, true)
-        );
-        if !is_mutable {
-            let opname = if increment {
-                "postfix:<++>"
-            } else {
-                "postfix:<-->"
-            };
-            return Err(
-                // Rakudo names the weights it steps `Int:D` for every
-                // QuantHash kind.
-                crate::runtime::incdec_rw_sub::incdec_requires_mutable_error(
-                    opname,
-                    Some(&Value::int(1)),
-                ),
-            );
-        }
-        let delta: i64 = if increment { 1 } else { -1 };
-        let new_value = match target.view() {
-            ValueView::Bag(bag, _) => {
-                let mut counts = std::collections::HashMap::new();
-                for (k, c) in bag.counts.iter() {
-                    let n = c + num_bigint::BigInt::from(delta);
-                    if num_traits::Signed::is_positive(&n) {
-                        counts.insert(k.clone(), n);
-                    }
-                }
-                Value::bag_hash_big(counts)
-            }
-            ValueView::Mix(mix, _) => {
-                let mut weights = std::collections::HashMap::new();
-                for (k, w) in mix.iter() {
-                    let n = crate::builtins::mix_weight::add(
-                        w.clone(),
-                        crate::value::MixWeight::Int(delta),
-                    );
-                    if n != 0.0 {
-                        weights.insert(k.clone(), n);
-                    }
-                }
-                Value::mix_hash(weights)
-            }
-            ValueView::Set(set, _) => {
-                // Set membership is weight 1: `++` keeps the element (weight 2 is
-                // still "present"), `--` drops it (weight 0).
-                let mut elems = std::collections::HashSet::new();
-                if increment {
-                    for k in set.elements.iter() {
-                        elems.insert(k.clone());
-                    }
-                }
-                Value::set_hash(elems)
-            }
-            _ => unreachable!(),
-        };
-        if let Some(var) = target_var {
-            self.write_back_hyper_target_var(code, var, new_value);
-        }
-        // Postfix returns the original QuantHash unchanged (the source var now
-        // holds the mutated copy; `target` still points at the original backing).
-        self.stack.push(target.clone());
-        Ok(())
-    }
-
     /// Cost: O(e) method calls, e = elements (leaves, for nested input) of the
     /// invocant; results built eagerly.
     #[allow(clippy::too_many_arguments)]
@@ -602,12 +524,10 @@ impl Interpreter {
                 "hypermethodcall",
                 "quant-postfix",
             );
-            return self.exec_hyper_quant_postfix(
-                code,
-                &target,
-                target_var.as_deref(),
-                method_raw == "postfix:<++>",
-            );
+            let old = crate::vm::vm_hyper_quanthash::quanthash_copy(&target);
+            crate::vm::vm_hyper_quanthash::step_quanthash_weights(&target, method_raw)?;
+            self.stack.push(old);
+            return Ok(());
         }
         // `$buf>>++` steps the elements where they are stored.
         let target = if matches!(method_raw, "postfix:<++>" | "postfix:<-->")

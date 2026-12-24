@@ -20,7 +20,7 @@ pub(super) fn nfc_string(s: String) -> String {
     if s.is_ascii() {
         s
     } else {
-        s.nfc().collect::<String>()
+        crate::ucd::normalize::nfc(s)
     }
 }
 
@@ -285,7 +285,7 @@ pub(crate) fn normalize(s: &str, form: Normal) -> std::borrow::Cow<'_, str> {
         return std::borrow::Cow::Borrowed(s);
     }
     std::borrow::Cow::Owned(match form {
-        Normal::Nfc => s.nfc().collect(),
+        Normal::Nfc => crate::ucd::normalize::nfc_joined(s, ""),
         Normal::Nfd => s.nfd().collect(),
         Normal::Nfkc => s.nfkc().collect(),
         Normal::Nfkd => s.nfkd().collect(),

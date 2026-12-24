@@ -10,18 +10,24 @@ struct SearchArgs {
     pos: Option<Value>,
 }
 
-/// Which of the two search methods is being bound.
+/// A method that takes a position to search from.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Search {
+pub(super) enum Search {
+    Contains,
     Index,
+    Indices,
     Rindex,
+    SubstrEq,
 }
 
 impl Search {
     fn name(self) -> &'static str {
         match self {
+            Search::Contains => "contains",
             Search::Index => "index",
+            Search::Indices => "indices",
             Search::Rindex => "rindex",
+            Search::SubstrEq => "substr-eq",
         }
     }
 
@@ -75,6 +81,27 @@ fn no_candidate_error(
 }
 
 impl Interpreter {
+    /// The `$pos` argument of a search in a string of `len` characters, coerced
+    /// with `.Int`: `Err` of the inner result is the `X::OutOfRange` `Failure`
+    /// of a position no string has. One past the end is a position; nothing is
+    /// found from there.
+    // Cost: O(1), plus the coercion of a position that is no `Int`.
+    pub(super) fn bind_search_position(
+        &mut self,
+        search: Search,
+        pos: &Value,
+        len: usize,
+    ) -> Result<Result<usize, Value>, RuntimeError> {
+        let pos = pos.deref_container();
+        let int = if matches!(pos.view(), ValueView::Int(_) | ValueView::BigInt(_)) {
+            pos
+        } else {
+            let int = self.call_method_with_values(pos, "Int", vec![])?;
+            Self::sink_failure_to_error(int)?
+        };
+        Ok(search_position(&int).ok_or_else(|| search.out_of_range(int, len)))
+    }
+
     /// Bind the positionals of `index`/`rindex` as rakudo's multis do. A
     /// `Str` invocant with an `Int` position (or none) has `@needles`
     /// candidates, which take anything `Positional`. Any other call reaches
@@ -221,7 +248,7 @@ impl Interpreter {
     // Cost: O(n + r) amortized, n = chars of the invocant, r = matches: each
     // search resumes at a byte offset from the cached grapheme index.
     pub(crate) fn dispatch_indices(
-        &self,
+        &mut self,
         target: Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
@@ -251,33 +278,22 @@ impl Interpreter {
             .first()
             .map(|v| v.to_string_value())
             .unwrap_or_default();
-        let start = if let Some(pos) = positional.get(1) {
-            match self.value_to_position(pos) {
-                Ok(v) => v,
-                Err(err) => {
-                    return Ok(runtime_error_to_failure(err));
-                }
-            }
-        } else {
-            0
-        };
         let (text, idx) = crate::builtins::grapheme_index::str_and_index(&target);
-        let len = idx.len() as i64;
-        if start < 0 {
-            return Ok(RuntimeError::out_of_range_failure(
-                "start",
-                Value::int(start),
-                &format!("0..{}", len),
-            ));
-        }
+        let start = match positional.get(1) {
+            None => 0,
+            Some(pos) => match self.bind_search_position(Search::Indices, pos, idx.len())? {
+                Ok(start) => start,
+                Err(failure) => return Ok(failure),
+            },
+        };
         let mut results: Vec<Value> = Vec::new();
         if needle.is_empty() {
-            for i in (start as usize)..=idx.len() {
+            for i in start..=idx.len() {
                 results.push(Value::int(i as i64));
             }
         } else {
             let needle_len = grapheme_len(&needle);
-            let mut pos = start as usize;
+            let mut pos = start;
             // Each search resumes at `pos`'s byte offset, so one call is
             // O(n + hits) rather than re-concatenating the suffix per hit.
             let fold = crate::builtins::str_prim::Fold::new(ignore_case, ignore_mark);
@@ -352,36 +368,6 @@ impl Interpreter {
         err
     }
 
-    pub(super) fn value_to_position(&self, pos: &Value) -> Result<i64, RuntimeError> {
-        match pos.view() {
-            ValueView::Int(i) => Ok(i),
-            ValueView::Num(f) => {
-                if f.abs() > i64::MAX as f64 {
-                    Err(self.out_of_range_error(Value::num(f)))
-                } else {
-                    Ok(f as i64)
-                }
-            }
-            ValueView::Rat(n, d) => {
-                if d == 0 {
-                    Err(self.out_of_range_error(Value::rat_raw(n, d)))
-                } else {
-                    Ok(n / d)
-                }
-            }
-            ValueView::Str(s) => Ok(s.parse::<i64>().unwrap_or(0)),
-            ValueView::BigInt(b) => {
-                if b.as_ref() > &num_bigint::BigInt::from(i64::MAX)
-                    || b.as_ref() < &num_bigint::BigInt::from(i64::MIN)
-                {
-                    Err(self.out_of_range_error(Value::bigint((**b).clone())))
-                } else {
-                    Ok(b.to_string().parse::<i64>().unwrap_or(0))
-                }
-            }
-            _ => Ok(0),
-        }
-    }
 }
 
 /// An `Int` position as a search start; `None` for a negative one or one too
@@ -397,16 +383,3 @@ fn search_position(pos: &Value) -> Option<usize> {
     .and_then(|i| usize::try_from(i).ok())
 }
 
-/// Convert a RuntimeError to a Failure value (for operations that should soft-fail).
-pub(super) fn runtime_error_to_failure(err: RuntimeError) -> Value {
-    let ex = if let Some(exception) = err.exception {
-        *exception
-    } else {
-        let mut attrs = HashMap::new();
-        attrs.insert("message".to_string(), Value::str(err.message.into_owned()));
-        Value::make_instance(crate::sym!("X::AdHoc"), attrs)
-    };
-    let mut failure_attrs = HashMap::new();
-    failure_attrs.insert("exception".to_string(), ex);
-    Value::make_instance(crate::sym!("Failure"), failure_attrs)
-}

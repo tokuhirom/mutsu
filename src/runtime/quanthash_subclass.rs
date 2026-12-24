@@ -102,7 +102,13 @@ impl Interpreter {
             match plan.quanthash_base.get() {
                 Some(base) => *base,
                 None => {
-                    let base = self.quanthash_base_kind(class_key);
+                    // `class C does Baggy` has no such base, and stores what
+                    // the role's own class would.
+                    let base = match self.quanthash_base_kind(class_key) {
+                        None if self.types.class_is_setty(class_key) => Some("Set"),
+                        None if self.types.class_does_baggy_or_setty(class_key) => Some("Bag"),
+                        base => base,
+                    };
                     let _ = plan.quanthash_base.set(base);
                     base
                 }

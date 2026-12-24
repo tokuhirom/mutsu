@@ -89,7 +89,9 @@ pub fn token_decl(input: &str) -> PResult<'_, Stmt> {
     // here (the Regex becomes importable under `&n`) and the rest are accepted
     // and dropped, which is strictly better than the hard parse error a single
     // unimplemented trait used to make of the whole compilation unit.
-    let (rest, traits) = crate::parser::stmt::parse_sub_traits_pub(rest)?;
+    let at = rest;
+    let (rest, traits) = crate::parser::stmt::parse_sub_traits_pub(at)?;
+    crate::parser::stmt::sub::refuse_on_non_operator(&traits, "regex", &name, at)?;
     let (is_export, export_tags) = (traits.is_export, traits.export_tags);
 
     let (rest, _) = ws(rest)?;
@@ -429,6 +431,12 @@ pub fn module_decl(input: &str) -> PResult<'_, Stmt> {
     // to the enclosing compunit's importers, like `class ... is export`.
     let (rest, mut package_traits) = super::package_decl::parse_package_is_traits(rest)?;
     super::package_syntax::require_block(rest, "module")?;
+    // A module is a type name: a same-named `sub` declared later does not
+    // turn a bare `name` term into a call (`module foo {}; sub foo {}; foo.HOW`).
+    // The body can name it too.
+    if !is_anon {
+        super::super::simple::register_user_type(&name);
+    }
     let block_start = rest;
     let (rest, mut body) = {
         let _pkg = super::super::simple::push_package_path(&name);
@@ -450,11 +458,6 @@ pub fn module_decl(input: &str) -> PResult<'_, Stmt> {
         .into_iter()
         .filter(|(trait_name, _)| matches!(trait_name.as_str(), "ver" | "auth" | "api"))
         .collect();
-    // A module is a type name: a same-named `sub` declared later does not
-    // turn a bare `name` term into a call (`module foo {}; sub foo {}; foo.HOW`).
-    if !is_anon {
-        super::super::simple::register_user_type(&name);
-    }
     let package_stmt = Stmt::Package {
         name: Symbol::intern(&name),
         body,

@@ -134,7 +134,7 @@ pub(crate) fn serial(target: &Value, _args: &[Value]) -> Result<Value, RuntimeEr
 pub(crate) fn chrs(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
     let val_to_i64 = |v: &Value| -> i64 {
         // An `IntStr` (`<67 97>` elements) reads as its integer part.
-        let v = crate::value::rat_parts::unwrap_mixin(v.clone());
+        let v = crate::value::rat_parts::unwrap_mixin(v.deref_container());
         match v.view() {
             ValueView::Int(i) => i,
             ValueView::Num(f) => f as i64,
@@ -145,6 +145,8 @@ pub(crate) fn chrs(target: &Value, _args: &[Value]) -> Result<Value, RuntimeErro
     // ...) cannot be converted: `chrs` answers a `Failure` (#13195).
     let refused = |elems: &[Value]| -> Option<Value> {
         elems.iter().enumerate().find_map(|(index, elem)| {
+            // An element may be a variable's container (`(111, $a).chrs`).
+            let elem = elem.deref_container();
             // An `IntStr` is an `Int` (and a `Str`); `RatStr`/`NumStr` are neither.
             let base = match elem.view() {
                 ValueView::Mixin(inner, _) if matches!(inner.view(), ValueView::Int(_)) => {
@@ -189,7 +191,7 @@ pub(crate) fn chrs(target: &Value, _args: &[Value]) -> Result<Value, RuntimeErro
             crate::builtins::str_prim::codepoint::chr_char(code)?,
         );
     }
-    Ok(Value::str(s))
+    Ok(Value::str(crate::builtins::nfc(s)))
 }
 
 /// `Any.batch(N)` and the named `.batch(:elems(N))`: the invocant's elements in

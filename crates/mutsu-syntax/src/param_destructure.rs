@@ -14,6 +14,7 @@
 //! nothing of hash fallback, `|` captures or defaults. The `for` copy was the
 //! complete one, and it is the one that survives here.
 
+use crate::ast::var_marks::{TermMark, with_term_mark};
 use crate::ast::{AssignOp, Expr, Stmt};
 use crate::symbol::Symbol;
 
@@ -152,8 +153,22 @@ fn apply_coercion(sub: &crate::ast::ParamDef, value: Expr) -> Expr {
 }
 
 /// Unpack the value bound to `target_name` into the sub-signature's lexicals,
-/// appending one statement per sub-parameter to `bind_stmts`.
+/// appending to `bind_stmts` the check that the value fits the sub-signature
+/// and one statement per sub-parameter.
+// Cost: O(p), p = sub-parameters, nested ones included.
 pub fn destructure_binds(
+    target_name: &str,
+    sub_params: &[crate::ast::ParamDef],
+    bind_stmts: &mut Vec<Stmt>,
+) {
+    bind_stmts.push(crate::unpack_check::check_stmt(target_name, sub_params));
+    unpack_binds(target_name, sub_params, bind_stmts);
+}
+
+/// The per-parameter reads of [`destructure_binds`], for a value already
+/// checked against the whole pattern.
+// Cost: O(p), p = sub-parameters, nested ones included.
+fn unpack_binds(
     target_name: &str,
     sub_params: &[crate::ast::ParamDef],
     bind_stmts: &mut Vec<Stmt>,
@@ -274,7 +289,7 @@ pub fn destructure_binds(
                     if let Some(nested) = &inner.sub_signature {
                         let temp = nested_temp_name(target_name, &lookup_name, positional_index);
                         bind_stmts.push(decl_stmt(temp.clone(), method_result.clone()));
-                        destructure_binds(&temp, nested, bind_stmts);
+                        unpack_binds(&temp, nested, bind_stmts);
                     } else if inner.name.starts_with('@') {
                         // `:value(@v)` binds like a plain `:@value` does
                         // (`positional_bind_stmt`, #20270, #20272).
@@ -488,7 +503,7 @@ pub fn destructure_binds(
                 // later sibling still reads from.
                 let temp = nested_temp_name(target_name, &sub.name, positional_index);
                 bind_stmts.push(decl_stmt(temp.clone(), value_expr));
-                destructure_binds(&temp, nested, bind_stmts);
+                unpack_binds(&temp, nested, bind_stmts);
             } else {
                 bind_stmts.push(positional_decl_stmt(sub, value_expr));
             }
@@ -593,7 +608,23 @@ fn positional_decl_stmt(sub: &crate::ast::ParamDef, value_expr: Expr) -> Stmt {
         || sub.sigilless
         || sub.traits.iter().any(|t| t == "rw" || t == "raw");
     if binds_container {
-        crate::ast::var_marks::bound_decl_group(decl_stmt(name.clone(), value_expr))
+        let mut decl = decl_stmt(name.clone(), value_expr);
+        if sub.sigilless {
+            // As `my \x := $value[0]` declares it: a term is read from its slot,
+            // also by a block nested in the body, and one bound to a bare value
+            // refuses an assignment.
+            if let Stmt::VarDecl {
+                has_initializer,
+                marks,
+                ..
+            } = &mut decl
+            {
+                *has_initializer = true;
+                marks.sigilless_decl = true;
+            }
+            decl = with_term_mark(decl, TermMark::Bound);
+        }
+        crate::ast::var_marks::bound_decl_group(decl)
     } else {
         let mut decl = decl_stmt(name.clone(), value_expr);
         if let Stmt::VarDecl { marks, .. } = &mut decl {
@@ -630,12 +661,12 @@ pub fn destructure_declaring(
             .iter()
             .any(|p| p.slurpy && p.sigilless && p.name == *name)
         {
-            *stmt = crate::ast::var_marks::with_term_mark(
+            *stmt = with_term_mark(
                 decl_stmt(
                     name.clone(),
                     std::mem::replace(expr, Expr::Literal(crate::ast::Literal::NIL)),
                 ),
-                crate::ast::var_marks::TermMark::Readonly,
+                TermMark::Readonly,
             );
         }
     }
