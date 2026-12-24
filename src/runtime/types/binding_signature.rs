@@ -2891,6 +2891,7 @@ impl Interpreter {
                     &pd.name
                 };
                 let mut found = false;
+                let mut where_checked = false;
                 // Iterate in reverse so that the rightmost named argument wins
                 // when the same key is provided multiple times.
                 for (arg_idx, raw_arg) in args.iter().enumerate().rev() {
@@ -3272,6 +3273,18 @@ impl Interpreter {
                                     pd_name_sym(),
                                     pd.assignment_type_constraint(),
                                 );
+                                // The value is taken apart once its own `where`
+                                // accepted it.
+                                if pd.where_constraint.is_some()
+                                    && !(skip_constraint_recheck && !pd.where_is_regex_match())
+                                {
+                                    self.check_named_param_where_constraint(
+                                        pd,
+                                        binding_name,
+                                        false,
+                                    )?;
+                                    where_checked = true;
+                                }
                                 bind_sub_signature_from_value(self, sub_params, &bound_value)?;
                             } else {
                                 bind_named_rename_sub_signature(self, sub_params, val, &pd.traits)?;
@@ -3490,7 +3503,8 @@ impl Interpreter {
                 // candidate on a supplied argument: `skip_constraint_recheck`,
                 // as in `check_positional_param_where_constraint` (a `/regex/`
                 // clause is re-run for its `$/`).
-                let verified = found && skip_constraint_recheck && !pd.where_is_regex_match();
+                let verified = where_checked
+                    || found && skip_constraint_recheck && !pd.where_is_regex_match();
                 if pd.where_constraint.is_some() && !verified {
                     let omitted = !found && pd.default.is_none();
                     self.check_named_param_where_constraint(pd, binding_name, omitted)?;
