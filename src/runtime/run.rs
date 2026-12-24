@@ -754,6 +754,11 @@ impl Interpreter {
         // executed by the VM instead of the legacy interpreter.  Running them
         // through the interpreter would use a separate variable scope, causing
         // ENTER body assignments to not be visible to the rest of the mainline.
+        // The unit's END phasers count from here, after its ENTER and PRE.
+        let has_end_phasers = !self.control.main_end_slots.is_empty();
+        if has_end_phasers {
+            body_main.insert(0, Stmt::MainlineStart);
+        }
         if !enter_ph.is_empty() {
             let enter_stmts: Vec<Stmt> = enter_ph
                 .into_iter()
@@ -957,7 +962,12 @@ impl Interpreter {
         // The program's own mainline runs once, like a loaded module's, so a
         // routine it registers at its top level keeps its clone id off the
         // frame env too (ADR-0084 §2 group 1, #7817).
+        let outer_unstarted =
+            std::mem::replace(&mut self.control.mainline_unstarted, has_end_phasers);
         let body_result = self.run_program_mainline(|interp| interp.run_top(&code, &compiled_fns));
+        if std::mem::replace(&mut self.control.mainline_unstarted, outer_unstarted) {
+            self.control.drop_main_end_phasers();
+        }
         // The unit ran its CHECK-rewritten tree in place of this program
         // (#17501), whose own LEAVE phasers ran there.
         let superseded = std::mem::take(&mut self.control.mainline_superseded);

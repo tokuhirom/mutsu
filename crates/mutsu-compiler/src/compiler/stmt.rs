@@ -884,6 +884,9 @@ impl Compiler {
             Stmt::RunCheckCode => {
                 self.code.emit(OpCode::RunCheckCode);
             }
+            Stmt::MainlineStart => {
+                self.code.emit(OpCode::MainlineStart);
+            }
             Stmt::NestedMethodCapture {
                 index,
                 group,

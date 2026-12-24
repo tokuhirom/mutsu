@@ -646,8 +646,12 @@ impl Interpreter {
             .iter()
             .filter_map(|(index, slot)| (*slot >= end_start).then_some(*index))
             .collect();
+        let has_end_phasers = !end_indices.is_empty();
         if let Some(frame) = self.control.compunit_leave_frames.last_mut() {
             frame.end_indices.extend(end_indices);
+        }
+        if has_end_phasers {
+            stmts.insert(mainline_start(&stmts), Stmt::MainlineStart);
         }
         self.preinstall_unit_our_symbols(&stmts);
         // An `our` routine is installed in its package when the unit is
@@ -765,7 +769,12 @@ impl Interpreter {
         // snapshot has to be taken before the cleanup below drops it.
         self.begin_unit_capture();
         let unit_depth = self.block_scope_depth;
+        let outer_unstarted =
+            std::mem::replace(&mut self.control.mainline_unstarted, has_end_phasers);
         let mut outcome = self.eval_unit_value(&stmts, &mut free_var_writes);
+        if std::mem::replace(&mut self.control.mainline_unstarted, outer_unstarted) {
+            self.control.drop_current_compunit_end_phasers();
+        }
         self.refresh_unreached_eval_end_phasers();
         // The closures the unit created see its final values through `UNIT::`.
         self.settle_eval_unit_holders(unit_depth);
@@ -994,6 +1003,31 @@ impl Interpreter {
         }
     }
 
+}
+
+/// Where the mainline of a reordered `EVAL` unit starts: after its last CHECK
+/// or INIT phaser and the ENTER and PRE phasers that open the unit.
+// Cost: O(n), n = top-level statements.
+fn mainline_start(stmts: &[Stmt]) -> usize {
+    use crate::ast::PhaserKind;
+    let is_phaser = |stmt: &Stmt, kinds: &[PhaserKind]| {
+        matches!(stmt, Stmt::Phaser { kind, .. } if kinds.contains(kind))
+    };
+    let mut start = stmts
+        .iter()
+        .rposition(|s| {
+            matches!(s, Stmt::RunCheckCode | Stmt::BeginPrologueEnd)
+                || is_phaser(s, &[PhaserKind::Check, PhaserKind::Init])
+        })
+        .map_or(0, |last| last + 1);
+    for (i, stmt) in stmts.iter().enumerate().skip(start) {
+        if is_phaser(stmt, &[PhaserKind::Enter, PhaserKind::Pre]) {
+            start = i + 1;
+        } else if !matches!(stmt, Stmt::SetLine(..)) {
+            break;
+        }
+    }
+    start
 }
 
 /// Marks where the closures `$*CU.add-check-code` queued run: after the

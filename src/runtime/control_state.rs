@@ -35,6 +35,10 @@ pub(crate) struct ControlState {
     /// while it is still raised is a compile-time failure, so `run` skips the
     /// END phasers for it (#10977).
     pub(crate) begin_prologue_pending: bool,
+    /// True while the running unit has END phasers and has not reached its
+    /// `MainlineStart` yet. A unit that ends in this state (an `exit` or an
+    /// exception in an INIT) runs none of them (#23640).
+    pub(crate) mainline_unstarted: bool,
     /// Number of active CONTROL handlers in the current VM stack. Tracked
     /// on the interpreter (rather than per-VM) so that nested VMs (e.g.
     /// EVAL) can observe handlers installed by the outer VM and propagate
