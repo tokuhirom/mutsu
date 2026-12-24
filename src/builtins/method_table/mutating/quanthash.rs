@@ -249,7 +249,13 @@ fn resolve_callable_count(
     args: Vec<Value>,
     call: impl FnOnce(Value, Vec<Value>) -> Result<Value, RuntimeError>,
 ) -> Result<Vec<Value>, RuntimeError> {
-    if !matches!(method, "grab" | "grabpairs") || args.len() != 1 || args[0].as_sub().is_none() {
+    if !matches!(method, "grab" | "grabpairs") || args.len() != 1 {
+        return Ok(args);
+    }
+    if let Some(count) = crate::builtins::sampling::list_count(&args[0]) {
+        return Ok(vec![count]);
+    }
+    if args[0].as_sub().is_none() {
         return Ok(args);
     }
     let input = callable_count_input(receiver, method);

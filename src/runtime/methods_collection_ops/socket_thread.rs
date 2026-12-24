@@ -197,6 +197,9 @@ impl Interpreter {
         attrs.insert("socket-host".to_string(), Value::str(host));
         attrs.insert("socket-port".to_string(), Value::int(port as i64));
         attrs.insert("is-udp".to_string(), Value::TRUE);
+        if let Some(enc) = crate::runtime::call_helpers::named_value(args, "enc") {
+            attrs.insert("enc".to_string(), enc);
+        }
         Ok(Value::make_instance(
             crate::sym!("IO::Socket::Async"),
             attrs,
@@ -206,13 +209,16 @@ impl Interpreter {
     /// IO::Socket::Async.udp() - create an unbound UDP socket for sending
     pub(crate) fn dispatch_socket_async_udp(
         &mut self,
-        _args: &[Value],
+        args: &[Value],
     ) -> Result<Value, RuntimeError> {
         let socket_id = super::super::native_methods::next_async_socket_id();
         super::super::native_methods::udp_socket::register_unbound(socket_id);
         let mut attrs = HashMap::new();
         attrs.insert("udp-socket-id".to_string(), Value::int(socket_id as i64));
         attrs.insert("is-udp".to_string(), Value::TRUE);
+        if let Some(enc) = crate::runtime::call_helpers::named_value(args, "enc") {
+            attrs.insert("enc".to_string(), enc);
+        }
         attrs.insert("is-udp-sender".to_string(), Value::TRUE);
         Ok(Value::make_instance(
             crate::sym!("IO::Socket::Async"),
@@ -335,9 +341,9 @@ impl crate::runtime::io_state::IoState {
             target: IoHandleTarget::Socket,
             mode: IoHandleMode::ReadWrite,
             path: None,
-            line_separators: self.default_line_separators(),
+            line_separators: super::socket_inet_proc::socket_line_separators(),
             line_chomp: true,
-            encoding: "utf-8".to_string(),
+            encoding: "utf8".to_string(),
             file: None,
             socket: Some(SocketStream::Tcp(stream)),
             listener: None,
@@ -354,6 +360,7 @@ impl crate::runtime::io_state::IoState {
             pending_words: std::collections::VecDeque::new(),
             close_on_exhaust: false,
             seq_reader: None,
+            read_ahead: Vec::new(),
         };
         let id = self.insert_handle_state(state);
         let mut attrs = HashMap::new();

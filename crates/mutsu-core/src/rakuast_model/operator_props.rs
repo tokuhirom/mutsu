@@ -38,6 +38,19 @@ struct Props {
     fiddly: bool,
 }
 
+/// The name of the routine `[op]` reduces a list with, by the operator's
+/// associativity and `dba`.
+// Cost: O(1).
+pub fn reducer_of(assoc: &str, dba: &str) -> &'static str {
+    match (assoc, dba) {
+        ("right", _) => "METAOP_REDUCE_RIGHT",
+        ("chain", _) => "METAOP_REDUCE_CHAIN",
+        ("list", "list-infix") => "METAOP_REDUCE_LISTINFIX",
+        ("list", _) => "METAOP_REDUCE_LIST",
+        _ => "METAOP_REDUCE_LEFT",
+    }
+}
+
 impl Props {
     fn from_entries(entries: PrecEntries) -> Self {
         Self::from_pairs(entries.iter().copied())
@@ -72,14 +85,9 @@ impl Props {
     }
 
     /// `&METAOP_REDUCE_...`, by associativity.
-    fn reducer_name(&self) -> &'static str {
-        match (self.assoc.as_str(), self.dba.as_str()) {
-            ("right", _) => "&METAOP_REDUCE_RIGHT",
-            ("chain", _) => "&METAOP_REDUCE_CHAIN",
-            ("list", "list-infix") => "&METAOP_REDUCE_LISTINFIX",
-            ("list", _) => "&METAOP_REDUCE_LIST",
-            _ => "&METAOP_REDUCE_LEFT",
-        }
+    // Cost: O(1).
+    fn reducer_name(&self) -> String {
+        format!("&{}", reducer_of(&self.assoc, &self.dba))
     }
 
     fn into_value(self) -> Item {
@@ -309,5 +317,5 @@ pub fn reducer_name(node: &RakuAstNode) -> Option<Item> {
     } else {
         props(node)
     };
-    basis.map(|p| Item::str(p.reducer_name().to_string()))
+    basis.map(|p| Item::str(p.reducer_name()))
 }

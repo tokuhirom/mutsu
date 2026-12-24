@@ -496,6 +496,7 @@ impl Interpreter {
                 {
                     self.save_lexical_type_binding_for_scope_exit(bound);
                 }
+                self.bind_lexical_namespace(resolved_name.as_str());
             }
             // If the name was previously suppressed (e.g. by a `my class` in an
             // earlier block), clear the suppression before running the class body
@@ -549,7 +550,17 @@ impl Interpreter {
                 .iter()
                 .map(|p| self.qualify_class_header_parent_name(&qualified_name, p, &does_parents))
                 .collect();
-            let does_parents = &does_parents;
+            // An enum composes as a role of its own (`enum_role.rs`).
+            let mut enum_roles: Vec<(String, String)> = Vec::new();
+            let mut role_parents = Vec::with_capacity(does_parents.len());
+            for p in does_parents {
+                let role = self.does_name_through_enum(p.clone())?;
+                if role != p {
+                    enum_roles.push((p, role.clone()));
+                }
+                role_parents.push(role);
+            }
+            let does_parents = &role_parents;
             // A declarator whose HOW is a grammar metaclass declares a grammar
             // (#9926): without a parent of its own it inherits from `Grammar`.
             let is_grammar = *is_grammar
@@ -586,6 +597,10 @@ impl Interpreter {
                 .map(|(p, pre_args)| {
                     let p =
                         self.qualify_class_header_parent_name(&qualified_name, &p, does_parents);
+                    let p = enum_roles
+                        .iter()
+                        .find(|(spelled, _)| *spelled == p)
+                        .map_or(p, |(_, role)| role.clone());
                     // While a class is declared its own name is not yet
                     // visible to its traits, so a top-level `class Exception
                     // is Exception` (or `is ::Exception`) inherits the core

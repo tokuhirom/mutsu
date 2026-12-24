@@ -157,6 +157,10 @@ pub fn is_core_metamodel_name(name: &str) -> bool {
 /// just the first, or a display would keep only `Store` and silently drop
 /// `::Session`.
 pub fn user_facing_type_name(name: &str) -> std::borrow::Cow<'_, str> {
+    // The role an enum composes as is named after the enum.
+    if let Some(key) = name.strip_suffix(super::ENUM_ROLE_SITE) {
+        return std::borrow::Cow::Owned(user_facing_type_name(key).into_owned());
+    }
     // A role parameterized with a value is named after the value's type
     // (#23445).
     if let Some(shown) = super::value_arg_role_display::value_arg_role_display_name(name) {
@@ -1026,7 +1030,7 @@ impl Value {
             } if is_stash_class_name(class_name.as_str()) => attributes
                 .as_map()
                 .get(crate::sym!("name"))
-                .map(|v: &Value| v.to_string_value())
+                .map(|v: &Value| user_facing_type_name(&v.to_string_value()).into_owned())
                 .unwrap_or_default(),
             ValueView::Instance { attributes, .. }
                 if attributes.contains_key("year")
@@ -1046,9 +1050,8 @@ impl Value {
                     && attributes.contains_key("second")
                     && attributes.contains_key("timezone") =>
             {
-                let (y, mo, d, h, mi, s, tz) =
-                    crate::value::temporal_core::datetime_attrs(&(attributes).as_map());
-                crate::value::temporal_core::format_datetime(y, mo, d, h, mi, s, tz)
+                let parts = crate::value::temporal_core::datetime_attrs(&(attributes).as_map());
+                crate::value::temporal_core::format_datetime(&parts)
             }
             ValueView::Instance {
                 class_name,

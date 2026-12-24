@@ -94,6 +94,12 @@ impl Interpreter {
             lower != "utf-8" && lower != "utf8"
         });
         if let Some(enc) = non_utf8 {
+            // MoarVM's decoder refuses the name here, not `IO::Handle`.
+            if self.require_encoding(enc).is_err() {
+                return Err(RuntimeError::new(format!(
+                    "Unknown string encoding: '{enc}'"
+                )));
+            }
             let bytes = fs::read(path_buf).map_err(fail)?;
             let decoded = self.decode_with_encoding(&bytes, enc)?;
             Ok(Value::str(super::utils::translate_nl_in(decoded)))

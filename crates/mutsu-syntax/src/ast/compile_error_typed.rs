@@ -111,6 +111,19 @@ impl CompileError {
         )
     }
 
+    /// `X::Comp::Trait::Unknown`: an unknown `is` trait on a variable or
+    /// constant.
+    // Cost: O(n), n = length of `trait_name`.
+    pub fn unknown_variable_trait(trait_name: &str) -> Self {
+        let msg =
+            format!("Can't use unknown trait 'is' -> '{trait_name}' in  variable declaration.");
+        let mut attrs = ErrAttrs::new();
+        attrs.insert("type", ErrAttr::str_from("is"));
+        attrs.insert("subtype", ErrAttr::str_from(trait_name));
+        attrs.insert("declaring", ErrAttr::str_from(" variable"));
+        CompileError::typed("X::Comp::Trait::Unknown", attrs, msg)
+    }
+
     /// `X::Syntax::WithoutElse`: `without` followed by an `else`-family keyword.
     // Cost: O(1).
     pub fn without_else(keyword: &str) -> Self {

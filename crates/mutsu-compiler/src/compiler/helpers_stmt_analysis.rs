@@ -859,7 +859,10 @@ impl Compiler {
         }
         // A `my &name` / `state &name` binding visible here is what the name
         // means: it shadows an imported routine or code variable of the name.
-        if self.amp_binding_in_active_scope(&name.resolve()) {
+        let amp = format!("&{}", name.as_str());
+        if self.amp_binding_in_active_scope(name.as_str())
+            || self.prebound_amp_params.contains(&amp)
+        {
             return None;
         }
         let chain: Vec<Symbol> = self

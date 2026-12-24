@@ -556,6 +556,10 @@ impl Compiler {
                 return;
             }
             TokenKind::SmartMatch | TokenKind::BangTilde => {
+                if self.compile_topic_writing_match(left, right, matches!(op, TokenKind::BangTilde))
+                {
+                    return;
+                }
                 let rhs_is_match_regex = matches!(
                     right,
                     Expr::MatchRegex(_)

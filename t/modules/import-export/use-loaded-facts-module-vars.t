@@ -36,7 +36,7 @@ sub traced($code) {
 }
 
 sub gaps($err, $module, $direction) {
-    $err.lines.grep(/"$direction-only var of $module: "/).map(*.split(': ', 2)[1]).List
+    $err.lines.grep(/"{$direction}-only var of $module: "/).map(*.split(': ', 2)[1]).List
 }
 
 my ($out, $err) = traced('use LoadedVarFamily; print $scalar, @array, CONST');

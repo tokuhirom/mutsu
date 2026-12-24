@@ -1536,6 +1536,9 @@ pub(crate) struct IoHandleState {
     /// `IO::Path.lines` / `.words` open); `file` is `None` then. File reads go
     /// through it instead of one syscall per byte (see `handle_seq_reader`).
     seq_reader: Option<handle_seq_reader::SeqFileReader>,
+    /// Bytes read from a socket that no call has handed out yet: the rest of a
+    /// chunk after the characters or the line that was asked for.
+    read_ahead: Vec<u8>,
 }
 
 /// Entry in the callframe stack, tracking state for each call frame.

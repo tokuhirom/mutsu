@@ -121,11 +121,7 @@ impl Interpreter {
             // variable reference. Copy through verbatim up to the `;`.
             if ch == ':' {
                 let rest: String = chars[i + 1..].iter().collect();
-                if rest.starts_with("my ")
-                    || rest.starts_with("our ")
-                    || rest.starts_with("constant ")
-                    || rest.starts_with("let ")
-                    || rest.starts_with("temp ")
+                if let Some(declarator) = mutsu_syntax::regex_source_scan::regex_declarator(&rest)
                 {
                     let decl_start = i;
                     while i < chars.len() {
@@ -156,9 +152,7 @@ impl Interpreter {
                     // both genuinely write somewhere `env` can see (a real outer
                     // lexical for `:temp`, the `__mutsu_constant_var::` marker plus
                     // the constant's own value for `:constant`).
-                    if rest.starts_with("my ")
-                        || rest.starts_with("let ")
-                        || rest.starts_with("our ")
+                    if matches!(declarator, "my" | "let" | "our")
                     {
                         let decl: String = chars[decl_start..i].iter().collect();
                         for name in super::regex_parse_core::scalar_names_in_decl(&decl) {
@@ -743,61 +737,98 @@ impl Interpreter {
     /// Check if a pattern string contains `$varname` references to undeclared
     /// variables. Used by the `<$var>` handler to detect undeclared variables
     /// in the resolved pattern content (one level of reinterpretation).
-    pub(super) fn check_undeclared_vars_in_pattern(&self, pattern: &str) -> Option<RuntimeError> {
-        let chars: Vec<char> = pattern.chars().collect();
-        let mut i = 0;
-        while i < chars.len() {
-            if chars[i] == '$' {
-                let mut j = i + 1;
-                // `$?LINE` & co. are compile-time constants of the code that
-                // mentions them, never variables to look up (#16603).
-                let compile_time_const = chars.get(j) == Some(&'?');
-                // Skip twigil if present
-                if j < chars.len() && matches!(chars[j], '*' | '?' | '^' | '.') {
-                    j += 1;
-                }
-                if !compile_time_const
-                    && j < chars.len()
-                    && (chars[j].is_alphabetic() || chars[j] == '_')
-                {
-                    let name_start = i + 1; // include twigil in name
-                    let mut end = j;
-                    while end < chars.len()
-                        && (chars[end].is_alphanumeric() || chars[end] == '_' || chars[end] == '-')
-                    {
-                        end += 1;
-                    }
-                    let name: String = chars[name_start..end].iter().collect();
-                    // A `<$re>` reference re-resolving `$re`'s own pattern
-                    // text (issue #8951) must check `$re`'s defining scope
-                    // too, or a legitimately-captured lexical is reported as
-                    // undeclared just because it is absent from THIS call's
-                    // ambient `self.env` — see `REGEX_INTERP_CLOSURE_SCOPE`.
-                    if super::regex::regex_helpers::interp_closure_scope_get(&name).is_none()
-                        && self.env.get(&name).is_none()
-                        && self.env.get(&format!("${name}")).is_none()
-                    {
-                        let symbol = format!("${name}");
-                        let msg = format!("Variable '{symbol}' is not declared");
-                        let mut attrs = std::collections::HashMap::new();
-                        attrs.insert("symbol".to_string(), Value::str(symbol));
-                        attrs.insert("message".to_string(), Value::str(msg.clone()));
-                        let ex = Value::make_instance(crate::sym!("X::Undeclared"), attrs);
-                        let mut err = RuntimeError::new(msg.to_string());
-                        err.exception = Some(Box::new(ex));
-                        return Some(err);
-                    }
-                    i = end;
-                    continue;
-                }
+    ///
+    /// `is_text`: the pattern is a string's text, which declares nothing
+    /// itself, so its arrays and hashes are checked too.
+    // Cost: O(n) plus one env lookup per variable, n = length of the pattern.
+    pub(super) fn check_undeclared_vars_in_pattern(
+        &self,
+        pattern: &str,
+        is_text: bool,
+    ) -> Option<RuntimeError> {
+        for (sigil, name) in pattern_variables(pattern) {
+            let symbol = format!("{sigil}{name}");
+            // A `<$re>` reference re-resolving `$re`'s own pattern
+            // text (issue #8951) must check `$re`'s defining scope
+            // too, or a legitimately-captured lexical is reported as
+            // undeclared just because it is absent from THIS call's
+            // ambient `self.env` — see `REGEX_INTERP_CLOSURE_SCOPE`.
+            let known = |key: &str| {
+                super::regex::regex_helpers::interp_closure_scope_get(key).is_some()
+                    || self.env.get(key).is_some()
+            };
+            let undeclared = if sigil == '$' {
+                !known(&name) && self.env.get(&symbol).is_none()
+            } else {
+                is_text && !known(&symbol) && self.get_our_var(&symbol).is_none()
+            };
+            if undeclared {
+                let msg = format!(
+                    "Variable '{symbol}' is not declared. Perhaps you forgot a 'sub' if this was\nintended to be part of a signature?"
+                );
+                let mut attrs = crate::value::ValueMap::default();
+                attrs.insert("symbol".to_string(), Value::str(symbol));
+                attrs.insert("message".to_string(), Value::str(msg));
+                return Some(RuntimeError::typed("X::Undeclared", attrs));
             }
-            i += 1;
         }
         None
     }
 
 
 
+}
+
+/// The variables the text of a pattern reads, by sigil and name (twigil
+/// included), outside its literals, character classes, comments and code. A
+/// compile-time constant (`$?LINE`, #16603) and a `%` that separates the
+/// repetitions of the atom before it are none.
+// Cost: O(n), n = length of the pattern.
+fn pattern_variables(pattern: &str) -> Vec<(char, String)> {
+    let chars: Vec<char> = pattern.chars().collect();
+    let is_word = |ch: &char| ch.is_alphanumeric() || matches!(ch, '_' | '-');
+    let mut found = Vec::new();
+    let mut before = '|';
+    let mut i = 0;
+    while let Some(&ch) = chars.get(i) {
+        let mut end = i + 1;
+        match ch {
+            '\\' => end = i + 2,
+            '\'' => {
+                while chars.get(end).is_some_and(|c| *c != '\'') {
+                    end += if chars[end] == '\\' { 2 } else { 1 };
+                }
+                end += 1;
+            }
+            '{' => end = matching_close(&chars, i, '}').map_or(end, |at| at + 1),
+            '<' if matches!(chars.get(end), Some('[' | '-' | '+')) => {
+                while chars.get(end).is_some_and(|c| *c != '>') {
+                    end += if chars[end] == '\\' { 2 } else { 1 };
+                }
+            }
+            '#' => end = crate::runtime::regex_parse::regex_comment_end(&chars, i).unwrap_or(end),
+            '$' | '@' | '%' => {
+                let twigil = chars
+                    .get(end)
+                    .filter(|c| matches!(c, '*' | '?' | '^' | '.'));
+                let start = end + usize::from(twigil.is_some());
+                let separates = ch == '%' && !matches!(before, '|' | '&' | '[' | '(');
+                if chars.get(start).is_some_and(|c| c.is_alphabetic() || *c == '_') {
+                    let len = chars[start..].iter().take_while(|c| is_word(c)).count();
+                    if twigil != Some(&'?') && !separates {
+                        found.push((ch, chars[end..start + len].iter().collect()));
+                    }
+                    end = start + len;
+                }
+            }
+            _ => {}
+        }
+        if !ch.is_whitespace() {
+            before = ch;
+        }
+        i = end;
+    }
+    found
 }
 
 /// Whether the `'` at `at` sits inside a `"..."` literal of the pattern

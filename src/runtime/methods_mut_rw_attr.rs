@@ -130,7 +130,7 @@ impl Interpreter {
         else {
             return Ok(value);
         };
-        if self.check_attribute_where_constraint(&pred, &value, scope) {
+        if self.check_attribute_where_constraint(&pred, &value, scope)? {
             return Ok(value);
         }
         let err = self.type_check_assignment_failure(&scalar_attr_display(attr_sigil, attr), "<anon>", &value);

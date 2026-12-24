@@ -84,7 +84,8 @@ impl Interpreter {
         else {
             return None;
         };
-        if class_name == crate::sym!("IO::Handle")
+        if (class_name == crate::sym!("IO::Socket::INET")
+            || class_name == crate::sym!("IO::Handle"))
             && let Some(ValueView::Int(handle_id)) =
                 attributes.as_map().get(crate::sym!("handle")).map(Value::view)
         {

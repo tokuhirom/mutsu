@@ -50,8 +50,34 @@ impl Interpreter {
         Ok(())
     }
 
+    /// `MakeListSlip`: a slip whose pairs are items, not named arguments.
+    // Cost: O(e + d), e = elements slipped, d = depth.
+    pub(super) fn exec_make_list_slip_op(&mut self, depth: usize) -> Result<(), RuntimeError> {
+        let at = self.stack.len() - 1 - depth;
+        let operand = self.stack[at].clone().into_deref().into_descalarized();
+        let keeps_keys = matches!(operand.view(), ValueView::Hash(map) if map.has_typed_keys());
+        if operand.is_any_pair_value() {
+            self.stack[at] = Value::slip(vec![Self::containerize_pair_item(operand)]);
+        } else if keeps_keys {
+            let operand =
+                crate::value::container_read::shared_snapshot(&operand).unwrap_or(operand);
+            if let ValueView::Hash(map) = operand.view() {
+                let pairs = map
+                    .iter()
+                    .map(|(k, v)| map.typed_pair(k, v.clone().into_descalarized()))
+                    .collect();
+                self.stack[at] = Value::slip(pairs);
+            }
+        } else if depth == 0 {
+            self.exec_make_slip_op()?;
+        } else {
+            self.exec_make_slip_at_op(depth)?;
+        }
+        Ok(())
+    }
+
     /// The Array `depth` entries below the stack top becomes the List of its
-    /// elements' containers, and a Pair there a List of that one pair
+    /// elements' containers
     /// (`OpCode::ArrayElementCells`).
     // Cost: O(e), e = elements.
     pub(super) fn exec_array_element_cells_op(&mut self, depth: usize) {
@@ -63,10 +89,46 @@ impl Interpreter {
                 .unwrap_or(operand);
         if let Some(cells) = Self::array_element_cells(&operand) {
             self.stack[at] = Value::array(cells);
-        } else if operand.is_any_pair_value() {
-            // In a list a slipped pair is an element with the key it has; only
-            // an argument list makes a named argument of it.
-            self.stack[at] = Value::array(vec![operand]);
+        }
+    }
+
+    /// `OpCode::SlipArgCells`: the operand of a `|EXPR` argument gives its
+    /// elements' containers to a callee that binds containers. An element that
+    /// is a Pair stays a value, which the spread keeps positional.
+    // Cost: the callee lookup, plus O(e) for such a callee, e = elements.
+    #[inline(never)]
+    pub(super) fn exec_slip_arg_cells_op(
+        &mut self,
+        code: &CompiledCode,
+        slip: &crate::opcode::SlipArgMark,
+    ) {
+        let at = self.stack.len() - 1 - slip.depth as usize;
+        let operand = self.stack[at].clone().into_deref().into_descalarized();
+        // The elements of a native array are in no Scalar.
+        let holds_natives = matches!(operand.view(), ValueView::Array(data, _)
+            if data.value_type.as_deref().is_some_and(crate::native_types::is_native_type_name));
+        if holds_natives
+            || matches!(
+                operand.view(),
+                ValueView::Hash(..) | ValueView::Capture { .. }
+            )
+            || !self.rw_arg_callee_binds_container(code, &slip.mark)
+        {
+            return;
+        }
+        let operand =
+            crate::vm::vm_storage_backed_instance::storage_backed_step_target(&operand, true)
+                .unwrap_or(operand);
+        if let Some(cells) = Self::array_element_cells(&operand) {
+            let items = cells.into_iter().map(|cell| {
+                let value = cell.deref_container();
+                if value.is_any_pair_value() {
+                    value
+                } else {
+                    cell
+                }
+            });
+            self.stack[at] = Value::array(items.collect());
         }
     }
 
@@ -126,7 +188,8 @@ impl Interpreter {
             // A `Seq` or `Range` subclass slips the elements of the value it
             // carries (its inherited `list`).
             if (self.has_user_method(&cn, "list")
-                || crate::builtins::native_base::has_iterable_payload(&val))
+                || crate::builtins::native_base::has_iterable_payload(&val)
+                || crate::builtins::native_base::quanthash_payload(&val).is_some())
                 && !self.has_user_method(&cn, "Slip")
             {
                 let list =

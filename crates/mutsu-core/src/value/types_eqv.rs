@@ -463,17 +463,14 @@ impl Value {
                 && b_attrs.contains_key("second")
                 && b_attrs.contains_key("timezone") =>
             {
-                let (ay, am, ad, ah, amin, asec, atz) =
-                    crate::value::temporal_core::datetime_attrs(&(a_attrs).as_map());
-                let (by, bm, bd, bh, bmin, bsec, btz) =
-                    crate::value::temporal_core::datetime_attrs(&(b_attrs).as_map());
-                ay == by
-                    && am == bm
-                    && ad == bd
-                    && ah == bh
-                    && amin == bmin
-                    && atz == btz
-                    && (asec - bsec).abs() < 1e-6
+                // Rakudo's `eqv` of two DateTimes is `==`: the same moment,
+                // whatever the time zones.
+                let moment = |attributes: &crate::value::AttrMap| {
+                    super::temporal_second::datetime_to_tai_nanos(
+                        &super::temporal_core::datetime_attrs(attributes),
+                    )
+                };
+                moment(&a_attrs.as_map()) == moment(&b_attrs.as_map())
             }
             // Date instances: compare only year/month/day (ignore formatter attrs)
             (

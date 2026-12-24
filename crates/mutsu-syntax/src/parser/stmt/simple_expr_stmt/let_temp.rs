@@ -174,6 +174,20 @@ fn no_container_stmt(input: &str, is_temp: bool) -> PResult<'_, Stmt> {
     )
 }
 
+/// The name of a temporized variable after its sigil and twigil, with its
+/// package: `temp $Foo::Bar::scalar`.
+// Cost: O(n), n = length of the name.
+fn temporized_name(input: &str) -> PResult<'_, String> {
+    let (mut rest, mut name) = ident(input)?;
+    while let Some(after_sep) = rest.strip_prefix("::")
+        && let Ok((after_segment, segment)) = ident_pub(after_sep)
+    {
+        name = format!("{name}::{segment}");
+        rest = after_segment;
+    }
+    Ok((rest, name))
+}
+
 /// Parse `let` statement: `let $var = expr`, `let $var`, `let @arr[idx] = expr`.
 pub fn let_stmt(input: &str) -> PResult<'_, Stmt> {
     let rest = keyword("let", input).ok_or_else(|| PError::expected("let statement"))?;
@@ -210,7 +224,7 @@ pub fn let_stmt(input: &str) -> PResult<'_, Stmt> {
         Some(t @ ('!' | '*' | '?')) => (&rest_after_sigil[1..], &rest_after_sigil[..t.len_utf8()]),
         _ => (rest_after_sigil, ""),
     };
-    let (rest, var_name) = ident(rest_after_sigil)?;
+    let (rest, var_name) = temporized_name(rest_after_sigil)?;
     // Env key: scalars strip $, arrays/hashes keep sigil; both keep the twigil.
     let full_name = if sigil == '$' {
         format!("{}{}", twigil, var_name)
@@ -470,17 +484,7 @@ pub fn temp_stmt(input: &str) -> PResult<'_, Stmt> {
     } else {
         (after_sigil, "")
     };
-    let (mut rest, mut var_name) = ident(after_twigil)?;
-    // Support package-qualified names: `temp $Foo::Bar::scalar`. Consume any
-    // additional `::ident` segments and append them to var_name.
-    while let Some(after_sep) = rest.strip_prefix("::") {
-        if let Ok((after_seg, seg)) = ident_pub(after_sep) {
-            var_name = format!("{}::{}", var_name, seg);
-            rest = after_seg;
-        } else {
-            break;
-        }
-    }
+    let (rest, var_name) = temporized_name(after_twigil)?;
     // Build full env key including twigil
     let full_name = if sigil == '$' {
         if twigil.is_empty() {

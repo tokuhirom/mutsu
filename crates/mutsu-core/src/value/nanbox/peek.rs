@@ -1180,9 +1180,13 @@ impl NanBox {
             Classified::Kind(Kind::Enum) => {
                 // SAFETY: Enum words carry an `Arc<EnumBox>`.
                 let e = unsafe { peek_arc::<EnumBox>(self.0.get()) };
-                Some(match e.value {
+                Some(match &e.value {
                     crate::value::EnumValue::Int(_) => DispatchShape::EnumNumeric,
                     crate::value::EnumValue::Str(_) => DispatchShape::EnumStringy,
+                    // Any number answers a numeric enum's methods.
+                    value if value.marker_role() == Some("NumericEnumeration") => {
+                        DispatchShape::EnumNumeric
+                    }
                     crate::value::EnumValue::Generic(_) => DispatchShape::EnumGeneric,
                 })
             }

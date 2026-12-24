@@ -157,10 +157,7 @@ fn identity_bucket(value: &Value) -> Option<u64> {
             // The classes `values_identical` decides by content or through
             // another rule than the instance id keep no bucket.
             let name = class_name.as_str();
-            if is_stash_class_name(name)
-                || crate::value::supply_class::is_supply_class(class_name)
-                || matches!(name, "IO::Special" | "IO::Handle")
-            {
+            if is_stash_class_name(name) || matches!(name, "IO::Special" | "IO::Handle") {
                 return None;
             }
             let memo = value.user_which_memo();

@@ -67,7 +67,10 @@ impl Compiler {
         self.note_method_eval(expr);
         let slice_mark = self.fatal_slice_indices.len();
         let slice = self.begin_fatal_slice(expr);
-        self.compile_expr_inner(expr);
+        match fatalize.then(|| self.fatal_call(expr)).flatten() {
+            Some(call) => self.compile_expr_inner(&call),
+            None => self.compile_expr_inner(expr),
+        }
         if let Some(slot) = slice {
             self.fatal_slice_indices.truncate(slice_mark);
             self.emit_slice_fatalize(slot);
@@ -93,6 +96,10 @@ impl Compiler {
                 Ok(resolved) => self.compile_expr(&resolved),
                 Err(err) => self.emit_adverb_name_error(&err),
             }
+            return;
+        }
+        if let Some(resolved) = self.resolve_pad_container(expr) {
+            self.compile_expr(&resolved);
             return;
         }
         match expr {
@@ -723,6 +730,7 @@ impl Compiler {
                 // nested list inside an element is not marked as well.
                 let rw_arg_callee = self.pending_rw_arg_list_callee.take();
                 let named_arg_list = std::mem::take(&mut self.pending_named_arg_list);
+                let is_arg_list = named_arg_list || rw_arg_callee.is_some();
                 let is_root_list = self.expr_depth <= 1;
                 // Elements are stored into the list -> a closure element escapes.
                 let deferred_slips = Self::deferred_slips(elems);
@@ -774,6 +782,9 @@ impl Compiler {
                             && matches!(elem, Expr::Binary { op, .. } if *op == crate::token_kind::TokenKind::FatArrow)
                         {
                             c.mint_named_pair = true;
+                        }
+                        if is_arg_list {
+                            c.note_slip_argument(elem);
                         }
                         // A list literal keeps the containers a list in it holds.
                         let cells = (!c.suppress_list_var_alias)
@@ -856,7 +867,11 @@ impl Compiler {
                 if slip_cells {
                     self.emit_deferred_slip_cells(&deferred_slips);
                 }
-                self.emit_deferred_slips(&deferred_slips);
+                if is_arg_list {
+                    self.emit_deferred_slips(&deferred_slips);
+                } else {
+                    self.emit_deferred_list_slips(&deferred_slips);
+                }
                 self.code.emit(OpCode::MakeArray(elems.len() as u32));
             }
             Expr::BracketArray(elems, trailing_comma) => {
@@ -895,6 +910,7 @@ impl Compiler {
                         } else if c.compile_kept_container(item) {
                             continue;
                         }
+                        c.note_slip_argument(item);
                         c.compile_expr(item);
                         // A plain scalar variable positional (`\($a)`) captures the
                         // variable's *container*, so `$c[0]` aliases `$a` and
@@ -904,6 +920,9 @@ impl Compiler {
                         if let Expr::Var(name) = item
                             && !name.contains("::")
                         {
+                            c.emit_wrap_var_ref(name);
+                        } else if let Some(name) = c.scalar_decl_container_name(item) {
+                            // `\(my $w = 4)` captures the declared variable.
                             c.emit_wrap_var_ref(name);
                         }
                     }
@@ -1653,6 +1672,10 @@ impl Compiler {
             }
             // Code variable (&foo)
             Expr::CodeVar(name) => {
+                if let Some(own) = self.my_code_var(name) {
+                    self.compile_expr(&own);
+                    return;
+                }
                 self.fold_lexical_sub_free_vars_for_code_var(name);
                 let name_idx = self.code.add_constant(Value::str(name.clone()));
                 // A `&name` local in scope here is read through ITS slot: the
@@ -1953,6 +1976,7 @@ impl Compiler {
                 self.compile_do_block_node(body, label, *origin);
                 self.routine_top_stmt = top;
             }
+            Expr::DoStmt(stmt) if self.compile_typed_scalar_container(stmt, true) => {}
             Expr::DoStmt(stmt) => {
                 self.compile_expr_do_stmt(stmt);
             }

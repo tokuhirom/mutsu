@@ -6,7 +6,7 @@ use super::rat::{
     as_bigint, big_int_mul, float_mod_floor, is_fat_rat_like, make_fat_rat, needs_bigrat_path,
     plain_rat_pair, rat_mul_checked, real_to_rat, to_big_rat_parts,
 };
-use super::temporal::{instance_duration_raw_value, make_duration_from_value};
+use super::temporal::{instance_duration_raw_value, is_duration, make_duration_from_value};
 use crate::value::{RuntimeError, Value, ValueView, make_big_fat_rat, make_big_rat_arith};
 use num_bigint::BigInt as NumBigInt;
 use num_traits::Zero;
@@ -287,6 +287,10 @@ pub(crate) fn arith_div(left: Value, right: Value) -> Result<Value, RuntimeError
 // Cost: as `arith_mod`.
 pub(crate) fn arith_mod_op(left: Value, right: Value) -> Result<Value, RuntimeError> {
     let (left, right) = (left.into_deref(), right.into_deref());
+    // A `Duration` stays one, as under `%`.
+    if is_duration(&left) && (right.is_numeric() || is_duration(&right)) {
+        return arith_mod(left, right);
+    }
     let (l, r) = crate::runtime::coerce_numeric(left, right);
     if matches!(l.view(), ValueView::Int(_) | ValueView::BigInt(_))
         && match r.view() {
@@ -307,8 +311,9 @@ pub(crate) fn arith_mod_op(left: Value, right: Value) -> Result<Value, RuntimeEr
 pub(crate) fn arith_mod(left: Value, right: Value) -> Result<Value, RuntimeError> {
     let (left, right) = (left.into_deref(), right.into_deref());
     if let Some(raw) = instance_duration_raw_value(&left)
-        && right.is_numeric()
+        && (right.is_numeric() || is_duration(&right))
     {
+        let right = instance_duration_raw_value(&right).unwrap_or(right);
         // Duration % Real => Duration. Compute with exact rational arithmetic
         // (the same code path as a plain modulo) so the result is eqv to
         // Duration.new($seconds % $real). arith_mod throws X::Numeric::DivideByZero
