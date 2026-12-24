@@ -121,7 +121,7 @@ pub(super) fn argument(
 /// which has no parent to name.
 // Cost: O(s + a), s = statements of the body, a = size of the arguments.
 pub(super) fn take_for_package(body: &mut Vec<Stmt>) -> Vec<(String, Option<Expr>)> {
-    let mut traits: Vec<_> = super::role::take_also_is_parents(body)
+    let mut traits: Vec<_> = super::role::take_also_is(body)
         .into_iter()
         .map(|(name, _)| (name, None))
         .collect();
