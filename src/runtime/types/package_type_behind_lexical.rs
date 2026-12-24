@@ -13,28 +13,33 @@ impl Interpreter {
     // Cost: O(n), n = length of `name`, plus hashed probes; O(1) for an
     // unqualified name.
     pub(crate) fn package_type_behind_lexical(&self, name: &str) -> Option<Symbol> {
-        if self.types.core_pin_depth > 0 || !name.contains("::") {
+        if self.types.core_pin_depth > 0 || !crate::qualified::is_qualified_str(name) {
             return None;
         }
         let package = self.current_package_sym();
         let in_global = crate::qualified::is_global_package(package);
-        let (rest, own) = if let Some(rest) = name.strip_prefix("GLOBAL::") {
-            (rest, Symbol::intern(rest))
-        } else if let Some(rest) = name.strip_prefix("OUR::") {
-            let rest_sym = Symbol::intern(rest);
-            let own = if in_global {
-                rest_sym
+        let relative = name
+            .strip_prefix("GLOBAL::")
+            .map(|rest| (rest, true))
+            .or_else(|| name.strip_prefix("OUR::").map(|rest| (rest, in_global)));
+        // `head` is the first part of the name after its package.
+        let (head, own) = if let Some((rest, of_global)) = relative {
+            let rest = Symbol::intern(rest);
+            let own = if of_global {
+                rest
             } else {
-                crate::qualified::qualified(package, rest_sym)
+                crate::qualified::qualified(package, rest)
             };
-            (rest, own)
+            (crate::qualified::package_ancestors(rest).last()?, own)
         } else if in_global {
             return None;
         } else {
-            let rest = name.strip_prefix(package.as_str())?.strip_prefix("::")?;
-            (rest, Symbol::intern(name))
+            let own = Symbol::intern(name);
+            let top = crate::qualified::package_ancestors(own)
+                .find(|part| crate::qualified::package_parent(*part) == Some(package))?;
+            (crate::qualified::unqualified_part(top), own)
         };
-        let head = rest.split("::").next()?;
+        let head = head.as_str();
         // A lexical type is bound under its storage name; a constant is a term.
         let hides = |bound: &Value| match bound.view() {
             ValueView::Package(ty) => ty.as_str().contains('\u{0}'),

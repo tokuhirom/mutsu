@@ -314,7 +314,7 @@ impl Interpreter {
             return Some(self.core_stash_member(&package_name, key));
         }
         if key.starts_with(|c: char| c.is_alphabetic() || c == '_')
-            && let Some(ty) = self.package_type_behind_lexical(&format!("{package_name}::{key}"))
+            && let Some(ty) = self.package_type_behind_lexical(crate::qualified::qualified_text(package_name.as_str(), key).as_str())
         {
             return Some(Some(Value::package(ty)));
         }
