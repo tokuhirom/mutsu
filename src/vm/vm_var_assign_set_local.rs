@@ -1726,10 +1726,16 @@ impl Interpreter {
         // variable's bound slice (a `for` body's `@x := @y.sort.List`, whose
         // List carries `@y`'s element cells, shares the slot with a later
         // `my @x` in another block), as the `SetGlobal` twin already decides.
+        //
+        // Nor is the initializer of a declaration that made its container
+        // first (`my @a is blob8 = 1, 2`): the Blob below is built from it.
+        let fills_declared_container = has_explicit_initializer && !is_vardecl;
         if !is_bind
             && !is_rebind
             && !is_vardecl
             && name.starts_with('@')
+            && !(fills_declared_container
+                && matches!(self.locals[idx].view(), ValueView::Instance { .. }))
             && crate::vm::vm_bound_list_store::is_bound_positional_store_target(&self.locals[idx])
         {
             let holder = self.locals[idx].clone();
@@ -1777,7 +1783,6 @@ impl Interpreter {
         // The one exception is the initializer of a declaration that already
         // made its container (`my % is default(42) = o => 768`): an explicit
         // initializer without the declaration mark is stored INTO it.
-        let fills_declared_container = has_explicit_initializer && !is_vardecl;
         let is_anon_container =
             crate::runtime::utils::has_anon_marker(name) && !fills_declared_container;
         // A private aggregate attribute (`@!x = ...` / `%!x = ...`) assigns
@@ -2401,10 +2406,11 @@ impl Interpreter {
                 && !is_vardecl
             {
                 let class = class_name.resolve();
-                if crate::runtime::utils::is_blob_like_class(&class) && !class.starts_with("utf") {
+                let is_blob = crate::runtime::utils::is_blob_like_class(&class);
+                if is_blob && !fills_declared_container && !class.starts_with("utf") {
                     return Err(RuntimeError::assignment_ro(None));
                 }
-                if crate::runtime::utils::is_buf_like_class(&class) {
+                if is_blob || crate::runtime::utils::is_buf_like_class(&class) {
                     let items = runtime::value_to_list(&assigned)
                         .into_iter()
                         .map(|v| Value::int(runtime::to_int(&v)))

@@ -447,7 +447,8 @@ impl Interpreter {
                     | "blob32"
                     | "blob64"
                     | "utf8"
-            );
+            ) || trait_name.starts_with("Buf[")
+                || trait_name.starts_with("Blob[");
             if is_buf_trait {
                 if has_arg {
                     self.stack.pop(); // discard unused arg
