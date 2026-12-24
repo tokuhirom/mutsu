@@ -142,9 +142,10 @@ fn array_at_pos_as_index(expr: &Expr) -> Option<Expr> {
 }
 
 /// Whether binding to `expr` aliases an existing container: a variable, an
-/// element, a symbolic name (`$::($n)`), or a conditional with such an arm.
+/// element, a symbolic name (`$::($n)`), or a conditional (`?? !!`, `//`, `||`,
+/// `&&`) with such an arm.
 // Cost: O(b), b = branches of the conditional.
-fn binds_a_container(expr: &Expr) -> bool {
+pub(crate) fn binds_a_container(expr: &Expr) -> bool {
     // `my $x := (%h<k>)`: the compiler binds through the parentheses itself.
     if matches!(expr, Expr::Grouped(_)) {
         return false;
@@ -159,6 +160,11 @@ fn binds_a_container(expr: &Expr) -> bool {
                 else_expr,
                 ..
             } => pending.extend([then_expr.as_ref(), else_expr.as_ref()]),
+            Expr::Binary {
+                left, op, right, ..
+            } if op.is_short_circuit_choice() => {
+                pending.extend([left.as_ref(), right.as_ref()]);
+            }
             _ => {}
         }
     }

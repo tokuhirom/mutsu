@@ -43,6 +43,78 @@ fn is_held(key: &Expr) -> bool {
 }
 
 // Cost: O(1).
+fn is_aggregate_var(expr: &Expr) -> bool {
+    matches!(expr, Expr::ArrayVar(_) | Expr::HashVar(_))
+}
+
+/// When the left operand of a short-circuit operator is the result.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum LeftTest {
+    /// `//`
+    Defined,
+    /// `||`, `or`
+    True,
+    /// `&&`, `and`
+    False,
+}
+
+/// An expression whose value is one of its operands, container and all.
+pub(super) enum Choice<'a> {
+    Ternary {
+        cond: &'a Expr,
+        then_expr: &'a Expr,
+        else_expr: &'a Expr,
+    },
+    ShortCircuit {
+        test: LeftTest,
+        left: &'a Expr,
+        right: &'a Expr,
+    },
+}
+
+impl<'a> Choice<'a> {
+    // Cost: O(d), d = the parentheses around `expr`.
+    pub(super) fn of(expr: &'a Expr) -> Option<Self> {
+        match expr.peel_parens() {
+            Expr::Ternary {
+                cond,
+                then_expr,
+                else_expr,
+            } => Some(Self::Ternary {
+                cond,
+                then_expr,
+                else_expr,
+            }),
+            Expr::Binary {
+                left, op, right, ..
+            } => {
+                let test = match op {
+                    TokenKind::SlashSlash => LeftTest::Defined,
+                    TokenKind::OrOr | TokenKind::OrWord => LeftTest::True,
+                    TokenKind::AndAnd | TokenKind::AndWord => LeftTest::False,
+                    _ => return None,
+                };
+                Some(Self::ShortCircuit { test, left, right })
+            }
+            _ => None,
+        }
+    }
+
+    /// The operands the expression may answer.
+    // Cost: O(1).
+    pub(super) fn arms(&self) -> [&'a Expr; 2] {
+        match self {
+            Self::Ternary {
+                then_expr,
+                else_expr,
+                ..
+            } => [then_expr, else_expr],
+            Self::ShortCircuit { left, right, .. } => [left, right],
+        }
+    }
+}
+
+// Cost: O(1).
 fn is_element(expr: &Expr) -> bool {
     matches!(expr, Expr::Index { .. })
 }
@@ -75,43 +147,49 @@ impl Compiler {
         result
     }
 
-    /// Whether `expr` is a conditional with an arm that names a container: a
-    /// scalar variable, an element, an attribute or a symbolic name.
+    /// Whether `expr` is a conditional (`?? !!`, `//`, `||`, `&&`) with an arm
+    /// that names a container: a scalar variable, an element, an attribute or a
+    /// symbolic name.
     // Cost: O(a), a = arms of the conditional.
     pub(super) fn is_container_choice(&self, expr: &Expr) -> bool {
-        let Expr::Ternary {
-            then_expr,
-            else_expr,
-            ..
-        } = expr.peel_parens()
-        else {
+        let Some(choice) = Choice::of(expr) else {
             return false;
         };
-        let mut arms = vec![then_expr.as_ref(), else_expr.as_ref()];
+        let mut arms = choice.arms().to_vec();
         while let Some(arm) = arms.pop() {
-            match arm.peel_parens() {
-                Expr::Var(name) if !self.is_readonly_scalar_param(name) => return true,
-                Expr::Index { .. } | Expr::MultiDimIndex { .. } => return true,
-                Expr::SymbolicDeref { sigil, .. } if sigil == "$" => return true,
-                source if Self::is_accessor_shaped_arg(source) => return true,
-                Expr::AssignExpr {
-                    name,
-                    is_bind: false,
-                    ..
-                } if !name.starts_with(['@', '%', '&']) => return true,
-                Expr::Ternary {
-                    then_expr,
-                    else_expr,
-                    ..
-                } => arms.extend([then_expr.as_ref(), else_expr.as_ref()]),
-                _ => {}
+            match Choice::of(arm) {
+                Some(choice) => arms.extend(choice.arms()),
+                None if self.names_container(arm) => return true,
+                None => {}
             }
         }
         false
     }
 
+    /// Whether `arm`, no conditional itself, names a container.
+    // Cost: O(1).
+    fn names_container(&self, arm: &Expr) -> bool {
+        match arm.peel_parens() {
+            Expr::Var(name) if !self.is_readonly_scalar_param(name) => true,
+            Expr::Index { .. } | Expr::MultiDimIndex { .. } => true,
+            Expr::SymbolicDeref { sigil, .. } if sigil == "$" => true,
+            source if Self::is_accessor_shaped_arg(source) => true,
+            Expr::AssignExpr {
+                name,
+                is_bind: false,
+                ..
+            } => !name.starts_with(['@', '%', '&']),
+            _ => false,
+        }
+    }
+
     /// Compile a conditional that chooses between containers, each arm by
     /// `arm`. `false`, with nothing emitted, for any other expression.
+    ///
+    /// The left operand of `//`, `||` and `&&` is its own test. When it is the
+    /// one chosen it is compiled again as an arm, which is why it is first
+    /// brought into a form that reads the same twice; one that has none keeps
+    /// the value the test read.
     // Cost: O(a), a = arms of the conditional, plus compiling them.
     pub(super) fn compile_container_choice(
         &mut self,
@@ -121,21 +199,136 @@ impl Compiler {
         if !self.is_container_choice(expr) {
             return false;
         }
-        let Expr::Ternary {
-            cond,
-            then_expr,
-            else_expr,
-        } = expr.peel_parens()
+        match Choice::of(expr) {
+            Some(Choice::Ternary {
+                cond,
+                then_expr,
+                else_expr,
+            }) => {
+                self.outside_container_position(|c| c.compile_expr(cond));
+                let jump_else = self.code.emit(OpCode::JumpIfFalse(0));
+                arm(self, then_expr);
+                let jump_end = self.code.emit(OpCode::Jump(0));
+                self.code.patch_jump(jump_else);
+                arm(self, else_expr);
+                self.code.patch_jump(jump_end);
+            }
+            Some(Choice::ShortCircuit { test, left, right }) => {
+                // `a // b // c` is one row of operands, each its own test.
+                let mut row = vec![right];
+                let mut rest = left;
+                while let Some(Choice::ShortCircuit {
+                    test: inner,
+                    left,
+                    right,
+                }) = Choice::of(rest)
+                    && inner == test
+                {
+                    row.push(right);
+                    rest = left;
+                }
+                let mut chosen = Vec::with_capacity(row.len());
+                for operand in std::iter::once(rest).chain(row.drain(1..).rev()) {
+                    let held = self.outside_container_position(|c| {
+                        let held = c.hold_operand(operand);
+                        c.compile_expr(held.as_ref().unwrap_or(operand));
+                        held
+                    });
+                    // `JumpIfNotNil` and `JumpIfTrue` leave the operand in place.
+                    let jump = match test {
+                        LeftTest::Defined => OpCode::JumpIfNotNil(0),
+                        LeftTest::True => OpCode::JumpIfTrue(0),
+                        LeftTest::False => {
+                            self.code.emit(OpCode::Dup);
+                            OpCode::JumpIfFalse(0)
+                        }
+                    };
+                    chosen.push((self.code.emit(jump), held));
+                    self.code.emit(OpCode::Pop);
+                }
+                arm(self, right);
+                let mut to_end = vec![self.code.emit(OpCode::Jump(0))];
+                for (jump, held) in chosen {
+                    self.code.patch_jump(jump);
+                    if let Some(held) = held {
+                        self.code.emit(OpCode::Pop);
+                        arm(self, &held);
+                    } else {
+                        self.code.emit(OpCode::ContainerizePair);
+                    }
+                    to_end.push(self.code.emit(OpCode::Jump(0)));
+                }
+                for jump in to_end {
+                    self.code.patch_jump(jump);
+                }
+            }
+            None => return false,
+        }
+        true
+    }
+
+    /// `operand` in a form that names its container and reads the same twice:
+    /// the subscript of an element is evaluated here, once. `None`, with
+    /// nothing emitted, for an operand that has no such form.
+    // Cost: O(n), n = size of `operand` (it is copied).
+    fn hold_operand(&mut self, operand: &Expr) -> Option<Expr> {
+        let operand = operand.peel_parens();
+        if Self::choice_reads_twice(operand) {
+            // A conditional is compiled twice, so one of conditionals is not,
+            // or the code would double with each level.
+            let shallow = Choice::of(operand)
+                .is_none_or(|choice| choice.arms().iter().all(|arm| Choice::of(arm).is_none()));
+            return (shallow
+                && (self.names_container(operand) || self.is_container_choice(operand)))
+            .then(|| operand.clone());
+        }
+        let Expr::Index {
+            target,
+            index,
+            is_positional,
+            spelling,
+        } = operand
         else {
-            return false;
+            return None;
         };
-        self.outside_container_position(|c| c.compile_expr(cond));
-        let jump_else = self.code.emit(OpCode::JumpIfFalse(0));
-        arm(self, then_expr);
-        let jump_end = self.code.emit(OpCode::Jump(0));
-        self.code.patch_jump(jump_else);
-        arm(self, else_expr);
-        self.code.patch_jump(jump_end);
+        if !Self::choice_reads_twice(target) && !is_aggregate_var(target) {
+            return None;
+        }
+        let (_, index) = self.hold_stash_key(index);
+        Some(Expr::Index {
+            target: target.clone(),
+            index: Box::new(index),
+            is_positional: *is_positional,
+            spelling: *spelling,
+        })
+    }
+
+    /// Whether evaluating `expr` twice has no effect and names the same
+    /// container both times: variables, literals, elements under such
+    /// subscripts, and conditionals over those.
+    // Cost: O(n), n = nodes of `expr`.
+    pub(super) fn choice_reads_twice(expr: &Expr) -> bool {
+        let mut pending = vec![expr];
+        while let Some(expr) = pending.pop() {
+            let expr = expr.peel_parens();
+            if let Some(choice) = Choice::of(expr) {
+                pending.extend(choice.arms());
+                if let Choice::Ternary { cond, .. } = choice {
+                    pending.push(cond);
+                }
+                continue;
+            }
+            match expr {
+                Expr::Var(_) | Expr::Literal(_) => {}
+                Expr::Index { target, index, .. } => {
+                    pending.push(index);
+                    if !is_aggregate_var(target) {
+                        pending.push(target);
+                    }
+                }
+                _ => return false,
+            }
+        }
         true
     }
 
@@ -314,11 +507,9 @@ impl Compiler {
     pub(super) fn may_choose_container(&self, expr: &Expr) -> bool {
         matches!(
             expr.peel_parens(),
-            Expr::Ternary { .. }
-                | Expr::SymbolicDeref { .. }
-                | Expr::SymbolicDerefAssign { .. }
-                | Expr::LvalueCall { .. }
-        ) || matches!(expr.peel_parens(), Expr::Index { target, .. }
+            Expr::SymbolicDeref { .. } | Expr::SymbolicDerefAssign { .. } | Expr::LvalueCall { .. }
+        ) || Choice::of(expr).is_some()
+            || matches!(expr.peel_parens(), Expr::Index { target, .. }
             if matches!(target.as_ref(), Expr::PseudoStash(_)))
             || Self::is_outer_entry(expr)
     }
@@ -520,6 +711,12 @@ impl Compiler {
             return true;
         }
         self.compile_container_choice(target, |c, arm| c.compile_expr(&var_of(arm)))
+    }
+
+    /// Whether `expr` is a scalar's symbolic name, `$::($n)`.
+    // Cost: O(d), d = the parentheses around `expr`.
+    pub(super) fn is_symbolic_name(&self, expr: &Expr) -> bool {
+        matches!(expr.peel_parens(), Expr::SymbolicDeref { sigil, .. } if sigil == "$")
     }
 
     /// Compile an element of a list literal that is a conditional or a symbolic

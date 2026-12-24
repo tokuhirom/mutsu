@@ -323,11 +323,16 @@ impl TrirCompiler<'_> {
                     else_expr,
                     ..
                 } => pending.extend([then_expr.peel_parens(), else_expr.peel_parens()]),
+                Expr::Binary {
+                    left, op, right, ..
+                } if op.is_short_circuit_choice() => {
+                    pending.extend([left.peel_parens(), right.peel_parens()]);
+                }
                 Expr::Var(name) => picks |= !self.is_readonly_param(name),
                 _ => {}
             }
         }
-        picks && matches!(arg.peel_parens(), Expr::Ternary { .. })
+        picks && !matches!(arg.peel_parens(), Expr::Var(_))
     }
 
     /// The by-variable argument form for a name this frame owns, or `None`.

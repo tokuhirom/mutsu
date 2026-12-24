@@ -36,6 +36,11 @@ impl Compiler {
         }
         let source = self.symbolic_container_source(arg);
         let arg = source.as_ref().unwrap_or(arg);
+        if matches!(arg.peel_parens(), Expr::Binary { .. })
+            && self.compile_container_choice(arg, Self::compile_return_rw_arg)
+        {
+            return;
+        }
         let saved_rw = self.rw_return_operand;
         self.rw_return_operand = true;
         match arg {

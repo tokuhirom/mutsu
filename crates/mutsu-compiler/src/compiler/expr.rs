@@ -881,6 +881,8 @@ impl Compiler {
                         if matches!(item, Expr::Binary { op, .. } if *op == crate::token_kind::TokenKind::FatArrow)
                         {
                             c.mint_named_pair = true;
+                        } else if c.compile_list_choice_element(item) {
+                            continue;
                         }
                         c.compile_expr(item);
                         // A plain scalar variable positional (`\($a)`) captures the

@@ -54,6 +54,18 @@ impl Compiler {
             self.compile_expr(&Self::incdec_of(Box::new(element), &op, postfix));
             return true;
         }
+        // `($k // 3)++`: a left operand that is no variable is refused below.
+        if matches!(expr.peel_parens(), Expr::Binary { left, .. } if Self::choice_reads_twice(left))
+            && self.compile_container_choice(expr, |c, arm| {
+                c.compile_expr(&Self::incdec_of(
+                    Box::new(arm.peel_parens().clone()),
+                    &op,
+                    postfix,
+                ));
+            })
+        {
+            return true;
+        }
         let Some(desugared) = Self::distribute_incdec(expr.peel_parens(), &op, postfix) else {
             return false;
         };
