@@ -55,6 +55,7 @@ categories = ["compilers", "development-tools"]
 # `make check-package-size` keeps the archive under the crates.io limit.
 include = [
     "/src/**/*",
+    "/build.rs",
     "/examples/embed.rs",
     "/LICENSE",
     "/README.md",
