@@ -78,7 +78,7 @@ impl Interpreter {
                 }
             }
             let combine = match with_func {
-                Some(func) => crate::value::RowCombine::With { func, fold: false },
+                Some(func) => crate::value::RowCombine::With { func },
                 None => crate::value::RowCombine::List,
             };
             if let Some(pipe) = Self::lazy_cross_pipe(&columns, combine) {
@@ -132,7 +132,7 @@ impl Interpreter {
         if let Some(func) = with_func {
             let mut final_result = Vec::new();
             for combo in result {
-                let val = self.call_sub_value(func.clone(), combo)?;
+                let val = self.zip_with_combine_row(&func, combo)?;
                 final_result.push(val);
             }
             Ok(Value::seq(final_result))

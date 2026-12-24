@@ -1753,7 +1753,7 @@ impl Interpreter {
                         ValueView::Pair(key, _) => Some(key),
                         _ => None,
                     })
-                    .find(|key| !key.is_empty() && !consumed_named.contains(*key))
+                    .find(|key| !consumed_named.contains(*key))
             {
                 return Err(RuntimeError::new(format!(
                     "Unexpected named argument '{}' passed",
@@ -2867,6 +2867,9 @@ impl Interpreter {
                     .or_else(|| pd.name.strip_prefix("&:"))
                 {
                     rest
+                } else if pd.named && crate::ast::is_anonymous_param_name(&pd.name) {
+                    // `:$` answers to the empty name (`'' => v` out of a hash).
+                    ""
                 } else if pd.named {
                     // Named params like :@l, :%h or :&c have name "@l", "%h" or
                     // "&c"; strip the sigil to match the Pair key "l", "h", "c".
@@ -5012,11 +5015,6 @@ impl Interpreter {
             for arg in plain_args.iter() {
                 let arg = unwrap_varref_value(arg.clone());
                 if let ValueView::Pair(key, _) = arg.view() {
-                    // Empty-string named args (e.g. from `'' => val` in a hash) are
-                    // silently ignored -- they cannot bind to any named parameter.
-                    if key.is_empty() {
-                        continue;
-                    }
                     // Check if this named arg was consumed by a named param or colon placeholder
                     let consumed = param_defs.iter().any(|pd| {
                         if named_param_consumes_key(pd, key.as_str()) {
@@ -5322,6 +5320,9 @@ fn surplus_positional_error(
 // Cost: O(len(name)).
 fn named_param_consumes_key(pd: &ParamDef, key: &str) -> bool {
     let name = pd.name.as_str();
+    if key.is_empty() {
+        return pd.named && crate::ast::is_anonymous_param_name(name);
+    }
     (pd.named && name == key)
         || [":", "@:", "%:", "&:"]
             .iter()
