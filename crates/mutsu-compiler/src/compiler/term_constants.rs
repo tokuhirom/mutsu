@@ -7,7 +7,8 @@
 //! compiler maps between a constant's spelling and its storage key.
 
 use super::Compiler;
-use crate::ast::Stmt;
+use crate::ast::{Expr, Stmt};
+use crate::value::HostValueExt;
 use crate::opcode::OpCode;
 use crate::value::Value;
 
@@ -33,7 +34,7 @@ impl Compiler {
     /// Give the package its constants declared inside a body (`if 0 { constant
     /// Z = 5 }`, `sub f { constant Z = 5 }`) at the head of the unit: a
     /// constant is set when the program is compiled, whether or not its body
-    /// ever runs. Only an initializer the compiler can evaluate is handled
+    /// ever runs. Only an initializer the compiler or the prologue evaluated is handled
     /// here; any other one still runs where it is written.
     // Cost: O(n), n = size of `stmts`.
     pub(super) fn publish_nested_constants(&mut self, stmts: &[Stmt]) {
@@ -51,8 +52,13 @@ impl Compiler {
             if name.starts_with(['@', '%', '&']) {
                 continue;
             }
-            let Some(value) = self.const_operand(expr) else {
-                continue;
+            // The unit's prologue leaves the value of an initializer it ran.
+            let value = match expr {
+                Expr::Host(value) => value.value().clone(),
+                expr => match self.const_operand_begin_time(expr) {
+                    Some(value) => value,
+                    None => continue,
+                },
             };
             let storage = crate::term_names::decl_storage_name(name, *constant);
             let qualified = self.qualify_our_storage_name(name, &storage);

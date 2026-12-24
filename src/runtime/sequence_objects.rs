@@ -27,8 +27,18 @@ fn object_class(value: &Value) -> Option<Symbol> {
 impl Interpreter {
     /// Whether `endpoint` accepts `value`: the same object by `===` (a class
     /// may have its own `WHICH`), or one its `ACCEPTS` takes.
-    // Cost: O(1), plus a user `ACCEPTS` call.
-    fn endpoint_accepts(&mut self, value: &Value, endpoint: &Value) -> Result<bool, RuntimeError> {
+    // Cost: O(1), plus the user `WHICH` and `ACCEPTS` calls.
+    pub(crate) fn object_endpoint_accepts(
+        &mut self,
+        value: &Value,
+        endpoint: &Value,
+    ) -> Result<bool, RuntimeError> {
+        if let ValueView::Instance { class_name, .. } = endpoint.view()
+            && !self.has_user_method(&class_name.resolve(), "ACCEPTS")
+            && let Some(identical) = self.user_which_identical(value, endpoint)
+        {
+            return Ok(identical);
+        }
         Ok(sequence::seq_endpoint_value_matches(value, endpoint)
             || self.try_smart_match(value, endpoint)?)
     }
@@ -51,7 +61,7 @@ impl Interpreter {
         }
         let mut items = Vec::with_capacity(seeds.len());
         for seed in seeds {
-            if self.endpoint_accepts(seed, endpoint)? {
+            if self.object_endpoint_accepts(seed, endpoint)? {
                 if !exclusive {
                     items.push(seed.clone());
                 }
@@ -69,7 +79,7 @@ impl Interpreter {
         };
         loop {
             last = self.call_method_with_values(last, step, Vec::new())?;
-            let reached = self.endpoint_accepts(&last, endpoint)?;
+            let reached = self.object_endpoint_accepts(&last, endpoint)?;
             if !reached && dispatched_cmp_ordering(self, &last, endpoint)? != side {
                 break;
             }

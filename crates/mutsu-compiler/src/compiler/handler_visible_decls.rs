@@ -44,7 +44,7 @@ fn bare_declaration(stmt: &Stmt, body: &[Stmt], handlers: &[&[Stmt]]) -> Option<
     let Stmt::VarDecl {
         name,
         anonymous: false,
-        type_constraint: Some(constraint),
+        type_constraint,
         is_state: false,
         is_our: false,
         is_dynamic: false,
@@ -56,7 +56,8 @@ fn bare_declaration(stmt: &Stmt, body: &[Stmt], handlers: &[&[Stmt]]) -> Option<
         return None;
     };
     if name.starts_with(['@', '%', '&'])
-        || !custom_traits.is_empty()
+        || custom_traits.iter().any(|(name, _)| name != "default")
+        || (type_constraint.is_none() && custom_traits.is_empty())
         || !handlers
             .iter()
             .any(|handler| handler_names_variable(handler, name))
@@ -64,12 +65,14 @@ fn bare_declaration(stmt: &Stmt, body: &[Stmt], handlers: &[&[Stmt]]) -> Option<
         return None;
     }
     // `my Int:D $x` needs an initializer, and reads as `Int` without one.
-    let constraint = constraint
-        .strip_suffix(":D")
-        .or_else(|| constraint.strip_suffix(":U"))
-        .unwrap_or(constraint);
+    let constraint = type_constraint.as_deref().map(|constraint| {
+        constraint
+            .strip_suffix(":D")
+            .or_else(|| constraint.strip_suffix(":U"))
+            .unwrap_or(constraint)
+    });
     // A type the body declares itself does not exist yet at its head.
-    if body.iter().any(|stmt| declares_type(stmt, constraint)) {
+    if constraint.is_some_and(|name| body.iter().any(|stmt| declares_type(stmt, name))) {
         return None;
     }
     let mut decl = stmt.clone();
@@ -83,7 +86,7 @@ fn bare_declaration(stmt: &Stmt, body: &[Stmt], handlers: &[&[Stmt]]) -> Option<
     } = &mut decl
     {
         *expr = Expr::Literal(crate::ast::Literal::NIL);
-        *type_constraint = Some(constraint.to_string());
+        *type_constraint = constraint.map(str::to_string);
         *has_initializer = false;
         *bind = None;
         *where_constraint = None;

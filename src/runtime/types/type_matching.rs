@@ -2915,12 +2915,12 @@ pub(crate) fn split_generic_args(inner: &str) -> Vec<&str> {
 
 /// Record in `why` the exception raised by a subset `where` predicate that
 /// failed by throwing (a `fail "msg"` inside the `where`). Only genuine
-/// failures / user exceptions are kept — a control-flow signal
+/// exceptions are kept, the runtime's own included — a control-flow signal
 /// (`return`/`last`/…) is not a type-check message. See
 /// [`Interpreter::type_matches_value_why`].
 // Cost: O(1).
 pub(super) fn record_subset_where_fail(why: &mut Option<Box<RuntimeError>>, mut e: RuntimeError) {
-    if e.is_fail() || e.exception.is_some() {
+    if e.is_fail() || e.control.is_none() {
         // A `fail` in the predicate has no routine of its own to return a
         // `Failure` from: as in rakudo, it throws its exception, so it must
         // not unwind on to the caller's routine as a `fail` signal.

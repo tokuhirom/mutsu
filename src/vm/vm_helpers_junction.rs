@@ -515,10 +515,9 @@ impl Interpreter {
                                     crate::value::ValueView::Instance { .. }
                                 ) =>
                             {
-                                Some(self.try_smart_match(&item, endpoint)?)
+                                Some(self.object_endpoint_accepts(&item, endpoint)?)
                             }
-                            Some(endpoint) => self.user_which_identical(&item, endpoint),
-                            None => None,
+                            _ => None,
                         };
                         let reached_endpoint = which_reached.unwrap_or_else(|| {
                             state.endpoint.as_ref().is_some_and(|endpoint| {

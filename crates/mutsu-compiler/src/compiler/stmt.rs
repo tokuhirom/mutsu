@@ -3469,6 +3469,11 @@ impl Compiler {
                     list_arg,
                 });
             }
+            Stmt::Fail(expr)
+                if self.fatal_call_name(crate::sym!("fail")) != crate::sym!("fail") =>
+            {
+                self.compile_stmt(&Stmt::Die(expr.clone()));
+            }
             Stmt::Fail(expr) => {
                 // A failed value is stored/propagated -> closure escapes.
                 self.with_escape(true, |c| c.compile_expr(expr));

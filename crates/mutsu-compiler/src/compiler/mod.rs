@@ -6009,6 +6009,12 @@ impl Compiler {
         use crate::token_kind::TokenKind;
         match expr {
             Expr::Grouped(inner) => Self::expr_yields_container_less_value(inner),
+            // `$x.self` hands out the value, not `$x`.
+            Expr::MethodCall { name, args, .. }
+                if args.is_empty() && *name == crate::sym!("self") =>
+            {
+                true
+            }
             // A container-valued literal is excluded: `[1,2]`/`{a=>1}` are
             // containers whose elements stay assignable.
             Expr::Literal(v) => !matches!(

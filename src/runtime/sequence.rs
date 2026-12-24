@@ -62,7 +62,7 @@ impl Interpreter {
                     .regex_find_first(pat, &elem.to_string_value())
                     .is_some(),
                 End::Value(ep) if matches!(ep.view(), ValueView::Instance { .. }) => {
-                    seq_endpoint_value_matches(&elem, ep) || self.try_smart_match(&elem, ep)?
+                    self.object_endpoint_accepts(&elem, ep)?
                 }
                 End::Value(ep) => seq_endpoint_value_matches(&elem, ep),
             };

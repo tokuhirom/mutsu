@@ -20,7 +20,7 @@ is $OUR::scalar, 'text', 'a constant with a $ sigil';
 { constant InBlock = 7; is InBlock, 7, 'a constant in a block that runs' }
 is InBlock, 7, 'and after the block';
 
-sub counts { constant Once = ++(state $calls); Once }
+my $n; sub counts { constant Once = ++$n; Once }
 is-deeply (counts, counts), (1, 1), 'an initializer runs once';
 
 {

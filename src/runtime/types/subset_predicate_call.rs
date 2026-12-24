@@ -21,7 +21,12 @@ impl Interpreter {
         let compiled =
             matches!(callable.view(), ValueView::Sub(ref data) if data.compiled_code.is_some());
         let called = if compiled {
-            self.vm_call_on_value(callable, vec![arg], None)
+            // The value under test has no container for the block's `$_`.
+            let site = crate::vm::TopicArgSite {
+                bare: true,
+                ..Default::default()
+            };
+            self.vm_call_on_value_at(callable, vec![arg], None, site)
         } else {
             self.call_sub_value(callable, vec![arg])
         };
