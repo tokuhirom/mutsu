@@ -75,8 +75,9 @@ impl Compiler {
     // Cost: O(1).
     fn save_topic(&mut self) -> bool {
         let scope = self.enclosing_scopes.len() + self.local_scopes.len() - 1;
-        // Unique in the frame: the declaration below emits ops.
-        let name = format!("__outer_topic_{scope}_{}", self.code.ops.len());
+        // Unique in the frame: the declaration below emits ops. No program can
+        // spell the name, but closures capture it as they do a user's variable.
+        let name = format!("outer-topic:{scope}_{}", self.code.ops.len());
         self.compile_stmt(&bind_group(vec![Stmt::VarDecl {
             marks: VarMarks {
                 bound: true,
