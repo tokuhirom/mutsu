@@ -4890,6 +4890,7 @@ impl Compiler {
             if matches!(expr, Expr::Binary { op, .. } if *op == TokenKind::FatArrow) {
                 self.mint_named_pair = true;
             }
+            self.note_slip_argument(expr);
             self.compile_expr(expr);
             if !Self::is_slip_interpolation_arg(expr) {
                 self.code.emit(OpCode::DeSlip);
