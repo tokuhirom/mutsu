@@ -717,7 +717,7 @@ mod vm_user_infix_candidates;
 mod vm_user_iterator_lazy;
 pub(crate) use vm_slot_type_constraint::StoreDecl;
 mod vm_attr_owner;
-mod vm_capture_element_store;
+pub(crate) mod vm_capture_element_store;
 mod vm_index_bind_result;
 pub(crate) mod vm_slip_element_store;
 mod vm_store_place;
