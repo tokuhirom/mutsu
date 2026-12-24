@@ -34,7 +34,8 @@ role GLOBAL::Rational[::NuT = Int, ::DeT = Int] does Real {
         self.bless(:$numerator, :$denominator);
     }
     method nude { self.numerator, self.denominator }
-    method Bool { self.numerator != 0 }
+    multi method Bool(Rational:U:) { False }
+    multi method Bool(Rational:D:) { self.numerator != 0 }
     # The numeric surface every Rakudo `Rational` carries. Without it a punned
     # `Rational[Int,Int]` had a numerator and a denominator but no way to say
     # what number it *is*: `.Str` fell through to the type-object rendering

@@ -409,6 +409,10 @@ pub(crate) fn to_big_rat_parts(value: &Value) -> Option<(NumBigInt, NumBigInt)> 
 }
 
 pub(crate) fn make_fat_rat(num: i64, den: i64) -> Value {
+    // `-(-2**63)` does not fit in 64 bits.
+    if num == i64::MIN || den == i64::MIN {
+        return crate::value::make_big_fat_rat(NumBigInt::from(num), NumBigInt::from(den));
+    }
     let r = make_rat(num, den);
     if let ValueView::Rat(n, d) = r.view() {
         return Value::fat_rat_raw(n, d);
