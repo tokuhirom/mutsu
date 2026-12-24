@@ -240,7 +240,16 @@ pub(super) fn resolve(t: &Table) -> Vec<DocComment> {
                     matches!(i, SiteIdent::Routine { .. } | SiteIdent::Anon { .. })
                 });
                 entry.key = match owner.map(|(o, site)| (o, &site.ident)) {
-                    Some((o, SiteIdent::Routine { name, callable, .. })) => {
+                    Some((
+                        o,
+                        SiteIdent::Routine {
+                            name,
+                            callable,
+                            line,
+                            ..
+                        },
+                    )) => {
+                        entry.line = *line;
                         format!("{}::{sigiled}", routine_key(o, name, *callable))
                     }
                     Some(_) => format!("&<anon>::{sigiled}"),
