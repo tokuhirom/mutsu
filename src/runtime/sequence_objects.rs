@@ -25,6 +25,14 @@ fn object_class(value: &Value) -> Option<Symbol> {
 }
 
 impl Interpreter {
+    /// Whether `endpoint` accepts `value`: the same object by `===` (a class
+    /// may have its own `WHICH`), or one its `ACCEPTS` takes.
+    // Cost: O(1), plus a user `ACCEPTS` call.
+    fn endpoint_accepts(&mut self, value: &Value, endpoint: &Value) -> Result<bool, RuntimeError> {
+        Ok(sequence::seq_endpoint_value_matches(value, endpoint)
+            || self.try_smart_match(value, endpoint)?)
+    }
+
     /// The sequence from `seeds` to `endpoint`, or `None` when they are not
     /// objects of one class.
     // Cost: O(n) steps, each a `.succ` or `.pred`, a `cmp` and an `ACCEPTS`, n
@@ -43,7 +51,7 @@ impl Interpreter {
         }
         let mut items = Vec::with_capacity(seeds.len());
         for seed in seeds {
-            if self.try_smart_match(seed, endpoint)? {
+            if self.endpoint_accepts(seed, endpoint)? {
                 if !exclusive {
                     items.push(seed.clone());
                 }
@@ -61,7 +69,7 @@ impl Interpreter {
         };
         loop {
             last = self.call_method_with_values(last, step, Vec::new())?;
-            let reached = self.try_smart_match(&last, endpoint)?;
+            let reached = self.endpoint_accepts(&last, endpoint)?;
             if !reached && dispatched_cmp_ordering(self, &last, endpoint)? != side {
                 break;
             }

@@ -62,7 +62,7 @@ impl Interpreter {
                     .regex_find_first(pat, &elem.to_string_value())
                     .is_some(),
                 End::Value(ep) if matches!(ep.view(), ValueView::Instance { .. }) => {
-                    self.try_smart_match(&elem, ep)?
+                    seq_endpoint_value_matches(&elem, ep) || self.try_smart_match(&elem, ep)?
                 }
                 End::Value(ep) => seq_endpoint_value_matches(&elem, ep),
             };
@@ -1035,7 +1035,7 @@ fn sequence_empty_endpoint_error() -> RuntimeError {
 /// Endpoint equality for a value-terminated `...`: numeric operands compare
 /// by value, a Str endpoint by the element's string form, everything else
 /// by structural equality.
-fn seq_endpoint_value_matches(elem: &Value, endpoint: &Value) -> bool {
+pub(super) fn seq_endpoint_value_matches(elem: &Value, endpoint: &Value) -> bool {
     match (
         crate::runtime::Interpreter::seq_value_to_f64(elem),
         crate::runtime::Interpreter::seq_value_to_f64(endpoint),

@@ -9,6 +9,12 @@ impl Interpreter {
             ValueView::RakuAst(node) => node.class.printed_name().to_string(),
             _ => self.mop_receiver_owner(invocant),
         };
+        let refined_type = self
+            .types
+            .registry()
+            .subsets
+            .get(&class_name)
+            .map(|subset| subset.base.clone());
         let mut mro = if let Some(mro) = crate::rakuast::type_object_mro(&class_name) {
             mro
         } else if self.types.registry().classes.contains_key(&class_name) {
@@ -21,13 +27,7 @@ impl Interpreter {
             std::iter::once(class_name.clone())
                 .chain(base.iter().map(|name| name.to_string()))
                 .collect()
-        } else if let Some(base) = self
-            .types
-            .registry()
-            .subsets
-            .get(&class_name)
-            .map(|subset| subset.base.clone())
-        {
+        } else if let Some(base) = refined_type {
             // `subset Even of Int`: the subset, then the chain it refines.
             let (base, _) = strip_type_smiley(&base);
             let refined = Value::package(Symbol::intern(base));
