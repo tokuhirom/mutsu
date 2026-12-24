@@ -941,8 +941,11 @@ impl Interpreter {
             // Callable container, and a method that assigns it (`&k = ...`)
             // must share one cell with the declaring frame, or either side's
             // later store leaves the other reading a stale copy (#11046).
-            for (_, slot) in &capture_slots {
+            for (sym, slot) in &capture_slots {
                 self.box_decl_local_cell_any_sigil(code, *slot);
+                if code.is_routine || code.lexically_in_routine {
+                    self.share_package_lexical(owner, *sym, *slot);
+                }
             }
             let mut env = Env::new();
             // Declaration-time parameter expressions are evaluated from their
