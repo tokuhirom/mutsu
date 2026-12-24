@@ -3639,7 +3639,7 @@ impl Interpreter {
                 // The same producer for a callee with no compile-time name: the
                 // callee itself is on the stack (or is a named code variable),
                 // so the gate asks its real signature. See the opcode's doc.
-                let binds = self.rw_arg_callee_binds_container(code, mark);
+                let binds = self.rw_arg_callee_takes_container(code, mark);
                 if binds {
                     self.accessor_ref().set(true);
                 }
@@ -5354,7 +5354,7 @@ impl Interpreter {
             }
             // Cost: O(c), c = registered candidates of the callee's name.
             OpCode::RwArgCalleeBindsContainer(mark) => {
-                let binds = self.rw_arg_callee_binds_container(code, mark);
+                let binds = self.rw_arg_callee_takes_container(code, mark);
                 self.stack.push(Value::truth(binds));
                 *ip += 1;
             }
