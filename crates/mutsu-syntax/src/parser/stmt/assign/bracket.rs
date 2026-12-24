@@ -1,3 +1,5 @@
+use crate::ast::Expr;
+
 pub(super) fn find_matching_bracket(input: &str) -> Option<usize> {
     if !input.starts_with('[') {
         return None;
@@ -69,9 +71,10 @@ pub fn parse_bracket_meta_assign_op(input: &str) -> Option<(&str, String, String
             Some(b'%') if t.starts_with("%%") => false,
             // `[%]=`/`[&]=` are the modulo and junction infixes.
             Some(b'%' | b'&') if t.len() == 1 => false,
-            // `$x [&g]= 2` applies a routine as an infix: a subscript is never
+            // `$x [&g]= 2` applies a routine as an infix, `$x [&infix:<~>]= 2`
+            // and `$x [&($f)]= 2` any other `&` term: a subscript is never
             // written after whitespace.
-            Some(b'&') if preceded_by_space(input) && is_routine_name(&t[1..]) => false,
+            Some(b'&') if preceded_by_space(input) && infix_callable(t).is_some() => false,
             Some(b'$' | b'@' | b'%' | b'&' | b'"' | b'\'') => true,
             // A `^N` upto-range subscript (`@a[^2]=…`, `@a[^$n]=…`); `^^`, `^ff`
             // and `^fff` stay reduction operators.
@@ -128,10 +131,14 @@ fn neighbour_before(input: &str) -> Option<char> {
     text.chars().nth(at.checked_sub(1)?)
 }
 
-/// Whether `name` is a plain routine name (`g`, `my-op`).
-fn is_routine_name(name: &str) -> bool {
-    name.starts_with(|c: char| c.is_alphabetic() || c == '_')
-        && name
-            .chars()
-            .all(|c| c.is_alphanumeric() || c == '-' || c == '_')
+/// The callable a bracketed infix applies when `op` (`&g`, `&infix:<~>`,
+/// `&($f)`) is a `&` term and nothing else.
+// Cost: O(n), n = length of `op`.
+pub(super) fn infix_callable(op: &str) -> Option<Expr> {
+    match crate::parser::primary::var::code_var(op) {
+        // A bare `&` is the junction infix.
+        Ok(("", Expr::CodeVar(name))) if crate::ast::anon_state::is_code(&name) => None,
+        Ok(("", callable)) => Some(callable),
+        _ => None,
+    }
 }

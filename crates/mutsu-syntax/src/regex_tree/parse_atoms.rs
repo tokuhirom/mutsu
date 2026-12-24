@@ -16,6 +16,22 @@ impl Parser {
         result
     }
 
+    /// Whether the `$` at the cursor is the end-of-string anchor: nothing after
+    /// it can begin a variable (`$:`, `$^/`, `$. b`, `$ x`).
+    // Cost: O(s), s = number of stop characters.
+    fn dollar_is_anchor(&self, stops: &[char]) -> bool {
+        let names = |at: usize| {
+            self.chars
+                .get(at)
+                .is_some_and(|ch| ch.is_alphabetic() || *ch == '_')
+        };
+        self.chars.get(self.pos + 1).is_none_or(|next| match next {
+            '^' | '.' | '*' | '?' => !names(self.pos + 2),
+            ':' => self.chars.get(self.pos + 2) != Some(&':'),
+            next => next.is_whitespace() || stops.contains(next) || matches!(*next, '|' | '{'),
+        })
+    }
+
     fn parse_atom_inner(
         &mut self,
         stops: &[char],
@@ -93,10 +109,7 @@ impl Parser {
                     },
                 ))
             }
-            '$' if self.chars.get(self.pos + 1).is_none_or(|next| {
-                next.is_whitespace() || stops.contains(next) || matches!(*next, '|' | '{')
-            }) =>
-            {
+            '$' if self.dollar_is_anchor(stops) => {
                 self.pos += 1;
                 Some(RegexNode::AnchorEndOfString)
             }

@@ -430,9 +430,14 @@ impl Interpreter {
                 // run each subset/`where` predicate a second time ahead of the
                 // binder's own check (#10935). A sub-signature parameter keeps
                 // the match: it is the only check of the `where` clauses nested
-                // in a slurpy's sub-signature (#10989).
+                // in a slurpy's sub-signature (#10989). That of a `&callback
+                // (int32, Str)` is left to the binder: an `is native` method
+                // never binds it, as NativeCall only reads the types from it.
                 if let [ResolvedCandidate::User { owner, def, .. }] = group
-                    && def.param_defs.iter().all(|pd| pd.sub_signature.is_none())
+                    && def
+                        .param_defs
+                        .iter()
+                        .all(|pd| pd.sub_signature.is_none() || pd.name.starts_with('&'))
                 {
                     return Ok(Some((owner.symbol(), (**def).clone())));
                 }

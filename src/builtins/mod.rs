@@ -111,6 +111,13 @@ pub(crate) fn num_to_rat_with_epsilon(f: f64, epsilon: f64) -> Value {
     let negative = f < 0.0;
     let f_abs = f.abs();
 
+    // From 2**53 on a float is an integer, and it may not fit the i64 below.
+    if f_abs >= 9_007_199_254_740_992.0
+        && let Some(int) = <num_bigint::BigInt as num_traits::FromPrimitive>::from_f64(f)
+    {
+        return crate::value::make_big_rat(int, num_bigint::BigInt::from(1));
+    }
+
     // Continued fraction algorithm (Stern-Brocot / mediants)
     let mut p0: i64 = 0;
     let mut q0: i64 = 1;

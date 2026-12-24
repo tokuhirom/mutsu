@@ -680,13 +680,15 @@ impl Interpreter {
             .iter()
             .filter_map(|pd| pd.captured_type_name())
             .collect();
-        // Only a bare identifier starting uppercase is considered; anything
-        // decorated (`Positional[Int]`, `Int:D`, lowercase native, …) is skipped.
-        if rt.is_empty()
-            || !rt.starts_with(|c: char| c.is_ascii_uppercase())
+        // Only an identifier starting uppercase, with or without a smiley, is
+        // considered; anything else (`Positional[Int]`, lowercase native, …)
+        // is skipped.
+        let written = rt;
+        let rt = crate::type_smiley::strip_type_smiley(rt);
+        if !rt.starts_with(char::is_uppercase)
             || !rt
                 .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+                .all(|c| c.is_alphanumeric() || c == '_' || c == '-')
         {
             return Ok(());
         }
@@ -702,20 +704,16 @@ impl Interpreter {
             || self.is_resolvable_type(rt)
             || self.has_type(rt)
             || self.is_type_alias_constant(rt)
+            || super::undeclared_decl_type::is_setting_only_type(rt)
         {
             return Ok(());
         }
         let suggestions = self.types.suggest_type_names(rt);
-        let mut message = format!("Type '{}' is not declared", rt);
-        if suggestions.len() == 1 {
-            message.push_str(&format!(". Did you mean '{}'?", suggestions[0]));
-        } else if suggestions.len() > 1 {
-            let quoted: Vec<String> = suggestions.iter().map(|s| format!("'{}'", s)).collect();
-            message.push_str(&format!(
-                ". Did you mean any of these: {}?",
-                quoted.join(", ")
-            ));
-        }
+        let refusal = match via_trait {
+            true => format!("Invalid typename '{written}'"),
+            false => format!("Type '{written}' is not declared"),
+        };
+        let message = super::undeclared_decl_type::with_suggestions(refusal, &suggestions);
         let mut attrs = ValueMap::default();
         attrs.insert("message".to_string(), Value::str(message));
         attrs.insert(
@@ -726,11 +724,11 @@ impl Interpreter {
         // (with `typename`); a `-->` signature arrow is X::Undeclared (with
         // `what` => "Type", `symbol`).
         if via_trait {
-            attrs.insert("typename".to_string(), Value::str(rt.to_string()));
+            attrs.insert("typename".to_string(), Value::str(written.to_string()));
             Err(RuntimeError::typed("X::InvalidType", attrs))
         } else {
             attrs.insert("what".to_string(), Value::str("Type".to_string()));
-            attrs.insert("symbol".to_string(), Value::str(rt.to_string()));
+            attrs.insert("symbol".to_string(), Value::str(written.to_string()));
             Err(RuntimeError::typed("X::Undeclared", attrs))
         }
     }
@@ -2609,6 +2607,7 @@ impl Interpreter {
         is_our: bool,
         compiled: Option<&std::sync::Arc<crate::compiled_lazy::LazyFn>>,
         is_lexical_hoist: bool,
+        site: crate::ast::parsed::RoutineSite,
     ) -> Result<(), RuntimeError> {
         if name.starts_with("infix:<") {
             // The dispatcher itself may answer for any operands.
@@ -2672,7 +2671,11 @@ impl Interpreter {
         if is_prepass_reregistration {
             self.env.remove(&prepass_marker);
         }
-        if !allow_lexical_shadow && !is_prepass_reregistration {
+        // The same declaration runs again when the body of its class does: once
+        // for the class's shell and once for each entry of the block around it.
+        let is_same_declaration = site.0 != 0
+            && self.types.routines().proto_sub_sites.get(&key) == Some(&site.0);
+        if !allow_lexical_shadow && !is_prepass_reregistration && !is_same_declaration {
             if self
                 .types.routines()
                 .functions
@@ -2715,7 +2718,11 @@ impl Interpreter {
         // Invalidate name-keyed resolution caches; the base-name key index
         // drops only the candidates removed (#12026).
         self.invalidate_fn_resolution_changing_keys(removed);
-        self.types.routines_mut().proto_subs_insert(key);
+        {
+            let mut routines = self.types.routines_mut();
+            routines.proto_sub_sites.insert(key.clone(), site.0);
+            routines.proto_subs_insert(key);
+        }
         let fq = self.current_package_qualified(name).to_string();
         // `proto bar {*}` declares an empty signature; record it so dispatch
         // can reject calls with arguments ("will never work with signature of
@@ -2993,42 +3000,30 @@ impl Interpreter {
         for (key, value_expr) in variants {
             let val = if let Some(expr) = value_expr {
                 let v = self.eval_block_value(&[Stmt::Expr(expr.clone())])?;
-                match numbering.given(&v) {
-                    Some(val) => val,
-                    None => {
-                        // A value written `(1, 2)` / `[...]` in the pair is the
-                        // list itself (`Map.new((:a((1, 2))))`), not an
-                        // itemized copy.
-                        let listed = match v.view() {
-                            ValueView::Array(items, kind) if kind.is_itemized() => {
-                                Value::array_with_kind(items.clone(), kind.decontainerize())
-                            }
-                            ValueView::Scalar(inner) => (*inner).clone(),
-                            _ => v.clone(),
-                        };
-                        EnumValue::Generic(Box::new(listed))
+                // A value written `(1, 2)` / `[...]` in the pair is the
+                // list itself (`Map.new((:a((1, 2))))`), not an
+                // itemized copy.
+                let listed = match v.view() {
+                    ValueView::Array(items, kind) if kind.is_itemized() => {
+                        Value::array_with_kind(items.clone(), kind.decontainerize())
+                    }
+                    ValueView::Scalar(inner) => (*inner).clone(),
+                    _ => v,
+                };
+                numbering.given(listed)
+            } else {
+                match numbering.auto() {
+                    Ok(val) => val,
+                    Err(last) => {
+                        let next = self.call_method_with_values(last, "succ", vec![])?;
+                        numbering.given(next)
                     }
                 }
-            } else {
-                numbering.auto(|last| {
-                    self.call_method_with_values(last.clone(), "succ", vec![])
-                })?
             };
-            enum_variants.push((key.clone(), val));
-        }
-        // Validate that all enum values are of the same type (no mixed Int/Str)
-        if enum_variants.len() > 1 {
-            let has_int = enum_variants
-                .iter()
-                .any(|(_, v)| matches!(v, EnumValue::Int(_)));
-            let has_str = enum_variants
-                .iter()
-                .any(|(_, v)| matches!(v, EnumValue::Str(_)));
-            if has_int && has_str {
-                return Err(RuntimeError::new(
-                    "Incompatible MROs in P6opaque rebless for types Str",
-                ));
+            if base_type.is_none() {
+                numbering.check_type(name, key)?;
             }
+            enum_variants.push((key.clone(), val));
         }
         // Validate base type constraint if specified
         if let Some(bt) = base_type {
@@ -3040,6 +3035,7 @@ impl Interpreter {
                         matches!(v.as_ref().view(), ValueView::Array(..))
                     }
                     ("Cool", _) => true, // Cool covers both Int and Str
+                    ("Bool", EnumValue::Generic(v)) => matches!(v.view(), ValueView::Bool(_)),
                     _ => false,
                 };
                 if !type_ok {
@@ -3077,7 +3073,18 @@ impl Interpreter {
         // on a thread clone that still shared it, and the clone kept the copy
         // (#12981).
         if self.types.registry().enum_types.get(enum_type_name) != Some(&enum_variants) {
-            self.types.registry_mut()
+            let mut registry = self.types.registry_mut();
+            // The role the enum composed as before had the old members.
+            let role_key = format!("{enum_type_name}{}", crate::value::ENUM_ROLE_SITE);
+            if registry.roles.contains_key(&role_key) {
+                registry.roles.remove(&role_key);
+            }
+            // What is derived from the type keys (`type_keys_stamp`) has the
+            // members too, so other members make it another key.
+            if registry.enum_types.contains_key(enum_type_name) {
+                registry.enum_types.remove(enum_type_name);
+            }
+            registry
                 .enum_types
                 .insert(enum_type_name.to_string(), enum_variants.clone());
         }

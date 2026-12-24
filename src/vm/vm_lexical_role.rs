@@ -35,6 +35,30 @@ impl Interpreter {
             self.register_lexical_class(name.to_string());
         }
         self.types.mark_my_scoped_package_item(storage.to_string());
+        self.bind_lexical_namespace(name);
+    }
+
+    /// `my class A::B` makes `A` a package of the declaring scope, where no
+    /// `A` is in scope already.
+    // Cost: O(d + n), d = packages the name spells, n = their total bytes.
+    pub(super) fn bind_lexical_namespace(&mut self, name: &str) {
+        let name = Symbol::intern(name);
+        for parent in crate::qualified::package_ancestors(name).skip(1) {
+            if crate::qualified::is_global_package(parent)
+                || self.env().contains_key_sym(parent)
+                || self.types.is_known_package(parent.as_str())
+                || self.has_type(parent.as_str())
+                || Self::is_builtin_type(parent.as_str())
+                || crate::core_type_names::contains(parent.as_str())
+            {
+                continue;
+            }
+            self.save_lexical_type_binding_for_scope_exit(parent.as_str());
+            if let Some(set) = self.lexicals.block_declared_vars.last_mut() {
+                set.insert(parent);
+            }
+            self.env_mut().insert_sym(parent, Value::package(parent));
+        }
     }
 
     /// Bind the lexical type stored as `storage` under each of `names` in the

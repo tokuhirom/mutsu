@@ -65,6 +65,7 @@ pub fn read_bracketed(
     let mut depth = 1u32;
     loop {
         if rest.is_empty() {
+            crate::parser::unclosed::quote(crate::parser::unclosed::QUOTED, start);
             return Err(PError::expected(format!("closing '{}'", close)));
         }
         let ch = rest.chars().next().unwrap();

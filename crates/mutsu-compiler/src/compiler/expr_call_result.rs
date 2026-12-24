@@ -42,11 +42,36 @@ impl Compiler {
             self.code.emit(OpCode::AssignThroughLocal(slot));
             let to_end = self.code.emit(OpCode::Jump(0));
             self.code.patch_jump(to_method);
+            // `$o.?nope = 3`: with no such method the call returned Nil, which
+            // the store refuses.
+            let to_nil_end = matches!(
+                call,
+                Expr::MethodCall {
+                    modifier: Some('?'),
+                    ..
+                }
+            )
+            .then(|| {
+                self.compile_expr(&Expr::Binary {
+                    left: Box::new(Expr::Var(name.to_string())),
+                    op: TokenKind::EqEqEq,
+                    right: Box::new(Expr::Literal(crate::ast::Literal::NIL)),
+                    form: Default::default(),
+                });
+                let to_store = self.code.emit(OpCode::JumpIfFalse(0));
+                self.code.emit(OpCode::AssignThroughLocal(slot));
+                let to_end = self.code.emit(OpCode::Jump(0));
+                self.code.patch_jump(to_store);
+                to_end
+            });
             let stored = format!("__mutsu_call_result_value_{}", self.code.constants.len());
             let stored_idx = self.code.add_constant(Value::str(stored.clone()));
             self.code.emit(OpCode::SetGlobal(stored_idx));
             self.compile_method_store(call, Expr::Var(stored));
             self.code.patch_jump(to_end);
+            if let Some(to_end) = to_nil_end {
+                self.code.patch_jump(to_end);
+            }
         } else {
             self.code.emit(OpCode::AssignThroughLocal(slot));
         }

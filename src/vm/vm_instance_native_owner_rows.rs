@@ -204,6 +204,12 @@ impl Interpreter {
         {
             return self.native_owner_call(target, method.as_str(), args.to_vec(), false);
         }
+        if class == "IO::Pipe"
+            && method == crate::sym!("encoding")
+            && let Some(result) = self.set_pipe_encoding(target, args)
+        {
+            return Some(result);
+        }
         let owners = self.carried_state_owners_of(target).or_else(|| {
             if target.receiver_shape().is_some() {
                 return None;

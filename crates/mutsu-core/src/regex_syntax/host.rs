@@ -58,5 +58,9 @@ pub trait RegexParseHost {
     /// (no `INTERPOLATE_ASSERTION` candidate); `None` for a defined one.
     fn interpolate_assertion_undefined_error(&self, value: &Value) -> Option<RuntimeError>;
     /// The error for an undeclared variable `pattern` names, if any.
-    fn check_undeclared_vars_in_pattern(&self, pattern: &str) -> Option<RuntimeError>;
+    fn check_undeclared_vars_in_pattern(
+        &self,
+        pattern: &str,
+        is_text: bool,
+    ) -> Option<RuntimeError>;
 }

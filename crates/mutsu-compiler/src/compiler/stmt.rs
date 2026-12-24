@@ -850,6 +850,9 @@ impl Compiler {
     }
 
     fn compile_stmt_inner(&mut self, stmt: &Stmt) {
+        if self.compile_typed_scalar_container(stmt, false) {
+            return;
+        }
         // See `Compiler::compile_expr` — the declaration side of a BEGIN-time
         // interpolated extended identifier (`my $a:foo«$c» = 1`).
         if adverb_interp::stmt_needs_interp(stmt) {
@@ -1414,6 +1417,35 @@ impl Compiler {
                     let already_declared = !self.my_vars_current_scope.insert(name.clone());
                     if already_declared && is_default_init {
                         return;
+                    }
+                    // Two `my $x` in one scope are one variable: the second
+                    // initializer is assigned to it, so a closure made in
+                    // between, or a name bound to it, sees the new value. A
+                    // declaration with a type or a trait still makes its own.
+                    // The parameters of an inlined block (`for @a -> ($x, $y)`)
+                    // are declared here too, with a value but no initializer:
+                    // they are variables of that block.
+                    let ordinary = (has_init || is_default_init)
+                        && !declares_term
+                        && !binds_term
+                        && !marks.begin_static
+                        && !*is_dynamic
+                        && !name.starts_with('&');
+                    if ordinary {
+                        let first = self.assigned_my_vars.insert(name.clone());
+                        if !first
+                            && has_init
+                            && type_constraint.is_none()
+                            && custom_traits.is_empty()
+                        {
+                            self.compile_stmt(&Stmt::Assign {
+                                name: name.clone(),
+                                expr: expr.clone(),
+                                op: AssignOp::Assign,
+                                target_is_sigilless: false,
+                            });
+                            return;
+                        }
                     }
                 }
                 // The BEGIN copy of a block's declaration binds the variable to
@@ -2653,20 +2685,6 @@ impl Compiler {
                 } else {
                     name.as_str()
                 };
-                // Compile-time check: assigning a numeric literal to a typed
-                // numeric variable with a mismatched type (e.g. `my Num $n; $n = 42`)
-                // should produce X::Syntax::Number::LiteralType.
-                if matches!(op, AssignOp::Assign)
-                    && let Some(err) = self.check_literal_type_mismatch(effective_name, expr)
-                {
-                    let idx = self.code.add_constant(err);
-                    self.code.emit(OpCode::LoadConst(idx));
-                    self.code.emit(OpCode::Die {
-                        user_throw: false,
-                        list_arg: false,
-                    });
-                    return;
-                }
                 // A genuine `$*x = ...` assignment to a never-declared dynamic var
                 // throws X::Dynamic::NotFound. Only the plain Assign form (not `:=`)
                 // reaches here; param binding / element auto-viv / `my` decls use
@@ -2780,7 +2798,11 @@ impl Compiler {
                         self.scalar_bind_autovivify = true;
                         self.bind_terminal = true;
                         self.bind_target_direct = true;
+                        // An element of a `List` that holds a bare value binds
+                        // that value, as in a declaration.
+                        let saved_raw = std::mem::replace(&mut self.raw_list_elem_terminal, true);
                         self.compile_call_arg(expr);
+                        self.raw_list_elem_terminal = saved_raw;
                         self.scalar_bind_autovivify = false;
                         self.bind_terminal = false;
                     } else if let Expr::BareWord(word) = expr
@@ -3276,6 +3298,7 @@ impl Compiler {
                     return;
                 }
 
+                let name = &self.fatal_call_name(*name);
                 let name_str = name.resolve();
 
                 // A `my &f` (or `&f`/`:&f` Callable parameter) binding visible
@@ -3466,6 +3489,11 @@ impl Compiler {
                     user_throw: true,
                     list_arg,
                 });
+            }
+            Stmt::Fail(expr)
+                if self.fatal_call_name(crate::sym!("fail")) != crate::sym!("fail") =>
+            {
+                self.compile_stmt(&Stmt::Die(expr.clone()));
             }
             Stmt::Fail(expr) => {
                 // A failed value is stored/propagated -> closure escapes.
@@ -3961,7 +3989,11 @@ impl Compiler {
                 is_statement_modifier,
             } => {
                 let rw_branch = std::mem::take(&mut self.rw_tail_branch);
-                self.compile_expr(cond);
+                let topic = Expr::Var("_".to_string());
+                match super::topic_writing_matcher::topic_writing_call(&topic, cond) {
+                    Some(call) => self.compile_expr(&call),
+                    None => self.compile_expr(cond),
+                }
                 let when_idx = self.code.emit(OpCode::When {
                     body_end: 0,
                     statement_modifier: *is_statement_modifier,
@@ -4421,6 +4453,7 @@ impl Compiler {
                     // not mistake them for writes to an enclosing lexical
                     // (#13428).
                     let locals_from = self.code.locals.len();
+                    let saved_our_names = self.enter_eval_package_our_names(body);
                     self.block_decl_tracker
                         .push((self.decl_scope_depth + 1, Vec::new()));
                     let lexical_scope = self.push_dynamic_scope_lexical();
@@ -4437,6 +4470,7 @@ impl Compiler {
                         }
                     }
                     self.pop_dynamic_scope_lexical(lexical_scope);
+                    self.package_runtime_our_names = saved_our_names;
                     let (_, decls) = self.block_decl_tracker.pop().unwrap_or_default();
                     self.set_package_scope_own_slots(
                         pkg_idx,

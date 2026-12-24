@@ -576,7 +576,8 @@ pub(super) fn regex_escape_literal(text: &str) -> String {
 /// `$<sym>=[...]` through, as Rakudo does.
 ///
 /// `<alias=.sym>` calls the candidate's `sym` under another name
-/// (`<option=.sym>`, #20763): it captures the literal as `$<alias>`.
+/// (`<option=.sym>`, #20763): it captures the literal as `$<alias>`. So do
+/// `<alias=sym>` and `$<alias>=<sym>`.
 // Cost: O(p * a), p = pattern bytes, a = assertions replaced.
 fn replace_sym_assertions(pattern: &str, escaped: &str) -> String {
     let mut out = String::with_capacity(pattern.len());
@@ -585,6 +586,12 @@ fn replace_sym_assertions(pattern: &str, escaped: &str) -> String {
         out.push_str(&rest[..idx]);
         match form {
             _ if rest[..idx].ends_with('$') => out.push_str(&rest[idx..idx + tag_len]),
+            // `$<alias>=<sym>` captures under the alias alone.
+            SymAssertion::Capture if rest[..idx].trim_end().ends_with('=') => {
+                out.push('[');
+                out.push_str(escaped);
+                out.push(']');
+            }
             SymAssertion::Dotted => {
                 out.push('[');
                 out.push_str(escaped);
@@ -611,7 +618,7 @@ fn replace_sym_assertions(pattern: &str, escaped: &str) -> String {
     out
 }
 
-/// The first `<sym>`, `<.sym>` or `<alias=.sym>` in `text`: its byte
+/// The first `<sym>`, `<.sym>`, `<alias=.sym>` or `<alias=sym>` in `text`: its byte
 /// offset, its length and which form it is.
 // Cost: O(t), t = bytes of `text`.
 fn next_sym_assertion(text: &str) -> Option<(usize, usize, SymAssertion<'_>)> {
@@ -626,8 +633,15 @@ fn next_sym_assertion(text: &str) -> Option<(usize, usize, SymAssertion<'_>)> {
         .map(|i| (i, "<.sym>".len(), SymAssertion::Dotted));
     let mut aliased = None;
     let mut from = 0;
-    while let Some(rel) = text[from..].find("=.sym>") {
+    while let Some(rel) = text[from..].find('=') {
         let eq = from + rel;
+        let Some(call) = ["=.sym>", "=sym>"]
+            .into_iter()
+            .find(|call| text[eq..].starts_with(call))
+        else {
+            from = eq + 1;
+            continue;
+        };
         let head = &text[..eq];
         let alias_start = head
             .rfind(|c: char| !(c.is_alphanumeric() || c == '_' || c == '-'))
@@ -640,7 +654,7 @@ fn next_sym_assertion(text: &str) -> Option<(usize, usize, SymAssertion<'_>)> {
             let start = alias_start - 1;
             aliased = Some((
                 start,
-                eq + "=.sym>".len() - start,
+                eq + call.len() - start,
                 SymAssertion::Aliased(alias),
             ));
             break;

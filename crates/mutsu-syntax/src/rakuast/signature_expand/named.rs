@@ -1,6 +1,7 @@
 //! A declarator list bound as a signature (`my (:$a, *@r) := \(…)`): the
 //! right-hand side is an argument list, which the routine binder takes apart.
 
+use super::predeclare;
 use crate::ast::var_marks::TermMark;
 use crate::ast::{Expr, ParamDef, ParamTrait, SignatureDecl, SignatureVar, Stmt, signature_bind};
 
@@ -41,13 +42,20 @@ pub(super) fn expand(decl: &SignatureDecl, rhs: Expr) -> Vec<Stmt> {
     let writable = writable_names(&params);
     let names: Vec<String> = decl.vars.iter().map(storage_name).collect();
     let signature = signature_bind::signature_of_routine(params, None);
-    let (mut stmts, bound) = signature_bind::bind_to_temporary(signature, &names, rhs);
+    // The variables are declared before the right-hand side runs, which already
+    // sees them.
+    let predeclared = predeclare::predeclared_names(decl);
+    let mut stmts: Vec<Stmt> =
+        predeclare::predeclarations(&predeclared, decl.declared_at).collect();
+    let (staged, bound) = signature_bind::bind_to_temporary(signature, &names, rhs);
+    stmts.extend(staged);
     for var in &decl.vars {
         let is_scalar = !var.sigilless && !var.name.starts_with(['@', '%', '&']);
-        stmts.push(crate::ast::var_marks::bound_decl_group(Stmt::VarDecl {
+        let declared = Stmt::VarDecl {
             marks: crate::ast::var_marks::VarMarks {
                 sigilless_decl: var.sigilless,
                 signature_element: true,
+                declared_at: decl.declared_at,
                 term: if var.sigilless {
                     TermMark::Bound
                 } else {
@@ -65,12 +73,13 @@ pub(super) fn expand(decl: &SignatureDecl, rhs: Expr) -> Vec<Stmt> {
             is_dynamic: decl.group_traits.is_dynamic,
             is_export: decl.group_traits.is_export,
             export_tags: decl.group_traits.export_tags.clone(),
-            custom_traits: Vec::new(),
+            custom_traits: decl.group_traits.custom.clone(),
             has_initializer: false,
             constant: None,
             bind: is_scalar.then_some(crate::ast::bind_decl::BindKind::Scalar),
             where_constraint: None,
-        }));
+        };
+        stmts.push(predeclare::bind_predeclared(declared, &predeclared));
         let binds_container = matches!(
             var.param_trait,
             Some(ParamTrait::Rw | ParamTrait::Raw | ParamTrait::Copy)

@@ -263,7 +263,9 @@ impl Interpreter {
         let saved_pointy_depth = self.topic_state.topic_source_save_stack.len();
         if restore_outer_topic {
             self.topic_state.topic_source_save_stack.push((
-                saved_topic.clone().unwrap_or(Value::NIL),
+                saved_topic
+                    .clone()
+                    .unwrap_or_else(|| Value::package(crate::symbol::wk::any())),
                 saved_topic_source.clone(),
             ));
         }
@@ -544,7 +546,9 @@ impl Interpreter {
         let saved_pointy_depth = self.topic_state.topic_source_save_stack.len();
         if restore_outer_topic {
             self.topic_state.topic_source_save_stack.push((
-                saved_topic.clone().unwrap_or(Value::NIL),
+                saved_topic
+                    .clone()
+                    .unwrap_or_else(|| Value::package(crate::symbol::wk::any())),
                 saved_source_for_restore.clone(),
             ));
         }

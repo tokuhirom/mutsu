@@ -63,6 +63,11 @@ pub(crate) static ROWS: &[LvalueRow] = &[
         "nl-in",
         Interpreter::lvalue_handle_nl_in
     ),
+    row!(
+        "IO::Socket::INET",
+        "nl-out",
+        Interpreter::lvalue_handle_nl_out
+    ),
     row!("Pair", "value", Interpreter::lvalue_pair_value),
     row!("Any", "first", Interpreter::lvalue_first),
     row!("Any", "head", Interpreter::lvalue_head),

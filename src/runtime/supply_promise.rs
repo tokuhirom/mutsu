@@ -2,6 +2,7 @@
 //! helpers and the `QuitOutcome` enum.
 use super::native_methods::*;
 use super::*;
+use super::supply_tap_stream::StreamBody;
 use crate::value::AttrMap;
 use crate::value::ValueMap;
 
@@ -295,6 +296,13 @@ impl Interpreter {
             && let Some(mut stream) = stream
         {
             stream.emitters_base = self.async_state.active_supply_emitters.len();
+            stream.body = if Self::is_supply_block_producer(&on_demand_cb) {
+                StreamBody::SupplyBlock
+            } else if crate::runtime::native_methods::is_native_method_shim(&on_demand_cb, "__mutsu_derive_start") {
+                StreamBody::DerivedStage
+            } else {
+                StreamBody::Producer
+            };
             frame.tap_stream = Some(Box::new(stream));
         }
         self.async_state.supply_emit_buffer.push(frame);

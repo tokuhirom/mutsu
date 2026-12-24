@@ -27,13 +27,30 @@ fn is_whatever_type(arg: &Value) -> bool {
     matches!(arg.view(), ValueView::Package(name) if name == crate::sym!("Whatever"))
 }
 
-/// Runs `f` on `arg`, with the `Whatever` type object replaced by `*`.
-// Cost: O(1) beyond `f`.
+/// Runs `f` on `arg`, with the `Whatever` type object replaced by `*` and a
+/// list by its length.
+// Cost: O(1) beyond `f` and [`list_count`].
 fn with_count<T>(arg: &Value, f: impl FnOnce(&Value) -> T) -> T {
     if is_whatever_type(arg) {
         f(&Value::WHATEVER)
+    } else if let Some(count) = list_count(arg) {
+        f(&count)
     } else {
         f(arg)
+    }
+}
+
+/// The count a list-like `arg` stands for, its number of elements: a count is
+/// coerced to `Int`, so `.pick(1..3)` picks three. `None` for any other count.
+// Cost: O(1) (O(n) for a range of strings, n = its elements).
+pub(crate) fn list_count(arg: &Value) -> Option<Value> {
+    match arg.descalarize().view() {
+        ValueView::Array(items, _) => Some(Value::int(items.len() as i64)),
+        ValueView::Hash(map) => Some(Value::int(map.len() as i64)),
+        _ if crate::builtins::is_infinite_range(arg) => Some(Value::num(f64::INFINITY)),
+        _ if arg.is_range() => crate::builtins::method_table::numeric_range_elems(arg)
+            .or_else(|| Some(Value::int(crate::runtime::value_to_list(arg).len() as i64))),
+        _ => None,
     }
 }
 

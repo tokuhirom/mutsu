@@ -215,7 +215,8 @@ fn grab_row(
                 Err(err) => return Some(Err(err)),
             }
         }
-        _ => None,
+        Some(arg) => crate::builtins::sampling::list_count(arg),
+        None => None,
     };
     let args = counted.as_ref().map(std::slice::from_ref).unwrap_or(args);
     let mut pool: Vec<usize> = (0..items.len()).collect();

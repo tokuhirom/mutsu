@@ -1015,6 +1015,11 @@ impl Parser {
         // The first branch follows an opener when it is a group's (`stops` is
         // empty only at the top of a regex) or when a `|` / `||` was written.
         self.after_branch_opener = !stops.is_empty() || leading_sequential.is_some();
+        // `/ && a /` and `/ || && a /` drop the leading `&&`; after a single
+        // `|` it is a null regex.
+        if leading_sequential != Some(false) {
+            self.skip_leading_sequential_and();
+        }
         let mut branches = vec![self.parse_conjunction(stops, leading_sequential == Some(true))?];
         let mut sequential_operators = Vec::new();
         while self.chars.get(self.pos) == Some(&'|') {
@@ -1028,6 +1033,9 @@ impl Parser {
             let sequential = count > 1;
             sequential_operators.push(sequential);
             self.after_branch_opener = true;
+            if sequential {
+                self.skip_leading_sequential_and();
+            }
             branches.push(self.parse_conjunction(stops, sequential)?);
         }
         // RakuAST represents a multi-character literal branch as a
@@ -1062,6 +1070,16 @@ impl Parser {
             } else {
                 Some(RegexNode::SequentialAlternation(groups))
             }
+        }
+    }
+
+    /// Skip a `&&` written before the first term of a branch.
+    // Cost: O(w), w = leading whitespace.
+    fn skip_leading_sequential_and(&mut self) {
+        let start = self.pos;
+        self.skip_whitespace();
+        if !(self.consume_if('&') && self.consume_if('&')) {
+            self.pos = start;
         }
     }
 
@@ -1625,9 +1643,7 @@ impl Parser {
             return false;
         }
         let rest: String = self.chars[self.pos + 1..].iter().collect();
-        ["my ", "our ", "state ", "constant ", "temp ", "let "]
-            .iter()
-            .any(|keyword| rest.starts_with(keyword))
+        crate::regex_source_scan::regex_declarator(&rest).is_some()
     }
 
     fn parse_interpolation(&mut self, sequential: bool) -> Option<RegexNode> {
@@ -2106,22 +2122,13 @@ impl Parser {
     // Cost: O(n), n = length of the statement.
     fn parse_statement(&mut self) -> Option<RegexNode> {
         let start = self.pos;
-        let keyword: String = self.chars[start + 1..]
+        // The declarator and the character after it.
+        let letters = self.chars[start + 1..]
             .iter()
             .take_while(|ch| ch.is_alphabetic())
-            .collect();
-        let known = matches!(
-            keyword.as_str(),
-            "my" | "our" | "temp" | "let" | "state" | "constant"
-        );
-        if !known
-            || !self
-                .chars
-                .get(start + 1 + keyword.len())
-                .is_some_and(|ch| ch.is_whitespace())
-        {
-            return None;
-        }
+            .count();
+        let opening: String = self.chars[start + 1..].iter().take(letters + 1).collect();
+        crate::regex_source_scan::regex_declarator(&opening)?;
         let mut depth = 0usize;
         let mut quote = None;
         let mut end = start + 1;

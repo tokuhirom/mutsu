@@ -251,7 +251,7 @@ impl RegexParser<'_> {
             return true;
         }
         // Check for :my variable declaration
-        if s.contains(":my ") || s.contains(":our ") {
+        if mutsu_syntax::regex_source_scan::mentions_regex_declaration(s) {
             return true;
         }
         // Check for "$x:(..." extended colonpair syntax

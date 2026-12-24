@@ -29,7 +29,7 @@ pub(crate) fn first(range: &Value) -> Option<Value> {
         ValueView::RangeExclStart(a, _) | ValueView::RangeExclBoth(a, _) => (Value::int(a), true),
         ValueView::GenericRange {
             start, excl_start, ..
-        } => (start.as_ref().clone(), excl_start),
+        } => (start.range_endpoint(), excl_start),
         _ => return None,
     };
     if matches!(start.view(), ValueView::Num(f) if f == f64::INFINITY) {

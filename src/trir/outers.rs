@@ -337,15 +337,12 @@ impl Interpreter {
     fn trir_outer_binding(&self, chunk: &TrChunk, name: &str) -> Option<(Value, bool)> {
         // A free variable the capture pass did not put in a bucket is an
         // ordinary environment name (a mainline `my` the sub reads while the
-        // mainline frame is still live). It may well be a plain value rather
-        // than a cell, which is why the caller refuses to cache one that is
-        // not celled.
-        self.trir_declared_binding(chunk, name).or_else(|| {
-            self.env()
-                .get(name)
-                .cloned()
-                .map(|v| (v.clone(), v.is_container_ref()))
-        })
+        // mainline frame is still live). It is never stable, not even as a
+        // cell: a sub declared in a block (`-> $p { my $m = $p; my sub f {
+        // $m } }`) finds the cell of the block's running activation here, and
+        // the next call of the block has another one (#23606).
+        self.trir_declared_binding(chunk, name)
+            .or_else(|| self.env().get(name).cloned().map(|v| (v, false)))
     }
 
     /// [`Self::trir_outer_binding`] without its environment fallback: the

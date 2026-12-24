@@ -12,7 +12,6 @@
 //! eager supplier stages (`state_supplier`) use, so the two cannot drift.
 
 use crate::runtime::*;
-use crate::thread_compat::Instant;
 use crate::value::{AttrMap, ValueView};
 
 /// One tap's state.
@@ -35,12 +34,7 @@ enum BufferState {
     Produce { acc: Option<Value> },
     /// `elems($seconds?)`: the running count, reported at most once per
     /// `interval` seconds.
-    Elems {
-        count: i64,
-        last_reported: i64,
-        last_emit_at: Option<Instant>,
-        interval: f64,
-    },
+    Elems(ElemsTicker),
     /// `words`: the text after the last complete word.
     Words { buffer: String },
     /// `flat`: no state.
@@ -84,12 +78,7 @@ pub(super) fn buffer_register(mode: &str, params: &Value) -> Option<u64> {
             buffer: std::collections::VecDeque::new(),
         },
         "produce" => BufferState::Produce { acc: None },
-        "elems" => BufferState::Elems {
-            count: 0,
-            last_reported: 0,
-            last_emit_at: None,
-            interval: params.to_f64().max(0.0),
-        },
+        "elems" => BufferState::Elems(ElemsTicker::new(0, params.to_f64())),
         "words" => BufferState::Words {
             buffer: String::new(),
         },
@@ -272,34 +261,64 @@ pub(super) fn take_complete_words_from_buffer(buffer: &mut String, finish: bool)
 /// The elements `flat` passes on for one value: a list's elements, or the
 /// value itself.
 // Cost: O(k), k = elements of the value.
-pub(super) fn flat_items(value: &Value) -> Vec<Value> {
+pub(crate) fn flat_items(value: &Value) -> Vec<Value> {
     match value.view() {
-        ValueView::Array(items, kind) if !kind.is_itemized() => items.to_vec(),
+        ValueView::Array(items, _) => items.to_vec(),
         ValueView::Seq(items) => items.to_vec(),
         ValueView::Slip(items) => items.to_vec(),
+        ValueView::Scalar(inner) => flat_items(inner),
+        ValueView::Hash(_)
+        | ValueView::Range(..)
+        | ValueView::RangeExcl(..)
+        | ValueView::RangeExclStart(..)
+        | ValueView::RangeExclBoth(..)
+        | ValueView::GenericRange { .. } => Interpreter::value_to_list(value),
         _ => vec![value.clone()],
     }
 }
 
-/// One `elems` tick: count the value, and answer the count to report when
-/// the reporting interval allows one.
-// Cost: O(1).
-pub(super) fn elems_tick(
-    count: &mut i64,
-    last_reported: &mut i64,
-    last_emit_at: &mut Option<Instant>,
+/// The running count of an `elems($seconds?)` stage.
+#[derive(Clone)]
+pub(super) struct ElemsTicker {
+    count: i64,
+    /// Seconds per reporting window; 0 reports every value.
     interval: f64,
-) -> Option<i64> {
-    *count += 1;
-    let now = Instant::now();
-    let due = interval <= 0.0
-        || last_emit_at.is_none_or(|last| now.duration_since(last).as_secs_f64() >= interval);
-    if due && *count > *last_reported {
-        *last_emit_at = Some(now);
-        *last_reported = *count;
-        Some(*count)
-    } else {
-        None
+    /// The window of the last report, or of the tap when nothing was
+    /// reported yet. Windows are counted on the wall clock, as rakudo's
+    /// `time div $seconds` does, so nothing is reported before the window the
+    /// tap was made in is over.
+    window: f64,
+}
+
+impl ElemsTicker {
+    /// A stage tapped now over a source that already emitted `count` values.
+    // Cost: O(1).
+    pub(super) fn new(count: i64, interval: f64) -> Self {
+        let interval = interval.max(0.0);
+        ElemsTicker { count, interval, window: Self::window_now(interval) }
+    }
+
+    // Cost: O(1).
+    fn window_now(interval: f64) -> f64 {
+        if interval > 0.0 {
+            (crate::value::current_time_secs_f64() / interval).floor()
+        } else {
+            0.0
+        }
+    }
+
+    /// Count one value, and answer the count when it is to be reported.
+    // Cost: O(1).
+    pub(super) fn tick(&mut self) -> Option<i64> {
+        self.count += 1;
+        if self.interval > 0.0 {
+            let window = Self::window_now(self.interval);
+            if window == self.window {
+                return None;
+            }
+            self.window = window;
+        }
+        Some(self.count)
     }
 }
 
@@ -406,17 +425,9 @@ impl Interpreter {
                     Step::Emit(Vec::new())
                 }
                 BufferState::Produce { acc } => Step::Fold(acc.take(), arg),
-                BufferState::Elems {
-                    count,
-                    last_reported,
-                    last_emit_at,
-                    interval,
-                } => Step::Emit(
-                    elems_tick(count, last_reported, last_emit_at, *interval)
-                        .map(Value::int)
-                        .into_iter()
-                        .collect(),
-                ),
+                BufferState::Elems(ticker) => {
+                    Step::Emit(ticker.tick().map(Value::int).into_iter().collect())
+                }
                 BufferState::Flat => Step::Emit(flat_items(&arg)),
                 BufferState::Start => Step::Start(arg),
                 BufferState::Classify { categorize } => Step::Classify(*categorize, arg),

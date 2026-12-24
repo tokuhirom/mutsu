@@ -84,8 +84,51 @@ impl Interpreter {
     
     }
 
+    /// `print` / `put`: send the arguments' text, `put` with the socket's line end.
+    // Cost: O(n), n = bytes sent.
+    pub(crate) fn inet_print(&mut self, attributes: &AttrMap, args: &[Value], newline: bool) -> Result<Value, RuntimeError> {
+        let id = inet_handle(attributes)?;
+        let mut data = String::new();
+        for arg in args {
+            data.push_str(&arg.to_string_value());
+        }
+        let handle = self
+            .io.io_handles()
+            .get(id)
+            .ok_or_else(|| RuntimeError::new("Invalid socket handle"))?;
+        if newline {
+            data.push_str(&io_handles::read(&handle).nl_out);
+        }
+        let mut guard = io_handles::write(&handle);
+        let state = &mut *guard;
+        let bytes = self.encode_with_encoding(&data, &state.encoding)?;
+        if let Some(ref mut stream) = state.socket {
+            use std::io::Write;
+            stream
+                .write_all(&bytes)
+                .map_err(|e| RuntimeError::new(format!("print failed: {}", e)))?;
+            stream
+                .flush()
+                .map_err(|e| RuntimeError::new(format!("flush failed: {}", e)))?;
+            Ok(Value::TRUE)
+        } else {
+            Err(RuntimeError::new("Socket not connected"))
+        }
+    }
 
+    /// `get`: the next line.
+    // Cost: O(l), l = bytes of the line.
+    pub(crate) fn inet_get(&mut self, attributes: &AttrMap) -> Result<Value, RuntimeError> {
+        let id = inet_handle(attributes)?;
+        self.socket_get_line(id)
+    }
 
+    /// `lines`.
+    // Cost: O(n), n = bytes read.
+    pub(crate) fn inet_lines(&mut self, attributes: &AttrMap) -> Result<Value, RuntimeError> {
+        let id = inet_handle(attributes)?;
+        self.socket_lines(id)
+    }
 }
 
 impl crate::runtime::io_state::IoState {
@@ -134,14 +177,17 @@ impl crate::runtime::io_state::IoState {
     pub(crate) fn inet_accept(&mut self, attributes: &AttrMap) -> Result<Value, RuntimeError> {
         let id = inet_handle(attributes)?;
         // Take listener out temporarily to avoid borrow issues
-        let listener = {
+        let (listener, line_separators) = {
             let handle = self
                 .io_handles()
                 .get(id)
                 .ok_or_else(|| RuntimeError::new("Invalid socket handle"))?;
             let mut guard = io_handles::write(&handle);
             let state = &mut *guard;
-            state.listener.as_ref().and_then(|l| l.try_clone().ok())
+            (
+                state.listener.as_ref().and_then(|l| l.try_clone().ok()),
+                state.line_separators.clone(),
+            )
         };
         let listener =
             listener.ok_or_else(|| RuntimeError::new("Socket is not listening"))?;
@@ -153,9 +199,9 @@ impl crate::runtime::io_state::IoState {
             target: super::super::IoHandleTarget::Socket,
             mode: super::super::IoHandleMode::ReadWrite,
             path: None,
-            line_separators: self.default_line_separators(),
+            line_separators,
             line_chomp: true,
-            encoding: "utf-8".to_string(),
+            encoding: "utf8".to_string(),
             file: None,
             socket: Some(stream),
             listener: None,
@@ -172,6 +218,7 @@ impl crate::runtime::io_state::IoState {
             pending_words: std::collections::VecDeque::new(),
             close_on_exhaust: false,
             seq_reader: None,
+            read_ahead: Vec::new(),
         };
         let new_id = self.insert_handle_state(state);
         let mut attrs = HashMap::new();
@@ -180,54 +227,6 @@ impl crate::runtime::io_state::IoState {
             crate::sym!("IO::Socket::INET"),
             attrs,
         ))
-    
-    }
-
-    /// `print` / `put`: send the arguments' text, `put` with a newline.
-    // Cost: O(n), n = bytes sent.
-    pub(crate) fn inet_print(&mut self, attributes: &AttrMap, args: &[Value], newline: bool) -> Result<Value, RuntimeError> {
-        let id = inet_handle(attributes)?;
-        let mut data = String::new();
-        for arg in args {
-            data.push_str(&arg.to_string_value());
-        }
-        if newline {
-            data.push('\n');
-        }
-        let handle = self
-            .io_handles()
-            .get(id)
-            .ok_or_else(|| RuntimeError::new("Invalid socket handle"))?;
-        let mut guard = io_handles::write(&handle);
-        let state = &mut *guard;
-        if let Some(ref mut stream) = state.socket {
-            use std::io::Write;
-            stream
-                .write_all(data.as_bytes())
-                .map_err(|e| RuntimeError::new(format!("print failed: {}", e)))?;
-            stream
-                .flush()
-                .map_err(|e| RuntimeError::new(format!("flush failed: {}", e)))?;
-            Ok(Value::TRUE)
-        } else {
-            Err(RuntimeError::new("Socket not connected"))
-        }
-    
-    }
-
-    /// `get`: the next line.
-    // Cost: O(l), l = bytes of the line.
-    pub(crate) fn inet_get(&mut self, attributes: &AttrMap) -> Result<Value, RuntimeError> {
-        let id = inet_handle(attributes)?;
-        self.socket_get_line(id)
-    
-    }
-
-    /// `lines`.
-    // Cost: O(n), n = bytes read.
-    pub(crate) fn inet_lines(&mut self, attributes: &AttrMap) -> Result<Value, RuntimeError> {
-        let id = inet_handle(attributes)?;
-        self.socket_lines(id)
     
     }
 
@@ -249,8 +248,38 @@ impl crate::runtime::io_state::IoState {
         if seps.len() == 1 {
             Ok(seps.into_iter().next().unwrap_or(Value::str_from("\n")))
         } else {
-            Ok(Value::array(seps))
+            Ok(Value::array_with_kind(
+                crate::gc::Gc::new(crate::value::ArrayData::new(seps)),
+                ArrayKind::ItemArray,
+            ))
         }
     
+    }
+
+    /// `nl-out`: what `put` adds.
+    // Cost: O(n), n = length of the answer.
+    pub(crate) fn inet_nl_out(&mut self, attributes: &AttrMap) -> Result<Value, RuntimeError> {
+        self.inet_text_setting(attributes, |state| &state.nl_out)
+    }
+
+    /// `encoding`: how text is sent and received.
+    // Cost: O(n), n = length of the answer.
+    pub(crate) fn inet_encoding(&mut self, attributes: &AttrMap) -> Result<Value, RuntimeError> {
+        self.inet_text_setting(attributes, |state| &state.encoding)
+    }
+
+    // Cost: O(n), n = length of the answer.
+    fn inet_text_setting(
+        &mut self,
+        attributes: &AttrMap,
+        setting: fn(&IoHandleState) -> &str,
+    ) -> Result<Value, RuntimeError> {
+        let id = inet_handle(attributes)?;
+        let handle = self
+            .io_handles()
+            .get(id)
+            .ok_or_else(|| RuntimeError::new("Invalid socket handle"))?;
+        let state = io_handles::read(&handle);
+        Ok(Value::str_from(setting(&state)))
     }
 }

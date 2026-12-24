@@ -7,7 +7,7 @@
 use super::{Handler, MethodRow, Named, RowFlags};
 
 mod allomorph_accepts;
-mod allomorph_own;
+pub(super) mod allomorph_own;
 pub(crate) mod blob;
 mod blob_class;
 pub(crate) mod blob_decode;
