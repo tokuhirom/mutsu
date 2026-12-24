@@ -1079,7 +1079,7 @@ pub fn also_trait_stmt(input: &str) -> PResult<'_, Stmt> {
     let (rest, _) = opt_char(rest, ';');
     let stmt = match traits.len() {
         1 => traits.swap_remove(0),
-        _ => Stmt::SyntheticBlock(traits),
+        _ => crate::ast::routine_trait::also_group(traits),
     };
     Ok((rest, stmt))
 }

@@ -134,13 +134,15 @@ fn is_also(stmt: &Stmt) -> bool {
 /// `also_trait_stmt` reads as one group.
 // Cost: O(s), s = statements of the body.
 fn split_also_groups(body: &mut Vec<Stmt>) {
-    let is_group = |stmt: &Stmt| matches!(stmt, Stmt::SyntheticBlock(group) if !group.is_empty() && group.iter().all(is_also));
+    let is_group = |stmt: &Stmt| matches!(stmt, crate::ast::sequence!(group) if !group.is_empty() && group.iter().all(is_also));
     if !body.iter().any(is_group) {
         return;
     }
     for stmt in std::mem::take(body) {
         match stmt {
-            Stmt::SyntheticBlock(mut group) if group.iter().all(is_also) => body.append(&mut group),
+            crate::ast::sequence!(mut group) if group.iter().all(is_also) => {
+                body.append(&mut group)
+            }
             other => body.push(other),
         }
     }
