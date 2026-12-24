@@ -186,12 +186,10 @@ impl Interpreter {
 pub(crate) fn capture_part(value: &Value, is_positional: bool) -> Option<Value> {
     let held = value.deref_container();
     match held.descalarize().view() {
-        ValueView::Capture { positional, .. } if is_positional => {
-            Some(Value::array_with_kind(
-                Value::array_arc(positional.to_vec()),
-                crate::value::ArrayKind::List,
-            ))
-        }
+        ValueView::Capture { positional, .. } if is_positional => Some(Value::array_with_kind(
+            Value::array_arc(positional.to_vec()),
+            crate::value::ArrayKind::List,
+        )),
         ValueView::Capture { named, .. } => Some(Value::hash(named.clone())),
         _ => None,
     }
