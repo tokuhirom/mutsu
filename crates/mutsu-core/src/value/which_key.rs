@@ -190,7 +190,9 @@ pub fn value_which_key(value: &Value) -> String {
             format!("{}|{}", value_type_name(value), sorted_texts(elements))
         }
         ValueView::Bag(bag, _) => {
-            let elements = bag.iter().map(|(key, count)| element_text(key, &count.to_string()));
+            let elements = bag
+                .iter()
+                .map(|(key, count)| element_text(key, &count.to_string()));
             format!("{}|{}", value_type_name(value), sorted_texts(elements))
         }
         ValueView::Mix(mix, _) => {
