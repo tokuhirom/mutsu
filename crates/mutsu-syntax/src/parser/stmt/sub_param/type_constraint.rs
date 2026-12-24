@@ -37,6 +37,21 @@ fn smiley_colon_pos(tc: &str) -> Option<usize> {
     found
 }
 
+/// The length of the identifier a type smiley is written as. A `-` belongs to
+/// it only between a word character and a letter, so the arrow of
+/// `Int:D--> Bool` is not part of the smiley.
+// Cost: O(n), n = length of the smiley.
+fn smiley_word_end(s: &str) -> usize {
+    let bytes = s.as_bytes();
+    (0..bytes.len())
+        .find(|&i| match bytes[i] {
+            b'_' => false,
+            b'-' => i == 0 || !bytes.get(i + 1).is_some_and(u8::is_ascii_alphabetic),
+            b => !b.is_ascii_alphanumeric(),
+        })
+        .unwrap_or(bytes.len())
+}
+
 /// Check for invalid type smileys (e.g. Int:foo) in a type constraint string.
 /// Valid smileys are :D, :U, and :_. Anything else raises X::InvalidTypeSmiley,
 /// at the end of the smiley in `source`, which starts at the written type.
@@ -45,9 +60,7 @@ pub fn check_invalid_type_smiley(tc: &str, source: &str) -> Result<(), PError> {
     if let Some(colon_pos) = smiley_colon_pos(tc) {
         let after_colon = &tc[colon_pos + 1..];
         // Extract the smiley portion: only alphanumeric and underscore/hyphen chars
-        let smiley_end = after_colon
-            .find(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-')
-            .unwrap_or(after_colon.len());
+        let smiley_end = smiley_word_end(after_colon);
         let smiley = &after_colon[..smiley_end];
         if !smiley.is_empty()
             && smiley != "D"
@@ -194,10 +207,7 @@ pub fn parse_type_constraint_expr(input: &str) -> Option<(&str, String)> {
     {
         // Invalid type smiley like :foo — include it in the type name
         // so the caller can detect and report it as X::InvalidTypeSmiley
-        let smiley_rest = &rest[1..];
-        let end = smiley_rest
-            .find(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-')
-            .unwrap_or(smiley_rest.len());
+        let end = smiley_word_end(&rest[1..]);
         type_name.push_str(&rest[..end + 1]);
         rest = &rest[end + 1..];
     }
