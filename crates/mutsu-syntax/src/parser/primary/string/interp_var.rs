@@ -143,7 +143,7 @@ pub fn try_interpolate_var<'a>(
 ) -> Option<&'a str> {
     use index::parse_postcircumfix_index;
     if rest.starts_with('$') && rest.len() > 1 {
-        let next = rest.as_bytes()[1] as char;
+        let next = rest[1..].chars().next()?;
         // Special variable $/ (match variable)
         if next == '/' {
             if !current.is_empty() {
@@ -181,16 +181,17 @@ pub fn try_interpolate_var<'a>(
             parts.push(expr);
             return Some(var_rest);
         }
-        // Numeric capture variables: $0, $1, $2, ...
-        if next.is_ascii_digit() {
+        // Numeric capture variables: $0, $1, $2, ... in any script's digits.
+        let ascii_digit = crate::ucd::numeric::unicode_decimal_digit_ascii;
+        if ascii_digit(next).is_some() {
             if !current.is_empty() {
                 parts.push(Expr::Literal(literal_str(std::mem::take(current))));
             }
             let var_rest = &rest[1..];
             let end = var_rest
-                .find(|c: char| !c.is_ascii_digit())
+                .find(|c: char| ascii_digit(c).is_none())
                 .unwrap_or(var_rest.len());
-            let digits = &var_rest[..end];
+            let digits: String = var_rest[..end].chars().filter_map(ascii_digit).collect();
             // $0, $1 etc. are positional captures — Index into $/
             let index_val: i64 = digits.parse().unwrap_or(0);
             let expr = Expr::Index {

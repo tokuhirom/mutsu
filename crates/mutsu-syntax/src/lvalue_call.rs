@@ -13,7 +13,6 @@
 //! | [`ASSIGN_METHOD`] | invocant, method name, method arguments, value, target variable or Nil, preserve-hash-entries flag, dot-twigil flag (the last three optional) |
 //! | [`ASSIGN_NAMED_SUB`] | routine name, call arguments, value, first argument's variable name, its slot in the calling frame (the last two optional) |
 //! | [`ASSIGN_CALLABLE`] | callable, call arguments, value, is-a-call flag (optional, see [`assign_call_on`]) |
-//! | [`INCDEC_NAMED_SUB`] | routine name, call arguments, increment kind |
 //! | [`INDEX_ASSIGN_METHOD`] | invocant, method name, method arguments, index, value |
 //! | [`INDEX_ASSIGN_METHOD_POS`] | the same |
 //! | [`INDEX_DELETE_METHOD`] | invocant, method name, method arguments, index |
@@ -26,8 +25,6 @@ pub const ASSIGN_NAMED_SUB: &str = "__mutsu_assign_named_sub_lvalue";
 /// `$code(...) = $v`, `(...) = ...` over a literal list of lvalues, a `my`
 /// declaration assigned to.
 pub const ASSIGN_CALLABLE: &str = "__mutsu_assign_callable_lvalue";
-/// `f(...)++` and `--f(...)`.
-pub const INCDEC_NAMED_SUB: &str = "__mutsu_incdec_named_sub_lvalue";
 /// `$obj.method(...)[$i] = $v`.
 pub const INDEX_ASSIGN_METHOD: &str = "__mutsu_index_assign_method_lvalue";
 /// [`INDEX_ASSIGN_METHOD`] written with `[ ]`.
@@ -46,7 +43,6 @@ pub enum LvalueCallForm {
     AssignMethod,
     AssignNamedSub,
     AssignCallable,
-    IncDecNamedSub,
     IndexAssignMethod,
     IndexDeleteMethod,
     IndexAssignMethodPos,
@@ -58,7 +54,6 @@ impl LvalueCallForm {
             Self::AssignMethod => ASSIGN_METHOD,
             Self::AssignNamedSub => ASSIGN_NAMED_SUB,
             Self::AssignCallable => ASSIGN_CALLABLE,
-            Self::IncDecNamedSub => INCDEC_NAMED_SUB,
             Self::IndexAssignMethod => INDEX_ASSIGN_METHOD,
             Self::IndexDeleteMethod => INDEX_DELETE_METHOD,
             Self::IndexAssignMethodPos => INDEX_ASSIGN_METHOD_POS,
@@ -155,20 +150,6 @@ pub fn assign_call_on(callable: Expr, call_args: Vec<Expr>, value: Expr) -> Expr
     )
 }
 
-/// An [`INCDEC_NAMED_SUB`] call: `routine(call arguments)` incremented or
-/// decremented in place; `op_label` is the operator (`postfix:<++>`, ...).
-// Cost: O(n), n = size of the arguments.
-pub fn incdec_named_sub(routine: String, call_args: Vec<Expr>, op_label: &str) -> Expr {
-    call(
-        LvalueCallForm::IncDecNamedSub,
-        vec![
-            Expr::Literal(crate::ast::Literal::str(routine)),
-            Expr::ArrayLiteral(call_args),
-            Expr::Literal(crate::ast::Literal::str_from(op_label)),
-        ],
-    )
-}
-
 /// An [`INDEX_ASSIGN_METHOD`] call: `invocant.method(args)[index] = value`,
 /// written back to the caller variable `writeback`. The method arguments are
 /// one bracket-array argument, left out when there are none.
@@ -228,13 +209,13 @@ pub struct AssignMethodArgs<'a> {
     pub value: &'a Expr,
 }
 
-/// The arguments of an [`ASSIGN_NAMED_SUB`] or [`INCDEC_NAMED_SUB`] call.
+/// The arguments of an [`ASSIGN_NAMED_SUB`] call.
 #[derive(Clone, Copy, Debug)]
 pub struct NamedSubArgs<'a> {
     pub routine: &'a Expr,
     /// The bracketed array of call arguments.
     pub call_args: &'a Expr,
-    /// The assigned value, or the operator label of an increment/decrement.
+    /// The assigned value.
     pub last: &'a Expr,
     /// A fourth argument a later compile step appended (the caller variable of
     /// a `substr-rw`-style first argument).
@@ -256,7 +237,6 @@ pub enum LvalueCall<'a> {
     AssignMethod(AssignMethodArgs<'a>),
     AssignNamedSub(NamedSubArgs<'a>),
     AssignCallable(CallableArgs<'a>),
-    IncDecNamedSub(NamedSubArgs<'a>),
 }
 
 /// Read the call `callee(args)` as a write-through call, `None` when the callee
@@ -271,19 +251,12 @@ pub fn classify<'a>(callee: &str, args: &'a [Expr]) -> Option<LvalueCall<'a>> {
             method_args: &args[2],
             value: &args[3],
         })),
-        ASSIGN_NAMED_SUB | INCDEC_NAMED_SUB if args.len() >= 3 => {
-            let named = NamedSubArgs {
-                routine: &args[0],
-                call_args: &args[1],
-                last: &args[2],
-                target_var: args.get(3),
-            };
-            Some(if callee == ASSIGN_NAMED_SUB {
-                LvalueCall::AssignNamedSub(named)
-            } else {
-                LvalueCall::IncDecNamedSub(named)
-            })
-        }
+        ASSIGN_NAMED_SUB if args.len() >= 3 => Some(LvalueCall::AssignNamedSub(NamedSubArgs {
+            routine: &args[0],
+            call_args: &args[1],
+            last: &args[2],
+            target_var: args.get(3),
+        })),
         ASSIGN_CALLABLE if args.len() == 3 || args.len() == 4 => {
             Some(LvalueCall::AssignCallable(CallableArgs {
                 callable: &args[0],
@@ -310,11 +283,10 @@ pub fn writeback_arg_index(callee: &str, argc: usize) -> Option<usize> {
 mod tests {
     use super::*;
 
-    const ALL: [&str; 7] = [
+    const ALL: [&str; 6] = [
         ASSIGN_METHOD,
         ASSIGN_NAMED_SUB,
         ASSIGN_CALLABLE,
-        INCDEC_NAMED_SUB,
         INDEX_ASSIGN_METHOD,
         INDEX_DELETE_METHOD,
         INDEX_ASSIGN_METHOD_POS,
@@ -386,7 +358,6 @@ mod tests {
             assign_method(lit(), lit(), vec![], lit(), AssignMethodHints::default()),
             assign_named_sub("f".into(), vec![], lit()),
             assign_callable(lit(), vec![], lit()),
-            incdec_named_sub("f".into(), vec![], "postfix:<++>"),
             index_assign_method(lit(), "m", &[], lit(), false, lit(), "x".into()),
             index_delete_method(lit(), "m", lit(), "x".into()),
         ];
@@ -394,7 +365,6 @@ mod tests {
             LvalueCallForm::AssignMethod,
             LvalueCallForm::AssignNamedSub,
             LvalueCallForm::AssignCallable,
-            LvalueCallForm::IncDecNamedSub,
             LvalueCallForm::IndexAssignMethod,
             LvalueCallForm::IndexDeleteMethod,
         ];

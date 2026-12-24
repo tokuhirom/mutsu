@@ -517,7 +517,8 @@ impl Interpreter {
     /// (ADR-0042), so for such a store the cell's own `of` is authoritative,
     /// and an untyped cell means no constraint at all. A store to a class-body
     /// static checks the type its class recorded for it
-    /// (`class_body_static_store_type`). Every other store keeps the
+    /// (`class_body_static_store_type`), and one to a package block's `my` the
+    /// type its cell carries. Every other store keeps the
     /// name-keyed lane.
     // Cost: O(p + e), p = packages probed by `unit_lexical_slot`, e = env
     // chain depth for the name-keyed fallback.
@@ -543,6 +544,17 @@ impl Interpreter {
             let constraint = crate::value::lookup_cell_constraint(&cell)
                 .filter(|c| c.element_of.is_none())
                 .map(|c| c.ty);
+            return (constraint, true);
+        }
+        // A package block's own `my`: its routine's `env` may hold the type of
+        // a caller's same-named parameter instead.
+        if free_var_store && let Some(held) = self.package_scope_lexical(name) {
+            let constraint = match held.view() {
+                ValueView::ContainerRef(cell) => crate::value::lookup_cell_constraint(&cell)
+                    .filter(|c| c.element_of.is_none())
+                    .map(|c| c.ty),
+                _ => None,
+            };
             return (constraint, true);
         }
         (self.var_type_constraint_sym(name_sym), false)

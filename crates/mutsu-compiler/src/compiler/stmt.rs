@@ -1108,6 +1108,7 @@ impl Compiler {
                 where_constraint,
                 anonymous: _,
             } => {
+                self.note_call_result(name, expr);
                 let cells = super::list_item_cells::stored_containers(
                     name,
                     bind.is_some() || marks.bound,
@@ -2839,6 +2840,10 @@ impl Compiler {
                         self.code.emit(mark);
                     }
                 } else {
+                    if self.compile_call_result_store(effective_name, execution_expr) {
+                        self.code.emit(OpCode::Pop);
+                        return;
+                    }
                     // Fuse `$local ~= rhs` into one instruction that reads the
                     // slot AFTER the RHS and appends in place (#8695). It
                     // performs its own store, so nothing is left to emit.

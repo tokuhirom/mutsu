@@ -660,6 +660,9 @@ impl Interpreter {
         if args.len() < 2 {
             return Ok(Value::array(vec![]));
         }
+        if args[0].as_str() == Some("|") {
+            return Ok(hyper_slip(&args[1]));
+        }
         // A `Positional`-but-not-`Iterable` object (a NativeCall `CArray`) hypers as
         // its `.list`: a unary hyper has no second operand for the candidates to tie on.
         // A `Buf`/`Blob` rebuilds the result with its own type (#21538).
@@ -759,6 +762,58 @@ impl Interpreter {
         }
         Ok(Value::array(results))
     }
+}
+
+/// `|<< $operand`: the operand with `|` applied to each element, as any other
+/// hyper prefix. A `Buf`/`Blob` element gives its own elements; a list element
+/// is descended into and stays one element. The answer is a list, not a `Slip`.
+// Cost: O(n), n = elements at every level.
+fn hyper_slip(operand: &Value) -> Value {
+    use crate::value::ArrayKind;
+    fn slip_elements(items: &[Value]) -> Vec<Value> {
+        let mut slipped = Vec::with_capacity(items.len());
+        for item in items {
+            let item = item.deref_container();
+            if let Some((_, elements)) = crate::value::value_buf::buf_hyper_operand(&item) {
+                slipped.extend(elements);
+                continue;
+            }
+            match item.view() {
+                ValueView::Array(inner, kind) => slipped.push(Value::array_with_kind(
+                    crate::gc::Gc::new(crate::value::ArrayData::new(slip_elements(&inner))),
+                    kind.itemize(),
+                )),
+                ValueView::Slip(inner) => slipped.extend(slip_elements(&inner)),
+                _ if item.is_range() || matches!(item.view(), ValueView::Seq(_)) => {
+                    let inner = slip_elements(&crate::runtime::value_to_list(&item));
+                    slipped.push(Value::array_with_kind(
+                        crate::gc::Gc::new(crate::value::ArrayData::new(inner)),
+                        ArrayKind::List.itemize(),
+                    ));
+                }
+                _ => slipped.push(item),
+            }
+        }
+        slipped
+    }
+    let operand = operand.deref_container();
+    if matches!(operand.view(), ValueView::Hash(_))
+        || crate::value::value_buf::buf_hyper_operand(&operand).is_some()
+    {
+        return operand;
+    }
+    let kind = match operand.view() {
+        ValueView::Array(_, kind) if kind.is_real_array() => ArrayKind::Array,
+        _ => ArrayKind::List,
+    };
+    let items = match crate::runtime::utils::shaped_array_iteration_leaves(&operand) {
+        Some(leaves) => leaves,
+        None => crate::runtime::value_to_list(&operand),
+    };
+    Value::array_with_kind(
+        crate::gc::Gc::new(crate::value::ArrayData::new(slip_elements(&items))),
+        kind,
+    )
 }
 
 pub(super) fn leave_return_value(args: &[Value]) -> Option<Value> {

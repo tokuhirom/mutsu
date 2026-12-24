@@ -310,8 +310,27 @@ impl Compiler {
             }
             variable = target.peel_parens();
         }
+        // The container a call returned: any code may write it.
+        if let Expr::Var(name) = Self::peel_assign_identity(variable)
+            && crate::ast::call_result::is_call_result_name(name)
+        {
+            return later.iter().any(|expr| !Self::cannot_write_variables(expr));
+        }
         !self.is_readonly_param_operand(operand)
             && operand_key(variable).is_some_and(|key| self.can_write(&key, later))
+    }
+
+    /// The variable read by the left side of `$x OP= v`.
+    // Cost: O(1).
+    fn peel_assign_identity(expr: &Expr) -> &Expr {
+        match expr {
+            Expr::Unary {
+                op: TokenKind::MetaAssignIdentity(_),
+                expr,
+                ..
+            } => expr.as_ref(),
+            _ => expr,
+        }
     }
 
     /// Whether the subscript `index` can be evaluated again after `later` to

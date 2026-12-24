@@ -174,21 +174,19 @@ impl Compiler {
     /// The real callee whose argument list is the list literal about to be
     /// compiled as argument `i`, for ADR-0067's argument producer.
     ///
-    /// `f($c.v) = 9` and `++f($c.v)` are not compiled as calls to `f` at all:
-    /// the parser rewrites them into `__mutsu_assign_named_sub_lvalue("f",
-    /// [ARGS], value)` / `__mutsu_incdec_named_sub_lvalue("f", [ARGS], label)`,
-    /// which resolve `f` at run time (it may be declared after its use site).
+    /// `f($c.v) = 9` is not compiled as a call to `f` at all: the parser
+    /// rewrites it into `__mutsu_assign_named_sub_lvalue("f", [ARGS], value)`,
+    /// which resolves `f` at run time (it may be declared after its use site).
     /// So the generic argument loop sees the helper's own signature, and the
     /// arguments that must produce containers sit one level down inside a list
-    /// literal. Both helpers put the routine name at argument 0 and the
-    /// argument list at argument 1.
+    /// literal. The helper has the routine name at argument 0 and the argument
+    /// list at argument 1.
     fn relayed_rw_arg_callee(name: Symbol, args: &[Expr], i: usize) -> Option<String> {
         if i != 1 {
             return None;
         }
         let call = match crate::lvalue_call::classify(name.resolve().as_str(), args)? {
-            crate::lvalue_call::LvalueCall::AssignNamedSub(call)
-            | crate::lvalue_call::LvalueCall::IncDecNamedSub(call) => call,
+            crate::lvalue_call::LvalueCall::AssignNamedSub(call) => call,
             _ => return None,
         };
         if !matches!(call.call_args, Expr::ArrayLiteral(_)) {
@@ -202,8 +200,7 @@ impl Compiler {
 
     /// Whether argument `i` of the call `name(args)` is the list literal
     /// carrying the real callee's arguments in a parser-rewritten lvalue call
-    /// (`__mutsu_assign_method_lvalue`, `__mutsu_assign_named_sub_lvalue`,
-    /// `__mutsu_incdec_named_sub_lvalue`).
+    /// (`__mutsu_assign_method_lvalue`, `__mutsu_assign_named_sub_lvalue`).
     // Cost: O(1).
     fn is_lvalue_call_arg_list(name: Symbol, args: &[Expr], i: usize) -> bool {
         if !matches!(args.get(i), Some(Expr::ArrayLiteral(_))) {
@@ -211,10 +208,7 @@ impl Compiler {
         }
         let carrier = match crate::lvalue_call::classify(name.resolve().as_str(), args) {
             Some(crate::lvalue_call::LvalueCall::AssignMethod(call)) => call.method_args,
-            Some(
-                crate::lvalue_call::LvalueCall::AssignNamedSub(call)
-                | crate::lvalue_call::LvalueCall::IncDecNamedSub(call),
-            ) => call.call_args,
+            Some(crate::lvalue_call::LvalueCall::AssignNamedSub(call)) => call.call_args,
             _ => return false,
         };
         matches!(carrier, Expr::ArrayLiteral(_)) && std::ptr::eq(carrier, &args[i])
