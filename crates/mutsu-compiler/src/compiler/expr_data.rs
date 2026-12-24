@@ -202,20 +202,15 @@ impl Compiler {
         // back to a plain-value snapshot that a same-named parameter in
         // whatever frame later happens to call the closure could shadow
         // (#8663).
-        // A sigilless term bound to a plain value is readonly through its
-        // binding's marker, which only `CheckReadOnly` consults. The
-        // statement form emits it before every assignment; the expression
-        // form -- a compound `h += 1` and a parenthesized `(h = 1)` -- needs
-        // it too, or the store replaced the term's value (#17677).
         if name.starts_with('\\') {
-            let name_idx = self.code.add_constant(Value::str(name.to_string()));
-            self.code.emit(OpCode::CheckReadOnly(name_idx));
+            self.compile_sigilless_assign_expr(name, expr);
+            return;
         }
         self.with_escape(true, |c| c.compile_expr(expr));
         // A read-modify-write of a plain scalar checks its target after the
         // right-hand side, as the statement form does, so a name bound to an
         // immutable value is refused naming that value (#18986).
-        if modifies && !is_bind && !name.starts_with(['@', '%', '&', '\\']) {
+        if modifies && !is_bind && !name.starts_with(['@', '%', '&']) {
             let name_idx = self.code.add_constant(Value::str(name.to_string()));
             self.code.emit(Self::read_only_check_op(name_idx, true));
         }
@@ -245,6 +240,38 @@ impl Compiler {
         // (e.g. collected postfix `for` results).
         let source_slot = self.local_map.get(name).copied();
         let name_idx = self.code.add_constant(Value::str(name.to_string()));
+        self.code
+            .emit(OpCode::TagContainerRef(name_idx, source_slot));
+    }
+
+    /// `(t = EXPR)` for a sigilless `t`: the store the statement form makes,
+    /// into whatever `t` is bound to (a variable, an array, the elements of a
+    /// slice), then `t` as the value.
+    // Cost: O(n), n = AST nodes of `expr`.
+    fn compile_sigilless_assign_expr(&mut self, name: &str, expr: &Expr) {
+        self.with_escape(true, |c| c.compile_expr(expr));
+        let source_slot = self.local_map.get(name).copied();
+        let name_idx = self
+            .code
+            .add_constant(Value::str(self.qualify_variable_name(name)));
+        // A term bound to a plain value is readonly through its binding's
+        // marker, which only `CheckReadOnly` consults (#17677).
+        self.code.emit(OpCode::CheckReadOnly(name_idx));
+        self.code.emit(OpCode::SigillessAggregateStore {
+            name_idx,
+            slot: source_slot.unwrap_or(u32::MAX),
+        });
+        if crate::term_names::term_spelling(name).is_some_and(|n| self.sigilless_locals.contains(n))
+        {
+            self.code.emit(OpCode::MarkParamRawBindContext);
+        }
+        self.emit_code_var_check(name, expr, CodeVarStore::Assign);
+        self.emit_set_named_var(name);
+        match source_slot {
+            Some(slot) => self.code.emit(OpCode::GetLocal(slot)),
+            None => self.code.emit(OpCode::GetGlobal(name_idx)),
+        };
+        // Its container is that of `t`, for a consumer that writes to it.
         self.code
             .emit(OpCode::TagContainerRef(name_idx, source_slot));
     }
