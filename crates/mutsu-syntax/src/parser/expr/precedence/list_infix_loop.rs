@@ -734,6 +734,13 @@ fn parse_list_infix_loop_impl<'a>(
         // Do not span statement boundaries across newlines — unless the word is
         // an operator the parser has seen declared, which is unambiguous (see
         // `is_declared_custom_infix_word`).
+        let is_minmax = parse_custom_infix_word(r).is_some_and(|(name, _)| name == "minmax");
+        if is_minmax
+            && let Some(prev) = current_assoc_key.as_deref()
+            && prev != "minmax"
+        {
+            return Err(non_list_associative_error(prev, "minmax"));
+        }
         if (!ws_before.contains('\n') || super::custom_infix::is_declared_custom_infix_word(r))
             && let Some(new_rest) = super::custom_infix::try_custom_infix_word(
                 r,
@@ -745,6 +752,9 @@ fn parse_list_infix_loop_impl<'a>(
                 &|s| operand.parse_single(s),
             )?
         {
+            if is_minmax {
+                *current_assoc_key = Some("minmax".to_string());
+            }
             rest = new_rest;
             continue;
         }

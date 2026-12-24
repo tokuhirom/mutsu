@@ -76,7 +76,21 @@ impl Interpreter {
     /// definitions, used for the `signature` attribute of
     /// `X::TypeCheck::Argument` and in enhanced error messages.
     pub(crate) fn build_signature_string(param_defs: &[crate::ast::ParamDef]) -> String {
-        let sig_parts: Vec<String> = param_defs
+        let parts = Self::signature_parts(param_defs).map(crate::value::signature::gist_param);
+        format!("({})", parts.collect::<Vec<_>>().join(", "))
+    }
+
+    /// The same as Raku code, where an anonymous `Int $` keeps its `$`.
+    // Cost: O(p), p = parameters.
+    pub(crate) fn build_signature_code(param_defs: &[crate::ast::ParamDef]) -> String {
+        let parts = Self::signature_parts(param_defs);
+        format!(":({})", parts.collect::<Vec<_>>().join(", "))
+    }
+
+    /// Each parameter a signature string shows, as Raku code.
+    // Cost: O(p), p = parameters.
+    fn signature_parts(param_defs: &[crate::ast::ParamDef]) -> impl Iterator<Item = String> + '_ {
+        param_defs
             .iter()
             .filter(|pd| !pd.is_invocant)
             .map(|pd| {
@@ -134,8 +148,6 @@ impl Interpreter {
                 }
                 part
             })
-            .collect();
-        format!("({})", sig_parts.join(", "))
     }
 
 

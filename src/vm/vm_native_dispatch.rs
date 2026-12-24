@@ -380,6 +380,9 @@ impl Interpreter {
             Err(e) => return Some(Err(e)),
         }
         let args: &[Value] = args;
+        if let Some(refused) = Self::core_named_refusal(name_sym.as_str(), args) {
+            return Some(Err(refused));
+        }
         // Atomic var/element RMW markers (`__mutsu_atomic_*` / `__mutsu_cas_*`) for the
         // `⚛`-operators. Dispatch them here directly so they don't fall through to the
         // generic `call_function` name-match (§D state ownership). Checked before the
