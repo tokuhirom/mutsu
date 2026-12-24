@@ -56,7 +56,7 @@ pub(crate) fn range_arith(
 ) -> Option<Value> {
     match range.view() {
         ValueView::Scalar(inner) => return range_arith(inner, real, op),
-        ValueView::Mixin(inner, mixins) if inner.is_range() => {
+        ValueView::Mixin(inner, mixins) if inner.descalarize().is_range() => {
             let result = range_arith(inner, real, op)?;
             return Some(Value::mixin_with_state(result, (**mixins).clone()));
         }
