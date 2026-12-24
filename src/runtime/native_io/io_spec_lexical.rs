@@ -356,7 +356,7 @@ pub(crate) fn rel2abs(kind: SpecKind, path: &str, base: &str, cwd: &str) -> Stri
         SpecKind::Unix | SpecKind::Qnx => {
             if path.starts_with('/') {
                 canonpath(kind, path, false)
-            } else if base.starts_with('/') {
+            } else if base.starts_with('/') || base == cwd {
                 canonpath(kind, &format!("{base}/{path}"), false)
             } else {
                 canonpath(kind, &format!("{cwd}/{base}/{path}"), false)

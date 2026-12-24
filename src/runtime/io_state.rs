@@ -65,6 +65,9 @@ pub(crate) struct IoState {
     /// TODO: entries are never reclaimed; a custom read handle is rare and the
     /// buffer is bounded by one `READ` call's result.
     pub(crate) user_io_read_buffers: HashMap<u64, Vec<u8>>,
+    /// The encoding set on a user handle, by instance id: `None` for a binary
+    /// one. A handle with no entry has no decoder, and `.slurp` answers bytes.
+    pub(crate) user_io_encodings: HashMap<u64, Option<String>>,
     pub(crate) newline_mode: NewlineMode,
     /// Registry of encodings (both built-in and user-registered).
     /// Each entry maps a canonical name to an EncodingEntry.
@@ -87,6 +90,7 @@ impl IoState {
             test_assertion_line_stack: Vec::new(),
             chroot_root: None,
             user_io_read_buffers: HashMap::new(),
+            user_io_encodings: HashMap::new(),
             newline_mode: NewlineMode::Lf,
             encoding_registry: crate::runtime::runtime_encoding::shared_builtin_encodings(),
         }
@@ -155,6 +159,7 @@ impl IoState {
             test_assertion_line_stack: Vec::new(),
             chroot_root: self.chroot_root.clone(),
             user_io_read_buffers: self.user_io_read_buffers.clone(),
+            user_io_encodings: self.user_io_encodings.clone(),
             newline_mode: self.newline_mode,
             encoding_registry: self.encoding_registry.clone(),
         }
