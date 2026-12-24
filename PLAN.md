@@ -77,7 +77,8 @@ passed. The current figures are on the
 [Metrics](#metrics)). The work now is:
 
 1. **Bug fixes** — `bug` issues, starting with what the sweeps report as regressed since v2.0.0.
-2. **Performance**, §4. Tuning has been paused since 2026-12-23 and resumes when the user says so.
+2. **Performance**, §4. Tuning has been paused since 2026-12-23 and resumes once the bug fixes have
+   settled (user decision, 2026-12-25): when the regressions the sweeps found after v2.0.0 are fixed.
 3. **The open architecture projects** of §0.
 
 A module that depends on rakudo internals (NQP, the compiler grammar) is out of scope, and a module
@@ -225,7 +226,7 @@ work happens to unblock it.
 
 ## 4. perf
 
-Tuning is paused (see "Current phase"). Two recorded comparisons are the targets when it resumes: the
+Tuning resumes after the bug fixes (see "Current phase"). Two recorded comparisons are its targets: the
 benchmark suite against rakudo and Raku++ (bench CI), and Anton's Raku-Application-Benchmarks
 ([#21074](https://github.com/tokuhirom/mutsu/issues/21074)).
 
