@@ -103,14 +103,19 @@ impl Interpreter {
             // itself. A QuantHash weight is not a stored element container
             // (ADR-0036 §2.4), so this arm wants the VALUE -- handing the cell to
             // `quanthash_set_weight_elem` set every weight to 1.
-            let Some(key) = self.env().get(&rw_param_names[0]).cloned() else {
-                return Ok(());
-            };
-            let key = key.deref_container();
             let Some(value) = self.env().get(&rw_param_names[1]).cloned() else {
                 return Ok(());
             };
             let value = value.deref_container();
+            // The key is the one the iteration started from; a read-only key
+            // parameter (`-> $k, \v`) need not be in the env at all.
+            if let Some(key) = hash_keys.as_ref().and_then(|keys| keys.get(idx)).cloned() {
+                return self.quanthash_set_weight(source, key, &value);
+            }
+            let Some(key) = self.env().get(&rw_param_names[0]).cloned() else {
+                return Ok(());
+            };
+            let key = key.deref_container();
             self.quanthash_set_weight_elem(source, &key, &value)
         } else {
             // `.values -> $v is rw`: single rw param, key by captured order.

@@ -98,7 +98,7 @@ pub(crate) mod will_complain;
 pub(crate) mod runtime_var_meta;
 pub(crate) use runtime_var_meta::hash_key_type_of;
 mod var_reflection_identity;
-mod seq_helpers;
+pub(crate) mod seq_helpers;
 mod sequence;
 mod sequence_chain;
 mod sequence_closure_call;

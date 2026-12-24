@@ -128,6 +128,23 @@ fn class_of(c: char) -> u8 {
     }
 }
 
+/// The `Indic_Conjunct_Break` value of `c`.
+// Cost: O(log t), t = ranges in the table.
+pub fn indic_conjunct_break(c: char) -> &'static str {
+    match class_of(c) >> INCB_SHIFT {
+        INCB_LINKER => "Linker",
+        INCB_CONSONANT => "Consonant",
+        INCB_EXTEND => "Extend",
+        _ => "None",
+    }
+}
+
+/// Whether `c` is `Extended_Pictographic`.
+// Cost: O(log t), t = ranges in the table.
+pub fn is_pictographic(c: char) -> bool {
+    class_of(c) & EXT_PICT != 0
+}
+
 /// Whether `c` is `Grapheme_Cluster_Break=Extend`.
 // Cost: O(log t), t = ranges in the table.
 pub fn is_extend(c: char) -> bool {

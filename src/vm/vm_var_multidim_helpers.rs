@@ -91,7 +91,7 @@ pub(super) fn array_depth(value: &Value) -> usize {
     }
 }
 
-pub(super) fn index_to_usize(idx: &Value) -> Option<usize> {
+pub(crate) fn index_to_usize(idx: &Value) -> Option<usize> {
     // A non-finite index (Inf/NaN) has no valid `usize` representation.
     // Rust's `f as usize` saturates Inf to `usize::MAX` rather than failing,
     // which would later index far out of bounds and panic; reject it here so

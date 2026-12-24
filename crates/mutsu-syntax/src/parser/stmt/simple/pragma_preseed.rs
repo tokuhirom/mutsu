@@ -350,6 +350,12 @@ pub fn register_user_type(name: &str) {
             .first_mut()
             .expect("scope stack should never be empty");
         outermost.user_types.insert(name.to_string());
+        // `class Q::R { }` declares a package `Q`, which hides the quote.
+        if let Some((head, _)) = name.split_once("::")
+            && crate::parser::quote_shadow::names_quote_language(head)
+        {
+            outermost.user_types.insert(head.to_string());
+        }
     });
     // A declaration nested inside `package`/`module`/`class`/`role` is installed
     // under its composed name, and stays visible after the enclosing body ends.

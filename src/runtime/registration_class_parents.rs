@@ -363,7 +363,7 @@ impl Interpreter {
             {
                 let msg = format!(
                     "{} is not composable, so {} cannot compose it",
-                    resolved_parent, name
+                    crate::value::user_facing_type_name(resolved_parent), name
                 );
                 let mut attrs = HashMap::new();
                 attrs.insert("target-name".to_string(), Value::str(name.to_string()));

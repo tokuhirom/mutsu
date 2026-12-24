@@ -306,13 +306,13 @@ pub(crate) fn default(target: &Value, _args: &[Value]) -> Option<Result<Value, R
     }))
 }
 
-/// `.hash`: the Hash `.Hash` makes, one implementation with the hyper ops.
+/// `.hash`: the object hash of the elements, typed by their weights.
 // Cost: O(e), e = elements.
 pub(crate) fn hash(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     match target.view() {
-        ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => Some(
-            crate::builtins::map_hash_coerce::to_hash(target.clone(), false),
-        ),
+        ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => Some(Ok(
+            crate::builtins::map_hash_coerce::quanthash_object_hash(target, true),
+        )),
         _ => None,
     }
 }

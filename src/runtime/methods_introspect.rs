@@ -43,6 +43,11 @@ pub(crate) fn embedded_container_type_name(target: &Value) -> Option<String> {
             declared_type: items.declared_type.clone(),
         },
         ValueView::Hash(items) => Interpreter::hashdata_type_info(&items)?,
+        ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => {
+            return Some(crate::value::quanthash_render::quanthash_type_name(target)?)
+                .filter(|name| name.contains('['))
+                .map(String::from);
+        }
         _ => return None,
     };
     match info.declared_type.clone() {
@@ -151,7 +156,7 @@ impl Interpreter {
             ValueView::Routine { package, .. } if !crate::qualified::is_global_package(package) => {
                 "Method"
             }
-            ValueView::Routine { .. } => "Sub",
+            ValueView::Routine { name, .. } => crate::value::type_name::routine_type_name(name),
             // Keep in sync with `runtime::utils::value_type_name`: a bare/pointy
             // block (`{...}`, `-> {...}`) is a `Block`, not a `Sub`. `.WHAT`/`.^name`
             // previously reported `Sub` for these even though smartmatch already
@@ -162,9 +167,9 @@ impl Interpreter {
                 Some(ValueView::Str(kind)) if kind.as_str() == "WhateverCode" => "WhateverCode",
                 Some(ValueView::Str(kind)) if kind.as_str() == "Block" => "Block",
                 _ if data.is_bare_block => "Block",
-                _ => "Sub",
+                _ => crate::value::type_name::routine_type_name(data.name),
             },
-            ValueView::WeakSub(_) => "Sub",
+            ValueView::WeakSub(_) => crate::value::type_name::value_type_name(target),
             ValueView::Instance { class_name, .. } => {
                 if crate::runtime::attribute_identity::is_bootstrapattr(target) {
                     return Ok(Value::package(crate::sym!("BOOTSTRAPATTR")));

@@ -99,6 +99,13 @@ impl Interpreter {
             }
             end += 1;
         }
+        // The text's characters are whole ones of the subject.
+        if end > pos
+            && !(super::regex_helpers::is_grapheme_boundary(chars, pos)
+                && super::regex_helpers::is_grapheme_boundary(chars, end))
+        {
+            return Some(None);
+        }
         Some(Some(end))
     }
 }

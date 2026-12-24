@@ -105,6 +105,7 @@ fn is_invokable(v: &Value) -> bool {
                 | "Block"
                 | "Routine"
                 | "Sub"
+                | "Operator"
                 | "Method"
                 | "Submethod"
                 | "Macro"

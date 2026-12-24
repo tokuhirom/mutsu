@@ -356,7 +356,7 @@ fn grab_set(node: &mut Value, method: &str, args: &[Value]) -> Result<Value, Run
             "Cannot .grab from a SetHash with NaN elements",
         ));
     }
-    let single = method == "grab" && args.is_empty();
+    let single = args.is_empty();
     let grabbed = node.with_set_mut(|gc, _| {
         let data = crate::value::gc_data_mut(gc);
         let count = grab_count(args, data.elements.len());
@@ -379,7 +379,11 @@ fn grab_set(node: &mut Value, method: &str, args: &[Value]) -> Result<Value, Run
     });
     let grabbed = grabbed.unwrap_or_default();
     if grabbed.is_empty() && single {
-        return Ok(Value::NIL);
+        return Ok(if method == "grabpairs" {
+            crate::runtime::utils::quanthash_typed_pair(Value::NIL, Value::TRUE)
+        } else {
+            Value::NIL
+        });
     }
     Ok(grab_result(grabbed, single))
 }

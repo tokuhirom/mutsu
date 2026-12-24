@@ -418,7 +418,7 @@ pub(crate) fn mixin_step(target: &Value, method_sym: Symbol) -> Option<MixinStep
     if method == "wordcase"
         && let Some(str_val) = mixins.get("Str")
     {
-        let wordcased = crate::value::wordcase_str(&str_val.to_string_value());
+        let wordcased = crate::builtins::unicode::wordcase_str(&str_val.to_string_value());
         return Some(MixinStep::Answer(Ok(
             crate::value::types::allomorph_wordcase_result(inner, wordcased),
         )));

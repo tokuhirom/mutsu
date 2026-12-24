@@ -7,14 +7,8 @@
 
 use super::{mark_opt_value_leaf, mark_stmts, mark_value_leaf};
 use crate::ast::Expr;
+use crate::ast::flip_flop::is_flip_flop_name;
 use crate::token_kind::TokenKind;
-
-fn is_flipflop(name: &str) -> bool {
-    matches!(
-        name,
-        "ff" | "fff" | "^ff" | "ff^" | "^ff^" | "^fff" | "fff^" | "^fff^"
-    )
-}
 
 /// The six non-currying pseudo-methods: `*.WHAT` evaluates eagerly on the
 /// `Whatever` value itself rather than curried, so their target is a value
@@ -344,7 +338,7 @@ fn mark_expr_after_plant(expr: &mut Expr) {
         Expr::InfixFunc {
             name, left, right, ..
         } => {
-            if is_flipflop(name) {
+            if is_flip_flop_name(name) {
                 mark_value_leaf(left);
                 for r in right {
                     mark_value_leaf(r);

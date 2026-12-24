@@ -1,4 +1,5 @@
-//! The scope a phaser block gives the imports of a `use` in it (#20312).
+//! The scope a phaser block gives the imports of a `use` in it (#20312) and
+//! the lexical types it declares.
 
 use super::*;
 use std::borrow::Cow;
@@ -10,13 +11,35 @@ impl Compiler {
     /// the block's scope is what rolls it back out of the routine registry
     /// when the phaser ends. A statement form (`BEGIN use M;`, `bare`)
     /// imports into the enclosing scope, where its `BEGIN my $x` declares.
+    /// So does a block that declares a `my class` or `my role`: the name may
+    /// be taken outside of it (`my class C { }; BEGIN { my class C { } }`).
     // Cost: O(s), s = statements of `body`, plus a copy of `body` for a block
-    // that has a `use`.
+    // that has a `use` or declares a type.
     pub(super) fn phaser_scoped_body(body: &[Stmt], bare: bool) -> Cow<'_, [Stmt]> {
-        if !bare && Self::import_region_start(body).is_some() {
+        if !bare && (Self::import_region_start(body).is_some() || declares_lexical_type(body)) {
             Cow::Owned(vec![Stmt::Block(body.to_vec())])
         } else {
             Cow::Borrowed(body)
         }
     }
+}
+
+/// Whether one of `body`'s own statements declares a lexical class or role.
+/// An exported class does not count: a `use` of the unit finds it by the
+/// binding its `BEGIN` leaves.
+// Cost: O(s), s = statements of `body`.
+fn declares_lexical_type(body: &[Stmt]) -> bool {
+    body.iter().any(|stmt| {
+        matches!(
+            stmt,
+            Stmt::ClassDecl {
+                is_lexical: true,
+                export_tags: None,
+                ..
+            } | Stmt::RoleDecl {
+                is_lexical: true,
+                ..
+            }
+        )
+    })
 }

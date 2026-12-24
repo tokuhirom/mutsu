@@ -2770,16 +2770,26 @@ fn lower_parameter(
         }
     }
     if def.is_type_only()
-        && def.where_constraint.is_none()
+        && (def.where_constraint.is_none() || owner.class == RakuAstClass::PointyBlock)
         && let Some(value) = match def.type_constraint.as_deref() {
             Some("True") => Some(true),
             Some("False") => Some(false),
             _ => None,
         }
     {
-        let literal = crate::ast::ParamDef::bool_literal(value);
-        def.type_constraint = literal.type_constraint;
-        def.where_constraint = literal.where_constraint;
+        if def.where_constraint.is_some() {
+            // `-> True where 1 { }`: the value beside its constraint.
+            def.name = super::literal_parameter::NAME.to_string();
+            def.target = ParamTarget::Literal;
+            def.type_constraint = None;
+            def.literal_value = Some(crate::ast::Literal::truth(value));
+            def.required = false;
+            def.block_param = true;
+        } else {
+            let literal = crate::ast::ParamDef::bool_literal(value);
+            def.type_constraint = literal.type_constraint;
+            def.where_constraint = literal.where_constraint;
+        }
     }
     match param_names {
         Some(names) => super::named_param::wrap_aliases(def, &names, parameter),
@@ -4960,20 +4970,13 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
         RakuAstClass::Sub if !node.fields.iter().any(|f| f.name == Some("name")) => {
             let (params, mut param_defs) = signature_positional_params(names, node)?;
             let mut flags = super::routine_traits::IsTraits::default();
-            let (return_type, mut custom_traits) =
-                routine_return_type(names, node, Some(&mut flags))?;
+            let (return_type, custom_traits) = routine_return_type(names, node, Some(&mut flags))?;
             if !flags.export_tags.is_empty() {
                 // Only the `-->` spelling survives an anonymous sub's internal
                 // node (it keeps no `custom_traits`), so a `returns`/`of` trait
                 // would be silently dropped. Refuse instead.
                 return Err(unsupported(node));
             }
-            // `is equiv/tighter/looser` and `is assoc` record the routine's
-            // `.prec`, as the parser's anonymous sub does (#21405).
-            custom_traits.extend(crate::parser::anon_routine_prec_trait(
-                flags.assoc.as_deref(),
-                flags.precedence.as_ref(),
-            ));
             // A Sub's `body` is the Blockoid directly (not a Block wrapping one).
             let mut body = lower_routine_stmts(
                 names,

@@ -29,20 +29,64 @@ fn append_invalid_byte(result: &mut String, byte: u8) {
     );
 }
 
+/// Append `text`, which was valid UTF-8, to a decoded string.
+///
+/// A string is kept in NFC, so a character that is spelled any other way (`A`
+/// and U+0301, U+212B) would come back as other bytes. As in Rakudo, the
+/// non-ASCII bytes of such a character are represented as invalid ones are. So
+/// is a mark that would compose with the payload of the invalid byte before it
+/// (`after_invalid`).
+// Cost: O(n), n = bytes of `text`.
+fn append_valid(result: &mut String, text: &str, after_invalid: bool) {
+    use crate::grapheme_break::UnicodeSegmentation;
+    use unicode_normalization::UnicodeNormalization;
+
+    if text.is_ascii() {
+        result.push_str(text);
+        return;
+    }
+    // The marked bytes of `\u{10FFFD}xFE` are four codepoints at the end.
+    let payload_start = result.char_indices().rev().nth(3).map(|(at, _)| at);
+    for (i, cluster) in text.graphemes(true).enumerate() {
+        let kept = if i == 0 && after_invalid {
+            let mut joined = payload_start.map_or(String::new(), |at| result[at..].to_string());
+            joined.push_str(cluster);
+            joined.nfc().eq(joined.chars())
+        } else {
+            cluster.nfc().eq(cluster.chars())
+        };
+        if kept {
+            result.push_str(&escape_literal_marker(cluster));
+            continue;
+        }
+        for ch in cluster.chars() {
+            if ch.is_ascii() {
+                result.push(ch);
+            } else {
+                for &byte in ch.encode_utf8(&mut [0u8; 4]).as_bytes() {
+                    append_invalid_byte(result, byte);
+                }
+            }
+        }
+    }
+}
+
 /// Decode a byte slice using the utf8-c8 scheme.
 ///
-/// Valid UTF-8 sequences are decoded normally. Each byte that is part of
+/// Valid UTF-8 sequences are decoded normally, unless normalization would
+/// change them (see [`append_valid`]). Each byte that is part of
 /// an invalid sequence is represented by the synthetic marker and its `xNN`
 /// byte payload.
 pub fn decode_utf8_c8(bytes: &[u8]) -> String {
     let mut result = String::new();
     let mut i = 0;
+    let mut after_invalid = false;
     while i < bytes.len() {
         // Try to decode the longest valid UTF-8 sequence starting at i.
         match std::str::from_utf8(&bytes[i..]) {
             Ok(s) => {
                 // Remaining bytes are all valid UTF-8.
-                result.push_str(&escape_literal_marker(s));
+                append_valid(&mut result, s, after_invalid);
                 break;
             }
             Err(e) => {
@@ -51,13 +95,14 @@ pub fn decode_utf8_c8(bytes: &[u8]) -> String {
                 if valid_up_to > 0 {
                     // Safety: from_utf8 guarantees bytes[i..i+valid_up_to] is valid.
                     let valid = std::str::from_utf8(&bytes[i..i + valid_up_to]).unwrap();
-                    result.push_str(&escape_literal_marker(valid));
+                    append_valid(&mut result, valid, after_invalid);
                     i += valid_up_to;
                 }
                 // Now bytes[i] starts an invalid sequence. Emit Raku's marker
                 // plus a visible hexadecimal payload for the single bad byte.
                 let bad_byte = bytes[i];
                 append_invalid_byte(&mut result, bad_byte);
+                after_invalid = true;
                 i += 1;
             }
         }
@@ -100,6 +145,25 @@ pub fn encode_utf8_c8(s: &str) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bytes_normalization_would_change_are_kept() {
+        for (text, chars) in [
+            ("A\u{301}", 9),
+            ("a\u{212B}b", 14),
+            ("x\u{301}", 2),
+            ("\u{C1}", 1),
+        ] {
+            let decoded = decode_utf8_c8(text.as_bytes());
+            assert_eq!(decoded.chars().count(), chars, "{text}");
+            assert_eq!(encode_utf8_c8(&decoded), text.as_bytes());
+        }
+        // `E` ends the payload of the byte before the mark.
+        let input = [b'a', 0xFE, 0xCC, 0x81];
+        let decoded = decode_utf8_c8(&input);
+        assert_eq!(encode_utf8_c8(&decoded), input);
+        assert!(!decoded.contains('\u{301}'));
+    }
 
     #[test]
     fn roundtrip_simple_invalid_byte() {

@@ -820,7 +820,14 @@ fn starts_with_infix_operand_marker(input: &str) -> bool {
 /// (`{ 1 }[0]`, `{ 1 }».abs`).
 // Cost: O(k), k = the infixes in scope.
 pub(in crate::parser::stmt) fn block_is_operand(rest: &str) -> bool {
-    if rest.starts_with(['[', '\u{00BB}']) || rest.starts_with(">>.") {
+    // Unspace glues what follows it.
+    let glued = crate::parser::helpers::consume_unspace(rest);
+    if glued.starts_with(['[', '{', '(', '\u{00AB}', '\u{00BB}'])
+        || glued.starts_with(">>.")
+        || crate::parser::expr::parse_superscript_exp(glued).is_some()
+        || (glued.starts_with('i') && keyword("i", glued).is_some())
+        || (glued.len() < rest.len() && (glued.starts_with("++") || glued.starts_with("--")))
+    {
         return true;
     }
     let r = rest.trim_start_matches([' ', '\t']);
@@ -828,8 +835,10 @@ pub(in crate::parser::stmt) fn block_is_operand(rest: &str) -> bool {
         || r.starts_with("??")
         || keyword("X", r).is_some()
         || keyword("Z", r).is_some()
-        || crate::core_infix_names::longest_core_symbolic_infix(r)
-            .is_some_and(|op| !matches!(op, "," | "..."))
+        || keyword("but", r).is_some()
+        || keyword("does", r).is_some()
+        || (r.starts_with('.') && !r.starts_with(".."))
+        || crate::core_infix_names::longest_core_symbolic_infix(r).is_some_and(|op| op != ",")
 }
 
 /// Parse a block statement: { ... }

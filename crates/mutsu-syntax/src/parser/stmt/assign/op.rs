@@ -107,6 +107,8 @@ pub fn parse_custom_compound_assign_op(input: &str) -> Option<(&str, String)> {
                 // `Z=` / `X=` are metaoperators over `=`, not an `OP=`.
                 | "Z"
                 | "X"
+                | "RZ"
+                | "RX"
         ) {
             let rest = &input[end..];
             if let Some(rest) = rest.strip_prefix('=') {

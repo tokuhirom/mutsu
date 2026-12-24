@@ -1,5 +1,5 @@
-use super::native_splice::{native_element_type, native_splice_values};
 use super::*;
+use crate::runtime::native_elements::{native_element_type, native_splice_values};
 
 /// Run `f` on the data of the array the place resolves to, through its shared
 /// node (container identity, §3), and answer what it answers; `None` when the
@@ -112,32 +112,17 @@ pub(super) fn grow(
         Op::Push | Op::Unshift => Interpreter::normalize_push_unshift_args(args),
         _ => crate::runtime::flatten_append_args(args),
     };
-    let values = checked_elements(interp, name.as_deref(), &target, values)?;
-    // Storing `Nil` into a fresh element resets it to the element default:
-    // `is default(...)` first, then the native element zero, then the declared
-    // element type object, else `Any` (ADR-0049).
-    // A native element refuses a `Nil` (#21189) and a type object (#21395).
-    let values = if values.iter().any(crate::value::native_store_refuses) {
-        let default = interp
-            .assign_store_nil_default(None, key, &target)
-            .map_err(|native| {
-                native.with_first_refused(&values).into_error(match op {
-                    Op::Push => crate::value::NativeNilStoreOp::Push,
-                    Op::Unshift => crate::value::NativeNilStoreOp::Unshift,
-                    _ => crate::value::NativeNilStoreOp::Grow,
-                })
-            })?;
-        values
-            .into_iter()
-            .map(|v| if v.is_nil() { default.clone() } else { v })
-            .collect()
+    let mut refused = None;
+    let values = if let Some(native) = native_element_type(interp, name.as_deref(), &target) {
+        let growth = interp.native_growth(&native, op.name(), values);
+        refused = growth.refused;
+        growth.values
     } else {
-        values
+        grown_object_elements(interp, name.as_deref(), &target, values)?
     };
     // ADR-0040: itemize per element, after the one-argument rule's decision, so
     // a single pushed aggregate becomes one itemized element.
     let values: Vec<Value> = values.into_iter().map(Interpreter::itemize_value).collect();
-
     let result = if op == Op::Push && name.as_deref().is_some_and(|n| n.starts_with('@')) {
         // Thread-aware, name-keyed: a compunit's unit-lexical cell, an `our`
         // package array and the shared store are all found by the name.
@@ -148,7 +133,37 @@ pub(super) fn grow(
     if name.is_some() {
         interp.reattach_array_type_metadata(key, &saved_meta);
     }
-    Ok(result)
+    match refused {
+        Some(err) => Err(err),
+        None => Ok(result),
+    }
+}
+
+/// The checked elements an object array takes for `values`. Storing `Nil`
+/// into a fresh element resets it to the element default: `is default(...)`
+/// first, then the declared element type object, else `Any` (ADR-0049).
+// Cost: O(v) type checks, v = values.
+fn grown_object_elements(
+    interp: &mut Interpreter,
+    name: Option<&str>,
+    target: &Value,
+    values: Vec<Value>,
+) -> Result<Vec<Value>, RuntimeError> {
+    let values = checked_elements(interp, name, target, values)?;
+    if !values.iter().any(Value::is_nil) {
+        return Ok(values);
+    }
+    let default = interp
+        .assign_store_nil_default(None, name.unwrap_or(""), target)
+        .map_err(|native| {
+            native
+                .with_first_refused(&values)
+                .into_error(crate::value::NativeNilStoreOp::Grow)
+        })?;
+    Ok(values
+        .into_iter()
+        .map(|v| if v.is_nil() { default.clone() } else { v })
+        .collect())
 }
 
 /// Add `values` at an end of the array the place resolves to, through its shared
