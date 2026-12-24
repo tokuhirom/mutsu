@@ -374,6 +374,9 @@ impl Interpreter {
         if let Some(leaves) = Self::shaped_routine_args(name_sym.as_str(), args) {
             *args = leaves;
         }
+        if let Some(read) = Self::itemized_routine_args(name_sym.as_str(), args) {
+            *args = read;
+        }
         match self.list_subclass_args(name_sym.as_str(), args) {
             Ok(Some(lists)) => *args = lists,
             Ok(None) => {}

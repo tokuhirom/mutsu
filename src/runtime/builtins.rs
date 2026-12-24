@@ -280,6 +280,9 @@ impl Interpreter {
         if let Some(leaves) = Self::shaped_routine_args(name, &args) {
             args = leaves;
         }
+        if let Some(read) = Self::itemized_routine_args(name, &args) {
+            args = read;
+        }
         if let Some(lists) = self.list_subclass_args(name, &args)? {
             args = lists;
         }
