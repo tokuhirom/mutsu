@@ -191,20 +191,13 @@ both	S02-types/subset	a Capture is both Positional and Associative
 #23522	S02-types/type-cases	what a star makes, and what it gives
 both	S02-types/types-more	a Capture does Associative
 both	S02-types/types-more	a Capture does Positional
-#23529	S02-types/types-more	a coercion type inside a coercion type: the value goes through both
-#23529	S02-types/types-more	a subset of a definite coercion type coerces, and refuses a coercion that gives a type object
 #23529	S02-types/types-more	an attribute that is an Array or a Hash of the types a role was given
 #23516	S02-types/undefined-more	the one-argument forms of =:=, eqv and === are True
 #23527	S02-types/whatever	xx with a star repeats for ever, lazily; a star as a count or a bound means no limit
 #23505	S02-types/whatever-more	a starred block inside use fatal throws
 #23516	S02-types/which	a Stash can be given a new symbol at run time
 #23516	S02-types/which	a package's Stash holds what is our, by name with sigil
-#23529	S03-binding/binding	a constant and a value-bound name cannot be assigned or incremented
 both	S03-binding/binding	a list of names is bound to a list of containers: a swap, one container twice, and they stay writable
-#23529	S03-binding/binding	a variable cannot be declared "is readonly"
-#23529	S03-binding/binding	an inner array bound into two places is shared
-#23529	S03-binding/binding	binding a hash value to a value makes it read-only
-#23529	S03-binding/binding	binding an element to a value makes that element read-only
 both	S03-binding/class-attributes	what is bound to our $.x is read by Class.x, also after a change, and assigned to through it
 both	S03-binding/read-only	$x ::= $y takes the value, and $x cannot be assigned to any more
 both	S03-binding/read-only	&bar in a class is its method bar, which ::= gives another name
@@ -418,21 +411,15 @@ both	S04-blocks-and-statements/temp-phaser	temp asks the method TEMP of the obje
 both	S04-blocks-and-statements/temp-phaser	temp sub() gives what the sub gives, and what its TEMP block returns undoes it at the end of the scope
 both	S04-declarations/cases	COMPILING:: finds the constants of the code being compiled
 both	S04-declarations/cases	a constant can be a type: only its value fits
-#23524	S04-declarations/cases	state (@foo) = a list is set once, from an array or from a call
 both	S04-declarations/cases	use variables :D leaves a variable without a type alone
-#23529	S04-declarations/constant	a constant is seen in the blocks inside its scope and not outside
 #23529	S04-declarations/constant	a constant with @ made from a list is a List; one made from a Map is that Map; neither can be changed
-#23529	S04-declarations/constant	the value of a constant is computed once, however often its block runs
 both	S04-declarations/constant-forms	a constant made from a variable keeps its value when the variable changes
 #23529	S04-declarations/declarations	in packages inside packages, the short name of an our variable is known from its package inwards and nowhere else
-#23529	S04-declarations/declarations	my hides a my and an our from its own block inwards, and the blocks around it read their own
 #23520	S04-declarations/my-scope	a my in the head of if, unless, given, with, while, until, for or loop is seen in the block and after the statement
 #23520	S04-declarations/my-scope	a nested declaration of sigilless variables takes a nested list apart
 #23520	S04-declarations/my-scope	an our variable is known by its short name in its own block only, and by its full name everywhere
-#23529	S04-declarations/smiley	in a block with use variables, a declaration has its own smiley, or else that of the pragma
 both	S04-declarations/will	the block has the variable as its topic, and sees it by its name too
 #23524	S04-exceptions/cases	a failure remembers where it was made: its gist names the sub that failed
-#23524	S04-exceptions/cases	a typed Failure: the class, the payload, the message of the exception in it
 #23524	S04-exceptions/cases	a typed variable that cannot hold a Failure throws its exception
 #23524	S04-exceptions/cases	all the tests of a Failure under use fatal, and the one use that throws
 #23524	S04-exceptions/fail	an unhandled Failure used as a value throws the very exception it holds
@@ -440,8 +427,6 @@ both	S04-declarations/will	the block has the variable as its topic, and sees it 
 #23524	S04-exceptions/fail	using an unhandled Failure as a value throws its exception
 both	S04-exceptions/pending	at the end of a block those that are left are thrown together
 both	S04-exceptions/pending	whatever is no failure is handled
-#23524	S04-phasers/block-phasers	LEAVE fires once however the block is left
-#23524	S04-phasers/block-phasers	die and fail fire UNDO; the other ways out of a loop body are compared in a table
 both	S04-phasers/cases	$! in a LEAVE is that of the block, not of a try inside it that is over
 both	S04-phasers/cases	POST sees no $! when the block ends well, although a try in it has failed
 both	S04-phasers/cases	and it has not run when the EVAL is done
@@ -501,7 +486,6 @@ both	S05-capture/into-variables	which can be used further on in the same pattern
 #23500	S05-capture/six-e	.subparse leaves $/ as it was, whether it matches or not
 #23498	S05-grammar/calls	a candidate with angle brackets in its name, and its action
 both	S05-grammar/cases	a grammar made from a plain class is a Grammar too
-#23497	S05-grammar/cases	the candidate taken, its text, its capture and its action
 both	S05-interpolation/cases	an undefined variable in a pattern warns
 both	S05-mass/classes	<alpha> holds an alphabetic character that is no letter too
 both	S05-mass/classes	\v and \h hold these white space characters, and share none
@@ -564,7 +548,6 @@ both	S05-metasyntax/angle-calls	<~~0> is the pattern of the first group again
 both	S05-metasyntax/angle-calls	behind a space the rest is a pattern, and the sub gets it as a Regex
 both	S05-metasyntax/angle-calls	the same with quantifiers: <*ab+c>, and with a quoted piece: <*"ab"+c>
 both	S05-metasyntax/cases	angle-brackets.t: <!!!> dies as <...> does
-#23497	S05-metasyntax/cases	litvar.t: an undeclared array in a text that is a pattern is refused too
 #23498	S05-metasyntax/charset	classes are added with + and taken away with -, from left to right
 #23498	S05-metasyntax/charset	white space and comments in a class are nothing
 both	S05-metasyntax/class-lookahead	a look at a sum, a difference or an empty class holds where the class does, and takes nothing
@@ -678,8 +661,6 @@ both	S06-signature/return-variable	it is a variable of the sub, also where one o
 #23522	S06-traits/native	a native parameter takes values of its own type only; with is rw only variables of it
 #23521	S06-traits/precedence	tighter binds before the operator named, looser after it
 #23516	S07-hyperrace/basics	elems, sum, reduce and Numeric
-#23525	S07-hyperrace/for	`hyper for` and `race for` over ten thousand elements use other threads
-#23525	S07-hyperrace/for	`hyper for` and `race for` run the body once for each element
 both	S09-autovivification/autovivification	and makes everything before it: Roast asks for this, and marks it todo for Rakudo
 #23516	S09-autovivification/autovivification	counting with ++ is a Bag
 #23510	S09-multidim/assign	a native shaped array can be assigned to one of the same shape only
@@ -883,10 +864,8 @@ both	S12-methods/one-engine	when none takes them .? and .* give nothing and .+ d
 #23524	S12-subset/subtypes	a where in a declaration list
 #23524	S12-subset/subtypes	a where on a capture and on a slurpy
 #23524	S12-subset/subtypes	the junction of types in a where takes :D and :U
-#23524	S12-subset/subtypes	the topic of a where cannot be assigned
 both	S12-subset/where	a hash of a subset with :D is taken by a parameter of that type
 #23519	S12-traits/cases	an attribute with ! outside a class is refused
-#23529	S12-traits/traits	is with the name of a role mixes it into a variable and into a class
 both	S13-overloading/one-engine	and a postfix of two classes is one sub with one counter
 both	S13-overloading/one-engine	there is one body: its state variable counts the calls through all of the signatures
 #23534	S14-roles/arguments	::T $a, T $b takes two arguments of one type, else the wider role is taken
@@ -971,17 +950,12 @@ both	S16-unfiled/rebindstdhandles	what is printed goes where $*OUT is bound, and
 #23525	S17-channel/channel	a closed channel lists what is in it
 #23525	S17-channel/channel	a react that is done leaves the other values in the channel
 #23525	S17-channel/workers	a failed channel: the value first, then X::AdHoc with the payload, and Nil from poll
-#23525	S17-lowlevel/lock	a condition comes only from a lock
-#23525	S17-promise/basic	await wants something to wait for
 #23525	S17-promise/crowds	a vow is kept or broken once: after that X::Promise::Resolved with the promise, and nothing changes
 #23525	S17-promise/crowds	broken with a value or with none: X::AdHoc with that payload, by cause and by result
 #23525	S17-scheduler/scheduler	what cue does on the current thread, all in order
-#23525	S17-supply/blocks	a loop that emits stops when the one who takes is done
-#23525	S17-supply/clock	elems(1) speaks at most once a second, of the count so far
 #23525	S17-supply/convert	Channel receives the values in order
 #23525	S17-supply/head-tail	head and tail of * and Inf are everything
 #23525	S17-supply/head-tail	head(*-n) leaves out the last n
-#23525	S17-supply/head-tail	head(n) stops a supply block that has more to emit
 both	S17-supply/head-tail	tail is tail(1)
 #23525	S17-supply/head-tail	tail(*-n) leaves out the first n
 both	S17-supply/head-tail	tail(n) is the list tail
@@ -990,13 +964,9 @@ both	S17-supply/live	rotor wants to be told a size
 #23525	S17-supply/live	what has nothing to do gives back the very supply
 both	S17-supply/map	first(:end) is the last value
 both	S17-supply/map	first(test, :end) is the last that passes
-#23525	S17-supply/map	flat emits the parts of each list
-#23525	S17-supply/map	flat takes away one level
-#23525	S17-supply/merge	migrate wants supplies
 #23525	S17-supply/min-max	minmax emits the range so far whenever it grows
 #23525	S17-supply/min-max	the last minmax is that of the list
 #23525	S17-supply/sort	grab(f) emits f of all the values
-#23525	S17-supply/sort	sort(key) is the list sort(key)
 #23525	S17-supply/start	each tap of an interval counts from 0
 #23525	S17-supply/start	interval counts from 0
 #23525	S17-supply/start	start(f) does not wait for the values before
@@ -1025,7 +995,6 @@ both	S17-supply/start	throttle of nothing is done
 #23530	S22-package-format/local	need of a module that is not there is an error that names it
 #23530	S22-package-format/local	there is one repository for a directory
 #23530	S22-package-format/local	two directories that have a module of one name each give their own
-#23524	S24-testing/functions	isa-ok reports ok exactly when it should, and returns that
 both	S24-testing/programs	force_todo names the tests that may fail: they are marked TODO, and the run is good
 both	S24-testing/programs	ok with :todo is a test that is to be done: it may fail, and the run is good
 #23532	S26-documentation/blocks	$=pod has the outer blocks in the order they were written
@@ -1075,7 +1044,6 @@ both	S26-documentation/why-more	a comment after the parameters, on their line, i
 #23532	S26-documentation/whys	each of several things has its own comment, or none
 #23534	S29-any/isa	also a role of one's own, unless a class is nearer
 #23534	S29-any/isa	are with a type is True where every element is of it, and otherwise a Failure with the first that is not
-#23524	S29-context/die	die with a text throws an X::AdHoc with that message, left in $!
 #23524	S29-context/eval	$?FILE and a backtrace name the file
 #23524	S29-context/eval	the file in a backtrace is named exactly as it was given
 #23513	S29-os/system	the encoding of the pipes is utf8 unless :enc says another
@@ -1184,17 +1152,10 @@ both	S32-io/io-path	succ and pred change the basename only
 #23514	S32-io/path-tables	the paths of every kind are what .IO of them gives
 #23514	S32-io/path-tables	two strings make no path, and the failure does not say that only names are taken
 #23514	S32-io/path-tables	volume, dirname, basename, and the string itself
-#23533	S32-io/sockets	a socket with an encoding prints and receives in it; the other end sees the bytes
-#23533	S32-io/sockets	nl-in and nl-out say what they were given
-#23533	S32-io/sockets	put adds nl-out, a new line if it is not told another
-#23533	S32-io/sockets	recv(n) takes the next n characters and leaves the others for the next one
 #23533	S32-io/sockets	what was accepted in one thread is received and answered in another, for one client and for many at once
-#23533	S32-io/sockets-async	a client of an encoding prints and reads in it
-#23533	S32-io/sockets-async	a datagram arrives whole, printed or written; one that is lost is sent again
 #23533	S32-io/sockets-async	a datagram tells where it is from, and can be answered
 #23533	S32-io/sockets-async	a port that is bound cannot be bound again, and once closed it can
 #23533	S32-io/sockets-async	a port that is held cannot be listened on: the supply quits with an exception
-#23533	S32-io/sockets-async	bytes written by the server arrive as they were, of any number, after nothing was written to it
 #23533	S32-io/sockets-async	one supply of listen tapped more than once is a server each time, with a port and clients of its own
 #23533	S32-io/sockets-async	the supply of a closed socket is done with nothing, as text and as bytes
 #23514	S32-io/spec-parts	join of a volume, a directory and a name puts one slash between them where it is missing; "." is not written before a name
