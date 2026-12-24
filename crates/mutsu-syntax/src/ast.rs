@@ -4092,6 +4092,7 @@ pub mod decl_tail;
 pub mod does_target;
 pub mod dotty_assign;
 pub mod first_tail;
+pub mod flip_flop;
 pub mod immediate_call;
 pub mod inline_subset_term;
 pub mod keyed_hash;

@@ -67,6 +67,8 @@ pub(crate) fn take_unit_prologue(stmts: &mut Vec<Stmt>, is_eval: bool) -> Vec<St
 /// exists (#21909).
 fn take_unit_prologue_as(stmts: &mut Vec<Stmt>, is_eval: bool, module: bool) -> Vec<Stmt> {
     crate::compiler::make_core_named_types_lexical(stmts);
+    // The remainder does not hold the `unit module` line of its types.
+    crate::compiler::resolve_module_variable(stmts);
     // A nested routine's user traits run at BEGIN time (#22290).
     trait_begins::add_trait_begins(stmts);
     // A class declared in term position is a BEGIN-time declaration too.

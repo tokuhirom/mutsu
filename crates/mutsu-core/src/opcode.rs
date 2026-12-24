@@ -5251,7 +5251,11 @@ pub enum OpCode {
     FlipFlopExpr {
         lhs_end: u32,
         rhs_end: u32,
-        site_id: u64,
+        /// The local slot of the operator's own `state` variable: how many
+        /// evaluations its current run has lasted, 0 while it is off. The
+        /// `StateVarInit` before this op gives each clone of the enclosing
+        /// block its own (#23506).
+        state_slot: u32,
         exclude_start: bool,
         exclude_end: bool,
         is_fff: bool,

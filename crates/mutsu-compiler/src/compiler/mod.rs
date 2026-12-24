@@ -1189,6 +1189,7 @@ mod lexsub_aliases;
 mod method_values;
 mod mixin_rhs;
 mod module_unit_sets;
+mod module_variable;
 mod native_str_coercion;
 mod nqp_atomic_forms;
 mod nqp_cond_forms;
@@ -1221,6 +1222,7 @@ mod type_redeclaration;
 mod will_complain;
 pub use core_named_types::make_core_named_types_lexical;
 pub use hoist_nested_types::nested_type_decls;
+pub use module_variable::resolve_module_variable;
 pub use package_runtime_body::CLASS_LEXICAL;
 pub(crate) mod late_writes;
 mod param_chunks;
@@ -6268,6 +6270,8 @@ impl Compiler {
             .then(|| core_named_types::as_lexical(stmts))
             .flatten();
         let stmts = lexical.as_deref().unwrap_or(stmts);
+        let resolved = module_variable::with_module_variable(stmts);
+        let stmts = resolved.as_deref().unwrap_or(stmts);
         // A unit's own descriptor is minted inside its session, so a cached
         // module's `<unit>` keeps the id a fresh compile gives it
         // (ADR-21159). A nested chunk compiler keeps the descriptor its
