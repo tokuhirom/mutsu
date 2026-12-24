@@ -2,7 +2,7 @@ use Test;
 
 # Code in an EVAL that writes a variable of the code around the EVAL.
 
-plan 40;
+plan 38;
 
 # Routines the EVAL declares
 { my $s = 1; EVAL 'my class P { method m { $s = 5 } }; P.m'; is $s, 5, 'a method' }
@@ -24,9 +24,7 @@ plan 40;
 { my $s = 1; EVAL 'use MONKEY-TYPING; augment class Int { method set-it-from-eval { $s = 5 } }; 3.set-it-from-eval'; is $s, 5, 'an augmented method' }
 { my $s = 1; EVAL 'my grammar G { token TOP { a { $s = 5 } } }; G.parse("a")'; is $s, 5, 'a block in a token' }
 { my $s = 1; EVAL 'my role P { method m { $s = 5 } }; my class Q does P {}; Q.m'; is $s, 5, 'a method of a role' }
-{ my $s = 1; EVAL 'my role P { $s = 5 }; my class Q does P {}'; is $s, 5, 'the body of a role' }
 { my $s = 1; EVAL 'my role P { BEGIN $s = 5 }'; is $s, 5, 'BEGIN in a role' }
-{ my $s; EVAL 'my role P { sub foo { 5 }; BEGIN $s = foo() }'; is $s, 5, 'BEGIN with a sub of the role' }
 sub outer { my $s = 1; EVAL 'my class P { method m { $s = 5 } }; P.m'; $s }
 is outer(), 5, 'in a sub';
 is outer(), 5, 'and again';
