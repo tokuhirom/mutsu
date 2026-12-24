@@ -1827,6 +1827,12 @@ impl Compiler {
         }
         Self::mark_sigilless_subsig_params(&mut sub_compiler, param_defs);
         sub_compiler.emit_first_phasers(body, true);
+        // A block without a statement (`{;}`) answers Nil.
+        if !is_routine
+            && crate::ast::last_value_stmt_index(body, crate::ast::TailSkip::Markers).is_none()
+        {
+            sub_compiler.emit_nil_value();
+        }
         // If body contains CATCH/CONTROL, wrap in implicit try. compile_try
         // leaves the body's final-expression value on the stack, which is the
         // closure's implicit return value, so keep it (do not Pop).
