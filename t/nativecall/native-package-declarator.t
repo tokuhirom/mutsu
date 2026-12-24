@@ -48,10 +48,7 @@ is mynativecounter.new.describe, 'native:ok', 'a native-declared type has a work
 # --- sanity: `native` used as a sub trait (`is native('libname')`) in its
 # existing, unrelated position is unaffected by the new statement-level
 # `native` keyword — it must not be misparsed as the package declarator.
-{
-    use NativeCall;
-    sub some_c_call() is native('libc') { * }
-}
+sub some_c_call() is native('libc') { * }
 ok True, '"is native(...)" as a sub trait still parses (no collision)';
 
 is 1 + 1, 2, 'sanity: ordinary code after native declarations still parses';

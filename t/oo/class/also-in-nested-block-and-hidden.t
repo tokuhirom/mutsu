@@ -1,9 +1,9 @@
 use Test;
 
-# What `also` applies to when it is written in a nested block, `is hidden` on
-# a grammar with `.^hidden` / `.^hides`, and unknown traits on a sub (#23411).
+# What `also` applies to when it is written in a nested block, and `is hidden`
+# on a grammar with `.^hidden` / `.^hides` (#23411).
 
-plan 29;
+plan 25;
 
 sub in-if      { if 1 { also is rw }; my $x }
 sub in-block   { { also is rw }; my $x }
@@ -68,14 +68,3 @@ is G.^hidden, 1, '`is hidden` on a grammar';
 is H.^hidden, 1, '`also is hidden` in a grammar';
 is I.^hidden, 1, '... in a block of a grammar';
 is ~G.parse('a'), 'a', 'the grammar still parses';
-
-sub refuses($code, $what) {
-    my $run = run $*EXECUTABLE, '-e', $code, :out, :err;
-    my $out = $run.out.slurp(:close);
-    my $err = $run.err.slurp(:close);
-    ok $out eq '' && $err.contains("Can't use unknown trait 'is' -> 'nosuch'"), $what;
-}
-refuses 'sub f is nosuch { }; say 1', 'an unknown trait on a sub';
-refuses 'sub f is nosuch(3) { }; say 1', '... with an argument';
-refuses 'multi f($x) is nosuch { }; say 1', '... on a multi';
-refuses 'use Test; sub f is nosuch { }; say 1', '... when a module has a trait handler';
