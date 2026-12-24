@@ -102,60 +102,17 @@ impl Interpreter {
                 _ if positional_path.is_none() => {
                     positional_path = Some(arg.to_string_value());
                 }
-                _ => {}
-            }
-        }
-        // Determine dir separator from SPEC (Win32 uses '\', others use '/')
-        let is_win32_spec = spec_attr
-            .as_ref()
-            .map(|s| {
-                let name = match s.view() {
-                    ValueView::Package(n) => n.resolve(),
-                    ValueView::Instance { class_name, .. } => class_name.resolve(),
-                    _ => String::new(),
-                };
-                name == "IO::Spec::Win32" || name.ends_with("Win32")
-            })
-            .unwrap_or(false);
-        let dir_sep = if is_win32_spec { '\\' } else { '/' };
-        let path = if let Some(positional) = positional_path {
-            positional
-        } else if let Some(basename) = basename_part {
-            let mut built = match dirname_part {
-                Some(dirname) if !dirname.is_empty() => {
-                    if dirname.ends_with('/') || dirname.ends_with('\\') {
-                        format!("{dirname}{basename}")
-                    } else {
-                        format!("{dirname}{dir_sep}{basename}")
-                    }
-                }
-                _ => basename,
-            };
-            if let Some(volume) = volume_part
-                && !volume.is_empty()
-            {
-                if volume.ends_with('/') || volume.ends_with('\\') {
-                    built = format!("{volume}{built}");
-                } else {
-                    built = format!("{volume}{dir_sep}{built}");
+                _ => {
+                    return Err(crate::runtime::methods_signature_errors::builtin_type_no_match(
+                        cn_resolved,
+                        false,
+                        "new",
+                        args,
+                    ));
                 }
             }
-            built
-        } else {
-            String::new()
-        };
-        if path.is_empty() {
-            return Err(RuntimeError::new(
-                "Must specify a non-empty string as a path",
-            ));
-        }
-        if path.contains('\0') {
-            return Err(RuntimeError::new(
-                "X::IO::Null: Found null byte in pathname",
-            ));
         }
         let mut attrs = self.io_path_subclass_slots(class_name, cn_resolved);
-        attrs.insert("path".to_string(), Value::str(path));
         if let Some(cwd) = cwd_attr {
             attrs.insert("cwd".to_string(), Value::str(cwd));
         }
@@ -190,6 +147,25 @@ impl Interpreter {
             // override is honored by the constructor too.
             attrs.insert("SPEC".to_string(), spec);
         }
+        let path = match (positional_path, basename_part) {
+            (Some(positional), _) => positional,
+            (None, Some(basename)) => crate::runtime::native_io::io_spec_lexical::join(
+                crate::runtime::SpecKind::of_attr(attrs.get("SPEC")),
+                &volume_part.unwrap_or_default(),
+                &dirname_part.unwrap_or_default(),
+                &basename,
+            ),
+            (None, None) => String::new(),
+        };
+        if path.is_empty() {
+            return Err(RuntimeError::new(
+                "Must specify a non-empty string as a path",
+            ));
+        }
+        if path.contains('\0') {
+            return Err(crate::runtime::null_in_path());
+        }
+        attrs.insert("path".to_string(), Value::str(path));
         Ok(Value::make_instance(class_name, attrs))
     }
 

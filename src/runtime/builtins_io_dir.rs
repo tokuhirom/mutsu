@@ -366,7 +366,7 @@ fn link_failure(
     reason: &str,
 ) -> Value {
     use crate::symbol::Symbol;
-    let absolute = |p: &std::path::Path| crate::runtime::Interpreter::canonpath_unix(&crate::runtime::io_env::stringify_path(p), false);
+    let absolute = |p: &std::path::Path| crate::runtime::native_io::io_spec_lexical::canonpath(crate::runtime::native_io::io_spec_kind::SpecKind::platform(), &crate::runtime::io_env::stringify_path(p), false);
     let target = absolute(target);
     let link = absolute(link);
     let msg = format!("Failed to create {noun} called '{link}' on target '{target}': {reason}");
