@@ -1794,6 +1794,10 @@ pub struct Compiler {
     /// `local_scopes.len()` at the own level of the package body being
     /// compiled inline (`publish_slots_stmt_shadows`).
     package_body_level: Option<usize>,
+    /// That body is the run-time part of one the BEGIN prologue split. The
+    /// package store holds its variables already, though not their values, and
+    /// keeps what a statement publishes.
+    package_body_split: bool,
     /// The slots a declaration of this chunk took (`declare_local`).
     declared_slots: HashSet<u32>,
     /// The names this unit declares with `our` anywhere (`my_over_our.rs`);
@@ -2694,6 +2698,7 @@ impl Compiler {
             lexically_in_routine: false,
             routine_scoped_names: std::collections::HashSet::new(),
             package_body_level: None,
+            package_body_split: false,
             declared_slots: HashSet::new(),
             unit_our_names: None,
             my_over_our: Default::default(),

@@ -768,7 +768,9 @@ impl Compiler {
         let top = self.enter_inner_block_if(Self::opens_inner_block(stmt));
         let shadowed = self.publish_slots_stmt_shadows(stmt);
         self.compile_stmt_body(stmt);
-        if let Some(slots_idx) = shadowed {
+        if let Some(slots_idx) = shadowed
+            && !self.package_body_split
+        {
             self.code.emit(OpCode::ShadowedBodySlots {
                 slots_idx,
                 publish: false,
@@ -4434,6 +4436,7 @@ impl Compiler {
                     let lexical_scope = self.push_dynamic_scope_lexical();
                     let has_handler = Self::has_catch_or_control(body);
                     let outer_level = self.enter_package_body_level(has_handler);
+                    let outer_split = std::mem::take(&mut self.package_body_split);
                     self.hoist_sub_decls(body, true);
                     self.hoist_type_decl_shells(body);
                     // A body `CATCH`/`CONTROL` handles the body's own
@@ -4447,6 +4450,7 @@ impl Compiler {
                         }
                     }
                     self.package_body_level = outer_level;
+                    self.package_body_split = outer_split;
                     let own_my = self.scope_my_beside_our();
                     self.pop_dynamic_scope_lexical(lexical_scope);
                     let (_, decls) = self.block_decl_tracker.pop().unwrap_or_default();

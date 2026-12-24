@@ -35,7 +35,7 @@ impl Interpreter {
             let Some(value) = self.env.get_sym(name).cloned() else {
                 continue;
             };
-            let shared = share_body_static_scalar(bare, value);
+            let shared = self.share_shadowed_lexical(bare, value);
             self.env.insert_sym(name, shared.clone());
             let added = self.lexicals.package_lexicals_write(|table| {
                 let store = table.entry(package.clone()).or_default();
@@ -50,6 +50,20 @@ impl Interpreter {
             }
         }
         published
+    }
+
+    /// The container of the body's variable `bare`, holding `value`, that the
+    /// store gets. Whether it takes stores is settled on it: the statement may
+    /// mark its own variable of the name read-only (`for 5 -> $q { f() }`).
+    // Cost: O(1), one cell allocation for an unboxed scalar.
+    fn share_shadowed_lexical(&self, bare: &str, value: Value) -> Value {
+        let shared = share_body_static_scalar(bare, value);
+        if let ValueView::ContainerRef(cell) = shared.view()
+            && cell.binding_decision().is_none()
+        {
+            cell.set_binding_decision(self.lexicals.readonly_kind(bare));
+        }
+        shared
     }
 
     /// Take back what [`Self::publish_shadowed_body_lexicals`] put in the
@@ -93,7 +107,7 @@ impl Interpreter {
             if self.locals[slot].is_nil() {
                 continue;
             }
-            let shared = share_body_static_scalar(bare, self.locals[slot].clone());
+            let shared = self.share_shadowed_lexical(bare, self.locals[slot].clone());
             self.locals[slot] = shared.clone();
             self.env.insert(bare.clone(), shared.clone());
             self.lexicals.package_lexicals_write(|table| {

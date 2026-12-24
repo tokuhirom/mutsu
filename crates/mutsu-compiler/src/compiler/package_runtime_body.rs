@@ -95,6 +95,7 @@ impl Compiler {
         let slots_opened = self.open_split_body_slots(body, lexicals);
         let has_handler = Self::has_catch_or_control(body);
         let outer_level = self.enter_package_body_level(has_handler);
+        let saved_split = std::mem::replace(&mut self.package_body_split, true);
         if has_handler {
             // A body `CATCH`/`CONTROL` handles the body's own exceptions, as
             // a block's does (#22352).
@@ -106,6 +107,7 @@ impl Compiler {
             }
         }
         self.package_body_level = outer_level;
+        self.package_body_split = saved_split;
         if slots_opened {
             self.pop_local_scope();
         }

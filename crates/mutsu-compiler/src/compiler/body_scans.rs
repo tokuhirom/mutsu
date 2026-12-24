@@ -764,6 +764,18 @@ fn names_nested_scopes_redeclare(stmts: &[Stmt]) -> Vec<&str> {
         .collect()
 }
 
+/// [`names_nested_scopes_redeclare`] and the parameters of the loops and
+/// branches in `stmts`.
+// Cost: O(n), n = size of `stmts`.
+fn names_nested_scopes_bind(stmts: &[Stmt]) -> Vec<&str> {
+    let mut names = names_nested_scopes_redeclare(stmts);
+    let mut params = BlockParamNames::default();
+    walk_stmts(&mut params, stmts);
+    params.0.retain(|name| !names.contains(name));
+    names.extend(params.0);
+    names
+}
+
 impl super::Compiler {
     /// Give the variables of a split package body that a nested scope of its
     /// run-time part `body` declares again a slot, loaded where the body
@@ -811,11 +823,7 @@ impl super::Compiler {
         {
             return None;
         }
-        let mut names = names_nested_scopes_redeclare(std::slice::from_ref(stmt));
-        let mut params = BlockParamNames::default();
-        params.visit_stmt(stmt);
-        params.0.retain(|name| !names.contains(name));
-        names.extend(params.0);
+        let names = names_nested_scopes_bind(std::slice::from_ref(stmt));
         let slots: Vec<Value> = names
             .into_iter()
             .filter(|name| {
@@ -850,7 +858,7 @@ impl super::Compiler {
         if !self.body_statement_unit {
             return Vec::new();
         }
-        let names: Vec<&str> = names_nested_scopes_redeclare(stmts)
+        let names: Vec<&str> = names_nested_scopes_bind(stmts)
             .into_iter()
             .filter(|name| {
                 self.package_body_lexicals.contains(*name)
