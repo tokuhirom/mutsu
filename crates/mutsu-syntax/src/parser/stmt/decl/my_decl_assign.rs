@@ -519,9 +519,13 @@ fn handle_simple_assign(input: &str, s: MyDeclState) -> PResult<'_, Stmt> {
     // statement: `my $x = 1 and 2` runs `my $x = 1`, then `$x and 2`. A
     // declaration inside an expression is the left operand itself: the
     // expression reads the tail (`if (my $x = 0 or 5) { $x }`).
+    let ends_in_list_infix = is_scalar && super::super::assign::is_list_infix_source(&expr);
     let (rest, post_andthen) = {
         let (rws, _) = ws(rest)?;
-        if s.apply_modifier && crate::parser::expr::starts_with_loose_word_logical(rws) {
+        // After `my $x = 1 ... 5` the left operand is that whole sequence.
+        if ends_in_list_infix {
+            (rest, None)
+        } else if s.apply_modifier && crate::parser::expr::starts_with_loose_word_logical(rws) {
             let seed = crate::parser::stmt::word_logical_split::seed_read_expr(&s.name);
             let (r, tail) = crate::parser::expr::word_logical_tail_pub(rws, seed)?;
             (r, Some(tail))
@@ -530,7 +534,7 @@ fn handle_simple_assign(input: &str, s: MyDeclState) -> PResult<'_, Stmt> {
         }
     };
     let expr = match expr {
-        expr if is_scalar && super::super::assign::is_list_infix_source(&expr) => {
+        expr if ends_in_list_infix => {
             let stmt = Stmt::Expr(super::super::assign::wrap_list_infix_left_operand(
                 expr,
                 |value| {
@@ -561,12 +565,17 @@ fn handle_simple_assign(input: &str, s: MyDeclState) -> PResult<'_, Stmt> {
             } else {
                 (rest, stmt)
             };
-            let stmt = if let Some(tail) = post_andthen {
-                crate::parser::stmt::word_logical_split::tail_stmt(stmt, tail)
-            } else {
-                stmt
-            };
             if s.apply_modifier {
+                let (rest, stmt) = match stmt {
+                    Stmt::Expr(infix) => {
+                        let (rest, infix) =
+                            crate::parser::stmt::word_logical_split::wrap_trailing_word_logical_expr(
+                                rest, infix,
+                            )?;
+                        (rest, Stmt::Expr(infix))
+                    }
+                    other => (rest, other),
+                };
                 return parse_statement_modifier(rest, stmt);
             }
             return Ok((rest, stmt));

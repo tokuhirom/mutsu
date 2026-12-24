@@ -2011,7 +2011,8 @@ impl RegexParser<'_> {
                         // `%<name>` without `=` is a bare hash variable — reserved.
                         if mode == RegexParseMode::Validate {
                             PENDING_REGEX_ERROR.with(|e| {
-                                *e.borrow_mut() = Some(misplaced_hash_error(tokens.is_empty()))
+                                *e.borrow_mut() =
+                                    Some(misplaced_hash_error(tokens.is_empty() && !anchor_start))
                             });
                             return None;
                         }
@@ -2043,14 +2044,16 @@ impl RegexParser<'_> {
                         // Bare `%var` (no `=` aliasing) is a reserved hash interpolation.
                         if mode == RegexParseMode::Validate {
                             PENDING_REGEX_ERROR.with(|e| {
-                                *e.borrow_mut() = Some(misplaced_hash_error(tokens.is_empty()))
+                                *e.borrow_mut() =
+                                    Some(misplaced_hash_error(tokens.is_empty() && !anchor_start))
                             });
                             return None;
                         }
                         continue 'atoms;
                     } else if mode == RegexParseMode::Validate
                         && tokens.is_empty()
-                        && matches!(chars.peek(), Some('$' | ':'))
+                        && matches!(chars.peek(), Some('$' | ':' | '*'))
+                        && !anchor_start
                     {
                         // `%$x` and `%:x` name a hash too.
                         PENDING_REGEX_ERROR
