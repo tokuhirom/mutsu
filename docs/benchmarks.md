@@ -222,7 +222,7 @@ previous commit", because a one-commit move on this runner pool is mostly noise:
   10 commits after a bump a ratio reads fewer points and shows `n=` with how many.
 - A losing card links the issues that track it, from
   [`benchmarks/bench-tracking.toml`](../benchmarks/bench-tracking.toml). For a losing row with no
-  entry the generator warns: file a `todo:perf` issue on `lane:perf`, close condition
+  entry the generator warns: file a `todo:perf` issue, close condition
   "ratio <= 1.0x vs <rakudo|rakupp> on the bench CI median", then add the entry.
 - The page shows no change figure, neither a single-commit delta nor a trend: run-to-run
   motion on these runners is mostly the instance, not the commit. A card's big number is the

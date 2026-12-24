@@ -64,8 +64,7 @@ throws-like 'role Delta is Explodes { }', X::AdHoc,
 }
 
 # A `does` clause naming nothing is a TYPO, not a trait: it must keep dying
-# even though a `trait_mod:<is>` is in scope. (rakudo reports `Invalid typename
-# 'NoSuchRole'`; mutsu reports `Unknown role: NoSuchRole`. The point pinned
-# here is that the widened `is` deferral did not swallow it.)
-dies-ok { EVAL 'role Zeta does NoSuchRoleAtAll { }' },
-    'an unknown `does` parent still dies';
+# even though a `trait_mod:<is>` is in scope. The point
+# pinned here is that the widened `is` deferral did not swallow it.
+throws-like { EVAL 'role Zeta does NoSuchRoleAtAll { }' }, X::InvalidType,
+    typename => 'NoSuchRoleAtAll', 'an unknown `does` parent still dies';

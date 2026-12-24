@@ -155,6 +155,13 @@ impl crate::runtime::type_state::TypeState {
         RuntimeError::typed(class, attrs)
     }
 
+    /// rakudo's refusal of `does NAME` (and `hides NAME`) where no type has
+    /// the name.
+    // Cost: the cost of `suggest_type_names`.
+    pub(crate) fn unknown_role_error(&self, name: &str) -> RuntimeError {
+        self.invalid_typename("X::InvalidType", name, "", &[])
+    }
+
     /// The compile-time error for what the type scan found, at its line.
     // Cost: the cost of `suggest_type_names`.
     pub(crate) fn undeclared_type_error(&self, found: UndeclaredTypeUse) -> RuntimeError {

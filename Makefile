@@ -1,4 +1,4 @@
-.PHONY: test lint roast checks check-roast-whitelist check-value-wall check-flaky-list check-t-layout check-magic-keys check-array-writes check-panic-surface check-pipefail check-bench-det check-pgo-corpus check-prims check-exec-route check-dev check-next-issue check-interp-construction check-slow-path check-ast-walkers check-interp-fields check-frame-fixtures check-name-scans check-adr check-runner-pins check-rakudo-pin check-integration-tests check-package-size check-frontend-debt adr-index
+.PHONY: test lint roast checks check-roast-whitelist check-value-wall check-flaky-list check-t-layout check-magic-keys check-array-writes check-panic-surface check-pipefail check-bench-det check-pgo-corpus check-prims check-exec-route check-dev check-interp-construction check-slow-path check-ast-walkers check-interp-fields check-frame-fixtures check-name-scans check-adr check-runner-pins check-rakudo-pin check-integration-tests check-package-size check-frontend-debt adr-index
 
 # Recipes run under bash with `pipefail`, because the two suite recipes pipe
 # into `tee` and POSIX sh reports only the *last* command's status -- `tee`'s,
@@ -65,7 +65,7 @@ test: checks
 # and `scripts/dev gate` runs them as its first stage (`checks`), ahead of
 # lint, so a misplaced `t/` file or a ratchet overshoot fails the gate in
 # seconds instead of after `make lint` and the release build.
-checks: check-pipefail check-value-wall check-flaky-list check-t-layout check-magic-keys check-array-writes check-panic-surface check-name-scans check-interp-construction check-slow-path check-ast-walkers check-interp-fields check-frame-fixtures check-bench-det check-pgo-corpus check-prims check-exec-route check-dev check-next-issue check-adr check-runner-pins check-rakudo-pin check-integration-tests check-package-size check-frontend-debt
+checks: check-pipefail check-value-wall check-flaky-list check-t-layout check-magic-keys check-array-writes check-panic-surface check-name-scans check-interp-construction check-slow-path check-ast-walkers check-interp-fields check-frame-fixtures check-bench-det check-pgo-corpus check-prims check-exec-route check-dev check-adr check-runner-pins check-rakudo-pin check-integration-tests check-package-size check-frontend-debt
 
 # Every configuration mutsu ships, linted the way CI lints it. A warning only
 # exists in the configuration you actually compile, so the default host build
@@ -116,8 +116,8 @@ check-array-writes:
 	scripts/check-array-writes.sh
 
 # Ratchet on the panic-family (unwrap/expect/panic!/unreachable!/todo!/
-# unimplemented!) and #[allow( surface in src/ (issue #8186). Both counts may
-# go down, never up. Re-cut after a change that shifts either number:
+# unimplemented!) and #[allow( surface in src/ (issue #8186), counted per file.
+# A count may go down, never up. Re-cut after a fall or after moving code:
 #   scripts/check-panic-surface.py --update
 check-panic-surface:
 	python3 scripts/check-panic-surface.py --self-test
@@ -221,12 +221,6 @@ check-pgo-corpus:
 # verdict. Seconds, no build.
 check-dev:
 	scripts/dev self-test
-
-# docs/lanes.md: scripts/next-issue reads the lane order from that doc's table,
-# so a malformed row would silently drop a lane from every pick. The self-test
-# checks the ordering rules on fixed data and that the real table parses.
-check-next-issue:
-	scripts/next-issue --self-test
 
 # docs/adr/: a new ADR is numbered by its GitHub issue (sequential numbers
 # collided between parallel PRs), and there is no hand-written index to

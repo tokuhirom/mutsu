@@ -392,6 +392,16 @@ impl Interpreter {
         Value::array(args.iter().flat_map(Self::value_to_list).collect())
     }
 
+    /// [`Self::builtin_word_list`] for a `val` quote: one word is that word.
+    // Cost: O(n), n = words.
+    pub(super) fn builtin_val_word_list(args: &[Value]) -> Value {
+        let mut words: Vec<Value> = args.iter().flat_map(Self::value_to_list).collect();
+        if words.len() == 1 {
+            return words.remove(0);
+        }
+        Value::array(words)
+    }
+
     pub(super) fn builtin_cache(&self, args: &[Value]) -> Result<Value, RuntimeError> {
         // `cache(gather {...})` is the gather's own `.cache`: a List over the
         // cached Seq that pulls the body only as far as it is read, so an

@@ -69,6 +69,7 @@ impl Interpreter {
             // (W3C::DOM's t/basic.t).
             if defs
                 .iter()
+                .filter(|def| !def.is_private)
                 .any(|def| !is_stub_method_def(def) || def.role_origin.is_none())
             {
                 return true;
@@ -217,8 +218,10 @@ impl Interpreter {
                     let matching: Vec<&MethodDef> = concrete
                         .iter()
                         .filter(|candidate| {
-                            // A required `multi` wants a `multi`.
-                            (!required.is_multi
+                            // `!a` is another method than the required `a`.
+                            !candidate.is_private
+                                // A required `multi` wants a `multi`.
+                                && (!required.is_multi
                                 || candidate.is_multi
                                 || candidate.delegation.is_some())
                                 && method_signatures_match(required, candidate)
@@ -243,7 +246,7 @@ impl Interpreter {
                         // contract enforced on stubbed multi"). The exact-signature
                         // `matching` above still drives the multiple-candidates
                         // conflict check, unchanged.
-                        if !required.is_multi && !concrete.is_empty() {
+                        if !required.is_multi && concrete.iter().any(|def| !def.is_private) {
                             continue;
                         }
                         let inherited_matches = self.inherited_matching_method_count(
