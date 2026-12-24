@@ -723,6 +723,7 @@ mod vm_typed_scalar_vivify;
 mod vm_user_subscript_lvalue;
 pub(crate) use vm_store_place::StorePlace;
 pub(crate) use vm_user_subscript_lvalue::SubscriptCaptureKey;
+mod vm_proxy_root_vivify;
 mod vm_slice_index_tree;
 mod vm_unit_cell_shadow;
 mod vm_unit_hidden;

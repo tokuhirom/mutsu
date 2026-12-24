@@ -5452,7 +5452,9 @@ impl Interpreter {
                     self.vivify_typed_scalar(code, *name_idx, None, false, None)?;
                 }
                 let pre = self.attr_elem_env_snapshot(code, *name_idx);
-                self.exec_multi_dim_index_assign_op(code, *name_idx, *ndims, *is_positional)?;
+                self.with_proxy_root(code, *name_idx, None, |vm| {
+                    vm.exec_multi_dim_index_assign_op(code, *name_idx, *ndims, *is_positional)
+                })?;
                 self.mirror_attr_elem_env_to_cell(code, *name_idx, pre);
                 *ip += 1;
             }
@@ -5993,13 +5995,15 @@ impl Interpreter {
             } => {
                 self.vivify_typed_scalar_at_top(code, *name_idx, *target_slot, *is_positional)?;
                 let pre = self.attr_elem_op_prologue(code, *name_idx, *target_slot);
-                self.exec_index_elem_autoviv_op(
-                    code,
-                    *name_idx,
-                    *is_positional,
-                    *target_slot,
-                    *viv_hash,
-                )?;
+                self.with_proxy_root(code, *name_idx, *target_slot, |vm| {
+                    vm.exec_index_elem_autoviv_op(
+                        code,
+                        *name_idx,
+                        *is_positional,
+                        *target_slot,
+                        *viv_hash,
+                    )
+                })?;
                 self.attr_elem_op_epilogue(code, *name_idx, pre);
                 *ip += 1;
             }
