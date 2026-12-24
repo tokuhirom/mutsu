@@ -878,11 +878,14 @@ fn general_var_name(param: &crate::ast::ParamDef) -> Option<String> {
     Some(name.to_string())
 }
 
+/// A trait's name and its argument, with the input after them.
+type ParsedTrait<'a> = (&'a str, (String, Option<Expr>));
+
 /// A trait only a user's `trait_mod:<is>`, a role or a class can claim,
 /// written after a group (`my ($a, $b) is foo(3)`); `input` starts at its
 /// name. `None` for a trait of the language.
 // Cost: O(n), n = length of the trait.
-fn group_trait(input: &str) -> Result<Option<(&str, (String, Option<Expr>))>, PError> {
+fn group_trait(input: &str) -> Result<Option<ParsedTrait<'_>>, PError> {
     let Ok((rest, name)) = crate::parser::stmt::qualified_ident(input) else {
         return Ok(None);
     };

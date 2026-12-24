@@ -81,8 +81,8 @@ fn parse_quote_word_list<'a>(
     let Some(input) = input.strip_prefix(open) else {
         return Err(PError::expected("quote-word list"));
     };
-    // `<->` starts a pointy block; any other leading `-` is text of the first
-    // word (`<-½ x>`, `<-$x y>`).
+    // `<->` is the arrow of a block with writable parameters, not the word `-`.
+    // Any other word may start with a hyphen: `<-1/0>`, `<-½>`, `<- a - b ->`.
     //
     // A leading `=` is NOT rejected: this parser only runs in *term* position
     // (the infix `<`/`<=`/`<=>` operators are parsed elsewhere, after a term),

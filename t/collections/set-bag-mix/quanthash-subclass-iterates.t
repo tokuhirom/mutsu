@@ -3,7 +3,7 @@ use Test;
 # An instance of a Set, Bag or Mix subclass iterates as its pairs and prints
 # under its own name (#23644).
 
-plan 16;
+plan 19;
 
 class B is Bag { }
 class S is Set { }
@@ -39,3 +39,9 @@ is flat(B.new('x')), 1, 'a slurpy keeps it whole or lists its one pair';
 isa-ok B.new('x').Bag, B, '`.Bag` of a Bag subclass is the object itself';
 class BH is BagHash { }
 is BH.new('x').Bag.^name, 'Bag', 'another type is not';
+
+my @whole = $b;
+isa-ok @whole[0], B, 'a scalar holding one is stored whole';
+isa-ok [B.new('x')][0], B, 'in square brackets it is one element';
+my ($first) = B.new('x');
+isa-ok $first, B, 'and in a list assignment';

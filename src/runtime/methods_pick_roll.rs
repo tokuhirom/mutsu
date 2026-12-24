@@ -119,6 +119,9 @@ pub(super) fn pick_roll_from_pool(
             }
             return Ok(Value::array(items));
         }
+        if pool.is_empty() {
+            return Ok(Value::seq(Vec::new()));
+        }
         // `.roll(*)` is a genuinely infinite Seq: each pull is an
         // independent random pick from `pool`. Represent it as a
         // sequence-spec lazy list (like `1...*`) instead of eagerly

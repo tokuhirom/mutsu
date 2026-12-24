@@ -940,6 +940,14 @@ impl Compiler {
                 }
             }
             Expr::Call { name, args, .. }
+                if let Some((value, sig, min, max)) =
+                    mutsu_syntax::unpack_check::check_parts(name, args) =>
+            {
+                self.compile_expr(value);
+                self.compile_expr(sig);
+                self.code.emit(OpCode::UnpackCheck { min, max });
+            }
+            Expr::Call { name, args, .. }
                 if args.len() == 2
                     && matches!(name.resolve().as_str(), "infix:<=>" | "infix:<:=>") =>
             {

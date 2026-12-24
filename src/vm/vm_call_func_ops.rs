@@ -2136,6 +2136,7 @@ impl Interpreter {
             bare: bare_args,
             bare_slurpy,
             source: Self::topic_alias_source(&args, arg_sources.as_ref()),
+            written_call: true,
         };
         self.dispatch.set_pending_call_arg_sources(arg_sources);
         let rw_callable = self.in_lvalue_assignment
@@ -2416,6 +2417,7 @@ impl Interpreter {
                 bare: bare_args,
                 bare_slurpy,
                 source: Self::topic_alias_source(&args, arg_sources.as_deref()),
+                written_call: true,
             };
             self.dispatch
                 .set_pending_call_arg_sources_shared(arg_sources);

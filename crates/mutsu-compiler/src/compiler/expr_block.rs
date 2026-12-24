@@ -405,6 +405,30 @@ impl Compiler {
                 self.code.emit(OpCode::SetLocalRaw(slot));
                 self.code.emit(OpCode::GetLocal(slot));
             }
+            // `(our $x = 5)`, `our $c++`: the package variable is one cell,
+            // which the statement form installs under the lexical name and the
+            // package's; the expression is that variable (#23620).
+            Stmt::VarDecl {
+                name,
+                is_our: true,
+                is_state: false,
+                is_dynamic: false,
+                type_constraint,
+                custom_traits,
+                constant: None,
+                bind: None,
+                marks,
+                ..
+            } if custom_traits.is_empty()
+                && marks.is_plain()
+                && !name.starts_with(['@', '%', '&'])
+                && !type_constraint
+                    .as_deref()
+                    .is_some_and(|tc| self.is_native_type_constraint(tc)) =>
+            {
+                self.compile_stmt(stmt);
+                self.emit_get_named_var(name);
+            }
             Stmt::VarDecl {
                 name,
                 expr,

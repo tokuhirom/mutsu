@@ -253,6 +253,13 @@ pub(crate) fn quanthash_payload(value: &Value) -> Option<Value> {
         .cloned()
 }
 
+/// Whether `method` is the coercer to the quant-hash type `target`'s class
+/// derives from, which answers `target` itself.
+// Cost: O(1).
+pub(crate) fn answers_itself(target: &Value, method: &str) -> bool {
+    quanthash_payload(target).is_some_and(|payload| returns_the_instance(&payload, method))
+}
+
 /// Whether `method` prints the `gist` of a quant-hash subclass, which names
 /// the subclass (`B(x)`), where the payload's names the base (#23644).
 // Cost: O(1).
