@@ -914,7 +914,7 @@ impl Compiler {
         if !self.bind_target_direct
             && self.compile_container_choice(arg, |c, arm| {
                 c.call_arg_direct = is_call_arg;
-                c.compile_call_arg_with_escape(arm, escaping);
+                c.compile_call_arg_with_escape(&Self::positional_arm(arm), escaping);
             })
         {
             return;
@@ -1397,6 +1397,7 @@ impl Compiler {
                 return;
             }
             if self.compile_container_choice(arg, |c, arm| {
+                let arm = &*Self::positional_arm(arm);
                 c.compile_named_callee_arg(callee, positional, arm, escaping);
                 if let (Some(callee), Some(positional)) = (callee, positional) {
                     c.mark_arg_as_rw_container_candidate(callee, positional, arm);

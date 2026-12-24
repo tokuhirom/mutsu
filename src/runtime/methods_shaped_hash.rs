@@ -7,7 +7,7 @@ use crate::value::shaped_hash::{shaped_hash_dims, storage_key};
 
 /// A key list as the `:k` / `:kv` adverbs report it: one itemized value.
 // Cost: O(1).
-fn itemized(list: Value) -> Value {
+pub(super) fn itemized(list: Value) -> Value {
     match list.view() {
         ValueView::Array(items, _) => Value::array_with_kind(
             crate::gc::Gc::new(crate::value::ArrayData::new(items.to_vec())),
@@ -368,7 +368,7 @@ pub(crate) fn shaped_hash_parts(key: &Value) -> Vec<Value> {
 /// rakudo's `X::NotEnoughDimensions` / `X::TooManyDimensions` for a shaped
 /// hash subscript of `got` keys where `needed` are declared.
 // Cost: O(1).
-fn dimensions_error(operation: &str, got: usize, needed: usize) -> RuntimeError {
+pub(super) fn dimensions_error(operation: &str, got: usize, needed: usize) -> RuntimeError {
     let (class, message) = if got < needed {
         (
             "X::NotEnoughDimensions",

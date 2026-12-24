@@ -5,6 +5,7 @@ mod insc_table;
 mod lookup;
 pub(crate) mod prop_names;
 mod text_seg;
+mod value_aliases;
 
 pub(crate) use binary_props::try_binary_property;
 pub(crate) use char_props::{unicode_numeric_type, unicode_numeric_value};

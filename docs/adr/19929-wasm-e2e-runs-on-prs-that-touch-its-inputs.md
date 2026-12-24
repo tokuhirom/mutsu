@@ -1,6 +1,8 @@
 # ADR-19929: `wasm-e2e` runs on pull requests that touch its inputs
 
-- **Status**: Proposed (awaiting the maintainer's review). Supersedes decision 2 of
+- **Status**: Accepted (maintainer decision 2026-12-25, after the fact: implemented, #19929 closed
+  2026-12-03).
+  Supersedes decision 2 of
   [ADR-11581](11581-ci-runner-budget.md) for `wasm-e2e` only. `debug-tap` stays post-merge only.
 - **Date**: 2026-12-03
 - **Deciders**: tokuhirom, Claude

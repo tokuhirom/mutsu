@@ -69,6 +69,9 @@ impl Compiler {
             return false;
         }
 
+        if depth > 0 {
+            depth = self.written_outer_depth("", depth);
+        }
         let scopes = self.full_scope_chain();
         let Some(target_index) = scopes.len().checked_sub(depth + 1) else {
             return false;

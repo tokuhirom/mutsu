@@ -1147,7 +1147,10 @@ impl Interpreter {
         // signature's type names where the signature is written).
         if let Some(pinned) = constraint.strip_prefix("CORE::")
             && !pinned.contains(['[', '(', '{', ' '])
-            && !pinned.trim_end_matches(":D").trim_end_matches(":U").contains(':')
+            && !crate::qualified::text_segments(
+                pinned.trim_end_matches(":D").trim_end_matches(":U"),
+            )
+            .any(|part| part.contains(':'))
         {
             self.types.core_pin_depth += 1;
             let matched = self.type_matches_value_unviewed_why(pinned, value, why);

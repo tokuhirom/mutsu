@@ -665,13 +665,13 @@ impl Interpreter {
         if marked_required {
             return Ok(());
         }
-        let twigil = if decl.is_public { "." } else { "!" };
         let type_name = decl.type_constraint.as_deref().unwrap_or("Any");
         let message = format!(
-            "Variable '{}{}{}' of type '{}:D' must be initialized",
-            decl.sigil, twigil, attr_name, type_name
+            "Attribute definition of type {type_name}:D needs to be marked as required or given an initializer"
         );
         let mut attrs = crate::value::ValueMap::default();
+        attrs.insert("what".to_string(), Value::str("Attribute".to_string()));
+        attrs.insert("maybe".to_string(), Value::str("marked as required or".to_string()));
         attrs.insert("type".to_string(), Value::str(format!("{type_name}:D")));
         attrs.insert("name".to_string(), Value::str(format!("$!{attr_name}")));
         attrs.insert("message".to_string(), Value::str(message));
