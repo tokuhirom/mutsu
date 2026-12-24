@@ -77,7 +77,7 @@ fn render_names() -> String {
 #[test]
 fn script_names_cover_ucd() {
     let scripts = scripts();
-    assert_eq!(scripts.len(), 174);
+    assert_eq!(scripts.len(), 177);
     assert_eq!(
         scripts.iter().filter(|name| **name == "Beria_Erfe").count(),
         1
