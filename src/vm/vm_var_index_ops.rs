@@ -1984,7 +1984,7 @@ impl Interpreter {
             (ValueView::Array(items, _is_arr), ValueView::HyperWhatever) => {
                 let mut leaves = Vec::new();
                 hyperwhatever_hammer_collect(items.items(), &mut leaves);
-                Value::array(leaves)
+                Value::seq(leaves)
             }
             (ValueView::Array(items, is_arr), ValueView::Int(i)) => {
                 if i < 0 {

@@ -435,6 +435,19 @@ impl Interpreter {
         self.stack.push(result);
         Ok(())
     }
+
+    /// The list-associative `infix:<X>` / `infix:<Z>` applied to `operands`.
+    // Cost: as `exec_meta_op_nary`.
+    pub(crate) fn list_meta_value(
+        &mut self,
+        meta: MetaKind,
+        operands: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
+        let count = operands.len() as u32;
+        self.stack.extend(operands);
+        self.exec_meta_op_nary(meta, crate::sym!(""), count)?;
+        Ok(self.stack.pop().unwrap_or(Value::NIL))
+    }
 }
 
 /// How a `Z`/`X` with infix `op` combines one row (`is_zip` picks the
