@@ -138,17 +138,13 @@ impl Interpreter {
         Ok(Value::WHATEVER)
     }
 
-    // Types that cannot be instantiated with .new
-    /// `HyperWhatever`, `Instant`.
-    pub(super) fn ctor_hyperwhatever(
+    /// The types that cannot be instantiated with `.new`: `Code` and its kind,
+    /// `HyperWhatever`, `Instant` and `Scalar`.
+    pub(super) fn ctor_none(
         &mut self,
         c: &CtorCall<'_>,
         _args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
-        let class_name = &c.class_name;
-            Err(RuntimeError::new(format!(
-                "X::Cannot::New: Cannot create new object of type {}",
-                class_name
-            )))
+        Err(super::arguments::cannot_new(c.class_name))
     }
 }

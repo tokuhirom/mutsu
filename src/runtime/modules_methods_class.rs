@@ -3,6 +3,7 @@ mod methods_adhoc_slurpy;
 mod methods_aggregate_ctor;
 mod methods_jagged_array;
 pub(crate) mod methods_shaped_hash;
+mod shaped_hash_slices;
 mod methods_call_dispatch;
 mod methods_call_helpers;
 mod methods_classhow;

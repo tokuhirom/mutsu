@@ -313,6 +313,16 @@ impl CompiledCode {
         }
     }
 
+    /// The slot of the enclosing variable that the declaration in `slot`
+    /// shadows, when that variable has a slot of this chunk too.
+    // Cost: O(log s), s = shadowing declarations of the chunk.
+    pub fn shadowed_slot(&self, slot: u32) -> Option<u32> {
+        self.shadowed_slots
+            .binary_search_by_key(&slot, |&(declared, _)| declared)
+            .ok()
+            .map(|at| self.shadowed_slots[at].1)
+    }
+
     /// The key of the first `state_locals` entry for `slot`: what a write to a
     /// local publishes under (`publish_state_local`). A hash probe instead of
     /// a walk over every state local of the chunk on every local write (#11347).

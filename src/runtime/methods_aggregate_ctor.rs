@@ -285,6 +285,18 @@ impl Interpreter {
             }
             return Ok(shaped);
         }
+        // A named argument is no element: `new` takes the positionals.
+        let elements: Vec<Value>;
+        let args = if args.iter().any(Value::is_string_pair_value) {
+            elements = args
+                .iter()
+                .filter(|arg| !arg.is_string_pair_value())
+                .cloned()
+                .collect();
+            &elements[..]
+        } else {
+            args
+        };
         let mut items = Vec::new();
         for arg in args {
             match arg.view() {

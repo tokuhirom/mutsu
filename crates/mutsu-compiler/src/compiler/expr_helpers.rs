@@ -4,6 +4,7 @@ use crate::value::StmtConstantExt;
 use crate::value::ValueView;
 
 impl Compiler {
+    // ast-walkers: allow -- a lowering: turns an index chain into the text of a substitution pattern
     fn topic_subst_pattern_from_index_with_groups(expr: &Expr, top_level: bool) -> Option<String> {
         match expr {
             Expr::CaptureLiteral(items, _) => {
@@ -398,6 +399,7 @@ impl Compiler {
     /// For `Var("foo")`, returns `Some("foo")`.
     /// For `($foo, "x")[0]` where index 0 points to `Var("foo")`, returns `Some("foo")`.
     /// For `($foo, "x", 17)[0,1][0]` (chained indexing), resolves recursively.
+    // ast-walkers: allow -- a spine: follows the one operand whose container the value is
     pub(super) fn resolve_container_var_name(expr: &Expr) -> Option<String> {
         // Every shape below is asked of what the source wrote inside any
         // parentheses: `($foo, "x", 17)[0, 1][0]` names `$foo`'s container.

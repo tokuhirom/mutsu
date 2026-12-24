@@ -2175,6 +2175,12 @@ pub struct ReadonlySnapshot {
     /// topic, so its caller's mark on `_` must not decide (#19067). `None`
     /// when nothing was recorded.
     pub topic: Option<Option<crate::ast::ReadonlyKind>>,
+    /// The variables a closure only reads that name a value with no container
+    /// where the closure was created (a raw parameter given `C.new`). The
+    /// registry forgets that when the creating frame returns, and another
+    /// thread never knew it, so `$x.VAR`, `=:=` and a further bind would find
+    /// a Scalar there.
+    pub bound_reads: Box<[(Symbol, crate::ast::ReadonlyKind)]>,
 }
 
 /// A code object's parameter names, interned once.

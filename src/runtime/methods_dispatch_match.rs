@@ -662,8 +662,6 @@ impl Interpreter {
     /// -- the arguments are gisted (`say`) or stringified (`put`), joined,
     /// followed by `nl-out`, and handed to that `print`. `None` for a
     /// receiver with no `print` of its own.
-    // TODO: compile to bytecode -- this re-enters user code through the generic
-    // method-call path like the other `Mu` fallbacks.
     // Cost: O(n), n = total chars of the rendered arguments.
     pub(crate) fn mu_say_put_via_print(
         &mut self,
@@ -685,14 +683,14 @@ impl Interpreter {
                 } else {
                     text.push_str(
                         &self
-                            .call_method_with_values(a.clone(), "Str", vec![])?
+                            .try_compiled_method_or_interpret(a.clone(), "Str", vec![])?
                             .to_string_value(),
                     );
                 }
             }
-            let nl = self.call_method_with_values(target.clone(), "nl-out", vec![])?;
+            let nl = self.try_compiled_method_or_interpret(target.clone(), "nl-out", vec![])?;
             text.push_str(&nl.to_string_value());
-            self.call_method_with_values(target.clone(), "print", vec![Value::str(text)])
+            self.try_compiled_method_or_interpret(target.clone(), "print", vec![Value::str(text)])
         })())
     }
 }

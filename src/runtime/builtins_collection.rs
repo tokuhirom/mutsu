@@ -503,14 +503,12 @@ impl Interpreter {
     }
 
     pub(super) fn builtin_pair(&self, args: &[Value]) -> Result<Value, RuntimeError> {
-        let key = args
-            .first()
-            .map(|v| v.to_string_value())
-            .unwrap_or_default();
+        // The key keeps its type: `pair(1, 2)` is `1 => 2`.
+        let key = args.first().cloned().unwrap_or(Value::NIL);
         let val = args.get(1).cloned().unwrap_or(Value::NIL);
         // ADR-0021 I2: `pair(...)` is a data constructor, not argument-list
         // syntax — the result is a plain (positional-flavour) Pair.
-        Ok(Value::value_pair(Value::str(key), val))
+        Ok(Value::value_pair(key, val))
     }
 
     pub(super) fn builtin_keys(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
