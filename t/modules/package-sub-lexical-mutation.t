@@ -6,7 +6,7 @@ use Test;
 # declaring package is restored on EVERY dispatch path, not just the first
 # on-the-fly compile).
 
-plan 21;
+plan 23;
 
 # --- read-only `my` lexical, called more than once -------------------------
 {
@@ -126,4 +126,10 @@ plan 21;
     package Q6 { my $level = 9; our sub up() { $level++; $level } }
     Q5::up(); Q6::up();
     is Q5::up(), 7, "a sub of a nested block keeps the block's lexical";
+}
+{
+    package Q7 { my $depth = 1; { my $depth = 5; our sub up() { $depth++; $depth } } }
+    package Q8 { my $depth = 9; our sub up() { $depth++; $depth } }
+    is Q8::up(), 10, "a sub reads its package's lexical beside another's block lexical";
+    is Q7::up(), 6, "and the block's sub its own";
 }
