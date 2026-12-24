@@ -234,29 +234,34 @@ impl Interpreter {
         }) {
             return true;
         }
-        let prefix = format!("{fq_name}\u{0}");
-        let key = {
+        // Several units may each have declared a type of this name (an `EVAL`
+        // run again): one of them being this unit's is enough.
+        let keys: Vec<String> = {
             let registry = self.types.registry();
             registry
-                .classes
-                .keys()
-                .chain(registry.roles.keys())
-                .find(|key| {
-                    (key.starts_with(&prefix) || key.as_str() == fq_name)
+                .lexical_type_keys_for(fq_name)
+                .iter()
+                .map(|key| key.to_string())
+                .chain(std::iter::once(fq_name.to_string()))
+                .filter(|key| {
+                    (registry.classes.contains_key(key) || registry.roles.contains_key(key))
                         && self.types.is_my_scoped_package_item(key)
                 })
-                .cloned()
+                .collect()
         };
-        let Some(key) = key else {
+        if keys.is_empty() {
             return true;
-        };
-        let Some(&declaring_unit) = self.module.world.class_declaring_units.read().get(&key) else {
+        }
+        let executing = self.executing_unit_sym_for_module_load();
+        let declaring_units = self.module.world.class_declaring_units.read();
+        keys.iter().any(|key| {
             // Roles and enums do not currently record a declaring unit. Keep
             // their existing behavior until they have equivalent provenance.
-            return true;
-        };
-        self.unit_chain_contains_unit(self.executing_unit_sym_for_module_load(), declaring_unit)
-            || self.unit_chain_contains_unit(self.current_unit, declaring_unit)
+            declaring_units.get(key).is_none_or(|&unit| {
+                self.unit_chain_contains_unit(executing, unit)
+                    || self.unit_chain_contains_unit(self.current_unit, unit)
+            })
+        })
     }
 
     /// The `my`-scoped classes and roles of the running compilation unit's

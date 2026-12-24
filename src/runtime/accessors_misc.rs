@@ -497,6 +497,16 @@ impl Interpreter {
                 self.record_caller_var_writeback(&name);
             }
         }
+        // An `our @a` / `our %h` lives in the package's store, which its reads
+        // ask before `env`.
+        if name.starts_with(['@', '%'])
+            && let Some(stored) = self.get_our_var_mut(&name)
+        {
+            match stored.view() {
+                ValueView::ContainerRef(cell) => cell.store(restored.clone()),
+                _ => *stored = restored.clone(),
+            }
+        }
         // An ATTRIBUTE's source of truth is `self`'s shared attribute cell, not
         // the method frame's mirror slot: `exec_get_local_op` re-reads the cell on
         // every `$!x`/`%!r`, so restoring only the slot and `env` left the
