@@ -1,6 +1,6 @@
 # ADR-23783: A fast path asks the routine or the container it uses, not a flag of the whole process
 
-- **Status**: Proposed (2026-12-25)
+- **Status**: Accepted (2026-12-25, tokuhirom)
 - **Issue**: [#23783](https://github.com/tokuhirom/mutsu/issues/23783)
 - **Related**: [ADR-0068](0068-cross-thread-container-writes-need-a-synchronized-store.md) and
   [ADR-18752](18752-in-range-element-stores-take-a-shared-lock.md) (container locks),
