@@ -62,6 +62,14 @@ fn only_empty_statements(paren: &str) -> Option<&str> {
     rest.strip_prefix(')')
 }
 
+/// The parentheses of a contextualizer.
+// Cost: that of the expression inside.
+fn context_parens(input: &str) -> PResult<'_, Expr> {
+    crate::parser::unclosed::bracketed(crate::parser::unclosed::CONTEXTUALIZER, input, || {
+        paren_expr(input)
+    })
+}
+
 /// Parse itemized parenthesized expression: `$(...)`.
 ///
 /// In Raku, `$(expr)` creates an item container — the value is evaluated and
@@ -87,7 +95,7 @@ pub fn itemized_paren_expr(input: &str) -> PResult<'_, Expr> {
     }
     let (rest, inner) = match only_empty_statements(rest) {
         Some(after) => (after, Expr::ArrayLiteral(Vec::new())),
-        None => paren_expr(rest)?,
+        None => context_parens(rest)?,
     };
     // $(expr) compiles to expr.item — wraps the value in a Scalar container
     Ok((
@@ -139,7 +147,7 @@ pub fn list_context_paren_expr(input: &str) -> PResult<'_, Expr> {
     }
     let (rest, inner) = match only_empty_statements(rest) {
         Some(after) => (after, Expr::ArrayLiteral(Vec::new())),
-        None => paren_expr(rest)?,
+        None => context_parens(rest)?,
     };
     Ok((
         rest,
@@ -163,7 +171,7 @@ pub fn hash_context_paren_expr(input: &str) -> PResult<'_, Expr> {
     }
     let (rest, inner) = match only_empty_statements(rest) {
         Some(after) => (after, Expr::ArrayLiteral(Vec::new())),
-        None => paren_expr(rest)?,
+        None => context_parens(rest)?,
     };
     Ok((
         rest,

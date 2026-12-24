@@ -10,11 +10,11 @@ ADRs under [`adr/`](adr/).
 
 Source → **Parser** (`parser/`) → **RakuAST** → `lower` (`rakuast/`) → **Compiler** (`compiler/`) → **VM** (`vm/`) → Output
 
-The parser is in `src/parser/` and is used unconditionally.
+The parser is in `crates/mutsu-syntax/src/parser/` and is used unconditionally.
 
 Since ADR-10723 Stage 3 the frontend runs every compilation unit (the main program, each `EVAL`
 string and each `use`d or `require`d module) as `parse → RakuAST → lower`
-(`src/rakuast/frontend.rs`) before compiling it; there is no opt-out. The `convert` and `lower`
+(`crates/mutsu-syntax/src/rakuast/frontend.rs`) before compiling it; there is no opt-out. The `convert` and `lower`
 arms are covered through the public API instead of a test mode: `EVAL(slurp($f).AST)` over the
 files in `ci/rakuast-ast-eval-passing.txt` (`scripts/rakuast-frontend.sh eval-check`) and the
 `.AST` text against rakudo's (`scripts/ast-text-corpus.sh check`). The precompilation cache key
@@ -59,7 +59,7 @@ This is a **bytecode VM** architecture. The VM handles ALL operations natively v
 
 Flow: `call_method_with_values()` tries `native_method_*arg()` first; if `None`, falls through to runtime handlers.
 
-## Compiler (`src/compiler/`)
+## Compiler (`crates/mutsu-compiler/src/compiler/`)
 
 Compiles the AST into bytecode (`OpCode` instructions). `mod.rs` is the entry point (`compile()`,
 the `Compiler` struct); statement and expression compilation (`compile_stmt()` / `compile_expr()`)

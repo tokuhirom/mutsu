@@ -45,7 +45,8 @@ pub(super) fn expand(decl: &SignatureDecl, rhs: Expr) -> Vec<Stmt> {
     // The variables are declared before the right-hand side runs, which already
     // sees them.
     let predeclared = predeclare::predeclared_names(decl);
-    let mut stmts: Vec<Stmt> = predeclare::predeclarations(&predeclared).collect();
+    let mut stmts: Vec<Stmt> =
+        predeclare::predeclarations(&predeclared, decl.declared_at).collect();
     let (staged, bound) = signature_bind::bind_to_temporary(signature, &names, rhs);
     stmts.extend(staged);
     for var in &decl.vars {
@@ -54,6 +55,7 @@ pub(super) fn expand(decl: &SignatureDecl, rhs: Expr) -> Vec<Stmt> {
             marks: crate::ast::var_marks::VarMarks {
                 sigilless_decl: var.sigilless,
                 signature_element: true,
+                declared_at: decl.declared_at,
                 term: if var.sigilless {
                     TermMark::Bound
                 } else {

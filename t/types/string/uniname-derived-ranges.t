@@ -35,13 +35,13 @@ is 0x17000.uniname, 'TANGUT IDEOGRAPH-17000', 'Tangut, first';
 is 0x187FF.uniname, 'TANGUT IDEOGRAPH-187FF', 'Tangut, last';
 is 0x18D00.uniname, 'TANGUT IDEOGRAPH-18D00', 'Tangut Supplement, first';
 is 0x18D1E.uniname, 'TANGUT IDEOGRAPH-18D1E', 'Tangut Supplement, last';
-is 0x18D1F.uniname, '<reserved-18D1F>', 'just past Tangut Supplement is reserved';
+is 0x18D21.uniname, '<reserved-18D21>', 'just past Tangut Supplement is reserved';
 
 # CJK Unified Ideographs — the name table stopped a few codepoints short of
 # three of Rakudo's ranges.
 is 0x2B81E.uniname, 'CJK UNIFIED IDEOGRAPH-2B81E', 'CJK range tail (Ext D/I)';
-is 0x2EBEF.uniname, 'CJK UNIFIED IDEOGRAPH-2EBEF', 'CJK range tail (Ext J)';
-is 0x3134F.uniname, 'CJK UNIFIED IDEOGRAPH-3134F', 'CJK range tail (Ext G)';
+is 0x2EBEF.uniname, '<reserved-2EBEF>', 'just past CJK Ext F is reserved';
+is 0x3134F.uniname, '<reserved-3134F>', 'just past CJK Ext G is reserved';
 is 0x9FFF.uniname, 'CJK UNIFIED IDEOGRAPH-9FFF', 'CJK URO, last';
 is 0x33479.uniname, 'CJK UNIFIED IDEOGRAPH-33479', 'CJK Ext H, last';
 is 0x3347A.uniname, '<reserved-3347A>', 'just past the last CJK range is reserved';
@@ -53,6 +53,6 @@ is 0x41.uniname, 'LATIN CAPITAL LETTER A', 'ordinary named character';
 # `uniparse` is the inverse for the derived names — it used to reject the very
 # names `.uniname` produces.
 is uniparse('TANGUT IDEOGRAPH-17000').ord, 0x17000, 'uniparse resolves a Tangut name';
-is uniparse('CJK UNIFIED IDEOGRAPH-2EBEF').ord, 0x2EBEF, 'uniparse resolves a CJK range tail';
+is uniparse('CJK UNIFIED IDEOGRAPH-2EE5D').ord, 0x2EE5D, 'uniparse resolves a CJK range tail';
 is "\c[TANGUT IDEOGRAPH-18D00]".ord, 0x18D00, '\\c[...] resolves a derived name';
 is uniparse('NOT A REAL NAME-1234').defined, False, 'a bogus derived-looking name is rejected';

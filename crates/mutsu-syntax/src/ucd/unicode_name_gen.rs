@@ -1,9 +1,11 @@
 //! Generator and verifier for [`super::unicode_name_data`].
 //!
 //! Test-only. The source data is the `unicode_names2` crate (a
-//! dev-dependency), whose names the runtime used directly before #10438; the
-//! tests below pin that [`super::unicode_name`] answers exactly as it did, in
-//! both directions, for every codepoint. Regenerate with:
+//! dev-dependency), whose names the runtime used directly before #10438, and
+//! `data/NewNames-18.0.0.txt` for the characters of the Unicode version the
+//! crate does not have yet; the tests below pin that [`super::unicode_name`]
+//! answers exactly those names, in both directions, for every codepoint.
+//! Regenerate with:
 //!
 //! ```text
 //! MUTSU_UPDATE_NAME_TABLE=1 cargo test --lib unicode_name_gen
@@ -38,16 +40,56 @@ type StoredNames = Vec<(u32, String)>;
 /// Inclusive codepoint ranges.
 type Ranges = Vec<(u32, u32)>;
 
-/// Every name the crate stores literally, plus the CJK unified ideograph
-/// ranges it names algorithmically.
+/// `CODE;NAME` of the characters Unicode 18 added, written by
+/// `scripts/gen-unicode-tables.py`.
+const NEW_NAMES: &str = include_str!("data/NewNames-18.0.0.txt");
+/// The CJK unified ideograph Unicode 18 added, which has no line of its own.
+const NEW_IDEOGRAPH: char = '\u{2B81E}';
+
+/// The name of `c`: the crate's, or that of a character newer than the crate.
+fn source_name(c: char) -> Option<String> {
+    if let Some(name) = unicode_names2::name(c) {
+        return Some(name.to_string());
+    }
+    if c == NEW_IDEOGRAPH {
+        return Some(format!("CJK UNIFIED IDEOGRAPH-{:X}", c as u32));
+    }
+    new_name(c)
+}
+
+/// The name [`NEW_NAMES`] gives `c`.
+fn new_name(c: char) -> Option<String> {
+    static BY_CODE: std::sync::OnceLock<BTreeMap<u32, &'static str>> = std::sync::OnceLock::new();
+    let names = BY_CODE.get_or_init(|| {
+        NEW_NAMES
+            .lines()
+            .filter(|line| !line.starts_with('#'))
+            .map(|line| {
+                let (code, name) = line.split_once(';').expect("CODE;NAME");
+                (u32::from_str_radix(code, 16).expect("code"), name)
+            })
+            .collect()
+    });
+    names.get(&(c as u32)).map(|name| name.to_string())
+}
+
+/// The character the crate finds under `name`, or a character newer than it.
+fn source_character(name: &str) -> Option<char> {
+    unicode_names2::character(name).or_else(|| {
+        let c = char_by_name(name)?;
+        (new_name(c).is_some() || c == NEW_IDEOGRAPH).then_some(c)
+    })
+}
+
+/// Every name stored literally, plus the CJK unified ideograph ranges named
+/// algorithmically.
 fn source() -> (StoredNames, Ranges) {
     let mut names = Vec::new();
     let mut cjk: Ranges = Vec::new();
     for c in (0..=0x10FFFFu32).filter_map(char::from_u32) {
-        let Some(name) = unicode_names2::name(c) else {
+        let Some(name) = source_name(c) else {
             continue;
         };
-        let name = name.to_string();
         let cp = c as u32;
         if name.starts_with("CJK UNIFIED IDEOGRAPH-") {
             match cjk.last_mut() {
@@ -193,7 +235,7 @@ fn render(t: &Tables) -> String {
 }
 
 #[test]
-fn verify_committed_tables_match_unicode_names2() {
+fn verify_committed_tables_match_the_name_sources() {
     let t = build();
     if std::env::var_os("MUTSU_UPDATE_NAME_TABLE").is_some() {
         let path = format!(
@@ -216,8 +258,7 @@ fn verify_committed_tables_match_unicode_names2() {
 #[test]
 fn char_name_matches_unicode_names2_for_every_codepoint() {
     for c in (0..=0x10FFFFu32).filter_map(char::from_u32) {
-        let expected = unicode_names2::name(c).map(|n| n.to_string());
-        assert_eq!(char_name(c), expected, "U+{:04X}", c as u32);
+        assert_eq!(char_name(c), source_name(c), "U+{:04X}", c as u32);
     }
 }
 
@@ -227,11 +268,7 @@ fn char_by_name_matches_unicode_names2_for_every_name() {
         let Some(name) = char_name(c) else { continue };
         let loose = name.to_lowercase().replace(' ', "_");
         for query in [name.as_str(), loose.as_str()] {
-            assert_eq!(
-                char_by_name(query),
-                unicode_names2::character(query),
-                "{query}"
-            );
+            assert_eq!(char_by_name(query), source_character(query), "{query}");
         }
     }
 }

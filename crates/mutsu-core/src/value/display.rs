@@ -226,8 +226,9 @@ pub fn user_facing_type_name(name: &str) -> std::borrow::Cow<'_, str> {
 /// of a mixin type naming a lexical role (`C+{R\u{0}<id>}` displays as
 /// `C+{R}`, `C+{R\u{0}<id>,S}` as `C+{R,S}`, and `C\u{0}<id>+{R}` as `C+{R}`
 /// for a lexical class), a lexical type closing a parameter list
-/// (`Associative[Dest\u{0}<id>]` displays as `Associative[Dest]`) and a
-/// definiteness smiley (`Foo\u{0}<id>:D` displays as `Foo:D`).
+/// (`Associative[Dest\u{0}<id>]` displays as `Associative[Dest]`), a
+/// definiteness smiley (`Foo\u{0}<id>:D` displays as `Foo:D`) and the source
+/// type of a coercion (`Foo\u{0}<id>(Int)` displays as `Foo(Int)`).
 // Cost: O(n), n = the segment's length.
 fn strip_site_keys(segment: &str) -> String {
     let Some((short, rest)) = segment.split_once('\u{0}') else {
@@ -237,7 +238,10 @@ fn strip_site_keys(segment: &str) -> String {
     // `parameterized_mixin_role_key`) displays without brackets.
     let short = short.strip_suffix("[]").unwrap_or(short);
     let rest = rest.trim_start_matches(|c: char| c.is_ascii_digit());
-    if rest.starts_with(['[', ']', '}', ',', '+']) {
+    if rest.starts_with(['[', ']', '}', ',', '+', '(', ')'])
+        || rest.starts_with(":D(")
+        || rest.starts_with(":U(")
+    {
         format!("{short}{}", strip_site_keys(rest))
     } else if matches!(rest, ":D" | ":U") {
         format!("{short}{rest}")

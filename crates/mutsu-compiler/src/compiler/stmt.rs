@@ -915,6 +915,11 @@ impl Compiler {
                     },
                 )));
             }
+            Stmt::Expr(Expr::InfixFunc { .. })
+                if self.in_unit_package && crate::parser::stmt_also_is(stmt).is_some() =>
+            {
+                self.compile_unit_package_also(stmt);
+            }
             Stmt::Expr(expr)
                 if !Self::require_has_set(expr)
                     && let Some(symbols) = Self::static_require_import(expr) =>
@@ -2658,20 +2663,6 @@ impl Compiler {
                 } else {
                     name.as_str()
                 };
-                // Compile-time check: assigning a numeric literal to a typed
-                // numeric variable with a mismatched type (e.g. `my Num $n; $n = 42`)
-                // should produce X::Syntax::Number::LiteralType.
-                if matches!(op, AssignOp::Assign)
-                    && let Some(err) = self.check_literal_type_mismatch(effective_name, expr)
-                {
-                    let idx = self.code.add_constant(err);
-                    self.code.emit(OpCode::LoadConst(idx));
-                    self.code.emit(OpCode::Die {
-                        user_throw: false,
-                        list_arg: false,
-                    });
-                    return;
-                }
                 // A genuine `$*x = ...` assignment to a never-declared dynamic var
                 // throws X::Dynamic::NotFound. Only the plain Assign form (not `:=`)
                 // reaches here; param binding / element auto-viv / `my` decls use

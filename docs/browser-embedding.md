@@ -22,8 +22,8 @@ say (^10).grep(* %% 2).sum;
   src="https://cdn.jsdelivr.net/npm/@tokuhirom/mutsu@latest/embed.js"></script>
 ```
 
-Once the package is published, replace `latest` with the version shown on npm
-(for example, `@tokuhirom/mutsu@0.23.0`) so a future release cannot change an
+Replace `latest` with the version shown on npm
+(for example, `@tokuhirom/mutsu@2.0.0`) so a future release cannot change an
 existing example unexpectedly. The component includes an
 editor, Run, Stop and Reset buttons, and an output pane. Ctrl+Enter (Command+Enter on
 macOS) also runs the code.
