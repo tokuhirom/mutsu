@@ -42,6 +42,10 @@ impl Interpreter {
         if !dispatches {
             return None;
         }
+        let resolved_index = (is_positional
+            && crate::vm::vm_var_assign_ops::index_has_code(idx))
+        .then(|| self.resolve_whatever_index_for_target(idx.clone(), Some(object)));
+        let idx = resolved_index.as_ref().unwrap_or(idx);
         if is_positional
             && let Some(result) = self.assign_slice_through_assign_pos(object, idx, val)
         {

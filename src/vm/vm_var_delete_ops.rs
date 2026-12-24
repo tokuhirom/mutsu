@@ -454,7 +454,7 @@ impl Interpreter {
                 };
                 self.call_subscript_code(&data, len)
             } else {
-                idx.clone()
+                self.resolve_whatever_index_for_target(idx.clone(), Some(&target))
             };
             let (primary, secondary) = if matches!(idx.view(), ValueView::Int(_)) {
                 ("DELETE-POS", "DELETE-KEY")

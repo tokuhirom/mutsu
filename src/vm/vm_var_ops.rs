@@ -128,7 +128,7 @@ impl Interpreter {
         }
     }
 
-    fn call_exists_pos(
+    pub(super) fn call_exists_pos(
         &mut self,
         instance: &Value,
         idx: Value,

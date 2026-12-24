@@ -58,6 +58,7 @@ pub(crate) fn has_value_identity(v: &Value) -> bool {
                     | ValueView::Package(_)
                     | ValueView::CustomType(_)
             ) || is_blob(v)
+                || holds_immutable_quanthash(v)
         }
     }
 }
@@ -69,6 +70,14 @@ fn is_blob(v: &Value) -> bool {
     matches!(v.view(), ValueView::Instance { class_name, attributes, .. }
         if crate::value::buf_class_names::is_blob_like_class(class_name.as_str())
             && crate::value::value_buf::buf_len(&attributes).is_some())
+}
+
+/// Whether `v` is an instance of a subclass of `Set`, `Bag` or `Mix`, which
+/// is identified by its elements as they are.
+// Cost: O(1).
+fn holds_immutable_quanthash(v: &Value) -> bool {
+    matches!(v.view(), ValueView::Instance { attributes, .. }
+        if crate::value::which_key::immutable_quanthash_of(&attributes).is_some())
 }
 
 /// The identity of `target`: `ValueObjAt` for a value type (content-keyed),
@@ -278,6 +287,9 @@ pub(crate) fn which_of(target: &Value) -> Value {
         // the code object's payload id, not the pattern text's address
         // (which every evaluation of a literal shares).
         ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) => {
+            runtime::utils::value_which_key(target)
+        }
+        ValueView::Instance { .. } if holds_immutable_quanthash(target) => {
             runtime::utils::value_which_key(target)
         }
         ValueView::Instance { .. } if is_blob(target) => runtime::utils::value_which_key(target),

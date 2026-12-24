@@ -1183,6 +1183,9 @@ impl Interpreter {
     fn resolve_whatever_code_index(&mut self, dim: &Value, target: &Value) -> Option<Value> {
         let len = match target.view() {
             ValueView::Array(items, ..) => items.len() as i64,
+            _ if matches!(dim.view(), ValueView::Sub(_)) => {
+                self.user_at_pos_elems(target).unwrap_or(0)
+            }
             _ => 0,
         };
         if let Some(resolved) = self.eval_whatever_code_index(dim, len) {

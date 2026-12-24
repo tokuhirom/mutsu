@@ -775,7 +775,7 @@ impl Interpreter {
 
     /// Whether `target` is an instance whose class declares its own `AT-POS`.
     // Cost: O(1) registry lookup.
-    fn is_user_at_pos_instance(&mut self, target: &Value) -> bool {
+    pub(super) fn is_user_at_pos_instance(&mut self, target: &Value) -> bool {
         match target.view() {
             ValueView::Instance { class_name, .. } => {
                 self.has_user_method_including_role(class_name.as_str(), "AT-POS")
@@ -788,7 +788,7 @@ impl Interpreter {
     /// index: a `does Sequence` class's is its iterator's (the delegate), any
     /// other is its own `elems` method.
     // Cost: O(n) for a Sequence class (drains its iterator), n = elements; else the method's.
-    fn subscripted_elems(&mut self, target: &Value) -> i64 {
+    pub(super) fn subscripted_elems(&mut self, target: &Value) -> i64 {
         let elems = self
             .try_sequence_role_delegate(target, crate::sym!("elems"), &[])
             .and_then(Result::ok)
@@ -2796,6 +2796,53 @@ impl Interpreter {
                     crate::value::ArrayKind::List,
                 )
             }
+            // An open-ended range on an `is Array` instance reads the elements
+            // it holds.
+            // Cost: O(n), n = elements read.
+            (ValueView::Instance { attributes, .. }, _)
+                if is_positional
+                    && index.is_range()
+                    && attributes.contains_key(crate::symbol::wk::array_storage())
+                    && !self.is_user_at_pos_instance(&target) =>
+            {
+                let elements = attributes
+                    .as_map()
+                    .get(crate::symbol::wk::array_storage())
+                    .map(Value::deref_container)
+                    .unwrap_or(Value::NIL);
+                self.stack.push(elements);
+                self.stack.push(index);
+                return self.exec_index_op_with_positional(is_positional);
+            }
+            // An open-ended range (`$o[1..*]`) on an object with its own
+            // `AT-POS` reads until a position does not exist; `Any`'s
+            // `EXISTS-POS` knows position 0 only.
+            // Cost: O(n) `EXISTS-POS` and `AT-POS` calls, n = positions read.
+            (ValueView::Instance { .. }, _)
+                if is_positional
+                    && index.is_range()
+                    && let Some(start) = range_first_position(&index)
+                    && self.is_user_at_pos_instance(&target) =>
+            {
+                let mut position = start.max(0);
+                let mut results = Vec::new();
+                while self.call_exists_pos(
+                    &target,
+                    Value::int(position),
+                    crate::opcode::SubscriptKind::Positional,
+                )? {
+                    results.push(self.try_compiled_method_or_interpret(
+                        target.clone(),
+                        "AT-POS",
+                        vec![Value::int(position)],
+                    )?);
+                    position += 1;
+                }
+                Value::array_with_kind(
+                    crate::gc::Gc::new(crate::value::ArrayData::new(results)),
+                    crate::value::ArrayKind::List,
+                )
+            }
             // Whatever slice on an `is Array` / `is List` subclass instance
             // (`class MA is Array {}; $m[*]`, `Cro::HTTP::MultiValue is List`).
             // Its elements live in the backing `__mutsu_array_storage`, and `*`
@@ -2843,12 +2890,9 @@ impl Interpreter {
             }
             // A from-the-end index on a richer Positional instance resolves the
             // WhateverCode against `.elems` before dispatching AT-POS. Keep the
-            // `keys` guard in step with the `[*]` arm above: a minimal class that
-            // only supplies AT-POS/elems is still a scalar-like object under
-            // Raku's subscript protocol.
-            // A `WhateverCode` position (`$o[*-1]`) on a user Positional is
-            // computed against its `.elems`, whether the class lists its keys or
-            // only answers AT-POS (Trie's `$t[*-1]`).
+            // `keys` guard in step with the `[*]` arm above. A class with its
+            // own AT-POS (Trie's `$t[*-1]`) need not do Positional: rakudo's
+            // `postcircumfix:<[ ]>` calls `AT-POS(pos(SELF.elems))` on any object.
             (
                 ValueView::Instance {
                     class_name,
@@ -2858,12 +2902,9 @@ impl Interpreter {
                 ValueView::Sub(_),
             ) if is_positional
                 && (attributes.contains_key(crate::symbol::wk::array_storage())
+                    || self.has_user_method_including_role(class_name.as_str(), "AT-POS")
                     || (self.type_matches_value("Positional", &target)
-                        && (self.has_user_method_including_role(class_name.as_str(), "keys")
-                            || self.has_user_method_including_role(
-                                class_name.as_str(),
-                                "AT-POS",
-                            )))
+                        && self.has_user_method_including_role(class_name.as_str(), "keys"))
                     || self.is_iterator_sequence_instance(&target)) =>
             {
                 // A `Sequence` class's `elems` is the delegate's, which reads
@@ -3021,11 +3062,21 @@ impl Interpreter {
                         // A WhateverCode among a Blob/Buf slice's indices
                         // (`$buf[1, *-1]`) resolves against the buffer's
                         // length, as the single-index form does. A nested
-                        // list (`$buf[(1, 0), 0]`) selects a nested list.
-                        ValueView::Sub(_) | ValueView::Array(..) | ValueView::Whatever
+                        // list (`$buf[(1, 0), 0]`) selects a nested list. So
+                        // does an object with its own `AT-POS`.
+                        ValueView::Sub(_)
+                        | ValueView::Array(..)
+                        | ValueView::Whatever
+                        | ValueView::Range(..)
+                        | ValueView::RangeExcl(..)
+                        | ValueView::RangeExclStart(..)
+                        | ValueView::RangeExclBoth(..)
                             if is_positional
-                                && matches!(target.view(), ValueView::Instance { class_name, .. }
-                                    if crate::runtime::utils::is_native_elems_class(class_name.as_str())) =>
+                                && (matches!(target.view(), ValueView::Instance { class_name, .. }
+                                    if crate::runtime::utils::is_native_elems_class(class_name.as_str()))
+                                    || matches!(target.view(), ValueView::Instance { attributes, .. }
+                                        if attributes.contains_key(crate::symbol::wk::array_storage()))
+                                    || self.is_user_at_pos_instance(&target)) =>
                         {
                             self.stack.push(target.clone());
                             self.stack.push(k.clone());
@@ -4555,6 +4606,19 @@ fn int_range_element(range: &Value, start: i64, last: Option<i128>, i: i64) -> V
         }
     }
     Value::int(small)
+}
+
+/// The first integer a Range names, whatever its end is.
+// Cost: O(1).
+fn range_first_position(range: &Value) -> Option<i64> {
+    match range.view() {
+        ValueView::Range(a, _) | ValueView::RangeExcl(a, _) => Some(a),
+        ValueView::RangeExclStart(a, _) | ValueView::RangeExclBoth(a, _) => Some(a + 1),
+        ValueView::GenericRange {
+            start, excl_start, ..
+        } => endpoint_as_exact_i64(start)?.checked_add(i64::from(excl_start)),
+        _ => None,
+    }
 }
 
 /// Extract (start, end, excl_start, excl_end) from a Range value.
