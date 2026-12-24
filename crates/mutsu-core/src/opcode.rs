@@ -15880,9 +15880,10 @@ impl CompiledCode {
     // Cost: O(1).
     pub fn patch_protect_region_body_end(&mut self, idx: usize) {
         let target = self.ops.len() as u32;
-        match &mut self.ops[idx] {
-            OpCode::ProtectRegion { body_end, .. } => *body_end = target,
-            _ => panic!("patch_protect_region_body_end on non-ProtectRegion opcode"),
+        let op = self.ops.get_mut(idx);
+        debug_assert!(matches!(op, Some(OpCode::ProtectRegion { .. })));
+        if let Some(OpCode::ProtectRegion { body_end, .. }) = op {
+            *body_end = target;
         }
     }
 
@@ -15890,9 +15891,10 @@ impl CompiledCode {
     // Cost: O(1).
     pub fn patch_protect_region_end(&mut self, idx: usize) {
         let target = self.ops.len() as u32;
-        match &mut self.ops[idx] {
-            OpCode::ProtectRegion { end, .. } => *end = target,
-            _ => panic!("patch_protect_region_end on non-ProtectRegion opcode"),
+        let op = self.ops.get_mut(idx);
+        debug_assert!(matches!(op, Some(OpCode::ProtectRegion { .. })));
+        if let Some(OpCode::ProtectRegion { end, .. }) = op {
+            *end = target;
         }
     }
 

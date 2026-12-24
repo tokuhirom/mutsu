@@ -20,10 +20,8 @@
 //!   reallocate the vector, so nothing — Rust or JIT-emitted — may cache the
 //!   data pointer across a push. The JIT reloads it per access already
 //!   (`vm_jit_tier_b`'s GetLocal fast path), which is what makes this cheap.
-//! - **An enclosing frame is reached only through its base**, with
-//!   [`Locals::frame_slots`], which stops at the executing frame's base. Reading
-//!   past a lower frame's length must not silently reach into the frame above
-//!   it.
+//! - **An enclosing frame is reached only through its base**, and a read stops
+//!   at the base of the frame above it.
 //!
 //! GC roots must visit [`Locals::all_slots`], not the `Deref` window: the window
 //! is one frame, and every frame below it holds live values too.
