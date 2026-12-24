@@ -715,15 +715,6 @@ impl<'ast> Visit<'ast> for NestedDeclNames<'ast> {
     fn visit_regex_node(&mut self, _node: &'ast RegexNode) {}
 }
 
-/// Where the statements at the own level of a package body are compiled.
-#[derive(Clone, Copy)]
-pub(super) struct PackageBodyLevel {
-    /// `local_scopes.len()` there.
-    scopes: usize,
-    /// How many of those scopes, the innermost ones, are the body's.
-    own: usize,
-}
-
 /// Collects the parameters of the loops and branches of a statement that run in
 /// the statement's own chunk (`for @a -> $x`, `if $a -> $x`).
 #[derive(Default)]
@@ -801,23 +792,20 @@ impl super::Compiler {
     /// statements follow, or, with `in_try`, the one the region of the body's
     /// `CATCH` is about to open. Returns the level noted before.
     // Cost: O(1).
-    pub(super) fn enter_package_body_level(&mut self, in_try: bool) -> Option<PackageBodyLevel> {
+    pub(super) fn enter_package_body_level(&mut self, in_try: bool) -> Option<usize> {
         let scopes = self.local_scopes.len();
-        self.package_body_level.replace(PackageBodyLevel {
-            scopes: scopes + usize::from(in_try),
-            own: 1 + usize::from(in_try),
-        })
+        self.package_body_level
+            .replace(scopes + usize::from(in_try))
     }
 
     /// When `stmt` is a statement of a package body, at its own level, and a
-    /// scope inside it declares a variable of the body again: emit the
-    /// `OpCode::ShadowedBodySlots` that publishes the body's. Returns its
+    /// scope inside it declares a variable of the body, or of a scope around it,
+    /// again: emit the `OpCode::ShadowedBodySlots` that publishes that. Returns its
     /// slots constant, for the op after the statement. A file's routines
     /// capture their variables instead (`vm_register_sub_ops.rs`).
     // Cost: O(n), n = size of `stmt`, in a package body; O(1) elsewhere.
     pub(super) fn publish_slots_stmt_shadows(&mut self, stmt: &Stmt) -> Option<u32> {
-        let level = self.package_body_level?;
-        if level.scopes != self.local_scopes.len()
+        if self.package_body_level != Some(self.local_scopes.len())
             || self.current_package == "GLOBAL"
             || is_scope_declaration(stmt)
         {
@@ -828,11 +816,11 @@ impl super::Compiler {
         params.visit_stmt(stmt);
         params.0.retain(|name| !names.contains(name));
         names.extend(params.0);
-        let own = &self.local_scopes[level.scopes.saturating_sub(level.own)..];
         let slots: Vec<Value> = names
             .into_iter()
             .filter(|name| {
-                own.iter()
+                self.local_scopes
+                    .iter()
                     .rev()
                     .find(|scope| scope.declares(name))
                     .is_some_and(|scope| !scope.declares_our(name))
