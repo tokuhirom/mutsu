@@ -728,7 +728,11 @@ impl Interpreter {
                     // user-defined numeric types work (e.g. `[*] CustomNumify.new`).
                     // A Range's number is how many elements it has.
                     let elem = if list[0].is_range() {
-                        self.call_method_with_values(list[0].clone(), "Numeric", Vec::new())?
+                        self.try_compiled_method_or_interpret(
+                            list[0].clone(),
+                            "Numeric",
+                            Vec::new(),
+                        )?
                     } else {
                         self.coerce_numeric_bridge_value(list[0].clone())?
                     };
