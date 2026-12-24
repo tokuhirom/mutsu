@@ -305,8 +305,6 @@ impl Compiler {
         let param_defs: &[crate::ast::ParamDef] =
             resolved_param_defs.as_deref().unwrap_or(param_defs);
         self.attach_param_chunks(param_defs, name);
-        let hoisted_enter_body = Self::hoist_enter_phaser_exprs(body);
-        let body: &[Stmt] = hoisted_enter_body.as_deref().unwrap_or(body);
         // Only a spec the parser can classify sinks the body here; an
         // undecidable one keeps the value for the runtime to decide (#11706).
         let sink_last_expr = return_type
@@ -1654,8 +1652,6 @@ impl Compiler {
             definite_return_marks_nested,
         } = kind;
         self.attach_param_chunks(param_defs, "<anon>");
-        let hoisted_enter_body = Self::hoist_enter_phaser_exprs(body);
-        let body: &[Stmt] = hoisted_enter_body.as_deref().unwrap_or(body);
         let mut sub_compiler = Compiler::new();
         self.nest_closure_static_info(&mut sub_compiler);
         // A closure nested in a fatal scope fatalizes its call results too,

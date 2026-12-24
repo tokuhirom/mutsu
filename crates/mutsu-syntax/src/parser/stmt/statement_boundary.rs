@@ -75,6 +75,26 @@ pub(super) fn missing_block_separator(rest: &str) -> PError {
     )
 }
 
+/// The error for a comma after the statement `consumed`, which `rest` follows,
+/// when the statement is no term a list could go on from: a control statement
+/// ending in its block, or an `also` one.
+// Cost: O(1).
+pub(super) fn comma_after_statement(consumed: &str, rest: &str) -> Option<PError> {
+    const CONTROL: [&str; 15] = [
+        "if", "unless", "with", "without", "while", "until", "for", "loop", "repeat", "given",
+        "when", "default", "whenever", "CATCH", "CONTROL",
+    ];
+    let starts_with = |word: &&str| super::keyword(word, consumed).is_some();
+    if starts_with(&"also") {
+        return Some(PError::fatal_at(
+            "X::Syntax::Confused: Confused".to_string(),
+            rest,
+        ));
+    }
+    (consumed.ends_with('}') && CONTROL.iter().any(starts_with))
+        .then(|| missing_block_separator(rest))
+}
+
 /// A `sub` declaration statement that an infix or a method call continues on
 /// the same line (`sub f { } + 1`, `sub f { }.name`) is an expression whose
 /// term is the `Sub`, as rakudo parses it (#22962). The statement re-parses as

@@ -23,7 +23,8 @@ pub struct NumeralError {
 }
 
 /// The number `text` stands for; blanks around it do not count, and a text of
-/// blanks only is `0`.
+/// blanks only is `0`. A vulgar fraction (`½`) is a number when it is the whole
+/// text.
 // Cost: O(n) for a number of up to 18 digits, else O(n^2) in its digits.
 pub fn parse_numeral(text: &str) -> Result<Literal, NumeralError> {
     let body = text.trim_end();
@@ -34,7 +35,7 @@ pub fn parse_numeral(text: &str) -> Result<Literal, NumeralError> {
     if let Some(number) = short_decimal(&body[start..]) {
         return Ok(number);
     }
-    if let Some((n, d)) = crate::ucd::numeric::vulgar_fraction_word(&body[start..]) {
+    if let Some((n, d)) = crate::ucd::numeric::vulgar_fraction_word(text) {
         return Ok(Literal::rat(n, d));
     }
     let mut reader = Reader {
@@ -48,6 +49,14 @@ pub fn parse_numeral(text: &str) -> Result<Literal, NumeralError> {
             pos: text[..reader.pos].chars().count(),
             reason,
         })
+}
+
+/// `text` with the decimal digits of every script written as ASCII ones.
+// Cost: O(n), n = chars of `text`.
+pub fn ascii_digits(text: &str) -> String {
+    text.chars()
+        .map(|c| crate::ucd::numeric::unicode_decimal_digit_ascii(c).unwrap_or(c))
+        .collect()
 }
 
 /// The value of one digit of any radix: a decimal digit of any script, or a

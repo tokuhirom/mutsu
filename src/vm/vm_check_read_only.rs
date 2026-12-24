@@ -141,7 +141,7 @@ impl Interpreter {
                     // A sigilless name bound to a mutable Array/Hash assigns
                     // into it (see `vm_sigilless_aggregate_store`).
                     if kind == crate::ast::ReadonlyKind::ImmutableValue
-                        && Self::is_sigilless_assignable_aggregate(&bound.deref_container())
+                        && Self::sigilless_store_goes_into(&bound.deref_container())
                     {
                         self.sigilless_store_context().set(true);
                         return Ok(());
@@ -158,7 +158,11 @@ impl Interpreter {
         // hit) is the cold path.
         if !binding_decided_writable && self.lexicals.is_readonly_sym(code.const_sym(name_idx)) {
             let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
-            if self.whole_store_decided_by_value(name, code.const_sym(name_idx)) {
+            if self.whole_store_decided_by_value(name, code.const_sym(name_idx))
+                || self
+                    .bound_positional_store_holder(code, name, code.const_sym(name_idx))
+                    .is_some()
+            {
                 return Ok(());
             }
             // A term that IS its value (`constant term:<$x> =

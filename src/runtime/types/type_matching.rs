@@ -424,7 +424,7 @@ impl Interpreter {
             let (base, smiley) = crate::runtime::types::strip_type_smiley(constraint);
             // Pinned (#23111): what follows must not read the short name again.
             if let Some(own) = self.package_type_behind_lexical(base) {
-                return Some(format!("CORE::{own}{}", smiley.unwrap_or("")));
+                return Some(pinned_type_name(own, smiley));
             }
             // A measured RakuAST name nobody declared is not an alias, a
             // relative compound name or a published head: Raku cannot bind a
@@ -1131,7 +1131,11 @@ impl Interpreter {
         // (#23445): the short name is not to be read in this scope again.
         let (spelled, smiley) = crate::runtime::types::strip_type_smiley(constraint);
         if let Some(own) = self.package_type_behind_lexical(spelled) {
-            let own = format!("{own}{}", smiley.unwrap_or(""));
+            let text = format!("{own}{}", smiley.unwrap_or(""));
+            if own.as_str().contains('\u{0}') {
+                return self.type_matches_value_unviewed_why(&text, value, why);
+            }
+            let own = text;
             self.types.core_pin_depth += 1;
             let matched = self.type_matches_value_unviewed_why(&own, value, why);
             self.types.core_pin_depth -= 1;

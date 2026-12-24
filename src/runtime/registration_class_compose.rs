@@ -208,7 +208,13 @@ impl Interpreter {
             let resolved_role = if core_grammar_parent || mixin_base_pun {
                 None
             } else {
-                if crate::runtime::role_plain_pun::plain_role_pun_source(cx.name) == Some(parent.as_str()) {
+                // A role written through its package is that very one, also
+                // behind a `my role` of its name (`does GLOBAL::Q`, #23541).
+                let pinned = (parent.starts_with("GLOBAL::") || parent.starts_with("CORE::"))
+                    && self.types.registry().roles.contains_key(base_role_name);
+                if pinned
+                    || crate::runtime::role_plain_pun::plain_role_pun_source(cx.name) == Some(parent.as_str())
+                {
                     // A pun composes exactly its role (#18233).
                     self.resolve_role_candidate_named(&resolved_parent_name, pre_args.as_deref())?
                 } else {

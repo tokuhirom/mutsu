@@ -1023,6 +1023,9 @@ impl Interpreter {
         } else {
             target
         };
+        if let Some(result) = self.call_coercion_type(&target, &args) {
+            return result;
+        }
         // A routine a trait composed a CALL-ME role into is called through
         // that role, whichever code object of it is called (ADR-11827).
         if let Some(current) = self.routine_call_me_view(&target) {

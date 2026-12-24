@@ -44,6 +44,9 @@ impl Interpreter {
             };
             // :N() requires string arguments; non-string throws X::Numeric::Confused
             let Some(text) = text else {
+                if !crate::runtime::types::value_is_defined(arg) {
+                    return Err(no_unbase_candidate(arg));
+                }
                 return Err(no_unbase_string(&radix, arg));
             };
             // A malformed body is a soft `X::Str::Numeric` Failure, not a throw:
@@ -159,6 +162,24 @@ fn unbase(text: &str, radix: &num_bigint::BigInt) -> Value {
     };
     crate::value::str_numeric::parse_raku_str_to_numeric(&source)
         .unwrap_or_else(|| crate::builtins::methods_0arg::str_numeric_failure(&source))
+}
+
+/// The dispatch failure of `:16(Str)`: neither candidate takes a type object.
+// Cost: O(1).
+fn no_unbase_candidate(value: &Value) -> RuntimeError {
+    let message = format!(
+        "Cannot resolve caller UNBASE(Int:D, {}:U); none of these signatures matches:\n    \
+         (Int:D $base, Any:D $num)\n    (Int:D $base, Str:D $str --> Numeric:D)",
+        crate::value::types::what_type_name(value)
+    );
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert("message".to_string(), Value::str(message.clone()));
+    let mut err = RuntimeError::new(message);
+    err.exception = Some(Box::new(Value::make_instance(
+        crate::sym!("X::Multi::NoMatch"),
+        attrs,
+    )));
+    err
 }
 
 /// The `X::Numeric::Confused` of `:16(12)`: the call reads a string, and a

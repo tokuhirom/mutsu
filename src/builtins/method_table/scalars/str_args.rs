@@ -202,8 +202,7 @@ fn uni_encode(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
     }
 }
 
-/// Rakudo's `Str.parse-base` candidates, as its `X::Multi::NoMatch` lists them
-/// (the `"camel"` and `"beer"` ones are an easter egg mutsu does not answer).
+/// Rakudo's `Str.parse-base` candidates, as its `X::Multi::NoMatch` lists them.
 const PARSE_BASE_CANDIDATES: [&str; 3] = [
     "(Str:D $:: Int:D $radix, *%_ --> Numeric:D)",
     "(Str:D $:: \"camel\", *%_ --> Int:D)",
@@ -211,8 +210,8 @@ const PARSE_BASE_CANDIDATES: [&str; 3] = [
 ];
 
 /// `Str.parse-base($radix)`: the number the string spells in that radix.
-/// Rakudo's only candidate takes an `Int:D` radix, so any other radix is
-/// `X::Multi::NoMatch`; a big `Int` takes the cascades.
+/// The radix is an `Int:D`, or the name of a binary notation (`"camel"`,
+/// `"beer"`); any other is `X::Multi::NoMatch`.
 // Cost: see `parse_base` (src/builtins/parse_base.rs).
 pub(crate) fn parse_base(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     // An `IntStr` is an `Int`: its number is the radix.
@@ -227,7 +226,19 @@ pub(crate) fn parse_base(target: &Value, args: &[Value]) -> Option<Result<Value,
     let invocant_concrete = !matches!(target.view(), ValueView::Package(_));
     let radix = match radix_arg.view() {
         ValueView::Int(radix) if invocant_concrete => radix,
-        ValueView::BigInt(_) if invocant_concrete => return None,
+        ValueView::BigInt(radix) if invocant_concrete => {
+            return Some(Ok(crate::builtins::parse_base::big_radix_out_of_range(
+                &radix,
+            )));
+        }
+        ValueView::Str(name)
+            if invocant_concrete
+                && let Some(digits) = crate::builtins::parse_base::named_binary_digits(&name) =>
+        {
+            return Some(with_str(target, |s| {
+                Ok(crate::builtins::parse_base::parse_named_binary(s, digits))
+            }));
+        }
         _ => {
             let arg_type = match args[0].view() {
                 ValueView::Package(_) | ValueView::Instance { .. } | ValueView::Mixin(..) => {

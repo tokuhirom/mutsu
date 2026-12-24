@@ -57,11 +57,11 @@ pub fn words_atom_expr(string: Expr, allomorphic: bool) -> Expr {
 
 /// The expression a word quote with the given `words` evaluates to: a list,
 /// except that a `val` quote of one word is the word itself (it may be one
-/// allomorph).
+/// allomorph), and so is the pair of a quote that holds one colonpair.
 // Cost: O(w), w = words.
 pub fn lower_word_list(items: Vec<WordItem>, val: bool) -> Expr {
     let mut items: Vec<Expr> = items.into_iter().map(lower_item).collect();
-    if val && items.len() == 1 {
+    if items.len() == 1 && (val || is_colonpair_word(&items[0])) {
         return items.remove(0);
     }
     Expr::Call {
@@ -69,6 +69,12 @@ pub fn lower_word_list(items: Vec<WordItem>, val: bool) -> Expr {
         args: items,
         listop: false,
     }
+}
+
+/// Whether `item` is what `colonpair_word` makes of a colonpair: `:a.item`.
+// Cost: O(1).
+fn is_colonpair_word(item: &Expr) -> bool {
+    matches!(item, Expr::MethodCall { name, args, .. } if name.as_str() == "item" && args.is_empty())
 }
 
 // Cost: O(n), n = parts of the word.

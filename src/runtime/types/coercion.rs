@@ -297,6 +297,11 @@ impl Interpreter {
         if let ValueView::Package(class_name) = value.view()
             && let Some(method) = self.user_coercion_method(class_name.as_str(), base_target)
         {
+            // One that is of the target type already is the answer itself:
+            // `Kid(Co)` given `Kid` calls no `method Kid` it inherits.
+            if !target.ends_with(":D") && self.matches_coercion_target(base_target, &value) {
+                return Ok(value);
+            }
             let coerced = self.call_coercion_method(value.clone(), &method)?;
             return self.checked_coercion(base_target, target, &value, &method, coerced);
         }
