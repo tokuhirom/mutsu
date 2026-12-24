@@ -31,6 +31,8 @@ impl Interpreter {
                 crate::qualified::qualified(package, rest)
             };
             (crate::qualified::package_ancestors(rest).last()?, own)
+        } else if let Some(member) = self.member_of_lexical_type(name) {
+            return Some(member);
         } else if in_global {
             return None;
         } else {
@@ -48,5 +50,33 @@ impl Interpreter {
         let hidden = self.env.get(head).is_some_and(hides)
             || self.term_binding(head).as_ref().is_some_and(hides);
         (hidden && self.has_type_direct(own.as_str())).then_some(own)
+    }
+
+    /// The registered name of `A::B` where `A` is a lexical type (`my class
+    /// A { class B { } }`), which has a storage name of its own: the plain
+    /// spelling is the member of another `A`.
+    // Cost: O(n), n = length of `name`, plus hashed probes.
+    fn member_of_lexical_type(&self, name: &str) -> Option<Symbol> {
+        let (head, rest) = name.split_once("::")?;
+        let ValueView::Package(owner) = self.env.get(head)?.view() else {
+            return None;
+        };
+        if !owner.as_str().contains('\u{0}') {
+            return None;
+        }
+        let member = crate::qualified::qualified(owner, Symbol::intern(rest));
+        self.has_type_direct(member.as_str()).then_some(member)
+    }
+}
+
+/// The spelling of the registered type `own` that no scope reads again: a
+/// storage name (`A\0<id>::B`) is one already, any other name is pinned.
+// Cost: O(n), n = length of the name.
+pub(crate) fn pinned_type_name(own: Symbol, smiley: Option<&str>) -> String {
+    let smiley = smiley.unwrap_or("");
+    if own.as_str().contains('\u{0}') {
+        format!("{own}{smiley}")
+    } else {
+        format!("CORE::{own}{smiley}")
     }
 }

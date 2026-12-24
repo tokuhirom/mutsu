@@ -1033,7 +1033,7 @@ impl Interpreter {
             None => self.unknown_scope_names(&facts.scope_name_candidates),
             Some(name) => {
                 let sym = Symbol::intern(name);
-                let known = self.env.contains_key(name)
+                let known = self.binds_beyond_require_stub(name)
                     || self.has_type(name)
                     || Self::is_builtin_type(name);
                 if crate::qualified::is_qualified(sym) || known {

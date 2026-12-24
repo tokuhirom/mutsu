@@ -88,10 +88,27 @@ impl Interpreter {
         if super::slang_host::in_hook() {
             return Ok(());
         }
+        // Code of a package that calls `EVAL` hands its own variables on.
+        if self.current_package_is_global_name() && !self.env.contains_key("?CLASS") {
+            Self::check_scope_variables(stmts)?;
+        }
         match super::eval_var_scan::first_undeclared_var(self, stmts) {
             Some(found) => Err(undeclared_var_error(found)),
             None => Ok(()),
         }
+    }
+
+    /// Reject a `$?MODULE`, `$?CLASS` or `$?ROLE` with no module, class or
+    /// role around it (#23566).
+    // Cost: O(n), n = size of the unit's AST.
+    pub(crate) fn check_scope_variables(stmts: &[Stmt]) -> Result<(), RuntimeError> {
+        let Some(symbol) = crate::compiler::undeclared_scope_variable(stmts) else {
+            return Ok(());
+        };
+        let (sigil, name) = symbol.split_at(1);
+        let mut err = undeclared_var_error((sigil, name.to_string(), Vec::new()));
+        err.set_code(Some(crate::value::RuntimeErrorCode::ParseGeneric));
+        Err(err)
     }
 
     /// Reject a `:=` whose target is a lexical of the scope around the

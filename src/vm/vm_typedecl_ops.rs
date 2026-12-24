@@ -572,6 +572,14 @@ impl Interpreter {
                 if crate::runtime::types::is_builtin_role_name(p) && own_name() {
                     return p.to_string();
                 }
+                // The plain name of a role behind a `my role` of its spelling
+                // would read as the lexical one again when it is composed.
+                if !crate::qualified::is_qualified_str(&mapped)
+                    && mapped != p
+                    && this.package_type_behind_lexical(p).is_some()
+                {
+                    return format!("GLOBAL::{mapped}");
+                }
                 mapped
             };
             let written_roles = does_parents;

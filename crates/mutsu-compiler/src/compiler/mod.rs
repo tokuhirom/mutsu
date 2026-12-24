@@ -1227,7 +1227,7 @@ mod type_redeclaration;
 mod will_complain;
 pub use core_named_types::make_core_named_types_lexical;
 pub use hoist_nested_types::nested_type_decls;
-pub use module_variable::resolve_module_variable;
+pub use module_variable::{resolve_module_variable, undeclared_scope_variable};
 pub use package_runtime_body::CLASS_LEXICAL;
 pub(crate) mod late_writes;
 mod param_chunks;

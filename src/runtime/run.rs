@@ -809,7 +809,8 @@ impl Interpreter {
         // reorder below moves BEGIN-time declarations (a `sub`, a `class`)
         // to the head, ahead of the lexicals they use. Its verdict is
         // reported with the other CHECK-time ones below.
-        let forward_vars = self.check_routine_forward_vars(&body_main);
+        let forward_vars = Self::check_scope_variables(&body_main)
+            .and_then(|()| self.check_routine_forward_vars(&body_main));
         // So does the check of the types its declarations name.
         let undeclared_types = self.check_mainline_undeclared_types(&body_main);
         let prologue_len = crate::runtime::phasers::reorder_phasers(&mut body_main);

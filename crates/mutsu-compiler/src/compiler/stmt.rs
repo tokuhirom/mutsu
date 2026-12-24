@@ -5636,6 +5636,7 @@ impl Compiler {
                 // (#18217), as for a `my enum`.
                 self.code.my_declared_sym.insert(*name);
                 self.note_block_lexical_subset(*name);
+                self.record_block_lexical_type_decl(*name);
                 self.emit_register_subset(stmt.clone())
             }
             Stmt::SubsetDecl { .. } => self.emit_register_subset(stmt.clone()),
