@@ -73,6 +73,12 @@ impl Interpreter {
         // A `but`-mixed Str keeps its mixin: the splice rewrites the string,
         // not the roles the value does (`"abc" but R` stays `Str+{R}`).
         let result = match target.view() {
+            // An allomorph's string half is what the splice replaced.
+            ValueView::Mixin(inner, mixins)
+                if crate::value::types::allomorph_type_name(inner, mixins).is_some() =>
+            {
+                Value::str(new_str)
+            }
             ValueView::Mixin(_, mixins) => {
                 Value::mixin_parts(
                     std::sync::Arc::new(Value::str(new_str)),

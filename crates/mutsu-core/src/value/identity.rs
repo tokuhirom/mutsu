@@ -303,6 +303,15 @@ pub fn values_identical(left: &Value, right: &Value) -> bool {
             {
                 // A Version subclass is a value type, like Version itself.
                 value_which_key(left) == value_which_key(right)
+            } else if a_name == b_name
+                && crate::value::buf_class_names::is_blob_like_class(a_name)
+                && let (Some(a_bytes), Some(b_bytes)) = (
+                    crate::value::value_buf::buf_raw_bytes(&a_attrs),
+                    crate::value::value_buf::buf_raw_bytes(&b_attrs),
+                )
+            {
+                // A Blob is a value type, identified by its content.
+                a_id == b_id || a_bytes == b_bytes
             } else if a_name == b_name && matches!(a_name, "Date" | "DateTime") {
                 // Date and DateTime are value types: their native WHICH is
                 // derived from the calendar value, not the allocated instance.
