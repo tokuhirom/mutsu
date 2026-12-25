@@ -99,7 +99,7 @@ impl Interpreter {
             // `.list` of a not-yet-run `.map`/`.grep` is a List that reifies
             // as it is read (#21063): read it whole before walking it.
             if let ValueView::Seq(body) = value.view()
-                && let Err(e) = self.reify_seq_body(&body)
+                && let Err(e) = self.pull_seq_body(&body)
             {
                 self.park_regex_code_error(e);
                 return None;

@@ -260,7 +260,7 @@ impl Interpreter {
         topic: ClosureTopic,
         compiled_fns: &CompiledFns,
     ) -> Result<Value, RuntimeError> {
-        let unit = self.io.unit_of_source_sym(data.source_file_sym());
+        let unit = self.io.unit_of_source_sym(data.source_file);
         let saved_unit = std::mem::replace(&mut self.current_unit, unit);
         // The body's `exec_one` points `current_code` at `cc`, which the
         // caller may free as soon as this returns (a `where * > 3` WhateverCode
@@ -810,7 +810,7 @@ impl Interpreter {
         let routine_base = self.routine_stack_len();
         let call_line = self.current_source_line();
         let call_file = self.executing_source_file_sym();
-        let def_file = data.source_file_sym();
+        let def_file = data.source_file;
         if cc.is_pointy_block || data.is_bare_block {
             // Bare blocks and pointy blocks are NOT routine boundaries.
             // Push a marker name so &?ROUTINE skips them and finds the

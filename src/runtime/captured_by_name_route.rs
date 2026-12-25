@@ -129,7 +129,7 @@ impl Interpreter {
         if self.module.operator_has_import_scope(name)
             && let Some(unit) = candidates.first().and_then(|c| match c.view() {
                 ValueView::Sub(d) => {
-                    Some(self.io.unit_of_source(d.source_file.as_deref()))
+                    Some(self.io.unit_of_source_sym(d.source_file))
                 }
                 _ => None,
             })

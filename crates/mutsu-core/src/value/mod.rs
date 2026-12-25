@@ -2063,8 +2063,10 @@ pub struct SubData {
     pub is_decl_expr_thunk: bool,
     /// Source line number (1-based) where this block/sub was defined.
     pub source_line: Option<u32>,
-    /// Source file path where this block/sub was defined.
-    pub source_file: Option<String>,
+    /// Source file path where this block/sub was defined (`None` = the main
+    /// script). A symbol, because every closure creation records it and every
+    /// closure call puts it on the routine frame it pushes (#8302, #23858).
+    pub source_file: Option<Symbol>,
     /// Free variables that were declared in an enclosing *loop body* when this
     /// closure was created (see `VM::loop_local_vars`). Each loop iteration is a
     /// fresh binding, so at call time these names are read from this closure's own
@@ -2116,16 +2118,6 @@ pub struct SubData {
     /// Lazily-built [`ParamNameSyms`] for this code object — see
     /// [`SubData::param_name_syms`].
     pub param_name_syms_cache: std::sync::OnceLock<Arc<ParamNameSyms>>,
-    /// Lazily-interned [`Self::source_file`] — see [`SubData::source_file_sym`].
-    /// Mirrors `CompiledFunction::source_file_sym_cache`.
-    ///
-    /// Both caches memoize a pure function of fields that are immutable once a
-    /// code object is shared. A construction site that assigns `source_file`,
-    /// `params` or `param_defs` *after* `Self::new_code_object` — notably
-    /// `sub_with_source_file`, which clones a `SubData` to stamp a `whenever`
-    /// body's defining file — must re-arm the matching cache, exactly as
-    /// `CompiledFunction::stamp_source_file` does.
-    pub source_file_sym_cache: std::sync::OnceLock<Option<Symbol>>,
     /// Set on a closure clone whose body declares `state` variables: those
     /// live in the interpreter's store keyed by this clone's `id`, and the
     /// guard (shared by every Rust-level copy of this `SubData`) reports the
@@ -2455,16 +2447,6 @@ impl SubData {
                 light_call_legacy,
             })
         })
-    }
-
-    /// The declaring source file as a `Symbol` (`None` = the main script),
-    /// interned once per code object. Every closure call records it on the
-    /// routine frame it pushes, so interning the path string per call was pure
-    /// waste (#8302). Mirrors `CompiledFunction::source_file_sym`.
-    pub fn source_file_sym(&self) -> Option<Symbol> {
-        *self
-            .source_file_sym_cache
-            .get_or_init(|| self.source_file.as_deref().map(Symbol::intern))
     }
 
     /// Whether this is a routine or a block, as its signature's untyped

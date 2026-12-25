@@ -280,7 +280,7 @@ impl Interpreter {
         self.stack.truncate(keep);
         // The closure entry's own unit switch (`call_compiled_closure_with_topic`)
         // and `use fatal` scope (`call_compiled_closure_at`).
-        let unit = self.io.unit_of_source_sym(data.source_file_sym());
+        let unit = self.io.unit_of_source_sym(data.source_file);
         let saved_unit = std::mem::replace(&mut self.current_unit, unit);
         let mut guard = crate::vm::vm_call_state_guard::PragmaGuard::new(self);
         guard.module.fatal_mode = data.captured_fatal_mode;
@@ -685,7 +685,7 @@ impl Interpreter {
             frame_name,
             self.current_source_line(),
             self.executing_source_file_sym(),
-            data.source_file_sym(),
+            data.source_file,
         );
         self.attach_closure_fixtures(data);
 

@@ -273,7 +273,7 @@ impl Interpreter {
                                 self.reify_seq_body_prefix(&body, i as usize + 1)?;
                             }
                             _ => {
-                                self.reify_seq_body(&body)?;
+                                self.pull_seq_body(&body)?;
                             }
                         }
                     }

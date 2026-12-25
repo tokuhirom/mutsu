@@ -358,7 +358,7 @@ impl Interpreter {
             .peek_io_lines_parts()
             .is_some_and(|(handle, _, _)| self.is_seq_private_handle(&handle));
         if !body.has_prefix_source() || private_io {
-            self.reify_seq_body(body)?;
+            self.pull_seq_body(body)?;
             return Ok(());
         }
         body.pull_prefix(needed, |handle, words, count| {
@@ -382,6 +382,14 @@ impl Interpreter {
             .to_vec())
     }
 
+    /// [`Self::reify_seq_body`] for a caller that reads the elements from
+    /// `body` afterwards, or not at all: they are not copied out.
+    // Cost: O(1) once pulled; otherwise the pull of the source.
+    pub(crate) fn pull_seq_body(&mut self, body: &Arc<SeqBody>) -> Result<(), RuntimeError> {
+        body.reify(|source, out| self.pull_seq_source_listing(source, out))
+            .map(|_| ())
+    }
+
     /// Pull every List that reifies as it is read (`$seq.list`, #21063) in
     /// `value`, itself or nested in lists, so that a pure walk over it sees
     /// the elements. The Lists keep what they pulled.
@@ -396,7 +404,7 @@ impl Interpreter {
         if value.is_unread_list()
             && let ValueView::Seq(body) = value.view()
         {
-            self.reify_seq_body(&body)?;
+            self.pull_seq_body(&body)?;
         }
         for item in value.as_list_items().unwrap_or_default().to_vec() {
             self.reify_unread_lists(&item)?;
@@ -425,7 +433,7 @@ impl Interpreter {
             }
             _ => return Ok(index),
         };
-        self.reify_seq_body(&body)?;
+        self.pull_seq_body(&body)?;
         let list = Value::array_arc(body.to_vec());
         // The same object under another representation: an object hash keys it
         // by `.WHICH`.
@@ -612,7 +620,7 @@ impl Interpreter {
             && body.is_map_grep_source()
         {
             let body = Arc::clone(&body);
-            self.reify_seq_body(&body)?;
+            self.pull_seq_body(&body)?;
         }
         Ok(())
     }
@@ -1225,7 +1233,7 @@ impl Interpreter {
         if pull_one {
             body.reify(|source, out| self.pull_seq_source(source, out))?;
         } else {
-            self.reify_seq_body(&body)?;
+            self.pull_seq_body(&body)?;
         }
         Ok(target)
     }
@@ -1258,7 +1266,7 @@ impl Interpreter {
             .and_then(crate::vm::vm_var_index_ops::seq_subscript_needed_count)
         {
             Some(needed) => self.reify_seq_body_prefix(&body, needed),
-            None => self.reify_seq_body(&body).map(|_| ()),
+            None => self.pull_seq_body(&body),
         }
     }
 
