@@ -146,6 +146,7 @@ impl Interpreter {
                     if let Some(qv) = self
                         .get_our_var(&qualified)
                         .or_else(|| self.env.get(&qualified).cloned())
+                        .filter(|v| !binds_own_type(&qualified, v))
                     {
                         return Some((bare, qv));
                     }
@@ -206,6 +207,7 @@ impl Interpreter {
             let Some(value) = self
                 .get_our_var(&qualified)
                 .or_else(|| self.env.get(&qualified).cloned())
+                .filter(|v| !binds_own_type(&qualified, v))
             else {
                 continue;
             };
@@ -345,10 +347,20 @@ impl Interpreter {
         // The type-only key (`lexical_type_key`) a `my role`/`my class` in the
         // body also bound belongs to the body as well: left behind it stays in
         // every copy of the loading program's frame (#14331).
-        let nested_type_keys: Vec<String> = nested_short_names
+        // Found by the key itself: the bare name may be a scalar's (#24180).
+        let nested_type_keys: Vec<String> = self
+            .env
             .iter()
-            .map(|bare| crate::term_names::lexical_type_key(bare))
-            .filter(|key| self.env.get(key.as_str()).is_some())
+            .filter_map(|(k, v)| {
+                let key = k.as_str();
+                let bare = key.strip_prefix(crate::term_names::LEXICAL_TYPE_PREFIX)?;
+                let ValueView::Package(ty) = v.view() else {
+                    return None;
+                };
+                let source = ty.as_str().split('\u{0}').next()?;
+                (source == crate::qualified::qualified_text(name, bare).as_str())
+                    .then(|| key.to_string())
+            })
             .collect();
         for bare in nested_short_names
             .into_iter()
@@ -527,6 +539,18 @@ impl Interpreter {
 /// under this package (a `where` regex's `<?{ $/ }>` in a class-scoped `subset`).
 pub(crate) fn is_match_state_name(name: &str) -> bool {
     name == "/" || name == "\u{a2}" || (!name.is_empty() && name.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Whether `value`, found under the package-qualified name `qualified`, is
+/// the type a package body declares under that name. A variable of the same
+/// name in the body is another thing (#24180).
+// Cost: O(n), n = length of the names.
+pub(crate) fn binds_own_type(qualified: &str, value: &Value) -> bool {
+    matches!(value.view(), ValueView::Package(ty) if ty.with_str(|ty| {
+        let source = ty.split('\u{0}').next().unwrap_or(ty);
+        source == qualified
+            || crate::qualified::unqualified_part(Symbol::intern(qualified)).as_str() == source
+    }))
 }
 
 /// The value a class or role body's static `bare` is stored under in

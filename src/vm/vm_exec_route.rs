@@ -419,6 +419,8 @@ impl Interpreter {
             | OpCode::FirstPhaser { .. }
             | OpCode::GetHookExport { .. }
             | OpCode::GetImportedVar { .. }
+            | OpCode::PushScalarBesideType(..)
+            | OpCode::PopScalarBesideType { .. }
             | OpCode::ImportModule { .. }
             | OpCode::ImportScope { .. }
             | OpCode::IndexAssignGeneric { .. }

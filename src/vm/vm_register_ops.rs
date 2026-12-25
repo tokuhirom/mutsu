@@ -13,6 +13,26 @@ pub(super) fn captures_pop(
     captures.get(&key).and_then(|envs| envs.borrow_mut().pop())
 }
 
+/// Whether `code`, or a closure in it, reads the key `sym` as the name of a
+/// type. The scalar `$Local` is read by the key `Local` too, by other
+/// instructions.
+// Cost: O(n), n = instructions of `code` and of the closures in it.
+fn names_type_by(code: &CompiledCode, sym: Symbol) -> bool {
+    use crate::opcode::ByNameReason;
+    code.ops.iter().any(|op| {
+        let name_idx = match op {
+            OpCode::GetBareWord(idx, _)
+            | OpCode::GetTypeCapture(idx)
+            | OpCode::GetGlobal(idx, ByNameReason::LexicalType) => *idx,
+            _ => return false,
+        };
+        code.const_sym(name_idx) == sym
+    }) || code
+        .closure_compiled_codes
+        .iter()
+        .any(|closure| names_type_by(closure, sym))
+}
+
 impl Interpreter {
     /// Get the current source line number from the interpreter.
     pub(crate) fn current_source_line(&self) -> Option<u32> {
@@ -887,6 +907,7 @@ impl Interpreter {
             // A variable the body only writes (`method inc { ++$x }`) is
             // captured like one it reads.
             let mut capture_syms = method_code.free_var_syms.clone();
+            let signature_types = signature_reads.clone();
             // So is one a string the body `EVAL`s may name, unless the body
             // declares that name itself.
             let named_by_string = method_code
@@ -924,6 +945,11 @@ impl Interpreter {
                             .env()
                             .get_sym(crate::term_names::lexical_type_key_sym(*alias))
                             .is_some())
+                })
+                // So is one the body reads only as a variable: a class body
+                // around this one declares it (#24180).
+                .filter(|alias| {
+                    signature_types.contains(alias) || names_type_by(&method_code, *alias)
                 })
                 .collect();
             // A lexical type of an enclosing scope that the method names (its

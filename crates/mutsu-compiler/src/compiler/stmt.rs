@@ -781,7 +781,8 @@ impl Compiler {
         let term = self.begin_term_decl_of(stmt);
         let verdicts_before = self.sigilless_bind_verdicts;
         let init_aggregate = self.begin_decl_initializer_aggregate(stmt);
-        self.compile_stmt_inner(stmt);
+        let leaves_value = matches!(stmt, Stmt::EnumDecl { .. });
+        self.keep_scalar_beside_type(stmt, leaves_value, |c| c.compile_stmt_inner(stmt));
         self.note_implicit_slurpy_store(stmt);
         if init_aggregate {
             self.decl_initializer_aggregates.pop();

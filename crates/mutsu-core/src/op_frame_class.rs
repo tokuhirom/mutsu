@@ -123,6 +123,8 @@ impl OpCode {
             | OpCode::GetEnvIndex(..)
             | OpCode::ExistsEnvIndex(..)
             | OpCode::GetImportedVar { .. }
+            | OpCode::PushScalarBesideType(..)
+            | OpCode::PopScalarBesideType { .. }
             | OpCode::GetHookExport { .. }
             | OpCode::GetOuterVar { .. }
             | OpCode::GetOuterCapture { .. } => FrameOpClass::NameRead,
