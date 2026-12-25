@@ -69,6 +69,41 @@ pub fn bind_call_result(call: Expr) -> (Stmt, Expr) {
     (super::var_marks::with_bound_mark(decl), Expr::Var(name))
 }
 
+/// `my $tmp := entry` for an expression that names a container which is no
+/// call's: the temporary has the sigil of the variable `entry` reads.
+// Cost: O(1) (`entry` is moved).
+pub fn bind_container(entry: Expr) -> (Stmt, Expr) {
+    let sigil = match entry.peel_parens() {
+        Expr::ArrayVar(_) => "@",
+        Expr::HashVar(_) => "%",
+        Expr::Index { target, index, .. } if matches!(target.as_ref(), Expr::PseudoStash(_)) => {
+            match index.as_ref() {
+                Expr::Literal(key) => match key.as_str() {
+                    Some(key) if key.starts_with('@') => "@",
+                    Some(key) if key.starts_with('%') => "%",
+                    _ => "",
+                },
+                _ => "",
+            }
+        }
+        Expr::SymbolicDeref { sigil, .. } if sigil == "@" => "@",
+        Expr::SymbolicDeref { sigil, .. } if sigil == "%" => "%",
+        _ => "",
+    };
+    let (mut decl, held) = bind_call_result(entry);
+    let (Stmt::VarDecl { name, bind, .. }, Expr::Var(held_name)) = (&mut decl, &held) else {
+        return (decl, held);
+    };
+    let held = match sigil {
+        "@" => Expr::ArrayVar(held_name.clone()),
+        "%" => Expr::HashVar(held_name.clone()),
+        _ => return (decl, held),
+    };
+    *name = format!("{sigil}{held_name}");
+    *bind = None;
+    (decl, held)
+}
+
 /// The statements that run `call` and bind its result, and the variable that
 /// names the result. A method's invocant is bound first unless reading it twice
 /// is the same: the compiler reads it again when the method returned no
