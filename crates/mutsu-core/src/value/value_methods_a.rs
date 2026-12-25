@@ -1008,6 +1008,23 @@ impl Value {
         self.0.is_iterable_instance()
     }
 
+    /// The list an object of an `Array` or `List` subclass holds, in a `$`
+    /// container or not. `None` for any other value.
+    // Cost: O(1).
+    pub fn list_subclass_storage(&self) -> Option<Value> {
+        if !self.is_iterable_instance() {
+            return None;
+        }
+        let ValueView::Instance { attributes, .. } = self.view() else {
+            return None;
+        };
+        let storage = attributes
+            .as_map()
+            .get(crate::symbol::wk::array_storage())?
+            .deref_container();
+        Some(storage.deitemize_element())
+    }
+
     /// Return this value with its instance itemization flag set to `itemized`,
     /// over the same object. Any value but an iterable instance is unchanged.
     // Cost: O(1).
@@ -1082,6 +1099,12 @@ impl Value {
             // while a `Scalar` wrapper means exactly "stop flattening".
             ValueRepr::Slip(items, _) => Value::Slip(items, true),
             ValueRepr::SlipShared(data, _) => Value::from_repr(ValueRepr::SlipShared(data, true)),
+            // An object of a list or hash class records the container itself.
+            repr @ ValueRepr::Instance { .. }
+                if Value::from_repr(repr.clone()).is_iterable_instance() =>
+            {
+                Value::from_repr(repr).with_instance_itemized(true)
+            }
             // Any other aggregate (Range, LazyList, Set/Bag/Mix, ...) is wrapped
             // in a `Scalar` container so it becomes a single non-flattening
             // element in list context (mirrors the `.item` method form in
