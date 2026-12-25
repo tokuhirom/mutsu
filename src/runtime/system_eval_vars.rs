@@ -90,23 +90,33 @@ impl Interpreter {
         }
         // Code of a package that calls `EVAL` hands its own variables on.
         let class = self.frame_fixture_value(crate::symbol::wk::class_decl());
-        if self.current_package_is_global_name() && class.is_none() {
-            Self::check_scope_variables(stmts)?;
-        }
+        let inside_package = !self.current_package_is_global_name() || class.is_some();
+        Self::check_scope_variables(stmts, inside_package)?;
         match super::eval_var_scan::first_undeclared_var(self, stmts) {
             Some(found) => Err(undeclared_var_error(found)),
             None => Ok(()),
         }
     }
 
-    /// Reject a `$?MODULE`, `$?CLASS` or `$?ROLE` with no module, class or
-    /// role around it (#23566).
+    /// Reject a `$?NAME` the language does not have (#24018), and a
+    /// `$?MODULE`, `$?CLASS` or `$?ROLE` with no module, class or role around
+    /// it (#23566), unless the code runs `inside_package`.
     // Cost: O(n), n = size of the unit's AST.
-    pub(crate) fn check_scope_variables(stmts: &[Stmt]) -> Result<(), RuntimeError> {
-        let Some(symbol) = crate::compiler::undeclared_scope_variable(stmts) else {
+    pub(crate) fn check_scope_variables(
+        stmts: &[Stmt],
+        inside_package: bool,
+    ) -> Result<(), RuntimeError> {
+        let Some(symbol) = crate::compiler::undeclared_scope_variable(stmts, inside_package)
+        else {
             return Ok(());
         };
-        let (sigil, name) = symbol.split_at(1);
+        let name = symbol.trim_start_matches(['$', '@', '%', '&']);
+        let sigil = match symbol.as_bytes().first() {
+            Some(b'@') => "@",
+            Some(b'%') => "%",
+            Some(b'&') => "&",
+            _ => "$",
+        };
         let mut err = undeclared_var_error((sigil, name.to_string(), Vec::new()));
         err.set_code(Some(crate::value::RuntimeErrorCode::ParseGeneric));
         Err(err)

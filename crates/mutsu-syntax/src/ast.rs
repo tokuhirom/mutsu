@@ -1518,6 +1518,8 @@ pub enum BinaryForm {
     /// as an `ApplyInfix` over a `QuotedString` (a bare `a => 1` is a
     /// `FatArrow`). Spelled like [`BinaryForm::Infix`] everywhere else.
     QuotedKey,
+    /// `a xor b`, the loose spelling of `a ^^ b`, whose operator it shares.
+    LooseXor,
     /// The `%h does R` of `my %h does R = init`: the declaration's own
     /// initializer assignment follows, so the role's `STORE` receives it with
     /// `:INITIALIZE`. Spelled like [`BinaryForm::Infix`] everywhere else.

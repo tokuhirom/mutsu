@@ -281,7 +281,7 @@ fn block_why(interp: &mut Interpreter, target: &Value, _: &[Value], _: Named<'_>
     if !matches!(target.view(), ValueView::Sub(_)) {
         return None;
     }
-    Some(interp.dispatch_why(target))
+    Some(interp.why_or_suggestion(target))
 }
 
 /// `Block.phasers`: the `Block`s of the phasers of the given name, as a `List`.

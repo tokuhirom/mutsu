@@ -80,6 +80,13 @@ pub fn itemized_paren_expr(input: &str) -> PResult<'_, Expr> {
     let Some(rest) = input.strip_prefix('$') else {
         return Err(PError::expected("itemized parenthesized expression"));
     };
+    item_parens(rest)
+}
+
+/// The parentheses of an item contextualizer, after its sigil: `$(...)`, and
+/// `&(...)`, which rakudo reads the same way.
+// Cost: O(n), n = length of the contents.
+pub(in crate::parser) fn item_parens(rest: &str) -> PResult<'_, Expr> {
     if !rest.starts_with('(') {
         return Err(PError::expected("itemized parenthesized expression"));
     }
