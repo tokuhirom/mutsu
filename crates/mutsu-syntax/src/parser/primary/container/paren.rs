@@ -418,6 +418,7 @@ fn paren_sections_tail(
         if saw_semicolon && starts_with_sequence_op(input) {
             let (rest, sequence) =
                 super::meta_ops::build_sequence_from_seeds(input, std::mem::take(&mut items))?;
+            let (rest, sequence) = crate::parser::expr::feed_tail(rest, sequence)?;
             items.push(sequence);
             folded = (0, crate::ast::left_sigil::LeftSigil::Unset);
             input_rest = rest;

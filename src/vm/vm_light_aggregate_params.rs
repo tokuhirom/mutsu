@@ -139,7 +139,8 @@ impl Interpreter {
     /// slurpies ([`crate::opcode::FastParamCheck::light_trailing_slurpies`]),
     /// `stack[args_base..]`, by the containers the slurpies bind: one Array of
     /// the flattened surplus for `*@r`, an empty Hash for `*%o` (a call with a
-    /// named argument never takes the light bind). Each is fresh, so the bind
+    /// named argument never takes the light bind), and the Capture of all of
+    /// them for `|c` (`vm_light_capture_param.rs`). Each is fresh, so the bind
     /// then treats it like a container passed to a plain `@r`/`%o`.
     ///
     /// [`positional_light_aggregate_args_admitted`] admitted the arguments.
@@ -151,6 +152,7 @@ impl Interpreter {
         cf: &CompiledFunction,
         args_base: usize,
         bare_args: bool,
+        caller_code: Option<&CompiledCode>,
     ) {
         let Some(first) = cf.param_defs.iter().position(|pd| pd.slurpy) else {
             return;
@@ -162,6 +164,10 @@ impl Interpreter {
             "a light bind was handed slurpy arguments its dispatch site did not check"
         );
         for pd in &cf.param_defs[first..] {
+            if pd.sigilless {
+                self.pack_light_capture(start, caller_code, &cf.code);
+                return;
+            }
             let container = if pd.name.starts_with('@') {
                 let surplus = self.stack.split_off(start);
                 self.bind_array_slurpy(&surplus, bare_args && pd.elems_exposed)
@@ -286,9 +292,15 @@ pub(crate) fn light_slurpy_needs_bare_args(cf: &CompiledFunction) -> bool {
 /// `surplus`, the arguments from the first trailing slurpy `pd` on: only
 /// values the method binder's slurpy lane flattens without running code
 /// (`array_slurpy_args_light`). A `Pair` keeps the general binder, and so does
-/// any surplus of a signature that has only a `*%o`.
+/// any surplus of a signature that has only a `*%o`. A `|c` is left to
+/// `positional_light_sigilless_args_admitted`.
 // Cost: O(s + e), s = surplus arguments, e = elements of their arrays.
 fn light_slurpy_args_admitted(pd: &crate::ast::ParamDef, surplus: &[Value]) -> bool {
+    // `|c` takes its arguments as a `\x` takes one: the sigilless admission
+    // walks them (`light_capture_args_admitted`).
+    if pd.sigilless {
+        return true;
+    }
     let takes_positionals = pd.name.starts_with('@');
     surplus.iter().all(|arg| {
         Interpreter::is_callsite_line_marker(arg)

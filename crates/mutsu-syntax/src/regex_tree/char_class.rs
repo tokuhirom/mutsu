@@ -17,6 +17,7 @@
 //! ```
 
 use super::{Parser, RegexNode};
+use crate::char_escape::escape_body;
 
 /// A backslash character class (`\d`, `\w`, ...). `Nul` (`\0`) has no
 /// negated spelling.
@@ -173,20 +174,12 @@ impl Parser {
         let escaped = self.chars.get(self.pos).copied()?;
         self.pos += 1;
         let node = match escaped {
-            'x' | 'X' | 'o' | 'O' | 'c' | 'C' => {
-                let negated = escaped.is_ascii_uppercase();
-                let characters = self.parse_codepoints(escaped.to_ascii_lowercase());
-                match characters {
-                    // A negated escape denotes one character.
-                    Some(characters) if !negated || characters.chars().count() == 1 => {
-                        Some(RegexNode::CharClass(CharClassAtom::Specified {
-                            characters,
-                            negated,
-                        }))
-                    }
-                    _ => None,
-                }
-            }
+            'x' | 'X' | 'o' | 'O' | 'c' | 'C' => self.parse_codepoints(escaped).map(|characters| {
+                RegexNode::CharClass(CharClassAtom::Specified {
+                    characters,
+                    negated: escaped.is_ascii_uppercase(),
+                })
+            }),
             c => match BackslashClass::from_letter(c) {
                 Some((BackslashClass::BackSpace, _)) => None,
                 Some((class, negated)) => Some(RegexNode::CharClass(CharClassAtom::Backslash {
@@ -205,45 +198,12 @@ impl Parser {
         node
     }
 
-    /// The characters a `\x` / `\o` / `\c` escape denotes, after its letter:
-    /// a bracketed, comma-separated list or a bare run of digits.
+    /// The characters a `\x` / `\o` / `\c` escape denotes, after its letter.
     // Cost: O(k), k = length of the escape body.
-    fn parse_codepoints(&mut self, kind: char) -> Option<String> {
-        let radix = match kind {
-            'x' => 16,
-            'o' => 8,
-            _ => 10,
-        };
-        if self.chars.get(self.pos) == Some(&'[') {
-            let body_start = self.pos + 1;
-            let body_end = body_start + self.chars[body_start..].iter().position(|c| *c == ']')?;
-            let body: String = self.chars[body_start..body_end].iter().collect();
-            self.pos = body_end + 1;
-            let mut characters = String::new();
-            for part in body.split(',').map(str::trim) {
-                if kind == 'c' && !part.chars().all(|c| c.is_ascii_digit()) {
-                    characters.push_str(&crate::token_kind::lookup_unicode_name_string(part)?);
-                } else {
-                    characters.push(codepoint(part, radix)?);
-                }
-            }
-            return (!characters.is_empty()).then_some(characters);
-        }
-        let digits_start = self.pos;
-        while self.chars.get(self.pos).is_some_and(|c| c.is_digit(radix)) {
-            self.pos += 1;
-        }
-        let digits: String = self.chars[digits_start..self.pos].iter().collect();
-        codepoint(&digits, radix).map(String::from)
+    fn parse_codepoints(&mut self, letter: char) -> Option<String> {
+        let body = escape_body(self.chars[self.pos..].iter().copied());
+        let escape = crate::char_escape::read(letter, &body).ok()?;
+        self.pos += body[..escape.len].chars().count();
+        escape.text().ok()
     }
-}
-
-// Cost: O(k), k = number of digits.
-fn codepoint(digits: &str, radix: u32) -> Option<char> {
-    if digits.is_empty() {
-        return None;
-    }
-    u32::from_str_radix(digits, radix)
-        .ok()
-        .and_then(char::from_u32)
 }

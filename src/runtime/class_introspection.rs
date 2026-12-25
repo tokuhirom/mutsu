@@ -5,7 +5,6 @@
 
 use super::user_method_probe_memo::probe_key;
 use super::*;
-use crate::meta_ns::MetaNs;
 
 /// Winner of the per-MRO-level race among user methods and attribute
 /// accessors (see `resolve_user_method_or_accessor`).
@@ -921,27 +920,6 @@ impl crate::runtime::type_state::TypeState {
             }
         }
         result
-    }
-
-    /// Add `__mutsu_attr_alias::x` metadata for attributes declared with `has $x`
-    /// (no twigil), so the method call dispatch can set up bidirectional aliases.
-    pub(super) fn add_alias_attribute_metadata(&mut self, class_name: &str, attrs: &mut AttrMap) {
-        let mro = self.class_mro(class_name);
-        for cn in mro.iter() {
-            if let Some(class_def) = self.registry().classes.get(cn.as_str()) {
-                if !class_def.alias_attributes.is_empty() {
-                    crate::vm::vm_method_call_attrs::note_alias_meta_written();
-                }
-                for alias_var in &class_def.alias_attributes {
-                    attrs.insert(
-                        MetaNs::AttrAlias.owned_key_for_str(
-                            crate::runtime::alias_attribute_bare(alias_var),
-                        ),
-                        Value::str(alias_var.to_string()),
-                    );
-                }
-            }
-        }
     }
 
     /// Whether `class_name` (or any class in its MRO) declares an attribute

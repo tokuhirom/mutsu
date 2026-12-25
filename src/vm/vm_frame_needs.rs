@@ -30,6 +30,11 @@ fn compute_routine_frame_needs(cf: &CompiledFunction) -> FrameNeeds {
     let mut needs = cf
         .code
         .frame_needs()
+        // Refused by every short path (ADR-23784 D6).
+        .with_if(
+            crate::opcode::frame_needs::full_frames(),
+            FrameNeeds::CALLER_FRAME,
+        )
         .with_if(cf.is_rw, FrameNeeds::RW_RESULT)
         .with_if(cf.is_raw, FrameNeeds::RAW_RESULT)
         .with_if(cf.is_cached, FrameNeeds::CACHED)
@@ -63,11 +68,20 @@ fn compute_routine_frame_needs(cf: &CompiledFunction) -> FrameNeeds {
 // Cost: O(t + d), t = traits, d = the length of the type name.
 fn positional_param_needs(cf: &CompiledFunction, i: usize, pd: &ParamDef) -> FrameNeeds {
     if pd.named {
-        return FrameNeeds::PARAM_NAMED;
+        return FrameNeeds::PARAM_NAMED
+            .with_if(pd.where_constraint.is_some(), FrameNeeds::PARAM_WHERE)
+            .with_if(
+                pd.where_constraint.is_some()
+                    && !crate::opcode::positional_prologue::named_where_deferrable(
+                        &cf.param_defs,
+                        i,
+                    ),
+                FrameNeeds::PARAM_WHERE_GENERAL,
+            );
     }
     let planned_aggregate = i < 64 && cf.aggregate_positional_params & (1u64 << i) != 0;
     let bindable =
-        // A plain trailing `*@r`/`*%o` is packed into its aggregate before the
+        // A plain trailing `*@r`/`*%o`/`|c` is packed into its container before the
         // bind (`pack_light_slurpies`).
         (!pd.slurpy
             || (planned_aggregate
@@ -80,6 +94,7 @@ fn positional_param_needs(cf: &CompiledFunction, i: usize, pd: &ParamDef) -> Fra
         // A sigilless `\x` binds through `vm_call_light_sigilless.rs`
         // (#17335).
         && (!pd.sigilless
+            || (pd.slurpy && planned_aggregate)
             || (i < 64 && crate::vm::vm_call_light_sigilless::light_sigilless_param_ok(pd)))
         && !pd.is_invocant
         // ADR-0109: a `$`-scalar whose only trait is `rw` is admitted here;
@@ -188,8 +203,8 @@ fn named_plan_binds(cf: &CompiledFunction, i: usize, pd: &ParamDef) -> bool {
     } else {
         None
     };
-    let common = pd.where_constraint.is_none()
-        && !pd.slurpy
+    // A `where` clause has bits of its own (`positional_param_needs`).
+    let common = !pd.slurpy
         && !pd.double_slurpy
         && (pd.default.is_none()
             || named_fast.as_ref().is_some_and(|fill| fill.is_some())

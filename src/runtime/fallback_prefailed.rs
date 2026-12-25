@@ -22,6 +22,14 @@ pub(crate) enum NoWinner {
     NoMatch,
 }
 
+impl NoWinner {
+    /// Whether the resolution ended in an exception.
+    // Cost: O(1).
+    pub(crate) fn raised(&self) -> bool {
+        matches!(self, NoWinner::Raised(_))
+    }
+}
+
 impl Interpreter {
     /// The interpreter's call path for `name` with no resolution done yet.
     // Cost: see `call_function_fallback_with`.

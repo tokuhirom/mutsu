@@ -175,6 +175,44 @@ impl Compiler {
     /// `Stmt::For` and re-enter `compile_stmt`, so they are not part of this
     /// lowering.
     pub(super) fn compile_for_construct(&mut self, parts: ForParts<'_>) {
+        // `{ say @_ } for 1, 2` loops with the block that is written.
+        let parts = match parts.body {
+            [Stmt::Block(block)]
+                if parts.is_statement_modifier
+                    && self.branch_takes_own_args(parts.iterable, block) =>
+            {
+                ForParts {
+                    body: block,
+                    is_statement_modifier: false,
+                    ..parts
+                }
+            }
+            _ => parts,
+        };
+        // `for 1, 2 { say @_ }`: the block takes `*@_`.
+        if parts.param.is_none()
+            && parts.params.is_empty()
+            && !parts.explicit_zero_params
+            && !parts.is_statement_modifier
+            && self.branch_takes_own_args(parts.iterable, parts.body)
+        {
+            let params = ["@_".to_string()];
+            let params_def = [crate::ast::legacy_slurpy_param("@_")];
+            self.with_own_args(|c| {
+                c.compile_for_parts(ForParts {
+                    params: &params,
+                    params_def: &params_def,
+                    ..parts
+                })
+            });
+        } else {
+            self.compile_for_parts(parts);
+        }
+    }
+
+    /// [`Self::compile_for_construct`] with the block's parameters known.
+    // Cost: that of the body.
+    fn compile_for_parts(&mut self, parts: ForParts<'_>) {
         let rewritten;
         let parts = if parts.is_statement_modifier
             && let Some(body) = self.hoist_feed_body(parts.body)
@@ -1011,6 +1049,10 @@ impl Compiler {
                     params_def,
                 ),
                 multi_param_names: params.to_vec(),
+                lone_slurpy: matches!(
+                    (params, params_def),
+                    ([p], [d]) if d.is_variadic() && !Self::for_param_is_named_slurpy(p, d)
+                ),
                 readonly_marked_names,
                 multi_param_is_copy: (0..params.len())
                     .map(|i| {

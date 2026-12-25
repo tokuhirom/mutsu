@@ -20,7 +20,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // Backtrace
@@ -34,7 +33,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // Blob
@@ -48,7 +46,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // Buf
@@ -62,7 +59,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // Cancellation
@@ -78,7 +74,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // Channel
@@ -95,7 +90,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // Collation
@@ -109,7 +103,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // CompUnit::Repository::FileSystem
@@ -123,7 +116,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // CurrentThreadScheduler
@@ -140,7 +132,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // Encoding::Decoder::Builtin
@@ -158,7 +149,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // Encoding::Encoder::Builtin
@@ -174,7 +164,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // Encoding::Registry
@@ -188,7 +177,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // Exception
@@ -202,7 +190,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // FakeScheduler
@@ -219,7 +206,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // IO::Path
@@ -315,7 +301,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // IO::Pipe
@@ -334,7 +319,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // IO::Socket::Async
@@ -350,7 +334,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // IO::Socket::Async::ListenSocket
@@ -367,7 +350,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // IO::Socket::Async::Listener
@@ -399,7 +381,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // IO::Socket::INET
@@ -415,7 +396,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         _ => ClassDef::default(),
