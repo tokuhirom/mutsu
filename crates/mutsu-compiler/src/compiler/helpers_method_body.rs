@@ -107,8 +107,8 @@ impl Compiler {
         method_compiler.wraps_method_body = true;
         // A method declared in a fatal scope fatalizes its call results, and
         // so does one whose own body holds `use fatal` anywhere (#19910).
-        method_compiler.fatalize_calls =
-            self.fatalize_active() || Self::scope_declares_use_fatal(body);
+        method_compiler.fatalize_calls = self.fatalize_active();
+        method_compiler.enter_fatal_scope(body);
         method_compiler.static_class_hidden = is_hidden;
         // A method sees the routines the `use`s around its class declaration
         // bound (ADR-8751).

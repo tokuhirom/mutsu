@@ -173,6 +173,7 @@ impl Compiler {
         chunk_compiler.class_body_static_code_vars = class_body_static_code_vars.clone();
         chunk_compiler.class_body_our_code_vars = self.class_body_our_code_vars.clone();
         chunk_compiler.body_statement_unit = true;
+        chunk_compiler.fatalize_calls = self.fatalize_active();
         self.inherit_my_over_our(&mut chunk_compiler);
         chunk_compiler.package_body_lexicals = package_body_lexicals.names.clone();
         chunk_compiler.enclosing_package_ours = package_body_lexicals.ours.clone();
@@ -365,6 +366,9 @@ impl Compiler {
         };
         let name_chunk = name_expr.as_ref().map(|e| self.compile_decl_expr(e));
         let trait_args = self.compile_decl_trait_args(custom_traits);
+        // The body's own `use fatal` covers all of it.
+        let saved_fatalize_calls = self.fatalize_calls;
+        self.fatalize_calls |= Self::own_fatal_pragma(body) == Some(true);
         let attr_decls = self.compile_class_attr_decls(body);
         self.bubble_attr_decl_captures(&attr_decls);
         let method_name_chunks = self.compile_method_name_chunks(body);
@@ -438,6 +442,7 @@ impl Compiler {
             c.compile_class_body_plan(body, package_name.as_deref(), *is_hidden, &method_writes)
         });
         self.class_body_our_code_vars = saved_our_code_vars;
+        self.fatalize_calls = saved_fatalize_calls;
         let attr_reads = self.attr_decl_free_var_syms(&attr_decls);
         let plan_idx = self.code.add_class_decl_plan(
             stmt,

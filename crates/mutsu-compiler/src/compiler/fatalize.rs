@@ -22,15 +22,28 @@ impl Compiler {
         self.fatalize_calls || self.fatal_pragma_active
     }
 
-    /// Whether a scope's own statements hold `use fatal`. The pragma covers
+    /// What a scope's own `use fatal` and `no fatal` leave in force, or `None`
+    /// for a scope with neither. The pragma covers
     /// its whole enclosing block, the statements before it included: rakudo
-    /// fatalizes `sub s { my $f = mk(); use fatal; 7 }`'s `mk()` (#19910).
-    /// A nested block's `use fatal` is that block's.
+    /// fatalizes `sub s { my $f = mk(); use fatal; 7 }`'s `mk()` (#19910). The
+    /// last of several `use fatal` and `no fatal` decides for the scope, and a
+    /// nested block's pragma is that block's.
     // Cost: O(s), s = the scope's top-level statements.
-    pub(super) fn scope_declares_use_fatal(stmts: &[Stmt]) -> bool {
-        stmts
-            .iter()
-            .any(|s| matches!(s, Stmt::Use { module, .. } if module == "fatal"))
+    pub(super) fn own_fatal_pragma(stmts: &[Stmt]) -> Option<bool> {
+        stmts.iter().rev().find_map(|s| match s {
+            Stmt::Use { module, .. } if module == "fatal" => Some(true),
+            Stmt::No { module, .. } if module == "fatal" => Some(false),
+            _ => None,
+        })
+    }
+
+    /// Start the body of a unit, routine, closure or package: its own
+    /// `use fatal` covers all of it.
+    // Cost: O(s), s = the body's top-level statements.
+    pub(super) fn enter_fatal_scope(&mut self, stmts: &[Stmt]) {
+        let own = Self::own_fatal_pragma(stmts);
+        self.fatalize_calls |= own == Some(true);
+        self.fatal_pragma_cancelled = own == Some(false);
     }
 
     /// Compile in a fatal scope: a carrier recompiling a closure body that
@@ -96,18 +109,31 @@ impl Compiler {
     }
 
     /// `fail` in a routine, a closure or a `try` block of a fatal scope is
-    /// `die`: rakudo renames the call while it fatalizes the others (#23524).
+    /// `die`: rakudo renames the call while it fatalizes the others (#23524),
+    /// a call of the program's own `fail` too (#23957).
     // Cost: O(1).
     pub(super) fn fatal_call_name(&self, name: Symbol) -> Symbol {
-        if self.fatalize_calls
-            && name == crate::sym!("fail")
-            && !self.user_listop_shadows.contains("fail")
-            && !self.amp_binding_in_active_scope("fail")
-        {
+        if self.fatalize_calls && name == crate::sym!("fail") {
             crate::sym!("die")
         } else {
             name
         }
+    }
+
+    /// The call of the program's own `die` that a renamed `fail` makes, or
+    /// `None` where `die` is the built-in one.
+    // Cost: O(1), or O(a) for a call, a = size of the arguments.
+    pub(super) fn user_die_call(&self, error: &Expr) -> Option<Expr> {
+        let own =
+            self.user_listop_shadows.contains("die") || self.amp_binding_in_active_scope("die");
+        own.then(|| Expr::Call {
+            name: crate::sym!("die"),
+            args: match error.peel_spelled() {
+                Expr::ArrayLiteral(args) => args.clone(),
+                _ => vec![error.clone()],
+            },
+            listop: false,
+        })
     }
 
     /// The call [`Self::fatal_call_name`] renames, or `None` for any other

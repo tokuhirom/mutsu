@@ -2,6 +2,7 @@
 //! helpers and the `QuitOutcome` enum.
 use super::native_methods::*;
 use super::*;
+use super::supply_setup_queue::{SetupEvent, SetupEventKind, wait_for_running_handler};
 use super::supply_tap_stream::StreamBody;
 use crate::value::AttrMap;
 use crate::value::ValueMap;
@@ -82,6 +83,43 @@ impl Interpreter {
         } else {
             None
         };
+        let block = emitter.as_ref().filter(|_| stamped).and_then(emitter_supplier_id_of);
+        let (tap, args) = match Self::wait_for_block(block, tap, args) {
+            Some(call) => call,
+            None => return Ok(Value::NIL),
+        };
+        self.run_block_handler(block, |interp| interp.call_ready_supply_tap(tap, args, emitter, stamped))
+    }
+
+    /// Queue the call of `tap`, a `whenever` body of `block`, when another
+    /// handler of that block is running on this thread; the call is handed
+    /// back when it can be made now.
+    // Cost: O(h), h = handlers running on this thread.
+    fn wait_for_block(block: Option<u64>, tap: Value, args: Vec<Value>) -> Option<(Value, Vec<Value>)> {
+        let Some(emitter_id) = block else {
+            return Some((tap, args));
+        };
+        let event = SetupEvent::Call {
+            kind: SetupEventKind::Emit,
+            callback: tap,
+            args,
+        };
+        match wait_for_running_handler(emitter_id, event) {
+            Err(SetupEvent::Call { callback, args, .. }) => Some((callback, args)),
+            _ => None,
+        }
+    }
+
+    /// The call itself of [`Self::call_supply_tap`], with the block's lock held
+    /// and none of its other handlers running.
+    // Cost: O(1) plus the callback.
+    fn call_ready_supply_tap(
+        &mut self,
+        tap: Value,
+        args: Vec<Value>,
+        emitter: Option<Value>,
+        stamped: bool,
+    ) -> Result<Value, RuntimeError> {
         if let Some(ref e) = emitter {
             self.async_state.active_supply_emitters.push(e.clone());
         }
@@ -221,6 +259,23 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let (emitter, stamped) = Self::whenever_tap_emitter(&tap);
         let emitter = emitter.filter(|_| stamped);
+        let block = emitter.as_ref().and_then(emitter_supplier_id_of);
+        let (tap, args) = match Self::wait_for_block(block, tap, args) {
+            Some(call) => call,
+            None => return Ok(Value::NIL),
+        };
+        self.run_block_handler(block, |interp| interp.call_ready_stamped_sub(tap, args, emitter, stamped))
+    }
+
+    /// The call itself of [`Self::call_sub_value_with_stamped_emitter`].
+    // Cost: O(1) plus the callback.
+    fn call_ready_stamped_sub(
+        &mut self,
+        tap: Value,
+        args: Vec<Value>,
+        emitter: Option<Value>,
+        stamped: bool,
+    ) -> Result<Value, RuntimeError> {
         if let Some(ref e) = emitter {
             self.async_state.active_supply_emitters.push(e.clone());
         }

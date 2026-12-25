@@ -14,12 +14,17 @@
 //! callbacks of a nested `whenever` go in as events, and the loop runs them
 //! when it is through ([`Interpreter::run_setup_queue`]). An event of another
 //! thread's source goes in too, and is run in its turn.
+//!
+//! The same holds while a handler of the block runs (#23406): whatever that
+//! handler, or a tap it emits to, sends to a `whenever` of the block waits
+//! until the handler has returned ([`Interpreter::run_block_handler`]).
 
 use crate::runtime::methods_promise_scheduler::setup_event_block;
-use crate::runtime::native_methods::{supplier_block_is_closed, supplier_done_call_count, supplier_snapshot};
+use crate::runtime::native_methods::{supplier_block_is_closed, supplier_done_call_count, supplier_status};
 use crate::runtime::supply_emit_frame::EmitFrame;
 use crate::runtime::{Interpreter, RuntimeError};
 use crate::value::Value;
+use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Mutex, OnceLock};
 
@@ -31,10 +36,64 @@ pub(crate) enum SetupEventKind {
     Quit = 2,
 }
 
-struct SetupEvent {
-    kind: SetupEventKind,
-    callback: Value,
-    args: Vec<Value>,
+/// Something that happened to a `whenever` of a block and waits for its turn.
+pub(crate) enum SetupEvent {
+    /// A callback of the `whenever` is due.
+    Call {
+        kind: SetupEventKind,
+        callback: Value,
+        args: Vec<Value>,
+    },
+    /// The supplier the `whenever` listens to has quit.
+    SourceQuit { supplier_id: u64, reason: Value },
+}
+
+thread_local! {
+    /// The blocks (by their emitter's supplier) of which this thread is
+    /// running a handler, the innermost last.
+    static RUNNING: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) };
+}
+
+/// This thread runs a handler of one block while the value lives.
+struct RunningHandler;
+
+impl RunningHandler {
+    // Cost: O(1) amortized.
+    fn enter(emitter_id: u64) -> Self {
+        RUNNING.with_borrow_mut(|running| running.push(emitter_id));
+        Self
+    }
+}
+
+impl Drop for RunningHandler {
+    fn drop(&mut self) {
+        RUNNING.with_borrow_mut(|running| running.pop());
+    }
+}
+
+/// Is this thread inside a handler of the block of `emitter_id`?
+// Cost: O(h), h = handlers running on this thread.
+fn runs_handler_of(emitter_id: u64) -> bool {
+    RUNNING.with_borrow(|running| running.contains(&emitter_id))
+}
+
+/// Queue `event` when this thread is inside a handler of the block of
+/// `emitter_id`; hands it back when it can run now.
+// Cost: O(h), h = handlers running on this thread.
+pub(crate) fn wait_for_running_handler(emitter_id: u64, event: SetupEvent) -> Result<(), SetupEvent> {
+    if !runs_handler_of(emitter_id) {
+        return Err(event);
+    }
+    match queues().lock() {
+        Ok(mut map) => match map.get_mut(&emitter_id) {
+            Some(queue) => {
+                queue.push_back(event);
+                Ok(())
+            }
+            None => Err(event),
+        },
+        Err(_) => Err(event),
+    }
 }
 
 fn queues() -> &'static Mutex<HashMap<u64, VecDeque<SetupEvent>>> {
@@ -114,7 +173,7 @@ impl Interpreter {
             return Err(RuntimeError::new("__mutsu_setup_event takes an emitter, a kind and a callback"));
         };
         let emitter_id = emitter_id.as_int().unwrap_or_default() as u64;
-        let event = SetupEvent {
+        let event = SetupEvent::Call {
             kind: match kind.as_int() {
                 Some(1) => SetupEventKind::Done,
                 Some(2) => SetupEventKind::Quit,
@@ -136,18 +195,46 @@ impl Interpreter {
 
     // Cost: the callback's own.
     fn call_setup_event(&mut self, emitter_id: u64, event: SetupEvent) -> Result<(), RuntimeError> {
-        match event.kind {
-            SetupEventKind::Emit => {
-                self.call_supply_tap(event.callback, event.args)?;
-            }
-            SetupEventKind::Done => {
-                self.invoke_done_callback_or_quit(event.callback, emitter_id)?;
-            }
-            SetupEventKind::Quit => {
-                self.call_supply_tap(event.callback, event.args)?;
-            }
+        match event {
+            SetupEvent::Call {
+                kind: SetupEventKind::Emit | SetupEventKind::Quit,
+                callback,
+                args,
+            } => self.call_supply_tap(callback, args).map(|_| ()),
+            SetupEvent::Call {
+                kind: SetupEventKind::Done,
+                callback,
+                ..
+            } => self.invoke_done_callback_or_quit(callback, emitter_id).map(|_| ()),
+            SetupEvent::SourceQuit { supplier_id, reason } => self.propagate_late_quit(supplier_id, reason),
         }
-        Ok(())
+    }
+
+    /// Run `handler`, a handler of the block of `emitter_id`, and then what
+    /// arrived for the block's `whenever`s in the meantime. A caller whose
+    /// event may come from inside another handler of the block asks
+    /// [`wait_for_running_handler`] first.
+    // Cost: O(1) plus the handler's own cost and that of the e waiting events.
+    pub(in crate::runtime) fn run_block_handler<T>(
+        &mut self,
+        emitter_id: Option<u64>,
+        handler: impl FnOnce(&mut Self) -> Result<T, RuntimeError>,
+    ) -> Result<T, RuntimeError> {
+        let Some(emitter_id) = emitter_id.filter(|id| !runs_handler_of(*id)) else {
+            return handler(self);
+        };
+        let mut queue = SetupQueue::open(emitter_id);
+        let done_before = supplier_done_call_count(emitter_id);
+        let running = RunningHandler::enter(emitter_id);
+        let result = handler(self);
+        drop(running);
+        let result = result?;
+        while !block_has_ended(emitter_id, done_before)
+            && let Some(event) = queue.next_or_close()
+        {
+            self.call_setup_event(emitter_id, event)?;
+        }
+        Ok(result)
     }
 
     /// Run the events of `queue` until it is empty or the block has ended, and
@@ -164,13 +251,19 @@ impl Interpreter {
                 emitted.extend(frame.values);
             }
             result?;
-            if supplier_done_call_count(emitter_id) > done_before
-                || supplier_block_is_closed(emitter_id)
-                || supplier_snapshot(emitter_id).2.is_some()
-            {
+            if block_has_ended(emitter_id, done_before) {
                 break;
             }
         }
         Ok(emitted)
     }
+}
+
+/// Has the block of `emitter_id` run `done` since its count was `done_before`,
+/// or been closed, or quit?
+// Cost: O(1).
+fn block_has_ended(emitter_id: u64, done_before: usize) -> bool {
+    supplier_done_call_count(emitter_id) > done_before
+        || supplier_block_is_closed(emitter_id)
+        || supplier_status(emitter_id).2.is_some()
 }

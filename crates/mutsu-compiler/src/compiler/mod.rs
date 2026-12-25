@@ -1287,6 +1287,9 @@ pub struct Compiler {
     /// `CompiledFunction::captured_fatal_mode` at each sub/method body's own
     /// compile site.
     fatal_pragma_active: bool,
+    /// Whether a `no fatal` after them switches the `use fatal`s of the scope
+    /// being compiled off (`Compiler::own_fatal_pragma`).
+    fatal_pragma_cancelled: bool,
     /// Whether the code being compiled is lexically inside a `try` block's
     /// body (rakudo's `set-fatalize-failures`), including nested closures
     /// and routines, so each call result passes `OpCode::FatalizeCallResult`
@@ -2623,6 +2626,7 @@ impl Compiler {
             local_map: HashMap::new(),
             loop_exit_guards: Vec::new(),
             fatal_pragma_active: false,
+            fatal_pragma_cancelled: false,
             fatalize_calls: false,
             fatalize_exempt: Vec::new(),
             fatal_slice_indices: Vec::new(),
@@ -6667,6 +6671,9 @@ impl Compiler {
         } else {
             stmts
         };
+        // A unit is a code object like a routine: its own `use fatal` covers
+        // all of it.
+        self.enter_fatal_scope(stmts);
         // A placeholder variable ($^x, @_, ...) directly in the mainline is
         // outside any sub or block -> X::Placeholder::Mainline. Emit the Die
         // first so it fires before any other statement runs. An attribute

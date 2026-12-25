@@ -3472,7 +3472,10 @@ impl Compiler {
                 if self.in_routine_entry_phaser
                     || self.fatal_call_name(crate::sym!("fail")) != crate::sym!("fail") =>
             {
-                self.compile_stmt(&Stmt::Die(expr.clone()));
+                match self.user_die_call(expr) {
+                    Some(call) => self.compile_stmt(&Stmt::Expr(call)),
+                    None => self.compile_stmt(&Stmt::Die(expr.clone())),
+                }
             }
             Stmt::Fail(expr) => {
                 // A failed value is stored/propagated -> closure escapes.
@@ -4444,6 +4447,10 @@ impl Compiler {
                     let lexical_scope = self.push_dynamic_scope_lexical();
                     let has_handler = Self::has_catch_or_control(body);
                     let outer_level = self.enter_package_body_level(body, has_handler);
+                    // The body's own `use fatal` covers all of it.
+                    let saved_fatal_cancelled = self.fatal_pragma_cancelled;
+                    let saved_fatalize_calls = self.fatalize_calls;
+                    self.enter_fatal_scope(body);
                     let outer_split = std::mem::take(&mut self.package_body_split);
                     self.hoist_sub_decls(body, true);
                     self.hoist_type_decl_shells(body);
@@ -4457,6 +4464,8 @@ impl Compiler {
                             self.compile_stmt_discarding_value(s);
                         }
                     }
+                    self.fatalize_calls = saved_fatalize_calls;
+                    self.fatal_pragma_cancelled = saved_fatal_cancelled;
                     self.package_body_level = outer_level;
                     self.package_body_split = outer_split;
                     let own_my = self.scope_my_beside_our();
@@ -5290,6 +5299,9 @@ impl Compiler {
                 // this on block exit is `compile_block_construct`'s job,
                 // matching the runtime `ImportScope` region.
                 if module == "fatal" {
+                    if self.fatal_pragma_cancelled {
+                        return;
+                    }
                     self.fatal_pragma_active = true;
                 }
                 // A module `use`d here may export operators
@@ -5415,6 +5427,9 @@ impl Compiler {
                 });
             }
             Stmt::No { module, .. } => {
+                if module == "fatal" {
+                    self.fatal_pragma_active = false;
+                }
                 let name_idx = self.code.add_constant(Value::str(module.clone()));
                 self.code.emit(OpCode::NoModule(name_idx));
             }

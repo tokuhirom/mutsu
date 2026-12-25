@@ -18,6 +18,7 @@ use crate::runtime::native_methods::{
     take_supplier_done_callbacks, take_whenever_closers, whenever_done_group_is_at_last,
 };
 use crate::runtime::supply_promise::emitter_supplier_id_of;
+use crate::runtime::supply_setup_queue::{SetupEvent, SetupEventKind, wait_for_running_handler};
 use crate::runtime::{Interpreter, RuntimeError};
 use crate::value::{Value, ValueView};
 use std::collections::HashMap;
@@ -173,12 +174,24 @@ impl Interpreter {
         let Some(end) = WheneverEnd::of(marker).filter(|end| !end.is_over()) else {
             return Ok(false);
         };
-        for cb in &end.last_cbs {
-            if self.invoke_done_callback(cb.clone())? {
-                return Ok(true);
+        if let Some(emitter_id) = end.emitter_id {
+            let event = SetupEvent::Call {
+                kind: SetupEventKind::Done,
+                callback: marker.clone(),
+                args: Vec::new(),
+            };
+            if wait_for_running_handler(emitter_id, event).is_ok() {
+                return Ok(false);
             }
         }
-        self.finish_whenever(&end)
+        self.run_block_handler(end.emitter_id, |interp| {
+            for cb in &end.last_cbs {
+                if interp.invoke_done_callback(cb.clone())? {
+                    return Ok(true);
+                }
+            }
+            interp.finish_whenever(&end)
+        })
     }
 
     /// The body ran `last`: stop delivering to it, close the source, then run

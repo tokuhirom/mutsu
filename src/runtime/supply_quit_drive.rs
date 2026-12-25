@@ -15,7 +15,9 @@ use crate::runtime::native_methods::{
     take_supplier_quit_callbacks_via_group, take_supplier_tail_results,
     take_supplier_whenever_quit_callbacks,
 };
+use crate::runtime::native_methods::supplier_serialize_group;
 use crate::runtime::native_supply_methods::QuitOutcome;
+use crate::runtime::supply_setup_queue::{SetupEvent, wait_for_running_handler};
 
 thread_local! {
     /// The quits this thread is inside of, and whether the exception on its
@@ -73,9 +75,44 @@ impl Interpreter {
         supplier_id: u64,
         reason: Value,
     ) -> Result<(), RuntimeError> {
+        // A block's `whenever` hears of the quit when the handler that is
+        // running has returned.
+        let block = supplier_serialize_group(supplier_id);
+        if let Some(emitter_id) = block {
+            let event = SetupEvent::SourceQuit {
+                supplier_id,
+                reason: reason.clone(),
+            };
+            if wait_for_running_handler(emitter_id, event).is_ok() {
+                return Ok(());
+            }
+        }
+        self.run_block_handler(block, |interp| interp.propagate_marked_quit(supplier_id, reason, true))
+    }
+
+    /// Propagate a quit that waited for its turn. The source's own `quit` has
+    /// returned, and reset the state it left, since.
+    // Cost: O(t + d), t = taps on each visited supplier, d = derived stages.
+    pub(in crate::runtime) fn propagate_late_quit(
+        &mut self,
+        supplier_id: u64,
+        reason: Value,
+    ) -> Result<(), RuntimeError> {
+        self.run_block_handler(supplier_serialize_group(supplier_id), |interp| {
+            interp.propagate_marked_quit(supplier_id, reason, false)
+        })
+    }
+
+    // Cost: O(t + d), t = taps on each visited supplier, d = derived stages.
+    fn propagate_marked_quit(
+        &mut self,
+        supplier_id: u64,
+        reason: Value,
+        already_marked: bool,
+    ) -> Result<(), RuntimeError> {
         let _quit = QuitInProgress::enter();
         let mut visited = Vec::new();
-        self.propagate_supplier_quit_stage(supplier_id, reason, true, &mut visited)
+        self.propagate_supplier_quit_stage(supplier_id, reason, already_marked, &mut visited)
     }
 
     /// Finish one stage's quit protocol, then visit its immediate transform
