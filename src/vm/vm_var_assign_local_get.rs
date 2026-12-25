@@ -363,12 +363,6 @@ impl Interpreter {
                 .is_none_or(|name| self.canonical_attr_twigil(name).is_none()),
             "GetLocal fast path taken for the bare name of a sigilless attribute"
         );
-        debug_assert!(
-            code.locals
-                .get(idx)
-                .is_none_or(|name| self.lexicals.resolve_binding(name).is_none()),
-            "GetLocal fast path taken with a $CALLER:: binding alias live"
-        );
         // ADR-0097 §15: a cell or `Proxy` no longer spoils the latch, so
         // the fast path relies on the env/slot invariant instead — no
         // overlay container this slot does not already hold.
@@ -496,17 +490,9 @@ impl Interpreter {
             self.stack.push(val);
             return Ok(());
         }
-        // Check if this variable has a binding alias (e.g. from $CALLER::foo := $other_var)
         // Borrow the name from the compiled code (it is independent of `self`),
         // avoiding a String clone on every GetLocal.
         let name: &str = code.locals.get(idx).map(|s| s.as_str()).unwrap_or("");
-        if let Some(bound_to) = self.lexicals.resolve_binding(name) {
-            let bound_to = bound_to.to_string();
-            if let Some(val) = self.env().get(&bound_to).cloned() {
-                self.stack.push(val);
-                return Ok(());
-            }
-        }
         // Attribute locals (!attr) modified by CAS: env holds the authoritative
         // value since sync_locals_from_env skips !-prefixed names for performance.
         if name.starts_with('!')

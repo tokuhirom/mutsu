@@ -1074,6 +1074,15 @@ pub(in crate::runtime) fn supplier_note_whenever_end(supplier_id: u64, by_last: 
     }
 }
 
+/// Does the supply block whose emitter is `supplier_id` have its only
+/// `whenever` as its last statement?
+// Cost: O(1).
+pub(in crate::runtime) fn supplier_has_one_whenever(supplier_id: u64) -> bool {
+    supplier_state_map()
+        .lock()
+        .is_ok_and(|map| map.get(&supplier_id).is_some_and(|s| s.closes_first))
+}
+
 /// Does the supply block whose emitter is `supplier_id` run its CLOSE phasers
 /// before it reports the `done` its `whenever`s bring about?
 // Cost: O(1).

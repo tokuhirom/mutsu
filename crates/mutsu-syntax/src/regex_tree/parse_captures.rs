@@ -218,6 +218,10 @@ impl Parser {
             // Rakudo puts pre-quantifier space on the atom, but does not
             // wrap the alias's quantified body for space before its separator.
             regex = quantified(regex, quantifier, spaced_quantifier);
+        } else {
+            // The aliased atom takes the first `:`; a second one controls the
+            // binding (`$<x>=(a) : : b`).
+            regex = self.backtrack_modified(regex);
         }
         Some(wrap(Box::new(regex)))
     }

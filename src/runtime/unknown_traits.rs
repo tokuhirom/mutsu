@@ -73,7 +73,7 @@ struct Handlers {
     /// A handler may come from where the walk cannot see, or takes any trait.
     open: bool,
     uses_test: bool,
-    /// The trait names the unit's own candidates take.
+    /// The trait names the unit's own candidates take, wherever declared.
     taken: HashSet<String>,
 }
 
@@ -139,9 +139,14 @@ impl<'ast> Visit<'ast> for Handlers {
 
 /// Finds the first declaration with an unknown trait, or with a parent named
 /// twice.
+///
+/// Rakudo looks a trait's handler up where the declaration is written, so only
+/// the candidates declared ahead of it count: `declared` grows as the walk
+/// passes them.
 struct UnknownTraits<'a> {
     interp: &'a Interpreter,
     handlers: Handlers,
+    declared: Handlers,
     /// The types the unit declares.
     own_types: HashSet<String>,
     line: i64,
@@ -164,7 +169,7 @@ impl UnknownTraits<'_> {
     // Cost: O(1), plus a few registry probes for a capitalized name.
     fn is_unknown(&self, name: &str) -> bool {
         let name = crate::ast::unescape_user_trait(name);
-        !self.handlers.taken.contains(name)
+        !self.declared.taken.contains(name)
             && !name.starts_with("__")
             && !name.contains(' ')
             && !name.starts_with("DEPRECATED:")
@@ -188,6 +193,13 @@ impl<'ast> Visit<'ast> for UnknownTraits<'_> {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
         if self.found.is_some() {
             return;
+        }
+        if let Stmt::SubDecl {
+            name, param_defs, ..
+        } = stmt
+            && name.resolve() == "trait_mod:<is>"
+        {
+            self.declared.add(param_defs);
         }
         match stmt {
             Stmt::SetLine(n, _) => self.line = *n,
@@ -235,6 +247,15 @@ impl<'ast> Visit<'ast> for UnknownTraits<'_> {
             } => {
                 let mut seen = HashSet::new();
                 for parent in parents {
+                    // A trait whose handler comes later names a parent here.
+                    if self.handlers.taken.contains(parent)
+                        && !self.declared.taken.contains(parent)
+                        && !does_parents.contains(parent)
+                        && !self.own_types.contains(parent)
+                        && !self.interp.may_name_declaration_type(parent)
+                    {
+                        self.report(self.interp.types.unknown_parent_error(&name.resolve(), parent));
+                    }
                     // A role may be composed again.
                     if !seen.insert(parent) && !does_parents.contains(parent) {
                         self.report(super::registration_class_parents::repeated_parent_error(
@@ -291,6 +312,7 @@ impl Interpreter {
         let mut checker = UnknownTraits {
             interp: self,
             handlers,
+            declared: Handlers::default(),
             own_types: crate::runtime::eval_check::unit_declared_types(stmts).types,
             line: 0,
             found: None,

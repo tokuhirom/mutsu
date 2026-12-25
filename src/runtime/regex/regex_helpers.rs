@@ -348,6 +348,7 @@ fn strip_marks_token(token: &RegexToken, strip: &MarkStrip) -> RegexToken {
         from_runtime_interpolation: false,
         subrule_call_capture: token.subrule_call_capture,
         sym_literal_capture: token.sym_literal_capture,
+        keeps_backtracking: false,
     }
 }
 

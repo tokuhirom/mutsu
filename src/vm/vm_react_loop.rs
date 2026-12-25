@@ -140,6 +140,21 @@ impl Interpreter {
         }
     }
 
+    /// The body of a `react` did not reach its end: drop what its `whenever`s
+    /// asked for without running the event loop, closing the taps if `close`.
+    // Cost: O(m) plus the callbacks, m = the body's `whenever`s.
+    pub(crate) fn drop_react_subscriptions(&mut self, close: bool) -> Result<(), RuntimeError> {
+        let frame = self
+            .async_state
+            .supply_emit_buffer
+            .pop()
+            .unwrap_or_default();
+        if close {
+            self.close_dropped_subscriptions(&frame.values)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn run_react_event_loop(&mut self) -> Result<(), RuntimeError> {
         // Take the subscriptions collected during the react body
         let frame = self
@@ -186,6 +201,10 @@ impl Interpreter {
             if matches!(built, Ok(true)) {
                 self.close_dropped_subscriptions(&dropped)?;
             }
+        }
+        if !matches!(built, Ok(false)) {
+            self.run_react_close_callbacks(&mut react_subs);
+            self.fire_ready_tap_closes()?;
         }
         let finished = built?;
         // Any `whenever <Promise>` nested inside a `supply { }` body was
@@ -854,16 +873,5 @@ impl Interpreter {
             }
         }
         Ok(false)
-    }
-}
-
-impl crate::runtime::async_state::AsyncState {
-    /// Run the react event loop: poll all registered subscriptions
-    /// until all are done.
-    /// Drain any queued react subscriptions without running the event loop.
-    /// Used when `done;` was called in the react body and we just need to
-    /// clean up without processing events.
-    pub(crate) fn run_react_event_loop_drain(&mut self) {
-        let _ = self.supply_emit_buffer.pop();
     }
 }

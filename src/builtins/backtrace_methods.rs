@@ -228,13 +228,38 @@ pub(crate) fn next_interesting_index(
     None
 }
 
+/// The index of the frame around the block frame at `idx`: the recorded one,
+/// or the next frame of the program for one that records none (the setting's
+/// frames, as below an `EVAL`'s mainline, enclose no code of the program).
+// Cost: O(k), k = the setting's frames right below.
+fn outer_idx(frames: &[Value], idx: usize) -> Option<usize> {
+    let recorded = match frames[idx].view() {
+        ValueView::Instance { attributes, .. } => {
+            attributes
+                .as_map()
+                .get("outer")
+                .and_then(|v| match v.view() {
+                    ValueView::Int(n) => Some(n as usize),
+                    _ => None,
+                })
+        }
+        _ => None,
+    };
+    match recorded {
+        Some(0) => None,
+        Some(distance) => Some(idx + distance).filter(|&outer| outer < frames.len()),
+        None => (idx + 1..frames.len()).find(|&at| !is_setting(&frames[at])),
+    }
+}
+
 /// `Backtrace.outer-caller-idx(Int $startidx)` -- the indices of the frames
 /// that lexically enclose (and therefore called) the frame at `$startidx`.
 ///
 /// Rakudo walks the `.code.outer` chain and matches it against the frames
-/// below `$startidx`, stopping once it has included one routine frame. mutsu's
-/// frames record no lexical `.outer` link, so the chain is reconstructed from
-/// the dynamic stack, which coincides with it for the shapes that matter:
+/// below `$startidx`, stopping once it has included one routine frame. The
+/// frame of a called block records how far below it the code around it is
+/// (`outer`, #23911). For the others the chain is reconstructed from the
+/// dynamic stack, which coincides with it for the shapes that matter:
 ///
 /// * an anonymous block is entered from its enclosing scope, so its callers
 ///   are the immediately following frames, up to and including the first
@@ -267,15 +292,13 @@ pub(crate) fn outer_caller_idx(frames: &[Value], start: i64) -> Vec<usize> {
         };
     }
     let mut out = Vec::new();
-    for (offset, frame) in frames.iter().enumerate().skip(start as usize + 1) {
-        // The setting's frames enclose no code of the program (`EVAL`).
-        if is_setting(frame) {
-            continue;
-        }
-        out.push(offset);
-        if is_routine(frame) {
+    let mut at = start as usize;
+    while let Some(outer) = outer_idx(frames, at) {
+        out.push(outer);
+        if is_routine(&frames[outer]) {
             break;
         }
+        at = outer;
     }
     out
 }

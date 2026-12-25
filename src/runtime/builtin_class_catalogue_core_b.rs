@@ -220,6 +220,7 @@ pub(super) fn build(index: usize) -> ClassDef {
                     "quit",
                     "Supply",
                     "__mutsu_register_close_phaser",
+                    "__mutsu_closes_first",
                     "__mutsu_interval_tick",
                 ]
                 .iter()
