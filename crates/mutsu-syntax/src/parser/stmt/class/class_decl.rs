@@ -681,6 +681,7 @@ pub fn anon_class_decl(input: &str) -> PResult<'_, Stmt> {
     };
     super::reject_duplicate_methods(&user_name, &body, false, &source)?;
     super::reject_duplicate_attributes(&user_name, &body)?;
+    super::reject_compound_type_defaults(&user_name, &body)?;
     reject_no_self_in_subs(&body)?;
     reject_no_self_in_attr_where(&body)?;
     reject_no_twigil_attr_at_body_level(&body)?;
@@ -982,6 +983,7 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
     };
     super::reject_duplicate_methods(&name, &body, false, &source)?;
     super::reject_duplicate_attributes(&name, &body)?;
+    super::reject_compound_type_defaults(&name, &body)?;
     reject_no_self_in_subs(&body)?;
     reject_no_self_in_attr_where(&body)?;
     reject_no_twigil_attr_at_body_level(&body)?;

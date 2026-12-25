@@ -21,3 +21,25 @@ pub fn expand(decl: Stmt, name: String, value: Expr) -> Stmt {
     };
     Stmt::DeclCompoundGroup(vec![decl, assign])
 }
+
+/// The declaration in `stmt`, when `stmt` is what [`expand`] built: its value
+/// is the container of the variable it declares and assigns.
+// Cost: O(1).
+pub fn declared(stmt: &Stmt) -> Option<&Stmt> {
+    match stmt {
+        Stmt::DeclCompoundGroup(parts) => match parts.as_slice() {
+            [decl @ Stmt::VarDecl { .. }, Stmt::Assign { .. }] => Some(decl),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The name a variable declaration declares.
+// Cost: O(1).
+pub fn declared_name(decl: &Stmt) -> Option<&str> {
+    match decl {
+        Stmt::VarDecl { name, .. } => Some(name),
+        _ => None,
+    }
+}

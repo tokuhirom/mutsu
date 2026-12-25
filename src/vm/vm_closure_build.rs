@@ -104,16 +104,17 @@ impl Interpreter {
         // an empty one: the snapshot below would be unobservable.
         // Its parameters name nothing either: a type, a `where`, a default
         // or a sub-signature resolves in the creator's scope.
-        let capture_free = compiled_code
-            .as_ref()
-            .is_some_and(|cc| cc.capture_free_closure())
-            && spec.signature.param_defs.iter().all(|pd| {
-                pd.type_constraint.is_none()
-                    && pd.where_constraint.is_none()
-                    && pd.default.is_none()
-                    && pd.sub_signature.is_none()
-                    && pd.outer_sub_signature.is_none()
-            });
+        let params_name_nothing = spec.signature.param_defs.iter().all(|pd| {
+            pd.type_constraint.is_none()
+                && pd.where_constraint.is_none()
+                && pd.default.is_none()
+                && pd.sub_signature.is_none()
+                && pd.outer_sub_signature.is_none()
+        });
+        let capture_free = params_name_nothing
+            && compiled_code
+                .as_ref()
+                .is_some_and(|cc| cc.capture_free_closure());
         let (owned_captures, authoritative_captures, own_cell_captures, mut upvalues, mut env) =
             if capture_free {
                 (
@@ -124,7 +125,12 @@ impl Interpreter {
                     crate::env::Env::new(),
                 )
             } else {
-                self.capture_closure_parts(code, &compiled_code, spec.capture_match_var)
+                self.capture_closure_parts(
+                    code,
+                    &compiled_code,
+                    spec.capture_match_var,
+                    params_name_nothing,
+                )
             };
         if spec.freeze_readonly_captures {
             self.freeze_readonly_owned_captures(
@@ -291,13 +297,16 @@ impl Interpreter {
     }
 
     /// The creator-dependent parts of a closure: its owned and authoritative
-    /// captures, its upvalues and its captured env.
-    // Cost: O(c + t), c = captured names, t = the creating frame's narrow tiers.
+    /// captures, its upvalues and its captured env. `params_name_nothing`: no
+    /// parameter of the closure resolves a name in the creator's scope.
+    // Cost: O(c + t), c = captured names, t = the creating frame's narrow tiers;
+    // O(c) for a body that reads its captures only through its upvalues.
     fn capture_closure_parts(
         &mut self,
         code: &CompiledCode,
         compiled_code: &Option<std::sync::Arc<CompiledCode>>,
         capture_match_var: bool,
+        params_name_nothing: bool,
     ) -> CapturedParts {
         // A block closes over its creator's topic binding. Share its container
         // so later assignments are visible in either direction. Blocks with
@@ -328,7 +337,10 @@ impl Interpreter {
             _ => Vec::new(),
         };
         // Upvalue snapshot (single-store Slice E); see `capture_closure_env`.
-        let mut env = self.capture_closure_env(code, compiled_code);
+        let mut env = params_name_nothing
+            .then(|| self.capture_upvalue_only_env(code, compiled_code))
+            .flatten()
+            .unwrap_or_else(|| self.capture_closure_env(code, compiled_code));
         for (sym, val) in lexsub_bindings {
             env.insert_sym(sym, val);
         }
@@ -358,6 +370,50 @@ impl Interpreter {
             upvalues,
             env,
         )
+    }
+
+    /// The captured env of a body that can observe nothing of it but its
+    /// upvalues' bindings and the topic
+    /// ([`CompiledCode::upvalue_only_closure`], #23858): those bindings alone,
+    /// each variable from the creating frame's own slot, as
+    /// [`Self::capture_closure_env`] would record them. `None` when the body is
+    /// not of that kind, or a captured variable has no slot in this frame: the
+    /// ordinary capture then decides which enclosing scope binds it.
+    // Cost: O(c), c = captured names.
+    fn capture_upvalue_only_env(
+        &self,
+        code: &CompiledCode,
+        compiled_code: &Option<std::sync::Arc<CompiledCode>>,
+    ) -> Option<crate::env::Env> {
+        let cc = compiled_code
+            .as_ref()
+            .filter(|cc| cc.upvalue_only_closure())?;
+        let mut env = crate::env::Env::new();
+        let topic = crate::symbol::wk::topic();
+        if cc.reads_outer_topic() {
+            // `share_topic_with_closure` has just put it in a cell.
+            let cell = self.env().get_sym(topic).filter(|v| v.is_container_ref())?;
+            env.insert_sym(topic, cell.clone());
+        }
+        for (i, sym) in cc.free_var_syms.iter().enumerate() {
+            if *sym == topic {
+                continue;
+            }
+            let slot = self.resolve_capture_slot(
+                code,
+                &cc.free_var_parent_slots,
+                &cc.captures_own_declaration,
+                i,
+                *sym,
+            )?;
+            env.insert_sym(*sym, self.locals.get(slot)?.clone());
+        }
+        self.inject_mainline_lexical_captures(cc, &mut env);
+        if self.env().runs_in_activation_frame() {
+            env.mark_activation_capture();
+        }
+        env.record_as_capture();
+        Some(env)
     }
 
     /// A bare block is not a routine boundary: its `$/` and `$!` belong to

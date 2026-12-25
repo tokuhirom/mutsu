@@ -389,6 +389,10 @@ const POSITIONAL_LIGHT_REFUSES_WHERES: FrameNeeds = POSITIONAL_LIGHT_REFUSES_CHE
     .with(FrameNeeds::PARAM_TYPE_BY_DISPATCH)
     .with(FrameNeeds::PARAM_NAMELESS);
 
+/// The same for an `only` routine, whose `where` clauses the prologue runs.
+const POSITIONAL_LIGHT_REFUSES_ONLY: FrameNeeds =
+    POSITIONAL_LIGHT_REFUSES_WHERES.with(FrameNeeds::PARAM_WHERE_GENERAL);
+
 /// The same for a call nothing has checked.
 const POSITIONAL_LIGHT_REFUSES: FrameNeeds =
     POSITIONAL_LIGHT_REFUSES_WHERES.with(FrameNeeds::PARAM_WHERE);
@@ -423,6 +427,7 @@ fn positional_light_routine_ok(cf: &CompiledFunction, trust: LightBindTrust) -> 
     needs.any_of(FrameNeeds::PARAMS)
         && !needs.any_of(match trust {
             LightBindTrust::None => POSITIONAL_LIGHT_REFUSES,
+            LightBindTrust::OnlyRoutine => POSITIONAL_LIGHT_REFUSES_ONLY,
             LightBindTrust::Wheres => POSITIONAL_LIGHT_REFUSES_WHERES,
             LightBindTrust::Constraints => POSITIONAL_LIGHT_REFUSES_CHECKED,
         })
@@ -762,7 +767,7 @@ pub(super) fn type_check_argument_attrs(
     attrs.insert(
         "signature".to_string(),
         Value::str(crate::runtime::Interpreter::build_signature_string(
-            param_defs,
+            param_defs, None, None,
         )),
     );
     let arg_type_values: Vec<Value> = crate::runtime::Interpreter::arg_type_names(args)
@@ -791,8 +796,12 @@ pub(super) struct RoutinePackageSave {
 /// call's arguments, so the bind may admit (and skip) it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum LightBindTrust {
-    /// Nothing: the bind checks every constraint it admits.
+    /// Nothing, and the routine may be a multi candidate, whose `where` the
+    /// dispatch has run: a routine with one is refused.
     None,
+    /// Nothing, for a routine that is no multi candidate: the light frame's
+    /// prologue runs its `where` clauses.
+    OnlyRoutine,
     /// Every `where` clause (a value-dependent multi winner the resolver
     /// just checked); type constraints are still the bind's to check.
     Wheres,
