@@ -488,7 +488,10 @@ impl Interpreter {
         // The read-only mark of a pointy block's parameter ends with the block.
         let _readonly_guard = restore_outer_topic
             .then(|| crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(self));
-        let body_start = *ip + 1;
+        let body_start = match self.topic_state.given_starts_at.take() {
+            Some((at, from)) if at == *ip => from,
+            _ => *ip + 1,
+        };
         let end = body_end as usize;
 
         let saved_topic = self.env().get_sym(crate::symbol::wk::topic()).cloned();
@@ -596,19 +599,7 @@ impl Interpreter {
                 self.stack.truncate(stack_base);
             }
             Err(mut e) if e.is_succeed() => {
-                // Take the container name before moving `return_value` out (a
-                // method borrow of `e` cannot coexist with a partial move).
-                // The slot was resolved in the frame that raised the signal;
-                // keep it only where it names the same variable here.
-                self.topic_state.container_ref_var = e.take_container_ref().map(|(n, slot)| {
-                    let slot = slot.filter(|&s| code.locals.get(s as usize) == Some(&n));
-                    (
-                        Symbol::intern(&n),
-                        slot,
-                        crate::vm::vm_run_loop::resume_code_fp(code),
-                    )
-                });
-                if let Some(v) = e.return_value {
+                if let Some(v) = self.take_succeed_value(&mut e, code) {
                     last = v;
                 }
                 self.stack.truncate(stack_base);
@@ -790,6 +781,28 @@ impl Interpreter {
         sig.set_container_ref(self.take_container_ref_for(code));
         *ip = end;
         Err(sig)
+    }
+
+    /// The value of the clause that `e`, a succeed, ends, for the block it
+    /// ends in `code`. A clause that ends in a variable hands out its
+    /// container, so the pending container tag moves over with the value.
+    // Cost: O(1).
+    pub(super) fn take_succeed_value(
+        &mut self,
+        e: &mut RuntimeError,
+        code: &CompiledCode,
+    ) -> Option<Value> {
+        // The slot was resolved in the frame that raised the signal; keep it
+        // only where it names the same variable here.
+        self.topic_state.container_ref_var = e.take_container_ref().map(|(n, slot)| {
+            let slot = slot.filter(|&s| code.locals.get(s as usize) == Some(&n));
+            (
+                Symbol::intern(&n),
+                slot,
+                crate::vm::vm_run_loop::resume_code_fp(code),
+            )
+        });
+        e.return_value.take()
     }
 }
 

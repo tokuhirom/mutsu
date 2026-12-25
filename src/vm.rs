@@ -548,6 +548,8 @@ mod vm_loop_kernel;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_bind;
 #[cfg(feature = "jit")]
+mod vm_loop_kernel_branch;
+#[cfg(feature = "jit")]
 mod vm_loop_kernel_call;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_call_emit;
@@ -597,6 +599,8 @@ mod vm_loop_kernel_types;
 mod vm_loop_kernel_typing;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_undo;
+#[cfg(feature = "jit")]
+mod vm_loop_kernel_uniprop;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_val;
 #[cfg(feature = "jit")]
@@ -743,6 +747,7 @@ pub(crate) mod vm_undefined_operands;
 mod vm_user_infix_candidates;
 mod vm_user_iterator_lazy;
 pub(crate) use vm_slot_type_constraint::StoreDecl;
+mod vm_aggregate_assign_form;
 mod vm_attr_owner;
 pub(crate) mod vm_capture_element_store;
 mod vm_index_bind_result;
@@ -846,18 +851,22 @@ mod vm_smartmatch_value_ops;
 mod vm_spec_attr_typed_store;
 mod vm_spec_body;
 mod vm_spec_body_finish;
+mod vm_spec_body_given;
 mod vm_spec_body_hash;
 mod vm_spec_body_kinds;
 mod vm_spec_body_loop;
 mod vm_spec_body_make;
 mod vm_spec_body_shape;
 mod vm_spec_body_typed;
+mod vm_spec_call_direct;
+pub(crate) mod vm_spec_call_memo;
 mod vm_spec_call_resolve;
 mod vm_spec_closure;
 mod vm_spec_exec;
 mod vm_spec_exec_action;
 mod vm_spec_exec_agg;
 mod vm_spec_exec_arith;
+mod vm_spec_exec_array_decl;
 mod vm_spec_exec_attr_hash;
 mod vm_spec_exec_call;
 mod vm_spec_exec_guard;
@@ -867,6 +876,7 @@ mod vm_spec_exec_make;
 mod vm_spec_exec_named;
 mod vm_spec_exec_new;
 mod vm_spec_exec_typed;
+mod vm_spec_leaf_call;
 #[cfg(feature = "jit")]
 mod vm_spec_leaf_closure;
 mod vm_spec_loop_run;
@@ -984,11 +994,10 @@ pub(crate) struct ControlHandlerEntry {
     /// recorded verdict instead of running the handler again (#9469). Nested
     /// active regions always carry increasing tokens, innermost largest.
     pub token: u64,
-    /// Whether this handler has an arm that can match a `CX::Take` (see
-    /// `OpCode::TryCatch::control_handles_take`). Read by `exec_take_op` to
-    /// decide whether a `take` inside a `gather` must raise the control
-    /// exception instead of appending to the gather buffer directly.
-    pub handles_take: bool,
+    /// What this handler does with a `CX::Take` and a `CX::Emit` (see
+    /// `OpCode::TryCatch::control_offers`): one that has an arm for it runs at
+    /// the raise site (`Interpreter::offer_control_signal`).
+    pub offers: crate::opcode::ControlOffers,
     /// The lexical scope that installed this handler, including its live slot
     /// coordinates and the bindings visible there.
     pub installing_scope: HandlerInstallScope,

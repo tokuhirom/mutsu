@@ -252,6 +252,7 @@ impl OpCode {
             | OpCode::StrBitNeg
             | OpCode::MakeSlip
             | OpCode::MakeSlipAt(..)
+            | OpCode::SlipPositionals
             | OpCode::MakeListSlip(..)
             | OpCode::ArrayElementCells(..)
             | OpCode::SlipArgCells(..)
@@ -489,6 +490,7 @@ impl OpCode {
             | OpCode::ExistsIndexNamedAdv { .. }
             | OpCode::Reduction(..)
             | OpCode::Take
+            | OpCode::TakeLoopValue
             | OpCode::PackageScope { .. }
             | OpCode::RegisterPackage { .. }
             | OpCode::ApplyPackageTrait { .. }
