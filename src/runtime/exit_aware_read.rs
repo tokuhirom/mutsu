@@ -42,7 +42,17 @@ pub(crate) fn read_error(err: io::Error, what: &str) -> RuntimeError {
     if is_exit_pending(&err) {
         RuntimeError::exit_handover_pending()
     } else {
-        RuntimeError::new(format!("{what}: {err}"))
+        RuntimeError::new(format!("{what}: {}", os_error_text(&err)))
+    }
+}
+
+/// `err` as the C library words it, without the `(os error N)` std appends.
+// Cost: O(n), n = chars of the text.
+fn os_error_text(err: &io::Error) -> String {
+    let text = err.to_string();
+    match text.find(" (os error ") {
+        Some(end) if err.raw_os_error().is_some() => text[..end].to_string(),
+        _ => text,
     }
 }
 

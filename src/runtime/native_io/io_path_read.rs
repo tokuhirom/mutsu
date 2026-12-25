@@ -194,6 +194,9 @@ impl Interpreter {
             .map(|v| v.to_string_value())
             .unwrap_or_default();
         let path_buf = self.resolve_io_path_buf(attributes, &p);
+        if let Some(failure) = Self::unknown_open_mode(args) {
+            return Ok(failure);
+        }
         let (
             read,
             write,

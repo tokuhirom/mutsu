@@ -46,7 +46,7 @@ pub(super) fn read(
                         (None, Some(file)) => file.read(&mut mark[have..]),
                         (None, None) => Ok(0),
                     }
-                    .map_err(|err| exit_aware_read::read_error(err, "Failed to read"))?;
+                    .map_err(|err| exit_aware_read::read_error(err, "Reading from filehandle failed"))?;
                     if n == 0 {
                         break;
                     }

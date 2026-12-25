@@ -804,16 +804,7 @@ impl Interpreter {
                 "get" | "getc" | "lines" | "words" | "comb" | "split" | "readchars"
             )
         {
-            let mut ex_attrs = HashMap::new();
-            let msg = format!("Cannot do '.{method}' on a handle in binary mode");
-            ex_attrs.insert("message".to_string(), Value::str(msg.clone()));
-            ex_attrs.insert("trying".to_string(), Value::str(method.to_string()));
-            let mut err = RuntimeError::new(msg);
-            err.exception = Some(Box::new(Value::make_instance(
-                crate::sym!("X::IO::BinaryMode"),
-                ex_attrs,
-            )));
-            return Err(err);
+            return Err(RuntimeError::io_binary_mode(method));
         }
         let result = match method {
             "open" => {
@@ -969,6 +960,18 @@ impl Interpreter {
                         .get("nl-in")
                         .cloned()
                         .unwrap_or_else(|| Value::str("\n".to_string()))
+                        .item()
+                }
+            }
+            "nl-out" => {
+                if let Some(arg) = args.into_iter().next() {
+                    attrs.insert("nl-out".to_string(), arg.clone());
+                    arg
+                } else {
+                    attrs
+                        .get("nl-out")
+                        .cloned()
+                        .unwrap_or_else(|| Value::str_from("\n"))
                 }
             }
             "encoding" => {
@@ -1198,11 +1201,17 @@ impl Interpreter {
                     parts.join(", ")
                 ))
             }
+            // Text output is `IO::Handle`'s, whose own handle was never opened.
+            "print" | "put" | "say" => return Err(RuntimeError::io_closed(method)),
+            // A string goes through `print`, a `Blob` through `WRITE`.
+            "spurt" if !args.first().is_some_and(Self::is_buf_value) => {
+                return Err(RuntimeError::io_closed("print"));
+            }
             // Write and low-level byte methods are not implemented on a read-only
             // cat handle; rakudo raises X::NYI for each.
-            "flush" | "out-buffer" | "print" | "printf" | "print-nl" | "put" | "say" | "write"
-            | "WRITE" | "READ" | "EOF" => {
-                let feature = method.to_string();
+            "flush" | "out-buffer" | "printf" | "print-nl" | "write"
+            | "WRITE" | "READ" | "EOF" | "spurt" => {
+                let feature = if method == "spurt" { "WRITE" } else { method }.to_string();
                 let mut ex_attrs = HashMap::new();
                 ex_attrs.insert("feature".to_string(), Value::str(feature.clone()));
                 let mut err = RuntimeError::new(format!("{} not yet implemented. Sorry.", feature));
