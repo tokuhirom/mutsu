@@ -249,6 +249,19 @@ impl Interpreter {
             return Ok(Value::array_with_kind(data, kind));
         }
 
+        // Freshly built by this very assignment, for an untyped variable:
+        // there is nothing to check and nobody to keep it apart from. Only its
+        // identity must be new.
+        if var_name.starts_with('%')
+            && value.is_sole_plain_hash()
+            && self.decl_type_constraint(decl, var_name).is_none()
+            && self.decl_hash_key_constraint(decl, var_name).is_none()
+        {
+            let mut value = value;
+            value.with_hash_mut(|hash| hash.make_mut().which_id = Default::default());
+            return Ok(value);
+        }
+
         if var_name.starts_with('%')
             && let ValueView::Hash(map) = value.view()
         {
