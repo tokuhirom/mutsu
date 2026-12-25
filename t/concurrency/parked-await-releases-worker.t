@@ -10,7 +10,7 @@ use Test;
 #
 # Each case runs in a child process, so a limit or a hang stays there.
 
-plan 18;
+plan 19;
 
 my $exe = $*EXECUTABLE.absolute;
 
@@ -487,6 +487,25 @@ if $has-proc {
         say (await @worker).sum;
         CODE
     is-deeply ($rc, $out), (0, "True\n44850"), '300 tasks parked inside called methods hold no threads';
+}
+else {
+    skip 'no /proc/self/task', 1;
+}
+
+# 19. A `start` block that is one call, which a call of a closure held in a
+# variable could run without a frame of its own, parks as well.
+if $has-proc {
+    my ($rc, $out) = run-child(q:to/CODE/);
+        my $starter = Promise.new;
+        my @worker;
+        sub waiter($id) { await $starter; $id }
+        for ^300 -> $id { @worker.push: start { waiter($id) + 0 } }
+        sleep 1;
+        say '/proc/self/task'.IO.dir.elems < 64;
+        $starter.keep(1);
+        say (await @worker).sum;
+        CODE
+    is-deeply ($rc, $out), (0, "True\n44850"), '300 tasks that are one call hold no threads';
 }
 else {
     skip 'no /proc/self/task', 1;

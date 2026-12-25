@@ -29,6 +29,14 @@ fn object_class(value: &Value) -> Option<Symbol> {
     }
 }
 
+// Cost: O(1).
+pub(super) fn is_pair(value: &Value) -> bool {
+    matches!(
+        value.view(),
+        ValueView::Pair(..) | ValueView::ValuePair(..)
+    )
+}
+
 impl Interpreter {
     /// Whether `endpoint` accepts `value`: the same object by `===` (a class
     /// may have its own `WHICH`), or one its `ACCEPTS` takes.
@@ -43,6 +51,9 @@ impl Interpreter {
             && let Some(identical) = self.user_which_identical(value, endpoint)
         {
             return Ok(identical);
+        }
+        if is_pair(value) {
+            return Ok(sequence::seq_endpoint_value_matches(value, endpoint));
         }
         Ok(sequence::seq_endpoint_value_matches(value, endpoint)
             || self.try_smart_match(value, endpoint)?)
@@ -106,7 +117,9 @@ impl Interpreter {
     }
 
     /// The sequence from `seeds` to `endpoint`, or `None` when they are not
-    /// objects of one class.
+    /// objects of one class. A Pair (or the last entry of a Hash or a Set) is
+    /// an object whatever the endpoint is: it has no `.succ`, so a reader that
+    /// goes past the seeds gets an error.
     // Cost: O(s + n) steps of `run_object_steps`, s = seeds, n = elements of
     // the sequence, at most `OBJECT_PREFIX`; a longer one computes the rest on
     // demand.
@@ -116,10 +129,13 @@ impl Interpreter {
         endpoint: &Value,
         exclusive: bool,
     ) -> Result<Option<Value>, RuntimeError> {
-        let Some(class) = object_class(endpoint) else {
+        if seeds.is_empty() {
             return Ok(None);
-        };
-        if seeds.is_empty() || !seeds.iter().all(|seed| object_class(seed) == Some(class)) {
+        }
+        let class = object_class(endpoint);
+        if !seeds.iter().all(is_pair)
+            && (class.is_none() || !seeds.iter().all(|seed| object_class(seed) == class))
+        {
             return Ok(None);
         }
         let mut items = Vec::with_capacity(seeds.len());

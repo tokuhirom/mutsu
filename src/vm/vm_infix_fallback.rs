@@ -225,6 +225,10 @@ impl Interpreter {
             for rhs in &call_args[1..] {
                 let rhs = self.fetch_proxy_for_store(unwrap_operand_value(rhs.clone()))?;
                 Self::refuse_failure_operands(name, &acc, &rhs)?;
+                if name == "minmax" {
+                    acc = crate::runtime::minmax_bounds::minmax_of([&acc, &rhs].into_iter())?;
+                    continue;
+                }
                 match crate::runtime::Interpreter::apply_reduction_op(name, &acc, &rhs) {
                     Ok(value) => acc = value,
                     Err(_) => {

@@ -189,7 +189,35 @@ impl Compiler {
         index: &Expr,
         value: &Expr,
     ) -> bool {
-        if matches!(index, Expr::Literal(_)) {
+        // `DYNAMIC::<$*x> = v` is `$*x = v`; a plain name is looked for in the
+        // callers' frames.
+        let plain_dynamic = stash == "DYNAMIC::"
+            && matches!(index, Expr::Literal(key) if key.as_str().is_some_and(|key| {
+                key.starts_with(['$', '@', '%']) && key.as_bytes().get(1) != Some(&b'*')
+            }));
+        // Before 6.e no key of `DYNAMIC::` can be bound; from then on `$*x` is
+        // bound where the dynamic chain finds it.
+        if stash == "DYNAMIC::"
+            && let Expr::IndexBindValue(bound) = value
+            && (plain_dynamic
+                || !matches!(index, Expr::Literal(_))
+                || !super::compile_inputs::current_language_version_starts_with("6.e"))
+        {
+            self.compile_expr(index);
+            self.compile_return_rw_arg(bound);
+            let name_idx = self
+                .code
+                .add_constant(Value::str_from("__mutsu_dynamic_bind"));
+            self.code.emit(OpCode::CallFunc {
+                name_idx,
+                arity: 2,
+                arg_sources_idx: None,
+                literal_native_args: 0,
+                static_arg_types: crate::opcode::StaticArgTypes::NONE,
+            });
+            return true;
+        }
+        if matches!(index, Expr::Literal(_)) && !plain_dynamic {
             return false;
         }
         // The key names a variable of the package or a dynamic, which the run

@@ -935,15 +935,9 @@ pub fn block_stmt(input: &str) -> PResult<'_, Stmt> {
             && rest.trim_start_matches([' ', '\t']).starts_with('(')
             && !rest.contains('\n'));
     if has_postfix_dot || has_immediate_call {
-        // Use AnonSub so the block compiles as a closure value, not inline code.
+        // A block literal, so it compiles as a closure value, not inline code.
         // Handles `{ ... }.method(...)` and `{ ... }()` (immediate closure call).
-        let block_expr = Expr::AnonSub {
-            body: block.body,
-            is_rw: false,
-            is_raw: false,
-            is_block: true,
-            doc: Default::default(),
-        };
+        let block_expr = crate::ast::make_anon_sub(block.body);
         let (rest, expr) = crate::parser::expr::postfix_expr_continue(rest, block_expr)?;
         // Anything but a statement end or modifier on the same line continues
         // the expression (`{ 42 }() orelse ...`): the call result is an infix

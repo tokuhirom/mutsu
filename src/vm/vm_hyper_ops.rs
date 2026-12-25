@@ -654,6 +654,10 @@ impl Interpreter {
                 return Ok(v);
             }
         }
+        if let Some(name @ ("min" | "max")) = op.as_plain() {
+            let (left, right) = (left.deref_container(), right.deref_container());
+            return self.min_max_values(name == "min", false, left, right);
+        }
         self.eval_infix_shape(op, left, right)
     }
 
@@ -846,6 +850,9 @@ pub(super) fn deitemize_hyper_operand(v: &Value) -> Value {
     match v.view() {
         ValueView::Array(items, kind) if kind.is_itemized() => {
             Value::array_with_kind(items.clone(), kind.decontainerize())
+        }
+        ValueView::HyperSeq(_) | ValueView::RaceSeq(_) => {
+            crate::vm::vm_gather_seq::hyper_seq_elements(v)
         }
         ValueView::Scalar(inner) => (*inner).clone(),
         // An Array element's own container (`@a.head`, `.tail`) hypers as

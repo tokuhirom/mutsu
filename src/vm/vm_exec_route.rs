@@ -147,8 +147,8 @@ impl Interpreter {
             | OpCode::Eqv
             | OpCode::FunctionCompose
             | OpCode::Gcd
-            | OpCode::InfixMax
-            | OpCode::InfixMin
+            | OpCode::InfixMax { .. }
+            | OpCode::InfixMin { .. }
             | OpCode::IntDiv
             | OpCode::IntMod
             | OpCode::Isa
@@ -455,6 +455,7 @@ impl Interpreter {
             | OpCode::BindLocalValue { .. }
             | OpCode::BoundAggregateStore { .. }
             | OpCode::BoxOuterRef { .. }
+            | OpCode::CallerVarCell { .. }
             | OpCode::CheckReadOnly(..)
             | OpCode::CheckReadOnlyModify(..)
             | OpCode::ConcatAssignLocal(..)

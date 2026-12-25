@@ -505,7 +505,7 @@ pub(super) fn flatten_value_for_slurpy(val: &Value, out: &mut Vec<Value>) {
         }
         // A `$`-held Seq (`$s.item`) is one item (ADR-21448 D3).
         ValueView::Seq(_) if val.is_item_seq() => out.push(val.clone()),
-        ValueView::Seq(items) => {
+        ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
             for item in items.iter() {
                 flatten_value_for_slurpy(item, out);
             }

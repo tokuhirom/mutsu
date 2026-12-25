@@ -9,6 +9,9 @@ use crate::ast::parsed::{BlockParams, BlockSpans, ParsedBlock, ParsedStmt};
 /// Parse the `{ ... }` at `input` as the block of a migrated construct.
 /// `start` is where the block was written from: `input` itself, or the `->`
 /// of its parameters, which `params` holds.
+///
+/// A placeholder that the written signature leaves no room for is refused
+/// (`if 5 -> $x { $^a }`).
 // Cost: O(n), n = length of the block's source.
 pub fn parsed_block<'a>(
     start: &'a str,
@@ -21,6 +24,11 @@ pub fn parsed_block<'a>(
         BlockParams::Topic { def, .. } => def.as_deref().map_or(&[], std::slice::from_ref),
     };
     let (rest, body) = block_with_pointy_params(input, scope_params)?;
+    if !matches!(params, BlockParams::None)
+        && let Some(err) = sub::placeholder_overrides_pointy_error(&body, scope_params)
+    {
+        return Err(err);
+    }
     let spans = block_spans(start, input, rest, &body);
     Ok((
         rest,

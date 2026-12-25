@@ -20,6 +20,13 @@ impl Interpreter {
         effected: &mut bool,
     ) -> Option<Step> {
         let n = usize::from(arity);
+        if method == crate::sym!("substr")
+            && let Some(v) = self.spec_substr(run.body, usize::from(at), stack.top(n + 1)?)
+        {
+            stack.truncate(stack.len.checked_sub(n)?);
+            stack.set_top(v)?;
+            return Some(Step::Next);
+        }
         // What the site called last. (Stores the body still holds back may be
         // to a leaf's own receiver.)
         let site = (run.spec.id, at);

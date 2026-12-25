@@ -220,6 +220,18 @@ impl Interpreter {
             list.reverse();
             base_op = inner;
         }
+        // `[max] a, b` is `a max b`; more operands are one list, where the
+        // first of two equal values is the answer.
+        if matches!(base_op, "min" | "max") && !scan && !negate && op_callable.is_none() {
+            match <[Value; 2]>::try_from(list) {
+                Ok([left, right]) => {
+                    let value = self.min_max_values(base_op == "min", false, left, right)?;
+                    self.stack.push(value);
+                    return Ok(());
+                }
+                Err(operands) => list = operands,
+            }
+        }
         if base_op == "," {
             if scan {
                 let mut out = Vec::with_capacity(list.len());
@@ -640,7 +652,10 @@ impl Interpreter {
             self.stack.push(runtime::set_sym_diff_multi(&list));
             return Ok(());
         }
-        if list.is_empty() {
+        if list.is_empty() && matches!(assoc, ReductionAssoc::Chain) && callable.is_some() {
+            // A chain of no comparisons holds; the routine is not called.
+            self.stack.push(Value::TRUE);
+        } else if list.is_empty() {
             // A user-supplied operator has no identity element, so rakudo does
             // not answer an empty reduction from a table: it CALLS the routine
             // with no arguments and lets the binder complain ("Too few

@@ -23,7 +23,7 @@ impl Interpreter {
         shape: &LightClosureShape,
         args: &[Value],
     ) -> bool {
-        !shape.framed_methods
+        !shape.needs_names
             && shape.param_method_sites.iter().all(|&(slot, ip)| {
                 let ip = ip as usize;
                 args.get(slot as usize).is_some_and(|arg| {
@@ -33,6 +33,26 @@ impl Interpreter {
                         self.scalar_row_front_row(code, ip, arg).is_some()
                     }
                 })
+            })
+    }
+
+    /// Whether a block whose topic is held in a slot may call its methods with
+    /// the env tier: the topic is the argument's variable, so a method that
+    /// may bind its invocant raw, or a read of the topic after a call that may
+    /// have written that variable, needs the full call.
+    // Cost: O(n), n = the body's ops.
+    pub(super) fn topic_methods_stay_light(code: &CompiledCode, shape: &LightClosureShape) -> bool {
+        use crate::runtime::raw_invocant::{
+            native_method_boxes_lvalue_invocant, raw_invocant_method_possible_for,
+        };
+        !shape.topic_read_after_method
+            && code.ops.iter().all(|op| match op {
+                OpCode::CallMethodMut { name_idx, .. } => {
+                    let name = code.const_sym(*name_idx);
+                    !raw_invocant_method_possible_for(name)
+                        && !name.with_str(native_method_boxes_lvalue_invocant)
+                }
+                _ => true,
             })
     }
 
