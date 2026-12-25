@@ -1096,11 +1096,21 @@ impl Interpreter {
                                 "user",
                             );
                             element_untouched = true;
-                            self.try_compiled_method_or_interpret_sym(
-                                item.clone(),
-                                method_sym,
-                                item_args,
-                            )?
+                            // A call without arguments replays the receiver's
+                            // method-call plan, as `$obj.m` does.
+                            let planned = if item_args.is_empty() {
+                                self.try_internal_method_plan_call(method_sym, item)
+                            } else {
+                                None
+                            };
+                            match planned {
+                                Some(result) => result?,
+                                None => self.try_compiled_method_or_interpret_sym(
+                                    item.clone(),
+                                    method_sym,
+                                    item_args,
+                                )?,
+                            }
                         } else {
                             crate::vm::vm_stats::record_dispatch_entry_outcome(
                                 "hypermethodcall",
