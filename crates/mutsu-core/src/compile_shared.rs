@@ -191,6 +191,30 @@ pub fn nqp_string_literal(val: &Value) -> Option<Value> {
     .then(|| Value::str(val.to_string_value()))
 }
 
+/// `body` with `self` bound to the invocant the declaration names
+/// (`my method m($s: $x)`), for a method whose value is called as a function:
+/// its first argument binds `$s` only. `None` when no invocant is named.
+// Cost: O(b) to copy the body, b = its statements; O(1) without a name.
+pub fn body_with_self(
+    param_defs: &[ParamDef],
+    body: &[crate::ast::Stmt],
+) -> Option<Vec<crate::ast::Stmt>> {
+    let invocant = param_defs.first().filter(|pd| pd.is_invocant)?;
+    if invocant.name.is_empty() || invocant.name == "self" {
+        return None;
+    }
+    let source = if invocant.sigilless {
+        crate::ast::Expr::BareWord(invocant.name.clone())
+    } else {
+        crate::ast::Expr::Var(invocant.name.clone())
+    };
+    let mut with_self = vec![crate::rakuast::pointy_bind::simple_pointy_bind(
+        "self", &source, true,
+    )];
+    with_self.extend_from_slice(body);
+    Some(with_self)
+}
+
 /// Compute the function-form parameter lists for an `our method` / `my
 /// method` registered as a package-scoped / lexically-scoped function: with
 /// an explicit invocant (`$self:` or `Int:D:`) the signature is kept;

@@ -343,11 +343,7 @@ pub fn reset_user_subs() {
     if !crate::parser::inherits_enclosing_unit() {
         UNIT_BEGIN_SEEN.with(|seen| seen.set(false));
         begin_at_parse::UNIT_PROLOGUE_EFFECT_SEEN.with(|seen| seen.set(false));
-        begin_at_parse::UNIT_PARSE_TIME_USES.with(|uses| uses.borrow_mut().clear());
-        begin_at_parse::UNIT_VARS.with(|vars| vars.borrow_mut().clear());
-        begin_at_parse::UNIT_SUB_NAMES.with(|names| names.borrow_mut().clear());
-        begin_at_parse::UNIT_DECLARED_VARS.with(|vars| vars.borrow_mut().clear());
-        begin_at_parse::UNIT_DECLARED_SYMBOLS.with(|declared| declared.set(false));
+        drop(begin_at_parse::take_parse_time_uses());
         begin_at_parse::BLOCK_FRAGMENT_BEGINS.with(|ran| ran.borrow_mut().clear());
     }
     compose_at_parse::UNIT_PACKAGE_DECLS.with(|decls| decls.borrow_mut().clear());

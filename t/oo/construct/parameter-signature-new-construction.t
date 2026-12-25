@@ -28,8 +28,8 @@ is $sig.raku, ':(Any $a, Any $b, Any $c --> Int)',
     ~ ' (no spurious leading ";;", and rakudo shows every param\'s nominal type explicitly)';
 
 my $sig-no-return = Signature.new(:@params);
-is $sig-no-return.raku, ':(Any $a, Any $b, Any $c --> Mu)',
-    'Signature.new with no :returns defaults to the explicit Mu return type';
+is $sig-no-return.raku, ':(Any $a, Any $b, Any $c)',
+    'Signature.new with no :returns writes no return type';
 
 # The actual downstream use: reconstruct the signature into a real `sub`
 # via EVAL, exactly like Template::Classic's `template()` does, and confirm
@@ -45,5 +45,5 @@ dies-ok { &f(1, 2) }, 'the EVALed sub still enforces the reconstructed arity';
 sub existing($x, $y) {}
 my @introspected = &existing.signature.params;
 my $sig2 = Signature.new(:params(@introspected));
-is $sig2.raku, ':(Any $x, Any $y --> Mu)',
+is $sig2.raku, ':(Any $x, Any $y)',
     'Signature.new accepts introspected Parameters, not just freshly constructed ones';
