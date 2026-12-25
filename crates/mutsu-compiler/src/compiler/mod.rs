@@ -4674,6 +4674,10 @@ impl Compiler {
                 } else {
                     self.local_map.insert(name, outer_slot);
                 }
+            } else if name == "/" {
+                // `$/` needs no declaration: after the block the name is the
+                // routine's own again, which has no slot here.
+                self.local_map.remove(&name);
             }
         }
     }
