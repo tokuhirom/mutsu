@@ -3155,6 +3155,13 @@ pub enum OpCode {
     /// Emitted after the operands of a call or operator whose later operand
     /// writes the variable an earlier one read (#23322).
     ReplaceBelow(u32),
+    /// Replace the entry `n` below the top of the stack by the value its
+    /// container holds: `DecontBelow(1)` is `[c, v] → [value of c, v]`. An
+    /// entry that is no container stays.
+    ///
+    /// Emitted after the elements of `[...]` when one of them handed out its
+    /// container to show a later one's write (#23342).
+    DecontBelow(u32),
     /// Discard the top of the stack. Stack: `[v] → []`.
     ///
     /// A lazy list popped here is forced first, since discarding it is sink
