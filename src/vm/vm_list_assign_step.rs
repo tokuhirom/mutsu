@@ -26,7 +26,7 @@ impl Interpreter {
                     if let Some(list) = self.stack.last().map(Value::deref_container)
                         && let ValueView::Seq(body) = list.descalarize().view()
                     {
-                        self.reify_seq_body(&body)?;
+                        self.pull_seq_body(&body)?;
                     }
                     self.exec_decont_list_elems_op()?;
                 }

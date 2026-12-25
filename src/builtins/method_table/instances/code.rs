@@ -482,7 +482,7 @@ fn static_id(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeErr
     let id = crate::ast::stable_hash::stable_hash(&(
         content,
         routine.then(|| (data.package.resolve(), data.name.resolve())),
-        routine.then_some(data.source_file.as_deref()),
+        routine.then_some(data.source_file.map(|file| file.as_str())),
         data.source_line,
     ));
     Some(Ok(Value::int(id as i64)))

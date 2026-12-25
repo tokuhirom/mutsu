@@ -123,6 +123,12 @@ pub(crate) struct TopicState {
     /// alone. Scoped with `topic_source_var` (see `take_topic_source`), which is
     /// also a write-back target and so stays empty for these topics.
     pub(crate) topic_owner: Option<std::sync::Arc<str>>,
+    /// The `.map` callback being run, by the address of its compiled body,
+    /// when whoever reads the map copies the value out of each Pair it gets
+    /// and drops the Pair (`MapGrepPlanSlot::pair_values_copied`); 0 otherwise.
+    /// Scoped with `topic_source_var`, so a call the callback makes starts
+    /// without it.
+    pub(crate) copied_pair_body: usize,
     /// The element a `.map` block bound to `$_` by value, for a body that
     /// captures the topic's container (`Interpreter::capture_topic_element`).
     /// Scoped with `topic_source_var`.

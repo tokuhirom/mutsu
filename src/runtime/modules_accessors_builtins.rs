@@ -16,6 +16,7 @@ mod accessors_stash_module_merge;
 mod accessors_stash_package;
 mod accessors_state;
 mod any_cool_method_gate;
+pub(crate) mod count_argument;
 mod io_path_subclass;
 mod attr_build_defaults;
 mod attr_env_keys;

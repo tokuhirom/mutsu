@@ -39,17 +39,7 @@ impl Interpreter {
         let Some(value) = self.stack.last() else {
             return false;
         };
-        // An unitemized aggregate is the topic itself: it has no Scalar.
-        let is_item = match value.view() {
-            ValueView::Array(_, kind) => kind.is_itemized(),
-            ValueView::Hash(_) => value.hash_is_itemized(),
-            ValueView::Str(_)
-            | ValueView::Int(_)
-            | ValueView::Num(_)
-            | ValueView::Instance { .. } => true,
-            _ => false,
-        };
-        if !is_item
+        if !is_topic_item(value)
             || self
                 .env()
                 .get_sym(crate::meta_ns::MetaNs::SigillessAlias.key(topic))
@@ -73,5 +63,40 @@ impl Interpreter {
             *top = cell;
         }
         true
+    }
+
+    /// The same `WrapVarRef`, for the Pair a `.map` callback ends with when a
+    /// hash assignment is what reads the map: it copies the value and drops
+    /// the Pair (`TopicState::copied_pair_body`), and nothing of the callback
+    /// runs after the Pair is made, so the topic's value on the stack is the
+    /// Pair's value as it is.
+    // Cost: O(1).
+    pub(super) fn pair_takes_copied_topic(
+        &self,
+        code: &CompiledCode,
+        ip: usize,
+        name_idx: u32,
+    ) -> bool {
+        self.topic_state.copied_pair_body == std::ptr::from_ref(code) as usize
+            && matches!(
+                code.ops.get(ip + 2..),
+                Some([] | [OpCode::ContainerizePair])
+            )
+            && code.const_sym(name_idx) == crate::symbol::wk::topic()
+            && self.stack.last().is_some_and(is_topic_item)
+    }
+}
+
+/// Whether `value`, read from the topic, is an item: an unitemized aggregate is
+/// the topic itself, with no Scalar around it.
+// Cost: O(1).
+fn is_topic_item(value: &Value) -> bool {
+    match value.view() {
+        ValueView::Array(_, kind) => kind.is_itemized(),
+        ValueView::Hash(_) => value.hash_is_itemized(),
+        ValueView::Str(_) | ValueView::Int(_) | ValueView::Num(_) | ValueView::Instance { .. } => {
+            true
+        }
+        _ => false,
     }
 }

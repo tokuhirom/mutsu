@@ -327,6 +327,11 @@ impl Interpreter {
                 // The callback's `FIRST` runs in its own body, on the first call of
                 // this clone (#17945); the slot only records that the loop started.
                 vm.topic_state.topic_owner = slot.topic_owner.clone();
+                vm.topic_state.copied_pair_body = if slot.pair_values_copied {
+                    std::ptr::from_ref::<CompiledCode>(code) as usize
+                } else {
+                    0
+                };
                 slot.take_first_phaser(src.has(1));
                 // A `NEXT` phaser fires after every iteration, including one
                 // ended by `next` (not by `last`).

@@ -31,6 +31,22 @@ pub(crate) fn positional_index_as_int(index: Value) -> Value {
     }
 }
 
+/// A range of strings used as a positional subscript selects by the strings it
+/// iterates (`@a["1".."3"]` is `@a["1", "2", "3"]`); every other subscript
+/// passes unchanged.
+// Cost: O(1), or O(n) for a range of n strings.
+pub(crate) fn string_range_subscript(index: Value) -> Value {
+    let is_string_range = matches!(
+        index.view(),
+        ValueView::GenericRange { start, end, .. } if is_str(start) && is_str(end)
+    );
+    if is_string_range {
+        Value::array(crate::runtime::utils::value_to_list(&index))
+    } else {
+        index
+    }
+}
+
 fn is_str(v: &Value) -> bool {
     matches!(v.view(), ValueView::Str(_))
 }
@@ -115,7 +131,7 @@ pub(crate) fn hash_key_slice(index: Value) -> Value {
 }
 
 impl Interpreter {
-    /// [`Self::aggregate_index_to_int`], then [`positional_store_index`],
+    /// [`Self::converted_subscript`], then [`positional_store_index`],
     /// unless a user `postcircumfix:<[ ]>` could take the subscript: it is
     /// handed the subscript as written.
     // Cost: O(n), n = elements of a list subscript, or length of a string one.
@@ -123,7 +139,7 @@ impl Interpreter {
         &mut self,
         index: Value,
     ) -> Result<Value, RuntimeError> {
-        let index = self.aggregate_index_to_int(index)?;
+        let index = self.converted_subscript(index)?;
         let names_by_string = match index.view() {
             ValueView::Str(_) => true,
             ValueView::Array(items, _) => items.iter().any(is_str),
@@ -181,6 +197,15 @@ impl Interpreter {
                 ),
             ),
         }
+    }
+
+    /// A `[ ]` subscript with everything that is no index of its own replaced:
+    /// a range of strings, a Complex, and a Hash, Set, Bag or Mix. Every other
+    /// subscript passes unchanged.
+    // Cost: O(n), n = elements of a list or a range subscript, else O(1).
+    pub(crate) fn converted_subscript(&mut self, index: Value) -> Result<Value, RuntimeError> {
+        let index = self.complex_subscript(string_range_subscript(index))?;
+        self.aggregate_index_to_int(index)
     }
 
     /// Replaces the `[ ]` subscript on top of the stack with its

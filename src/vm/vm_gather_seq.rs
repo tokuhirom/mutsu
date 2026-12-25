@@ -81,7 +81,7 @@ impl Interpreter {
             && matches!(op, "max" | "min")
             && let Some(body) = plain_seq_body(&value, true)
         {
-            self.reify_seq_body(&body)?;
+            self.pull_seq_body(&body)?;
             return Ok(value);
         }
         self.iterated_operand(value, scan, true)
@@ -122,7 +122,7 @@ impl Interpreter {
             && let ValueView::Seq(body) = value.view()
             && !body.is_lazy()
         {
-            self.reify_seq_body(&body)?;
+            self.pull_seq_body(&body)?;
             return Ok(value);
         }
         let Some(body) = plain_seq_body(&value, item) else {
@@ -299,7 +299,7 @@ impl Interpreter {
                 })
             }
             GatherRead::Cache => {
-                self.reify_seq_body(&body)?;
+                self.pull_seq_body(&body)?;
                 Ok(value)
             }
         }
@@ -332,7 +332,7 @@ impl Interpreter {
             && body.is_gather_source()
         {
             let body = std::sync::Arc::clone(&body);
-            self.reify_seq_body(&body)?;
+            self.pull_seq_body(&body)?;
         }
         Ok(())
     }
@@ -472,8 +472,9 @@ fn method_gather_read(target: &Value, method: &str) -> GatherRead {
         }
         // `Supply.from-list` pulls the gather itself, so that a gather that
         // dies quits the supply; `polymod` pulls only the divisors the
-        // decomposition reaches, leaving the Seq readable.
-        "push" | "unshift" | "from-list" | "polymod" => GatherRead::Pass,
+        // decomposition reaches, leaving the Seq readable, and `rotor` the
+        // sizes of the lists it makes.
+        "push" | "unshift" | "from-list" | "polymod" | "rotor" => GatherRead::Pass,
         "new" | "append" | "prepend" => GatherRead::Consume,
         _ => GatherRead::Cache,
     }

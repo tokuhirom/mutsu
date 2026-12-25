@@ -146,6 +146,10 @@ pub struct MapGrepPlanSlot {
     /// The name of the array the elements come from (`@a`), which a warning
     /// about an uninitialized topic spells.
     pub topic_owner: Option<std::sync::Arc<str>>,
+    /// Whoever reads the map copies the value out of each Pair it gets and
+    /// drops the Pair (`SeqBody::copy_pair_values_if_unshared`): a Pair the
+    /// callback ends with needs no container of its own for its value.
+    pub pair_values_copied: bool,
 }
 
 /// The shared plans of one capture-free closure body: one per

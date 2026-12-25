@@ -6,11 +6,12 @@ pub(in crate::runtime) use first_polymod_tree::polymod_temporal_types;
 mod grep;
 mod grep_no_matcher;
 mod minmax_extrema;
+mod rotor;
+pub(crate) use rotor::rotor_gap_out_of_range;
 mod socket_inet_proc;
 mod socket_thread;
 pub(crate) mod sort;
 mod sort_merge;
-mod squish_env;
 mod tail_rotate;
 mod thread_ops;
 // The browser build has no OS threads to reap: its tasks run when joined.
@@ -244,7 +245,12 @@ pub(crate) fn current_thread_value() -> Value {
             .get_or_insert_with(|| {
                 let mut attrs = std::collections::HashMap::new();
                 attrs.insert("id".to_string(), Value::int(current_mutsu_thread_id()));
-                attrs.insert("name".to_string(), Value::str_from("<anon>"));
+                let name = if is_initial_thread() {
+                    "Initial thread"
+                } else {
+                    "<anon>"
+                };
+                attrs.insert("name".to_string(), Value::str_from(name));
                 attrs.insert("is_initial".to_string(), Value::truth(is_initial_thread()));
                 Value::make_instance(crate::sym!("Thread"), attrs)
             })

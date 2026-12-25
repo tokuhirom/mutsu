@@ -256,7 +256,7 @@ impl Interpreter {
             // sub returns. Only carried when the env actually holds captures.
             captured_env,
             capture_cell: None,
-            source_file: sub_data.source_file.clone(),
+            source_file: sub_data.source_file.map(|file| file.resolve()),
             role_param_bindings: None,
             nested_capture_index: None,
             captured_readonly: None,

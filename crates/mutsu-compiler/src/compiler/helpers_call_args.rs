@@ -463,7 +463,12 @@ impl Compiler {
         let name = match arg {
             Expr::Var(name) => name,
             Expr::DoStmt(stmt) => match stmt.as_ref() {
-                Stmt::VarDecl { name, .. } => name,
+                // A constant has no container; its value is the argument.
+                Stmt::VarDecl {
+                    name,
+                    constant: None,
+                    ..
+                } => name,
                 _ => return None,
             },
             _ => return None,

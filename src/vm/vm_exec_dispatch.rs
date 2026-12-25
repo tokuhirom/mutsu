@@ -3551,7 +3551,8 @@ impl Interpreter {
                 }
                 if *slot == u32::MAX
                     && matches!(code.ops.get(*ip + 1), Some(OpCode::MakePair))
-                    && self.try_capture_env_topic_for_pair(code, *name_idx)
+                    && (self.pair_takes_copied_topic(code, *ip, *name_idx)
+                        || self.try_capture_env_topic_for_pair(code, *name_idx))
                 {
                     *ip += 1;
                     return Ok(());
@@ -5040,8 +5041,8 @@ impl Interpreter {
             }
             // Cost: O(n + k), n = operands, k = elements spliced in from Slips; a
             // `$var` element boxes its slot as MakeArray does.
-            OpCode::MakeCapture(n) => {
-                self.exec_make_capture_op(code, *n);
+            OpCode::MakeCapture { count, slips } => {
+                self.exec_make_capture_op(code, *count, *slips);
                 *ip += 1;
             }
 
