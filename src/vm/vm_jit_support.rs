@@ -95,6 +95,7 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::InfixFunc { .. }
             | OpCode::MakeRange
             | OpCode::ArrayElementCells(_)
+            | OpCode::CaptureSlipCells
             | OpCode::CallMethodDynamic { .. }
             | OpCode::CallMethodDynamicMut { .. }
             | OpCode::MakeListSlip(_)
@@ -223,6 +224,7 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::MarkLvalueInvocantRefContext(..)
             | OpCode::AttrContainerRef(..)
             | OpCode::PublicRwAttrContainerRef(..)
+            | OpCode::AssignedAccessorContainer(..)
             | OpCode::MarkRwArgRefContext { .. }
             | OpCode::MarkRwArgRefContextCallee(..)
             | OpCode::EvalSite(_)

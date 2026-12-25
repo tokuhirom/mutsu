@@ -135,6 +135,9 @@ impl Interpreter {
         };
         self.check_param_custom_traits(param_defs)?;
         self.resolve_closure_parameterizations(param_defs);
+        if !is_whatever_code {
+            self.capture_topic_element_in_closure(code, cc_idx, param_defs);
+        }
         // See `closure_signature`: the signature is shared, not cloned out here.
         let signature = code.closure_signature(idx as usize);
         let is_pointy =

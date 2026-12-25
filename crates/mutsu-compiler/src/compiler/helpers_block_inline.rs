@@ -28,7 +28,9 @@ impl Compiler {
 
     fn compile_when_tail_stmt_inner(&mut self, stmt: &Stmt, rw_branch: bool) -> bool {
         match stmt {
-            Stmt::Expr(expr) if rw_branch => {
+            Stmt::Expr(expr)
+                if rw_branch && (!self.rw_tail_block || self.branch_names_container(expr)) =>
+            {
                 self.compile_return_rw_arg(expr);
                 true
             }
@@ -55,6 +57,7 @@ impl Compiler {
                 is_statement_modifier,
                 ..
             } if rw_branch => {
+                self.rw_tail_branch = true;
                 self.compile_routine_tail_if(
                     cond,
                     then_branch,
@@ -145,6 +148,7 @@ impl Compiler {
                 ..
             } => {
                 self.compile_stmt(stmt);
+                self.rw_tail_branch = rw_branch;
                 self.emit_tail_var_stmt_value(stmt, name, true);
                 true
             }
@@ -175,6 +179,7 @@ impl Compiler {
                 // (ADR-21448). The full statement compile keeps the readonly
                 // check a non-tail assignment enforces.
                 self.compile_stmt(stmt);
+                self.rw_tail_branch = rw_branch;
                 self.emit_tail_var_stmt_value(stmt, name, true);
                 true
             }
@@ -328,7 +333,7 @@ impl Compiler {
     // Cost: as compiling the body.
     pub(super) fn compile_modifier_body_value(&mut self, stmts: &[Stmt]) {
         if let [Stmt::Expr(expr)] = stmts {
-            if std::mem::take(&mut self.rw_tail_branch) && self.names_tail_container(expr) {
+            if std::mem::take(&mut self.rw_tail_branch) && self.branch_names_container(expr) {
                 self.compile_return_rw_arg(expr);
                 return;
             }
@@ -395,7 +400,7 @@ impl Compiler {
                 let stmt = self.strip_tail_labels(stmt);
                 match stmt {
                     // `$x := do { my $q = 5; $q }` binds `$q`'s own container.
-                    Stmt::Expr(expr) if rw_branch && self.names_tail_container(expr) => {
+                    Stmt::Expr(expr) if rw_branch && self.branch_names_container(expr) => {
                         self.compile_return_rw_arg(expr);
                         self.pop_dynamic_scope_lexical(saved);
                         return;
@@ -459,7 +464,9 @@ impl Compiler {
                         // A `given`/`when`/`default` statement leaves its value
                         // on the stack (ADR-0052) — that IS the block's value,
                         // so return before the trailing `LoadNil` buries it.
+                        self.rw_tail_branch = rw_branch;
                         self.compile_stmt(stmt);
+                        self.rw_tail_branch = false;
                         self.pop_dynamic_scope_lexical(saved);
                         return;
                     }
@@ -793,6 +800,7 @@ impl Compiler {
                         ..
                     } => {
                         self.compile_stmt(stmt);
+                        self.rw_tail_branch = rw_branch;
                         self.emit_tail_var_stmt_value(stmt, name, true);
                         self.pop_dynamic_scope_lexical(saved);
                         return;
@@ -818,6 +826,7 @@ impl Compiler {
                         // $x = expr in block-final position: assign, then read
                         // the variable back, as `compile_when_tail_stmt_inner` does.
                         self.compile_stmt(stmt);
+                        self.rw_tail_branch = rw_branch;
                         self.emit_tail_var_stmt_value(stmt, name, true);
                         self.pop_dynamic_scope_lexical(saved);
                         return;

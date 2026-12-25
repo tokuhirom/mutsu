@@ -416,8 +416,11 @@ fn paren_sections_tail(
         // `(1; 1 ... 5)`: the sequence operator owns the comma level of its own
         // statement only.
         if saw_semicolon && starts_with_sequence_op(input) {
-            let (rest, sequence) =
-                super::meta_ops::build_sequence_from_seeds(input, std::mem::take(&mut items))?;
+            let (rest, sequence) = super::meta_ops::build_sequence_from_seeds(
+                input,
+                std::mem::take(&mut items),
+                super::meta_ops::Operands::Whole,
+            )?;
             let (rest, sequence) = crate::parser::expr::feed_tail(rest, sequence)?;
             items.push(sequence);
             folded = (0, crate::ast::left_sigil::LeftSigil::Unset);
@@ -470,6 +473,7 @@ fn paren_sections_tail(
             return after_modified_statement(rest, sections, modified, saw_semicolon);
         }
         if let Ok((input, _)) = parse_char(input, ')') {
+            crate::parser::expr::precedence::end_with_comma(&mut items);
             return Ok((
                 input,
                 finalize_paren_sections(sections, items, saw_semicolon),

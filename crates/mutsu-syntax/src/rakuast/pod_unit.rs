@@ -85,6 +85,30 @@ fn read_each(
     Ok(blocks)
 }
 
+/// The end of the header of the directive `name`, `rest` being the text after
+/// that name: its line, and the `=   :key` lines that go on with its
+/// configuration. `None` when the header holds text that is no part of it,
+/// which rakudo refuses (`=begin foo x`, `=config head1 x`, `=alias FOO`).
+// Cost: O(n), n = length of the header.
+pub fn header_end(name: &str, rest: &str, margin: &str) -> Option<usize> {
+    let reader = Reader { source: rest };
+    let line = reader.line(0);
+    let text = line.trim_start_matches(is_blank);
+    let blanks = line.len() - text.len();
+    let word = match name {
+        "begin" | "for" | "alias" => identifier_len(text)?,
+        "place" if !text.starts_with(':') => text.find(is_blank).unwrap_or(text.len()),
+        _ => identifier_len(text).unwrap_or(0),
+    };
+    if name == "alias" {
+        let defined = &text[word..];
+        return (defined.starts_with(is_blank) && !defined.trim().is_empty()).then_some(line.len());
+    }
+    let (_, at) = reader.config(blanks + word, margin);
+    let left = reader.line(at);
+    left.trim().is_empty().then_some(at + left.len())
+}
+
 /// How a block was written.
 #[derive(Clone, Copy)]
 enum Form {
@@ -222,7 +246,7 @@ impl<'a> Reader<'a> {
                     self.paragraph(margin, kind, after, Form::For).map(Some)
                 }
             }
-            "alias" => self.alias(margin, rest).map(Some),
+            "alias" => self.alias(rest).map(Some),
             _ if DIRECTIVES.contains(&name) => self.simple_directive(margin, name, rest).map(Some),
             "formula" => self.formula(margin, rest).map(Some),
             _ => self
@@ -384,23 +408,12 @@ impl<'a> Reader<'a> {
         self.skip_blank_lines(at)
     }
 
-    /// `=alias NAME text`, its text going on in `=   more` lines.
-    // Cost: O(n), n = length of the block.
-    fn alias(&self, margin: &'a str, rest: usize) -> Result<(Item, usize), ParseFailure> {
-        let line = self.line(rest);
-        let text = line.trim_start_matches(is_blank);
-        let (lemma, first) = text.split_at(identifier_len(text).unwrap_or(0));
-        let mut text = format!("{}\n", first.trim_start_matches(is_blank));
-        let mut next = self.next_line(rest);
-        while next < self.source.len()
-            && let Some(more) = self.line(next).strip_prefix(margin)
-            && let Some(more) = more.strip_prefix('=')
-            && more.starts_with(is_blank)
-        {
-            text.push_str(more.trim_start_matches(is_blank));
-            text.push('\n');
-            next = self.next_line(next);
-        }
+    /// `=alias NAME text`, on one line.
+    // Cost: O(l), l = length of the line.
+    fn alias(&self, rest: usize) -> Result<(Item, usize), ParseFailure> {
+        let text = self.line(rest).trim_start_matches(is_blank);
+        let (lemma, defined) = text.split_at(identifier_len(text).unwrap_or(0));
+        let text = format!("{}\n", defined.trim_start_matches(is_blank));
         let raw = Raw {
             margin: "",
             name: "alias",
@@ -408,7 +421,7 @@ impl<'a> Reader<'a> {
             config: Vec::new(),
         };
         let paragraphs = vec![Item::str(lemma.to_string()), Item::str(text)];
-        Ok((raw.finish(paragraphs)?, next))
+        Ok((raw.finish(paragraphs)?, self.next_line(rest)))
     }
 
     /// `=config TYPE :key(value)` and the other directives of that shape: the

@@ -18,7 +18,10 @@ impl Interpreter {
         owner: &str,
         outer_lexical_slots: &[(Symbol, u32)],
     ) {
-        if outer_lexical_slots.is_empty() {
+        if outer_lexical_slots.is_empty()
+            && code.sub_decl_plans.is_empty()
+            && code.lexsub_refs.is_empty()
+        {
             return;
         }
         let owner_sym = Symbol::intern(owner);
@@ -80,15 +83,12 @@ impl Interpreter {
                 })
                 .map(|(sym, slot)| (*sym, *slot as usize))
                 .collect();
-            if slots.is_empty() {
-                return;
-            }
             // Live, not a snapshot: the rule may run while the frame still
             // does, and a write on either side must reach the other.
             for (_, slot) in &slots {
                 self.box_decl_local_cell_any_sigil(code, *slot);
             }
-            let entries: Vec<(String, Value)> = slots
+            let mut entries: Vec<(String, Value)> = slots
                 .iter()
                 .filter_map(|(sym, slot)| {
                     self.locals
@@ -96,6 +96,7 @@ impl Interpreter {
                         .map(|value| (sym.resolve().to_string(), value.clone()))
                 })
                 .collect();
+            entries.extend(self.token_lexsub_bindings(code, patterns, outer_lexical_slots));
             if entries.is_empty() {
                 return;
             }
