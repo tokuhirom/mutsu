@@ -200,7 +200,11 @@ pub(super) fn refuse_glued_word(literal: &str, rest: &str) -> Result<(), PError>
         return Ok(());
     }
     let end = rest
-        .find(|c| !crate::parser::helpers::is_raku_identifier_continue(c))
+        .find(|c: char| {
+            // A letter number (`ↂ`) is no letter of a name: `1xↂ` is `x` too.
+            let letter = c.is_alphabetic() && !c.is_numeric();
+            !(letter || c.is_ascii_digit() || c == '_')
+        })
         .unwrap_or(rest.len());
     let word = &rest[..end];
     let modifier = matches!(
