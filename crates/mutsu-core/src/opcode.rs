@@ -3224,6 +3224,11 @@ pub enum OpCode {
     /// under `use fatal`, where it still explodes. Unlike `SinkPop` this arm
     /// must not force lazy values or run user `sink` methods either.
     SinkPopAssign,
+    /// After a method call that sets `$/` (`.match`, `.subst`,
+    /// `.subst-mutate`) in a scope with a `my $/` of its own: the method
+    /// wrote the routine's `$/` by name, and this takes it over into the
+    /// slot. A `$/` parameter, which is read-only, keeps its value.
+    TakeMatchVar,
     /// Statement-prefix `quietly`: push a warning-suppression frame so any
     /// warning raised while evaluating the following expression is silenced
     /// (the warn still resumes in place with its resume value, matching Raku's
@@ -3845,7 +3850,14 @@ pub enum OpCode {
     /// `grouped`: the bracket holds one item, a parenthesized list
     /// (`R[(1, 2)]`) or a scalar variable (`R[$list]`), which is ONE type
     /// argument of a role, as a call's `f((1, 2))` is one argument.
-    TypeNameSubscript { grouped: bool },
+    ///
+    /// `name_idx`: the constant that holds the bareword, which may turn out to
+    /// name a sub (`sub f { Int }; f[0]`): its result is subscripted as any
+    /// other value. `None` for a type the parser read as a literal.
+    TypeNameSubscript {
+        grouped: bool,
+        name_idx: Option<u32>,
+    },
     /// [`OpCode::Index`] emitted as the *receiver* of a method call
     /// (`@a[0].mut`, `%h<a>.mut`) — ADR-0067's subscript-receiver producer.
     ///
