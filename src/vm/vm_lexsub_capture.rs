@@ -458,6 +458,14 @@ impl Interpreter {
             let Some(slot) = declared_free_var_slot(code, data.name, *sym)
                 .or_else(|| code.locals.iter().rposition(|n| *n == name))
             else {
+                // A variable of a scope around `code` is the one the running
+                // closure captured.
+                if code.free_var_syms.contains(sym)
+                    && (!code.is_routine || self.env().frame_capture_holds(*sym))
+                    && let Some(held) = self.env().get_sym(*sym)
+                {
+                    cells.push((*sym, held.clone()));
+                }
                 continue;
             };
             if let Some(cell) = self.box_local_for_lexsub_capture(code, slot, &name) {
