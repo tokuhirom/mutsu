@@ -30,7 +30,7 @@ impl Interpreter {
         let text = self.no_documentation_text(&documented, &type_name)?;
         let mut mixins = ValueMap::default();
         mixins.insert(
-            MetaNs::Role.owned_key_for_str(&format!("{SUGGESTION}[{type_name}]")),
+            MetaNs::Role.owned_key_for_str(format!("{SUGGESTION}[{type_name}]")),
             Value::TRUE,
         );
         mixins.insert(MetaNs::Attr.owned_key_for_str(TEXT), Value::str(text));
