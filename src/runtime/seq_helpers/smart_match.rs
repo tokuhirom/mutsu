@@ -1021,6 +1021,9 @@ impl Interpreter {
                 // the subject cache: the MatchTarget the engine builds for it
                 // is then shared by every `~~` on the same string instead of
                 // copying the subject per call (#9144).
+                if let Some(answer) = self.match_through_wrappers(left, right) {
+                    return self.match_answer_truth(answer, err);
+                }
                 self.regex_single_match(left, right, true)
             }
             (_, ValueView::Junction { kind, values }) => match kind {

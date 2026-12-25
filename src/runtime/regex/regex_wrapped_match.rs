@@ -33,6 +33,23 @@ thread_local! {
     static WRAPPED_SEARCHES: RefCell<Vec<WrappedSearch>> = const { RefCell::new(Vec::new()) };
 }
 
+/// The package and the name a regex is called under by its wrappers.
+// Cost: O(1).
+fn regex_routine_name(regex: &Value) -> Option<(Symbol, Symbol)> {
+    match regex.view() {
+        ValueView::Routine {
+            package,
+            name,
+            is_regex: true,
+            ..
+        } => Some((package, name)),
+        ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) => {
+            Some((crate::sym!("Regex"), crate::sym!("")))
+        }
+        _ => None,
+    }
+}
+
 /// `arg` with the wrapped regex `routine` in it (`wrapped_regex_in`) replaced.
 // Cost: O(e), e = elements of a list.
 fn with_first_regex_replaced(arg: &Value, routine: &Value, regex: Value) -> Value {
@@ -73,10 +90,8 @@ impl Interpreter {
         if !self.types.has_any_wrap_chains() || MATCH_WRAP_BYPASS.with(|flag| flag.replace(false)) {
             return None;
         }
-        let ValueView::Routine { package, name, .. } = regex.view() else {
-            return None;
-        };
-        let chain = self.regex_routine_wrap_chain(regex)?;
+        let (package, name) = regex_routine_name(regex)?;
+        let chain = self.regex_wrap_chain(regex)?;
         let text = self.regex_match_text(subject);
         let called = self.call_wrapped_token_method_with_terminal(
             package,
@@ -124,21 +139,11 @@ impl Interpreter {
             .map_or(Value::NIL, Value::into_deref))
     }
 
-    /// The wrappers of the named regex `regex` refers to, if it has any.
-    // Cost: one registry probe for a regex routine, O(1) for any other value.
-    pub(in crate::runtime) fn regex_routine_wrap_chain(
-        &self,
-        regex: &Value,
-    ) -> Option<Vec<(u64, Value)>> {
-        let ValueView::Routine {
-            package,
-            name,
-            is_regex: true,
-            ..
-        } = regex.view()
-        else {
-            return None;
-        };
+    /// The wrappers of a regex: a named one (`&g`) or an anonymous one
+    /// (`my $r = /…/`).
+    // Cost: one registry probe for a regex, O(1) for any other value.
+    pub(in crate::runtime) fn regex_wrap_chain(&self, regex: &Value) -> Option<Vec<(u64, Value)>> {
+        let (package, name) = regex_routine_name(regex)?;
         let key = token_wrap_package(regex, package.as_str());
         self.types
             .get_method_wrap_chain(&key, name.as_str(), 0)
@@ -159,8 +164,8 @@ impl Interpreter {
         pos: usize,
         search: impl Fn(&mut Self) -> Result<(T, Value), RuntimeError> + 'static,
     ) -> Result<Option<T>, RuntimeError> {
-        let (ValueView::Routine { package, name, .. }, Some(chain)) =
-            (routine.view(), self.regex_routine_wrap_chain(routine))
+        let (Some((package, name)), Some(chain)) =
+            (regex_routine_name(routine), self.regex_wrap_chain(routine))
         else {
             return Ok(Some(search(self)?.0));
         };
@@ -294,7 +299,8 @@ impl Interpreter {
             .find_map(|(at, arg)| Some((at, self.wrapped_regex_in(arg)?)))
     }
 
-    /// The plain `Regex` value a wrapped named regex refers to.
+    /// The regex without its wrappers: the `Regex` value a named regex refers
+    /// to, or a new code object of an anonymous one.
     // Cost: O(1), or as `regex_routine_as_regex_value` for a reference that
     // captured no value.
     fn regex_below_wrappers(&self, routine: &Value) -> Value {
@@ -303,6 +309,9 @@ impl Interpreter {
                 captured_regex: Some(regex),
                 ..
             } => (**regex).clone(),
+            ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) => {
+                routine.fresh_regex_code_object()
+            }
             _ => self.regex_routine_as_regex_value(routine.clone()),
         }
     }
@@ -314,9 +323,12 @@ impl Interpreter {
         match arg.view() {
             ValueView::Array(items, _) => items.iter().find_map(|item| self.wrapped_regex_in(item)),
             ValueView::ValuePair(key, _) => self.wrapped_regex_in(key),
-            ValueView::Routine { is_regex: true, .. } | ValueView::Mixin(..) => {
+            ValueView::Routine { is_regex: true, .. }
+            | ValueView::Regex(_)
+            | ValueView::RegexWithAdverbs(_)
+            | ValueView::Mixin(..) => {
                 let regex = arg.clone().without_regex_roles();
-                self.regex_routine_wrap_chain(&regex).is_some().then_some(regex)
+                self.regex_wrap_chain(&regex).is_some().then_some(regex)
             }
             _ => None,
         }
@@ -329,7 +341,7 @@ impl Interpreter {
     // the program is wrapped; else a registry probe.
     pub(in crate::runtime) fn interpolated_regex_value(&self, value: Value) -> Value {
         let value = value.without_regex_roles();
-        if self.types.has_any_wrap_chains() && self.regex_routine_wrap_chain(&value).is_some() {
+        if self.types.has_any_wrap_chains() && self.regex_wrap_chain(&value).is_some() {
             let mut scope = crate::value::ValueMap::default();
             scope.insert("&__mutsu_wrapped_regex".to_string(), value);
             return Value::regex_closure(
@@ -373,5 +385,12 @@ impl Interpreter {
             Ok((found, first.unwrap_or(Value::NIL)))
         })?;
         Ok(found.flatten())
+    }
+
+    /// Whether `regex` has wrappers.
+    // Cost: O(1) while no routine of the program is wrapped; else a registry
+    // probe.
+    pub(crate) fn is_wrapped_regex(&self, regex: &Value) -> bool {
+        self.types.has_any_wrap_chains() && self.regex_wrap_chain(regex).is_some()
     }
 }
