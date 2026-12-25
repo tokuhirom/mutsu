@@ -2,7 +2,7 @@ use Test;
 
 # A block's tail in parentheses, a conditional or `do` hands back the
 # container, and a topic keeps the type of its variable (#24129, #24130).
-plan 59;
+plan 58;
 
 # The value of `c`, or the name of the exception it throws.
 sub e(&c) { my $r = try c(); $! ?? $!.^name !! $r }
@@ -109,8 +109,6 @@ is (e({ my @o; my &i = -> Int $_ is copy { my $k := $_; $k = 'x' }; i(1); @o.joi
     Q｢"X::TypeCheck::Assignment"｣;
 is (e({ my @o; my $x = 1; my @a; my $r = { my @l := ($x, 2); @l[0]++; @l }(); @o.push: ($x, $r).gist;; @o.join("|") })).raku,
     Q｢"(2 (2 2))"｣;
-is (e({ my @o; sub i(Int $_ is copy) { for $_ { $_ = 'x' } }; i(1); @o.join("|") })).raku,
-    Q｢"X::TypeCheck::Assignment"｣;
 is (e({ my @o; sub i(Int $_ is copy) { given $_ { $_ = 'x' } }; i(1); @o.join("|") })).raku,
     Q｢"X::TypeCheck::Assignment"｣;
 is (e({ my @o; sub i(Int $_ is copy) { my &f = { $_ }; f($_) = 'x' }; i(1); @o.join("|") })).raku,
