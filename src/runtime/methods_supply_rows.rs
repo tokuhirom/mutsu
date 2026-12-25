@@ -128,7 +128,7 @@ impl SupplyOp {
     /// Whether the op emits only once its source is done, from everything
     /// it emitted (rakudo's `LAST { emit ... }` combinators).
     // Cost: O(1).
-    fn collects_all(self) -> bool {
+    pub(crate) fn collects_all(self) -> bool {
         matches!(
             self,
             SupplyOp::Sort
@@ -288,6 +288,9 @@ impl Interpreter {
             && let Some(stage) = self.per_value_recipe(target, op.name(), &args)
         {
             return Some(stage.map(Self::unmark_live_recipe));
+        }
+        if let Some(stage) = self.finite_source_stage(target, &attributes.as_map(), op, &args) {
+            return Some(stage);
         }
         // With no other supply there is nothing to combine: the invocant
         // itself is the answer.
