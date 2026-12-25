@@ -3770,7 +3770,11 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(1); a Seq held elsewhere too costs its pull.
-            OpCode::StashVarDeclInit { keep_raw, hash } => {
+            OpCode::StashVarDeclInit {
+                keep_raw,
+                hash,
+                trait_name_idx,
+            } => {
                 self.trait_init_context().set(true);
                 if *keep_raw {
                     self.keep_stack_top_seq_for_stores(if *hash { '%' } else { '@' })?;
@@ -3778,7 +3782,16 @@ impl Interpreter {
                 // The copy goes below the value the next store pops, for the
                 // `ApplyVarTrait { raw_init: true }` the compiler emitted.
                 if *keep_raw && let Some(top) = self.stack.last().cloned() {
-                    self.stack.push(top);
+                    let tied = *hash
+                        && self.trait_ties_hash(crate::vm::vm_value_helpers::const_str(
+                            code,
+                            *trait_name_idx,
+                        ));
+                    self.stack.push(if tied {
+                        Value::hash(crate::value::ValueMap::default())
+                    } else {
+                        top
+                    });
                 }
                 *ip += 1;
             }

@@ -1786,7 +1786,17 @@ pub enum OpCode {
     /// when it emits that consumer, so the copy never outlives its declaration.
     /// A `Seq` both of them read keeps its elements; `hash` (a `%` variable)
     /// says whether the store iterates an itemized one.
-    StashVarDeclInit { keep_raw: bool, hash: bool },
+    ///
+    /// `trait_name_idx` is the constant naming the first type-named trait. When
+    /// a user class or role ties a `%` variable, its `STORE` alone reads the
+    /// initializer, so the store gets an empty hash (`[v] → [v, {}]`): a list
+    /// that is no list of pairs (`my %b is MyBag = <a a b>`) must not be
+    /// coerced to a Hash first.
+    StashVarDeclInit {
+        keep_raw: bool,
+        hash: bool,
+        trait_name_idx: u32,
+    },
     /// Register a variable's declared type constraint. Stack: `[] → []`.
     ///
     /// Emitted before the store of a typed declaration that is not scoped to

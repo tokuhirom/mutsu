@@ -2251,9 +2251,11 @@ impl Compiler {
                         // Below the package store's copy, so `SetGlobalRaw`
                         // consumes that one and the raw value waits for its trait.
                         if stash_raw_init {
+                            let trait_name_idx = self.type_named_trait_const(custom_traits);
                             self.code.emit(OpCode::StashVarDeclInit {
                                 keep_raw: true,
                                 hash: name.starts_with('%'),
+                                trait_name_idx,
                             });
                         }
                         // A sigilless bind (`my \x := EXPR`) settles its

@@ -214,6 +214,9 @@ pub(crate) struct DispatchState {
     /// #13183). Taken like [`Self::nominal_verified_candidate`], and handed to
     /// that call's bind as `CalleeArgsUsage::skip_constraint_recheck`.
     pub(crate) constraint_verified_candidate: Option<u64>,
+    /// The default values the match of a multi candidate computed, for the
+    /// bind of that candidate (`runtime::types::matched_defaults`).
+    pub(crate) matched_defaults: Vec<crate::runtime::types::matched_defaults::MatchedDefault>,
     /// ADR-0067 slice 3b: the caller's container for the invocant of the
     /// method call currently being dispatched, staged by
     /// `Interpreter::arm_raw_invocant_arrival` and consumed by whichever of

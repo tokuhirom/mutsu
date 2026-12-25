@@ -161,6 +161,16 @@ impl Interpreter {
         candidate: &Value,
         call_args: &[Value],
     ) -> Result<bool, RuntimeError> {
+        self.without_match_defaults(|this| this.capture_fits_candidate(candidate, call_args))
+    }
+
+    /// [`Self::candidate_matches_capture`]'s match.
+    // Cost: O(p), p = parameters of the candidate.
+    fn capture_fits_candidate(
+        &mut self,
+        candidate: &Value,
+        call_args: &[Value],
+    ) -> Result<bool, RuntimeError> {
         let ValueView::Sub(data) = candidate.view() else {
             return self.candidate_matches_call_args(candidate, call_args);
         };

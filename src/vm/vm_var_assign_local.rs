@@ -1094,7 +1094,9 @@ impl Interpreter {
             .mro_readonly(cn)
             .iter()
             .any(|n| Self::is_associative_base(n) || n == "Array");
-        native_subclass || self.has_user_method_including_role(cn, "STORE")
+        native_subclass
+            || self.quanthash_base_kind(cn).is_some()
+            || self.has_user_method_including_role(cn, "STORE")
     }
 
     /// The type name behind a candidate tied container. A tie declared with a
@@ -1236,13 +1238,16 @@ impl Interpreter {
         {
             return Ok(instance.store_quanthash_in_place(&stored).unwrap_or(stored));
         }
-        // Pass the RHS as ONE positional argument, shaped the way raku shapes it:
-        // an aggregate becomes a single list (STORE's slurpy `*@values` flattens
-        // it; separate args would bind Pairs as *named*), while a plain scalar
-        // stays a scalar so a typed single-positional `STORE(Str $x)` binds it.
-        let list_arg = associative_store_arg(&rhs);
-        let stored =
-            self.try_compiled_method_or_interpret(instance.clone(), "STORE", vec![list_arg])?;
+        // `STORE` gets the right-hand side itself as its one positional
+        // argument: a Seq unread, an Array as that Array. The storage of an
+        // `is Array` / `is Hash` class copies elements, so it needs them read.
+        let mut rhs = rhs.deref_container();
+        if !Self::tied_instance_type_name(&instance)
+            .is_some_and(|class| self.has_user_method_including_role(class.as_str(), "STORE"))
+        {
+            rhs = self.reify_seq_for_aggregate_assign(name, rhs)?;
+        }
+        let stored = self.try_compiled_method_or_interpret(instance.clone(), "STORE", vec![rhs])?;
         Ok(if is_tie_bindable(&stored) {
             stored
         } else {
@@ -1334,24 +1339,4 @@ fn is_plain_aggregate(val: &Value) -> bool {
 /// `Mixin` a punned role is represented as.
 pub(super) fn is_tie_bindable(val: &Value) -> bool {
     crate::runtime::Interpreter::tied_instance_type_name(val).is_some()
-}
-
-/// Shape an RHS value into the single positional argument `STORE` expects: a
-/// Hash becomes the list of its pairs, a list-like aggregate the list of its
-/// items, and anything else passes through UNWRAPPED. The last case is what
-/// raku does — `@a = 'z'` calls `STORE('z')`, not `STORE(('z',))` — and
-/// wrapping it broke every typed single-positional signature
-/// (`method STORE(Str $chain)` saw a List and failed its type check).
-fn associative_store_arg(rhs: &Value) -> Value {
-    match rhs.view() {
-        ValueView::Hash(h) => Value::array(
-            h.iter()
-                .map(|(k, v)| Value::pair(k.clone(), v.clone()))
-                .collect(),
-        ),
-        ValueView::Array(a, _) => Value::array(a.iter().cloned().collect()),
-        ValueView::Seq(s) => Value::array(s.iter().cloned().collect()),
-        ValueView::Slip(s) => Value::array(s.iter().cloned().collect()),
-        _ => rhs.clone(),
-    }
 }
