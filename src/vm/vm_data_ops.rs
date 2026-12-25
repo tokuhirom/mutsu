@@ -301,12 +301,14 @@ impl Interpreter {
                     {
                         elems.extend(items);
                     } else if let ValueView::LazyList(ll) = val.view()
-                        && ll.lazy_pipe.is_some()
-                        && !ll.coercion_keeps_pipe_lazy()
+                        && (ll.lazy_pipe.is_some() && !ll.coercion_keeps_pipe_lazy()
+                            || ll.is_unfinished_pull())
                     {
                         // A finite lazy map/grep pipe (`[ $gather.map: ... ]`)
-                        // has produced nothing yet, and `value_to_list` only
-                        // reads the cache: pull it now, as `my @a = $pipe` does.
+                        // and a list that pulls a channel or a supply
+                        // (`[ $channel.list ]`) have produced nothing yet, and
+                        // `value_to_list` only reads the cache: pull it now, as
+                        // `my @a = $pipe` does.
                         elems.extend(self.force_lazy_list_vm(&ll)?);
                     } else {
                         // An Array holds copies of the listed elements.

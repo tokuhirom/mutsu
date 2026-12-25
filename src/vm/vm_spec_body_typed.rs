@@ -248,7 +248,7 @@ pub(super) fn typed_op(
             let end = *rhs_end as usize;
             let bare = matches!(
                 body.ops.get(at + 1..end)?,
-                [OpCode::GetBareWord(_)] | [OpCode::LexImportCall { .. }, OpCode::GetBareWord(_)]
+                [OpCode::GetBareWord(..)] | [OpCode::LexImportCall { .. }, OpCode::GetBareWord(..)]
             );
             if !bare {
                 // `e ~~ Inf | -Inf`: numeric constants on the right.
@@ -317,7 +317,7 @@ pub(super) fn typed_op(
         },
         // `@!a = []`.
         OpCode::MakeRealArray(0) => match (next, body.ops.get(at + 2)) {
-            (Some(OpCode::CheckReadOnly(_)), Some(OpCode::SetGlobal(name_idx))) => {
+            (Some(OpCode::CheckReadOnly(_)), Some(OpCode::SetGlobal(name_idx, _))) => {
                 let name = crate::vm::vm_value_helpers::const_str(body, *name_idx);
                 let slot = body.locals.iter().position(|l| l == name)?;
                 if !matches!(cc.local_attr_key(slot), Some((_, _, '@'))) {

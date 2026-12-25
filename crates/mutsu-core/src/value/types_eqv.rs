@@ -711,12 +711,17 @@ impl Value {
             {
                 true
             }
-            (ValueView::Range(_, _), ValueView::Range(_, _))
-            | (ValueView::RangeExcl(_, _), ValueView::RangeExcl(_, _))
-            | (ValueView::RangeExclStart(_, _), ValueView::RangeExclStart(_, _))
-            | (ValueView::RangeExclBoth(_, _), ValueView::RangeExclBoth(_, _))
-            | (ValueView::GenericRange { .. }, ValueView::GenericRange { .. })
-            | (ValueView::LazyList(_), ValueView::LazyList(_))
+            // Two spellings of one range (`0 ^.. *`, `0 ^.. Inf`) need not share
+            // a representation, so the endpoints are compared.
+            _ if self.is_range() && other.is_range() => {
+                match (range_parts(self), range_parts(other)) {
+                    (Some((a, a_end, a_excl)), Some((b, b_end, b_excl))) => {
+                        a_excl == b_excl && a.eqv_inner(&b, seen) && a_end.eqv_inner(&b_end, seen)
+                    }
+                    _ => false,
+                }
+            }
+            (ValueView::LazyList(_), ValueView::LazyList(_))
             | (ValueView::Version { .. }, ValueView::Version { .. })
             | (ValueView::Nil, ValueView::Nil)
             | (ValueView::Package(_), ValueView::Package(_))
@@ -844,4 +849,44 @@ fn same_parameterization(a: &Option<String>, b: &Option<String>) -> bool {
         declared.as_deref()?.split_once('[').map(|(_, of)| of)
     }
     parameter(a) == parameter(b)
+}
+
+/// The endpoints of a range and which of them it excludes; an open end is
+/// `Inf` or `-Inf`, however the range holds it. `None` for any other value.
+// Cost: O(1), plus a clone of each endpoint.
+fn range_parts(range: &Value) -> Option<(Value, Value, (bool, bool))> {
+    let ints = |start: i64, end: i64, excl: (bool, bool)| {
+        let start = match start {
+            i64::MIN => Value::num(f64::NEG_INFINITY),
+            _ => Value::int(start),
+        };
+        let end = match end {
+            i64::MAX => Value::num(f64::INFINITY),
+            _ => Value::int(end),
+        };
+        Some((start, end, excl))
+    };
+    match range.view() {
+        ValueView::Range(a, b) => ints(a, b, (false, false)),
+        ValueView::RangeExcl(a, b) => ints(a, b, (false, true)),
+        ValueView::RangeExclStart(a, b) => ints(a, b, (true, false)),
+        ValueView::RangeExclBoth(a, b) => ints(a, b, (true, true)),
+        ValueView::GenericRange {
+            start,
+            end,
+            excl_start,
+            excl_end,
+        } => {
+            let open = |endpoint: &Value, inf: f64| match endpoint.view() {
+                ValueView::Whatever => Value::num(inf),
+                _ => endpoint.clone(),
+            };
+            Some((
+                open(start.as_ref(), f64::NEG_INFINITY),
+                open(end.as_ref(), f64::INFINITY),
+                (excl_start, excl_end),
+            ))
+        }
+        _ => None,
+    }
 }

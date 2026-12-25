@@ -26,6 +26,7 @@ use crate::runtime::native_methods::{
     next_supplier_id, supplier_register_promise, take_supply_channel,
 };
 use crate::runtime::react_whenever::{ReactSubscription, StreamConsumer, SupplyDrivePolicy};
+use crate::value::waker::ReactWaker;
 
 impl Interpreter {
     /// Interpreter-native supply `QUIT` handler dispatch. Mirrors
@@ -164,8 +165,26 @@ impl Interpreter {
         // been run once, and its `emit` reaches the outer whenever's callback
         // only while that supply's StreamConsumer is still on the stack.
         let mut stream_base: Option<usize> = None;
-        let finished =
-            self.build_react_subscriptions(&subscriptions, &mut react_subs, &mut stream_base)?;
+        // A static source is replayed while the subscriptions are built, and a
+        // `whenever` its body runs into waits for the drive loop to adopt it:
+        // what such a source emits until then is held on the loop's waker.
+        let waker = setup
+            .as_ref()
+            .map_or_else(ReactWaker::new, |setup| setup.waker());
+        let prev_waker = self.async_state.current_react_waker.replace(waker.clone());
+        let already_pending = self.async_state.pending_react_subscriptions.len();
+        let built =
+            self.build_react_subscriptions(&subscriptions, &mut react_subs, &mut stream_base);
+        self.async_state.current_react_waker = prev_waker;
+        if !matches!(built, Ok(false)) {
+            // No drive loop will adopt what the replay registered.
+            let dropped = self
+                .async_state
+                .pending_react_subscriptions
+                .split_off(already_pending);
+            crate::runtime::react_setup::release_pending_subscriptions(&dropped, &waker);
+        }
+        let finished = built?;
         // Any `whenever <Promise>` nested inside a `supply { }` body was
         // rewritten into a stand-in supplier above. Arming happens inside the
         // drive loop, AFTER the stand-ins' sinks are registered on the loop's
@@ -181,28 +200,22 @@ impl Interpreter {
             return Ok(());
         }
 
-        let result = match setup.as_mut() {
-            // Register the sinks on the waker the held producers wait on: the
-            // registration replays what they emitted during the body into it,
-            // and the drive loop's synchronous delivery then releases each
-            // producer once its event is handled.
-            Some(setup) => {
-                let waker = setup.finish_body();
-                let regs: Vec<(u64, usize)> = react_subs
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(i, sub)| sub.supplier_id.map(|sid| (sid, i)))
-                    .collect();
-                let sink_regs =
-                    crate::runtime::native_methods::supplier_sinks_register_batch(&regs, &waker);
-                self.drive_react_subscriptions_nested_prewired(
-                    react_subs,
-                    SupplyDrivePolicy::React,
-                    Some((waker, sink_regs)),
-                )
-            }
-            None => self.drive_react_subscriptions_nested(react_subs, SupplyDrivePolicy::React),
-        };
+        // Register the sinks on the waker the held producers wait on: the
+        // registration replays what they emitted during the body into it, and
+        // the drive loop's synchronous delivery then releases each producer
+        // once its event is handled.
+        if let Some(setup) = setup.as_mut() {
+            setup.finish_body();
+        }
+        let regs = ReactSubscription::supplier_regs(&react_subs, 0);
+        let sink_regs =
+            crate::runtime::native_methods::supplier_sinks_register_batch(&regs, &waker);
+        let result = self.drive_react_subscriptions_nested(
+            react_subs,
+            SupplyDrivePolicy::React,
+            waker,
+            sink_regs,
+        );
         drop(setup);
         if let Some(base) = stream_base {
             self.async_state.supply_stream_consumers.truncate(base);
@@ -450,15 +463,23 @@ impl Interpreter {
                             };
                             let base = stream_base.map_or(stream_idx, |b| b.min(stream_idx));
                             *stream_base = Some(base);
-                            let (od_res, emitted, body_ran_done) = match prerun {
-                                Some(pre) => (pre.result, pre.emitted, pre.body_ran_done),
-                                None => loan_env!(
-                                    self,
-                                    run_on_demand_body(
-                                        on_demand_cb.clone(),
-                                        Some(emitter_supplier_id),
-                                    )
-                                ),
+                            let (od_res, emitted, body_ran_done, setup) = match prerun {
+                                Some(pre) => {
+                                    (pre.result, pre.emitted, pre.body_ran_done, pre.setup)
+                                }
+                                None => {
+                                    let setup = crate::runtime::native_methods::TapSetupHold::new(
+                                        emitter_supplier_id,
+                                    );
+                                    let (result, emitted, body_ran_done) = loan_env!(
+                                        self,
+                                        run_on_demand_body(
+                                            on_demand_cb.clone(),
+                                            Some(emitter_supplier_id),
+                                        )
+                                    );
+                                    (result, emitted, body_ran_done, setup)
+                                }
                             };
                             // A `whenever <Promise>` registered by the body is not
                             // itself a `Supply`, so the marker walk below (which
@@ -593,7 +614,29 @@ impl Interpreter {
                                         let outcome = match self
                                             .register_nested_on_demand_source(&v, react_subs, 0)
                                         {
-                                            Ok(Some(early)) => Ok(early),
+                                            Ok(Some(early)) => {
+                                                // A producer that emits from
+                                                // another thread ends this
+                                                // block when it ends.
+                                                if let Some(sub) = react_subs[subs_before..]
+                                                    .last_mut()
+                                                    .filter(|s| {
+                                                        s.setup.is_some()
+                                                            && s.emitter_supplier_id.is_none()
+                                                    })
+                                                {
+                                                    sub.on_demand_done = Some(done_promise.clone());
+                                                    if !quit_callbacks.is_empty()
+                                                        || !outer_last_cbs.is_empty()
+                                                        || block_has_close
+                                                    {
+                                                        sub.emitter_supplier_id =
+                                                            Some(emitter_supplier_id);
+                                                        tagged_live = true;
+                                                    }
+                                                }
+                                                Ok(early)
+                                            }
                                             Ok(None) => self.replay_static_whenever_of_body(&v)?,
                                             Err(e) if e.is_react_done() || e.is_return() => {
                                                 return Err(e);
@@ -646,6 +689,28 @@ impl Interpreter {
                                     .supply_stream_consumers
                                     .truncate(stream_base.unwrap_or(stream_idx));
                                 return Ok(true);
+                            }
+                            // The producer goes on emitting from another
+                            // thread: subscribe to its emitter as to any live
+                            // supplier.
+                            if react_subs.len() == subs_before
+                                && let Some(sub) = Self::async_emitter_subscription(
+                                    on_demand_cb,
+                                    emitter_supplier_id,
+                                    setup,
+                                    &callback,
+                                )
+                            {
+                                react_subs.push(ReactSubscription {
+                                    whenever_id,
+                                    close_callbacks: Self::extract_supply_on_close_callbacks(
+                                        &attributes.as_map(),
+                                    ),
+                                    last_callbacks: outer_last_cbs,
+                                    quit_callbacks,
+                                    ..sub
+                                });
+                                continue;
                             }
                             // The body opened no live subscription: the block
                             // has ended, so its CLOSE phasers run now (#12873)

@@ -41,8 +41,11 @@ pub(super) fn type_default_site(def: &MethodDef, idx: usize) -> Option<TypeDefau
         word => word,
     };
     let (name_idx, chain) = match *word {
-        [OpCode::GetBareWord(i)] => (i, None),
-        [OpCode::LexImportCall { chain_idx }, OpCode::GetBareWord(i)] => (i, Some(chain_idx)),
+        [OpCode::GetBareWord(i, _)] => (i, None),
+        [
+            OpCode::LexImportCall { chain_idx },
+            OpCode::GetBareWord(i, _),
+        ] => (i, Some(chain_idx)),
         _ => return None,
     };
     let name = chunk.code.const_sym(name_idx).as_str();
