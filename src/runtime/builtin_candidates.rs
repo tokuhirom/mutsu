@@ -137,7 +137,7 @@ impl Interpreter {
         if let ValueView::Sub(data) = code.view() {
             let mut data = (**data).clone();
             data.source_line = Some(row.line);
-            data.source_file = Some(row.file.to_string());
+            data.source_file = Some(crate::symbol::Symbol::intern(row.file));
             return Some(Value::sub_value(crate::gc::Gc::new(data)));
         }
         Some(code)

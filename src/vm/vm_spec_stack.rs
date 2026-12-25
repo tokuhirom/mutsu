@@ -127,6 +127,21 @@ impl SpecStack {
         Some(())
     }
 
+    /// Pop the top value into the place of the `n`th entry from the top of
+    /// what is left, unless a container is there (`OpCode::ReplaceBelow`).
+    // Cost: O(1).
+    pub(super) fn replace_below(&mut self, n: usize) -> Option<()> {
+        self.peek(n)?;
+        let value = self.pop()?;
+        let at = self.len.checked_sub(n)?;
+        let entry = self.items.get_mut(at)?;
+        if !entry.is_container_ref() && !entry.is_hash_entry_ref_value() && !entry.is_proxy_value()
+        {
+            *entry = value;
+        }
+        Some(())
+    }
+
     /// Pop the top `n` values, bottom first.
     // Cost: O(n).
     pub(super) fn pop_n(&mut self, n: usize) -> Option<Vec<Value>> {

@@ -41,14 +41,17 @@ impl Interpreter {
     ) -> Option<std::sync::Arc<super::vm_method_call_plan::MethodCallPlan>> {
         let class = target.as_instance()?.class_name;
         // A site whose entry holds other argument keys keeps it: the plan is
-        // filed under this call's own keys instead.
+        // filed under this call's own keys instead. So does one the frame
+        // found unplannable, which a plan off the lean frame is to a frame's
+        // site and not to a compiled body (`lean_but_slurpy`).
         let site_taken = match self.method_site_ic_entry(key, class, method) {
             None => false,
-            Some((MethodSiteIcAction::Plan { .. }, _)) => true,
+            Some((MethodSiteIcAction::Plan { .. } | MethodSiteIcAction::Unplanned, _)) => true,
             Some(_) => return None,
         };
         if method.as_str().starts_with('!')
-            || !self.method_site_ic_gates_clear()
+            // (A `try` of the body itself does not reach the replayed callee.)
+            || !self.method_site_ic_gates_clear_for_replay()
             || self.types.method_wrapped_on(class, method)
             || super::vm_call_method_plain_lane::spec_instance_method_excluded(method.as_str())
             || !self.plain_method_lane_class_eligible(class)
@@ -59,14 +62,12 @@ impl Interpreter {
         if !args.is_empty() && !self.plain_lane_arg_keys_into(args, &mut arg_keys) {
             return None;
         }
-        let lane_key = site_taken.then(|| {
-            let mut keys = arg_keys.clone();
+        let lane_key = |keys: &[Symbol]| {
+            let mut keys = keys.to_vec();
             keys.push(spec_args_marker());
             (class, method, keys)
-        });
-        if let Some(lane_key) = &lane_key
-            && let Some(decided) = self.method_call_plan_lookup(lane_key)
-        {
+        };
+        if site_taken && let Some(decided) = self.method_call_plan_lookup(&lane_key(&arg_keys)) {
             return decided;
         }
         let resolved =
@@ -75,12 +76,13 @@ impl Interpreter {
             Ok(Some((owner, def))) if def.compiled_code.is_some() => {
                 let def = std::sync::Arc::new(def);
                 self.method_call_plan_for(method, owner, &def, target, args)
-                    .filter(|plan| plan.lean)
+                    .filter(|plan| plan.lean || plan.lean_but_slurpy)
             }
             _ => None,
         };
-        if let Some(lane_key) = lane_key {
-            self.store_method_call_plan(lane_key, plan.clone());
+        // (A site holds lean plans only: `install_method_site_ic`.)
+        if site_taken || plan.as_ref().is_some_and(|plan| !plan.lean) {
+            self.store_method_call_plan(lane_key(&arg_keys), plan.clone());
             return plan;
         }
         let action = match &plan {

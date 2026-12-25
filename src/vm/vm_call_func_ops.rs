@@ -404,23 +404,20 @@ impl Interpreter {
                 args,
                 Some(spec),
             )
-            || args.iter().any(|v| {
-                fn is_guarded(v: &Value) -> bool {
-                    matches!(
-                        v.view(),
-                        ValueView::Array(..)
-                        | ValueView::Hash(..)
-                        | ValueView::Junction { .. }
-                        // A Slip spreads into the argument list; only the
-                        // slow path flattens it.
-                        | ValueView::Slip(..)
-                    )
-                }
-                match v.view() {
-                    // A positional `$var` arg arrives VarRef-wrapped; the
-                    // guard is about the inner value's kind.
-                    ValueView::VarRef { value, .. } => is_guarded(value),
-                    _ => is_guarded(v),
+            || args.iter().enumerate().any(|(pos, v)| {
+                // A positional `$var` arg arrives VarRef-wrapped; the guard is
+                // about the inner value's kind.
+                match v.unwrap_varref().view() {
+                    // A positional container binds here as it does with the
+                    // names in Pairs: only one passed by name can owe its
+                    // variable's cell (`named_light_call_needs_binder`).
+                    ValueView::Array(..) | ValueView::Hash(..) => {
+                        spec.entries.iter().any(|e| e.pos as usize == pos)
+                    }
+                    // A Slip spreads into the argument list; only the slow
+                    // path flattens it.
+                    ValueView::Junction { .. } | ValueView::Slip(..) => true,
+                    _ => false,
                 }
             });
         !refused
@@ -448,9 +445,9 @@ impl Interpreter {
         let mut materialized = false;
         // Fast path: light-call cache hit, spec-aware binding. Mirrors the
         // CallFunc light-cache block, with the container/junction guards
-        // folded into one conservative scan (an Array/Hash value anywhere
-        // may need container sharing; a Junction may need autothreading —
-        // both fall back to the materializing slow path).
+        // folded into one scan (an Array/Hash passed by name may need
+        // container sharing; a Junction may need autothreading — both fall
+        // back to the materializing slow path).
         if !frame_lexical
             && self.stack.len() >= arity_usize
             && (self.lexicals.amp_param_shadowed_names.is_empty()
@@ -4081,7 +4078,7 @@ pub(super) unsafe fn ic_target(
 /// around a same-named inner import calls that import, not itself.
 pub(super) fn callable_declared_in_unit_of(callable: &Value, code: &CompiledCode) -> bool {
     match (callable.view(), code.source_file) {
-        (ValueView::Sub(sub), Some(file)) => sub.source_file.as_deref() == Some(file.as_str()),
+        (ValueView::Sub(sub), Some(file)) => sub.source_file == Some(file),
         _ => false,
     }
 }

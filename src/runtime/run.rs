@@ -848,7 +848,8 @@ impl Interpreter {
         crate::ast::prefix_phaser_decls::enter_first(&mut body_main, prologue_len);
         self.update_raku_version_from_parser();
         self.check_eval_param_type_constraints(&body_main)?;
-        self.check_type_capture_inheritance(&body_main)?;
+        self.check_type_capture_inheritance(&body_main)
+            .map_err(crate::error_render::untyped_compile_error)?;
         self.preregister_top_level_subs(&body_main)?;
         self.preregister_inline_package_subs(&body_main)?;
         self.types.preregister_routine_enums(
