@@ -2,7 +2,7 @@ use Test;
 
 # #24315: what a BEGIN in a class body changes in that class stays.
 
-plan 12;
+plan 14;
 
 class WithMethod {
     BEGIN WithMethod.^add_method('m', method { 7 });
@@ -33,6 +33,10 @@ is Friend.ask, 9, 'a trustee added by BEGIN';
 {
     my class Inner { BEGIN Inner.^add_method('m', method { 5 }) }
     is Inner.new.m, 5, 'a lexical class in a block';
+    is Inner.m, 5, '... asked on the type object';
+
+    sub entered { my class Again { BEGIN Again.^add_method('m', method { 6 }) }; Again.m }
+    is (entered, entered, entered).join(' '), '6 6 6', '... in a routine called again';
 }
 
 # #24316

@@ -53,8 +53,9 @@ impl Interpreter {
         (!known).then_some(name)
     }
 
-    /// Make the recorded changes on the class `name`, which its declaration
-    /// has just registered.
+    /// Make the recorded changes on the class stored as `name`, which its
+    /// declaration has just registered. A lexical class is stored under a
+    /// name of its declaration's own, but its `BEGIN` knew the written one.
     // Cost: O(1) without a recorded change; else the changes.
     pub(crate) fn repeat_open_class_changes(
         &mut self,
@@ -63,12 +64,24 @@ impl Interpreter {
         if self.types.open_class_changes.is_empty() {
             return Ok(());
         }
-        for (change, args) in self
-            .types
-            .open_class_changes
-            .remove(name)
-            .unwrap_or_default()
-        {
+        let written = name.split('\0').next().unwrap_or(name);
+        let changes = if let Some(changes) = self.types.open_class_changes.remove(written) {
+            if written != name {
+                self.types.registry_mut().classes.remove(written);
+                // The next entry of the enclosing code may register it again.
+                self.types
+                    .open_class_changes
+                    .insert(name.to_string(), changes.clone());
+            }
+            changes
+        } else if let Some(changes) = self.types.open_class_changes.get(name) {
+            changes.clone()
+        } else {
+            return Ok(());
+        };
+        let class = Value::package(crate::symbol::Symbol::intern(name));
+        for (change, mut args) in changes {
+            args[0] = class.clone();
             change(self, args)?;
         }
         Ok(())
