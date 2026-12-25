@@ -716,7 +716,7 @@ impl Interpreter {
             "__mutsu_word_list" => Ok(Self::builtin_word_list(&args)),
             "__mutsu_val_word_list" => Ok(Self::builtin_val_word_list(&args)),
             "cache" => self.builtin_cache(&args),
-            "circumfix:<[ ]>" => Ok(Value::real_array(args.clone())),
+            "circumfix:<[ ]>" => Ok(Self::builtin_array_circumfix(&args)),
             "lol" => Ok(Value::array(args.clone())),
             "flat" => self.builtin_flat(&args),
             "duckmap" => self.builtin_duckmap(&args),
