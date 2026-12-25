@@ -20,7 +20,7 @@
 //! the same site in the same activation read through it while the
 //! generation holds and the guards that can change mid-call
 //! (`lexsub_free_cache_guards_hold`: an rw-return context, an atomic
-//! variable, a sigilless attribute alias, an escaping `our`, a running `for`
+//! variable, an escaping `our`, a running `for`
 //! parameter of the name) still decline.
 //!
 //! Only a cell the chain provably answers from is kept: the read is of a

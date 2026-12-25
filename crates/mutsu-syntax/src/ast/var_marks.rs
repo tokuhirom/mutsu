@@ -59,6 +59,9 @@ pub struct VarMarks {
     /// (`if EXPR -> $t { ... }`). It binds no container, so a call argument
     /// naming it is a value that an `is rw` parameter refuses (ADR-19693 D2, #20922).
     pub pointy_readonly: bool,
+    /// The parameter of a `while COND -> $v { ... }`, declared in the block the
+    /// parser puts around the loop. Not part of [`VarMarks::is_plain`].
+    pub loop_param: bool,
     /// One element of a destructured declaration (`my int ($p, $q) = ...`). Rakudo reads
     /// such a native element as the native type, unlike a single `my int $x`. Not part of
     /// [`VarMarks::is_plain`].

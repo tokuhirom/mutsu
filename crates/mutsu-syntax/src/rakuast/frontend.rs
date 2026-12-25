@@ -176,6 +176,7 @@ pub fn finish_unit_in(names: &NameScope, stmts: Vec<Stmt>) -> Result<Vec<Stmt>, 
 /// report a refusal against.
 // Cost: O(n), n = size of the unit.
 pub fn finish_eval_unit(stmts: &[Stmt], names: NameScope) -> Result<Vec<Stmt>, ParseFailure> {
+    crate::ast::stray_placeholders::refuse_stray_placeholder(stmts)?;
     finish_unit_in(&names, stmts.to_vec()).map_err(refusal)
 }
 

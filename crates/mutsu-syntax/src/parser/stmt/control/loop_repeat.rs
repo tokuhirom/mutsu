@@ -365,6 +365,20 @@ fn finish_loop(
     .map_err(PError::from_runtime)
 }
 
+/// A placeholder in the body of a `repeat` whose parameter `name` is written
+/// out (ADR-0048 D5).
+// Cost: O(n), n = size of the body.
+fn refuse_placeholder(body: &[Stmt], name: &str) -> Result<(), PError> {
+    let written = ParamDef::plain_positional(name);
+    match crate::parser::stmt::sub::placeholder_overrides_pointy_error(
+        body,
+        std::slice::from_ref(&written),
+    ) {
+        Some(err) => Err(err),
+        None => Ok(()),
+    }
+}
+
 /// `repeat while COND -> $p { }` / `repeat until COND { }`: the loop with its
 /// condition first.
 // Cost: O(n), n = length of the loop's source.
@@ -380,15 +394,8 @@ fn repeat_condition_first(r: &str, until: bool) -> PResult<'_, Stmt> {
     let (r, _) = ws(r)?;
     let (r, _) = opt_char(r, ';');
     let repeat_param = param.or_else(|| params.into_iter().next());
-    // ADR-0048 D5: an explicit signature wins over a placeholder — see the
-    // matching guard in `while_until.rs`.
-    if repeat_param.is_some()
-        && let Some(err) =
-            crate::parser::stmt::sub::placeholder_overrides_signature_error(&block.body, &[])
-    {
-        return Err(err);
-    }
     if let Some(name) = repeat_param {
+        refuse_placeholder(&block.body, &name)?;
         block.params = BlockParams::Topic {
             def: Some(Box::new(ParamDef::plain_positional(&name))),
             name: Some(name),
@@ -427,6 +434,7 @@ pub fn repeat_stmt(input: &str) -> PResult<'_, Stmt> {
     let (rest, _) = ws(rest)?;
     let (rest, mut block) = super::parsed_block::parsed_block(start, rest, BlockParams::None)?;
     if let Some(name) = param.or_else(|| params.into_iter().next()) {
+        refuse_placeholder(&block.body, &name)?;
         block.params = BlockParams::Topic {
             def: Some(Box::new(ParamDef::plain_positional(&name))),
             name: Some(name),

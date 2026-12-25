@@ -16,12 +16,6 @@ use crate::value::ValueMap;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-/// The attribute name behind an alias variable's name: `@a` -> `a`.
-// Cost: O(1).
-pub(crate) fn alias_attribute_bare(var: &str) -> &str {
-    var.strip_prefix(['@', '%']).unwrap_or(var)
-}
-
 #[derive(Debug, Clone, Default)]
 pub(crate) struct ClassDef {
     pub(crate) parents: Vec<String>,
@@ -36,11 +30,6 @@ pub(crate) struct ClassDef {
     /// to the member (`runtime::cstruct_layout`). Empty for every ordinary
     /// class.
     pub(crate) embedded_attributes: HashSet<String>,
-    /// Attributes declared with no twigil (`has $x`, `has @a`, `has %h`), by
-    /// the name of the variable that aliases the attribute inside class
-    /// methods: `x` for `$!x`, `@a` for `@!a`, `%h` for `%!h`. Always
-    /// empty: the frontend spells such a variable as the attribute.
-    pub(crate) alias_attributes: HashSet<String>,
     pub(crate) native_methods: HashSet<String>,
     pub(crate) mro: std::sync::Arc<[crate::symbol::Symbol]>,
     /// Attribute var names (e.g. "!foo") that have `handles *` wildcard delegation.

@@ -20,7 +20,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // Lock
@@ -38,7 +37,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // Lock::Async
@@ -54,7 +52,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // Lock::ConditionVariable
@@ -70,7 +67,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // Lock::Soft
@@ -84,7 +80,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // Mu
@@ -98,7 +93,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // Proc::Async
@@ -138,7 +132,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // Promise
@@ -155,7 +148,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // Promise::Vow
@@ -169,7 +161,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // Scheduler
@@ -190,7 +181,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // Semaphore
@@ -207,7 +197,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // Supplier
@@ -231,7 +220,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // Supplier::Preserving
@@ -245,7 +233,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // Supply
@@ -291,7 +278,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // Tap
@@ -307,7 +293,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // Thread
@@ -321,7 +306,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // ThreadPoolScheduler
@@ -338,7 +322,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // X::AdHoc
@@ -352,7 +335,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // X::Coerce::Impossible
@@ -369,7 +351,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         // X::Numeric::Real
@@ -385,7 +366,6 @@ pub(super) fn build(index: usize) -> ClassDef {
                 attribute_built: HashMap::new(),
                 embedded_attributes: HashSet::new(),
                 wildcard_handles: Vec::new(),
-                alias_attributes: HashSet::new(),
                 class_level_attrs: ValueMap::default(),
             },
         _ => ClassDef::default(),
