@@ -47,7 +47,7 @@ fn row(routine: &str, args: &[Value]) -> Option<Row> {
         "minmax" => (0, IsOneValue, &["by"]),
         "sum" | "permutations" => (0, PositionalIsTheList, &[]),
         "sort" => (by, PositionalIsTheList, &["by", "k"]),
-        "cache" => (0, IsOneValue, &[]),
+        "cache" | "list" => (0, IsOneValue, &[]),
         "classify" | "categorize" => (1, IsOneValue, &["as", "into"]),
         "reduce" | "produce" => (1, IsOneValue, &[]),
         "head" | "tail" | "skip" => (1, IsOneValue, &[]),
@@ -132,13 +132,22 @@ pub(crate) fn bind_arguments(name: &str, args: &[Value]) -> Option<Vec<Value>> {
 
 /// `args` with the elements of a `Slip` in its place, and, for a routine whose
 /// arguments are `columns`, with an object of a list class in a `$` container
-/// as a list of that one item. `None` when that changes nothing.
+/// as a list of that one item and a hash as the list of its pairs. `None` when that changes nothing.
 // Cost: O(a), a = arguments and the items of the slips among them.
 fn spliced(args: &[Value], columns: bool) -> Option<Vec<Value>> {
     let is_item = |arg: &Value| columns && arg.instance_is_itemized();
+    let is_pairs = |arg: &Value| {
+        columns
+            && !arg.is_lazy_match_value()
+            && matches!(arg.view(), ValueView::Hash(_))
+            && !arg.hash_is_itemized()
+    };
     let is_slip =
         |arg: &Value| !arg.is_lazy_match_value() && matches!(arg.view(), ValueView::Slip(_));
-    if !args.iter().any(|arg| is_slip(arg) || is_item(arg)) {
+    if !args
+        .iter()
+        .any(|arg| is_slip(arg) || is_item(arg) || is_pairs(arg))
+    {
         return None;
     }
     let mut items = Vec::with_capacity(args.len());
@@ -148,6 +157,8 @@ fn spliced(args: &[Value], columns: bool) -> Option<Vec<Value>> {
     for item in &mut items {
         if is_item(item) {
             *item = Value::array(vec![item.clone()]);
+        } else if is_pairs(item) {
+            *item = Value::array(crate::runtime::value_to_list(item));
         }
     }
     Some(items)
@@ -220,4 +231,35 @@ fn lone_value(arg: &Value, row: Row) -> Option<Value> {
     }
     // A routine that takes one list refuses the value itself.
     row.several.then(|| Value::array(vec![arg.clone()]))
+}
+
+/// The place in `args` of the lone `Seq` the core routine `name` iterates and
+/// so consumes (`max($seq); max($seq)` dies), if there is one. The arguments
+/// are those [`bind_arguments`] leaves. Other routines read a `Seq` through its
+/// cache (`any`, `sort`, `join`).
+// Cost: O(a), a = arguments.
+pub(crate) fn consumed_seq(name: &str, args: &[Value]) -> Option<usize> {
+    if !args.iter().any(Value::is_seq_value) {
+        return None;
+    }
+    let (lead, named): (usize, &[&str]) = match name {
+        "max" | "min" => (0, &["by", "k", "v", "kv", "p"]),
+        "minmax" => (0, &["by"]),
+        "sum" | "flat" | "permutations" => (0, &[]),
+        "classify" | "categorize" => (1, &["as", "into"]),
+        "reduce" | "produce" => (1, &[]),
+        "map" | "grep" | "first" => (1, &["k", "v", "kv", "p", "end"]),
+        _ => return None,
+    };
+    let mut values = args
+        .iter()
+        .enumerate()
+        .filter(|(_, arg)| {
+            !matches!(arg.view(), ValueView::Pair(key, _) if named.contains(&key.as_str()))
+        })
+        .skip(lead);
+    let (at, only) = values.next()?;
+    let is_seq = matches!(only.view(), ValueView::Seq(body)
+        if matches!(body.view(), SeqView::Seq | SeqView::ItemSeq));
+    (is_seq && values.next().is_none()).then_some(at)
 }

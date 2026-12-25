@@ -286,6 +286,9 @@ impl Interpreter {
         if let Some(lists) = self.list_subclass_args(name, &args)? {
             args = lists;
         }
+        if let Some(result) = self.core_routine_as_method(name, &args) {
+            return result;
+        }
         if let Some(result) = self.forward_cool_routine_to_method(name, &args) {
             return result;
         }
@@ -1150,6 +1153,7 @@ impl Interpreter {
             return Ok(Value::seq(items));
         }
         self.call_method_with_values(list, method, count)
+            .map(Self::routine_seq)
     }
 
     // Reduce/produce/zip operations are in builtins_reduce.rs
