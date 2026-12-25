@@ -45,7 +45,9 @@ fn emits_inline(op: &SOp, spec: &SpecBody, body: &CompiledCode) -> bool {
     match *op {
         SOp::Const(idx) => free_const_word(body, idx).is_some(),
         SOp::Param(i) => Emit::param_kind(i, &spec.entry_tuple).is_some(),
-        SOp::LocalGet(k) | SOp::LocalSet(k) => usize::from(k) < MAX_SPEC_LOCALS,
+        SOp::LocalGet(k) | SOp::LocalSet(k) | SOp::LocalStep(k, _) => {
+            usize::from(k) < MAX_SPEC_LOCALS
+        }
         SOp::Arith(sym) => matches!(sym, b'+' | b'-' | b'*'),
         SOp::AttrIndex { from, .. } => match from {
             IndexFrom::Local(k) => usize::from(k) < MAX_SPEC_LOCALS,
@@ -58,6 +60,7 @@ fn emits_inline(op: &SOp, spec: &SpecBody, body: &CompiledCode) -> bool {
         SOp::Jump(_)
         | SOp::SelfValue
         | SOp::Attr(_)
+        | SOp::Free(_)
         | SOp::Nil
         | SOp::Bool(_)
         | SOp::Dup
@@ -101,7 +104,7 @@ fn leaders(spec: &SpecBody, body: &CompiledCode, strs: &[Option<NativeStrCmp>]) 
     for (i, op) in ops.iter().enumerate() {
         match *op {
             SOp::Jump(t) => mark(usize::from(t)),
-            SOp::JumpIfFalse(t) | SOp::JumpIfTrue(t) => {
+            SOp::JumpIfFalse(t) | SOp::JumpIfTrue(t) | SOp::JumpIfDefined(t) => {
                 mark(usize::from(t));
                 mark(i + 1);
             }
@@ -170,8 +173,18 @@ fn emit_op(
             e.local_set(b, k, *held.last()?, slow);
             held.pop();
         }
+        // An `Int` that stays in the small range; any other value is the
+        // executor's.
+        SOp::LocalStep(k, up) => {
+            let x = e.local_int(b, k, slow);
+            let one = Word::Int(b.ins().iconst(types::I64, 1));
+            let sym = if up { b'+' } else { b'-' };
+            let r = Emit::arith(b, sym, (Word::Int(x), one), slow);
+            e.local_set(b, k, r, slow);
+        }
         SOp::SelfValue => held.push(e.receiver(b)),
         SOp::Attr(idx) => held.push(e.attr(b, idx, slow)),
+        SOp::Free(i) => held.push(e.free_read(b, i, slow)),
         SOp::AttrIndex { attr, from } => {
             let i = match from {
                 IndexFrom::Local(k) if usize::from(k) < MAX_SPEC_LOCALS => e.local_int(b, k, slow),

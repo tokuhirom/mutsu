@@ -257,8 +257,7 @@ pub(super) fn while_shape(body: &CompiledCode, at: usize) -> Option<(u32, usize)
 }
 
 /// The test that ends the condition of loop `l` with the stack at `depth`.
-/// `None` for a condition a frame could not run again from its start: one
-/// that calls or stores.
+/// `None` for a condition that stores or leaves the body.
 // Cost: O(n), n = the condition's ops.
 pub(super) fn while_test(
     ops: &[super::vm_spec_body::SOp],
@@ -286,10 +285,7 @@ pub(super) fn while_test(
                 | SOp::Ret
         )
     });
-    if stores
-        || super::vm_spec_body_finish::ops_have_calls(cond)
-        || depth != usize::from(lp.depth) + 1
-    {
+    if stores || depth != usize::from(lp.depth) + 1 {
         return None;
     }
     Some(SOp::WhileTest(u8::try_from(l).ok()?))
