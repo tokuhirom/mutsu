@@ -402,7 +402,7 @@ pub fn given_pointy_body(pd: crate::ast::ParamDef, body: Vec<Stmt>) -> Vec<Stmt>
 // Cost: O(1) (the parts are moved).
 pub(super) fn call_with_topic(defs: Vec<ParamDef>, body: Vec<Stmt>) -> Vec<Stmt> {
     let mut call =
-        super::loop_bind::call_pointy(defs, body, Expr::Var(GIVEN_POINTY_ARG.to_string()));
+        super::loop_bind::call_pointy(defs, body, vec![Expr::Var(GIVEN_POINTY_ARG.to_string())]);
     call.insert(0, hidden_topic_arg());
     call
 }
@@ -437,8 +437,9 @@ pub fn hidden_topic_arg() -> Stmt {
 /// sub-signatures,
 /// `is rw`/`is copy`/`is raw`, `@`/`%`/`&` sigils) keeps the inline bind.
 fn pointy_param_autothreads(pd: &crate::ast::ParamDef) -> bool {
-    // Only the signature binder collects the topic into a slurpy.
-    if pd.slurpy || pd.double_slurpy || pd.onearg {
+    // Only the signature binder collects the topic into a slurpy, and refuses
+    // it for a named parameter.
+    if pd.named || pd.slurpy || pd.double_slurpy || pd.onearg {
         return true;
     }
     let Some(ty) = pd.type_constraint.as_deref() else {

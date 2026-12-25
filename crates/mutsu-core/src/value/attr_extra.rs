@@ -65,6 +65,12 @@ impl ExtraMap {
         self.0.get_or_insert_with(Box::default)
     }
 
+    /// Room for `n` more keys, so that inserting them grows the table once.
+    // Cost: O(e + n), e = entries.
+    pub(super) fn reserve(&mut self, n: usize) {
+        self.table_mut().reserve(n);
+    }
+
     // Cost: O(1).
     #[inline]
     pub(super) fn is_empty(&self) -> bool {
