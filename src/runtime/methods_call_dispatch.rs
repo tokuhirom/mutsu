@@ -404,7 +404,7 @@ impl Interpreter {
             let rendered = self.call_method_with_values(inner.clone(), "raku", Vec::new())?;
             return Ok(Value::str(format!("$({})", rendered.to_string_value())));
         }
-        if let Some(rendered) = self.raku_repr_with_dispatch(target) {
+        if let Some(rendered) = self.raku_repr_with_dispatch(target)? {
             return Ok(Value::str(rendered));
         }
         Ok(Value::str(
@@ -523,7 +523,7 @@ impl Interpreter {
         // this function's own tail.
         if method == "raku"
             && crate::builtins::methods_0arg::raku_repr::raku_scalar_itemized(&target)
-            && let Some(rendered) = self.raku_repr_with_dispatch(&target)
+            && let Some(rendered) = self.raku_repr_with_dispatch(&target)?
         {
             return Ok(Value::str(rendered));
         }
@@ -733,6 +733,14 @@ impl Interpreter {
         // real Seq `.sink` call).
         let is_seq_sink =
             method == "sink" && args.is_empty() && matches!(target.view(), ValueView::Seq(_));
+        // Any method but its own and `Mu`'s introspection reads the elements of
+        // a hyper or race sequence, also of one whose `.map` has not run yet.
+        if target.seq_body_of().is_some_and(|body| body.is_hyper_stage())
+            && !crate::builtins::method_table::hyper_seq_answers_as_itself(method)
+            && !crate::builtins::method_table::hyper_seq_declares(method)
+        {
+            self.reify_map_grep_seq(&target)?;
+        }
         let target = if reify_seq && (method != "sink" || args.is_empty()) {
             // `_authoritative`, not the plain guard: this function is the
             // one call site every dispatch chain funnels through exactly
@@ -1101,7 +1109,9 @@ impl Interpreter {
                     None
                 };
                 if let Some(decl) = class_level_decl {
-                    return self.role_class_attr_value(&decl, &role_name.resolve());
+                    return self
+                        .role_class_level_value(method, &decl, &role_name.resolve())
+                        .map(Value::into_deref);
                 }
                 // An INDIVIDUAL parametric role (`my $r = role R { ... }`, or a
                 // role used as a type-parameter default) puns through the group
@@ -1888,7 +1898,23 @@ impl Interpreter {
                 if public.is_empty() {
                     return None;
                 }
+                // A `Date` or `DateTime` subclass has its parent's too.
                 let mut named = ValueMap::default();
+                if let ValueView::Instance { attributes, .. } = target.view()
+                    && (crate::value::temporal_core::is_date(&attributes.as_map())
+                        || crate::value::temporal_core::is_datetime(&attributes.as_map()))
+                    && let Ok(parent) =
+                        crate::builtins::methods_0arg::coercion::value_to_capture(target)
+                    && let ValueView::Capture { named: inherited, .. } = parent.view()
+                {
+                    let declared = |name: &str| attrs.iter().any(|a| a.name == name);
+                    named.extend(
+                        inherited
+                            .iter()
+                            .filter(|(name, _)| !declared(name))
+                            .map(|(name, value)| (name.clone(), value.clone())),
+                    );
+                }
                 for name in public {
                     match self.call_method_with_values(target.clone(), &name, vec![]) {
                         Ok(v) => {

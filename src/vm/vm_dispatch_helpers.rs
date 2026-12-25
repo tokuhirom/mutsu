@@ -216,9 +216,7 @@ impl Interpreter {
             {
                 return self.temporal_add_sub(normalized_op, left.clone(), right.clone());
             }
-            if let Some(failure) = crate::runtime::utils::str_numeric_operand_failure(left)
-                .or_else(|| crate::runtime::utils::str_numeric_operand_failure(right))
-            {
+            if let Some(failure) = crate::runtime::utils::operand_pair_failure(left, right) {
                 return Ok(failure);
             }
             let (l, r) = self.coerce_numeric_bridge_pair(left.clone(), right.clone())?;
@@ -292,10 +290,15 @@ impl Interpreter {
         // (The integer operators `+|`/`gcd`/... carry the same check in their
         // `builtins::arith` primitive, which the table below calls.)
         if matches!(normalized_op, "+" | "-" | "*" | "/" | "%" | "**")
-            && let Some(failure) = crate::runtime::utils::str_numeric_operand_failure(left)
-                .or_else(|| crate::runtime::utils::str_numeric_operand_failure(right))
+            && let Some(failure) = crate::runtime::utils::operand_pair_failure(left, right)
         {
             return Ok(failure);
+        }
+        // A `Seq` operand is its element count, which a `.map` that has not
+        // run yet does not know (`[+] 1, @a.map(...)`).
+        if Interpreter::reduction_op_is_numeric(normalized_op) {
+            self.reify_map_grep_seq(left)?;
+            self.reify_map_grep_seq(right)?;
         }
         // A reduction or meta-op reaches the pure arithmetic table without
         // passing through the plain infix opcode's strict operand bridge.
@@ -369,6 +372,8 @@ impl Interpreter {
         let value = value.into_deref();
         // A plain gather numifies to its element count (ADR-11678).
         self.reify_gather_seq(&value)?;
+        // A `.map`/`.grep` that has not run yet numifies to its element count too.
+        self.reify_map_grep_seq(&value)?;
         // Slice F (compiled-method redispatch coherence): a user `Numeric`/`Bridge`
         // method run by this internal coercion can mutate a captured-outer caller
         // lexical (`my $c; method Numeric { $c++; ... }`). `call_compiled_method`
@@ -533,9 +538,7 @@ impl Interpreter {
         self.require_infix_operands(op, &left, &right)?;
         crate::vm::vm_comparison_ops::check_type_object_in_numeric_context(&left)?;
         crate::vm::vm_comparison_ops::check_type_object_in_numeric_context(&right)?;
-        if let Some(failure) = crate::runtime::utils::str_numeric_operand_failure(&left)
-            .or_else(|| crate::runtime::utils::str_numeric_operand_failure(&right))
-        {
+        if let Some(failure) = crate::runtime::utils::operand_pair_failure(&left, &right) {
             return Ok(Err(failure));
         }
         // Any other type object (`Any`, `Str`, `Complex`, ...) warns and
@@ -739,7 +742,13 @@ impl Interpreter {
             // `quiet_topic_for_regex_match`.
             ValueView::Regex(_)
             | ValueView::RegexWithAdverbs { .. }
-            | ValueView::Routine { is_regex: true, .. } => self.regex_bool(val, true),
+            | ValueView::Routine { is_regex: true, .. } => match self.regex_bool(val, true) {
+                Ok(matched) => matched,
+                Err(e) => {
+                    error.get_or_insert(e);
+                    false
+                }
+            },
             _ => val.truthy(),
         }
     }
@@ -775,7 +784,7 @@ impl Interpreter {
     /// grep, so it must not be implicitly smartmatched against the caller's
     /// topic.
     // Cost: O(1) for a plain scalar; otherwise as `eval_truthy`.
-    pub(crate) fn eval_predicate_truthy(&mut self, val: &Value) -> bool {
+    pub(crate) fn eval_predicate_truthy(&mut self, val: &Value) -> Result<bool, RuntimeError> {
         // A plain `Bool`, `Int`, `Num` or `Str` -- what a grep predicate
         // almost always returns -- has no Seq to pull, is no regex and has no
         // user `Bool` to dispatch to: `eval_truthy` answers it with
@@ -784,17 +793,17 @@ impl Interpreter {
             val.view(),
             ValueView::Bool(_) | ValueView::Int(_) | ValueView::Num(_) | ValueView::Str(_)
         ) {
-            return val.truthy();
+            return Ok(val.truthy());
         }
         let _ = self.reify_map_grep_seq(val);
         if Self::is_regex_like_value(val) {
             if val.regex_captured_topic().is_some() {
                 self.regex_bool(val, true)
             } else {
-                val.truthy()
+                Ok(val.truthy())
             }
         } else {
-            self.eval_truthy(val)
+            self.eval_truthy_result(val)
         }
     }
 
@@ -817,7 +826,7 @@ impl Interpreter {
             let topic = self.quiet_topic_for_regex_match(item.clone());
             return self.try_smart_match(&topic, pred);
         }
-        Ok(self.eval_predicate_truthy(pred))
+        self.eval_predicate_truthy(pred)
     }
 
     /// The verdict of a `grep` callable's result `pred` for the element `item`:
@@ -836,7 +845,7 @@ impl Interpreter {
         if Self::is_regex_like_value(pred) {
             return self.try_smart_match(item, pred);
         }
-        Ok(self.eval_predicate_truthy(pred))
+        self.eval_predicate_truthy(pred)
     }
 
     /// Evaluate Raku definedness, honoring a user-defined `.defined` method on
@@ -1306,6 +1315,10 @@ impl Interpreter {
             ..
         } = target.view()
         {
+            // A wrapped core routine runs its chain, as a call by name does.
+            if !is_regex && let Some(wrapped) = self.wrapped_core_routine(package, name) {
+                return self.call_sub_value(wrapped, args);
+            }
             // A plain builtin operator on two operands (#15847).
             if !is_regex
                 && let Some(result) = self.try_plain_infix_routine_value(package, name, &args)

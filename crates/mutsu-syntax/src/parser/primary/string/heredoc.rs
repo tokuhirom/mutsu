@@ -153,7 +153,7 @@ pub fn parse_to_heredoc_with_flags<'a>(
         let content = if terminator_indent == 0 {
             content.to_string()
         } else {
-            dedent_heredoc(content, terminator_indent)
+            dedent_heredoc(content, terminator_indent, heredoc_start)
         };
         let after_terminator = &heredoc_start[terminator_end.expect("terminator end")..];
         let after_terminator = after_terminator
@@ -308,53 +308,29 @@ pub fn ws_column_width(s: &str) -> usize {
     col
 }
 
-/// Dedent heredoc content by removing leading whitespace matching the terminator's
-/// visual column width. Tabs are treated as stops at every 8 columns so that
-/// mixed tab/space indentation is handled correctly.
-pub fn dedent_heredoc(content: &str, terminator_indent_bytes: usize) -> String {
-    // First, compute the terminator indent as a column width.
-    // We receive the raw byte length of the terminator's leading whitespace,
-    // so reconstruct the whitespace string to measure its column width.
-    // However, the caller only passes byte length, so we need the actual
-    // whitespace chars. Instead, accept the byte-based indent and re-derive
-    // the column width from the terminator line.
-    // Since we can't access the terminator line here, we use an alternative:
-    // compute column width from the content's context.
-    //
-    // Actually, the cleanest approach: take column-based indent directly.
-    // For now, we'll use the byte-based indent for the simple (spaces-only
-    // or tabs-only) case and fall through to column-based for mixed.
-    dedent_heredoc_by_columns(content, terminator_indent_bytes)
-}
-
-pub fn dedent_heredoc_by_columns(content: &str, target_cols: usize) -> String {
-    let mut dedented = String::new();
+/// `content` with `columns` columns of white space taken from each line, as
+/// `.indent(-columns)` does, and a worry when a line has fewer. `at` is the
+/// start of the body in the unit.
+// Cost: O(n), n = length of the body.
+fn dedent_heredoc(content: &str, columns: usize, at: &str) -> String {
+    use crate::text_indent::{TABSTOP, indent_line_negative, visual_indent_width};
+    let mut dedented = String::with_capacity(content.len());
+    let mut shortest = columns;
     for segment in content.split_inclusive('\n') {
-        let mut col = 0usize;
-        let mut strip_pos = 0usize;
-        for ch in segment.chars() {
-            if col >= target_cols {
-                break;
-            }
-            match ch {
-                ' ' => {
-                    col += 1;
-                    strip_pos += 1;
-                }
-                '\t' => {
-                    let next_col = (col / 8 + 1) * 8;
-                    if next_col > target_cols {
-                        // Tab overshoots the target — stop here without
-                        // consuming it (the tab will remain in the output).
-                        break;
-                    }
-                    col = next_col;
-                    strip_pos += 1;
-                }
-                _ => break,
-            }
+        let line = segment.trim_end_matches(['\n', '\r']);
+        if !line.is_empty() {
+            shortest = shortest.min(visual_indent_width(line, TABSTOP));
+            dedented.push_str(&indent_line_negative(line, columns, TABSTOP));
         }
-        dedented.push_str(&segment[strip_pos..]);
+        dedented.push_str(&segment[line.len()..]);
+    }
+    if shortest < columns && !crate::parser::stmt::simple::worries_suppressed() {
+        crate::parser::add_parse_warning(
+            format!(
+                "Asked to remove {columns} spaces, but the shortest indent is {shortest} spaces"
+            ),
+            crate::parser::primary::current_line_number(at),
+        );
     }
     dedented
 }

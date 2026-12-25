@@ -99,6 +99,7 @@ pub mod lex_scope;
 #[doc(hidden)]
 pub mod lexical_import_marks;
 #[doc(hidden)]
+mod light_closure_loops;
 mod light_closure_methods;
 pub mod light_closure_shape;
 #[doc(hidden)]

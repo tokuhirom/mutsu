@@ -392,6 +392,7 @@ impl Interpreter {
         // sharing it can restructure it meanwhile, so read a copy taken under
         // its stripe (ADR-0068 §16, #13079).
         let val = crate::value::container_read::shared_snapshot(&val).unwrap_or(val);
+        self.reify_hyper_stage(&val)?;
         let items = match val.view() {
             // ADR-0021 I4: `|@l` / `|$list` produce POSITIONAL arguments even
             // when an element happens to be a Pair (e.g. a literal `x => 1`
@@ -610,7 +611,7 @@ impl Interpreter {
             | ValueView::Routine { is_regex: true, .. } => {
                 // The IMPLICIT topic of a bare regex coerces quietly -- see
                 // `quiet_topic_for_regex_match`.
-                Value::truth(self.regex_bool(&val, true))
+                Value::truth(self.regex_bool(&val, true)?)
             }
             // A type with a user `^find_method` answers `.Bool` itself, as
             // `?$obj` is `$obj.Bool` (Object::Trampoline).

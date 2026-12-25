@@ -31,7 +31,7 @@ impl Interpreter {
             );
         let saved = keep_slash.then(|| self.env.get("/").cloned());
         let result = self.with_regex_closure_scope(args.first().cloned(), |me| {
-            me.dispatch_subst(target, &args)
+            crate::runtime::runtime_init::surface_regex_error(me.dispatch_subst(target, &args))
         });
         if let Some(saved) = saved {
             match saved {

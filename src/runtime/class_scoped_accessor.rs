@@ -2,7 +2,84 @@
 
 use super::*;
 
+/// What a `my $.x` / `our $.x` declaration says about its container.
+#[derive(Clone, Default)]
+pub(crate) struct ClassLevelScalar {
+    pub(crate) type_constraint: Option<String>,
+    /// The argument of `is default(...)`.
+    pub(crate) is_default: Option<crate::opcode::DeclTraitArg>,
+}
+
+/// A class-level attribute a role declares, kept until a class composes it.
+#[derive(Clone)]
+pub(crate) struct RoleClassLevelAttr {
+    pub(crate) sigil: char,
+    pub(crate) scalar: ClassLevelScalar,
+    /// The written initializer.
+    pub(crate) initializer: Option<crate::opcode::DeclTraitArg>,
+}
+
 impl Interpreter {
+    /// The container of the class-level attribute `$.name`: it checks what it
+    /// is assigned against the declared type, and a `Nil` resets it to its
+    /// default. `initial` is the written initializer's value.
+    // Cost: O(1) plus the type check of `initial`.
+    pub(crate) fn class_level_scalar(
+        &mut self,
+        name: &str,
+        decl: &ClassLevelScalar,
+        initial: Option<Value>,
+    ) -> Result<Value, RuntimeError> {
+        let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(Value::NIL));
+        if let Some(constraint) = &decl.type_constraint {
+            crate::value::register_container_constraint_named(
+                &cell,
+                constraint,
+                &format!("$!{name}"),
+            );
+        }
+        if let Some(default) = &decl.is_default {
+            cell.set_default(self.eval_decl_trait_arg(default)?);
+        }
+        let value = match initial {
+            Some(value) => self.element_store_through_cell(&cell, value)?,
+            None => decl
+                .type_constraint
+                .as_deref()
+                .and_then(crate::native_values::native_element_default)
+                .unwrap_or_else(|| self.cell_nil_reset_value(&cell)),
+        };
+        cell.store(Self::itemize_attr_store_value('$', value));
+        Ok(Value::container_ref(cell))
+    }
+
+    /// The initial value in `owner` (the class composing the role, or the role
+    /// itself) of a class-level attribute a role declares.
+    // Cost: O(1) plus the evaluation of its initializer.
+    pub(crate) fn role_class_level_value(
+        &mut self,
+        name: &str,
+        decl: &RoleClassLevelAttr,
+        owner: &str,
+    ) -> Result<Value, RuntimeError> {
+        let initial = match &decl.initializer {
+            Some(arg) => Some(self.eval_decl_trait_arg(arg)?),
+            None => None,
+        };
+        match decl.sigil {
+            '$' => {
+                let mut scalar = decl.scalar.clone();
+                if let Some(constraint) = &mut scalar.type_constraint {
+                    *constraint = constraint.replace("::?CLASS", owner);
+                }
+                self.class_level_scalar(name, &scalar, initial)
+            }
+            '@' => Ok(initial.unwrap_or_else(|| Value::real_array(Vec::new()))),
+            '%' => Ok(initial.unwrap_or_else(|| Value::hash(ValueMap::default()))),
+            _ => Ok(initial.unwrap_or(Value::NIL)),
+        }
+    }
+
     /// Return the class-scoped accessor that wins the method race at its MRO
     /// level. The probe memo stores the owner; the value stays live in the
     /// registry so later assignments are visible without invalidating it.
@@ -49,9 +126,13 @@ impl Interpreter {
         attr_name: &str,
         value: Value,
     ) -> Result<Value, RuntimeError> {
-        let Some(current) = self.types.get_class_level_attr(class_name, attr_name) else {
+        let Some(current) = self.types.class_level_attr_container(class_name, attr_name) else {
             return Ok(value);
         };
+        if let ValueView::ContainerRef(cell) = current.view() {
+            let value = self.element_store_through_cell(&cell, value)?;
+            return Ok(Self::itemize_attr_store_value('$', value));
+        }
         let sigil = match current.view() {
             ValueView::Array(..) => '@',
             ValueView::Hash(..) => '%',

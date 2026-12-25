@@ -28,6 +28,8 @@ fn spelled_reason(name: &str) -> Option<ByNameReason> {
     let bare = name.strip_prefix(['@', '%', '&']).unwrap_or(name);
     match bare.as_bytes().first() {
         Some(b'*') if bare.len() > 1 => Some(ByNameReason::Dynamic),
+        // `$=data` is a lexical its unit declares (`declare_unit_data`).
+        Some(b'=') if bare == "=data" => None,
         Some(b'?' | b'=') if bare.len() > 1 => Some(ByNameReason::CompileTimeVariable),
         Some(b'!' | b'.') if bare.len() > 1 => Some(ByNameReason::Attribute),
         _ if matches!(bare, "_" | "/" | "!") => Some(ByNameReason::RoutineVariable),

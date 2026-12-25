@@ -369,13 +369,19 @@ fn expand_assigned(decl: &SignatureDecl, init: &SignatureInit) -> (Vec<Stmt>, Ex
             // A *typed* element whose RHS ran out of values gets the type's
             // DEFAULT, not the `Any` an out-of-range Array read now yields
             // (`my Str ($a) = ()` → `$a` is `Str`, not the un-assignable `Any`).
-            // Untyped vars keep the raw `Any`. The `// default` fallback fires
-            // only for an undefined (missing) read, so present values pass through.
+            // Untyped vars keep the raw `Any`. A type object is a value like any
+            // other (`my Cool ($c) = Int` leaves `Int`), so an undefined read
+            // asks whether the element is there before it takes the default.
             let read = if effective_tc.is_some() && !has_default {
+                let present = staged_exists(staged_container(&array_bare, parent), position);
                 Expr::Binary {
-                    left: Box::new(read),
+                    left: Box::new(read.clone()),
                     op: TokenKind::SlashSlash,
-                    right: Box::new(native_type_default(&effective_tc)),
+                    right: Box::new(Expr::Ternary {
+                        cond: Box::new(present),
+                        then_expr: Box::new(read),
+                        else_expr: Box::new(native_type_default(&effective_tc)),
+                    }),
                     form: Default::default(),
                 }
             } else {

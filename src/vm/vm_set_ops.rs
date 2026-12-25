@@ -225,6 +225,8 @@ impl Interpreter {
     fn walk_set_operand(&mut self, operand: Value) -> Result<Value, RuntimeError> {
         // What `f()` hands back for `$x` is the variable's container (#24116).
         let operand = operand.into_deref();
+        // A `.map`/`.grep` that has not run yet holds no elements to read.
+        self.reify_hyper_stage(&operand)?;
         // An instance of a subclass of a built-in container is the container
         // it holds, unless its class iterates itself. One of a QuantHash stays
         // as it is: a folding operator's result is of its class.
