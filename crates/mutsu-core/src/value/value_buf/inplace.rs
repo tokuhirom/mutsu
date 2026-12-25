@@ -16,8 +16,8 @@
 
 use super::storage_value;
 use super::{
-    BufBytes, BufData, ElemKind, InstanceAttrs, Value, decode_elem_bits, elem_bits, elems_key,
-    node_in,
+    AttrMap, BufBytes, BufData, ElemKind, InstanceAttrs, Value, decode_elem_bits, elem_bits,
+    elems_key, node_in,
 };
 
 /// Run `f` over the node's raw storage (`elems * width` little-endian bytes)
@@ -70,6 +70,41 @@ pub fn set_buf_elem(attrs: &InstanceAttrs, idx: usize, val: &Value) -> Option<()
         }
         bytes[start..start + w].copy_from_slice(&bits[..w]);
     })
+}
+
+/// Whether [`put_address`] can write into the element storage of `map`: it
+/// has some, address-wide and shared with no other instance.
+// Cost: O(1).
+pub fn takes_address_in_place(map: &AttrMap) -> bool {
+    node_in(map)
+        .is_some_and(|n| n.strong_count() == 1 && n.width as usize == std::mem::size_of::<usize>())
+}
+
+/// Store the address `addr` as element `idx`, growing the storage with NULL
+/// elements when `idx` is past the end: [`set_buf_elem`] for a caller that
+/// holds the attribute guard already and stores something beside it under the
+/// same guard (a reference-element `CArray`). `false`, with nothing written,
+/// unless [`takes_address_in_place`].
+// Cost: O(1) amortized.
+pub fn put_address(map: &AttrMap, idx: usize, addr: usize) -> bool {
+    if !takes_address_in_place(map) {
+        return false;
+    }
+    let Some(node) = node_in(map) else {
+        return false;
+    };
+    const W: usize = std::mem::size_of::<usize>();
+    // SAFETY: the write `with_buf_storage_mut` performs, under its conditions:
+    // the node is unshared (checked above), the edit is a pure byte store that
+    // never re-enters the interpreter, and the caller's read guard covers only
+    // the attribute map, which is not what is being mutated.
+    let data: &mut BufData = unsafe { crate::value::gc_contents_mut(&node) };
+    let start = idx * W;
+    if data.bytes.len() < start + W {
+        data.bytes.resize(start + W, 0);
+    }
+    data.bytes[start..start + W].copy_from_slice(&addr.to_le_bytes());
+    true
 }
 
 /// Remove and return the last element (`nqp::pop` on a buffer). The outer
@@ -164,5 +199,19 @@ pub fn buf_target(v: &Value) -> Option<(crate::symbol::Symbol, crate::gc::Gc<Ins
 /// `.^array_type` is a native numeric type (#11209).
 // Cost: O(1).
 pub fn install_empty_storage(attrs: &InstanceAttrs, width: u8, kind: ElemKind) {
-    attrs.insert(elems_key(), storage_value(Vec::new(), width, kind));
+    attrs.insert(elems_key(), empty_storage(width, kind));
+}
+
+/// The value [`install_empty_storage`] installs, for a caller that writes it
+/// with other attributes in one step ([`put_storage`]).
+// Cost: O(1).
+pub fn empty_storage(width: u8, kind: ElemKind) -> Value {
+    storage_value(Vec::new(), width, kind)
+}
+
+/// Make `storage` (an [`empty_storage`]) the element storage of `map`; the
+/// storage it replaces is the answer.
+// Cost: O(1).
+pub fn put_storage(map: &mut AttrMap, storage: Value) -> Option<Value> {
+    map.insert(elems_key(), storage)
 }
