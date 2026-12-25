@@ -270,7 +270,9 @@ impl Interpreter {
             crate::runtime::worker_pool::TaskHandle<HyperBatchOut>,
         > = std::collections::VecDeque::with_capacity(num_batches);
         let mut joined: Vec<HyperBatchOut> = Vec::with_capacity(num_batches);
-        for batch in batches {
+        // The first batch a `last` ended; what later ones produced is dropped.
+        let ended = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(usize::MAX));
+        for (batch_no, batch) in batches.into_iter().enumerate() {
             // `:degree` bounds the batches in flight: join the oldest first.
             if let Some(limit) = in_flight {
                 while handles.len() >= limit {
@@ -284,9 +286,12 @@ impl Interpreter {
             // Promises between items) still works: the submit-side starvation
             // check gives every batch its own worker, same concurrency as
             // thread-per-batch. Workers keep the large user-code stack.
+            let ended = std::sync::Arc::clone(&ended);
             handles.push_back(self.cue_on_worker_joinable(move |mut vm| {
                 let mut results = Vec::with_capacity(batch.len());
                 let mut error: Option<RuntimeError> = None;
+                // `next` skips the element, `last` ends the sequence with it.
+                let _loop_handler = crate::runtime::loop_handler_depth::LoopHandlerGuard::new();
                 for chunk in batch.chunks(group) {
                     if error.is_some() {
                         break;
@@ -332,6 +337,16 @@ impl Interpreter {
                                 });
                             }
                         }
+                        Err(e) if e.is_next() || e.is_last() => {
+                            let last = e.is_last();
+                            if is_map_flag && let Some(value) = e.return_value {
+                                results.push(value);
+                            }
+                            if last {
+                                ended.fetch_min(batch_no, std::sync::atomic::Ordering::AcqRel);
+                                break;
+                            }
+                        }
                         Err(e) => {
                             error = Some(e);
                         }
@@ -351,11 +366,17 @@ impl Interpreter {
         for handle in handles {
             joined.push(self.join_hyper_batch(handle));
         }
-        for (thread_interp, batch_result, output, stderr) in joined {
+        let ended = ended.load(std::sync::atomic::Ordering::Acquire);
+        for (batch_no, (thread_interp, batch_result, output, stderr)) in
+            joined.into_iter().enumerate()
+        {
             self.io.emit_output(&output);
             self.emit_stderr(&stderr);
             // Shared vars are synced through the shared Arc<RwLock<>>
             drop(thread_interp);
+            if batch_no > ended {
+                continue;
+            }
             match batch_result {
                 Ok(results) => {
                     if first_error.is_none() {

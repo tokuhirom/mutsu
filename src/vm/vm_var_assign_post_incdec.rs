@@ -63,8 +63,8 @@ impl Interpreter {
             B::IntMod => self.exec_int_mod_op()?,
             B::Gcd => self.exec_gcd_op()?,
             B::Lcm => self.exec_lcm_op()?,
-            B::InfixMin => self.exec_infix_min_op()?,
-            B::InfixMax => self.exec_infix_max_op()?,
+            B::InfixMin => self.exec_min_max_op(true, false)?,
+            B::InfixMax => self.exec_min_max_op(false, false)?,
             B::StringRepeat => self.exec_string_repeat_op()?,
         }
         Ok(self.stack.pop().unwrap())

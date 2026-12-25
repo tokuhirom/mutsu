@@ -42,7 +42,7 @@ impl Interpreter {
             .get_or_init(|| LightClosureShape::of(cc))
             .as_ref()?;
         if shape.params as usize != arity
-            || shape.framed_methods
+            || shape.needs_names
             || data.is_decl_expr_thunk
             || data.fixtures.is_some()
             || self.has_wrap_chain(data)
@@ -111,7 +111,7 @@ impl Interpreter {
         }
         if (branches && subscripts)
             || shape.params as usize != arity
-            || shape.framed_methods
+            || shape.needs_names
             || data.is_decl_expr_thunk
             || data.fixtures.is_some()
             || self.has_wrap_chain(data)
@@ -146,7 +146,7 @@ impl Interpreter {
     /// and so is an element that is a cell.
     // Cost: as `try_call_closure_light`.
     #[inline]
-    fn call_light_item(
+    pub(super) fn call_light_item(
         &mut self,
         block: &mut LightItemBlock,
         items: &[Value],

@@ -724,7 +724,7 @@ impl Interpreter {
     /// have no cell to hand out gets here with a type (one of several
     /// dimensions, or one held as native values): a cell checks its own writes.
     // Cost: O(1) for an untyped array; else O(e) type checks, e = `items`.
-    fn checked_map_writes(
+    pub(crate) fn checked_map_writes(
         &mut self,
         source: &Value,
         mut items: Vec<Value>,

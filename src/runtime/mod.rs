@@ -13,6 +13,7 @@ pub(crate) mod cmp_candidate_tie;
 pub(crate) mod compile_only;
 pub(crate) mod complex_real;
 mod core_routine_count;
+pub(crate) mod element_loans;
 pub(crate) mod eval_caller_world;
 mod eval_expression_lane;
 pub(crate) mod eval_pure_unit;
@@ -1167,6 +1168,9 @@ pub(crate) struct NativeCtorPlan {
     /// dropped on (`native_ctor_plan_cache` is cleared at every class-shape
     /// mutation and generation bump), so the memo cannot outlive it.
     pub(crate) noarg_user_new_declines: std::sync::OnceLock<bool>,
+    /// The class is a grammar or inherits from `Match`: its objects are
+    /// `Match`es.
+    pub(crate) is_match_class: bool,
     /// What decides the `new` candidates of this class. The next memo is
     /// sound only for a set the argument type keys decide.
     pub(crate) new_candidates: std::sync::OnceLock<ctor_user_new::NewCandidates>,
