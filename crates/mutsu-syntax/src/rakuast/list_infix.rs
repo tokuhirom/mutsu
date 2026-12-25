@@ -70,6 +70,7 @@ fn is_list_infix_node(expr: &Expr) -> bool {
 
 /// Finalize a flat (comma-separated) parenthesized list.
 /// Lifts embedded meta-ops (X/Z), minmax, and handles Whatever-curry.
+// ast-walkers: allow -- builds the list of a feed's first operand, not a walk
 pub fn finalize_paren_list(items: Vec<Expr>) -> Expr {
     // A feed is looser than the comma: `(1, 2 ==> f())` feeds `(1, 2)`.
     let items = match crate::parser::lift_feed_in_list(items, finalize_paren_list) {

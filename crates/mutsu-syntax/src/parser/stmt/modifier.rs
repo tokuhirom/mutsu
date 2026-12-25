@@ -227,8 +227,7 @@ pub fn parse_statement_modifier(input: &str, stmt: Stmt) -> PResult<'_, Stmt> {
 
 /// `stmt` with the feed operators at `input` applied to its value: a feed is
 /// the loosest infix, so `my $x = 5, 6 ==> f()` feeds the whole declaration.
-// Cost: O(n), n = length of the operators and their operands, plus the
-// statements of a declaration written with a tail.
+// Cost: O(n), n = length of the operators and their operands.
 fn with_feed(input: &str, stmt: Stmt) -> PResult<'_, Stmt> {
     use crate::ast::parsed::ParsedStmt;
     let (r, _) = ws(input)?;
@@ -244,42 +243,27 @@ fn with_feed(input: &str, stmt: Stmt) -> PResult<'_, Stmt> {
     };
     match stmt {
         Stmt::Expr(expr) => feed(expr).map(|(rest, expr)| (rest, Stmt::Expr(expr))),
-        // `my $x = 5, 6`: the declaration, then the list that reads it. The
-        // declaration stays a statement of the enclosing scope.
-        Stmt::Ast(node) if matches!(node.as_ref(), ParsedStmt::DeclTail { .. }) => {
-            let ParsedStmt::DeclTail { head, tail } = *node else {
-                unreachable!("matched above")
-            };
-            let (rest, tail) = feed(tail)?;
-            Ok((rest, super::word_logical_split::tail_stmt(*head, tail)))
-        }
-        Stmt::SyntheticBlock(mut parts) if parts.len() > 1 => {
-            let source = match parts.pop() {
-                Some(Stmt::Expr(tail)) => tail,
-                Some(last) => {
-                    let declared = parts.first().and_then(crate::ast::decl_tail::head_name);
-                    let Some(read) = declared.map(super::word_logical_split::seed_read_expr) else {
-                        parts.push(last);
-                        let block = Expr::DoStmt(Box::new(Stmt::SyntheticBlock(parts)));
-                        return feed(block).map(|(rest, expr)| (rest, Stmt::Expr(expr)));
-                    };
-                    parts.push(last);
-                    read
+        Stmt::Ast(node) => {
+            let (head, source) = match *node {
+                // `my $x = 5, 6`: the declaration, then the list that reads
+                // it. The declaration stays a statement of the scope.
+                ParsedStmt::DeclTail { head, tail } => (*head, Some(tail)),
+                // `my $x will leave {...} = 5`: so do the phasers.
+                will @ ParsedStmt::WillDecl { .. } => {
+                    let head = Stmt::Ast(Box::new(will));
+                    let read = crate::ast::decl_tail::head_name(&head)
+                        .map(super::word_logical_split::seed_read_expr);
+                    (head, read)
                 }
-                None => unreachable!("the block has two statements or more"),
+                other => (Stmt::Ast(Box::new(other)), None),
             };
-            let (rest, fed) = feed(source)?;
-            parts.push(Stmt::Expr(fed));
-            Ok((rest, Stmt::SyntheticBlock(parts)))
-        }
-        // `my $x will leave {...} = 5`: the phasers belong to the scope.
-        Stmt::Ast(node)
-            if matches!(node.as_ref(), ParsedStmt::WillDecl { .. })
-                && let head = Stmt::Ast(node.clone())
-                && let Some(name) = crate::ast::decl_tail::head_name(&head) =>
-        {
-            let (rest, tail) = feed(super::word_logical_split::seed_read_expr(name))?;
-            Ok((rest, super::word_logical_split::tail_stmt(head, tail)))
+            match source {
+                Some(source) => feed(source)
+                    .map(|(rest, tail)| (rest, super::word_logical_split::tail_stmt(head, tail))),
+                None => {
+                    feed(Expr::DoStmt(Box::new(head))).map(|(rest, expr)| (rest, Stmt::Expr(expr)))
+                }
+            }
         }
         Stmt::Assign {
             name,
