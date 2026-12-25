@@ -1034,8 +1034,11 @@ impl Interpreter {
             },
         );
         bound.map_err(|e| {
-            // Rakudo counts the positionals before it checks any type.
-            if is_parameter_type_error(&e)
+            // Rakudo counts the positionals before it checks any type or looks
+            // for a required named argument.
+            // A signature of placeholders was counted by the bind itself.
+            if (is_parameter_type_error(&e) || is_missing_named(&e))
+                && (!param_defs.is_empty() || params.is_empty())
                 && let Some(surplus) = surplus_positional_error(param_defs, args, false)
             {
                 return surplus;
@@ -1496,6 +1499,27 @@ impl Interpreter {
                     arity_positional_count
                 )));
             }
+            // A placeholder routine rejects a surplus too, before it looks for
+            // its named ones -- UNLESS its body reads a bare `@_`, which is
+            // where the leftovers go. Measured against rakudo (#7619, #24325):
+            //
+            //   sub a { $^x }              f(1,2,3)  dies, "expected 1 argument but got 3"
+            //   sub b { $^x; @_.elems }    f(1,2,3)  answers 2 -- the surplus IS `@_`
+            //   sub c { $:x }              f(1)      dies, "expected 0 arguments but got 1"
+            //   sub d { $^x; %_.elems }    f(1,2,3)  dies -- `%_` does NOT buy it
+            //
+            // A caller that cannot tell `a` from `b` passes `None` and stays
+            // lenient.
+            if !all_plain_positional
+                && reads_args_array == Some(false)
+                && positional_args.len() > required_positional_count
+            {
+                return Err(RuntimeError::new(super::arity_message::too_many_positionals(
+                    required_positional_count,
+                    required_positional_count,
+                    positional_args.len(),
+                )));
+            }
             let mut positional_idx = 0usize;
             for (param_idx, param) in params.iter().enumerate() {
                 // The pre-interned name for this `params` slot, when the caller
@@ -1527,27 +1551,24 @@ impl Interpreter {
                 } else if positional_idx < positional_args.len() {
                     let value = positional_args[positional_idx].clone();
                     if param.starts_with("&^") && !self.type_matches_value("Callable", &value) {
-                        return Err(RuntimeError::typecheck_binding_parameter(
-                            param,
+                        return Err(self.typecheck_binding_parameter_failure(
+                            &param.replacen('^', "", 1),
                             "Callable",
-                            crate::runtime::value_type_name(&value),
-                            None,
+                            &value,
                         ));
                     }
                     if param.starts_with("@^") && !self.type_matches_value("Positional", &value) {
-                        return Err(RuntimeError::typecheck_binding_parameter(
-                            param,
+                        return Err(self.typecheck_binding_parameter_failure(
+                            &param.replacen('^', "", 1),
                             "Positional",
-                            crate::runtime::value_type_name(&value),
-                            None,
+                            &value,
                         ));
                     }
                     if param.starts_with("%^") && !self.type_matches_value("Associative", &value) {
-                        return Err(RuntimeError::typecheck_binding_parameter(
-                            param,
+                        return Err(self.typecheck_binding_parameter_failure(
+                            &param.replacen('^', "", 1),
                             "Associative",
-                            crate::runtime::value_type_name(&value),
-                            None,
+                            &value,
                         ));
                     }
                     // Legacy-path plain `$` params (pointy blocks whose defs
@@ -1604,22 +1625,7 @@ impl Interpreter {
             // ambiguous); computed above, before the bind loop, alongside the
             // "too few" check for the same shape.
             //
-            // A `^`-twigil placeholder routine rejects a surplus too -- UNLESS
-            // its body reads a bare `@_`, which is where the leftovers go.
-            // Measured against rakudo 2026.07 (#7619):
-            //
-            //   sub a { $^x }              f(1,2,3)  dies, "expected 1 argument but got 3"
-            //   sub b { $^x; @_.elems }    f(1,2,3)  answers 2 -- the surplus IS `@_`
-            //   sub d { $^x; %_.elems }    f(1,2,3)  dies -- `%_` does NOT buy it
-            //
-            // A caller that cannot tell `a` from `b` passes `None` and stays
-            // lenient. A `:name` placeholder is left alone: mutsu does not yet
-            // bind one in a named sub at all (rakudo rejects the call at
-            // compile time), so there is no measured behaviour to match.
-            let caret_placeholders_reject_surplus = !all_plain_positional
-                && !params.iter().any(has_named_placeholder)
-                && reads_args_array == Some(false);
-            if (all_plain_positional || caret_placeholders_reject_surplus)
+            if all_plain_positional
                 && positional_idx < positional_args.len()
             {
                 return Err(RuntimeError::new(format!(
@@ -5226,6 +5232,12 @@ fn is_parameter_type_error(err: &RuntimeError) -> bool {
     })
 }
 
+/// Whether `err` is the bind's complaint about a required named parameter.
+// Cost: O(1).
+fn is_missing_named(err: &RuntimeError) -> bool {
+    err.message.starts_with("Required named parameter")
+}
+
 /// Whether `pd` takes one positional argument, which the call must pass.
 // Cost: O(1).
 fn takes_required_positional(pd: &ParamDef) -> bool {
@@ -5281,7 +5293,7 @@ fn missing_positional_error(
 /// arguments than the signature takes, when no slurpy or positional
 /// sub-signature can absorb them.
 // Cost: O(p + a), p = parameters, a = arguments.
-fn surplus_positional_error(
+pub(crate) fn surplus_positional_error(
     param_defs: &[ParamDef],
     plain_args: &[Value],
     is_method: bool,

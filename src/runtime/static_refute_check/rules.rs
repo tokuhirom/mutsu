@@ -92,13 +92,10 @@ impl Interpreter {
         args: &[Value],
         user_types: &HashSet<String>,
     ) -> bool {
-        // A routine written without a signature takes what its body uses
-        // (`@_`, `%_`, placeholders), which its parameter list does not show.
-        if params.is_empty() {
-            return false;
-        }
         let mut left = args.iter();
-        let mut optional_named = 0;
+        // Rakudo gives each parameter the argument in its place, a named one
+        // too: that is room for one positional more.
+        let mut named_places = 0;
         let mut captures: Vec<&str> = Vec::new();
         for param in params {
             if slurps_named(param) {
@@ -110,10 +107,11 @@ impl Interpreter {
                 if param.default.is_some() {
                     return false;
                 }
-                if param.required {
+                // `sub f(:$a!) { }`: `f()` is refuted, and `f(1)` is not.
+                if param.required && left.len() <= named_places {
                     return true;
                 }
-                optional_named += 1;
+                named_places += 1;
                 continue;
             }
             if stops_the_judgement(param, &captures) {
@@ -134,10 +132,9 @@ impl Interpreter {
                 Fit::Fits => {}
             }
         }
-        // Too many positionals. Rakudo counts an optional named parameter as
-        // room for one and leaves them to the binder then
-        // (`sub f($n, :$a) {}; f(1, 2)`, but not `f(1, 2, 3)`).
-        left.len() > optional_named
+        // Too many positionals. One in the place of a named parameter is left
+        // to the binder (`sub f($n, :$a) {}; f(1, 2)`, but not `f(1, 2, 3)`).
+        left.len() > named_places
     }
 
     /// Whether `args` can never bind to any of a multi's `candidates`.
@@ -148,9 +145,6 @@ impl Interpreter {
         args: &[Value],
         user_types: &HashSet<String>,
     ) -> bool {
-        if candidates.iter().any(|params| params.is_empty()) {
-            return false;
-        }
         let of_arity: Vec<&[ParamDef]> = candidates
             .iter()
             .copied()
