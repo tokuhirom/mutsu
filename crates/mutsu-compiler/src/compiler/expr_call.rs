@@ -1129,6 +1129,9 @@ impl Compiler {
                                 &item,
                                 crate::opcode::CodeVarStore::Assign,
                             );
+                            if self.code_name_is_routine(&name) {
+                                self.code.emit(OpCode::AssignReadOnly);
+                            }
                             self.emit_assign_local_or_name(&name);
                         } else {
                             self.emit_assign_local_or_name(var_name);

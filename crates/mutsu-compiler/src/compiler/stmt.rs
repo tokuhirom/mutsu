@@ -2648,15 +2648,7 @@ impl Compiler {
                 // declared in an enclosing frame is an ordinary Callable
                 // container that a closure may assign through. So is one of
                 // the unit pad a parse-time `BEGIN` reaches by name.
-                if name.starts_with('&')
-                    && !name.contains("::")
-                    && !self.local_map.contains_key(name.as_str())
-                    && !self.enclosing_local_names.contains(name.as_str())
-                    && !self.package_body_lexicals.contains(name)
-                    && !self.class_body_static_code_vars.contains(name)
-                    && !self.class_body_our_code_vars.contains(name)
-                    && !name.starts_with("&!")
-                {
+                if self.code_name_is_routine(name) {
                     // The right-hand side runs first, as on rakudo, and the
                     // free variables of a closure in it are the code's own
                     // (a parse-time `BEGIN`'s closed analysis reads them).

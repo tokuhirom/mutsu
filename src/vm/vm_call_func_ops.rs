@@ -2444,6 +2444,7 @@ impl Interpreter {
                 Some((data, cf)) => {
                     // The routine runs under its declaring method's record.
                     let fixtures_mark = data.fixtures.clone().map(|f| self.push_scoped_fixtures(f));
+                    self.rearm_task_root_call_as_routine();
                     let result = self.call_compiled_function_named_in(
                         &cf,
                         args,
