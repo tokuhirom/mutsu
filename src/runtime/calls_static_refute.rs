@@ -63,7 +63,8 @@ impl Interpreter {
 
     /// [`Self::attach_callee_frame_backtrace`] for a method: `err` gets the
     /// backtrace it would carry had it been raised inside `method_def`, at
-    /// its declaration line.
+    /// its declaration line, or at its last statement for a failed check of the
+    /// value it returned.
     // Cost: O(1) amortized; the backtrace renders only when read.
     pub(crate) fn attach_method_frame_backtrace(
         &mut self,
@@ -91,7 +92,12 @@ impl Interpreter {
             false,
         );
         let saved_line = self.cur_source_line;
-        if let Some(line) = cc.source_line {
+        let line = if crate::vm::is_own_failed_check(err) {
+            crate::vm::last_line(cc)
+        } else {
+            cc.source_line
+        };
+        if let Some(line) = line {
             self.cur_source_line = line as _;
         }
         self.attach_lazy_backtrace_to_error(err, &[]);

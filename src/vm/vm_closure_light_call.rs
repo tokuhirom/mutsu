@@ -559,7 +559,7 @@ impl Interpreter {
         match spec {
             ClosureSpec::Done(result) => {
                 self.locals.pop_frame(locals_base);
-                return self.check_light_return(data, admitted.returns, result);
+                return self.check_light_return(data, cc, admitted.returns, result);
             }
             ClosureSpec::Stopped(resume) => spec_resume = Some(resume),
             ClosureSpec::NeedsFrame => spec_framed = true,
@@ -667,7 +667,7 @@ impl Interpreter {
             saved_line,
             entry_given_depth,
         );
-        self.check_light_return(data, admitted.returns, result)
+        self.check_light_return(data, cc, admitted.returns, result)
     }
 
     /// The return spec `closure_light_admits` let through, checked as the
@@ -677,6 +677,7 @@ impl Interpreter {
     fn check_light_return(
         &mut self,
         data: &crate::value::SubData,
+        cc: &CompiledCode,
         returns: bool,
         result: Result<Value, RuntimeError>,
     ) -> Result<Value, RuntimeError> {
@@ -685,7 +686,15 @@ impl Interpreter {
         }
         match data.env.get_sym(crate::symbol::well_known::return_type()) {
             Some(spec) => match self.light_return_spec(spec) {
-                Some(spec) => self.finalize_return_with_known_spec(result, spec, false, None),
+                Some(spec) => {
+                    let finished = self.finalize_return_with_known_spec(result, spec, false, None);
+                    if !cc.is_routine {
+                        return finished;
+                    }
+                    self.with_returning_frame(finished, || {
+                        super::vm_return_check_frame::ReturningRoutine::of_closure(data, cc)
+                    })
+                }
                 None => result,
             },
             None => result,

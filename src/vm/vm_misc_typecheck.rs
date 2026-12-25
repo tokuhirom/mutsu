@@ -556,11 +556,6 @@ impl Interpreter {
                 if let Some(new_val) = coerced {
                     *self.stack.last_mut().unwrap() = new_val;
                 } else {
-                    // When assigning an unhandled Failure to a typed variable,
-                    // explode the Failure first (Raku behavior)
-                    if let Some(err) = self.failure_to_runtime_error_if_unhandled(&value) {
-                        return Err(err);
-                    }
                     // A typed array's constraint is its ELEMENT type: a lone
                     // initializer value is its one element (`my Int @a = "x"`).
                     if var_name.is_some_and(|name| name.starts_with('@')) {

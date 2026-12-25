@@ -274,6 +274,21 @@ impl Interpreter {
         if !include_handled && value.is_failure_handled() {
             return None;
         }
+        if include_handled {
+            // `$failure.exception.throw`: the frames are the throw's own, not
+            // those of the `fail`.
+            let exception = attributes.as_map().get(crate::sym!("exception")).cloned();
+            if let Some(exception) = exception {
+                if let ValueView::Instance { attributes, .. } = exception.view()
+                    && attributes.contains_key("backtrace")
+                {
+                    attributes.with_map_mut(|map| {
+                        map.remove("backtrace");
+                    });
+                }
+                return Some(failure_value_to_error(&exception, None));
+            }
+        }
         if let Some(exception) = attributes.as_map().get(crate::sym!("exception")) {
             return Some(failure_value_to_error(
                 exception,

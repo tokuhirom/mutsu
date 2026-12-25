@@ -842,7 +842,7 @@ impl Interpreter {
             // by-name call records it (`RoutineFrame::code`, #17944).
             self.push_routine_with_visibility(
                 data.package,
-                data.name,
+                crate::vm::frame_name(data.name),
                 call_line,
                 call_file,
                 def_file,
@@ -2253,10 +2253,16 @@ impl Interpreter {
                     Some(value) => Err(RuntimeError::return_signal(value)),
                     None => Ok(ret_val),
                 };
-                loan_env!(
+                let finished = loan_env!(
                     self,
                     finalize_return_with_spec(result, effective_return_spec.as_deref())
-                )
+                );
+                if !cc.is_routine {
+                    return finished;
+                }
+                self.with_returning_frame(finished, || {
+                    super::vm_return_check_frame::ReturningRoutine::of_closure(data, cc)
+                })
             }
             Err(e) => Err(e),
         }

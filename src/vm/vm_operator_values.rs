@@ -318,6 +318,11 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
+        for operand in [&left, &right] {
+            if let Some(err) = self.failure_to_runtime_error_if_unhandled(operand) {
+                return Err(err);
+            }
+        }
         if !crate::runtime::types::value_is_defined(&left) {
             if crate::runtime::types::value_is_defined(&right) {
                 return Ok(right);

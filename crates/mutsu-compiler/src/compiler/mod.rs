@@ -6206,6 +6206,18 @@ impl Compiler {
         match iterable {
             Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_) => iterable.container_var_key(),
             Expr::ArrayLiteral(items) if items.len() == 1 => items[0].container_var_key(),
+            // The items of `@a.pairs.reverse` are pairs, not elements of `@a`:
+            // written back, they replaced the elements.
+            Expr::MethodCall { target, .. }
+                if matches!(
+                    target.peel_parens(),
+                    Expr::MethodCall { name, args, .. }
+                        if args.is_empty()
+                            && (*name == crate::sym!("pairs") || *name == crate::sym!("kv"))
+                ) =>
+            {
+                None
+            }
             // Handle @a.values, @a.kv, @a.pairs, $pair.value → source is @a / $pair
             Expr::MethodCall {
                 target, name, args, ..

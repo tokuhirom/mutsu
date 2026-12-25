@@ -95,6 +95,7 @@ impl Compiler {
                 else_expr,
             } => {
                 self.rw_return_operand = saved_rw;
+                self.exempt_condition(cond);
                 self.compile_expr(cond);
                 self.rw_return_operand = true;
                 let jump_else = self.code.emit(OpCode::JumpIfFalse(0));

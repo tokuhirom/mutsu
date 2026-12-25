@@ -482,7 +482,8 @@ impl Interpreter {
                 },
             );
         }
-        let type_obj = Value::package(Symbol::intern(type_name));
+        let type_name = crate::ast::keyed_hash::canonical_name(type_name);
+        let type_obj = Value::package(Symbol::intern(&type_name));
         match self.call_method_with_values(type_obj, "new", vec![]) {
             Ok(v) => v,
             Err(_) if sigil == '@' => Value::real_array(Vec::new()),

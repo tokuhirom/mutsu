@@ -49,9 +49,15 @@ pub(crate) fn refuse_map_removal(target: &Value) -> Result<(), RuntimeError> {
 
 /// Rakudo's refusal of `$map.ASSIGN-KEY($key, ...)` and `$map{$key} = ...` on an
 /// immutable `Map`: it names whether the key would have been added or changed.
+/// A slice (`%map<a b> = 1, 2`) fails at its first key.
 // Cost: O(k) expected, k = key string length.
 pub(crate) fn refuse_map_assignment(map: &Value, key: &Value) -> RuntimeError {
-    let key = key.to_string_value();
+    let key = match key.view() {
+        ValueView::Array(keys, kind) if !kind.is_itemized() && !keys.items().is_empty() => {
+            keys.items()[0].to_string_value()
+        }
+        _ => key.to_string_value(),
+    };
     let held = match map.view() {
         ValueView::Hash(data) => data.get(&key).map(Value::deref_container),
         _ => None,

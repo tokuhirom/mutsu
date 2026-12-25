@@ -69,10 +69,10 @@ impl Interpreter {
             && let Some(backtrace) = attrs.get("backtrace")
             && !backtrace.to_string_value().is_empty()
         {
+            // `Backtrace.Str` ends each frame with a newline.
             return Some(Value::str(format!(
-                "{}\n{}",
-                message,
-                backtrace.to_string_value()
+                "{message}\n{}\n",
+                backtrace.to_string_value().trim_end_matches('\n')
             )));
         }
         Some(Value::str(message))

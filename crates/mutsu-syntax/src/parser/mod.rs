@@ -137,6 +137,7 @@ pub use stmt::decl::{ANON_SUBSET_PREFIX, mint_anon_subset_name};
 pub mod expected_list;
 mod parse_result;
 mod pod_delimited;
+pub(crate) use primary::string::split_top_level_commas;
 mod primary;
 mod quote_shadow;
 mod quoted_char;

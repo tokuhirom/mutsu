@@ -819,6 +819,14 @@ fn parse_variable_traits<'a>(
             } else {
                 r2
             };
+            if is_hash
+                && type_constraint.is_none()
+                && hash_key_constraint.is_none()
+                && let Some(implied) = crate::ast::keyed_hash::from_is_trait(&trait_name)
+            {
+                marks.type_from_trait = true;
+                *type_constraint = Some(implied);
+            }
             let r2 = strip_variable_trait_smiley(r2);
             let include_in_traits = !is_builtin
                 || trait_name == "default"

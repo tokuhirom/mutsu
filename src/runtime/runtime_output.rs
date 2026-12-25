@@ -234,12 +234,7 @@ impl Interpreter {
         let msg = if message.contains("\n  in ") || message.contains("\n    at ") {
             format!("{}\n", message)
         } else {
-            let bt = self.build_backtrace_string();
-            if bt.is_empty() {
-                format!("{}\n", message)
-            } else {
-                format!("{}\n{}\n", message, bt)
-            }
+            format!("{message}\n{}\n", self.warning_location())
         };
         // Read the thread-clone shared stderr Arc out under a scoped guard so it
         // is dropped before `self.io.warn_output` / `emit` re-borrow self.

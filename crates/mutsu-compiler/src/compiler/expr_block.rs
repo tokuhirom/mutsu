@@ -1554,8 +1554,8 @@ impl Compiler {
                 label,
                 is_until,
                 ..
-            } if !*repeat => {
-                self.compile_do_loop_expr(init, cond, step, body, label, *is_until);
+            } => {
+                self.compile_do_loop_expr((init, cond, step), body, label, *is_until, *repeat);
             }
             Stmt::ClassDecl { .. }
             | Stmt::RoleDecl { .. }

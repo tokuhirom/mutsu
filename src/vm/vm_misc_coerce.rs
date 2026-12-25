@@ -89,6 +89,9 @@ impl Interpreter {
         // `Sub`/`Block`/`Method`/... has no `.Numeric` candidate at all
         // (#9791).
         crate::runtime::require_numeric_candidate(&val)?;
+        if let Some(err) = self.failure_to_runtime_error_if_unhandled(&val) {
+            return Err(err);
+        }
         let is_range_instance = if let ValueView::Instance { class_name, .. } = val.view() {
             self.types
                 .class_mro(class_name.as_str())
@@ -307,6 +310,10 @@ impl Interpreter {
         // Stringifying an unhandled Failure throws
         if let Some(err) = self.failure_to_runtime_error_if_unhandled(&val) {
             return Err(err);
+        }
+        if let Some(text) = crate::builtins::method_table::failure::handled_text(&val) {
+            self.stack.push(text);
+            return Ok(());
         }
         // A `Seq` whose source has not been pulled yet (`IO::Handle.lines`,
         // `Seq.new($iterator)`) reaches prefix `~` without going through method
@@ -592,11 +599,15 @@ impl Interpreter {
     /// A Range endpoint that is a user subclass or role mixin of a
     /// Positional or Associative (`class A is Array`, `[1, 2] but R`) numifies
     /// to its element count, as the built-in containers do (`^$a`, `0..$a`).
+    /// An unhandled Failure throws.
     // Cost: O(1) for any other value; a type check for an Instance/Mixin.
     pub(super) fn numify_container_endpoint(
         &mut self,
         value: Value,
     ) -> Result<Value, RuntimeError> {
+        if let Some(err) = self.failure_to_runtime_error_if_unhandled(&value) {
+            return Err(err);
+        }
         let candidate = match value.view() {
             ValueView::Instance { .. } => !value.is_match_instance(),
             ValueView::Mixin(inner, mixins) => {

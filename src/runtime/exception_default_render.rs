@@ -63,7 +63,8 @@ impl Interpreter {
                     return Value::str(msg);
                 }
                 match Self::exception_backtrace_text(target) {
-                    Some(bt) => Value::str(format!("{}\n{}", msg, bt)),
+                    // `Backtrace.Str` ends each frame with a newline.
+                    Some(bt) => Value::str(format!("{msg}\n{}\n", bt.trim_end_matches('\n'))),
                     None => Value::str(msg),
                 }
             };
