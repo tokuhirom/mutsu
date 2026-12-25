@@ -4,7 +4,7 @@ use Test;
 # `eqv` iterates the Seqs its operands hold, at any depth, also those that have
 # not run yet (#24367).
 
-plan 27;
+plan 34;
 
 sub mapped(*@x) { @x.map({ $_ }) }
 
@@ -48,3 +48,22 @@ nok (mapped('a'), 1) eqv (['a'], 1), 'nor is an Array';
 }
 throws-like { (('a',).map({ die 'in the block' }), 1) eqv (('a',).Seq, 1) }, X::AdHoc,
     message => 'in the block', 'what the block throws comes out';
+
+# A finite list marked `lazy` is not iterated either.
+throws-like { (1, 2).lazy eqv (1, 2).lazy }, X::Cannot::Lazy, 'two finite lists marked lazy';
+throws-like { (lazy ^2) eqv (lazy ^3) }, X::Cannot::Lazy, '... of different lengths';
+throws-like { ((1, 2).lazy, 1) eqv ((1, 2).lazy, 1) }, X::Cannot::Lazy, '... inside lists';
+is-deeply (lazy ^2) eqv (^2).Seq, False, 'a lazy one is not eqv one that is not lazy';
+is-deeply (0, 1) eqv (^2).lazy.List, False, '... in either order';
+{
+    my $a = lazy ^2;
+    my $b = lazy ^2;
+    $a[5];
+    $b[5];
+    is-deeply $a eqv $b, True, 'one read to its end is no longer lazy';
+}
+{
+    my class Holder { has $.list }
+    is-deeply Holder.new(list => (lazy ^2)) eqv Holder.new(list => (lazy ^2)), True,
+        'attribute values are compared by their .raku';
+}

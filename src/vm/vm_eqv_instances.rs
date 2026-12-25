@@ -196,11 +196,6 @@ impl EqvInstanceHook for RakudoInstanceEqv<'_> {
         if self.error.is_some() || (plain(a) && plain(b)) {
             return None;
         }
-        if let (ValueView::LazyList(la), _) | (_, ValueView::LazyList(la)) = (a.view(), b.view())
-            && la.eqv_would_hang()
-        {
-            return None;
-        }
         let ra = self.render_raku(a)?;
         let rb = self.render_raku(b)?;
         Some(ra == rb)
