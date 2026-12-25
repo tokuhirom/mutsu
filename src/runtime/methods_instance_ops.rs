@@ -321,15 +321,30 @@ impl Interpreter {
                         .unwrap_or_else(|| crate::runtime::utils::gist_value(&storage)),
                 )));
             }
+            // rakudo spells a `Set` or `SetHash` subclass `A.new(1)`, the
+            // others `(1=>2).A`.
+            let (is_setty, is_empty) = match storage.view() {
+                ValueView::Set(set, _) => (true, set.is_empty()),
+                ValueView::Bag(bag, _) => (false, bag.is_empty()),
+                ValueView::Mix(mix, _) => (false, mix.is_empty()),
+                _ => (false, false),
+            };
+            if is_empty {
+                return Some(Ok(Value::str(if is_setty {
+                    format!("{name}.new()")
+                } else {
+                    format!("().{name}")
+                })));
+            }
             let inner = self.call_method_with_values(storage, "raku", vec![]);
             return Some(inner.map(|v| {
                 let text = v.to_string_value();
-                // The storage's own `.raku` ends in the builtin coercer
-                // (`("a"=>2).BagHash`); swap in the subclass's name.
-                match text.rfind('.') {
-                    Some(dot) => Value::str(format!("{}.{}", &text[..dot], name)),
-                    None => Value::str(text),
-                }
+                let swapped = if is_setty {
+                    text.find('(').map(|args| format!("{name}.new{}", &text[args..]))
+                } else {
+                    text.rfind('.').map(|dot| format!("{}.{name}", &text[..dot]))
+                };
+                Value::str(swapped.unwrap_or(text))
             }));
         }
         // A bootstrap attribute of a built-in class (`Int.^attributes`) is a
@@ -371,6 +386,18 @@ impl Interpreter {
             && let Some(src) = attributes.as_map().get(crate::sym!("__mutsu_regex_source"))
         {
             return Some(Ok(src.clone()));
+        }
+        if matches!(method, "raku" | "perl") && self.types.is_method_object_class(class_name.as_str()) {
+            let class = match mixin {
+                Some((_, name)) => name.to_string(),
+                None => self.code_class_name(target),
+            };
+            return Some(Ok(Value::str(Self::method_object_raku(
+                class_name,
+                &class,
+                &attributes,
+                target_id,
+            ))));
         }
         // A declarator block's `gist` is its row (`method_table::runtime_objects`),
         // which answers before this renderer.

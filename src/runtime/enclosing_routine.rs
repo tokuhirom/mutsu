@@ -45,6 +45,13 @@ impl Interpreter {
                 }
                 return Value::NIL;
             }
+            // An `only` method's is the class's own method object, whose call
+            // takes the invocant first.
+            if (frame.is_method || frame.is_submethod)
+                && let Some(method) = self.only_method_object(frame.package, frame.name)
+            {
+                return method;
+            }
             if frame.is_submethod {
                 let mut env = crate::env::Env::new();
                 env.insert(
@@ -80,5 +87,24 @@ impl Interpreter {
             return Value::routine_parts(frame.package, frame.name, false);
         }
         Value::NIL
+    }
+
+    /// The method object of the one public method `name` that `owner` declares;
+    /// `None` for a multi, a private method or no such method.
+    // Cost: O(p) to build the object, p = the method's parameters.
+    fn only_method_object(&self, owner: Symbol, name: Symbol) -> Option<Value> {
+        let def = match self.types.registry().user_methods(owner, name)? {
+            [def] if !def.is_multi && !def.is_private => def.clone(),
+            _ => return None,
+        };
+        let return_type = def.return_type.clone();
+        Some(self.make_method_object_with_owner(
+            name.as_str(),
+            &def,
+            false,
+            return_type,
+            None,
+            Some(owner.as_str()),
+        ))
     }
 }

@@ -555,6 +555,12 @@ impl Interpreter {
             ]
             .iter()
             .any(|b| b.is_in(&attributes));
+            // `*-1` reaches the object's own method as the position it stands for.
+            let resolved_index = (is_positional
+                && !has_native_assign
+                && crate::vm::vm_var_assign_ops::index_has_code(&idx))
+            .then(|| self.resolve_whatever_index_for_target(idx.clone(), Some(&target)));
+            let idx = resolved_index.as_ref().unwrap_or(&idx);
             // A user-defined `is rw` AT-POS/AT-KEY owns the element container
             // it returns.  In particular it may be a Proxy: evaluating the
             // accessor as a normal rvalue FETCHes the Proxy before this store
@@ -649,7 +655,7 @@ impl Interpreter {
             {
                 let val = self.stack.last().cloned().unwrap_or(Value::NIL);
                 if let Some(result) =
-                    self.try_user_assign_form_postcircumfix(&target, &idx, &val, is_positional)
+                    self.try_user_assign_form_postcircumfix(&target, idx, &val, is_positional)
                 {
                     let result = result?;
                     self.stack.pop();
@@ -685,7 +691,7 @@ impl Interpreter {
             if !is_bind
                 && let Some(val_peek) = self.stack.last().cloned()
                 && let Some(result) =
-                    self.try_user_assign_form_postcircumfix(&target, &idx, &val_peek, is_positional)
+                    self.try_user_assign_form_postcircumfix(&target, idx, &val_peek, is_positional)
             {
                 let result = result?;
                 self.stack.pop();

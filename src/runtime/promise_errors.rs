@@ -89,7 +89,7 @@ pub(crate) fn promise_cause_value(reason: Value) -> Value {
     }
     let text = reason.to_string_value();
     let mut attrs = HashMap::new();
-    attrs.insert("payload".to_string(), Value::str(text.clone()));
+    attrs.insert("payload".to_string(), reason);
     attrs.insert("message".to_string(), Value::str(text));
     Value::make_instance(crate::sym!("X::AdHoc"), attrs)
 }

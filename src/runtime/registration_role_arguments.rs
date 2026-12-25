@@ -85,6 +85,26 @@ pub(super) fn same_role_arguments(a: &Option<RoleArguments>, b: &Option<RoleArgu
     list(a) == list(b)
 }
 
+/// Where the attributes a type gets from its roles begin in its list `attrs`:
+/// they follow those declared in the body of `owner`, the type itself.
+// Cost: O(a), a = attributes.
+pub(super) fn first_composed_attribute(attrs: &[ClassAttributeDef], owner: Symbol) -> usize {
+    attrs
+        .iter()
+        .position(|attr| attr.declaring_package.is_some_and(|package| package != owner))
+        .unwrap_or(attrs.len())
+}
+
+/// Add an attribute declared in a type's own body to its list `attrs`. It is
+/// initialized before any that a role brought (#23800).
+// Cost: O(a), a = attributes.
+pub(super) fn insert_own_attribute(attrs: &mut Vec<ClassAttributeDef>, own: ClassAttributeDef) {
+    let at = own
+        .declaring_package
+        .map_or(attrs.len(), |owner| first_composed_attribute(attrs, owner));
+    attrs.insert(at, own);
+}
+
 impl Interpreter {
     /// The candidate of the role `parent` (`I[X, 3]`) that a role with the
     /// parameters `own_params` does, those among the arguments standing as

@@ -5,7 +5,9 @@
 //! never asks which rule turns its arguments into it. The rows follow the
 //! signatures in `rakudo_candidates.txt`.
 //!
-//! Only the routines with a `+values` parameter have a row so far.
+//! The routines with a `+values` parameter have a row; `zip`, `cross`,
+//! `roundrobin`, `set`, `bag` and `mix` go through [`spliced`]. The others
+//! still read their arguments themselves.
 
 use crate::value::{SeqView, Value, ValueView};
 
@@ -84,6 +86,12 @@ pub(crate) fn bind_arguments(name: &str, args: &[Value]) -> Option<Vec<Value>> {
     if args.iter().all(Value::is_scalar_leaf) {
         return None;
     }
+    if matches!(name, "zip" | "cross" | "roundrobin") {
+        return spliced(args, true);
+    }
+    if matches!(name, "set" | "bag" | "mix") {
+        return spliced(args, false);
+    }
     let row = row(name, args)?;
     let is_named = |arg: &Value| {
         arg.is_any_pair_value()
@@ -106,6 +114,13 @@ pub(crate) fn bind_arguments(name: &str, args: &[Value]) -> Option<Vec<Value>> {
             {
                 push_value(arg, &mut items);
             }
+            if name == "reverse" {
+                // `reverse(@a, 9)` puts each value in a `$` of its own.
+                items = items
+                    .into_iter()
+                    .map(crate::runtime::Interpreter::itemize_value)
+                    .collect();
+            }
             Value::array(items)
         }
     };
@@ -113,6 +128,29 @@ pub(crate) fn bind_arguments(name: &str, args: &[Value]) -> Option<Vec<Value>> {
     bound.push(list);
     bound.extend(args[at + 1..].iter().filter(|arg| is_named(arg)).cloned());
     Some(bound)
+}
+
+/// `args` with the elements of a `Slip` in its place, and, for a routine whose
+/// arguments are `columns`, with an object of a list class in a `$` container
+/// as a list of that one item. `None` when that changes nothing.
+// Cost: O(a), a = arguments and the items of the slips among them.
+fn spliced(args: &[Value], columns: bool) -> Option<Vec<Value>> {
+    let is_item = |arg: &Value| columns && arg.instance_is_itemized();
+    let is_slip =
+        |arg: &Value| !arg.is_lazy_match_value() && matches!(arg.view(), ValueView::Slip(_));
+    if !args.iter().any(|arg| is_slip(arg) || is_item(arg)) {
+        return None;
+    }
+    let mut items = Vec::with_capacity(args.len());
+    for arg in args {
+        push_value(arg, &mut items);
+    }
+    for item in &mut items {
+        if is_item(item) {
+            *item = Value::array(vec![item.clone()]);
+        }
+    }
+    Some(items)
 }
 
 /// One of several values: itself, and only a slip gives its own.
@@ -153,6 +191,9 @@ fn lone_value(arg: &Value, row: Row) -> Option<Value> {
                 .then(|| arg.clone().deitemize_for_sigil_bind());
         }
         ValueView::LazyList(list) => (list.itemized, true),
+        ValueView::Hash(_) if row.several && !arg.hash_is_itemized() => {
+            return Some(Value::array(crate::runtime::value_to_list(arg)));
+        }
         ValueView::Hash(_) => (arg.hash_is_itemized(), false),
         ValueView::Instance { .. } => (arg.instance_is_itemized(), true),
         ValueView::Scalar(inner) => {
@@ -166,6 +207,7 @@ fn lone_value(arg: &Value, row: Row) -> Option<Value> {
                 );
             (true, positional)
         }
+        ValueView::Slip(items) => return Some(Value::array(items.iter().cloned().collect())),
         // Not Iterable, so one value, which some handlers would take apart.
         ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => (true, false),
         _ => return None,
