@@ -185,7 +185,7 @@ impl SpecBody {
                     i += 1;
                     continue;
                 }
-                OpCode::GetBareWord(_) | OpCode::LexImportCall { .. }
+                OpCode::GetBareWord(..) | OpCode::LexImportCall { .. }
                     if in_given && let Some(clause) = givens.last()?.when_at(i) =>
                 {
                     let memo = super::vm_spec_body_typed::next_type_memo(&mut memos)?;

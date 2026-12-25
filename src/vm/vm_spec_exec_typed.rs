@@ -205,7 +205,7 @@ impl Interpreter {
     fn spec_match_type(&self, body: &CompiledCode, at: usize) -> Option<Value> {
         let (from, to) = match body.ops.get(at)? {
             OpCode::SmartMatchExpr { rhs_end, .. } => (at + 1, *rhs_end as usize),
-            OpCode::GetBareWord(_) => (at, at + 1),
+            OpCode::GetBareWord(..) => (at, at + 1),
             OpCode::LexImportCall { .. } => (at, at + 2),
             _ => return None,
         };

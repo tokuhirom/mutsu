@@ -61,7 +61,7 @@ fn pure_op(op: &OpCode) -> bool {
             | OpCode::LoadNil
             | OpCode::LoadTrue
             | OpCode::LoadFalse
-            | OpCode::GetBareWord(_)
+            | OpCode::GetBareWord(..)
             | OpCode::ContainerizePair
             | OpCode::WrapVarRef { .. }
             | OpCode::DerefContainer
@@ -134,9 +134,9 @@ pub(super) fn given_shape(body: &CompiledCode, i: usize, depth: usize) -> Option
             });
         }
         let when = match body.ops.get(test)? {
-            OpCode::GetBareWord(_) => test + 1,
+            OpCode::GetBareWord(..) => test + 1,
             OpCode::LexImportCall { .. }
-                if matches!(body.ops.get(test + 1), Some(OpCode::GetBareWord(_))) =>
+                if matches!(body.ops.get(test + 1), Some(OpCode::GetBareWord(..))) =>
             {
                 test + 2
             }

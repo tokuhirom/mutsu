@@ -47,6 +47,15 @@ impl Interpreter {
         ) {
             return Ok(());
         }
+        // No candidate takes a plain list by the type of its first parameter
+        // (`Math::SparseMatrix:D $mat`): CORE stores (#21074). The answer is
+        // memoized here for the lean store (`user_subscripts_reject_slot`).
+        if is_positional && let Some(slot) = target_slot {
+            let held = self.locals.get(slot as usize).map(Value::deref_container);
+            if held.is_some_and(|held| self.plain_list_skips_user_subscript_filled(&held)) {
+                return Ok(());
+            }
+        }
         let op_name = crate::lexical_builtin_op::postcircumfix_of_subscript(is_positional);
         // rakudo dispatches the store as the assignment form, the
         // three-argument call `postcircumfix:<[ ]>(target, index, value)` (a
@@ -245,6 +254,16 @@ impl Interpreter {
         self.unit_visible_captured_family(positional_subscript_sym())
             .is_none()
             && self.user_subscript_list_rejected(target)
+    }
+
+    /// Whether the plain array in local `slot` (in its own word, or inside its
+    /// binding cell) is one that no user `postcircumfix:<[ ]>` in reach takes,
+    /// so CORE stores into it. `false` while the memo is not computed: the
+    /// general store computes it (`remap_index_through_user_postcircumfix`).
+    // Cost: O(s) with s = open operator scopes, plus one cell lock for a cell.
+    #[inline(never)]
+    pub(super) fn user_subscripts_reject_slot(&self, slot: usize) -> bool {
+        self.locals[slot].with_deref(|held| self.plain_list_skips_user_subscript(held) == Some(true))
     }
 
     /// Read-only half of [`Self::lexical_family_rejects_list`].
