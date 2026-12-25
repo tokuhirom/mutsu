@@ -754,6 +754,25 @@ impl Interpreter {
                 *err = Some(e);
                 return false;
             }
+            // So is a `Seq.new($iterator)`, unless its iterator is lazy.
+            if let ValueView::Seq(body) = side.view()
+                && list_side(other)
+                && body.unpulled_iterator().is_some()
+            {
+                let pulled =
+                    crate::builtins::method_table::seq_touch::lazy_unpulled_iterator(self, &body)
+                        .and_then(|lazy| {
+                            if lazy {
+                                Ok(())
+                            } else {
+                                self.pull_seq_body(&body)
+                            }
+                        });
+                if let Err(e) = pulled {
+                    *err = Some(e);
+                    return false;
+                }
+            }
         }
         // Force finite lazy operands first so list matching sees their
         // elements (see reify_finite_lazy_for_match).
