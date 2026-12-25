@@ -5,14 +5,15 @@
 use crate::regex_tree::*;
 
 
-/// Whether a subrule call is the `<at(N)>` assertion with a literal position.
+/// Whether a subrule call is the position assertion `<at(EXPR)>`, which the
+/// runtime parser builds (it knows whether a grammar has its own `at`).
 // Cost: O(n), n = the length of the argument source.
-fn is_literal_at_position(name: &str, args: &SubruleArgs) -> bool {
+fn is_position_assertion(name: &str, args: &SubruleArgs) -> bool {
     name == "at"
         && args
             .source
             .as_deref()
-            .is_some_and(|source| source.trim().parse::<usize>().is_ok())
+            .is_some_and(|source| !source.trim().is_empty())
 }
 
 /// [`RegexTree`]'s lowering into the runtime matcher plan.
@@ -525,7 +526,7 @@ impl RegexTreeLowerExt for RegexTree {
                     capturing,
                     args: Some(args),
                 } if args.sym_adverb().is_none()
-                    && !is_literal_at_position(name, args) =>
+                    && !is_position_assertion(name, args) =>
                 {
                     let source = args.source.as_deref()?;
                     Some(vec![token(
@@ -548,7 +549,7 @@ impl RegexTreeLowerExt for RegexTree {
                     name,
                     args: Some(args),
                     ..
-                } if is_literal_at_position(name, args) => None,
+                } if is_position_assertion(name, args) => None,
                 RegexNode::SubruleAlias {
                     alias,
                     name,

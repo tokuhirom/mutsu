@@ -46,9 +46,10 @@ plan 13;
     is-deeply $v, set(7, 3), 'a set operator';
 }
 {
-    my \t = $ = 7;
-    t mod= 4;
-    is t, 3, 'a word operator assigns through a sigilless name';
+    my sub f(\t) { t mod= 4 }
+    my $v = 7;
+    f($v);
+    is $v, 3, 'a word operator assigns through a sigilless name';
 }
 {
     my %h = a => 7;
