@@ -719,6 +719,8 @@ impl Interpreter {
         self.control.early_routine_use =
             crate::runtime::undeclared_routines::early_begin_time_use(&stmts, |_| false);
         let early_routine = self.control.early_routine_use.clone();
+        // So are the traits nothing takes, on each declaration as written.
+        let unknown_traits = self.check_mainline_unknown_traits(&stmts);
         crate::runtime::begin_prologue::lift_package_var_traits(&mut stmts);
         crate::runtime::begin_prologue::lift_unit_var_traits(&mut stmts);
         crate::runtime::begin_prologue::split_package_bodies(&mut stmts);
@@ -840,7 +842,7 @@ impl Interpreter {
         // So does the check of the types its declarations name.
         let undeclared_types = self
             .check_mainline_undeclared_types(&body_main)
-            .and_then(|()| self.check_mainline_unknown_traits(&body_main));
+            .and_then(|()| unknown_traits);
         let prologue_len = crate::runtime::phasers::reorder_phasers(&mut body_main);
         self.update_raku_version_from_parser();
         self.check_eval_param_type_constraints(&body_main)?;
