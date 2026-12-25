@@ -11,7 +11,6 @@
 
 use super::*;
 use crate::light_closure_shape::LightClosureShape;
-use crate::opcode::OpCode;
 use crate::value::SubData;
 
 /// A loop's block, while its elements go through the light call.
@@ -206,18 +205,13 @@ impl Interpreter {
         out.map(|result| result.map(|v| Self::light_item_value(&block.cc, v)))
     }
 
-    /// What an element's call hands the loop: the value. A body that ends in an assignment to a captured
-    /// variable (`{ $sum += $_ }`) answers the variable itself, and every
-    /// element's result would be that one variable.
-    // Cost: O(1).
+    /// What an element's call hands the loop: the value. A body that ends in
+    /// an assignment to a captured variable (`{ $sum += $_ }`) answers the
+    /// variable itself, and every element's result would be that one variable.
+    // Cost: O(1) unless the call answered a container; O(k) then, k = the
+    // body's opcodes.
     fn light_item_value(cc: &CompiledCode, value: Value) -> Value {
-        if value.is_container_ref()
-            && let [
-                ..,
-                OpCode::WrapVarRef { slot: u32::MAX, .. },
-                OpCode::CaptureVarCell,
-            ] = cc.ops.as_slice()
-        {
+        if value.is_container_ref() && cc.answers_stored_capture() {
             value.deref_container()
         } else {
             value

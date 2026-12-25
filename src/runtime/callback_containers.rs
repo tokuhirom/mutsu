@@ -245,3 +245,21 @@ impl<'ast> Visit<'ast> for ContainerUse<'_> {
             && name.trim_start_matches('\\') == self.name;
     }
 }
+
+/// The result of one call of `callable` as a loop keeps it that reads its
+/// results after the last call: the value, where every call answers the one
+/// container it stored into ([`CompiledCode::answers_stored_capture`]).
+///
+/// [`CompiledCode::answers_stored_capture`]: crate::opcode::CompiledCode::answers_stored_capture
+// Cost: O(1) unless the call answered a container; O(k) then, k = the body's
+// opcodes.
+pub(crate) fn kept_result(callable: &Value, result: Value) -> Value {
+    if result.is_container_ref()
+        && let ValueView::Sub(data) = callable.view()
+        && let Some(cc) = data.compiled_code.as_ref()
+        && cc.answers_stored_capture()
+    {
+        return result.deref_container();
+    }
+    result
+}
