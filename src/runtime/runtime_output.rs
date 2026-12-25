@@ -231,18 +231,31 @@ impl Interpreter {
         // parse warning fires while the VM is mid-executing an unrelated
         // `use`/`EVAL`/module-load statement, not the line the warning is
         // actually about).
-        let msg = if message.contains("\n  in ") || message.contains("\n    at ") {
-            format!("{}\n", message)
-        } else {
-            format!("{message}\n{}\n", self.warning_location())
+        let baked = message
+            .find("\n  in ")
+            .or_else(|| message.find("\n    at "))
+            .map(|at| (&message[..at], message[at + 1..].to_string()));
+        let (message, location) = match baked {
+            Some(parts) => parts,
+            None => (message, self.warning_location()),
         };
+        let location = match location.is_empty() {
+            true => location,
+            false => format!("{location}\n"),
+        };
+        let msg = format!("{message}\n{location}");
         // Read the thread-clone shared stderr Arc out under a scoped guard so it
         // is dropped before `self.io.warn_output` / `emit` re-borrow self.
         // Rakudo's default `warn` handler prints through the dynamic `$*ERR`,
         // so a `my $*ERR = Trap.new` (silently, Test::Output) captures the
         // warning too. Only the process stderr handle takes the direct path.
-        if self.dynamic_err_redirected() && self.write_to_named_handle("$*ERR", &msg, false).is_ok()
+        // The message ends as a `say` to the handle does, with its `nl-out`.
+        if self.dynamic_err_redirected()
+            && self.write_to_named_handle("$*ERR", message, true).is_ok()
         {
+            if !location.is_empty() {
+                let _ = self.write_to_named_handle("$*ERR", &location, false);
+            }
             self.io.warn_output.push_str(&msg);
             return;
         }

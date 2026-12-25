@@ -158,8 +158,14 @@ impl Interpreter {
         // call's dynamic extent — see `runtime::react_done_handler_depth`.
         let _react_done_handler =
             crate::runtime::react_done_handler_depth::ReactDoneHandlerGuard::new();
+        // A consumer written in no `supply` block belongs to the react itself.
+        let of_react = Self::whenever_tap_emitter(&cb).0.is_none();
+        let registered = self.async_state.supply_emit_buffer.last().map_or(0, |f| f.values.len());
         let cb_result = self.call_react_callback(&cb, vec![value.clone()]);
         drop(_react_done_handler);
+        if of_react {
+            self.hand_registrations_to_react(registered);
+        }
         match cb_result {
             Err(e) if e.is_react_done() => {
                 self.async_state.supply_stream_consumers[idx].done = true;
@@ -179,6 +185,37 @@ impl Interpreter {
 }
 
 impl Interpreter {
+    /// A `whenever` body of the react ran inside the running source body and
+    /// registered `whenever`s of its own, from `first` on in that body's
+    /// frame. They are the react's, not the source's: the source's end must
+    /// not end them, so the drive loop adopts them.
+    // Cost: O(m), m = values in the frame from `first` on.
+    fn hand_registrations_to_react(&mut self, first: usize) {
+        let Some(frame) = self.async_state.supply_emit_buffer.last_mut() else {
+            return;
+        };
+        if frame.is_react || frame.capture_only || frame.values.len() <= first {
+            return;
+        }
+        let (markers, values): (Vec<Value>, Vec<Value>) = frame
+            .values
+            .split_off(first)
+            .into_iter()
+            .partition(Self::is_whenever_subscription_marker);
+        frame.values.extend(values);
+        for marker in markers {
+            if let ValueView::Array(items, ..) = marker.view()
+                && let (Some(source), Some(ValueView::Int(id))) = (items.first(), items.get(4).map(Value::view))
+            {
+                super::react_setup::hold_pending_subscription(
+                    source,
+                    id as u64,
+                    self.async_state.current_react_waker.as_ref(),
+                );
+            }
+            self.async_state.pending_react_subscriptions.push(marker);
+        }
+    }
 
     /// Run the body of a cold `supply { }` source now, keeping the result for
     /// `build_react_subscriptions` (see `PreRunOnDemand` in `async_state`). A source backed by
