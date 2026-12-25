@@ -167,6 +167,7 @@ mod vm_decimal_key;
 pub(crate) mod vm_dispatch_protocol;
 mod vm_eval_unit_capture;
 mod vm_frame_lexical;
+mod vm_frame_lexical_front;
 mod vm_frame_type_aliases;
 mod vm_get_aggregate_var;
 mod vm_get_global;
