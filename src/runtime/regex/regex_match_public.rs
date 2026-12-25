@@ -159,22 +159,22 @@ impl Interpreter {
         }
         if let Some(raw_name) = parse_anchored_single_subrule(pattern) {
             let spec = crate::runtime::regex::regex_resolve::parse_named_regex_lookup_spec(&raw_name);
-            let arg_values = if spec.arg_exprs.is_empty() {
-                Vec::new()
+            // The arguments of a call are evaluated once, by the engine.
+            let candidates = if spec.arg_exprs.is_empty() {
+                self.resolve_named_regex_candidates_in_pkg(&spec, self.current_package_sym(), &[])
             } else {
-                let default_caps = RegexCaptures::default();
-                let values = self.eval_regex_arg_list(&spec.arg_exprs, &default_caps)?;
-                self.mark_rw_regex_args(&spec, self.current_package_sym(), values)
+                Vec::new()
             };
-            let candidates = self.resolve_named_regex_candidates_in_pkg(
-                &spec,
-                self.current_package_sym(),
-                &arg_values,
-            );
+            // Only a rule that starts with `:let` or `:temp` needs this path: the
+            // engine does not bind those for a rule it calls (#24205). Any other
+            // call is matched as a part of the whole pattern.
+            let rebinds = candidates
+                .iter()
+                .any(|(sub_pat, _, _, _)| starts_with_rebinding(sub_pat));
             // Use LTM: compute declarative prefix match length for each candidate
             let filtered: Vec<(String, Symbol, Symbol, Option<String>)> = candidates
                 .into_iter()
-                .filter(|(sub_pat, _, _, _)| *sub_pat != pattern)
+                .filter(|(sub_pat, _, _, _)| rebinds && *sub_pat != pattern)
                 .collect();
 
             let mut best: Option<RegexCaptures> = None;
@@ -212,22 +212,24 @@ impl Interpreter {
                     }
                 }
             }
-            if let Some(mut best) = best {
-                // Store the winning :sym<> variant name
-                if best_sym.is_some() {
-                    best.set_sym(best_sym.as_deref().map(Symbol::intern));
-                }
-                // Ensure subcapture exists for the subrule so sym_variant
-                // propagates to the child Match object via make_subcap_match
+            if let Some(best) = best {
+                // The rule's captures belong to its own Match: the outer one
+                // holds that Match, and the winning `:sym<>` name.
+                let sym = best_sym.as_deref().map(Symbol::intern);
+                let mut outer = RegexCaptures::default();
+                outer.finish_span(best.from, best.to);
+                outer.set_target(best.target().cloned());
+                outer.set_sym(sym);
                 if !spec.silent {
-                    let mut subcap = best.clone();
-                    subcap.set_sym(best_sym.as_deref().map(Symbol::intern));
-                    best.named
+                    let mut subcap = best;
+                    subcap.set_sym(sym);
+                    outer
+                        .named
                         .slot_mut(Symbol::intern(&spec.lookup_name))
                         .nodes
                         .push(std::sync::Arc::new(subcap.into_cap_node()));
                 }
-                return Some(best);
+                return Some(outer);
             }
         }
 
@@ -487,6 +489,16 @@ pub(super) fn parse_regex_declarative_prefix(pattern: &str) -> (Vec<(String, Str
     }
     remaining.push_str(rest.trim_start());
     (decls, remaining)
+}
+
+/// Whether a rule's text starts with a declaration that rebinds an outer
+/// variable for the time of the match.
+// Cost: O(p), p = the declarations the pattern starts with.
+fn starts_with_rebinding(pattern: &str) -> bool {
+    parse_regex_declarative_prefix(pattern)
+        .0
+        .iter()
+        .any(|(declarator, _)| matches!(declarator.as_str(), "let" | "temp"))
 }
 
 pub(super) fn parse_anchored_single_subrule(pattern: &str) -> Option<String> {

@@ -190,29 +190,8 @@ impl Interpreter {
             if arg.is_junction_value() {
                 // Check if the corresponding param accepts Junction
                 if let Some(pd) = positional_params.get(positional_idx) {
-                    let constraint_raw = pd.type_constraint.as_deref().unwrap_or(
-                        if is_pointy_block || pd.name.starts_with('@') || pd.name.starts_with('%') {
-                            "Mu" // pointy blocks and array/hash sigils: implicit Mu
-                        } else {
-                            "Any" // scalar params ($x stored as "x"): implicit Any
-                        },
-                    );
-                    // For coercion types like `Bool(Mu)`, the nominal type is the
-                    // inner type (Mu) — autothreading is based on the nominal type.
-                    // `Junction:D` / `Mu:U` bind a Junction whole like the bare type.
-                    let constraint = crate::runtime::types::strip_type_smiley(
-                        nominal_type_for_closure(constraint_raw),
-                    )
-                    .0;
-                    // Mu and Junction accept junctions directly
-                    if constraint == "Mu" || constraint == "Junction" {
-                        // No auto-threading needed
-                    } else {
-                        // Check if constraint is a subset with Mu/Junction base
-                        let resolved_base = self.types.resolve_subset_base_type(constraint);
-                        if resolved_base != "Mu" && resolved_base != "Junction" {
-                            return Some(i);
-                        }
+                    if self.closure_param_threads_junction(pd, is_pointy_block) {
+                        return Some(i);
                     }
                 }
                 // If no param_def found (extra args), implicit Any rejects Junction
@@ -222,7 +201,50 @@ impl Interpreter {
             }
             positional_idx += 1;
         }
-        None
+        args.iter().position(|arg| {
+            arg.is_any_pair_value()
+                && matches!(arg.view(), ValueView::Pair(key, value)
+                if value.is_junction_value()
+                    && data.param_defs.iter().any(|pd| {
+                        pd.named
+                            && !pd.slurpy
+                            && !pd.double_slurpy
+                            && crate::value::signature::collect_named_names(pd, &pd.name, false)
+                                .iter()
+                                .any(|name| name == key)
+                            && self.closure_param_threads_junction(pd, is_pointy_block)
+                    }))
+        })
+    }
+
+    /// Whether a junction passed for the parameter `pd` of a closure is
+    /// threaded over: its type does not take a `Junction`.
+    // Cost: O(d), d = the subsets between the type and its base.
+    fn closure_param_threads_junction(
+        &self,
+        pd: &crate::ast::ParamDef,
+        is_pointy_block: bool,
+    ) -> bool {
+        let constraint_raw = pd.type_constraint.as_deref().unwrap_or(
+            if is_pointy_block || pd.name.starts_with('@') || pd.name.starts_with('%') {
+                "Mu" // pointy blocks and array/hash sigils: implicit Mu
+            } else {
+                "Any" // scalar params ($x stored as "x"): implicit Any
+            },
+        );
+        // For coercion types like `Bool(Mu)`, the nominal type is the
+        // inner type (Mu) — autothreading is based on the nominal type.
+        // `Junction:D` / `Mu:U` bind a Junction whole like the bare type.
+        let constraint =
+            crate::runtime::types::strip_type_smiley(nominal_type_for_closure(constraint_raw)).0;
+        if matches!(constraint, "Mu" | "Junction") {
+            return false;
+        }
+        // A subset of `Mu` or `Junction` takes one too.
+        !matches!(
+            self.types.resolve_subset_base_type(constraint).as_str(),
+            "Mu" | "Junction"
+        )
     }
 
     /// Call a compiled closure (a `Sub` value with compiled_code).
@@ -479,13 +501,16 @@ impl Interpreter {
         // auto-threading when the param has no type constraint.
         if let Some(junction_idx) =
             self.find_junction_autothread_arg_with_pointy(data, &args, cc.is_pointy_block)
-            && let ValueView::Junction { kind, values } = args[junction_idx].view()
+            && let Some((kind, values, named)) =
+                Self::extract_junction_from_arg(&args[junction_idx])
         {
-            let values = values.clone();
             let mut results = Vec::with_capacity(values.len());
             for eigenvalue in values.iter() {
                 let mut threaded_args = args.clone();
-                threaded_args[junction_idx] = eigenvalue.clone();
+                threaded_args[junction_idx] = match &named {
+                    Some(name) => Value::pair(name.clone(), eigenvalue.clone()),
+                    None => eigenvalue.clone(),
+                };
                 results.push(self.call_compiled_closure_with_topic(
                     data,
                     cc,
@@ -508,10 +533,27 @@ impl Interpreter {
             // (a scan of the closure's own locals) before viewing the first
             // argument: `view()` materializes a lazy Match, and every subst
             // replacement block is called with one.
-            let has_attr_locals = cc
-                .locals
-                .iter()
-                .any(|name| name.starts_with('!') && name.len() > 1);
+            let is_attr_local = |name: &String| {
+                let bare = name.strip_prefix(['@', '%']).unwrap_or(name);
+                bare.len() > 1 && bare.starts_with('!')
+            };
+            let has_attr_locals = cc.locals.iter().any(is_attr_local);
+            // `@!a` / `%!a` on a value that has no attributes: the read of a
+            // `$!a` reports that itself.
+            if has_attr_locals
+                && cc.locals.iter().any(|name| name == "self")
+                && crate::qualified::is_global_package(data.package)
+                && let Some(invocant) = invocant
+                && !matches!(
+                    invocant.view(),
+                    ValueView::Instance { .. } | ValueView::Mixin(..)
+                )
+            {
+                return Err(RuntimeError::new(format!(
+                    "Cannot look up attributes in a {} type object. Did you forget a '.new'?",
+                    crate::value::types::what_type_name(invocant)
+                )));
+            }
             if has_attr_locals
                 && let Some(ValueView::Instance { class_name, .. }) = invocant.map(Value::view)
             {

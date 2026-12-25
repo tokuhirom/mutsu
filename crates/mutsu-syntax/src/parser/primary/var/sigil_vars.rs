@@ -202,13 +202,30 @@ pub(super) fn empty_package_var_error(sigil: char, input: &str) -> Option<PError
     ))
 }
 
+/// The RakuDoc variables rakudo has: `$=pod`, `$=data`, `$=finish` and
+/// `$=rakudoc`.
+const DOC_VARS: [&str; 4] = ["pod", "data", "finish", "rakudoc"];
+
+/// The refusal of a variable with the `=` twigil that is not one of
+/// [`DOC_VARS`] with a `$` (`$=foo`, `@=data`); `input` follows the sigil.
+// Cost: O(k), k = length of the name.
+pub(super) fn doc_var_error(sigil: char, input: &str) -> Option<PError> {
+    let after = input.strip_prefix('=')?;
+    if !after.starts_with(crate::parser::helpers::is_raku_identifier_start) {
+        return None;
+    }
+    let (_, name) = super::ident::parse_ident_with_hyphens(after).ok()?;
+    (sigil != '$' || !DOC_VARS.contains(&name))
+        .then(|| PError::fatal_at(format!("RakuDoc variable {sigil}={name} NYI"), input))
+}
+
 pub fn array_var(input: &str) -> PResult<'_, Expr> {
     let (input, _) = parse_char(input, '@')?;
     // Detect Perl 5 special array variables (@-, @+) and throw X::Syntax::Perl5Var.
     if let Some(err) = detect_perl5_sigil_var('@', input) {
         return Err(PError::fatal(err));
     }
-    if let Some(err) = empty_package_var_error('@', input) {
+    if let Some(err) = empty_package_var_error('@', input).or_else(|| doc_var_error('@', input)) {
         return Err(err);
     }
     // Symbolic variable dereference: @::("name")
@@ -420,7 +437,7 @@ pub fn hash_var(input: &str) -> PResult<'_, Expr> {
     if let Some(err) = detect_perl5_sigil_var('%', input) {
         return Err(PError::fatal(err));
     }
-    if let Some(err) = empty_package_var_error('%', input) {
+    if let Some(err) = empty_package_var_error('%', input).or_else(|| doc_var_error('%', input)) {
         return Err(err);
     }
     // Symbolic variable dereference: %::("name")
@@ -629,6 +646,9 @@ fn bare_code_sigil_ends(after: &str) -> bool {
 /// lookups like `&::($expr)::name` or `&CALLER::($expr)::name`.
 pub fn code_var(input: &str) -> PResult<'_, Expr> {
     let (input, _) = parse_char(input, '&')?;
+    if let Some(err) = doc_var_error('&', input) {
+        return Err(err);
+    }
     // A bare `&` is an anonymous `state` callable, as a bare `$` is a scalar
     // (`{ say & }` says `(Callable)`, #22962). A `&` with a term after it is the
     // all-junction infix (`Int & Str`), whose left operand's parser may ask.
