@@ -1154,7 +1154,11 @@ impl NanBox {
         use crate::value::DispatchShape;
         match classify(self.0.get()) {
             Classified::Kind(Kind::ArrayList | Kind::ArrayItemList) => Some(DispatchShape::List),
-            Classified::Kind(Kind::ArrayArray | Kind::ArrayItemArray) => Some(DispatchShape::Array),
+            Classified::Kind(Kind::ArrayArray | Kind::ArrayItemArray) => {
+                // SAFETY: both kinds carry a Gc<ArrayData>, live for `&self`.
+                let data = unsafe { peek_gc::<ArrayData>(self.0.get()) };
+                (!data.is_lazy()).then_some(DispatchShape::Array)
+            }
             Classified::Kind(Kind::HashPlain) => Some(DispatchShape::Hash),
             Classified::Kind(Kind::Str) => Some(DispatchShape::Str),
             Classified::Num(_) => Some(DispatchShape::Num),
@@ -1752,20 +1756,26 @@ unsafe fn view_kind<'a>(kind: Kind, bits: u64) -> ValueView<'a> {
                 }
             }
             Kind::ArrayList => ValueView::Array(gc_guard(bits), ArrayKind::List),
-            Kind::ArrayArray => ValueView::Array(gc_guard(bits), ArrayKind::Array),
+            // Another holder of the node may have stored an endless list into it
+            // (#23822): the node, not the word, says whether the array is lazy.
+            Kind::ArrayArray => {
+                let data = gc_guard::<ArrayData>(bits);
+                let kind = data.held_kind(ArrayKind::Array);
+                ValueView::Array(data, kind)
+            }
             Kind::ArrayItemList => ValueView::Array(gc_guard(bits), ArrayKind::ItemList),
-            Kind::ArrayItemArray => ValueView::Array(gc_guard(bits), ArrayKind::ItemArray),
+            Kind::ArrayItemArray => {
+                let data = gc_guard::<ArrayData>(bits);
+                let kind = data.held_kind(ArrayKind::ItemArray);
+                ValueView::Array(data, kind)
+            }
             Kind::ArrayShaped => ValueView::Array(gc_guard(bits), ArrayKind::Shaped),
             // A handle packed while the array's lazy tail lived still says
             // `Lazy`; once the tail is exhausted the array is eager and views
             // as a plain `Array` (ADR-19760).
             Kind::ArrayLazy => {
                 let data = gc_guard::<ArrayData>(bits);
-                let kind = if data.lazy_tail_done() {
-                    ArrayKind::Array
-                } else {
-                    ArrayKind::Lazy
-                };
+                let kind = data.held_kind(ArrayKind::Lazy);
                 ValueView::Array(data, kind)
             }
             // ADR-12666: a raw VM collection views as the high-level `List` /
