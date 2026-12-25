@@ -4552,7 +4552,7 @@ pub fn body_reads_args_hash(stmts: &[Stmt]) -> bool {
 /// The parameter a block without a signature takes for the `@_` or `%_` it
 /// reads.
 // Cost: O(1).
-fn legacy_slurpy_param(name: &str) -> ParamDef {
+pub fn legacy_slurpy_param(name: &str) -> ParamDef {
     ParamDef {
         implicit_invocant: Default::default(),
         does_target: Default::default(),
