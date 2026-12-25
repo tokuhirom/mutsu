@@ -841,6 +841,7 @@ mod vm_spec_body_loop;
 mod vm_spec_body_make;
 mod vm_spec_body_shape;
 mod vm_spec_body_typed;
+pub(crate) mod vm_spec_call_memo;
 mod vm_spec_call_resolve;
 mod vm_spec_closure;
 mod vm_spec_exec;
@@ -857,6 +858,7 @@ mod vm_spec_exec_make;
 mod vm_spec_exec_named;
 mod vm_spec_exec_new;
 mod vm_spec_exec_typed;
+mod vm_spec_leaf_call;
 #[cfg(feature = "jit")]
 mod vm_spec_leaf_closure;
 mod vm_spec_loop_run;

@@ -54,6 +54,12 @@ pub(crate) struct SpecBody {
     pub(super) returns_self: bool,
     /// No op makes a call or runs user code (`ops_are_leaf`).
     pub(super) leaf: bool,
+    /// Every op is a leaf's or a method call: the body's routine frame can
+    /// wait for the first call that is really made (`vm_spec_leaf_call`).
+    pub(super) lazy_frame: bool,
+    /// Light runs (`vm_spec_leaf_call`) in a row that met a call to really
+    /// make: past `MAX_LIGHT_MISSES` the body is no longer run light.
+    pub(super) light_misses: AtomicU32,
     /// An accessor op met a receiver whose method of that name is not a
     /// generated accessor (`.get-bounds` on a delegate): the body calls,
     /// and is a leaf no longer. Set once, by the run that found it.
@@ -109,14 +115,14 @@ pub(crate) struct SpecCell {
 }
 
 impl SpecCell {
-    /// A leaf body has been compiled and is not disabled: a call site may
+    /// A light body has been compiled and is not disabled: a call site may
     /// run it off its operands (`try_method_site_ic_kernel`).
     // Cost: O(1).
     #[cfg(feature = "jit")]
     pub(crate) fn leaf_ready(&self) -> bool {
-        self.get()
-            .flatten()
-            .is_some_and(|b| b.is_leaf() && !b.disabled.load(std::sync::atomic::Ordering::Relaxed))
+        self.get().flatten().is_some_and(|b| {
+            b.light_ready() && !b.disabled.load(std::sync::atomic::Ordering::Relaxed)
+        })
     }
 
     /// The body may still be a ready leaf: compilation was not tried yet
@@ -151,6 +157,16 @@ impl SpecBody {
             && !self
                 .accessor_calls
                 .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Whether the body may run where no call is prepared: a leaf, or a body
+    /// whose calls so far were all of such bodies (`vm_spec_leaf_call`).
+    // Cost: O(1).
+    pub(super) fn light_ready(&self) -> bool {
+        self.is_leaf()
+            || (self.lazy_frame
+                && self.light_misses.load(std::sync::atomic::Ordering::Relaxed)
+                    < super::vm_spec_leaf_call::MAX_LIGHT_MISSES)
     }
 
     /// Whether the body calls methods (`has_calls`, or an accessor op that

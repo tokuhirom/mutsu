@@ -143,6 +143,8 @@ impl Interpreter {
             receiver: &Value::NIL,
             args,
             upvalues,
+            frame: None,
+            light: None,
         };
         // The body stores into no attribute, so nothing is ever buffered.
         let end = self.run_spec_body(&run, &mut SpecStores::new());

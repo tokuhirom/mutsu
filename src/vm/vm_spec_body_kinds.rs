@@ -3,6 +3,19 @@
 
 use super::vm_spec_body::SOp;
 
+/// Every op is a leaf's or a method call: until such a call is really made
+/// nothing looks at the body's routine frame (`vm_spec_leaf_call`). An op
+/// that can raise an error of its own is left out: the error's backtrace
+/// names the routine.
+// Cost: O(n), n = ops.
+pub(super) fn frame_can_wait(ops: &[SOp]) -> bool {
+    ops.iter().all(|op| match op {
+        SOp::Call { .. } => true,
+        SOp::ValuesChain { .. } => false,
+        op => ops_are_leaf(std::slice::from_ref(op)),
+    })
+}
+
 /// No op runs user code or makes a call: a pure leaf, which a call site may
 /// run off its operand stack without preparing a call
 /// (`try_method_site_ic_kernel`). Every op is listed, so an op that a later
