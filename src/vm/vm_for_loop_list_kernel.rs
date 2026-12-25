@@ -55,6 +55,16 @@ pub(super) struct ListKernelRetry {
     run: usize,
 }
 
+/// What going back into the kernel did.
+pub(super) enum ListKernelStep {
+    /// Nothing ran, and the loop stays on the generic path.
+    Declined,
+    /// The items before this one are done.
+    At(usize),
+    /// An item ran `last`: the loop is over.
+    Left,
+}
+
 impl ListKernelRetry {
     /// After a bail at `at` that ended a run of `run` iterations; `wait` as in
     /// [`LoopOutcome::Bailed`].
@@ -72,17 +82,16 @@ impl ListKernelRetry {
 pub(super) enum ListKernelRun {
     /// Nothing ran.
     Declined,
-    /// Every item ran.
-    Done,
+    /// The loop is over: every item ran, or (`left`) one of them ran `last`.
+    Done { left: bool },
     /// The items before `at` are done; iteration `at` is the driver's.
     Bailed { at: usize, retry: ListKernelRetry },
 }
 
 impl Interpreter {
     /// Go back into the kernel at `retry.at`, over the next window of `items`,
-    /// or of the array `live` as it is now. `Ok(Some(k))`: the items before
-    /// `k` are done, and `retry` says where to try next. `Ok(None)`: nothing
-    /// ran, and the loop stays on the generic path.
+    /// or of the array `live` as it is now. `retry` then says where to try
+    /// next.
     // Cost: O(w), w = the window, plus the native run.
     pub(super) fn retry_list_loop_kernel(
         &mut self,
@@ -92,20 +101,20 @@ impl Interpreter {
         retry: &mut ListKernelRetry,
         body: (usize, usize),
         compiled_fns: &CompiledFns,
-    ) -> Result<Option<usize>, RuntimeError> {
+    ) -> Result<ListKernelStep, RuntimeError> {
         let at = retry.at;
         let window = |items: &[Value]| at..at.saturating_add(retry.window).min(items.len());
         let (len, outcome) = match live {
             None => {
                 let Some(part) = items.get(window(items)).filter(|part| !part.is_empty()) else {
-                    return Ok(None);
+                    return Ok(ListKernelStep::Declined);
                 };
                 let run = self.run_list_kernel(code, spec, part, false, body, compiled_fns)?;
                 (part.len(), run)
             }
             Some(array) => {
                 let ValueView::Array(node, _) = array.view() else {
-                    return Ok(None);
+                    return Ok(ListKernelStep::Declined);
                 };
                 // The first run found that the region cannot change an array
                 // (`try_live_list_loop_kernel`); other threads can.
@@ -113,7 +122,7 @@ impl Interpreter {
                 let part: &[Value] = if multi_mutator_threads_live() {
                     let Some(_guard) = LaneGuard::node(crate::gc::Gc::as_ptr(&node) as usize)
                     else {
-                        return Ok(None);
+                        return Ok(ListKernelStep::Declined);
                     };
                     copy = node
                         .get(window(&node))
@@ -124,24 +133,26 @@ impl Interpreter {
                     node.get(window(&node)).unwrap_or_default()
                 };
                 if part.is_empty() {
-                    return Ok(None);
+                    return Ok(ListKernelStep::Declined);
                 }
                 let run = self.run_list_kernel(code, spec, part, false, body, compiled_fns)?;
                 (part.len(), run)
             }
         };
         Ok(match outcome {
-            LoopOutcome::Declined => None,
-            LoopOutcome::Done => {
+            LoopOutcome::Declined => ListKernelStep::Declined,
+            // The window ends early only at a `last`, which ends the loop.
+            LoopOutcome::Done(end) if ran_last(end, len) => ListKernelStep::Left,
+            LoopOutcome::Done(_) => {
                 retry.at = at + len;
                 retry.window = retry.window.saturating_mul(WINDOW_GROWTH);
                 retry.run = retry.run.saturating_add(len);
-                Some(at + len)
+                ListKernelStep::At(at + len)
             }
             LoopOutcome::Bailed(done, wait) => {
                 let done = usize::try_from(done).unwrap_or(0);
                 *retry = ListKernelRetry::after_bail(at + done, wait, retry.run + done);
-                Some(at + done)
+                ListKernelStep::At(at + done)
             }
         })
     }
@@ -169,7 +180,9 @@ impl Interpreter {
                 compiled_fns,
             )? {
                 LoopOutcome::Declined => ListKernelRun::Declined,
-                LoopOutcome::Done => ListKernelRun::Done,
+                LoopOutcome::Done(end) => ListKernelRun::Done {
+                    left: ran_last(end, items.len()),
+                },
                 LoopOutcome::Bailed(at, wait) => {
                     let at = usize::try_from(at).unwrap_or(0);
                     ListKernelRun::Bailed {
@@ -373,4 +386,11 @@ fn list_kernel_spec(spec: &ForLoopSpec) -> bool {
             || spec.param_raw
             || spec.do_writeback
             || spec.loop_var_wraps_element)
+}
+
+/// Whether a run over `len` items that finished with its counter at `end` was
+/// ended by a `last`, which leaves the counter on its own iteration.
+// Cost: O(1).
+fn ran_last(end: i64, len: usize) -> bool {
+    usize::try_from(end).is_ok_and(|end| end < len)
 }
