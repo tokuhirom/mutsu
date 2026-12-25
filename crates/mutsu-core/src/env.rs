@@ -2416,6 +2416,14 @@ impl Env {
         Some(env)
     }
 
+    /// Count this env, filled by the caller with a closure's captures, as one
+    /// capture in the name-resolution statistics, as [`Self::layered_capture`]
+    /// counts the ones it builds.
+    // Cost: O(1).
+    pub fn record_as_capture(&self) {
+        stats::record_capture(self.inner.len(), 0);
+    }
+
     /// Overlay-only iterator: yields exactly this frame's own writes (the
     /// callee's overlay), excluding parent and base tiers. This is what a
     /// merge-back wants -- the keys the callee actually wrote.

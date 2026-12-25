@@ -1,7 +1,7 @@
-# Generate src/builtins/uniprop/insc_table.rs: the Indic_Syllabic_Category
+# Generate crates/mutsu-core/src/builtins/uniprop/insc_table.rs: the Indic_Syllabic_Category
 # property, read from rakudo (the oracle) so mutsu answers what rakudo does.
 #
-#   raku scripts/gen-insc-table.raku > src/builtins/uniprop/insc_table.rs
+#   raku scripts/gen-insc-table.raku > crates/mutsu-core/src/builtins/uniprop/insc_table.rs
 #
 # Only runs whose value is not `Other` (the default) are listed.
 

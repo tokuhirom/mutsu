@@ -173,7 +173,7 @@ fn is_emoji_all(ch: char) -> bool {
 
 /// Main entry point: look up a Unicode property value for a character.
 /// Returns a Value (Bool for binary props, Str for string/enum props, etc.)
-pub(crate) fn unicode_property_value(ch: char, prop: &str) -> Value {
+pub fn unicode_property_value(ch: char, prop: &str) -> Value {
     let prop = super::prop_names::canonical_property_name(prop);
     // Check binary properties first
     if let Some(b) = super::binary_props::try_binary_property(ch, prop) {
@@ -301,7 +301,7 @@ pub(crate) fn unicode_property_value(ch: char, prop: &str) -> Value {
 /// `uniprop` with a property VALUE name where a property name belongs.
 // Cost: O(V * m), V = the value names known (~600), m = chars of `value`.
 fn property_of_value_name(ch: char, value: &str) -> Value {
-    use crate::runtime::uniprop_value_names::{ValueOf, property_of_value};
+    use crate::builtins::uniprop_value_names::{ValueOf, property_of_value};
     if matches!(value, "W" | "Na" | "F" | "H") {
         return unicode_property_value(ch, "East_Asian_Width");
     }
@@ -355,7 +355,7 @@ fn property_of_value_name(ch: char, value: &str) -> Value {
 /// codepoints that may not be valid chars (like surrogates or
 /// very high codepoints).
 // Cost: O(1) (a table lookup) plus the property name's parse.
-pub(crate) fn unicode_property_value_for_codepoint(cp: u32, prop: Option<&str>) -> Value {
+pub fn unicode_property_value_for_codepoint(cp: u32, prop: Option<&str>) -> Value {
     if let Some(ch) = char::from_u32(cp) {
         return match prop {
             Some(p) => unicode_property_value(ch, p),
@@ -387,8 +387,8 @@ pub(crate) fn unicode_property_value_for_codepoint(cp: u32, prop: Option<&str>) 
 /// `prop_value` is the value to match (e.g., "Nd", "L", "Hebrew", "Pattern_White_Space").
 /// `prop_name` is an optional property name (e.g., "sc" for Script). If None, the function
 /// tries general category, binary properties, script, and block in order.
-pub(crate) fn unimatch(ch: char, prop_value: &str, prop_name: Option<&str>) -> bool {
-    use crate::runtime::uniprop_value_names::{ValueOf, property_of_value};
+pub fn unimatch(ch: char, prop_value: &str, prop_name: Option<&str>) -> bool {
+    use crate::builtins::uniprop_value_names::{ValueOf, property_of_value};
     if let Some(pn) = prop_name {
         // Explicit property name given — check that specific property
         return unimatch_property(ch, prop_value, pn);
@@ -524,7 +524,7 @@ fn unimatch_general_category(ch: char, cat: &str) -> bool {
 
 /// The short East_Asian_Width alias (`W`, `Na`, ...) of a codepoint.
 // Cost: O(1) (range table).
-pub(crate) fn east_asian_width_abbrev(ch: char) -> &'static str {
+pub fn east_asian_width_abbrev(ch: char) -> &'static str {
     east_asian_width_short(&super::char_props::unicode_east_asian_width(ch))
 }
 
@@ -595,7 +595,7 @@ const UNASSIGNED: char = '\u{0378}';
 /// its surrogate block, a codepoint past `0x10FFFF` is `Cn` in `No_Block`, and
 /// both take an unassigned codepoint's other property values.
 // Cost: O(1) (a table lookup) plus the value name's parse.
-pub(crate) fn unimatch_for_codepoint(cp: u32, prop_value: &str, prop_name: Option<&str>) -> Value {
+pub fn unimatch_for_codepoint(cp: u32, prop_value: &str, prop_name: Option<&str>) -> Value {
     if let Some(ch) = char::from_u32(cp) {
         return Value::truth(unimatch(ch, prop_value, prop_name));
     }

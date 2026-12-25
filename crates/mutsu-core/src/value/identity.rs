@@ -74,6 +74,15 @@ pub fn values_identical(left: &Value, right: &Value) -> bool {
         // Without this the pair fell through to the structural `eqv` arm, so
         // two distinct but equal Lists tested `∈` each other (Game::Entities'
         // t/sorting.t).
+        //
+        // A cell that holds the very word it is compared with is settled
+        // first, without cloning either value.
+        (ValueView::ContainerRef(_), _)
+            if !right.is_container_ref()
+                && left.with_deref(|l| l.nanbox_bits() == right.nanbox_bits()) =>
+        {
+            true
+        }
         (ValueView::Scalar(_) | ValueView::ContainerRef(_), _)
         | (_, ValueView::Scalar(_) | ValueView::ContainerRef(_)) => values_identical(
             &left.descalarize().deref_container(),
