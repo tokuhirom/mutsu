@@ -483,6 +483,7 @@ impl Interpreter {
                     parked_calls: Vec::new(),
                     registries: Vec::new(),
                     loop_scopes: Vec::new(),
+                    own_dynamics: Vec::new(),
                 })),
                 lazy_pipe: None,
                 closure_seq: None,
@@ -1497,7 +1498,8 @@ impl Interpreter {
             flat.remove_sym(crate::symbol::well_known::callable_type());
             // Attribute-twigil keys are per-frame materializations of `self`'s
             // attributes — never snapshot them (see the filtered branch below).
-            flat.retain(|k, _| !k.is_attr_twigil_env_key());
+            // Nor a dynamic variable, which is the callers' (#24147).
+            flat.retain(|k, _| !k.is_attr_twigil_env_key() && !k.is_dynamic_var_env_key());
             self.materialize_bare_callees(cc);
             self.capture_bare_callees(cc, &mut flat);
             // Taken while the program scope itself runs: the closure's frame
@@ -1574,7 +1576,10 @@ impl Interpreter {
         for (i, sym) in cc.free_var_syms.iter().enumerate() {
             // `self`, `?CLASS` and `?ROLE` travel in the closure's record
             // (`SubData::fixtures`), not in its captured env (ADR-14843).
-            if sym.is_frame_fixture() {
+            // A dynamic variable is looked up through the callers when the
+            // closure runs: it does not outlive the frame that declares it
+            // (#24147, `env_tier::capture_never_keeps`).
+            if sym.is_frame_fixture() || sym.is_dynamic_var_env_key() {
                 continue;
             }
             if let Some(slot) = self.resolve_capture_slot(
