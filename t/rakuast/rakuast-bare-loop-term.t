@@ -8,11 +8,12 @@ use MONKEY-SEE-NO-EVAL;
 
 plan 9;
 
+# The term is a lazy Seq, so an array is what runs it.
 my $n = 0;
-my $r = (repeat { $n++ } while $n < 3).eager;
+my @r = (repeat { $n++ } while $n < 3);
 is $n, 3, '(repeat ... while ...) runs as a term';
 my $m = 0;
-my $u = (repeat { $m++ } until $m >= 3).eager;
+my @u = (repeat { $m++ } until $m >= 3);
 is $m, 3, '(repeat ... until ...) runs as a term';
 is (loop { last }).elems, 0, '(loop { last }).elems is empty';
 
