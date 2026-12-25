@@ -455,6 +455,7 @@ impl Registry {
             composed_role_bodies,
             // Keyed by a declaration's id, which every fork shares.
             nested_shell_traits_applied: _,
+            classes_declared_early: _,
             how_built_roles: _,
             // Keyed by the class's storage name; a fork reads the same shells.
             nested_shell_attr_traits: _,

@@ -839,7 +839,11 @@ pub(crate) struct Registry {
     /// registration has (#22078); the in-place registration of the same
     /// declaration must not repeat them.
     pub(crate) nested_shell_traits_applied: CowTable<HashSet<u64>>,
-    /// Role declaration sites (`decl_id`) a custom declarator's HOW built, with
+    /// `decl_id`s of the lexical classes whose declaration ran ahead of its
+    /// scope ([`crate::ast::DECLARED_EARLY_MARKER`]) and made the type.
+    pub(crate) classes_declared_early: CowTable<HashSet<u64>>,
+    /// Role declaration sites (`decl_id`) that are not to be built again: one
+    /// that ran ahead of its scope, or one a custom declarator's HOW built, with
     /// the role each one registered: the HOW's protocol runs once per
     /// declaration, so a re-entered block keeps that role (#9926).
     pub(crate) how_built_roles: CowTable<HashMap<u64, u64>>,

@@ -644,7 +644,7 @@ fn my_decl_hoisting<'a>(
     }
 
     // Delegate to assignment/binding handler
-    my_decl_assign_or_default(rest, state)
+    my_decl_assign_or_default(rest, declaration_name_input, state)
 }
 
 /// The element type and the key type that `is array[int]` on an `@` variable or

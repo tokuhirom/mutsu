@@ -443,7 +443,7 @@ impl Interpreter {
         let matched_so_far: String = chars[current_caps.inline_match_from().min(chars.len())..pos]
             .iter()
             .collect();
-        let source = self.eval_regex_closure_interpolation(
+        let (source, scope) = self.eval_regex_closure_interpolation(
             code,
             body,
             current_caps,
@@ -459,12 +459,13 @@ impl Interpreter {
             });
             return None;
         }
-        if ignore_case {
+        let parsed = if ignore_case {
             // An `:i` in force around the atom holds inside its pattern too.
             self.parse_regex(&format!(":i {source}"))
         } else {
             self.parse_regex(&source)
-        }
+        }?;
+        Some(super::regex_code_interp::scoped_interpolation(parsed, scope))
     }
 
     /// [`Self::regex_closure_interp_parsed`] matched here, for the matchers

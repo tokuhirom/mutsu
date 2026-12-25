@@ -534,12 +534,10 @@ impl Interpreter {
     /// `.iterator` and keep using it.
     pub(crate) fn coerce_positional_bind_failover(&mut self, value: Value) -> Result<Value, RuntimeError> {
         // A hyper or race sequence binds through `.cache`, as rakudo's binder
-        // does: its body is reified from birth, so the cached List is read
-        // without claiming the sequence's one-shot iterator, and the same
-        // HyperSeq binds again later (roast S06-signature/passing-arrays.t).
-        self.reify_hyper_stage(&value)?;
+        // does, so the same HyperSeq binds again later (roast
+        // S06-signature/passing-arrays.t).
+        self.read_hyper_seq(&value, crate::value::HyperRead::Cache)?;
         if let Some(list) = crate::runtime::methods_hyper_seq_rows::hyper_seq_as_list(&value) {
-            crate::runtime::methods_hyper_seq_rows::note_hyper_read(&value, "cache")?;
             return Ok(list);
         }
         // A lazy sequence (`1, *+1 ... 4`) is cached as its List view, which
@@ -1907,6 +1905,7 @@ impl Interpreter {
                     // empty seed and answered `()`. Tag-probed, so this is one
                     // relaxed check for every other argument shape.
                     self.pulling_for_binding(|vm| vm.reify_map_grep_seq(&single))?;
+                    self.read_hyper_seq(&single, crate::value::HyperRead::Iterator)?;
                     // A plain gather is read whole here too (ADR-11678).
                     self.pulling_for_binding(|vm| vm.reify_gather_seq(&single))?;
                     // The `gather` / sequence-operator twin of the `.map`/`.grep`
@@ -2499,6 +2498,12 @@ impl Interpreter {
                     // branch above binds it lazily and `continue`s.
                     for arg in &args[positional_idx..] {
                         self.pulling_for_binding(|vm| vm.reify_map_grep_seq(arg))?;
+                        if matches!(
+                            arg.view(),
+                            ValueView::HyperSeq(_) | ValueView::RaceSeq(_)
+                        ) {
+                            self.read_hyper_seq(arg, crate::value::HyperRead::Cache)?;
+                        }
                         self.pulling_for_binding(|vm| vm.reify_gather_seq(arg))?;
                         self.pulling_for_binding(|vm| {
  vm.pull_nested_slurpy_seqs(arg.unwrap_varref(), true)
@@ -5322,7 +5327,7 @@ fn surplus_positional_error(
 
 /// Whether the parameter `pd` takes the named argument `key`: a named
 /// parameter of that name, bare or behind a sigil/twigil (`:@l` is `@l`,
-/// `:$*x` is `*x`), or a colon placeholder of any sigil (`$:key`, `@:key`).
+/// `:@*A` answers to `A`), or a colon placeholder of any sigil (`$:key`, `@:key`).
 /// Compared by prefix, so checking a call's named arguments allocates
 /// nothing (it used to build eight candidate names per parameter).
 // Cost: O(len(name)).
@@ -5331,14 +5336,10 @@ fn named_param_consumes_key(pd: &ParamDef, key: &str) -> bool {
     if key.is_empty() {
         return pd.named && crate::ast::is_anonymous_param_name(name);
     }
-    (pd.named && name == key)
-        || [":", "@:", "%:", "&:"]
-            .iter()
-            .any(|prefix| name.strip_prefix(prefix) == Some(key))
-        || (pd.named
-            && ["*", "@", "%", "&", "@*", "%*", "&*"]
-                .iter()
-                .any(|prefix| name.strip_prefix(prefix) == Some(key)))
+    [":", "@:", "%:", "&:"]
+        .iter()
+        .any(|prefix| name.strip_prefix(prefix) == Some(key))
+        || (pd.named && crate::ast::named_param_external_key(name) == key)
 }
 
 /// The parameter a named argument's declared type is checked as. A named

@@ -97,7 +97,7 @@ pub fn package_body_block_with_captures<'a>(
         simple::register_user_term_symbol(term);
     }
     for capture in captures {
-        simple::register_user_type_verbatim(capture);
+        simple::register_type_capture(capture);
         simple::register_user_term_symbol(capture);
     }
     let mut result = block_inner(input);

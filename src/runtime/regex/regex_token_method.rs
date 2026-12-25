@@ -225,30 +225,25 @@ impl Interpreter {
     /// `&name.wrap` files the chain under the package the token was declared
     /// in (`routine_handle_wrap`), which the receiver grammar's MRO does not
     /// reach; the call runs through those wrappers as rakudo's does.
-    // Cost: O(|name|) when no token of this name was ever wrapped (two set
-    // probes); else one env probe of `&name`, and for a mainline token its
-    // (memoized) resolution from `pkg`.
+    // Cost: one env probe of `&name`; for a name some token was wrapped under
+    // also its (memoized) resolution from `pkg`.
     fn lexical_token_wrap_chain(&self, pkg: &str, name: &str) -> Option<Vec<(u64, Value)>> {
         if name.is_empty()
-            || name.starts_with(['&', '$', '.', ':', '{', '@'])
-            || !self.types.registry().method_name_ever_wrapped(name)
+            || name.starts_with(['&', '.', ':', '{', '@'])
         {
             return None;
         }
-        // An imported `&name` is a binding of the caller's scope.
+        // `<&$r>` calls the regex a scalar holds.
+        if let Some(scalar) = name.strip_prefix('$') {
+            return self.wrap_chain_of_regex(&self.env.get(scalar)?.clone().into_deref());
+        }
+        // An imported `&name` is a binding of the caller's scope, and so is a
+        // `my &name` holding a regex of another name.
         if let Some(local) = self.env.get(&format!("&{name}")) {
-            return match local.view() {
-                ValueView::Routine {
-                    package,
-                    name: routine,
-                    is_regex: true,
-                    ..
-                } if routine.as_str() == name => {
-                    let key = token_wrap_package(local, package.as_str());
-                    self.types.get_method_wrap_chain(&key, name, 0)
-                }
-                _ => None,
-            };
+            return self.wrap_chain_of_regex(&local.clone().into_deref());
+        }
+        if !self.types.registry().method_name_ever_wrapped(name) {
+            return None;
         }
         // A mainline `my token` lives in a slot the match's env does not
         // carry, but the call resolves to it in GLOBAL.
@@ -274,6 +269,12 @@ impl Interpreter {
     }
 
 
+    /// The wrappers of the regex value `regex`.
+    // Cost: as `regex_value_wrap_chain`.
+    fn wrap_chain_of_regex(&self, regex: &Value) -> Option<Vec<(u64, Value)>> {
+        Some(self.regex_value_wrap_chain(regex)?.2)
+    }
+
     /// The pattern of the lexical token `&name` in scope, instantiated with
     /// `args`, when the binding holds a token's captured Regex, with the
     /// lexicals that Regex closed over.
@@ -283,16 +284,22 @@ impl Interpreter {
         name: &str,
         args: &[Value],
     ) -> Option<(String, Option<std::sync::Arc<crate::value::ValueMap>>)> {
-        let local = self.env.get(&format!("&{name}"))?.clone().into_deref();
-        let ValueView::Routine {
-            is_regex: true,
-            captured_regex: Some(regex),
-            ..
-        } = local.view()
-        else {
-            return None;
+        let local = match name.strip_prefix('$') {
+            Some(scalar) => self.env.get(scalar)?,
+            None => self.env.get(&format!("&{name}"))?,
+        }
+        .clone()
+        .into_deref()
+        .without_regex_roles();
+        let regex = match local.view() {
+            ValueView::Routine {
+                is_regex: true,
+                captured_regex: Some(regex),
+                ..
+            } => (**regex).clone(),
+            ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) => local,
+            _ => return None,
         };
-        let regex = (**regex).clone();
         let pattern = self.instantiate_regex_value_with_args(&regex, args)?;
         Some((pattern, regex.regex_closure_scope()))
     }

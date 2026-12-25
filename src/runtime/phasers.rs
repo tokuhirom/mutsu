@@ -186,6 +186,7 @@ impl Lifted {
 }
 
 fn reorder_level_and_children(stmts: &mut Vec<Stmt>, is_top: bool, mut lifted: Lifted) {
+    crate::runtime::regex_decl_hoist::hoist_read_regexes(stmts);
     // Lift BEGIN/INIT/CHECK from transparent child blocks/closures to this level.
     lift_phasers(
         stmts,
@@ -289,6 +290,8 @@ fn reorder_at_level(
     // Top-level subs of a unit with a CHECK phaser: rakudo installs a unit's
     // subs while compiling it, so a CHECK phaser can call (or look up) them.
     let mut early_subs: Vec<Stmt> = Vec::new();
+    // The regexes this level declares.
+    let mut early_regexes: Vec<Stmt> = Vec::new();
     let last_check_idx = stmts.iter().rposition(|s| {
         matches!(
             s,
@@ -443,6 +446,13 @@ fn reorder_at_level(
             continue;
         }
 
+        // A regex is declared when its scope compiles, so a CHECK or an INIT
+        // reads `&name` and calls `<name>` (#24271). It is declared again at its
+        // place, where it closes over the variables declared above it.
+        if has_other_phasers && matches!(&stmt, Stmt::TokenDecl { .. } | Stmt::RuleDecl { .. }) {
+            early_regexes.push(stmt.clone());
+        }
+
         rest.push(stmt);
     }
 
@@ -456,6 +466,7 @@ fn reorder_at_level(
     stmts.extend(extra_begin);
     stmts.extend(early_consts);
     stmts.extend(early_subs);
+    stmts.extend(early_regexes);
     for body in check.iter().rev() {
         stmts.push(Stmt::Phaser { spans: Default::default(),
             kind: PhaserKind::Check,
