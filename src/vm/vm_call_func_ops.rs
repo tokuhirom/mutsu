@@ -798,6 +798,12 @@ impl Interpreter {
                     }
                 }
                 if let Some(cf) = cached.or(otf_hold.as_ref()) {
+                    // A body compiled on the fly declares the subs nested in
+                    // it from its own table, which the caller's does not hold.
+                    let compiled_fns = otf_hold
+                        .as_ref()
+                        .and_then(|cf| cf.compiled_fns.as_deref())
+                        .unwrap_or(compiled_fns);
                     // What a plain verdict of this call holds, read before the
                     // body can change it.
                     let stamp = self.plain_call_stamp(if otf_hold.is_some() {
