@@ -69,6 +69,8 @@ pub fn is_assignment_op(op: &str) -> bool {
 /// outermost first (`XR` for `XR[&op]`). With `assigns` it stores each result
 /// in the operand on the routine's left.
 // Cost: O(n), n = size of the operands and `routine`.
+// ast-walkers: allow -- recurses over the metaoperators' spelling, never into
+// an operand.
 pub fn apply(metas: &str, routine: &Expr, assigns: bool, left: Expr, right: Expr) -> Expr {
     match metas.chars().next() {
         None => Expr::CallOn {
@@ -102,6 +104,8 @@ pub fn list_routine(meta: char) -> &'static str {
 /// The `:with` callable of the `cross` or `zip` call that applies `routine`
 /// under the metaoperators `metas` to each pair of operands.
 // Cost: O(n), n = size of `routine`.
+// ast-walkers: allow -- recurses over the metaoperators' spelling, never into
+// an operand.
 pub fn pair_callable(metas: &str, routine: &Expr, assigns: bool) -> Expr {
     if metas.is_empty() {
         return applied(routine, assigns);
