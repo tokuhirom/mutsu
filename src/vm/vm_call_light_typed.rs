@@ -1233,8 +1233,9 @@ impl Interpreter {
                 explicit_origin,
             ),
         };
-        let definite_value =
-            self.with_returning_frame(finished, || ReturningRoutine::of_function(cf, func_name_sym))?;
+        let definite_value = self.with_returning_frame(finished, || {
+            ReturningRoutine::of_function(cf, func_name_sym)
+        })?;
         match result {
             Ok(()) if fail_bypass => Ok(ret_val),
             Ok(()) => {

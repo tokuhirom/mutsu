@@ -618,6 +618,7 @@ impl Interpreter {
             );
         }
         let (mut code, mut fns) = compiler.compile(&normalized_body);
+        code.lexically_in_routine = lexically_in_routine;
         if let Some(origin) = data.compiled_code.as_deref() {
             crate::compiler::frame_lexical_inherit::inherit_frame_lexical_routines(
                 &mut code, &mut fns, origin,
@@ -1817,6 +1818,7 @@ impl crate::runtime::resolution_caches::ResolutionCaches {
             // Kept on the chunk so a tree-walk recompile of the same body
             // (`compile_block_raw_under`) can hand them on as well.
             code.authoritative_free_vars = origin.authoritative_free_vars.clone();
+            code.lexically_in_routine = origin.lexically_in_routine;
         }
         let compiled = (
             std::sync::Arc::new(code),

@@ -255,7 +255,8 @@ pub fn is_adverbial_pair_key(s: &str) -> bool {
         }
         if c == '-' || c == '\'' {
             match chars.peek() {
-                Some(&n) if n.is_alphanumeric() || n == '_' => continue,
+                // A letter starts the next part: `k-5` is no identifier.
+                Some(&n) if n.is_alphabetic() || n == '_' => continue,
                 _ => return false,
             }
         }

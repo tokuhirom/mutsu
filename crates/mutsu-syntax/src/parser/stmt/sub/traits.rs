@@ -79,7 +79,6 @@ pub fn parse_sub_traits_upto(mut input: &str, limit: Option<usize>) -> PResult<'
     let mut return_type = None;
     let mut associativity = None;
     let mut custom_traits: Vec<(String, Option<crate::ast::Expr>)> = Vec::new();
-    let mut seen_traits: Vec<String> = Vec::new();
     let mut precedence_trait: Option<(String, String)> = None;
     let mut handles: Vec<crate::ast::HandleSpec> = Vec::new();
     let mut source_spans = Vec::new();
@@ -150,16 +149,6 @@ pub fn parse_sub_traits_upto(mut input: &str, limit: Option<usize>) -> PResult<'
             let (r, trait_name) = parse_qualified_trait_name(r)?;
             let mut source_argument = None;
             let mut source_argument_required = false;
-            if seen_traits.contains(&trait_name.to_string()) {
-                add_parse_warning(
-                    format!(
-                        "Potential difficulties:\n    Duplicate 'is {}' trait",
-                        trait_name
-                    ),
-                    crate::parser::primary::current_line_number(input),
-                );
-            }
-            seen_traits.push(trait_name.to_string());
             // Experimental in Rakudo: refused unless the scope said
             // `use experimental :cached` (#16273).
             if trait_name == "cached" && !crate::parser::stmt::simple::experimental_cached_enabled()

@@ -10,6 +10,7 @@ pub fn parse_pointy_param(input: &str) -> PResult<'_, ParamDef> {
 fn parse_pointy_param_noted(input: &str) -> PResult<'_, ParamDef> {
     let anon_states_before = crate::parser::stmt::simple::current_scope_anon_state_count();
     let (mut r, mut param) = parse_pointy_param_inner(input)?;
+    crate::parser::stmt::decl::warn_repeated_traits(param.traits.iter().map(String::as_str), input);
     crate::parser::stmt::sub_param::forget_anonymous_param_state(anon_states_before, &param);
     // A default on a capture parameter (`-> |c = 42`) is `X::Parameter::Default`
     // in rakudo, not a syntax error: read it and let the validator reject it.
@@ -190,8 +191,7 @@ fn parse_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
         while let Some(after_is) = keyword("is", r) {
             let (after_is, _) = ws1(after_is)?;
             let (after_is, trait_name) = ident(after_is)?;
-            let (after_is, trait_arg) =
-                sub::validate_param_trait_pub(&trait_name, &traits, after_is)?;
+            let (after_is, trait_arg) = sub::validate_param_trait_pub(&trait_name, after_is)?;
             if let Some(trait_arg) = trait_arg {
                 trait_args.push((trait_name.clone(), trait_arg));
             }
@@ -285,8 +285,7 @@ fn parse_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
         while let Some(after_is) = keyword("is", r) {
             let (after_is, _) = ws1(after_is)?;
             let (after_is, trait_name) = ident(after_is)?;
-            let (after_is, trait_arg) =
-                sub::validate_param_trait_pub(&trait_name, &traits, after_is)?;
+            let (after_is, trait_arg) = sub::validate_param_trait_pub(&trait_name, after_is)?;
             if let Some(trait_arg) = trait_arg {
                 trait_args.push((trait_name.clone(), trait_arg));
             }
@@ -505,7 +504,7 @@ fn parse_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
             };
             let (after_is, _) = ws1(after_is)?;
             let (after_is, trait_name) = ident(after_is)?;
-            let (_, trait_arg) = sub::validate_param_trait_pub(&trait_name, &traits, after_is)?;
+            let (_, trait_arg) = sub::validate_param_trait_pub(&trait_name, after_is)?;
             if let Some(trait_arg) = trait_arg {
                 trait_args.push((trait_name.clone(), trait_arg));
             }
@@ -611,7 +610,7 @@ fn parse_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
         };
         let (after_is, _) = ws1(after_is)?;
         let (after_is, trait_name) = ident(after_is)?;
-        let (after_is, trait_arg) = sub::validate_param_trait_pub(&trait_name, &traits, after_is)?;
+        let (after_is, trait_arg) = sub::validate_param_trait_pub(&trait_name, after_is)?;
         if let Some(trait_arg) = trait_arg {
             trait_args.push((trait_name.clone(), trait_arg));
         }

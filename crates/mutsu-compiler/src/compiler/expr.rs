@@ -446,7 +446,10 @@ impl Compiler {
                 // todo/tickets/code-lexical-does-not-shadow-a-builtin.md.
                 self.code.emit(OpCode::ReactDone);
             }
-            Expr::BareWord(name) => {
+            Expr::BareWord(written) => {
+                // `my Hash[Num, Str] $x .= new` calls the type by its name.
+                let canonical = crate::ast::keyed_hash::canonical_name(written);
+                let name = &canonical.into_owned();
                 if self.emit_my_stash_read("", name)
                     || self.emit_core_revision_name(name)
                     || self.emit_pseudo_chain_bareword(name)

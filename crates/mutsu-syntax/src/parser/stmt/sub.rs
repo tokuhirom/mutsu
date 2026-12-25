@@ -6,7 +6,6 @@ use crate::token_kind::{TokenKind, lookup_unicode_char_by_name};
 use crate::ast::{Expr, ParamDef, Stmt};
 use crate::symbol::Symbol;
 
-use super::super::add_parse_warning;
 use super::{block_inner, ident, keyword, parse_raku_ident, routine_block};
 
 mod also_traits;
@@ -39,7 +38,7 @@ pub use param_validate::{
     placeholder_overrides_signature_error, placeholder_signature_exception,
 };
 pub(super) use param_validate::{
-    literal_value_from_expr, typed_slurpy_error, validate_param_trait, validate_param_trait_pub,
+    literal_value_from_expr, param_trait_argument, typed_slurpy_error, validate_param_trait_pub,
 };
 pub use routine_spans::{
     mark_only, note_written_name, note_written_spans, package_spans, routine_spans,

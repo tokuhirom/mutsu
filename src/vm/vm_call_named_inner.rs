@@ -857,7 +857,10 @@ impl Interpreter {
                     );
                     self.set_env(caller_env);
                     return self.with_returning_frame(checked, || {
-                        super::vm_return_check_frame::ReturningRoutine::of_function(cf, routine_push_name)
+                        super::vm_return_check_frame::ReturningRoutine::of_function(
+                            cf,
+                            routine_push_name,
+                        )
                     });
                 }
                 let finished = loan_env!(
@@ -869,7 +872,10 @@ impl Interpreter {
                     )
                 );
                 self.with_returning_frame(finished, || {
-                    super::vm_return_check_frame::ReturningRoutine::of_function(cf, routine_push_name)
+                    super::vm_return_check_frame::ReturningRoutine::of_function(
+                        cf,
+                        routine_push_name,
+                    )
                 })
             }
             Err(e) => Err(e),

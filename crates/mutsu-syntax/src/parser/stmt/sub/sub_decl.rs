@@ -434,6 +434,7 @@ fn sub_decl_body_parsed(
     // Parse traits (is test-assertion, is export, returns ..., etc.)
     let at = rest;
     let (rest, mut traits) = parse_sub_traits(at)?;
+    crate::parser::stmt::decl::warn_repeated_routine(&traits.source_traits, name_start);
     super::super::will_complain::refuse_routine(&traits.custom_traits, "a sub", &name, at)?;
     super::refuse_on_non_operator(&traits, "sub", &name, at)?;
     let declared_prec = register_parse_affecting_traits(&name, &traits);

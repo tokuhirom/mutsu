@@ -118,6 +118,7 @@ fn proto_decl_named(
     // Parse traits (is export, etc.)
     let at = rest;
     let (rest, traits) = parse_sub_traits(at)?;
+    crate::parser::stmt::decl::warn_repeated_routine(&traits.source_traits, name_start);
     let declaring = match (is_regex_proto, is_method) {
         (true, _) => "regex",
         (false, true) => "method",

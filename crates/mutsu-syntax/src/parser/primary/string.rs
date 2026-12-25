@@ -16,6 +16,7 @@ mod interp_error;
 mod interp_helpers;
 mod interp_hyper_subscript;
 mod interp_var;
+pub(crate) use interp_var::split_top_level_commas;
 mod q_string;
 mod quoted;
 mod quotewords;

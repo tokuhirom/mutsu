@@ -3630,6 +3630,17 @@ fn lower_var_decl_plain(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, P
     let sigil = leaf_str(node, "sigil")?;
     let type_constraint =
         super::keyed_hash::lower(names, node, &sigil, type_constraint, &mut marks)?;
+    let type_constraint = type_constraint.or_else(|| {
+        let implied = (sigil == "%")
+            .then(|| {
+                custom_traits
+                    .iter()
+                    .find_map(|(name, _)| crate::ast::keyed_hash::from_is_trait(name))
+            })
+            .flatten();
+        marks.type_from_trait = implied.is_some();
+        implied
+    });
     let anonymous = node.class == RakuAstClass::VarDeclarationAnonymous;
     let desigil = if anonymous {
         // The parser's names for a bare declared `$` / `@` / `%`.

@@ -1277,7 +1277,11 @@ impl Interpreter {
                 .with_deref(|v| matches!(v.view(), ValueView::Array(..) | ValueView::Hash(_)))
         {
             let name = &code.locals[idx];
-            if !name.starts_with('@') && !name.starts_with('%') && !name.starts_with('&') {
+            if !name.starts_with('@')
+                && !name.starts_with('%')
+                && !name.starts_with('&')
+                && (is_constant || self.share_store_keeps_value(code, idx, &raw_popped)?)
+            {
                 // This fast path returns before the declaration bookkeeping
                 // below. A same-named fresh `my $x = %source` can enter with
                 // the previous scope's captured cell already in its slot and
@@ -2751,6 +2755,17 @@ impl Interpreter {
                     // A subset's `where` that throws raises its exception.
                     && !self.declared_type_accepts(constraint, check_val)?
                 {
+                    // An `is rw` parameter names the caller's container: its
+                    // own type, when it refuses the value, is the one reported.
+                    if !binding
+                        && !is_vardecl
+                        && let ValueView::ContainerRef(cell) = self.locals[idx].view()
+                        && crate::value::lookup_cell_constraint_unless_trivial(&cell)
+                            .is_some_and(|c| c.assign_to.is_some())
+                    {
+                        let cell = cell.clone();
+                        self.coerce_container_cell_store(&cell, check_val.clone())?;
+                    }
                     return Err(if binding {
                         self.type_check_binding_failure(constraint, check_val)
                     } else {

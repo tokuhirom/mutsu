@@ -1555,8 +1555,9 @@ impl Interpreter {
                 explicit_origin,
             ),
         };
-        let definite_value =
-            self.with_returning_frame(finished, || ReturningRoutine::of_function(cf, func_name_sym))?;
+        let definite_value = self.with_returning_frame(finished, || {
+            ReturningRoutine::of_function(cf, func_name_sym)
+        })?;
 
         // ADR-20111: the body returned a parameter bare under an owed site;
         // its result lands at `args_base` of the caller's operand stack, where

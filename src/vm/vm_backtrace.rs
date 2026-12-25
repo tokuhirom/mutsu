@@ -491,10 +491,7 @@ impl BacktraceCapture {
             // `<unit>` line already covers it). The block still appears in the
             // structured `frames` below (so `.list`/`.elems` count it).
             // `is hidden-from-backtrace` routines are no line of the text either.
-            if !is_anon_block
-                && !frame.is_hidden_from_backtrace
-                && !eval_line.takes(frame, line)
-            {
+            if !is_anon_block && !frame.is_hidden_from_backtrace && !eval_line.takes(frame, line) {
                 let location = Self::format_location(file.as_deref(), eval_line.shown(line));
                 if subname == "<unit>" {
                     text_lines.push(format!("  in block <unit>{}", location));

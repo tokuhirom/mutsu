@@ -93,6 +93,7 @@ impl Interpreter {
                         let name = &code.locals[idx];
                         !name.starts_with('@') && !name.starts_with('%') && !name.starts_with('&')
                     }
+                    && self.share_store_keeps_value(code, idx, &val)?
                 {
                     self.array_share_assign(code, idx, val.clone(), src, false)?;
                     self.stack.push(val);
