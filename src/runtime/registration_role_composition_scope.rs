@@ -35,3 +35,13 @@ pub(crate) fn role_composition_scope(class: Symbol, role: Symbol) -> Symbol {
     });
     scope
 }
+
+/// The role whose composition scope the package `name` is, or lies in (a
+/// routine declared in one of the body's `sub`s); `None` for any other package.
+// Cost: O(n), n = the length of `name`.
+pub(crate) fn role_of_composition_scope(name: Symbol) -> Option<Symbol> {
+    name.with_str(|n| {
+        let (_, role) = n.rsplit_once("::&role:")?;
+        Some(Symbol::intern(role.split_once("::&").map_or(role, |(role, _)| role)))
+    })
+}

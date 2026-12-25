@@ -2144,6 +2144,12 @@ pub enum OpCode {
     /// array, range or hash is turned into a `Slip` of its elements. Emitted
     /// for prefix `|EXPR` and for the `name |capture` listop form.
     MakeSlip,
+    /// `|x` as the argument of a routine that ignores named arguments
+    /// (`[+] |%h`), before its `MakeSlip`: a hash or a pair, which is nothing
+    /// but named arguments, becomes an empty `Slip`, a capture or a match its
+    /// positionals; any other value stays.
+    /// Stack: `[v] → [v']`.
+    SlipPositionals,
     /// `MakeSlip` on the value `depth` entries below the stack top, in place:
     /// a `|EXPR` argument flattened once the arguments after it are on the
     /// stack, as rakudo builds the capture (#19135).

@@ -10,6 +10,7 @@
 
 use std::sync::Arc;
 
+use super::super::regex_grammar_cursor::{RuleEntry, RuleSelf};
 use super::super::regex_lr_state::lr_name_active;
 use super::super::regex_token_candidates::TokenCandidates;
 use super::RxProgram;
@@ -145,17 +146,17 @@ impl Interpreter {
         let args = if spec.arg_exprs.is_empty() {
             None
         } else {
-            // An argument that reads `self` (`<.helper(self)>`) sees the grammar
-            // cursor at this position, as the code blocks of a rule do.
-            let self_mark = (spec
+            // An argument that reads `self` (`<.helper(self)>`) sees the
+            // calling rule's, as the code blocks of a rule do.
+            let needs_self = spec
                 .arg_exprs
                 .iter()
-                .any(|e| crate::runtime::regex::regex_code_atom::code_needs_self(e))
-                && self.class_is_grammar(pkg.as_str()))
-            .then(|| {
-                let cursor = self.new_grammar_cursor(chars, pos, pkg);
-                self.begin_scoped_invocant(cursor)
-            });
+                .any(|e| crate::runtime::regex::regex_code_atom::code_needs_self(e));
+            let rule_self = self
+                .regex_state
+                .take_rule_self()
+                .unwrap_or(RuleSelf::EnteredAt(pos));
+            let self_mark = self.enter_rule_self(needs_self, rule_self, chars, pkg);
             let evaluated = self.eval_regex_call_args(&spec.arg_exprs, caps, chars, pos);
             if let Some(mark) = self_mark {
                 self.end_scoped_fixtures(mark);
@@ -233,13 +234,13 @@ impl Interpreter {
         // installs its own.
         let window = match (&verdict, window) {
             (CallTarget::Plain(..) | CallTarget::Proto(_), window) => {
-                self.rx_call_rule_frame(name, pkg, window, any_wraps)
+                self.rx_call_rule_frame(name, (chars, pos, pkg), window, any_wraps)
             }
             // An eager call holds the window around its evaluation only; the
             // seed loop pushes the routine frame itself, around each
             // candidate's evaluation (`subrule_candidate_ends_with_frame`).
             (CallTarget::Eager(..) | CallTarget::Wrapped | CallTarget::CustomHow(_), window) => {
-                self.rx_call_rule_frame(name, pkg, window, any_wraps)
+                self.rx_call_rule_frame(name, (chars, pos, pkg), window, any_wraps)
                     .map(|w| CallWindow { routine: None, ..w })
             }
             (_, Some(saved)) => {
@@ -301,11 +302,16 @@ impl Interpreter {
         &mut self,
         name: &NamedAtom,
         sym: Option<&str>,
+        entered: (&[char], usize, Symbol),
     ) -> Option<CallWindow> {
         if self.regex_state.grammar_rule_dynvar_decls.is_empty() {
             return None;
         }
-        let frame = self.enter_grammar_candidate_dynvars(&name.spec().lookup_name, sym)?;
+        let frame = self.enter_grammar_candidate_dynvars(
+            &name.spec().lookup_name,
+            sym,
+            RuleEntry::cursor(entered),
+        )?;
         let (saved, keys) = crate::runtime::methods_grammar::into_window_parts(frame);
         Some(CallWindow {
             saved,
@@ -328,12 +334,16 @@ impl Interpreter {
     fn rx_call_rule_frame(
         &mut self,
         name: &NamedAtom,
-        pkg: Symbol,
+        (chars, pos, pkg): (&[char], usize, Symbol),
         params: Option<SavedDynParams>,
         any_wraps: bool,
     ) -> Option<CallWindow> {
         let rule_frame = if self.grammar_rule_declares_dynvars(&name.spec().lookup_name) {
-            self.enter_grammar_rule_dynvars(&name.spec().lookup_name, None)
+            self.enter_grammar_rule_dynvars(
+                &name.spec().lookup_name,
+                None,
+                RuleEntry::cursor((chars, pos, pkg)),
+            )
         } else {
             None
         };

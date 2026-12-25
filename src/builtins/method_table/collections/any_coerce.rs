@@ -78,6 +78,10 @@ fn capture_positionals(target: &Value) -> Option<Value> {
 /// `Any.list`.
 // Cost: as [`listify`].
 fn list(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    // `Slip.list` is the slip itself.
+    if matches!(target.view(), ValueView::Slip(_)) {
+        return Some(Ok(target.clone().with_slip_itemized(false)));
+    }
     listify(target, false)
 }
 

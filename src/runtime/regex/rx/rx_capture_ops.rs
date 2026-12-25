@@ -220,7 +220,7 @@ impl Interpreter {
                     return None;
                 };
                 let (next, delta) =
-                    self.regex_var_decl_atom(code, chars, pos, levels.top().caps())?;
+                    self.regex_var_decl_atom(code, chars, pos, levels.top().caps(), pkg)?;
                 levels.edit(|s| s.merge_delta(delta));
                 return Some(next);
             }
