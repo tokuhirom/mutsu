@@ -205,9 +205,8 @@ impl Interpreter {
         // The storage name is `Inner\0<id>`, or `M::Inner\0<id>` for a type
         // declared in the package `M`.
         let (declared, _) = text.split_once('\0')?;
-        let of_this_spelling = declared
-            .strip_suffix(name)
-            .is_some_and(|package| package.is_empty() || package.ends_with("::"));
+        let of_this_spelling = declared == name
+            || crate::qualified::last_segment(Symbol::intern(declared)).as_str() == name;
         (of_this_spelling && self.has_type_direct(text)).then_some(storage)
     }
 }
