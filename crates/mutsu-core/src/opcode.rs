@@ -709,6 +709,10 @@ pub struct ForLoopSpec {
     pub topic_alias_unobservable: bool,
     /// What a `Failure` in place of the source does.
     pub failed_source: FailedSource,
+    /// The only parameter is a positional slurpy (`-> *@a`, a block's own
+    /// `@_`): it flattens or keeps the element by whether a container holds
+    /// it, so the body gets a chunk array and never the bare element.
+    pub lone_slurpy: bool,
 }
 
 impl ForLoopSpec {
@@ -723,7 +727,7 @@ impl ForLoopSpec {
     /// itself a list — `for (1,2),(3,4) -> $a, *@rest` must bind `$a` to the
     /// whole `(1,2)`, not to `1`.
     pub fn chunks_items(&self) -> bool {
-        self.arity > 1 || self.multi_param_names.len() > 1
+        self.arity > 1 || self.multi_param_names.len() > 1 || self.lone_slurpy
     }
 }
 
@@ -6744,7 +6748,7 @@ pub fn compiled_routine_metadata(
     // `RoutineBodyFacts::uses_return_rw`).
     let _ = (is_rw, is_raw);
     let (uses_positional, uses_named) = if params.is_empty() && param_defs.is_empty() {
-        let (positional, named) = crate::ast_visit::legacy_arg_reads(body);
+        let (positional, named) = crate::ast::implicit_args::auto_signature_uses(body);
         (positional && !outer_args.array, named && !outer_args.hash)
     } else {
         (false, false)
@@ -9857,6 +9861,14 @@ impl CallIcSlot {
     pub const PLAIN_KERNEL: u8 = 1;
     /// The callee's TRIR body may run directly.
     pub const PLAIN_TRIR: u8 = 2;
+    /// The callee's light bind may run directly.
+    pub const PLAIN_LIGHT: u8 = 3;
+
+    /// The `fns_id` of a slot whose body the name-keyed cache owns (compiled on
+    /// the fly) rather than a table: the slot holds no address, only the plain
+    /// verdict, and the front asks that cache for the body. No table has this
+    /// id, so no other reader of the slot takes it for a filled one.
+    pub const CACHE_OWNED: u64 = u64::MAX;
 
     /// Which way of the table a callee name maps to.
     #[inline]

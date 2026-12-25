@@ -836,10 +836,6 @@ pub(crate) fn native_function_1arg(name: &str, arg: &Value) -> Option<Result<Val
             flat_val(&deitemize_flat_operand(arg), &mut flat, true);
             Some(Ok(Value::seq(flat)))
         }
-        "first" => Some(Ok(match arg.view() {
-            ValueView::Array(items, ..) => items.first().cloned().unwrap_or(Value::NIL),
-            _ => arg.clone(),
-        })),
         // `min`/`max` on a single argument are intentionally NOT handled here:
         // the naive Hash/Array-only arm returned a lone Seq/List/Range unfolded
         // (`min((5,3,8).Seq)` == the Seq) and mis-ordered non-Int arrays via a

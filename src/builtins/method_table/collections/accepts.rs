@@ -127,6 +127,9 @@ fn range(
     ) {
         return accepts_range(target, std::slice::from_ref(topic));
     }
+    if let Err(err) = interp.refuse_mu_range_topic(topic, target) {
+        return Some(Err(err));
+    }
     let (min, max, excludes_min, excludes_max) =
         crate::builtins::arith::range::range_bounds(target)?;
     Some(

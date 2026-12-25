@@ -447,6 +447,11 @@ pub(super) fn lower_stmt_kept(names: &NameScope, node: &RakuAstNode) -> Result<S
     // A feed keeps declarations as operands until compiler lowering. The
     // loose-tail declaration splitter would turn a leftwards sink into an
     // initializer executed on every modifier iteration.
+    if super::decl_tail::feeds_will_declaration(node)
+        && let Some(stmt) = super::decl_tail::lower(names, node)
+    {
+        return stmt;
+    }
     if let Some(feed) = super::feed_op::lower(names, node) {
         return Ok(Stmt::Expr(feed?));
     }

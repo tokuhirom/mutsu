@@ -29,7 +29,7 @@ impl PureCursor {
     /// How many elements this unread cursor will yield, when that is known
     /// without pulling ([`crate::value::ListGen::known_count`]).
     // Cost: O(1).
-    pub fn known_count(&self) -> Option<usize> {
+    pub fn known_count(&self) -> Option<Value> {
         match self {
             PureCursor::Str(_) => None,
             PureCursor::List(list_gen) => list_gen.known_count(),

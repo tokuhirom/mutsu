@@ -46,9 +46,6 @@ impl Interpreter {
             if let Some(raku) = self.dispatcher_raku(package, name) {
                 return Some(Ok(Value::str(raku)));
             }
-            // TODO: Rakudo renders a builtin routine's .raku as its proto
-            // (`proto sub say (|) {*}`); mutsu has no real protos for
-            // builtins, so the long candidate-signature form remains.
             // For Routine handles, render using the first candidate's signature
             let candidates = self.routine_candidate_subs(package, name);
             let sig_text = if !candidates.is_empty() {
@@ -117,6 +114,14 @@ impl Interpreter {
                     "()".to_string()
                 }
             };
+            // A routine of the setting is a dispatcher, spelled as its proto.
+            if candidates.is_empty() {
+                return Some(Ok(Value::str(match CORE_ONLY_SUBS.contains(&name) {
+                    true if sig_text == "()" => format!("sub {name} {{ #`(Sub|0) ... }}"),
+                    true => format!("sub {name} {sig_text} {{ #`(Sub|0) ... }}"),
+                    false => format!("proto sub {name} {sig_text} {{*}}"),
+                })));
+            }
             let (declarator, class) = declarator_and_class(Symbol::intern(name));
             return Some(Ok(Value::str(format!(
                 "{declarator} {name} {sig_text} {{ #`({class}|0) ... }}"
@@ -286,6 +291,16 @@ fn signature_text(signature: &Value) -> String {
         _ => "()".to_string(),
     }
 }
+
+/// The setting's subs that are declared without a `proto`; every other one is
+/// a dispatcher. Read off rakudo 2026.11 with
+/// `CORE::.values.grep({ $_ ~~ Routine && !.is_dispatcher })`.
+pub(super) const CORE_ONLY_SUBS: &[&str] = &[
+    "DEFINITE", "HOW", "REPR", "RUN-MAIN", "VAR", "WHAT", "WHERE", "WHICH", "WHO", "callframe",
+    "callsame", "callwith", "circumfix:<:{ }>", "emit", "infix:<=>", "infix:<=~>", "lastcall",
+    "leave", "make", "nextcallee", "nextsame", "nextwith", "parse-names", "prefix:<let>",
+    "prefix:<temp>", "proceed", "repl", "samewith", "term:<now>", "term:<time>",
+];
 
 /// The word a sub's `.raku` declares it with, and its class: an operator is
 /// spelled `operator infix:<zz> (...) { #`(Operator|...) ... }`, as in Rakudo.
