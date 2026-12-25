@@ -615,6 +615,9 @@ impl VisitMut for Hoist {
     }
 
     fn visit_stmt_mut(&mut self, stmt: &mut Stmt) {
+        if !self.enter_only {
+            super::placeholder_names::bind_in_stmt(stmt);
+        }
         if let Stmt::Assign { name, .. } = stmt {
             self.outer_topic |= is_outer_topic(name);
         }
@@ -719,6 +722,9 @@ impl VisitMut for Hoist {
     }
 
     fn visit_expr_mut(&mut self, expr: &mut Expr) {
+        if !self.enter_only {
+            super::placeholder_names::bind_in_expr(expr);
+        }
         self.outer_topic |= match expr {
             Expr::AssignExpr { name, .. } => is_outer_topic(name),
             _ => outer_topic_name(expr).is_some(),
