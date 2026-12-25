@@ -100,7 +100,7 @@ impl Compiler {
         // was ever readonly (ADR-19693 D2, #20922).
         method_compiler.rebound_scalars =
             std::sync::Arc::new(super::rebound_scalars::rebound_scalars(body));
-        method_compiler.captured_writes = std::sync::Arc::clone(&self.captured_writes);
+        method_compiler.unit_writes = std::sync::Arc::clone(&self.unit_writes);
         method_compiler.set_current_package(package_name.to_string());
         method_compiler.current_distribution = self.current_distribution.clone();
         method_compiler.lexically_in_method = true;
