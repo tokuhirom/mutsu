@@ -29,8 +29,7 @@ This is a **bytecode VM** architecture. The VM handles ALL operations natively v
 **IMPORTANT: Do NOT add new slow-path / tree-walk fallbacks.** When implementing a new feature:
 - Implement it in the compiler (`compiler/`) to emit bytecode, and in the VM (`vm/`) to execute it.
 - Do NOT route new features through `call_method_with_values()` → `run_instance_method()` or the other `runtime/methods.rs` slow-path handlers.
-- Existing slow-path fallbacks are technical debt to be eliminated, not a pattern to follow.
-- If you must use the slow path as a temporary measure, leave a `// TODO: compile to bytecode` comment.
+- There is no sanctioned temporary slow path: `make check-slow-path` fails on a `TODO: compile to bytecode` marker and on a new by-name method call under `src/vm/`.
 
 ## Core data types
 

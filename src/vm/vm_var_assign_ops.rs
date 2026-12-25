@@ -511,6 +511,17 @@ impl Interpreter {
         Ok(())
     }
 
+    /// The number of elements a `WhateverCode` index of `target` counts from
+    /// when `target` is an object whose class has its own `AT-POS`; `None` for
+    /// any other value.
+    // Cost: the object's `elems`; O(1) to decline.
+    pub(crate) fn user_at_pos_elems(&mut self, target: &Value) -> Option<i64> {
+        let target = target.deref_container();
+        let target = target.descalarize();
+        self.is_user_at_pos_instance(target)
+            .then(|| self.subscripted_elems(target))
+    }
+
     pub(crate) fn resolve_whatever_index_for_target(
         &mut self,
         idx: Value,
@@ -542,7 +553,14 @@ impl Interpreter {
             Some(_) => target.and_then(positional_len),
             None => None,
         };
-        let len = target_array_len.map(|len| len as i64).unwrap_or(0);
+        let len = match target_array_len {
+            Some(len) => len as i64,
+            // An object that answers `AT-POS` itself counts its own `elems`.
+            None => match target {
+                Some(target) if index_has_code(&idx) => self.user_at_pos_elems(target).unwrap_or(0),
+                _ => 0,
+            },
+        };
         // Bare Whatever (*) in array subscript means all indices: 0, 1, ..., len-1
         if matches!(idx.view(), ValueView::Whatever) {
             let indices: Vec<Value> = (0..len).map(Value::int).collect();
@@ -1591,5 +1609,15 @@ impl crate::runtime::type_state::TypeState {
         method_name: &str,
     ) -> Option<String> {
         self.delegated_role_attr_key_from_mixins(mixins, method_name)
+    }
+}
+
+/// Whether a subscript is a `WhateverCode` (`*-1`) or a list with one in it.
+// Cost: O(k), k = indices of a list.
+pub(crate) fn index_has_code(index: &Value) -> bool {
+    match index.view() {
+        ValueView::Sub(_) => true,
+        ValueView::Array(items, _) => items.iter().any(|i| matches!(i.view(), ValueView::Sub(_))),
+        _ => false,
     }
 }

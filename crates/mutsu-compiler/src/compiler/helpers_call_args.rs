@@ -1400,6 +1400,9 @@ impl Compiler {
         arg: &Expr,
         escaping: bool,
     ) {
+        if self.compile_late_cell(arg) {
+            return;
+        }
         let arg = Self::peel_assign_parens(arg);
         if callee.is_none_or(|name| !name.starts_with("__mutsu_")) {
             if let Some(source) = self.symbolic_container_source(arg) {

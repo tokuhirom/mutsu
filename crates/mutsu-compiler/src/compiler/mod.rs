@@ -511,7 +511,7 @@ mod declaration_plan_tests {
                 my $will-be-static will leave { 1 } = 1;
                 sub f { has $.w }
                 method g() { if True { has $.v } }
-                my ($p, $q) := (1, 2);
+                our ($p, $q) := (1, 2);
             }
             "#,
         )
@@ -589,7 +589,7 @@ mod declaration_plan_tests {
             typed[10],
             ClassBodyOp::Attr { name, .. } if *name == crate::sym!("v")
         ));
-        // `my ($p, $q) := ...` nests its bind group inside the outer
+        // `our ($p, $q) := ...` nests its bind group inside the outer
         // destructuring `SyntheticBlock`: the outer one is looked through, the
         // bind group stays one `Other` op so it compiles with its context.
         let bind_groups = plan_a
@@ -2159,6 +2159,9 @@ pub struct Compiler {
     /// them ([`late_writes`]), scanned once per unit and shared with every
     /// nested compiler.
     unit_writes: std::sync::Arc<late_writes::UnitWrites>,
+    /// The operands [`Self::expect_late_writes`] noted, by address, until they
+    /// are compiled.
+    late_cells: Vec<*const Expr>,
     /// The enclosing routines' [`Self::readonly_scalar_params`], seen by a nested
     /// closure body: a captured readonly parameter stays one there (#14209).
     enclosing_readonly_scalar_params: std::collections::HashSet<String>,
@@ -2792,6 +2795,7 @@ impl Compiler {
             with_tmp_sources: std::collections::HashMap::new(),
             rebound_scalars: Default::default(),
             unit_writes: Default::default(),
+            late_cells: Vec::new(),
             enclosing_readonly_scalar_params: std::collections::HashSet::new(),
             constant_vars_in_scope: std::collections::HashSet::new(),
             lexical_type_shadows: std::collections::HashSet::new(),

@@ -4509,6 +4509,16 @@ impl Interpreter {
                 }
                 *ip += 1;
             }
+
+            // Cost: O(1).
+            OpCode::DecontBelow(n) => {
+                if let Some(entry) = self.stack.iter_mut().nth_back(*n as usize)
+                    && entry.is_container_ref()
+                {
+                    *entry = std::mem::replace(entry, Value::NIL).into_deref();
+                }
+                *ip += 1;
+            }
             // Cost: see `Interpreter::list_assign_source`.
             OpCode::ListAssignRhs => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
@@ -4799,6 +4809,16 @@ impl Interpreter {
                         .is_none()
                 {
                     self.die_of_unhandled_break(unhandled)?;
+                }
+                *ip += 1;
+            }
+            // Cost: O(m), m = the frame's match-variable slots.
+            OpCode::TakeMatchVar => {
+                if !self
+                    .lexicals
+                    .is_readonly_sym(crate::symbol::wk::match_var())
+                {
+                    self.writeback_match_locals(code, &std::collections::HashSet::new());
                 }
                 *ip += 1;
             }
@@ -5359,8 +5379,8 @@ impl Interpreter {
             }
             // Cost: O(1) unless the target is a type object, then as its
             // parameterization (memoized for type arguments).
-            OpCode::TypeNameSubscript { grouped } => {
-                self.exec_type_name_subscript_op(*grouped)?;
+            OpCode::TypeNameSubscript { grouped, name_idx } => {
+                self.exec_type_name_subscript_op(code, *grouped, *name_idx)?;
                 *ip += 1;
             }
             // Cost: O(1) for a single index/key; O(k) for a slice, k = indices (see

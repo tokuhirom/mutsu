@@ -349,7 +349,7 @@ impl Interpreter {
         stores: &mut SpecStores,
         effected: &mut bool,
     ) -> Option<Step> {
-        if self.io.is_thread_clone() || self.dispatch.any_routine_rewrapped() {
+        if self.io.is_thread_clone() || self.dispatch.compiled_bodies_miss_a_wrap() {
             return None;
         }
         if !*effected && !self.commit_spec_stores(run.body, run.receiver, stores) {
