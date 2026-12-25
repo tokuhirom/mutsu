@@ -49,7 +49,7 @@ for 1, 2, 3, 15, 16, 17, 18, 100 -> $k {
     out "every-while-$k", $s, $n, $i, @log.elems, @log.sum;
 }
 # A short loop started again and again.
-{ my $s = 0; my @o = 'a' xx 300; for @o.kv -> $r, $v { for ^3 -> $i { $s += $i; if $i == 1 { @log.push($r) } } }; out 'restarted', $s, @log.elems, @log.sum }
+{ my $s = 0; my @o = 'a' xx 300; for @o.kv -> $r, $v { for ^3 -> $i { $s += $i; if $i == 1 { @log.push("r$r") } } }; out 'restarted', $s, @log.elems, @log[*-1] }
 
 # -- Unicode properties --
 {

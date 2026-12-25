@@ -8,4 +8,4 @@ branch, runs that one iteration on the general path and goes back to native
 code. `nqp::getuniprop_int` and `nqp::getuniprop_bool` run natively too.
 
 The scan for the code points of a Unicode property in #18034 goes from
-@@BEFORE@@ s to @@AFTER@@ s (rakudo: @@RAKU@@ s).
+0.30 s to 0.03 s (rakudo: 0.37 s).
