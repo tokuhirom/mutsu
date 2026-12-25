@@ -62,6 +62,47 @@ pub(crate) fn function_key_base_name(key: &str) -> &str {
 }
 
 impl Interpreter {
+    /// `pkgs`, the package chain of the running code, without the packages
+    /// whose candidates of `name` a role body's own family hides (#24148).
+    ///
+    /// The composition scope of a role body (`role_composition_scope`) is
+    /// searched before the composing class, whose statics the body's code
+    /// reads. A `multi` of the class is no candidate of a family the role body
+    /// declares, though: the class is not around the role. Nor is the role's
+    /// own registration, which the scope's copy stands for.
+    // Cost: O(1) outside a composition scope; in one O(k + p), k = the
+    // registered keys of the name, p = `pkgs`.
+    pub(super) fn without_composer_family(
+        &self,
+        pkgs: crate::runtime::BareNamePackages,
+        name: &str,
+    ) -> crate::runtime::BareNamePackages {
+        use crate::runtime::registration_role_composition_scope as composition;
+        let Some(&scope) = pkgs.first() else {
+            return pkgs;
+        };
+        if !self.types.registry().role_composition_scopes.contains(&scope) {
+            return pkgs;
+        }
+        let Some((class, role)) = composition::composer_and_role(scope) else {
+            return pkgs;
+        };
+        let declares = |key: &Symbol| {
+            dispatch_key::key_is_candidate_of(key.as_str(), scope.as_str(), name)
+        };
+        let own_family = match self.peek_fn_keys_for_base(name) {
+            Some(keys) => keys.iter().any(declares),
+            None => self.types.routines().functions.keys_materialized().any(|key| declares(key)),
+        };
+        if !own_family {
+            return pkgs;
+        }
+        pkgs.iter()
+            .copied()
+            .filter(|pkg| *pkg != class && *pkg != role)
+            .collect()
+    }
+
     /// The package chain a bare-name *multi-candidate* search may draw from,
     /// innermost first.
     ///
@@ -95,8 +136,9 @@ impl Interpreter {
     /// (#23071); [`Self::operator_candidate_visible`] keeps out what other
     /// units left there.
     // Cost: O(1) with no proto registered; else O(p), p = enclosing packages.
+    // In a role body's composition scope, as `without_composer_family` too.
     fn candidate_search_packages(&self, name: &str) -> crate::runtime::BareNamePackages {
-        let pkgs = self.bare_name_packages_syms();
+        let pkgs = self.without_composer_family(self.bare_name_packages_syms(), name);
         let registry = self.types.routines();
         if registry.proto_functions.is_empty() {
             return pkgs;
