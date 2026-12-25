@@ -1700,11 +1700,11 @@ impl Interpreter {
         }
         // The scalar twin of the redirect above. A scalar has no shared `Gc`
         // node, so preferring the package mirror on a read is only half the
-        // fix — see `our_package_scalar` and the matching write gate in the
+        // fix — see `our_package_scalar_for` and the matching write gate in the
         // `SetGlobal` arm. Same position in the order, and for the same
         // reason: a compunit's own file-scope `my` (checked first) still wins
         // over a same-named package variable.
-        if !routine_scoped && let Some(v) = self.our_package_scalar(name) {
+        if !routine_scoped && let Some(v) = self.our_package_scalar_for(name, Some(sym)) {
             return Some(v);
         }
         // A unit module's imported file-scope names are lexical to the module,
@@ -3378,7 +3378,7 @@ fn main_unqualified_name(name: &str) -> Option<String> {
 /// mirroring the `GetGlobal` bare-name read fallback so reads and writes
 /// resolve to the same canonical store.
 ///
-/// It runs on the container-read path: `our_package_var_key_for` walks up to
+/// It runs on the container-read path: `our_package_var_entry` walks up to
 /// four candidate packages' `::` chains on EVERY `@`/`%` read once a
 /// program declares any `our` variable (#7571). Every question here is a
 /// memoized property of the two symbols, so a call allocates nothing and

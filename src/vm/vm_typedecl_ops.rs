@@ -1440,6 +1440,7 @@ impl Interpreter {
                 )?;
                 // `is array_type(T)` is core too (`runtime::array_type_trait`).
                 self.apply_class_array_type_trait(&storage_name, custom_traits)?;
+                self.apply_implementation_detail_argument(&storage_name, custom_traits)?;
                 // Dispatch custom `is` traits via trait_mod:<is> if defined.
                 // Merge explicitly parsed custom_traits with deferred_traits
                 // (unknown lowercase parents deferred from register_class_decl).
@@ -1466,6 +1467,7 @@ impl Interpreter {
                         if trait_name.starts_with("__")
                             || crate::runtime::native_decl::is_native_type_trait(trait_name)
                             || crate::runtime::array_type_trait::is_array_type_trait(trait_name)
+                            || trait_name == crate::runtime::implementation_detail_types::TRAIT_NAME
                         {
                             continue;
                         }
@@ -2284,6 +2286,7 @@ impl Interpreter {
             // class (`runtime::array_type_trait`).
             self.types
                 .record_role_array_type_trait(&qualified_name, custom_traits);
+            self.apply_implementation_detail_argument(&qualified_name, custom_traits)?;
 
             // Gather deferred custom traits from role registration
             let role_deferred = self
@@ -2328,6 +2331,7 @@ impl Interpreter {
                     // Skip internal markers (e.g. hoisted); they are not real `is` traits.
                     if trait_name.starts_with("__")
                         || crate::runtime::array_type_trait::is_array_type_trait(trait_name)
+                        || trait_name == crate::runtime::implementation_detail_types::TRAIT_NAME
                     {
                         continue;
                     }

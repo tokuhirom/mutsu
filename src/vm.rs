@@ -378,6 +378,7 @@ mod vm_array_share_mark;
 mod vm_attr_share;
 mod vm_backtrace;
 mod vm_backtrace_text;
+pub(crate) use vm_backtrace::BacktraceCapture;
 pub(crate) use vm_backtrace::setting_frame;
 mod vm_assign_through_local;
 mod vm_attr_detach;

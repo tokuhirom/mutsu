@@ -81,6 +81,30 @@ impl Interpreter {
         Some(code.locals_sym.as_slice())
     }
 
+    /// The lexicals the frame `entry` was pushed from has without declaring
+    /// them: a routine and the mainline have their own `$_`, `$/` and `$!`,
+    /// a block without a signature only `$_`, a pointy block none.
+    // Cost: O(1).
+    pub(crate) fn implicit_lexicals_of_frame(
+        &self,
+        entry: &CallFrameEntry,
+    ) -> &'static [crate::symbol::Symbol] {
+        static NAMES: std::sync::OnceLock<[crate::symbol::Symbol; 3]> = std::sync::OnceLock::new();
+        let names = NAMES.get_or_init(|| ["_", "/", "!"].map(crate::symbol::Symbol::intern));
+        let Some((code, _)) = entry.flushed_frame.filter(|(code, _)| *code != 0) else {
+            return names;
+        };
+        // SAFETY: as in `calling_frame_local_names`.
+        let code = unsafe { &*(code as *const crate::opcode::CompiledCode) };
+        if code.is_routine || entry.code.is_none() {
+            names
+        } else if code.is_pointy_block {
+            &[]
+        } else {
+            &names[..1]
+        }
+    }
+
     /// The env a by-name reader sees for `entry`: its own, plus the calling
     /// frame's slot-only locals when the light call that pushed it deferred
     /// copying them (`CallFrameEntry::flush_deferred`).

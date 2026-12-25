@@ -140,7 +140,7 @@ impl Interpreter {
             crate::vm::vm_stats::record_param_default_prologue();
             let value = match self.take_matched_default(pd, true) {
                 Some(value) => value,
-                None => self.eval_param_default_scoped(pd, default_expr)?,
+                None => self.eval_deferred_default(pd, default_expr)?,
             };
             let value = self.checked_default_param_value(pd, value)?;
             let value = self.bind_itemize_param(cf, i, value);

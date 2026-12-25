@@ -763,7 +763,7 @@ pub(crate) fn record_walk_shadow_check(matched: bool, detail: impl FnOnce() -> S
 // `resolve_sequence` candidate's new `level`/`stored_idx` fields -- filtered
 // per-call and with the winner's fingerprint removed -- and the
 // `nextsame`/`callsame` deferral list `push_method_dispatch_frame` builds
-// today via `resolve_all_methods_with_owner` + fingerprint-based winner
+// today via the former per-level MRO walk + fingerprint-based winner
 // removal (`Interpreter::shadow_check_deferral_sequence`). A dedicated
 // counter pair, not the shared `RESOLVER_SHADOW_*` infra: this compares an
 // ORDERED LIST of remaining candidates, not a single dispatch-winner pick,
