@@ -724,6 +724,7 @@ pub(crate) mod vm_undefined_operands;
 mod vm_user_infix_candidates;
 mod vm_user_iterator_lazy;
 pub(crate) use vm_slot_type_constraint::StoreDecl;
+mod vm_aggregate_assign_form;
 mod vm_attr_owner;
 pub(crate) mod vm_capture_element_store;
 mod vm_index_bind_result;
