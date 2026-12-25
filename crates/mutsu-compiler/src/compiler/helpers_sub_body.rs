@@ -518,6 +518,9 @@ impl Compiler {
                     }
                 )
             });
+            if routine_has_enter {
+                sub_compiler.emit_enter_type_shells(body);
+            }
             for stmt in body.iter() {
                 if routine_has_enter && Compiler::is_enter_hoistable_decl(stmt) {
                     sub_compiler.compile_stmt(stmt);
@@ -1030,7 +1033,12 @@ impl Compiler {
                     index.peel_parens(),
                     Expr::Var(_) | Expr::Literal(_) | Expr::BareWord(_)
                 ),
-                _ => false,
+                // `{ %cache{$k} //= compute() }`: the element it assigned to.
+                Expr::CompoundAssign { target, .. } => match target.peel_parens() {
+                    Expr::Var(name) => Self::is_plain_lexical_name(name),
+                    _ => Self::assigns_to_variable_element(expr),
+                },
+                _ => Self::assigns_to_variable_element(expr),
             };
         }
         !self.rw_tail_elems_only
@@ -1165,8 +1173,10 @@ impl Compiler {
             }
         ) && (name == "__ANON_STATE#"
             || crate::ast::anon_state::is_scalar(name));
+        // A Block hands out the container of the variable it assigned to; one
+        // it declared itself is out of reach, and stays a value.
         if self.rw_tail
-            && !self.rw_tail_block
+            && (!self.rw_tail_block || matches!(stmt, Stmt::Assign { .. }))
             && !is_bind_decl
             && (Self::is_plain_lexical_name(name) || anonymous_scalar)
         {
@@ -1834,6 +1844,7 @@ impl Compiler {
                 )
             });
             if closure_has_enter {
+                sub_compiler.emit_enter_type_shells(body);
                 for stmt in body.iter().filter(|s| Compiler::is_enter_hoistable_decl(s)) {
                     sub_compiler.compile_stmt(stmt);
                 }

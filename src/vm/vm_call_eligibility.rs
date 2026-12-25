@@ -81,7 +81,12 @@ impl Interpreter {
         // for `leave_routine_package` to restore.
         let statics = if self.lexicals.class_has_package_lexicals(&cf.package) {
             let mut shadowed = Vec::new();
-            self.inject_class_body_statics_saving(&cf.package, &mut shadowed);
+            // The parameters are bound already, and are nearer.
+            self.inject_class_body_statics_saving_except(
+                &cf.package,
+                &mut shadowed,
+                &cf.param_name_syms,
+            );
             Some(shadowed.into_boxed_slice())
         } else {
             None

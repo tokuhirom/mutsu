@@ -1130,16 +1130,18 @@ impl Compiler {
     /// shell just means no pre-registration, and the in-place registration
     /// reports any real error.
     ///
-    /// Lexical (`my`) classes, `unit` classes, runtime-named
+    /// `unit` classes, runtime-named
     /// (`class ::($name)`) classes, and stub (`class C { ... }`) declarations
     /// are not shelled. A declaration preceded only by other declarations (the
     /// common file layout) is not shelled either: no user code can run before
     /// it registers in place, so a shell would be pure double-registration
-    /// overhead.
+    /// overhead. A lexical (`my`) class is shelled only in a scope with an
+    /// `ENTER` phaser, whose plain declarations (`my C $c`) move to the head.
     pub(super) fn hoist_type_decl_shells(&mut self, stmts: &[Stmt]) {
         let original_package = self.current_package.clone();
         let original_in_unit_package = self.in_unit_package;
         let mut seen_runtime_stmt = false;
+        let shells_lexical = Self::has_enter_phaser(stmts);
         for stmt in stmts {
             if let Some(Stmt::Package {
                 name,
@@ -1160,18 +1162,71 @@ impl Compiler {
             }
             match stmt {
                 Stmt::ClassDecl {
-                    is_lexical: false,
+                    is_lexical,
                     is_unit: false,
                     name_expr: None,
                     body,
                     ..
-                } if !Self::is_stub_class_body(body) => self.emit_type_decl_shell(stmt, false),
+                } if (!is_lexical || shells_lexical) && !Self::is_stub_class_body(body) => {
+                    self.emit_type_decl_shell(stmt, false)
+                }
                 Stmt::RoleDecl { .. } => self.emit_type_decl_shell(stmt, false),
                 _ => {}
             }
         }
         self.current_package = original_package;
         self.in_unit_package = original_in_unit_package;
+    }
+
+    /// Whether the scope `stmts` has an `ENTER` phaser of its own.
+    // Cost: O(s), s = statements of the scope.
+    pub(super) fn has_enter_phaser(stmts: &[Stmt]) -> bool {
+        stmts.iter().any(|s| {
+            matches!(
+                s,
+                Stmt::Phaser {
+                    kind: PhaserKind::Enter,
+                    ..
+                }
+            )
+        })
+    }
+
+    /// The declarations of the types a scope with an `ENTER` phaser declares:
+    /// its plain declarations, which may be typed by them, and its phasers run
+    /// ahead of its other statements.
+    // Cost: O(s), s = statements of the scope.
+    fn enter_scope_types(stmts: &[Stmt]) -> impl Iterator<Item = &Stmt> {
+        stmts.iter().filter(|stmt| match stmt {
+            Stmt::ClassDecl {
+                name_expr: None,
+                body,
+                ..
+            } => !Self::is_stub_class_body(body),
+            Stmt::RoleDecl { .. } => true,
+            _ => false,
+        })
+    }
+
+    /// Registers the shells of [`Self::enter_scope_types`].
+    // Cost: O(n), n = size of the scope's type declarations.
+    pub(super) fn emit_enter_type_shells(&mut self, stmts: &[Stmt]) {
+        for stmt in Self::enter_scope_types(stmts) {
+            self.emit_type_decl_shell(stmt, false);
+        }
+    }
+
+    /// [`Self::emit_enter_type_shells`] as a statement, for a loop body that
+    /// is lowered before it is compiled.
+    // Cost: as `emit_enter_type_shells`.
+    pub(super) fn enter_type_shells(stmts: &[Stmt]) -> Option<Stmt> {
+        let shells: Vec<_> = Self::enter_scope_types(stmts)
+            .map(|decl| crate::ast::NestedTypeShell {
+                packages: Vec::new(),
+                decl: decl.clone(),
+            })
+            .collect();
+        (!shells.is_empty()).then_some(Stmt::NestedTypeShells(shells))
     }
 
     /// The last `use`/`need`/`import` among a unit's leading statements (the

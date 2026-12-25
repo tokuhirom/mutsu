@@ -749,9 +749,9 @@ pub fn quantifier_context_error(tokens: &[RegexToken], anchor_start: bool) -> Ru
             | RegexAtom::EndOfString
             | RegexAtom::StartOfString => make_non_quantifiable_error(),
             RegexAtom::TildeMarker => make_solitary_quantifier_error(),
-            RegexAtom::CodeAssertion { .. }
-            | RegexAtom::VarDecl { .. }
-            | RegexAtom::ClosureInterpolation { .. } => make_non_quantifiable_error(),
+            RegexAtom::CodeAssertion { .. } | RegexAtom::VarDecl { .. } => {
+                make_non_quantifiable_error()
+            }
             // A real atom whose own quantifier was already consumed: a second
             // bare quantifier (e.g. `a+ +`) quantifies nothing.
             _ => make_solitary_quantifier_error(),

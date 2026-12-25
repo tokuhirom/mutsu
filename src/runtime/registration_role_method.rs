@@ -120,6 +120,9 @@ impl Interpreter {
                     // `my subset`, ...) is not registered until the body
                     // runs; accept its name here.
                     || cx.body_declared_types.contains(tc_base)
+                    // ... under its storage name when the signature was already
+                    // resolved: only a declaration has one (ADR-0047).
+                    || tc_base.contains('\u{0}')
                     // A bare enum member in a method signature is a literal
                     // value constraint, not a type name (`multi method
                     // encode(Text, ...)` where Text is an enum member).
