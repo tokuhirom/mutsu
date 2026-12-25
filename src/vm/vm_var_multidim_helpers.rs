@@ -1,6 +1,7 @@
 //! Multi-dimensional array indexing, assignment, and deletion helpers
 //! split from `vm_var_ops` (§7-8 file split).
 use super::*;
+use crate::runtime::element_nil_reset::StoredLeaf;
 use crate::symbol::Symbol;
 use num_traits::Zero;
 
@@ -248,9 +249,10 @@ pub(super) fn assign_array_multidim(
 
 /// Spread `values` over the elements a slice of a shaped array selects, the
 /// last dimension fastest. `indices` holds one index or one list of indices
-/// per dimension; an element past the last value becomes `Any`.
+/// per dimension; an element past the last value gets the array's default.
 // Cost: O(e * d), e = selected elements, d = dimensions.
 pub(super) fn assign_shaped_slice(
+    interp: &mut Interpreter,
     target: &mut Value,
     indices: &[Value],
     values: &[Value],
@@ -274,10 +276,8 @@ pub(super) fn assign_shaped_slice(
             *slot = list[rest % list.len()].clone();
             rest /= list.len();
         }
-        let value = values
-            .get(n)
-            .cloned()
-            .unwrap_or_else(|| Value::package(crate::symbol::wk::any()));
+        let value = values.get(n).cloned().unwrap_or(Value::NIL);
+        let value = interp.leaf_store_value(target, StoredLeaf::ShapedSlice, value)?;
         assign_array_multidim(target, &path, value.clone())?;
         assigned.push(value);
     }

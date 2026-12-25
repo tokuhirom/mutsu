@@ -412,29 +412,64 @@ impl Interpreter {
             }
             None => {
                 self.exec_get_pseudo_stash_op(code, name_idx)?;
-                // `::<M>` inside a routine: `M` is a package of the enclosing
-                // scopes, which the routine's own frame does not hold.
-                if name == "::"
-                    && let ValueView::Str(key_str) = key.deref_container().view()
-                    && !key_str.is_empty()
-                    && !key_str.starts_with(['$', '@', '%', '&'])
-                    && self.types.is_known_package(&key_str)
-                    && let Some(top) = self.stack.pop()
-                {
-                    let mut entries: ValueMap = ValueMap::default();
-                    if let ValueView::Hash(map, ..) = top.view() {
-                        for (k, v) in map.iter() {
-                            entries.insert(k.clone(), v.clone());
-                        }
-                    }
-                    entries
-                        .entry(key_str.to_string())
-                        .or_insert_with(|| Value::package(Symbol::intern(&key_str)));
-                    let stash = self.pseudo_stash_hash(entries);
-                    self.stack.push(stash);
-                }
+                self.complete_lexical_stash(name, key);
                 Ok(())
             }
+        }
+    }
+
+    /// Adds to the stash on top of the stack, that of `::` or `LEXICAL::`,
+    /// the names `key` asks for that the running frame's pad does not list: a
+    /// package of the enclosing scopes (`::<M>` inside a routine), and what
+    /// the setting declares (`::<Int>`, `::<&say>`, `::<Str Int>`).
+    // Cost: O(k), k = the names asked for; with one to add also O(v), v = the
+    // entries of the pad.
+    fn complete_lexical_stash(&mut self, name: &str, key: &Value) {
+        if !matches!(name, "::" | "LEXICAL::") {
+            return;
+        }
+        let key = key.deref_container();
+        let names: Vec<String> = match key.view() {
+            ValueView::Str(one) => vec![one.to_string()],
+            ValueView::Array(many, ..) => {
+                let texts = many.iter().map(|item| match item.view() {
+                    ValueView::Str(one) => Some(one.to_string()),
+                    _ => None,
+                });
+                texts.flatten().collect()
+            }
+            _ => return,
+        };
+        let Some(top) = self.stack.last().cloned() else {
+            return;
+        };
+        let ValueView::Hash(pad, ..) = top.view() else {
+            return;
+        };
+        let missing: Vec<(String, Value)> = names
+            .into_iter()
+            .filter(|asked| !asked.is_empty() && !pad.contains_key(asked))
+            .filter_map(|asked| {
+                let is_type = !asked.starts_with(['$', '@', '%', '&']);
+                let value = if is_type && self.types.is_known_package(&asked) {
+                    Value::package(Symbol::intern(&asked))
+                } else {
+                    self.core_stash_member("CORE", &asked)?
+                };
+                Some((asked, value))
+            })
+            .collect();
+        if missing.is_empty() {
+            return;
+        }
+        let mut entries: ValueMap = ValueMap::default();
+        for (name, value) in pad.iter() {
+            entries.insert(name.clone(), value.clone());
+        }
+        entries.extend(missing);
+        let stash = self.pseudo_stash_hash(entries);
+        if let Some(top) = self.stack.last_mut() {
+            *top = stash;
         }
     }
 

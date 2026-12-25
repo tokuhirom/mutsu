@@ -61,7 +61,8 @@ impl Interpreter {
         let sites = code.constants.len();
         let route = code
             .native_call_sites
-            .cached(sites, name_idx as usize, generation)?;
+            .cached(sites, name_idx as usize, generation)
+            .filter(|&route| route < super::vm_native_routine_site::ROUTE_NATIVE_ROUTINE)?;
         let name_sym = code.const_sym(name_idx);
         if self.in_lvalue_assignment
             || self

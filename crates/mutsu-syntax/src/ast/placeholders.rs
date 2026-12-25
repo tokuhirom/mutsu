@@ -421,14 +421,16 @@ fn type_routine_placeholder(def: &mut super::ParamDef) {
 }
 
 /// The parameters a names-only signature stands for: the placeholders of a
-/// routine, or of a block with `of_block`.
+/// routine, or of a block with `of_block`, the positional ones first.
 // Cost: O(p), p = parameters.
 pub fn placeholder_params(names: &[String], of_block: bool) -> Vec<super::ParamDef> {
-    names
-        .iter()
-        .map(|name| {
-            // A named placeholder has a `:` twigil: `$:f`, `@:f`, `%:f`.
-            let named = name.contains(':');
+    // A named placeholder has a `:` twigil: `$:f`, `@:f`, `%:f`.
+    let (named, positional): (Vec<_>, Vec<_>) = names.iter().partition(|name| name.contains(':'));
+    positional
+        .into_iter()
+        .map(|name| (name, false))
+        .chain(named.into_iter().map(|name| (name, true)))
+        .map(|(name, named)| {
             let mut def = super::ParamDef {
                 required: named,
                 named,
@@ -442,6 +444,21 @@ pub fn placeholder_params(names: &[String], of_block: bool) -> Vec<super::ParamD
         .collect()
 }
 
+/// The `*@_` / `*%_` the code of `body` reads as its own parameters.
+// Cost: O(n), n = size of `body` outside nested routine declarations.
+pub fn implicit_slurpy_params(body: &[Stmt]) -> Vec<super::ParamDef> {
+    let (reads_array, reads_hash) = super::implicit_args::auto_signature_uses(body);
+    [("@_", reads_array), ("%_", reads_hash)]
+        .into_iter()
+        .filter(|(_, read)| *read)
+        .map(|(name, _)| super::ParamDef {
+            slurpy: true,
+            block_param: true,
+            ..super::ParamDef::blank(name.to_string())
+        })
+        .collect()
+}
+
 /// The parameters the placeholders `names` of a block with `body` declare,
 /// followed by the `*@_` / `*%_` its body reads.
 // Cost: O(n), n = size of `body` outside nested routine declarations.
@@ -449,16 +466,8 @@ pub(crate) fn placeholder_param_defs(
     names: Vec<String>,
     body: &[Stmt],
 ) -> (Vec<String>, Vec<super::ParamDef>) {
-    let (reads_array, reads_hash) = super::implicit_args::auto_signature_uses(body);
     let mut defs = placeholder_params(&names, true);
-    let slurpies = [("@_", reads_array), ("%_", reads_hash)];
-    for (name, _) in slurpies.into_iter().filter(|(_, read)| *read) {
-        defs.push(super::ParamDef {
-            slurpy: true,
-            block_param: true,
-            ..super::ParamDef::blank(name.to_string())
-        });
-    }
+    defs.extend(implicit_slurpy_params(body));
     super::slurpy_elems::mark_exposed_slurpies(&mut defs, body);
     (defs.iter().map(|def| def.name.clone()).collect(), defs)
 }

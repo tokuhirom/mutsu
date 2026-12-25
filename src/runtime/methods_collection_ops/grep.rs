@@ -342,6 +342,25 @@ impl Interpreter {
                 if let Some(bytes) = Self::buf_as_byte_items(&target) {
                     return self.eval_grep_with_adverb(args.first().cloned(), bytes, &grep_adverb);
                 }
+                // One plain value: its topic is read-only, and the matcher
+                // runs when the Seq is read, as over a List.
+                let plan = crate::runtime::map_grep_plan::MapGrepPlanSlot::for_source(false)
+                    .over(&target);
+                if plan.one_value_source
+                    && matches!(grep_adverb, GrepAdverb::V)
+                    && self.async_state.gather_items_len() == 0
+                {
+                    return Ok(Value::seq_deferred(crate::value::SeqSource::MapGrep {
+                        items: crate::value::MapGrepItems::Snapshot(std::sync::Arc::new(vec![
+                            target,
+                        ])),
+                        pos: 0,
+                        func: args.first().cloned(),
+                        fatal: self.module.fatal_mode,
+                        mode: crate::value::MapGrepMode::Grep,
+                        plan,
+                    }));
+                }
                 // Treat any other value as a single-element list for grep
                 self.eval_grep_with_adverb(args.first().cloned(), vec![target], &grep_adverb)
             }

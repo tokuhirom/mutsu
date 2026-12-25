@@ -219,6 +219,38 @@ impl ArrayData {
         self.lazy_tail.as_ref().is_some_and(|tail| tail.done)
     }
 
+    /// The lazy tail this array has once the elements of `src` are stored into
+    /// it. An array that loses its own tail keeps the mark of an ended one, so
+    /// that a handle which still says `Lazy` reads as the eager array it is.
+    // Cost: O(1).
+    pub fn tail_after_store(&self, src: &ArrayData) -> Option<Box<LazyTail>> {
+        src.lazy_tail.clone().or_else(|| {
+            self.lazy_tail.as_ref().map(|_| {
+                Box::new(LazyTail {
+                    source: Value::NIL,
+                    pulled: 0,
+                    done: true,
+                    name: None,
+                })
+            })
+        })
+    }
+
+    /// The kind a handle that says `kind` has now. The word keeps what the
+    /// array was when the handle was made; the node knows whether a lazy
+    /// source still feeds it. An exhausted tail leaves an eager `Array`
+    /// (ADR-19760), and an endless list stored through one holder of the array
+    /// makes every other holder's array lazy (#23822).
+    // Cost: O(1).
+    #[inline]
+    pub fn held_kind(&self, kind: ArrayKind) -> ArrayKind {
+        match kind {
+            ArrayKind::Array | ArrayKind::ItemArray if self.is_lazy() => ArrayKind::Lazy,
+            ArrayKind::Lazy if self.lazy_tail_done() => ArrayKind::Array,
+            _ => kind,
+        }
+    }
+
     /// Whether container *type* metadata (element/key/declared type) is attached.
     pub fn has_type_meta(&self) -> bool {
         self.value_type.is_some() || self.key_type.is_some() || self.declared_type.is_some()

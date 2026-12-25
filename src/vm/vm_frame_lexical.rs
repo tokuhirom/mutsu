@@ -449,7 +449,7 @@ impl Interpreter {
                 compiled_fns,
                 target.package,
                 name_sym,
-                &site.with_arg_sources(arg_sources.map(std::sync::Arc::new)),
+                &site.with_arg_sources(arg_sources.map(crate::opcode::ArgSourceNames::shared)),
             );
             self.dispatch.set_pending_call_arg_sources(None);
             result?

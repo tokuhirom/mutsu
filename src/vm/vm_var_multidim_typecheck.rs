@@ -89,7 +89,10 @@ impl Interpreter {
                 (existing, format!("{var_name}{{'{k}'}}"))
             };
             if rest.is_empty() {
+                // A `Nil` resets the element; only a `:D` one, or a native
+                // one (which the store itself refuses), has no reset value.
                 if let (Some(ty), Some(value)) = (&ty, value)
+                    && (!value.is_nil() || ty.ends_with(":D"))
                     && !self.declared_type_accepts(ty, value)?
                 {
                     return Err(self.typecheck_assignment_failure(ty, value, None));
