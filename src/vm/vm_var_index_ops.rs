@@ -3968,7 +3968,9 @@ impl Interpreter {
             // parametric-dispatch machinery treats `<...>` and `[...]`
             // identically, which is why the role arm above already runs first
             // and is unconditional on `is_positional`.
+            // `Hash[Int]<k>` is `Int`, what a missing element of one is.
             (ValueView::Package(_), idx) if !is_positional => {
+                let missing = self.missing_value_of_type(&target);
                 // A SLICE of keys answers a matching-length list of Any, exactly
                 // like the positional arm below: `my $h; $h<a b c>` is
                 // `(Any, Any, Any)` in raku, and collapsing it to a single `Any`
@@ -3976,13 +3978,10 @@ impl Interpreter {
                 // (`$h<a b c> »=» 42`) needs to know how many slots it is
                 // distributing over.
                 match idx {
-                    ValueView::Array(items, kind) if !kind.is_itemized() => Value::array(
-                        items
-                            .iter()
-                            .map(|_| Value::package(crate::symbol::wk::any()))
-                            .collect(),
-                    ),
-                    _ => Value::package(crate::symbol::wk::any()),
+                    ValueView::Array(items, kind) if !kind.is_itemized() => {
+                        Value::array(items.iter().map(|_| missing.clone()).collect())
+                    }
+                    _ => missing,
                 }
             }
             // Parameterizing a user-declared class / package / module that is NOT
