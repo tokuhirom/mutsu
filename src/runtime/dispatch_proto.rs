@@ -190,14 +190,20 @@ impl Interpreter {
         // A `{*}`-only proto never binds its own signature: Rakudo hands the
         // arguments straight to the candidates (#13250).
         // Rakudo still rejects a call whose arguments are ALL literals at
-        // compile time (`proto f(Int $x) {*}; multi f($) {...}; f 'foo'`);
-        // mutsu has no compile-time check, so it gates those calls here.
+        // compile time (`proto f(Int $x) {*}; multi f($) {...}; f 'foo'`).
+        // The CHECK-time pass does so for the calls it can place in the source
+        // (`static_refute_check::proto`); the others are refused here, unless
+        // an `only` sub of the name is registered too: the call may be that
+        // one's, which the candidates' lookup decides.
         let marked = (site.literal_native_args | site.literal_native_args >> super::LITERAL_MASK_SHIFT)
             & ((1 << super::LITERAL_MASK_SHIFT) - 1);
         let all_literal = marked != 0 && marked.count_ones() as usize == args.len();
         // Nor does a value constraint of the proto's own go unasked: Rakudo
         // binds a `{*}`-only proto that has a `where` (or a literal).
-        let only_star = !all_literal
+        let refuted = all_literal
+            && self.proto_refutes(&def.param_defs, args, &std::collections::HashSet::new())
+            && !self.has_declared_function(proto_name);
+        let only_star = !refuted
             && !super::dispatch_proto_rewrite::proto_constrains_a_value(&def.param_defs)
             && (def.body.is_empty()
                 || super::dispatch_proto_rewrite::is_only_star_block(&def.body));

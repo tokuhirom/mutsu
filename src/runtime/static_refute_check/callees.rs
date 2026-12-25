@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::ast::{Expr, Stmt};
+use crate::ast::{Expr, ParamDef, Stmt};
 
 use super::{Declared, InnerSub, Interpreter, Rules, Site, Survey};
 
@@ -81,6 +81,22 @@ impl Interpreter {
 const CORE_TRAITS: &[&str] = &["DEPRECATED", "test-assertion", "implementation-detail"];
 const CORE_PARAM_TRAITS: &[&str] = &["copy", "rw", "raw", "readonly"];
 
+/// Whether the routine trait `name` leaves the signature as written: a core
+/// one, or an internal `__` marker.
+// Cost: O(1).
+pub(super) fn is_core_trait(name: &str) -> bool {
+    name.starts_with("__") || CORE_TRAITS.contains(&name)
+}
+
+/// Whether every parameter trait is a core one.
+// Cost: O(t), t = parameter traits.
+pub(super) fn has_core_param_traits(params: &[ParamDef]) -> bool {
+    params
+        .iter()
+        .flat_map(|p| &p.traits)
+        .all(|t| CORE_PARAM_TRAITS.contains(&t.as_str()))
+}
+
 /// A judged callee: its rules, its candidates' signatures, and for each
 /// candidate whether it has a user trait, whose refutations are conditional
 /// (ADR-18874).
@@ -149,7 +165,7 @@ pub(super) fn callees<'ast>(
                     && !crate::builtins::rakudo_candidates::is_core_sub_name(name)
                     && !Interpreter::is_test_function_name(name)
             }
-            Rules::Core => false,
+            Rules::Proto | Rules::Core => false,
         };
         // The unit's own declarations: every declaration of the name, less
         // the `sub`s in nested scopes (judged per call, `Survey::inner_callee`)
@@ -171,7 +187,7 @@ pub(super) fn callees<'ast>(
 /// parameter trait (Deps' `is injected`, which makes its parameter optional)
 /// is not judged at all.
 // Cost: O(t + p), t = traits, p = parameters.
-fn judgeable_sub(stmt: &Stmt) -> Option<(bool, Declared<'_>, bool)> {
+pub(super) fn judgeable_sub(stmt: &Stmt) -> Option<(bool, Declared<'_>, bool)> {
     let Stmt::SubDecl {
         name_expr: None,
         param_defs,
@@ -184,15 +200,8 @@ fn judgeable_sub(stmt: &Stmt) -> Option<(bool, Declared<'_>, bool)> {
     else {
         return None;
     };
-    let core = |t: &String, core: &[&str]| core.contains(&t.as_str());
-    let plain = signature_alternates.is_empty()
-        && param_defs
-            .iter()
-            .flat_map(|p| &p.traits)
-            .all(|t| core(t, CORE_PARAM_TRAITS));
-    let traited = custom_traits
-        .iter()
-        .any(|(t, _)| !t.starts_with("__") && !core(t, CORE_TRAITS));
+    let plain = signature_alternates.is_empty() && has_core_param_traits(param_defs);
+    let traited = custom_traits.iter().any(|(t, _)| !is_core_trait(t));
     plain.then_some({
         let declared = Declared {
             params: param_defs,

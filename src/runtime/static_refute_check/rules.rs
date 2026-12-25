@@ -20,6 +20,8 @@ use super::Interpreter;
 pub(super) enum Rules {
     Only,
     Multi,
+    /// The `{*}`-only `proto` of a family (`proto`).
+    Proto,
     /// A core routine's `proto`, by the number of positionals alone.
     Core,
 }

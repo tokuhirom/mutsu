@@ -81,7 +81,7 @@ pub(super) fn refutation_error(
         Rules::Core => crate::builtins::rakudo_protos::proto_signature(name)
             .into_iter()
             .collect(),
-        Rules::Only | Rules::Multi => candidates
+        Rules::Only | Rules::Multi | Rules::Proto => candidates
             .iter()
             .map(|declared| {
                 Interpreter::build_signature_string(declared.params, declared.return_type, None)
@@ -98,7 +98,7 @@ pub(super) fn refutation_error(
             "{call} will never work with any of these multi signatures:\n    {}",
             signatures.join("\n    ")
         ),
-        Rules::Core => format!(
+        Rules::Proto | Rules::Core => format!(
             "{call} will never work with signature of the proto {}",
             signatures.join("")
         ),
