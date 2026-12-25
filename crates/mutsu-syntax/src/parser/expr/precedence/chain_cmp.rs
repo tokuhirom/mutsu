@@ -256,6 +256,12 @@ pub fn range_expr(input: &str) -> PResult<'_, Expr> {
         check_range_precedence_worry(input)?;
         return Ok((rest, left));
     }
+    if super::redeclared_core_infix(r, &["..", "..^", "^..", "^..^"]) {
+        let level = crate::parser::stmt::simple::PREC_STRUCTURAL;
+        let taken =
+            super::try_custom_infix_word(r, &mut left, level - 1, level, &|s| structural_expr(s))?;
+        return Ok((taken.unwrap_or(rest), left));
+    }
     // `S..` (rakudo's sequential metaoperator) is the range itself; it only
     // changes how a bare `*` operand primes (`BinaryForm::Sequential`).
     let (r, form) = match r.strip_prefix('S') {

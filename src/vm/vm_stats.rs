@@ -1505,10 +1505,9 @@ pub(crate) fn dump() {
     // the full guard chain (`crate::local_read_names`). `container_cells` is a
     // statistic only (ADR-0097 §15).
     let cells = crate::value::CONTAINER_CELLS.load(Ordering::Relaxed);
-    let caller_binds = crate::vm::vm_jit::CALLER_VAR_BINDS.load(Ordering::Relaxed);
     let spoilers = crate::local_read_names::MARKED.load(Ordering::Relaxed);
     eprintln!(
-        "[mutsu vm-stats] jit: compiles={jit_compiles} entries={jit_entries} bailouts={jit_bailouts} container_cells={cells} caller_binds={caller_binds} local_read_spoilers={spoilers}"
+        "[mutsu vm-stats] jit: compiles={jit_compiles} entries={jit_entries} bailouts={jit_bailouts} container_cells={cells} local_read_spoilers={spoilers}"
     );
     eprintln!("{}", crate::vm::vm_kernel::stats_line());
     eprintln!("{}", crate::vm::vm_spec_tier::stats_line());

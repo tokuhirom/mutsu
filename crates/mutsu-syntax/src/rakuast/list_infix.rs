@@ -177,9 +177,11 @@ pub fn maybe_curry_xz_metaop(expr: Expr) -> Expr {
 /// its operands: the built-in `minmax`, or a user infix declared at that level
 /// (`is equiv<Z>`, `is equiv(&infix:<...>)`, or looser; #9405).
 fn is_list_infix_func(name: &str) -> bool {
-    name == "minmax"
-        || crate::parser::lookup_custom_infix_precedence(name)
-            .is_some_and(|level| level <= crate::parser::PREC_SEQUENCE)
+    match crate::parser::lookup_custom_infix_precedence(name) {
+        Some(level) => level <= crate::parser::PREC_SEQUENCE,
+        // A declaration without a precedence trait keeps the core level.
+        None => matches!(name, "minmax" | "X" | "Z"),
+    }
 }
 
 /// Lift a list-infix infixed function (see [`is_list_infix_func`]) across the
@@ -221,7 +223,9 @@ fn lift_minmax_in_paren_list(items: &[Expr]) -> Option<Expr> {
                 modifier: None,
                 right,
                 ..
-            } if right.len() == 1 && is_list_infix_func(name)
+            } if is_list_infix_func(name)
+                // `$a X $b X $c` is one node over every operand.
+                && (right.len() == 1 || matches!(name.as_str(), "X" | "Z"))
         )
     })?;
     let Expr::InfixFunc {
@@ -237,7 +241,8 @@ fn lift_minmax_in_paren_list(items: &[Expr]) -> Option<Expr> {
     let mut lhs_items: Vec<Expr> = items[..idx].to_vec();
     lhs_items.push((**left).clone());
 
-    let mut rhs_items: Vec<Expr> = vec![right[0].clone()];
+    let (last, between) = right.split_last()?;
+    let mut rhs_items: Vec<Expr> = vec![last.clone()];
     rhs_items.extend_from_slice(&items[idx + 1..]);
 
     let lhs = if lhs_items.len() == 1 {
@@ -254,7 +259,7 @@ fn lift_minmax_in_paren_list(items: &[Expr]) -> Option<Expr> {
     Some(Expr::InfixFunc {
         name: name.clone(),
         left: Box::new(lhs),
-        right: vec![rhs],
+        right: between.iter().cloned().chain([rhs]).collect(),
         modifier: modifier.clone(),
     })
 }

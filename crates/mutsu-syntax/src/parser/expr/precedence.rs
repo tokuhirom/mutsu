@@ -40,7 +40,8 @@ mod ternary;
 // ---- Re-exports preserving each public function's original visibility ----
 pub(super) use chain_cmp::range_expr;
 pub(super) use custom_infix::{
-    is_declared_custom_infix_word, parse_custom_infix_word, try_custom_infix_word,
+    is_declared_custom_infix_word, parse_custom_infix_word, redeclared_core_infix,
+    try_custom_infix_word,
 };
 pub(in crate::parser) use list_infix::top_list_infix;
 pub(in crate::parser) use operands::power_operand;
