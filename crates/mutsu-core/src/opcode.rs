@@ -6573,7 +6573,12 @@ impl CompiledDeclExpr {
     /// it). Whether the word names a type is the caller's question.
     // Cost: O(1).
     pub fn bare_word(&self) -> Option<crate::symbol::Symbol> {
-        match self.code.ops.as_slice() {
+        let ops = match self.code.ops.as_slice() {
+            // In a unit that imports, a note of what is imported comes first.
+            [OpCode::LexImportCall { .. }, rest @ ..] => rest,
+            ops => ops,
+        };
+        match ops {
             [OpCode::GetBareWord(idx, _)] | [OpCode::GetBareWord(idx, _), OpCode::SetTopic] => {
                 Some(self.code.const_sym(*idx))
             }
