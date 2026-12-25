@@ -91,6 +91,11 @@ impl Compiler {
                 if binds_args {
                     self.emit_block_args_bind(Self::loop_supplied_condition(cond_expr, is_until));
                 } else if let Some(name) = condition_param {
+                    // The hidden name a parameter takes its value from is
+                    // bound: an assignment would itemize a list.
+                    if name.starts_with("mutsu-while-arg-") {
+                        self.code.emit(OpCode::MarkBindContext);
+                    }
                     self.emit_set_named_var(name);
                 } else {
                     self.emit_inlined_body_placeholder_bind_value(
