@@ -2010,7 +2010,8 @@ impl Interpreter {
         // No thread publishes this write: it is the one-Symbol env insert
         // `set_shared_var_sym` ends in, without its `value` clone and key probes.
         if let Some(sym) = sym
-            && !self.threads.shared_vars_active
+            && (!self.threads.shared_vars_active
+                || crate::runtime::shared_store::is_user_lexical_key_with(name, Some(sym)))
         {
             crate::env::note_env_key(name);
             self.env_mut().insert_sym(sym, value);
