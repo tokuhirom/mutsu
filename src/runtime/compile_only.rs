@@ -19,6 +19,19 @@ pub(crate) fn compile_time_rest(stmts: Vec<Stmt>) -> Vec<Stmt> {
     stmts.into_iter().filter_map(compile_time_part).collect()
 }
 
+/// The declaration `class` without the statements its body runs: what a copy of
+/// it that only declares the type is made of.
+// Cost: O(n), n = the statements of the body.
+pub(crate) fn declaration_only(mut class: Stmt) -> Stmt {
+    if let Stmt::ClassDecl { body, .. } = &mut class {
+        *body = std::mem::take(body)
+            .into_iter()
+            .filter_map(class_body_part)
+            .collect();
+    }
+    class
+}
+
 // Cost: O(n), n = the statements of a package body; O(1) for the rest.
 // ast-walkers: allow -- it rewrites a declaration spine by what each statement
 // is; an unknown statement is dropped, which is the point.
@@ -35,13 +48,7 @@ fn compile_time_part(mut stmt: Stmt) -> Option<Stmt> {
         {
             Some(stmt)
         }
-        Stmt::ClassDecl { body, .. } => {
-            *body = std::mem::take(body)
-                .into_iter()
-                .filter_map(class_body_part)
-                .collect();
-            Some(stmt)
-        }
+        Stmt::ClassDecl { .. } => Some(declaration_only(stmt)),
         Stmt::VarDecl {
             name,
             expr,
