@@ -625,7 +625,6 @@ named sub=inner
 outside=outer
 after the scope=inner
 --- differs
-gather
 EVAL
 === module body
 my @later;

@@ -286,6 +286,7 @@ impl OpCode {
             | OpCode::MarkLvalueInvocantRefContext(..)
             | OpCode::MarkRwArgRefContext { .. }
             | OpCode::MarkRwArgRefContextCallee(..)
+            | OpCode::EvalSite(_)
             | OpCode::MarkArrayShareSource(..)
             | OpCode::NumNeNative(..)
             | OpCode::ApproxEq
@@ -403,6 +404,7 @@ impl OpCode {
             | OpCode::BlockScope { .. }
             | OpCode::BlockLocalScope { .. }
             | OpCode::SucceedBarrier { .. }
+            | OpCode::ProtectRegion { .. }
             | OpCode::DoBlockExpr { .. }
             | OpCode::DoGivenExpr { .. }
             | OpCode::Eager

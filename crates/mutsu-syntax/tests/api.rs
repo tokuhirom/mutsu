@@ -674,3 +674,48 @@ fn rakudo_parity_23182() {
     });
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+/// #23912: forms that stopped parsing, all accepted by `raku -c`.
+#[test]
+fn rakudo_parity_23912() {
+    const ROWS: &[&str] = &[
+        "my ($a, $b); :($a, $b) := (1, 2);",
+        "my $a; :(:$a is raw) := \\(:a(1));",
+        "my $f; :($, $f, *@) := (1, 2, 3);",
+        "my $f; :(:foo($f)) := \\(:foo(1));",
+        ":(Int $) := (1,);",
+        "sub infix:<::>($a, $b) is assoc<list> { }",
+        "proto infix:<::>(|) is assoc<list> {*}",
+        "sub postfix:<:x>($a) is looser(&infix:<+>) { }",
+        "sub circumfix:<:a b:>($a) is looser(&infix:<+>) { }",
+        "my ($x is rw = 1) = 1;",
+        "my ($x? is rw) = 1;",
+        "q:v//;",
+        "q:v/12/;",
+        "Q:v{};",
+        "{ 1 }\\.b",
+        "{ 1 }\\\n.b",
+        "{ 1 }\\ + 1",
+        "class Z { has $.x is default(constant X = 1) }",
+    ];
+    let failures = on_parser_thread(|| {
+        ROWS.iter()
+            .filter_map(|row| {
+                let parsed = parse(row, &ParseOptions::default());
+                (!parsed.diagnostics.is_empty()).then(|| format!("{row}: {:?}", parsed.diagnostics))
+            })
+            .collect::<Vec<_>>()
+    });
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// #23912: text after a heredoc's marker that starts no statement is reported,
+/// where it used to split a character.
+#[test]
+fn a_stray_character_after_a_heredoc_marker_is_reported() {
+    let reported = on_parser_thread(|| {
+        let parsed = parse("q:to[E];｣\nE\n", &ParseOptions::default());
+        !parsed.diagnostics.is_empty()
+    });
+    assert!(reported);
+}

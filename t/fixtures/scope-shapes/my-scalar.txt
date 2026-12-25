@@ -732,8 +732,6 @@ outside=outer
 after the scope=set2
 --- differs
 EVAL
-after store in closure
-after the scope
 === module body
 my @later;
 my $v = 'outer';
