@@ -2235,6 +2235,7 @@ impl Interpreter {
                             self.topic_state.given_topic_rebound = true;
                             self.topic_state.topic_source_var = None;
                             self.topic_state.topic_owner = None;
+                            self.topic_state.topic_element = None;
                             self.topic_state.topic_container_source = None;
                         }
                         *ip += 1;
@@ -2924,6 +2925,7 @@ impl Interpreter {
                         self.topic_state.given_topic_rebound = true;
                         self.topic_state.topic_source_var = None;
                         self.topic_state.topic_owner = None;
+                            self.topic_state.topic_element = None;
                         self.topic_state.topic_container_source = None;
                     } else {
                         self.write_topic_to_source_var(code, &val);

@@ -119,6 +119,10 @@ pub(crate) struct TopicState {
     /// alone. Scoped with `topic_source_var` (see `take_topic_source`), which is
     /// also a write-back target and so stays empty for these topics.
     pub(crate) topic_owner: Option<std::sync::Arc<str>>,
+    /// The element a `.map` block bound to `$_` by value, for a body that
+    /// captures the topic's container (`Interpreter::capture_topic_element`).
+    /// Scoped with `topic_source_var`.
+    pub(crate) topic_element: Option<crate::value::TopicElement>,
     /// Active given/with bodies. Rebinding metadata below belongs only to
     /// these scopes, not an unrelated block's use of `$_`.
     pub(crate) given_topic_depth: u32,

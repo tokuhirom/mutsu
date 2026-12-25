@@ -29,6 +29,7 @@ impl Interpreter {
         &mut self,
         func: Option<Value>,
         src: &mut LoopSource<'_>,
+        elements: Option<(Value, usize)>,
         slot: &mut MapGrepPlanSlot,
         out: &mut PullOut,
         wrote_back: &std::cell::Cell<bool>,
@@ -128,14 +129,21 @@ impl Interpreter {
                     out.consumed = consumed_base + (i + arity).min(src.buf.len());
                     let called: Result<Value, RuntimeError> = (|| -> Result<Value, RuntimeError> { Ok(if let Some(pd) = rw_param {
                         check_rw_loop_param(pd, &src.buf[i], false)?;
-                        let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(
-                            src.buf[i].clone(),
-                        ));
+                        let element = match src.buf[i].view() {
+                            ValueView::ContainerRef(element) => Some(element.clone()),
+                            _ => None,
+                        };
+                        let own = element.is_some();
+                        let cell = element.unwrap_or_else(|| {
+                            crate::gc::Gc::new(crate::value::ContainerCell::new(src.buf[i].clone()))
+                        });
                         let res = self.call_sub_value(
                             Value::sub_value(data.clone()),
                             vec![Value::container_ref(cell.clone())])?;
-                        src.buf[i] = cell.load();
-                        wrote_back.set(true);
+                        if !own {
+                            src.buf[i] = cell.load();
+                            wrote_back.set(true);
+                        }
                         res.deref_container()
                     } else {
                         // A short final chunk (fewer than `arity` elements
@@ -438,9 +446,12 @@ impl Interpreter {
                                             ),
                                         );
                                     }
-                                    let cell = crate::gc::Gc::new(
-                                        crate::value::ContainerCell::new(item.clone()),
-                                    );
+                                    let cell = match item.view() {
+                                        ValueView::ContainerRef(element) => element.clone(),
+                                        _ => crate::gc::Gc::new(
+                                            crate::value::ContainerCell::new(item.clone()),
+                                        ),
+                                    };
                                     vm.env_mut()
                                         .insert_sym_noting(p, Value::container_ref(cell.clone()));
                                     rw_cell = Some(cell);
@@ -460,6 +471,15 @@ impl Interpreter {
                                 );
                                 if !keeps_outer_topic && rw_param.is_none() {
                                     bound_topic = Some(item.clone());
+                                    vm.topic_state.topic_element = elements
+                                        .as_ref()
+                                        .map(|(array, first)| crate::value::TopicElement {
+                                            array: array.clone(),
+                                            index: first + i,
+                                            code: std::ptr::from_ref::<
+                                                crate::opcode::CompiledCode,
+                                            >(code) as usize,
+                                        });
                                 }
                             }
                         } else {
@@ -484,7 +504,19 @@ impl Interpreter {
                         }
                     }
                     let writeback = |list_items: &mut [Value], vm: &Interpreter| {
-                        if arity != 1 || lean_topic {
+                        if arity != 1 || lean_topic || list_items[i].is_container_ref() {
+                            // An element bound as its own container has had
+                            // every write already.
+                            return;
+                        }
+                        let topic = vm.env().get_sym(crate::symbol::wk::topic());
+                        if let Some(cell) = topic.filter(|now| now.is_container_ref())
+                            && bound_topic.is_some()
+                            && vm.topic_state.topic_element.is_none()
+                        {
+                            // The body captured the topic, which made the
+                            // element a cell; a later write-back keeps it.
+                            list_items[i] = cell.clone();
                             return;
                         }
                         if let Some(cell) = &rw_cell {

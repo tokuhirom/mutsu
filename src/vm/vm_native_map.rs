@@ -278,7 +278,9 @@ pub(crate) fn native_rw_map_block_shape(data: &SubData) -> Option<NativeRwMapSha
         .param_defs
         .first()
         .is_some_and(|pd| pd.traits.iter().any(|t| t == "rw" || t == "raw"));
-    if !mutates_topic && !rw_param {
+    if !mutates_topic && !rw_param
+        || rw_param && crate::runtime::callback_containers::callback_needs_element_cells(data)
+    {
         return None;
     }
     Some(NativeRwMapShape { arity, rw_param })

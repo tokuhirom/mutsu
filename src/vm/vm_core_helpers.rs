@@ -331,6 +331,7 @@ impl crate::runtime::topic_state::TopicState {
         crate::value::TopicSource {
             var: self.topic_source_var.take(),
             owner: self.topic_owner.take(),
+            element: self.topic_element.take(),
         }
     }
 
@@ -340,5 +341,6 @@ impl crate::runtime::topic_state::TopicState {
     pub(crate) fn restore_topic_source(&mut self, saved: crate::value::TopicSource) {
         self.topic_source_var = saved.var;
         self.topic_owner = saved.owner;
+        self.topic_element = saved.element;
     }
 }

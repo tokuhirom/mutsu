@@ -1168,6 +1168,13 @@ impl Interpreter {
         let marks = self.mark_ctx.consume_for_store();
         let is_bind = marks.bind() || bind_source.is_some();
         let is_rebind = marks.rebind();
+        // `my $x := $_` in a `.map` block binds the element's container.
+        if marks.bind()
+            && bind_source.as_deref() == Some("_")
+            && let Some(cell) = self.capture_topic_element(code)
+        {
+            raw_popped = cell;
+        }
         let topic_rebind_source_kind =
             if is_rebind && local_name == "_" && self.topic_state.given_topic_depth > 0 {
                 bind_source

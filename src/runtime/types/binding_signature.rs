@@ -3756,7 +3756,8 @@ impl Interpreter {
                                 caller_topic_cell = arg_source_slots
                                     .get(&crate::symbol::wk::topic())
                                     .copied()
-                                    .and_then(|slot| self.caller_topic_slot_cell(slot));
+                                    .and_then(|slot| self.caller_topic_slot_cell(slot))
+                                    .or_else(|| self.capture_caller_topic_element());
                             }
                             // Write back to the root of a sigilless alias chain.
                             // The argument may itself be a `\name` parameter in

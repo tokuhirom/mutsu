@@ -770,7 +770,7 @@ pub mod types;
 pub mod types_eqv;
 pub mod types_isa;
 pub mod types_truthy;
-pub use inline_given::{InlineGivenScope, TopicSource};
+pub use inline_given::{InlineGivenScope, TopicElement, TopicSource};
 pub use parked_frame::{FrameKey, ParkedFrame, SlotVerdicts, SuspendedRegistry};
 mod value_async;
 pub use value_async::{UnhandledBreak, unhandled_promise_text};

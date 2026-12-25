@@ -243,6 +243,11 @@ impl Interpreter {
         }
         Some(if self.name_is_readonly_binding_for("_", Some(topic)) {
             LightSigillessBind::Readonly
+        } else if caller_code.is_some_and(|code| self.topic_is_bound_element(code))
+        {
+            // An array's element a `.map` bound by value: it has a container
+            // for the parameter.
+            LightSigillessBind::Promote
         } else {
             LightSigillessBind::TopicValue
         })

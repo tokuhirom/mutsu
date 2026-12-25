@@ -618,6 +618,68 @@ impl Interpreter {
         Some(cell)
     }
 
+    /// Whether `$_` in `code` is an array element a `.map` bound by value.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn topic_is_bound_element(&self, code: &CompiledCode) -> bool {
+        self.topic_state
+            .topic_element
+            .as_ref()
+            .is_some_and(|element| element.code == std::ptr::from_ref(code) as usize)
+    }
+
+    /// The container of the element `$_` was bound to by value in `code`, the
+    /// running body, which from here on is its topic. Only a block that
+    /// captures its topic asks, so the elements of an array that is merely
+    /// read stay plain values.
+    // Cost: O(1).
+    pub(super) fn capture_topic_element(&mut self, code: &CompiledCode) -> Option<Value> {
+        if !self.topic_is_bound_element(code) {
+            return None;
+        }
+        let current = self.env().get_sym(crate::symbol::wk::topic())?.clone();
+        let cell = self.promote_topic_element(current)?;
+        self.set_env_with_main_alias("_", cell.clone());
+        Some(cell)
+    }
+
+    /// [`Self::capture_topic_element`] for a `$_` argument of the call that
+    /// pushed the running frame.
+    // Cost: O(1).
+    pub(crate) fn capture_caller_topic_element(&mut self) -> Option<Value> {
+        let caller = self.call_frames.last()?.caller_code;
+        if self.topic_state.topic_element.as_ref()?.code != caller {
+            return None;
+        }
+        let topic = crate::symbol::wk::topic();
+        let current = self.call_frames.last()?.saved_env.get_sym(topic)?.clone();
+        let cell = self.promote_topic_element(current)?;
+        self.call_frames
+            .last_mut()?
+            .saved_env
+            .insert_sym(topic, cell.clone());
+        Some(cell)
+    }
+
+    /// Turn the element behind the topic into a container holding `current`,
+    /// what the block has assigned to `$_` so far.
+    // Cost: O(1).
+    fn promote_topic_element(&mut self, current: Value) -> Option<Value> {
+        if current.is_container_ref() {
+            return None;
+        }
+        let element = self.topic_state.topic_element.take()?;
+        if element.index >= Self::promotable_array_len(&element.array)? {
+            return None;
+        }
+        let cell = element.array.array_slot_ref(element.index, true)?;
+        let ValueView::ContainerRef(slot) = cell.view() else {
+            return None;
+        };
+        slot.store(current);
+        Some(cell)
+    }
+
     // Cost: O(l), l = locals of the frame (the by-name slot fallback).
     fn capture_var_cell_with(
         &mut self,
@@ -630,6 +692,11 @@ impl Interpreter {
     ) -> (Value, bool) {
         if inner.is_container_ref() {
             return (inner, true);
+        }
+        if name == "_"
+            && let Some(cell) = self.capture_topic_element(code)
+        {
+            return (cell, true);
         }
         // The implicit topic bound to a bare (unitemized) List/Array/Hash
         // aliases the value itself -- it has no Scalar of its own -- so
