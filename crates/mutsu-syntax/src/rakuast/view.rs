@@ -5468,7 +5468,10 @@ pub(super) fn colonpair_spelling(
         BinaryForm::ColonPairBracketed => colonpair_value_node(names, expr, false),
         BinaryForm::ColonPairNumber => colonpair_number_expr(names, expr),
         BinaryForm::Infix | BinaryForm::QuotedKey | BinaryForm::CaretPrefix => return None,
-        BinaryForm::DoesDeclInit | BinaryForm::MixinValue | BinaryForm::Sequential => return None,
+        BinaryForm::DoesDeclInit
+        | BinaryForm::MixinValue
+        | BinaryForm::Sequential
+        | BinaryForm::NegatedLink => return None,
         BinaryForm::LooseXor => return None,
     }
     .ok()

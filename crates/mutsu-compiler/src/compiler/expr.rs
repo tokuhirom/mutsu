@@ -132,6 +132,10 @@ impl Compiler {
             self.compile_expr(&resolved);
             return;
         }
+        if let Some(chain) = crate::chain_compare::set_relations::expand_chain(expr) {
+            self.compile_expr(&chain);
+            return;
+        }
         match expr {
             Expr::Ast(_) => {
                 debug_assert!(false, "Expr::Ast reached the compiler");
