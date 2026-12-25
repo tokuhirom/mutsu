@@ -5531,7 +5531,7 @@ fn position_assertion(position: &str, negated: bool) -> RegexAtom {
 }
 
 /// A character class body without the embedded comments between its parts:
-/// `[ab] #`(and) + [c]`.
+/// ``[ab] #`(and) + [c]``.
 // Cost: O(n * k), n = length of `body`, k = its comments.
 fn without_class_comments(body: &str) -> String {
     let mut out = String::with_capacity(body.len());
