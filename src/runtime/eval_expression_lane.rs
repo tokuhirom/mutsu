@@ -149,7 +149,7 @@ impl Interpreter {
         if self
             .eval_scope_names()
             .iter()
-            .flatten()
+            .flat_map(|scope| &scope.names)
             .any(|name| name.starts_with('&') && name.contains(":<"))
         {
             return None;

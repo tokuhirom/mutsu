@@ -33,7 +33,9 @@
 //! AST) has no upvalue array, so its `&g(...)` resolves by name as before.
 
 use super::Compiler;
+use super::frame_lexical_ast_scan::NamedApart;
 use crate::ast::Stmt;
+use crate::ast_visit::Visit;
 use crate::symbol::Symbol;
 
 impl Compiler {
@@ -50,6 +52,59 @@ impl Compiler {
                 && !self.block_lexsub_decls.contains(&(level, name))
             {
                 self.block_lexsub_decls.push((level, name));
+            }
+        }
+    }
+
+    /// Record the routines the routine body `body` declares that the
+    /// frame-lexical pass (ADR-0113) will leave to the registry, as an `EVAL`
+    /// or a `gather` in the body makes it do. Their registry entries go when
+    /// the call returns, so the closures of the body read them as bindings,
+    /// like a block's.
+    // Cost: O(1) for a body that declares no routine, else O(n), n = size of
+    // `body`'s AST.
+    pub(super) fn note_registered_lexsubs(&mut self, body: &[Stmt]) {
+        let declares = |stmt: &Stmt| matches!(stmt, Stmt::SubDecl { .. });
+        if !body.iter().any(declares) {
+            return;
+        }
+        let frame_lexical = self.frame_lexical_names(body).0;
+        let mut names: Vec<Symbol> = body
+            .iter()
+            .filter(|stmt| declares(stmt))
+            .filter_map(Self::plain_lexsub_name)
+            .filter(|name| !frame_lexical.contains(name))
+            .collect();
+        if names.is_empty() {
+            return;
+        }
+        let mut apart = NamedApart {
+            names: &names,
+            found: Default::default(),
+        };
+        for stmt in body {
+            apart.visit_stmt(stmt);
+        }
+        let apart = apart.found;
+        names.retain(|name| !apart.contains(name));
+        let level = self.local_scopes.len() + usize::from(self.pending_scope_frame.is_some());
+        for name in names {
+            if !self.block_lexsub_decls.contains(&(level, name)) {
+                self.block_lexsub_decls.push((level, name));
+                self.registered_lexsubs.push(name);
+            }
+        }
+    }
+
+    /// Let this unit's code reach the routines `names` of the scopes around
+    /// it through their `&name` bindings: an `EVAL`'s unit
+    /// (`CompiledCode::eval_scopes`), a body compiled again at run time.
+    // Cost: O(n * m), n = `names`, m = the names seeded.
+    pub fn seed_enclosing_lexsubs(&mut self, names: impl IntoIterator<Item = Symbol>) {
+        for name in names {
+            if !self.enclosing_lexsubs.contains(&name) {
+                self.enclosing_lexsubs.push(name);
+                self.note_lexsub_ref(name);
             }
         }
     }
@@ -120,8 +175,15 @@ impl Compiler {
     /// Cost: O(e + b * r), e = inherited names, b = this compilation's
     /// records, r = its active routine declarations.
     pub(super) fn inherit_block_lexsubs(&self, sub: &mut Compiler) {
+        sub.enclosing_lexsubs = self.lexsubs_in_scope();
+    }
+
+    /// The block-declared routines visible here, as
+    /// [`Self::inherit_block_lexsubs`] hands them on.
+    // Cost: as `inherit_block_lexsubs`.
+    pub(super) fn lexsubs_in_scope(&self) -> Vec<Symbol> {
         if self.enclosing_lexsubs.is_empty() && self.block_lexsub_decls.is_empty() {
-            return;
+            return Vec::new();
         }
         let mut names: Vec<Symbol> = self
             .enclosing_lexsubs
@@ -134,7 +196,7 @@ impl Compiler {
                 names.push(name);
             }
         }
-        sub.enclosing_lexsubs = names;
+        names
     }
 
     /// Whether a bare `name` read here names a routine an enclosing block

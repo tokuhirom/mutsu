@@ -53,15 +53,14 @@ impl Interpreter {
     ) -> Vec<(Symbol, Value)> {
         let mut bound = Vec::new();
         for &name in &cc.lexsub_refs {
-            let Some(i) = name.with_str(|n| {
-                cc.upvalue_syms
-                    .iter()
-                    .position(|s| s.with_str(|s| s.strip_prefix('&') == Some(n)))
-            }) else {
-                continue;
-            };
-            let Some(entry) = upvalues.get_mut(i) else {
-                continue;
+            // A routine only an `EVAL` in the closure can name has no upvalue:
+            // the closure's env is where the unit finds it.
+            let amp = crate::runtime::dispatch_key::amp_sym(name);
+            let upvalue = cc.upvalue_syms.iter().position(|s| *s == amp);
+            let mut unread = None;
+            let entry = match upvalue.and_then(|i| upvalues.get_mut(i)) {
+                Some(entry) => entry,
+                None => &mut unread,
             };
             // A mainline block's frame-lexical routine (ADR-20766): the
             // closure's chunk names the very routine, which the first plan
@@ -96,16 +95,56 @@ impl Interpreter {
             // the upvalue array it would hand on from; the binding then lives
             // in the env its closure carries.
             if entry.is_none()
-                && let Some(val) = self.env().get_sym(cc.upvalue_syms[i])
+                && let Some(val) = self.env().get_sym(amp)
                 && matches!(val.view(), ValueView::Sub(_))
             {
                 *entry = Some(val.clone());
             }
             if let Some(val) = entry {
-                bound.push((cc.upvalue_syms[i], val.clone()));
+                bound.push((amp, val.clone()));
             }
         }
         bound
+    }
+
+    /// Bind `&name` in the env for each routine the running `code` declares in
+    /// the scope of its `EVAL` call `site`, closing over this activation: the
+    /// closures of the `EVAL`'s unit capture them from there.
+    // Cost: O(r * p + capture), r = the scope's routines, p = `code`'s routine
+    // declarations.
+    pub(super) fn bind_eval_site_lexsubs(&mut self, code: &CompiledCode, site: u32) {
+        let Some(scope) = code.eval_scopes.get(site as usize) else {
+            return;
+        };
+        for &name in &scope.routines {
+            if code.sub_decl_plans_named(name).next().is_none() {
+                continue;
+            }
+            let val = self.resolve_code_var_unshadowed(name.as_str());
+            if matches!(val.view(), ValueView::Sub(_)) {
+                let val = self.capture_lexsub_activation(code, val);
+                self.env_mut().insert(format!("&{name}"), val);
+            }
+        }
+    }
+
+    /// The binding of the enclosing scope's routine `name` that a chunk run
+    /// without an upvalue array (an `EVAL`'s unit, a `gather` body) finds in
+    /// its env; `None` when `code` reads no such routine.
+    // Cost: O(r + d), r = `code`'s lexsub refs, d = env depth.
+    pub(super) fn enclosing_lexsub_binding(
+        &self,
+        code: &CompiledCode,
+        name: Symbol,
+    ) -> Option<Value> {
+        if !code.lexsub_refs.contains(&name) {
+            return None;
+        }
+        let val = self
+            .env()
+            .get_sym(crate::runtime::dispatch_key::amp_sym(name))?
+            .deref_container();
+        matches!(val.view(), ValueView::Sub(_)).then(|| val.clone())
     }
 
     /// The code object of the plain `sub` that `plan` registered in the
@@ -229,7 +268,7 @@ impl Interpreter {
             // capture, so the recursion stays in this activation instead of
             // reaching the registry's latest activation of the routine
             // (#18248 shape C).
-            if siblings.iter().any(|(s, _)| *s == name) || !code_names_routine(&cf.code, name) {
+            if siblings.iter().any(|(s, _)| *s == name) || !code_may_name_routine(&cf.code, name) {
                 continue;
             }
             // A back edge of a sibling cycle: bind the cell the routine's
@@ -253,10 +292,24 @@ impl Interpreter {
             let sibling = self.capture_lexsub_activation_in(code, sibling, building);
             siblings.push((name, sibling));
         }
+        // The routines of the scopes around `code` it holds as bindings (an
+        // `EVAL`'s unit, a closure).
+        for &name in &code.lexsub_refs {
+            if !siblings.iter().any(|(s, _)| *s == name)
+                && code_may_name_routine(&cf.code, name)
+                && let Some(binding) = self.enclosing_lexsub_binding(code, name)
+            {
+                siblings.push((name, binding));
+            }
+        }
         let back_edge = building.pop().and_then(|(_, cell)| cell);
         // A routine that reads nothing of this activation is the same routine
         // in every activation: its self-reference resolves by name as before.
-        if cells.is_empty() && siblings.iter().all(|(s, _)| *s == data.name) {
+        // (A call that takes its routines out of the registry leaves no name.)
+        if cells.is_empty()
+            && code.inner_routine_escape != crate::opcode::InnerRoutineEscape::Bound
+            && siblings.iter().all(|(s, _)| *s == data.name)
+        {
             siblings.clear();
         }
         if cells.is_empty() && siblings.is_empty() {
@@ -426,15 +479,16 @@ fn routine_is_program_scoped(routine: &Value) -> bool {
 
 /// Whether `code` (a routine body) names the routine `name` as a call
 /// target: its constant pool, or that of a closure nested in it, holds the
-/// name every by-name call op reads.
+/// name every by-name call op reads, or it runs an `EVAL`, whose text can.
 // Cost: O(k), k = the constants of `code` and of its nested closures.
-fn code_names_routine(code: &CompiledCode, name: Symbol) -> bool {
+fn code_may_name_routine(code: &CompiledCode, name: Symbol) -> bool {
     name.with_str(|n| {
         code.constants
             .iter()
             .any(|c| matches!(c.view(), ValueView::Str(s) if s.as_str() == n))
-    }) || code
-        .closure_compiled_codes
-        .iter()
-        .any(|cc| code_names_routine(cc, name))
+    }) || !code.eval_scopes.is_empty()
+        || code
+            .closure_compiled_codes
+            .iter()
+            .any(|cc| code_may_name_routine(cc, name))
 }

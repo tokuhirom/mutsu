@@ -1403,6 +1403,9 @@ pub struct Compiler {
     /// name in this closure body reaches through its binding, not by name
     /// (`block_lexsubs.rs`). Empty outside closure bodies.
     enclosing_lexsubs: Vec<Symbol>,
+    /// The routines of this routine body its closures read as bindings
+    /// though they are registered (`note_registered_lexsubs`).
+    registered_lexsubs: Vec<Symbol>,
     /// The lexical types (`my class`/`my role`) each active block scope of
     /// this compilation declares, as `(local_scopes depth, name)`; see
     /// `block_lexical_types.rs` (#17711).
@@ -2652,6 +2655,7 @@ impl Compiler {
             unit_block_lexical_types: Default::default(),
             static_view_pending: Vec::new(),
             enclosing_lexsubs: Vec::new(),
+            registered_lexsubs: Vec::new(),
             block_lexical_type_decls: Vec::new(),
             block_lexical_subset_decls: Vec::new(),
             enclosing_lexical_types: Vec::new(),

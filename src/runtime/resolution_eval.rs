@@ -174,7 +174,7 @@ impl Interpreter {
     /// (`CompiledCode::eval_scopes`): those of the call's own scope, or of
     /// every scope the chunk calls `EVAL` in when the call did not say which.
     // Cost: O(1).
-    pub(crate) fn eval_scope_names(&self) -> &[Vec<String>] {
+    pub(crate) fn eval_scope_names(&self) -> &[crate::opcode::EvalScope] {
         let Some(code) = self.running_code() else {
             return &[];
         };
@@ -286,7 +286,13 @@ impl Interpreter {
             }
             if let Some(code) = self.running_code() {
                 compiler.seed_eval_caller_code_vars(
-                    self.eval_scope_names().iter().flatten().map(String::as_str),
+                    self.eval_scope_names()
+                        .iter()
+                        .flat_map(|scope| &scope.names)
+                        .map(String::as_str),
+                );
+                compiler.seed_enclosing_lexsubs(
+                    self.eval_scope_names().iter().flat_map(|scope| scope.routines.iter().copied()),
                 );
                 // The routines around the `EVAL` call are around the unit too:
                 // their bindings shadow a same-named class/package `my`, in the

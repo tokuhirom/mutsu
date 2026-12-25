@@ -462,6 +462,7 @@ impl Compiler {
         // Hoist sub declarations within the sub body
         sub_compiler.mark_lexical_body(body);
         sub_compiler.hoist_sub_decls(body, true);
+        sub_compiler.note_registered_lexsubs(body);
         // ...and the body's typed `my` declarations, which are in effect for the
         // whole routine body, not just from their textual position (see
         // `hoist_typed_var_decls`).
@@ -1767,7 +1768,9 @@ impl Compiler {
         sub_compiler.hoist_sub_decls(body, true);
         // A method body's own routines are frame lexicals, like a sub body's:
         // a closure that captured one as a binding would disqualify it.
-        if !(is_routine && frame_lexicals) {
+        if is_routine && frame_lexicals {
+            sub_compiler.note_registered_lexsubs(body);
+        } else {
             sub_compiler.note_block_lexsubs(body);
         }
         // ...and the body's typed `my` declarations (see `hoist_typed_var_decls`).

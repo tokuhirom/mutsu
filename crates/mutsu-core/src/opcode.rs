@@ -6571,6 +6571,31 @@ pub struct FrameLexicalRef {
     pub fingerprint: u64,
 }
 
+/// When a call keeps the registry entries of the routines its body declares
+/// ([`CompiledCode::inner_routine_escape`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+pub enum InnerRoutineEscape {
+    /// Never: the code that can outlive the call holds their bindings.
+    Bound,
+    /// When the call returns a code object or a lazy list.
+    Returned,
+    /// Then, and when the call made a closure: one of them names a routine.
+    Captured,
+}
+
+/// What an `EVAL` call sees of the scopes it is written in
+/// ([`CompiledCode::eval_scopes`]).
+#[derive(Debug, Clone, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+pub struct EvalScope {
+    /// The variables those scopes declare, sorted.
+    pub names: Vec<String>,
+    /// The routines the blocks and routine bodies among them declare, which
+    /// the code of the unit reaches through their `&name` bindings.
+    pub routines: Vec<Symbol>,
+}
+
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
 pub struct CompiledRoutineMetadata {
@@ -8888,10 +8913,9 @@ pub struct CompiledCode {
     /// carrier paths that compile a closure's AST instead of running its
     /// chunk) inherits the same call table (ADR-0113).
     pub lexical_subtree: bool,
-    /// Whether a closure made while this routine body runs can name one of
-    /// the routines the body registers, so the call must keep them registered
-    /// when it made a closure (`compiler::inner_routine_escape`, #20997).
-    pub closures_name_inner_routines: bool,
+    /// When a call of this routine body keeps the routines the body registers
+    /// (`compiler::inner_routine_escape`, #20997).
+    pub inner_routine_escape: InnerRoutineEscape,
     /// Full free-variable set (reads AND writes) of each directly-nested
     /// *registered routine*'s finalized `CompiledCode`
     /// (`CompiledFunction::code.free_var_syms`) — one entry per nested
@@ -9215,7 +9239,7 @@ pub struct CompiledCode {
     /// consults it; the run-time env only knows names already declared.
     /// `OpCode::EvalSite` tells which one a call is in (#23883). Empty unless
     /// the chunk calls `EVAL`.
-    pub eval_scopes: Vec<Vec<String>>,
+    pub eval_scopes: Vec<EvalScope>,
     /// The lexicals that the routines around this chunk's `EVAL` calls declare
     /// (their parameters and `my`s, and what routines further out declare).
     /// The `EVAL`'d unit reads them as `routine_scoped_free`: a method's
@@ -10564,7 +10588,7 @@ impl CompiledCode {
             deferred_root_syms: Vec::new(),
             var_reflected_slots: Vec::new(),
             lexical_subtree: false,
-            closures_name_inner_routines: false,
+            inner_routine_escape: InnerRoutineEscape::Returned,
             nested_routine_free_reads: Vec::new(),
             bounded_lazy_decl_plans: Vec::new(),
             lazy_body_env_sync_slots: Vec::new(),

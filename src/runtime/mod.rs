@@ -2008,7 +2008,7 @@ pub struct Interpreter {
     /// over-approximation, so it is consulted only when the compiler found a
     /// closure in the body (or in one of its routines) that names one of the
     /// body's routines, or runs `EVAL`
-    /// (`CompiledCode::closures_name_inner_routines`, #20997): a `.wrap`
+    /// (`CompiledCode::inner_routine_escape`, #20997): a `.wrap`
     /// wrapper or a `.map` block naming none of them no longer keeps them
     /// registered. A routine that declares no inner routines never pays for
     /// the snapshot at all (`declares_inner_routines` gates it).

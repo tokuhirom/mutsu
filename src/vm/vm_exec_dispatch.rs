@@ -3679,8 +3679,9 @@ impl Interpreter {
                 self.item_arg_container().set(binds);
                 *ip += 1;
             }
-            // Cost: O(1).
+            // Cost: O(1), plus a capture per routine the code declares in the scope.
             OpCode::EvalSite(scope) => {
+                self.bind_eval_site_lexsubs(code, *scope);
                 self.eval.site = Some((std::ptr::from_ref(code) as usize, *scope));
                 *ip += 1;
             }

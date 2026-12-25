@@ -2233,6 +2233,12 @@ impl Interpreter {
         // `&cas(...)`, `&atomic-fetch(...)`: a setting routine's compiled `Sub`
         // (ADR-20164), unless the program declares the name itself.
         let binding = match binding {
+            CodeVarBinding::ByName
+                if let Some(sub) =
+                    self.enclosing_lexsub_binding(code, code.const_sym(name_idx)) =>
+            {
+                CodeVarBinding::Bound(sub)
+            }
             CodeVarBinding::ByName => {
                 match self
                     .setting_sub_code_var(crate::vm::vm_value_helpers::const_str(code, name_idx))?

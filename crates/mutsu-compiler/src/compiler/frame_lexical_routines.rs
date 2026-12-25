@@ -279,12 +279,14 @@ impl Compiler {
         out
     }
 
-    /// The pass itself; see the module doc comment. Runs on a routine body's
-    /// compiler once the body is compiled, before its chunk is finalized.
-    pub(super) fn resolve_frame_lexical_routines(&mut self, body: &[Stmt]) {
+    /// The routines of `body` its AST allows to be frame lexicals, and the
+    /// scan that says so.
+    // Cost: O(d), d = the statements of `body`, when no declaration is shaped
+    // for it; else O(n), n = size of `body`'s AST.
+    pub(super) fn frame_lexical_names(&self, body: &[Stmt]) -> (HashSet<Symbol>, AstScan) {
         let candidates = self.frame_lexical_candidates(body);
         if candidates.is_empty() {
-            return;
+            return Default::default();
         }
         let mut scan = AstScan {
             names: candidates.iter().map(|n| n.as_str().to_string()).collect(),
@@ -292,15 +294,22 @@ impl Compiler {
         };
         scan.scan(body);
         if scan.reject_all {
-            return;
+            return (HashSet::new(), scan);
         }
-        let mut names: HashSet<Symbol> = candidates
+        let names = candidates
             .into_iter()
             .filter(|n| {
                 let s = n.as_str();
                 !scan.rejected.contains(s) && scan.decls.get(s) == Some(&1)
             })
             .collect();
+        (names, scan)
+    }
+
+    /// The pass itself; see the module doc comment. Runs on a routine body's
+    /// compiler once the body is compiled, before its chunk is finalized.
+    pub(super) fn resolve_frame_lexical_routines(&mut self, body: &[Stmt]) {
+        let (mut names, scan) = self.frame_lexical_names(body);
         if names.is_empty() {
             return;
         }

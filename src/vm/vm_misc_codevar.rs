@@ -184,6 +184,10 @@ impl Interpreter {
             self.stack.push(val);
             return Ok(());
         }
+        if let Some(val) = self.enclosing_lexsub_binding(code, code.const_sym(name_idx)) {
+            self.stack.push(val);
+            return Ok(());
+        }
         // A `my sub name` declared in this very chunk is what its own `&name`
         // reads, whatever an enclosing caller bound under that name in env: a
         // method that declares `my sub process` and passes `&process` to a

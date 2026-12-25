@@ -344,6 +344,14 @@ impl Interpreter {
                 Some(_) => self.capture_closure_env(code, &analysis_cc),
                 None => self.env().clone(),
             };
+            if let Some(cc) = &analysis_cc
+                && !cc.lexsub_refs.is_empty()
+            {
+                let mut upvalues = self.capture_upvalues(code, &analysis_cc);
+                for (sym, val) in self.bind_lexsub_upvalues(code, cc, &mut upvalues) {
+                    env.insert_sym(sym, val);
+                }
+            }
             // A file-scope `our` variable is reachable by its bare name only
             // through the env that declared it, and the capture above keeps
             // just the body's own free variables: a routine the body calls

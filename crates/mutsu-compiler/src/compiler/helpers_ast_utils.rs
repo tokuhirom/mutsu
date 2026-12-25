@@ -760,12 +760,20 @@ impl Compiler {
             .collect();
         names.sort_unstable();
         names.dedup();
+        let site = crate::opcode::EvalScope {
+            names,
+            routines: self.lexsubs_in_scope(),
+        };
+        // The unit can name any of them, so this body captures them all.
+        for &name in &site.routines {
+            self.note_lexsub_code_var(name.as_str());
+        }
         let scopes = &mut self.code.eval_scopes;
         let scope = scopes
             .iter()
-            .position(|known| *known == names)
+            .position(|known| *known == site)
             .unwrap_or_else(|| {
-                scopes.push(names);
+                scopes.push(site);
                 scopes.len() - 1
             });
         // The routine-declared ones shadow a same-named class/package `my` in
