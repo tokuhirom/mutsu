@@ -64,6 +64,13 @@ pub(crate) struct LoopSource<'a> {
     /// read so far (a chained map's upstream is not yet exhausted), so
     /// running past them is not the end of the iteration.
     pub(crate) open_end: bool,
+    /// The loop stops at each `Proxy` it produces, for the pull to FETCH it
+    /// (`PullOut::reads_values`).
+    pub(crate) stop_at_proxy: bool,
+    /// For `stop_at_proxy`: how many produced elements were looked at, and
+    /// whether one is a `Proxy`.
+    seen: std::cell::Cell<usize>,
+    at_proxy: std::cell::Cell<bool>,
 }
 
 impl<'a> LoopSource<'a> {
@@ -73,6 +80,9 @@ impl<'a> LoopSource<'a> {
             buf,
             feed: None,
             open_end: false,
+            stop_at_proxy: false,
+            seen: Default::default(),
+            at_proxy: Default::default(),
         }
     }
 
@@ -82,6 +92,9 @@ impl<'a> LoopSource<'a> {
             buf: Vec::new(),
             feed: Some(feed),
             open_end: false,
+            stop_at_proxy: false,
+            seen: Default::default(),
+            at_proxy: Default::default(),
         }
     }
 
@@ -110,12 +123,18 @@ impl<'a> LoopSource<'a> {
     /// Whether a fed loop has what its pull asked for: `limit` elements
     /// produced since `produced_base`, or a lazy slip it cannot see the end
     /// of (the pull reads that before the callback runs again, #14295).
-    // Cost: O(1).
+    // Cost: O(1) amortized over the elements produced.
     pub(crate) fn satisfied(&self, produced: &[Value], produced_base: usize) -> bool {
         self.feed.as_ref().is_some_and(|feed| {
             produced.len() - produced_base >= feed.limit
                 || (produced.len() > produced_base
                     && produced.last().is_some_and(Value::is_lazy_tail_slip))
+        }) || (self.stop_at_proxy && {
+            let from = self.seen.replace(produced.len()).max(produced_base);
+            let fresh = produced.get(from..).unwrap_or_default();
+            self.at_proxy
+                .set(self.at_proxy.get() || fresh.iter().any(Value::holds_proxy));
+            self.at_proxy.get()
         })
     }
 
@@ -220,6 +239,7 @@ impl Interpreter {
         let PullOut {
             produced: result,
             consumed,
+            ..
         } = out;
         // This construct handles `next`/`last`/`redo`, so a loop-control
         // statement raised anywhere in its dynamic extent has somewhere to go

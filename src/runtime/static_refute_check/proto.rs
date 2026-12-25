@@ -128,6 +128,7 @@ fn judgeable_proto(stmt: &Stmt) -> Option<(Declared<'_>, bool)> {
             Declared {
                 params: param_defs,
                 return_type: return_type.as_deref(),
+                body: None,
             },
             crate::runtime::lexical_imports::proto_body_only_dispatches(body),
         )

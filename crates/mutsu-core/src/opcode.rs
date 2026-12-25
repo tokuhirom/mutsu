@@ -3869,6 +3869,15 @@ pub enum OpCode {
     /// callable keeps the routine-lvalue rules of
     /// `Interpreter::assign_callable_lvalue_with_values`.
     AssignCallOnValue,
+    /// Run the call an assignment writes through before the value is
+    /// evaluated, as Raku does: `a() = b()` calls `a` first, and never `b`
+    /// when `a` dies. Sits between the call's operands and the value of a
+    /// `crate::lvalue_call` assignment.
+    /// Stack: `[routine, args] → [mark, answer]`, for a method
+    /// `[invocant, method, args] → [Nil, mark, answer]`. The assignment that
+    /// follows finds the mark and only stores
+    /// (`Interpreter::run_assigned_method` says when the operands stay).
+    RunAssignedCall(crate::lvalue_call::LvalueCallForm),
     /// Call a computed callee: `$f(1)`, `$f.(1)`, `{ ... }(7)`, `%h<k>()`.
     /// Stack: `[callee, a1, …, an] → [result]` (`n` = `arity`).
     ///
@@ -5966,16 +5975,12 @@ pub enum OpCode {
     /// The `bool` is whether the declaration wrote an explicit initializer
     /// expression (even one that evaluates to Nil at runtime, e.g. `my Int:D
     /// $i = f()` where `f` returns `Nil`) rather than omitting one entirely
-    /// (`my Int:D $i;`): a `:D` constraint sees a runtime-Nil value either
-    /// way, but only the latter is `X::Syntax::Variable::MissingInitializer`
-    /// — the former is a genuine (failing) assignment, `X::TypeCheck::Assignment`.
-    /// The second `bool` marks a constraint whose smiley was added by an
-    /// active `use variables :D/:U` rather than written in the source, which
-    /// rakudo's `X::Syntax::Variable::MissingInitializer` reports as
-    /// `implicit` (`":D by pragma"`).
-    /// The third `bool` lets a `Nil` pass unchecked: the declaration has an
+    /// (`my Foo $i;`): the former is a genuine (failing) assignment of a `:D`
+    /// type, `X::TypeCheck::Assignment`. The parser refuses the latter for a
+    /// written `:D`; here only a subset can still ask for an initializer.
+    /// The second `bool` lets a `Nil` pass unchecked: the declaration has an
     /// `is default` trait, which replaces it with the default after the store.
-    TypeCheck(u32, Option<u32>, bool, bool, bool),
+    TypeCheck(u32, Option<u32>, bool, bool),
 
     /// Like TypeCheck, but for `:=` binds to a typed scalar. On a type
     /// mismatch this raises X::TypeCheck::Binding (e.g. `my Str $x := 3`)
@@ -16786,11 +16791,16 @@ impl CompiledCode {
         // this code interns is a complete, conservative detector. A source
         // literal that merely *contains* `%_` trips it too; that is a harmless
         // false positive.
-        if !self.may_observe_named_slurpy
-            && let ValueView::Str(s) = value.view()
-            && crate::ascii_scan::has_ascii(&s, "%_")
-        {
-            self.may_observe_named_slurpy = true;
+        // A regex literal holds the source of its code blocks (`/ a { %_ } /`).
+        if !self.may_observe_named_slurpy {
+            self.may_observe_named_slurpy = match value.view() {
+                ValueView::Str(s) => crate::ascii_scan::has_ascii(&s, "%_"),
+                ValueView::Regex(p) => crate::ascii_scan::has_ascii(p.as_str(), "%_"),
+                ValueView::RegexWithAdverbs(a) => {
+                    crate::ascii_scan::has_ascii(a.pattern.as_str(), "%_")
+                }
+                _ => false,
+            };
         }
         if !compile_latches::dispatcher_settled()
             && let ValueView::Str(s) = value.view()
@@ -19613,4 +19623,6 @@ pub struct RegexLiteralFacts {
     /// Matching the literal's source tree can run no user code
     /// (`RegexTree::runs_no_user_code`); `false` when it has no tree.
     pub runs_no_user_code: bool,
+    /// The pattern calls a rule by a qualified name (`<In::t>`).
+    pub names_package_rule: bool,
 }

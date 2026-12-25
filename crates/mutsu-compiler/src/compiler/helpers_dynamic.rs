@@ -266,6 +266,7 @@ impl Compiler {
             .is_some()
             || tc.starts_with("::")
             || tc.contains('{')
+            || crate::native_types::is_native_type_name(tc)
         {
             return None;
         }

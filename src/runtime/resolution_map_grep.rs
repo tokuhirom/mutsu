@@ -818,6 +818,7 @@ impl Interpreter {
         let consumed_base = out.consumed;
         let produced_base = out.produced.len();
         src.open_end = slot.chunk_open;
+        src.stop_at_proxy = out.reads_values;
         // This construct handles `next`/`last`/`redo`, so a loop-control
         // statement raised anywhere in its dynamic extent has somewhere to go
         // (`runtime/loop_handler_depth.rs`). Without the guard the raise site

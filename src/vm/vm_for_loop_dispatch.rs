@@ -443,6 +443,7 @@ impl Interpreter {
             *ip = loop_end;
             return Ok(());
         }
+        self.read_hyper_seq(&iterable, crate::value::HyperRead::Iterator)?;
         // A loop over `@a.hyper` binds the elements of `@a` themselves.
         if let ValueView::HyperSeq(body) | ValueView::RaceSeq(body) = iterable.view()
             && let Some(source) = body.hyper_source()

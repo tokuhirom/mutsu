@@ -1484,6 +1484,7 @@ impl Interpreter {
                 Value::seq_body(body.as_item_list_view())
             }
             ValueView::Seq(body) => Value::scalar(Value::seq_body(body.clone())),
+            ValueView::HyperSeq(_) | ValueView::RaceSeq(_) => Value::scalar(val),
             ValueView::Instance { .. } => val.with_instance_itemized(true),
             // `{ ... } but R` is a Mixin wrapping the container, and the
             // itemization the `$` confers belongs to the container inside it:
