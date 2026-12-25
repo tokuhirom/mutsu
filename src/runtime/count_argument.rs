@@ -316,6 +316,27 @@ impl Interpreter {
         Ok(read.or(objects))
     }
 
+    /// The arguments of a method call that no user method takes, with the
+    /// counts of a built-in read as numbers: once, before the lanes that may
+    /// answer the call are tried in turn.
+    // Cost: O(a) tag probes, a = arguments, for a call without a count to
+    // read; else as `method_counts`.
+    #[inline]
+    pub(crate) fn counts_read_ahead(
+        &mut self,
+        target: &Value,
+        method: Symbol,
+        args: Vec<Value>,
+    ) -> Result<Vec<Value>, RuntimeError> {
+        if !args.iter().any(is_object)
+            || !call_must_read(method, &args)
+            || self.native_lever_a_user_override_sym(target, method)
+        {
+            return Ok(args);
+        }
+        Ok(self.method_counts(target, method, &args)?.unwrap_or(args))
+    }
+
     /// The arguments of the built-in function `name` with its counts read as
     /// numbers; `None` when they can stay as they are.
     // Cost: O(a), a = arguments, plus the length of the strings read and the

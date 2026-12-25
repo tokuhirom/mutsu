@@ -31,19 +31,10 @@ impl Interpreter {
         {
             match self.method_counts(target, method_sym, args) {
                 Ok(None) => {}
-                // After a decline the by-name path gets the numbers: it would
-                // call the methods of an object argument a second time.
-                Ok(Some(read)) => {
-                    return self
-                        .try_native_method(target, method_sym, &read)
-                        .or_else(|| {
-                            Some(self.call_method_with_values(
-                                target.clone(),
-                                method_sym.as_str(),
-                                read,
-                            ))
-                        });
-                }
+                // A decline leaves the call to the by-name path, which reads
+                // the counts itself; a call site reads them ahead of both
+                // (`counts_read_ahead`).
+                Ok(Some(read)) => return self.try_native_method(target, method_sym, &read),
                 Err(e) => return Some(Err(e)),
             }
         }
