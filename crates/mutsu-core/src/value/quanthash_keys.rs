@@ -43,7 +43,9 @@ pub fn record_quanthash_original(originals: &mut ValueMap, key: &str, elem: &Val
 /// element object. ADR-0021 I2: data-minted pairs default positional,
 /// regardless of the element's own type.
 pub fn quanthash_typed_pair(elem: Value, v: Value) -> Value {
-    Value::value_pair(elem, v)
+    // The pair holds the element, not the `$` container `set($array)` took it
+    // from.
+    Value::value_pair(elem.deitemize_element(), v)
 }
 
 /// Merge a source QuantHash's recorded original keys into an accumulator
