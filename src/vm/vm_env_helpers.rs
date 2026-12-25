@@ -696,11 +696,18 @@ impl Interpreter {
         // @a.map({ @a.elems }) } }`, #21714). The closure's creator record
         // names that class as `?CLASS` beside the role as `?ROLE`.
         if let Some(fixtures) = self.frame_fixtures()
-            && fixtures.role.is_some_and(|role| role.as_str() == cur)
+            && let Some(role) = fixtures.role
             && let Some(ValueView::Package(class)) = fixtures.class.as_ref().map(Value::view)
-            && let Some(value) = table.get(class.as_str()).and_then(|m| m.get(key.as_ref()))
+            && (role.as_str() == cur || class.as_str() == cur)
         {
-            return Some(value.clone());
+            // The role body's own scope in the class is nearer than the
+            // class, also for an `EVAL` of the method, which runs under the
+            // class's package.
+            let held = |package: Symbol| table.get(package.as_str())?.get(key.as_ref()).cloned();
+            let scope = self.types.role_body_scope(class, role);
+            if let Some(value) = scope.and_then(held).or_else(|| held(class)) {
+                return Some(value);
+            }
         }
         table.get(cur).and_then(|m| m.get(key.as_ref()).cloned())
     }

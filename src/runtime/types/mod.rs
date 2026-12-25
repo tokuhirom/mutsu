@@ -26,6 +26,7 @@ pub(crate) use meta_parameterized::split_parameterization;
 pub(crate) mod metamodel_how_roles;
 mod native_backed_class;
 mod nominal_sym;
+pub(crate) mod matched_defaults;
 mod object_hash_key;
 mod omitted_optional;
 mod package_type_behind_lexical;
@@ -229,6 +230,8 @@ pub(crate) fn value_is_defined(value: &Value) -> bool {
     match value.view() {
         ValueView::Nil | ValueView::Package(_) | ValueView::ParametricRole { .. } => false,
         ValueView::Slip(items) if items.is_empty() => false,
+        // An itemized value (`$(Int)`) is as defined as the value.
+        ValueView::Scalar(inner) => value_is_defined(inner),
         ValueView::Instance { class_name, .. } if crate::value::failure_class::is_failure_class(class_name) => false,
         // An unmaterialized deferred bind token reads as undefined until it is
         // written THROUGH (a later external write to the path does not retro-bind

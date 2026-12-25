@@ -37,21 +37,23 @@ impl Interpreter {
             func_override
         } else {
             let bare = name.trim_start_matches('&');
-            let mut found = self.frame_amp_callable(code, bare).filter(|v| {
+            // A `my &op = $(&f)` holds an item.
+            let is_code = |v: &Value| {
                 matches!(
                     v.view(),
                     ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. }
                 )
-            });
+            };
+            let mut found = self
+                .frame_amp_callable(code, bare)
+                .map(Value::into_descalarized)
+                .filter(is_code);
             for key in [format!("&{}", bare), bare.to_string()] {
                 if found.is_some() {
                     break;
                 }
-                if let Some(v) = self.env().get(&key)
-                    && matches!(
-                        v.view(),
-                        ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. }
-                    )
+                if let Some(v) = self.env().get(&key).map(Value::descalarize)
+                    && is_code(v)
                 {
                     found = Some(v.clone());
                     break;

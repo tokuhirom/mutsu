@@ -50,6 +50,7 @@ impl Interpreter {
             OpCode::Add
             | OpCode::ArrayElementCells(..)
             | OpCode::BoolBitNeg
+            | OpCode::CaptureSlipCells
             | OpCode::DeSlip
             | OpCode::Decont
             | OpCode::DecontListElems
@@ -90,6 +91,7 @@ impl Interpreter {
             | OpCode::Sub
             | OpCode::UnpackCheck { .. } => self.exec_ops_group_03(code, ip, compiled_fns),
             OpCode::ApproxEq
+            | OpCode::AssignedAccessorContainer(..)
             | OpCode::AttrContainerRef(..)
             | OpCode::BoolCoerce
             | OpCode::CaptureRwArgCell
@@ -406,6 +408,7 @@ impl Interpreter {
             OpCode::AugmentClass { .. }
             | OpCode::BeginOnceExpr { .. }
             | OpCode::BlockLocalScope { .. }
+            | OpCode::BlockOnceExpr { .. }
             | OpCode::BlockScope { .. }
             | OpCode::CaptureNestedMethodEnv(..)
             | OpCode::CheckPhaser { .. }

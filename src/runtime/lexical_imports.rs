@@ -766,10 +766,13 @@ impl Interpreter {
     /// Whether the code running now is a module's own top level (or a role
     /// body composed from it) while a routine of its importer is still on the
     /// stack: the module sees its own `use`s, not the importer's scopes (#14481).
+    /// An `END` that an `EVAL`'d unit installed also runs as its unit's own top
+    /// level, but sees the chain it was installed with (`eval_import_chain`).
     // Cost: O(1).
     fn running_module_mainline(&self) -> bool {
         !self.module.module_loading_unit_stack.is_empty()
             && self.executing_unit_sym_for_module_load() != self.executing_unit_sym()
+            && self.module.eval_import_unit != Some(self.executing_unit_sym_for_module_load())
     }
 
     /// The import sets around code running in a module's own top level: the
@@ -886,6 +889,27 @@ impl Interpreter {
             .collect()
     }
 
+    /// The import sets of the `use`-blocks the running frame itself opened,
+    /// innermost first. The frame is the innermost routine or closure, not an
+    /// inlined bare block.
+    // Cost: O(s + b), s = open import scopes' sets, b = inlined blocks on top
+    // of the routine stack.
+    pub(crate) fn frame_import_sets(&self) -> Vec<Symbol> {
+        let frame_depth = self
+            .routine_stack()
+            .iter()
+            .rposition(|f| !f.is_inlined_block)
+            .map_or(0, |i| i + 1);
+        self.module
+            .import_scope_stack
+            .iter()
+            .rev()
+            .filter(|scope| scope.routine_depth >= frame_depth)
+            .flat_map(|scope| scope.lexical_sets.iter().rev())
+            .copied()
+            .collect()
+    }
+
     /// The import sets an `EVAL` called from the running frame starts inside,
     /// innermost first: the sets of the `use`-blocks open in this frame (a
     /// scope a routine this frame was called from opened is outside it), then
@@ -903,22 +927,7 @@ impl Interpreter {
         let Some(first) = sites.next() else {
             return self.active_lexical_import_chain();
         };
-        // The frame this EVAL runs in: the innermost routine or closure,
-        // not an inlined bare block.
-        let frame_depth = self
-            .routine_stack()
-            .iter()
-            .rposition(|f| !f.is_inlined_block)
-            .map_or(0, |i| i + 1);
-        let mut chain: Vec<Symbol> = self
-            .module
-            .import_scope_stack
-            .iter()
-            .rev()
-            .filter(|scope| scope.routine_depth >= frame_depth)
-            .flat_map(|scope| scope.lexical_sets.iter().rev())
-            .copied()
-            .collect();
+        let mut chain = self.frame_import_sets();
         for set in self.running_unit_lexical_sets() {
             if !chain.contains(&set) {
                 chain.push(set);
@@ -980,6 +989,19 @@ impl Interpreter {
             .is_some_and(|families| families.contains_key(&self.current_unit))
     }
 
+    /// The code object the innermost set of `chain` that binds `name` holds.
+    // Cost: O(c) plus building the code object, c = the chain's sets.
+    pub(crate) fn lexical_import_code_object(
+        &self,
+        chain: &[Symbol],
+        name: Symbol,
+    ) -> Option<Value> {
+        Some(match self.module.lexical_import_binding(chain, name)? {
+            LexicalImport::Code(value) => value,
+            LexicalImport::Routine(def) => self.sub_value_from_function_def((*def).clone()),
+        })
+    }
+
     /// The code object `&name` is lexically imported as in an open block, for
     /// a by-name lookup (`::('&name')`, `&::("name")`).
     // Cost: O(s) plus building the code object.
@@ -1020,10 +1042,7 @@ impl Interpreter {
         if chain.is_empty() {
             return None;
         }
-        Some(match self.module.lexical_import_binding(&chain, Symbol::intern(name))? {
-            LexicalImport::Code(value) => value,
-            LexicalImport::Routine(def) => self.sub_value_from_function_def((*def).clone()),
-        })
+        self.lexical_import_code_object(&chain, Symbol::intern(name))
     }
 
     /// [`crate::runtime::module_state::ModuleState::lexical_import_binding`] for the user candidates of a built-in

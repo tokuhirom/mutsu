@@ -902,6 +902,7 @@ impl Interpreter {
             // ran: a method trait in the body (`is also<x>`) can mix one in,
             // and that hook runs when the class composes, below.
             let how_hook_before = self.class_how_compose_hook(&storage_name);
+            self.bind_attr_default_lexsubs(code, attr_decls);
             let attr_type_aliases = self.attr_type_aliases_of(code, attr_decls);
             // A `my class` names itself inside its own body (traits, BEGIN
             // blocks, attribute defaults): rakudo installs the lexical at the
@@ -1922,6 +1923,7 @@ impl Interpreter {
             decl_id,
         }) = code.role_decl_plans.get(idx as usize)
         {
+            self.bind_attr_default_lexsubs(code, attr_decls);
             let name_str = name.resolve();
             let name_sym = *name;
             let name_is_qualified = crate::qualified::is_qualified(name_sym);

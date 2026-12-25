@@ -1036,6 +1036,8 @@ impl Interpreter {
     ///   method (`owner_class` is the composing class there). The innermost
     ///   routine frame is consulted, so a `once` in a closure/sub *nested* in a
     ///   method still keys on that inner clone, not the method's.
+    /// - A block (`candidate` 0) keys on the state scope of its clone, the one its
+    ///   `state` variables live in.
     /// - Otherwise `__mutsu_callable_id` (set per-clone by the sub/closure call
     ///   dispatch) identifies a specific routine/closure clone — this makes a
     ///   fresh `my sub` clone per loop iteration re-fire, and (being stable across
@@ -1057,6 +1059,13 @@ impl Interpreter {
             && frame.is_method
         {
             return format!("m{}::{}::{op_ip}/{candidate:x}", frame.package, frame.name);
+        }
+        // A block runs in the state scope of its clone, whoever calls it: a
+        // `.map` or `.sort` does not make a callable frame for its callback.
+        if candidate == 0
+            && let Some(scope) = self.lexicals.state_scope_id.get()
+        {
+            return format!("s{scope:?}::{op_ip}");
         }
         match self.env.callable_id() {
             Some(id) if id >= 0 => format!("c{id}::{op_ip}/{candidate:x}"),

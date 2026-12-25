@@ -106,3 +106,69 @@ pub(crate) fn export_stash_entries(
         .map(|(key, def)| (*key, def.clone()))
         .collect()
 }
+
+/// What the scope being left added to the bodies of the types it declared: the
+/// `sub`s (and their `proto`s) of a `class` body, which belong to the type and
+/// are called by its methods wherever the type goes. A method's own inner
+/// `sub` is keyed under the class too, but is no record of `class_subs`.
+#[derive(Default)]
+pub(crate) struct ClassBodyRoutines {
+    pub(crate) functions: Vec<(Symbol, Arc<FunctionDef>)>,
+    pub(crate) protos: Vec<(Symbol, Arc<FunctionDef>)>,
+}
+
+impl Interpreter {
+    /// The keys of the routine table that `functions` does not hold.
+    // Cost: O(k) when recorded installs alone lead from `functions` to the
+    // table, k = those; else O(R), R = routine-registry entries.
+    pub(crate) fn routine_keys_missing_from(&self, functions: &FunctionTable) -> Vec<Symbol> {
+        let routines = self.types.routines();
+        let mut keys = routines
+            .fn_transitions
+            .keys_installed_since(functions.version(), routines.functions.version())
+            .unwrap_or_else(|| routines.functions.keys_materialized().copied().collect());
+        keys.retain(|key| !functions.materialized_contains(*key));
+        keys
+    }
+
+    /// The class-body routines among the keys `touched` that a restore to
+    /// `functions` and `protos` would drop.
+    // Cost: O(t), t = the touched keys (hash probes each).
+    pub(crate) fn class_body_routines_to_keep(
+        &self,
+        touched: &[Symbol],
+        functions: &FunctionTable,
+        protos: &rustc_hash::FxHashMap<Symbol, Arc<FunctionDef>>,
+    ) -> ClassBodyRoutines {
+        let mut keep = ClassBodyRoutines::default();
+        let types = self.types.registry();
+        let routines = self.types.routines();
+        for &key in touched {
+            if functions.materialized_contains(key) {
+                continue;
+            }
+            let routine = Symbol::intern(super::dispatch_resolve::function_key_strip_arity_suffix(
+                key.as_str(),
+            ));
+            let of_class = crate::qualified::package_parent(routine).is_some_and(|package| {
+                types
+                    .class_subs
+                    .get(package.as_str())
+                    .is_some_and(|subs| subs.contains_key(routine.as_str()))
+            });
+            if !of_class {
+                continue;
+            }
+            if let Some(def) = routines.functions.get_materialized(key) {
+                keep.functions.push((key, def.clone()));
+            }
+            if !protos.contains_key(&routine)
+                && !keep.protos.iter().any(|(kept, _)| *kept == routine)
+                && let Some(def) = routines.proto_functions.get(&routine)
+            {
+                keep.protos.push((routine, def.clone()));
+            }
+        }
+        keep
+    }
+}
