@@ -335,7 +335,6 @@ impl Interpreter {
             | OpCode::GivenEnter { .. }
             | OpCode::GivenLeave
             | OpCode::NoteSliceIndex(..)
-            | OpCode::ReadBackMatchVar(..)
             | OpCode::RepeatLoop { .. }
             | OpCode::RestoreForParam
             | OpCode::RuntimeHasDecl(..)

@@ -178,24 +178,23 @@ impl Interpreter {
                     Self::select_matches_by_repeat_bounds(selected, min_required, max_to_return)
                 else {
                     // Rakudo answers an empty list when `:x` is not satisfied.
-                    let none = Value::array(Vec::new());
-                    self.env.assign_match_var(none.clone());
-                    return Ok(none);
+                    self.env.assign_match_var(Value::NIL);
+                    return Ok(Value::array(Vec::new()));
                 };
                 selected = restricted;
             }
             if selected.is_empty() {
+                self.env.assign_match_var(Value::NIL);
                 // :nth with a single index returns Nil; a list of indices (a
-                // List, Seq or Range) returns the empty list, as `:g` alone does.
+                // List, Seq or Range) returns the empty list, as `:g` does.
                 if nth_arg.as_ref().is_some_and(is_single_nth)
                     && repeat_bounds.is_none()
+                    && !global
+                    && !overlap
                 {
-                    self.env.assign_match_var(Value::NIL);
                     return Ok(Value::NIL);
                 }
-                let none = Value::array(Vec::new());
-                self.env.assign_match_var(none.clone());
-                return Ok(none);
+                return Ok(Value::array(Vec::new()));
             }
             let matches: Vec<Value> = selected
                 .iter()
@@ -286,7 +285,6 @@ impl Interpreter {
             if let Some(err) = crate::runtime::runtime_init::take_pending_regex_error() {
                 return Err(err);
             }
-            self.clear_match_state();
             Ok(Value::NIL)
         }
     }

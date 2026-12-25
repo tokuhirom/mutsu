@@ -4,8 +4,6 @@
   through their proto how many elements they take, lazily and with `.hyper`/`.race` too (#23872).
 - A metaoperator over a routine that is no plain name works in every form: `X[&($code)]=`, `>>[&($code)]=>>` (#23871).
 - A variable is allowed as the separator of a regex quantifier: `/a+ % $x/`, `/a+ % @s/`, `/a+ % $<n>/`.
-- `.match`, `.subst` and `.parse` in a routine set that routine's `$/` in every case, and a failed or an empty
-  `:g` match clears it (#23678).
 - `sub f(Str() $x, Int $y) {}; f("a", "b")` is no compile error any more. As in Rakudo, the parameters of an `only` sub
   are judged from left to right, up to the first one that only the binder can judge; in the other direction, a call
   that fails a literal, native, parametric or destructuring parameter now is one.

@@ -6569,11 +6569,6 @@ impl Interpreter {
                     return Err(err);
                 }
             }
-            // Cost: O(1).
-            OpCode::ReadBackMatchVar(slot) => {
-                self.read_back_match_var(*slot);
-                *ip += 1;
-            }
             // Cost: O(1) — a tag probe of the top of the stack; a Failure is
             // thrown as its own exception.
             OpCode::FatalizeCallResult => {

@@ -81,6 +81,8 @@ struct Scope {
     symbols: std::collections::HashMap<String, redeclared::Declared>,
     /// The types it declares, by the name as written.
     types: std::collections::HashMap<String, redeclared_type::DeclaredType>,
+    /// The packages it declares with `my`.
+    own_packages: HashSet<String>,
     /// The numeric types, with their smileys, of the scalars it declares.
     numeric_types: std::collections::HashMap<String, (literal_type::NumericType, &'static str)>,
     /// The header of a `loop`: its variables are the enclosing scope's.
@@ -98,6 +100,7 @@ impl Scope {
             code_binds: std::collections::HashMap::new(),
             symbols: std::collections::HashMap::new(),
             types: std::collections::HashMap::new(),
+            own_packages: HashSet::new(),
             numeric_types: std::collections::HashMap::new(),
             header: false,
         }

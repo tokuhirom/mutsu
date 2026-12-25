@@ -6,7 +6,7 @@ use Test;
 # its real definition is NOT a redeclaration, and neither are two `my` classes of
 # different blocks. A plain `class` belongs to the package, whatever its block.
 
-plan 8;
+plan 10;
 
 throws-like 'class A {}; class A {}', X::Redeclaration,
     'same-scope class redeclaration throws X::Redeclaration';
@@ -31,3 +31,9 @@ lives-ok { EVAL '{ my class E { has $.x } }; { my class E { has $.y } }' },
 # A single ordinary declaration is of course fine.
 lives-ok { EVAL 'class D { has $.z }; D.new(z => 2)' },
     'single class declaration is fine';
+
+# `class G::A` goes into the `my` package `G` of its own block.
+is EVAL('{ my grammar G { }; class G::A { } }; { my grammar G { }; class G::A { method m { 2 } }; G::A.m }'), 2,
+    'one qualified name in the lexical packages of two blocks';
+throws-like 'my class G { }; class G::A { }; { class G::A { } }', X::Redeclaration,
+    'but twice in one lexical package is a redeclaration';
