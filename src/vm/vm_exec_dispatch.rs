@@ -3494,7 +3494,11 @@ impl Interpreter {
             }
             // Cost: O(c), c = the chunk's container-ref capture names (a linear
             // `Vec::contains`), O(1) when it has none.
-            OpCode::WrapVarRef { name_idx, slot } => {
+            OpCode::WrapVarRef {
+                name_idx,
+                slot,
+                upvalue,
+            } => {
                 if matches!(code.ops.get(*ip + 1), Some(OpCode::CaptureVarCell))
                     && self.hand_out_light_tail_scalar(code, *ip, *name_idx, *slot)
                 {
@@ -3548,6 +3552,7 @@ impl Interpreter {
                     code,
                     *name_idx,
                     *slot,
+                    *upvalue,
                     named_arg,
                     captures_topic,
                     scalar_bind_source,

@@ -1118,6 +1118,7 @@ impl Interpreter {
         code: &CompiledCode,
         name_idx: u32,
         slot: u32,
+        upvalue: u32,
         named_arg: bool,
         captures_topic: bool,
         scalar_bind_source: bool,
@@ -1134,6 +1135,7 @@ impl Interpreter {
             code,
             name_idx,
             slot,
+            upvalue,
             named_arg,
             captures_topic,
             scalar_bind_source,
@@ -1146,6 +1148,7 @@ impl Interpreter {
         code: &CompiledCode,
         name_idx: u32,
         slot: u32,
+        upvalue: u32,
         named_arg: bool,
         captures_topic: bool,
         scalar_bind_source: bool,
@@ -1254,6 +1257,10 @@ impl Interpreter {
             && let Some(cell) = self.outer_store_lexical_cell(code, sym)
         {
             value = cell;
+        } else if let Some(Some(cell)) = self.upvalues.get(upvalue as usize)
+            && cell.is_container_ref()
+        {
+            value = cell.clone();
         } else if (code.container_ref_capture_syms.contains(&sym)
             // The implicit topic of a `for @a` loop is the element's own cell
             // (ADR-0045); `$x := $_` must bind that cell, not its value (#14758).
@@ -1321,7 +1328,9 @@ impl Interpreter {
                 self.stack.pop();
                 self.stack.push(cell);
             }
-            None => self.exec_wrap_var_ref_op(code, name_idx, u32::MAX, false, false, false),
+            None => {
+                self.exec_wrap_var_ref_op(code, name_idx, u32::MAX, u32::MAX, false, false, false)
+            }
         }
     }
 

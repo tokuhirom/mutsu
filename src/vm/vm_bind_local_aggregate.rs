@@ -142,7 +142,7 @@ impl Interpreter {
             };
             self.stack.push(val);
         }
-        self.exec_wrap_var_ref_op_fetching(code, name_idx, source, false, false, false)?;
+        self.exec_wrap_var_ref_op_fetching(code, name_idx, source, u32::MAX, false, false, false)?;
         self.exec_set_local_op(code, target)?;
         self.publish_state_local(code, target);
         Ok(())

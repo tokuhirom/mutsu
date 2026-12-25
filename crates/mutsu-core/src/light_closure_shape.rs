@@ -195,7 +195,7 @@ impl LightClosureShape {
                     ) => {}
                 // A declared scalar as the body's value: its container is
                 // handed out.
-                OpCode::WrapVarRef { name_idx, slot }
+                OpCode::WrapVarRef { name_idx, slot, .. }
                     if slot_in(declared, *slot)
                         && names_slot(cc, *name_idx, *slot)
                         && matches!(cc.ops.get(ip + 1), Some(OpCode::CaptureVarCell)) => {}

@@ -2243,8 +2243,13 @@ pub enum OpCode {
     /// (`name_idx` constant), for `is rw`/`is raw`/`:=` aliasing and
     /// list-element container capture. `slot` is the emitting frame's local
     /// slot for that name at this site (shadow-slot-exact), or `u32::MAX`
-    /// when the source is not a local of this frame.
-    WrapVarRef { name_idx: u32, slot: u32 },
+    /// when the source is not a local of this frame. `upvalue` is then its
+    /// index in the frame's upvalues, or `u32::MAX` when it has none.
+    WrapVarRef {
+        name_idx: u32,
+        slot: u32,
+        upvalue: u32,
+    },
     /// Resolve a `WrapVarRef`-tagged top-of-stack value to the *shared cell* of
     /// the variable it names, boxing the variable's local slot into a
     /// `ContainerRef` if it is not one already (`capture_var_cell_inner` with
@@ -15260,15 +15265,6 @@ impl CompiledCode {
             .copied()
             .filter(|sym| !written.contains(sym))
             .filter(|sym| !runtime_bound.contains(sym))
-            // ADR-0032 D3b: a name whose raw container is captured by
-            // `WrapVarRef` anywhere in this code (`container_ref_capture_syms`,
-            // populated by D1 during THIS code's own compile, which precedes
-            // this post-compile pass) must keep reading through `GetGlobal`
-            // so `exec_wrap_var_ref_op`'s by-name env-cell recovery (D3a)
-            // still applies. `GetUpvalue` reads `val.into_deref()` — an
-            // unconditional strip that would defeat D1/D2 for the exact
-            // shape they exist to fix.
-            .filter(|sym| !self.captures_raw_container(*sym))
             // A name a by-name loop parameter also binds in this chunk keeps
             // its by-name reads: inside the loop they must see the parameter's
             // env binding, which an upvalue read would bypass (#13420).
@@ -15327,7 +15323,6 @@ impl CompiledCode {
                 .filter(|sym| !runtime_bound.contains(sym))
                 .filter(|sym| !self.free_var_rebinds.contains(sym))
                 .filter(|sym| !self.free_var_container_writes.contains(sym))
-                .filter(|sym| !self.captures_raw_container(*sym))
                 .filter(|sym| !self.for_loop_param_syms.contains(sym))
                 .filter(|sym| {
                     sym.with_str(|s| {
@@ -15497,6 +15492,7 @@ impl CompiledCode {
                 name_idx,
             };
         }
+        self.index_wrapped_upvalues(&index_of);
         if any_rewrite {
             self.fuse_upvalue_index_reads();
         }
@@ -15509,6 +15505,47 @@ impl CompiledCode {
         code_var_reads.dedup();
         self.code_var_upvalue_reads = code_var_reads;
         self.upvalue_syms = syms;
+    }
+
+    /// Give each `WrapVarRef` of an outer variable that has an upvalue its
+    /// index, so the container it tags is that of the read beside it.
+    // Cost: O(o + a), o = ops, a = named arguments of the call sites.
+    fn index_wrapped_upvalues(&mut self, index_of: &std::collections::HashMap<Symbol, u32>) {
+        let constants = &self.constants;
+        let index = |name_idx: u32| {
+            constants
+                .get(name_idx as usize)
+                .and_then(Value::as_str)
+                .and_then(|name| index_of.get(&Symbol::intern(name)))
+                .copied()
+        };
+        for op in &mut self.ops {
+            if let OpCode::WrapVarRef {
+                name_idx,
+                slot: NOT_A_LOCAL,
+                upvalue,
+            } = op
+                && let Some(uv) = index(*name_idx)
+            {
+                *upvalue = uv;
+            }
+        }
+        for spec in &mut self.named_arg_specs {
+            let outer = |wrap: &Option<(u32, u32, u32)>| {
+                wrap.filter(|(_, slot, _)| *slot == NOT_A_LOCAL)
+                    .and_then(|(name_idx, ..)| index(name_idx))
+            };
+            if !spec.entries.iter().any(|e| outer(&e.wrap).is_some()) {
+                continue;
+            }
+            for entry in &mut Arc::make_mut(spec).entries {
+                if let Some(uv) = outer(&entry.wrap)
+                    && let Some(wrap) = &mut entry.wrap
+                {
+                    wrap.2 = uv;
+                }
+            }
+        }
     }
 
     /// Whether an op of this code reads the raw container of the captured
@@ -17206,6 +17243,19 @@ pub struct NamedArgsSpec {
     pub keys: Vec<Symbol>,
 }
 
+impl OpCode {
+    /// The [`OpCode::WrapVarRef`] of a variable in `slot`; finalizing the
+    /// chunk gives an outer variable its upvalue index.
+    // Cost: O(1).
+    pub const fn wrap_var_ref(name_idx: u32, slot: u32) -> Self {
+        OpCode::WrapVarRef {
+            name_idx,
+            slot,
+            upvalue: NOT_A_LOCAL,
+        }
+    }
+}
+
 impl NamedArgsSpec {
     /// The spec of a call with no named arguments: what the construction
     /// lane reads for a bare `Class.new` (#22816).
@@ -17234,11 +17284,12 @@ pub struct NamedArgEntry {
     /// The constant-pool index of the key as a `Str` value: a Pair built
     /// from it shares the constant's body instead of copying the string.
     pub key_idx: u32,
-    /// `Some((name_idx, slot))` when the value is a plain variable read whose
+    /// `Some((name_idx, slot, upvalue))` when the value is a plain variable read whose
     /// `WrapVarRef { name_idx, slot }` the site applies only where a Pair is
     /// built (`materialize_named_args`): a lane that binds the value by key
-    /// takes it bare, without the `VarRef` allocation.
-    pub wrap: Option<(u32, u32)>,
+    /// takes it bare, without the `VarRef` allocation. The third number is the
+    /// op's `upvalue`.
+    pub wrap: Option<(u32, u32, u32)>,
     /// The value is a readonly parameter's (`-> $i { C.new(k => $i) }`):
     /// the Pair-building route wraps it in the readonly binding container a
     /// `MakeNamedArg { readonly: true }` would have built.

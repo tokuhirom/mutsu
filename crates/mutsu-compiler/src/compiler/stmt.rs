@@ -2843,10 +2843,8 @@ impl Compiler {
                         // `GetGlobal` would read out of it (#14766).
                         let src_idx = self.code.add_constant(Value::str(src.clone()));
                         self.code.emit(OpCode::GetCallTempRaw(src_idx));
-                        self.code.emit(OpCode::WrapVarRef {
-                            name_idx: src_idx,
-                            slot: u32::MAX,
-                        });
+                        self.code
+                            .emit(OpCode::wrap_var_ref(src_idx, crate::opcode::NOT_A_LOCAL));
                     } else {
                         // An attribute bind must seat the source's own cell
                         // in the instance. An ordinary lexical bind keeps its
