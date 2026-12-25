@@ -27,12 +27,12 @@ impl Interpreter {
                 Some(ValueView::Array(cands, _)) => {
                     for cand in cands.iter() {
                         if let ValueView::Sub(cd) = cand.view() {
-                            units.insert(self.io.unit_of_source(cd.source_file.as_deref()));
+                            units.insert(self.io.unit_of_source_sym(cd.source_file));
                         }
                     }
                 }
                 _ => {
-                    units.insert(self.io.unit_of_source(data.source_file.as_deref()));
+                    units.insert(self.io.unit_of_source_sym(data.source_file));
                 }
             }
         }

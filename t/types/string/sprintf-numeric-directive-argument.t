@@ -52,7 +52,7 @@ is sprintf('%f', <-1/0>), '-Inf', 'and of a negative one';
 is (1, True).fmt('%.1f'), '1.0 1.0', '.fmt converts its items the same way';
 is { a => [1, 2] }.fmt('%s %d'), 'a 2', 'and the value of a pair';
 is (1, (2, True)).fmt('%d'), '1 2 1', 'and nested items';
-throws-like { (1, 3+4i).fmt('%d') }, X::Str::Sprintf::Directives::BadType,
+throws-like { (1, 3+4i).fmt('%d') }, X::AdHoc, message => /^'Directive d not applicable'/,
     '.fmt refuses an item without a number';
 
 # vim: expandtab shiftwidth=4

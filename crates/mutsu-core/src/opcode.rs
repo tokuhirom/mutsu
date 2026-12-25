@@ -3367,8 +3367,10 @@ pub enum OpCode {
     /// Build a Hash from `count` Pair values on the stack (from `%(k=>v, ...)` syntax).
     MakeHashFromPairs(u32),
     /// Create a Capture from `count` items on stack. Pair values become named args,
-    /// non-Pair values become positional args. Slip values are flattened.
-    MakeCapture(u32),
+    /// non-Pair values become positional args. `slips` has bit `i` set when item
+    /// `i` is a `|EXPR`, whose Slip is flattened; one past the 32nd item is
+    /// flattened whatever it is.
+    MakeCapture { count: u32, slips: u32 },
 
     // -- I/O --
     /// The `say` statement. Stack: `[a1, …, an] → []` (`n` = the operand, the
@@ -8058,6 +8060,9 @@ pub struct CompiledTokenDeclPlan {
     /// `regex_captures` instead), so registration runs these chunks and puts
     /// the thunks on the body's regex value. Empty everywhere else.
     pub qq_thunk_chunks: Vec<(Symbol, CompiledDeclExpr)>,
+    /// The declaration's user `is` traits, with their arguments.
+    #[bincode(with_serde)]
+    pub custom_traits: Vec<(String, Option<Expr>)>,
 }
 
 /// Build a [`CompiledTokenDeclPlan`] from a `Stmt::TokenDecl`/`RuleDecl`.
@@ -8091,12 +8096,13 @@ fn build_token_decl_plan(
         } => (name, params, param_defs, body, *multi),
         _ => panic!("build_token_decl_plan expects TokenDecl/RuleDecl"),
     };
-    let (is_export, export_tags, is_our, is_my) = match stmt {
+    let (is_export, export_tags, is_our, is_my, custom_traits) = match stmt {
         Stmt::TokenDecl {
             is_export,
             export_tags,
             is_our,
             is_my,
+            custom_traits,
             ..
         }
         | Stmt::RuleDecl {
@@ -8104,8 +8110,15 @@ fn build_token_decl_plan(
             export_tags,
             is_our,
             is_my,
+            custom_traits,
             ..
-        } => (*is_export, export_tags.clone(), *is_our, *is_my),
+        } => (
+            *is_export,
+            export_tags.clone(),
+            *is_our,
+            *is_my,
+            custom_traits,
+        ),
         _ => unreachable!("build_token_decl_plan expects TokenDecl/RuleDecl"),
     };
     CompiledTokenDeclPlan {
@@ -8121,6 +8134,7 @@ fn build_token_decl_plan(
         is_my,
         regex_captures,
         qq_thunk_chunks: Vec::new(),
+        custom_traits: custom_traits.clone(),
     }
 }
 

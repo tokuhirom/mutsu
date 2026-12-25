@@ -115,14 +115,14 @@ impl Interpreter {
         {
             return Ok(Value::truth(answer));
         }
-        // Helper: check if a value is a regex (for junction collapse decisions)
-        let is_regex_value = |v: &Value| {
-            matches!(
-                v.view(),
-                ValueView::Regex(_)
-                    | ValueView::RegexWithAdverbs { .. }
-                    | ValueView::Routine { is_regex: true, .. }
-            )
+        // A regex with roles matches as the regex, unless a role brought an
+        // `ACCEPTS` of its own.
+        let right = if matches!(right.view(), ValueView::Mixin(..))
+            && !self.types.mixin_composes_method(&right, "ACCEPTS")
+        {
+            right.without_regex_roles()
+        } else {
+            right
         };
         // A junction topic threads first, whatever the matcher is: the matcher
         // junction's `ACCEPTS` binds its topic as `Any`, so
@@ -131,7 +131,7 @@ impl Interpreter {
             // When RHS is a non-junction regex and LHS is a junction,
             // return the Junction of Match/Nil results without collapsing.
             // For all other cases, collapse to Bool.
-            let keep_junction = is_regex_value(&right);
+            let keep_junction = right.is_regex_shape();
             let results: Result<Vec<Value>, RuntimeError> = values
                 .iter()
                 .cloned()
@@ -192,12 +192,7 @@ impl Interpreter {
         // and must be True, not re-primed. So do NOT autoprime here; fall through
         // to `vm_smart_match`, whose `pure_smart_match((_, Whatever)) => true`
         // arm returns True.
-        let is_regex = matches!(
-            right.view(),
-            ValueView::Regex(_)
-                | ValueView::RegexWithAdverbs { .. }
-                | ValueView::Routine { is_regex: true, .. }
-        );
+        let is_regex = right.is_regex_shape();
         let closure_scope = self.install_regex_closure_scope(&right);
         let matched = self.vm_try_smart_match(&left, &right);
         self.uninstall_regex_closure_scope(closure_scope);

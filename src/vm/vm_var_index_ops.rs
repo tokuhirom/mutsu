@@ -980,7 +980,7 @@ impl Interpreter {
         // A type takes its arguments as they are (`R[%h]`).
         if !self.stack.last().is_some_and(Value::is_package_value) {
             index = if is_positional {
-                self.aggregate_index_to_int(index)?
+                self.converted_subscript(index)?
             } else {
                 crate::vm::vm_positional_index_key::hash_key_slice(index)
             };
@@ -1113,6 +1113,16 @@ impl Interpreter {
         // pays one relaxed check.
         if target.is_proxy_value() {
             target = loan_env!(self, auto_fetch_proxy(&target))?;
+        }
+        // A slice by strings (`(^10)["1", "2"]`) names elements by number; an
+        // object's own `AT-POS` is handed the strings as written.
+        if is_positional
+            && matches!(index.view(), ValueView::Array(..))
+            && (target.is_range()
+                || matches!(target.view(), ValueView::Array(..) | ValueView::Seq(..))
+                || Self::is_buf_value(&target))
+        {
+            index = self.positional_index_to_store(index)?;
         }
         // An array with a lazy tail reifies what the subscript reads
         // (ADR-19760); the arms below read the reified `items`.
@@ -1479,7 +1489,7 @@ impl Interpreter {
                     prefix_pulled = true;
                 }
                 None => {
-                    self.reify_seq_body(&body)?;
+                    self.pull_seq_body(&body)?;
                 }
             }
             // `body` is shared by `target` (both alias the same
