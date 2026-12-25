@@ -137,6 +137,8 @@ OVERRIDES: dict[str, str] = {
     # a property of `Hash`/`Array` as containers. The subscripts are only where
     # it becomes visible, so `hash`/`element`/`nested` must not pull these into
     # `collections`; they belong beside the other store-path pins.
+    "hot-code-after-process-flags": "vm",
+    "hot-code-beside-lane-arrays-and-wraps": "vm",
     "hash-element-store-early-lane": "vm/binding",
     "nested-element-store-fast-lane": "vm/binding",
     # ADR-0049's rule at the chained store (#8966): which default a `Nil` store

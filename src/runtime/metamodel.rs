@@ -957,9 +957,13 @@ impl crate::runtime::type_state::TypeState {
         });
         if has_user_find_method {
             crate::runtime::find_method_intercept::note_user_find_method();
-            self.registry_mut()
+            let mut registry = self.registry_mut();
+            registry
                 .class_find_method_how
                 .insert(class_name.to_string(), instance.clone());
+            // `find_method_on` memoizes its answers under this generation, and
+            // so do the call plans that asked it.
+            registry.bump_method_generation();
         }
     }
 

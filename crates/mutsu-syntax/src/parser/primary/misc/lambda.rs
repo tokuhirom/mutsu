@@ -1,3 +1,4 @@
+use super::declaration_scan::body_declares;
 use super::topic_scan::{body_has_placeholder_vars, body_references_topic};
 use super::*;
 use crate::ast::{Expr, make_anon_sub};
@@ -743,7 +744,8 @@ fn parse_block_body_with_sigilless<'a>(
 ///
 /// Heuristic: if we see `ident =>`, `"str" =>`, `'str' =>` or a leading
 /// `%hash`, it is a hash. Placeholder variables (`$^x`, `@^x`, `%^x`) and a
-/// reference to the topic force it back to a block.
+/// reference to the topic force it back to a block, and so does a variable
+/// declared in the braces.
 fn body_is_hash_composer(input: &str) -> bool {
     // Check the block's topic references before the structural hash probe.
     // `is_hash_literal_start` may parse an arbitrary expression to distinguish
@@ -752,6 +754,7 @@ fn body_is_hash_composer(input: &str) -> bool {
     // wrong state-bearing AST before the real block scope is pushed.
     !body_has_placeholder_vars(input)
         && !body_references_topic(input)
+        && !body_declares(input)
         && is_hash_literal_start(input)
 }
 

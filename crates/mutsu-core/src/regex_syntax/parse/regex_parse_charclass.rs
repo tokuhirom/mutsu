@@ -1199,7 +1199,13 @@ impl RegexParser<'_> {
                 let class_end = Self::find_combined_class_part_end(remaining);
                 let class_name = remaining[..class_end].trim();
                 remaining = remaining[class_end..].trim_start();
-                if let Some(prop) = class_name.strip_prefix(':') {
+                let computed = class_name
+                    .strip_prefix(':')
+                    .filter(|_| adding)
+                    .and_then(|prop| self.property_expression_pattern(prop, false, mode));
+                if let Some(pattern) = computed {
+                    inline_branches.push(pattern);
+                } else if let Some(prop) = class_name.strip_prefix(':') {
                     let item = ClassItem::UnicodePropItem {
                         name: prop.to_string(),
                         negated: false,

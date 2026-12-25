@@ -113,8 +113,7 @@ impl Interpreter {
     // Cost: O(1) for the scope that asked last; otherwise O(c), c = candidates.
     fn imported_proto_family_name(&mut self, name: Symbol, data: &Gc<SubData>) -> Option<Symbol> {
         if !crate::runtime::imported_multi_cache::enabled()
-            || crate::value::RoutineCell::any_wrapped()
-            || crate::value::RoutineCell::any_composed()
+            || Self::imported_family_changed(data)
             || self.in_lvalue_assignment
             || !self.dispatch.grown_family_dispatch.is_empty()
             || data.routine_cell.has_added_dispatchees()

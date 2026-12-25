@@ -103,6 +103,7 @@ pub(crate) mod seq_helpers;
 mod sequence;
 mod sequence_chain;
 mod sequence_enum;
+mod sequence_exact;
 mod sequence_closure_call;
 mod sequence_gen_run;
 mod sequence_objects;

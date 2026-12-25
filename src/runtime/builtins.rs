@@ -272,6 +272,7 @@ impl Interpreter {
         mut args: Vec<Value>,
         fallback: Option<&crate::runtime::call_site::CallSite>,
     ) -> Result<Value, RuntimeError> {
+        self.settle_item_list_args(&mut args)?;
         // A plain gather argument is read the way Rakudo's routine reads it:
         // streamed, consumed or cached (ADR-11678 §8).
         if Self::has_builtin_seq_read(&args) {
@@ -676,7 +677,7 @@ impl Interpreter {
             "pairs" => self.builtin_pairs(&args),
             // sign removed (Category A dedup): native_function_1arg "sign"
             // (src/builtins/functions.rs) is authoritative via call_function_fallback.
-            "val" => Ok(super::builtins_collection::builtin_val(&args)),
+            "val" => self.builtin_val_routine(&args),
             "min" => self.builtin_min(&args),
             "max" => self.builtin_max(&args),
             "minmax" => self.builtin_minmax(&args),

@@ -8,6 +8,7 @@
 mod anon_decl;
 mod anon_package;
 mod colonpair;
+mod declaration_scan;
 mod hash;
 mod lambda;
 #[cfg(test)]
