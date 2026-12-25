@@ -404,14 +404,6 @@ thread_local! {
     static EMPTY_MULTI_CANDIDATES: super::MultiCandidateList = Arc::new(Vec::new());
 }
 
-/// A class-level (`my $.x` / `our $.x`) attribute as a role declares it.
-#[derive(Debug, Clone)]
-pub(crate) struct RoleClassAttr {
-    pub(crate) default: Option<crate::opcode::DeclTraitArg>,
-    pub(crate) sigil: char,
-    pub(crate) type_constraint: Option<String>,
-}
-
 impl MultiRemaining {
     /// A chain with nowhere to defer to: still a dispatcher (so `nextsame` is
     /// legal and Nil-valued), just with no next candidate.

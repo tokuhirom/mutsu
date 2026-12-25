@@ -88,7 +88,7 @@ impl Interpreter {
         }
     }
 
-    pub(super) fn regex_match_text(&mut self, left: &Value) -> String {
+    pub(in crate::runtime) fn regex_match_text(&mut self, left: &Value) -> String {
         if let ValueView::Package(name) = left.view() {
             let cn = name.resolve();
             if self.has_user_method(&cn, "Str")
@@ -316,7 +316,7 @@ impl Interpreter {
     ) -> Result<bool, RuntimeError> {
         let mut err = None;
         let matched = self.smart_match_into(left, right, &mut err);
-        match err {
+        match err.or_else(|| crate::runtime::runtime_init::regex_match_error(right)) {
             Some(e) => Err(e),
             None => Ok(matched),
         }
@@ -769,6 +769,9 @@ impl Interpreter {
                     captured_regex,
                 },
             ) => {
+                if let Some(answer) = self.match_through_wrappers(left, right) {
+                    return self.match_answer_truth(answer, err);
+                }
                 // A `&NAME` reference resolved at reference-creation time to a
                 // direct pointer to its own declaration's (closure-captured)
                 // regex value (#8680) -- use it directly rather than

@@ -692,13 +692,9 @@ impl Interpreter {
         }
     }
 
-    pub(super) fn vm_smart_match(&mut self, left: &Value, right: &Value) -> bool {
-        self.vm_smart_match_into(left, right, &mut None)
-    }
-
-    /// [`Self::vm_smart_match`] reporting an exception raised while matching
-    /// (see [`Interpreter::try_smart_match`]).
-    // Cost: as `vm_smart_match`.
+    /// Whether `left ~~ right`, or the exception raised while matching (see
+    /// [`Interpreter::try_smart_match`]).
+    // Cost: as `vm_smart_match_into`.
     pub(super) fn vm_try_smart_match(
         &mut self,
         left: &Value,
@@ -706,13 +702,13 @@ impl Interpreter {
     ) -> Result<bool, crate::value::RuntimeError> {
         let mut err = None;
         let matched = self.vm_smart_match_into(left, right, &mut err);
-        match err {
+        match err.or_else(|| crate::runtime::runtime_init::regex_match_error(right)) {
             Some(e) => Err(e),
             None => Ok(matched),
         }
     }
 
-    /// [`Self::vm_smart_match`], leaving the first exception raised while
+    /// [`Self::vm_try_smart_match`], leaving the first exception raised while
     /// matching in `err`.
     fn vm_smart_match_into(
         &mut self,

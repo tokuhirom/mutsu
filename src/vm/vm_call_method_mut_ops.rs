@@ -132,6 +132,7 @@ impl Interpreter {
         call_args.extend(args);
         let site = super::vm_closure_dispatch::TopicArgSite {
             written_call: true,
+            value_decides: true,
             bare_slurpy,
             ..Default::default()
         };
@@ -829,7 +830,7 @@ impl Interpreter {
         crate::vm::vm_render_guards::metarole_render_failure(method, &target)?;
         if super::vm_render_guards::renders_itemized_raku(method, &target) {
             let rendered = self
-                .raku_repr_with_dispatch(&target)
+                .raku_repr_with_dispatch(&target)?
                 .unwrap_or_else(|| crate::builtins::methods_0arg::raku_repr::raku_value(&target));
             self.stack.push(Value::str(rendered));
             return Ok(());

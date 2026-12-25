@@ -292,7 +292,10 @@ impl Interpreter {
                             if Self::is_buf_value(arg) {
                                 out.extend(self.io.supply_chunk_to_bytes(arg, "utf-8"));
                             } else {
-                                out.extend(loan_env!(self, render_str_value(arg)).into_bytes());
+                                match self.render_str_value_checked(arg) {
+                                    Ok(text) => out.extend(text.into_bytes()),
+                                    Err(e) => return Some(Err(e)),
+                                }
                             }
                         }
                         return Some(self.call_user_io_write(target, out).map(|_| Value::TRUE));
@@ -316,14 +319,20 @@ impl Interpreter {
                     "print" => {
                         let mut c = String::new();
                         for arg in args {
-                            c.push_str(&loan_env!(self, render_str_value(arg)));
+                            match self.render_str_value_checked(arg) {
+                                Ok(text) => c.push_str(&text),
+                                Err(e) => return Some(Err(e)),
+                            }
                         }
                         (c, false)
                     }
                     "put" => {
                         let mut c = String::new();
                         for arg in args {
-                            c.push_str(&loan_env!(self, render_str_value(arg)));
+                            match self.render_str_value_checked(arg) {
+                                Ok(text) => c.push_str(&text),
+                                Err(e) => return Some(Err(e)),
+                            }
                         }
                         (c, true)
                     }

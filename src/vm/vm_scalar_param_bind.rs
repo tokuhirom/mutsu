@@ -23,23 +23,6 @@ pub(crate) use crate::param_bind_shape::{
     ScalarParamBind, nominal_base, nominal_type_skips_item_wrap,
 };
 
-/// The value a read-only `Alias` binding cell holds (a parameter returned
-/// bare, `OpCode::ReadonlyParamCell`), or `None` for any other value. Such a
-/// cell refuses every store, so reading it once at bind time and reading it
-/// at every use see the same value.
-// Cost: O(1).
-#[inline]
-fn readonly_cell_value(val: &Value) -> Option<Value> {
-    match val.view() {
-        ValueView::ContainerRef(cell)
-            if cell.readonly_kind() == Some(crate::ast::ReadonlyKind::Alias) =>
-        {
-            Some(cell.load())
-        }
-        _ => None,
-    }
-}
-
 impl Interpreter {
     /// Apply `pd`'s [`ScalarParamBind`] to an argument bound to it.
     ///
@@ -252,6 +235,26 @@ impl Interpreter {
     }
 }
 
+/// What a read-only `$` parameter binds of `argument`: the value its container
+/// holds now. rakudo binds a fresh read-only container, so a later write to the
+/// argument's own does not show in the parameter (#17094, #20099). The itemized
+/// cell of an `@`- or `%`-sourced argument is kept, as is a cell over a `Proxy`.
+// Cost: O(1).
+#[inline]
+pub(crate) fn bound_argument_value(argument: Value) -> Value {
+    if !argument.is_container_ref() {
+        return argument;
+    }
+    let held = argument.deref_container();
+    let shared_aggregate = argument.container_ref_is_itemized()
+        && matches!(held.view(), ValueView::Array(..) | ValueView::Hash(_));
+    if shared_aggregate || held.is_container_ref() || held.is_proxy_value() {
+        argument
+    } else {
+        held
+    }
+}
+
 #[inline]
 pub(crate) fn apply_scalar_param_bind(mode: ScalarParamBind, val: Value) -> Value {
     // Binding a Raku parameter hllizes a raw collection or BOOT scalar box
@@ -263,19 +266,11 @@ pub(crate) fn apply_scalar_param_bind(mode: ScalarParamBind, val: Value) -> Valu
         val
     };
     match mode {
-        // A read-only Scalar argument (another routine's parameter
-        // returned bare, #17094) holds a value nothing can change: the
-        // parameter gets that value in its own item, as rakudo binds a
-        // fresh read-only container, rather than reading every use
-        // through the caller's cell (#20099).
         ScalarParamBind::Itemize | ScalarParamBind::Nominal if val.is_container_ref() => {
-            match readonly_cell_value(&val) {
-                Some(inner) => crate::runtime::Interpreter::itemize_scalar_store_value(inner),
-                None => crate::runtime::Interpreter::itemize_scalar_store_value(val),
-            }
+            crate::runtime::Interpreter::itemize_scalar_store_value(bound_argument_value(val))
         }
         // An unresolved user nominal type keeps the wrap.
-        ScalarParamBind::Itemize | ScalarParamBind::Nominal => {
+        ScalarParamBind::Itemize | ScalarParamBind::ItemizeInPlace | ScalarParamBind::Nominal => {
             crate::runtime::Interpreter::itemize_scalar_store_value(val)
         }
         ScalarParamBind::Keep => val,
@@ -302,9 +297,10 @@ pub(crate) fn apply_scalar_param_bind(mode: ScalarParamBind, val: Value) -> Valu
 pub(crate) fn readonly_kind_for_bind(mode: ScalarParamBind) -> crate::ast::ReadonlyKind {
     match mode {
         ScalarParamBind::Decont => crate::ast::ReadonlyKind::Immutable,
-        ScalarParamBind::Itemize | ScalarParamBind::Keep | ScalarParamBind::Nominal => {
-            crate::ast::ReadonlyKind::Alias
-        }
+        ScalarParamBind::Itemize
+        | ScalarParamBind::ItemizeInPlace
+        | ScalarParamBind::Keep
+        | ScalarParamBind::Nominal => crate::ast::ReadonlyKind::Alias,
     }
 }
 

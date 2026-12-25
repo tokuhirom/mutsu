@@ -7,9 +7,11 @@ use crate::parser::helpers::parenthesized;
 use crate::parser::parse_result::{PError, PResult};
 use crate::symbol::Symbol;
 
-/// Validate a regex pattern at parse time, converting any ParseFailure to PError.
-pub(super) fn validate_regex_pattern_or_perror(pattern: &str) -> Result<(), PError> {
-    crate::parse_hooks::validate_regex(pattern).map_err(PError::from_runtime)
+/// Validate a regex pattern at parse time, converting any ParseFailure to a
+/// PError at `at`, the rest of the unit from the pattern on.
+pub(super) fn validate_regex_pattern_or_perror(pattern: &str, at: &str) -> Result<(), PError> {
+    crate::parse_hooks::validate_regex(pattern)
+        .map_err(|error| PError::from_runtime(error).or_at(at))
 }
 
 /// `construct` does not take `adverb`.
