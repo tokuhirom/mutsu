@@ -280,7 +280,7 @@ fn with_feed(input: &str, stmt: Stmt) -> PResult<'_, Stmt> {
             Ok((rest, Stmt::Expr(expr)))
         }
         // `take 1, 2 ==> f()`: the call as an expression, whose value is fed.
-        Stmt::Take(value, false) | Stmt::Die(value) | Stmt::Fail(value) => {
+        Stmt::Take(value, crate::ast::TakeKind::Take) | Stmt::Die(value) | Stmt::Fail(value) => {
             let args = match value {
                 Expr::ArrayLiteral(items) => items,
                 other => vec![other],
