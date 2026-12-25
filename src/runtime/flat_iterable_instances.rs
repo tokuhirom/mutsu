@@ -264,7 +264,7 @@ impl Interpreter {
         let Some(limit) = max_produced else {
             for item in items.slice(start, end) {
                 out.consumed += 1;
-                self.flat_one_into(&item, &mut out.produced)?;
+                self.flat_one_into(&item, out)?;
             }
             return Ok(());
         };
@@ -275,7 +275,7 @@ impl Interpreter {
             };
             pos += 1;
             out.consumed += 1;
-            self.flat_one_into(&item, &mut out.produced)?;
+            self.flat_one_into(&item, out)?;
         }
         Ok(())
     }
@@ -283,7 +283,20 @@ impl Interpreter {
     /// Append what one element of a flattened `List` contributes to `out`.
     // Cost: O(t), t = nodes under `item`, plus the `iterator` of each
     // `Iterable` instance among them.
-    fn flat_one_into(&mut self, item: &Value, out: &mut Vec<Value>) -> Result<(), RuntimeError> {
+    fn flat_one_into(
+        &mut self,
+        item: &Value,
+        out: &mut crate::value::PullOut,
+    ) -> Result<(), RuntimeError> {
+        if out.reads_values
+            && let ValueView::Seq(body) = item.view()
+            && !body.is_cached()
+            && !item.is_unread_list()
+            && (body.is_map_grep_source() || body.is_gather_source())
+        {
+            self.pull_seq_values(&body)?;
+        }
+        let out = &mut out.produced;
         if item.is_scalar_leaf() {
             out.push(item.clone());
             return Ok(());

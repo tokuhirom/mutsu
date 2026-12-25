@@ -341,7 +341,7 @@ fn hash_hole(data: &HashData) -> Value {
         .as_ref()
         .map(|d| (**d).clone())
         .unwrap_or_else(|| match data.value_type.as_deref() {
-            Some(ty) => Value::Package(crate::symbol::Symbol::intern(ty)),
+            Some(ty) => super::missing_param::hole_type_object(data.declared_type.as_deref(), ty),
             None => Value::Package(crate::symbol::wk::any()),
         })
 }

@@ -56,8 +56,8 @@ mod raw;
 mod slice;
 pub use hyper::{buf_from_hyper_results, buf_hyper_operand, buf_hyper_result};
 pub use inplace::{
-    buf_storage_as, buf_target, install_empty_storage, pop_buf_elem, set_buf_elem, shift_buf_elem,
-    with_buf_storage_mut,
+    buf_storage_as, buf_target, empty_storage, install_empty_storage, pop_buf_elem, put_address,
+    put_storage, set_buf_elem, shift_buf_elem, takes_address_in_place, with_buf_storage_mut,
 };
 pub use raw::{read_raw_elem, write_raw_elem};
 pub use slice::buf_slice;

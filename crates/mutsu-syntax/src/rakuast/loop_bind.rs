@@ -18,6 +18,10 @@ pub fn loop_pointy_clause(
     is_until: bool,
     label: Option<String>,
 ) -> Result<Stmt, ParseFailure> {
+    let (defs, body) = match defs {
+        Some(defs) if takes_no_positional(&defs) => (None, call_pointy(defs, body, Vec::new())),
+        defs => (defs, body),
+    };
     // The compiler binds a placeholder that is only read to the condition.
     let defs = defs.filter(|defs| match defs.as_slice() {
         [def] => !def.name.starts_with('^') || writes_readonly_param(def, &body),
@@ -31,7 +35,7 @@ pub fn loop_pointy_clause(
         _ => defs.len() > 1,
     }) {
         let tmp = format!("mutsu-while-arg-{}", next_call_arg());
-        let body = call_pointy(defs.clone(), body, Expr::Var(tmp.clone()));
+        let body = call_pointy(defs.clone(), body, vec![Expr::Var(tmp.clone())]);
         // Bound, not assigned: a List a slurpy collects is not itemized.
         let mut param = super::lower::positional_param(&tmp);
         param.traits.push("rw".to_string());
@@ -44,6 +48,29 @@ pub fn loop_pointy_clause(
         is_until,
         label,
     ))
+}
+
+/// Whether a block with the parameters `defs` takes no positional argument:
+/// a statement that would hand it a value calls it without one, and only a
+/// `for` or a `given` passes it all the same.
+// Cost: O(p), p = parameters.
+pub(super) fn takes_no_positional(defs: &[ParamDef]) -> bool {
+    !defs.is_empty()
+        && defs
+            .iter()
+            .all(|p| p.named || (p.name.starts_with('%') && (p.slurpy || p.double_slurpy)))
+}
+
+/// The hidden parameter and the body a `repeat` loop runs a block with
+/// several parameters by: a call of the block with the loop's value.
+// Cost: O(p), p = parameters (the body is moved).
+pub(super) fn repeat_call(defs: Vec<ParamDef>, body: Vec<Stmt>) -> (Option<String>, Vec<Stmt>) {
+    if takes_no_positional(&defs) {
+        return (None, call_pointy(defs, body, Vec::new()));
+    }
+    let tmp = format!("mutsu-while-arg-{}", next_call_arg());
+    let body = call_pointy(defs, body, vec![Expr::Var(tmp.clone())]);
+    (Some(tmp), body)
 }
 
 /// Whether `def` collects the value it is passed, which only the signature
@@ -77,13 +104,19 @@ pub(super) fn repeat_pointy_body(
     match def {
         Some(def) if collects(&def) || writes_readonly_param(&def, &body) => {
             let tmp = format!("mutsu-while-arg-{}", next_call_arg());
-            let body = call_pointy(vec![def], body, Expr::Var(tmp.clone()));
+            let body = call_pointy(vec![def], body, vec![Expr::Var(tmp.clone())]);
             (Some(tmp), body)
         }
         // A plain scalar is the body's own lexical, declared from a hidden
         // one: the loop's condition and whatever follows the loop see an
         // enclosing variable of that name (#23436).
-        Some(def) if !def.sigilless && is_plain_scalar_param(&def) => {
+        Some(def) if def.sigilless => {
+            let tmp = format!("mutsu-repeat-raw-{}", next_call_arg());
+            let mut body = body;
+            body.insert(0, sigilless_bind(&def.name, &tmp));
+            (Some(tmp), body)
+        }
+        Some(def) if is_plain_scalar_param(&def) => {
             let tmp = format!("mutsu-while-arg-{}", next_call_arg());
             let mut own = Vec::with_capacity(body.len() + 1);
             own.push(simple_pointy_bind(
@@ -111,10 +144,10 @@ fn next_call_arg() -> usize {
     COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
-/// `body` as a pointy block with `defs`, called with `arg`: a control block
+/// `body` as a pointy block with `defs`, called with `args`: a control block
 /// whose signature has more than the one parameter the statement binds.
 // Cost: O(p), p = parameters (the parts are moved).
-pub(super) fn call_pointy(mut defs: Vec<ParamDef>, body: Vec<Stmt>, arg: Expr) -> Vec<Stmt> {
+pub(super) fn call_pointy(mut defs: Vec<ParamDef>, body: Vec<Stmt>, args: Vec<Expr>) -> Vec<Stmt> {
     // The parameters are written ones, not the `@_` of a block without a
     // signature.
     for def in &mut defs {
@@ -132,7 +165,7 @@ pub(super) fn call_pointy(mut defs: Vec<ParamDef>, body: Vec<Stmt>, arg: Expr) -
             is_whatever_code: false,
             declarator: crate::ast::RoutineDeclarator::PointyBlock,
         }),
-        args: vec![arg],
+        args,
     })]
 }
 
@@ -219,11 +252,12 @@ fn expand_loop(
             expr: Box::new(cond),
             // An `is rw` (or `<->`) parameter binds the condition's container,
             // so writing it writes the source (#20643).
+            // So does a sigilless one, which takes a value without itemizing it.
             is_bind: aggregate_tmp.is_some()
-                || (sigilless_tmp.is_none()
-                    && param_def
-                        .as_ref()
-                        .is_some_and(|def| def.traits.iter().any(|t| t == "rw"))),
+                || sigilless_tmp.is_some()
+                || param_def
+                    .as_ref()
+                    .is_some_and(|def| def.traits.iter().any(|t| t == "rw")),
         }
     } else {
         cond
@@ -291,7 +325,7 @@ fn expand_loop(
     )
 }
 
-/// The name of the scalar temporary a `while`/`until COND -> \r` loop assigns
+/// The name of the scalar temporary a `while`/`until COND -> \r` loop binds
 /// its condition to, when the parameter is sigilless; the body then starts
 /// with the per-iteration binding `my \r = $tmp`. `None` for any other
 /// parameter, which the loop assigns directly.
@@ -302,9 +336,29 @@ fn sigilless_loop_tmp(
     body: &mut Vec<Stmt>,
 ) -> Option<String> {
     let param = param_binding.as_ref().filter(|_| sigilless)?;
-    let tmp = "mutsu-while-cond".to_string();
-    body.insert(0, simple_pointy_bind(param, &Expr::Var(tmp.clone()), true));
+    // A name of its own: a nested loop binds its own condition.
+    let tmp = format!("mutsu-while-arg-{}", next_call_arg());
+    body.insert(0, sigilless_bind(param, &tmp));
     Some(tmp)
+}
+
+/// `my \param := $tmp`: a sigilless loop parameter is the condition's
+/// container, so assigning it writes the source.
+// Cost: O(|param| + |tmp|).
+fn sigilless_bind(param: &str, tmp: &str) -> Stmt {
+    let mut decl = simple_pointy_bind(param, &Expr::Var(tmp.to_string()), true);
+    if let Stmt::VarDecl {
+        marks,
+        has_initializer,
+        ..
+    } = &mut decl
+    {
+        marks.term = crate::ast::var_marks::TermMark::Bound;
+        marks.sigilless_decl = true;
+        marks.pointy_param = false;
+        *has_initializer = true;
+    }
+    crate::ast::var_marks::bound_decl_group(decl)
 }
 
 /// The `init`/`step` pair a `repeat while/until COND -> $param { }` loop keeps

@@ -181,6 +181,17 @@ impl Compiler {
             self.emit_too_few_positionals_die(phs.len(), supplied_n);
             return true;
         }
+        // No construct passes a named argument.
+        let named = crate::ast::collect_placeholders_shallow(body)
+            .into_iter()
+            .find_map(|name| {
+                let name = name.trim_start_matches(['@', '%', '&']);
+                name.strip_prefix(':').map(str::to_string)
+            });
+        if let Some(named) = named {
+            self.emit_die_text(format!("Required named parameter '{named}' not passed"));
+            return true;
+        }
         false
     }
 
@@ -250,6 +261,12 @@ impl Compiler {
             if expected == 1 { "" } else { "s" },
             got
         );
+        self.emit_die_text(msg);
+    }
+
+    /// Emit the death with the message `msg`.
+    // Cost: O(|msg|).
+    fn emit_die_text(&mut self, msg: String) {
         let idx = self.code.add_constant(Value::str(msg));
         self.code.emit(OpCode::LoadConst(idx));
         self.code.emit(OpCode::Die {

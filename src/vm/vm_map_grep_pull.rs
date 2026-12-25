@@ -74,18 +74,59 @@ impl Interpreter {
                 .pull_map_grep_chain_into(&mut source, usize::MAX, out)
                 .map(|_| ());
         }
-        self.run_map_grep_chunk(
-            func,
-            *fatal,
-            mode,
-            &mut plan,
-            items,
-            *pos,
-            items.len(),
-            None,
-            out,
-        )
-        .map(|_| ())
+        let mut at = *pos;
+        loop {
+            let produced = out.produced.len();
+            let last = self.pull_chunk_step(
+                func,
+                *fatal,
+                mode,
+                &mut plan,
+                items,
+                &mut at,
+                items.len(),
+                None,
+                out,
+            )?;
+            // The loop stopped at a `Proxy`: read it before the callback runs
+            // again (#24237).
+            if !self.fetch_produced_proxies(out, produced)? || last {
+                return Ok(());
+            }
+            if at >= items.len() {
+                // It stopped on the last element, so `LAST` is still due.
+                if plan.last_phaser_due() {
+                    let end = items.len();
+                    self.pull_chunk_step(
+                        func, *fatal, mode, &mut plan, items, &mut at, end, None, out,
+                    )?;
+                }
+                return Ok(());
+            }
+        }
+    }
+
+    /// FETCH the `Proxy` objects a pull for a consumer that reads values
+    /// produced since `produced_base`. Whether there was one.
+    // Cost: O(1) for a consumer that does not; else O(e), e = the elements
+    // produced since, plus the FETCH bodies' own work.
+    pub(super) fn fetch_produced_proxies(
+        &mut self,
+        out: &mut PullOut,
+        produced_base: usize,
+    ) -> Result<bool, RuntimeError> {
+        if !out.reads_values {
+            return Ok(false);
+        }
+        let mut fetched = false;
+        for at in produced_base..out.produced.len() {
+            if out.produced[at].holds_proxy() {
+                let proxy = out.produced[at].deref_container();
+                out.produced[at] = self.fetch_proxy_for_store(proxy)?;
+                fetched = true;
+            }
+        }
+        Ok(fetched)
     }
 
     /// [`Self::pull_map_grep_rest`] for a source that stays in use afterwards
@@ -670,13 +711,15 @@ impl Interpreter {
         if native_candidate
             && !self.native_lever_a_user_override_sym(&source, crate::symbol::wk::map())
             && let Some(args) = func.clone().map(|f| vec![f])
-            && let Some(native) = self.try_native_rw_map_over(&source, &args, start..native_end)
+            && let Some(native) =
+                self.try_native_rw_map_over(&source, &args, start..native_end, out.reads_values)
         {
             let (result_items, source_after) = native?;
+            let taken = source_after.len();
             let array = live.array_or(&source);
             let source_after = self.checked_map_writes(&array, source_after)?;
             self.publish_rw_map_writeback(&array, source_after, start);
-            out.consumed += native_end - start;
+            out.consumed += taken;
             out.produced.extend(result_items);
             return Ok(());
         }
