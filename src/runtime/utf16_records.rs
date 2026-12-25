@@ -63,8 +63,11 @@ pub(super) fn read(
             }
         },
     };
+    // As in rakudo, the decoder of UTF-16 keeps a CR-LF as the two characters
+    // it is: `\n` ends a line, and `\r` stays in it.
     let separators: Vec<Vec<u8>> = line_separators
         .iter()
+        .filter(|sep| !sep.ends_with(b"\r\n"))
         .map(|sep| {
             String::from_utf8_lossy(sep)
                 .encode_utf16()
@@ -107,6 +110,6 @@ pub(super) fn read(
         .collect::<Result<String, _>>()
         .map_err(|_| RuntimeError::new("Malformed UTF-16; unpaired surrogate"))?;
     Ok(Some(crate::grapheme_break::escape_literal_marker_owned(
-        crate::builtins::nfc(crate::runtime::utils::translate_nl_in(text)),
+        crate::builtins::nfc(text),
     )))
 }
