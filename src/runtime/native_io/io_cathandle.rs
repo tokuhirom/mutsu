@@ -1201,15 +1201,18 @@ impl Interpreter {
                     parts.join(", ")
                 ))
             }
-            // Text output is `IO::Handle`'s, whose own handle was never opened.
-            "print" | "put" | "say" => return Err(RuntimeError::io_closed(method)),
+            // Text output is `IO::Handle`'s, whose own handle was never opened;
+            // without an argument it is the cat's own, below.
+            "print" | "put" | "say" if !args.is_empty() => {
+                return Err(RuntimeError::io_closed(method));
+            }
             // A string goes through `print`, a `Blob` through `WRITE`.
             "spurt" if !args.first().is_some_and(Self::is_buf_value) => {
                 return Err(RuntimeError::io_closed("print"));
             }
             // Write and low-level byte methods are not implemented on a read-only
             // cat handle; rakudo raises X::NYI for each.
-            "flush" | "out-buffer" | "printf" | "print-nl" | "write"
+            "flush" | "out-buffer" | "print" | "put" | "say" | "printf" | "print-nl" | "write"
             | "WRITE" | "READ" | "EOF" | "spurt" => {
                 let feature = if method == "spurt" { "WRITE" } else { method }.to_string();
                 let mut ex_attrs = HashMap::new();

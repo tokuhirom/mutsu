@@ -115,6 +115,7 @@ subtest 'gist and raku' => {
 subtest 'IO::CatHandle' => {
     my $cat = IO::CatHandle.new($file);
     is error({ $cat.say("x") })[1], "Cannot do 'say' on a closed handle", 'say';
+    is error({ $cat.say })[0], 'X::NYI', 'say without an argument';
     is-deeply $cat.seek(1), True, 'seek';
     is $cat.nl-out, "\n", 'nl-out';
     is error({ IO::CatHandle.new($file, :bin).get })[1],
