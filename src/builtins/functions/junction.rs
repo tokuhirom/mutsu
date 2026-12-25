@@ -51,5 +51,7 @@ pub(crate) fn build_junction(name: &str, args: Vec<Value>) -> Value {
         }
         flat
     };
+    // The eigenstates are values, not the containers they came in.
+    let elems = elems.into_iter().map(Value::deitemize_element).collect();
     Value::junction(kind, elems)
 }

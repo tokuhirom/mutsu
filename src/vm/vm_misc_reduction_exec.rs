@@ -364,6 +364,7 @@ impl Interpreter {
             _ => None,
         };
         if let Some(kind) = junction_kind {
+            let list: Vec<Value> = list.iter().map(|v| v.clone().deitemize_element()).collect();
             if scan && !list.is_empty() {
                 let prefixes = (1..=list.len())
                     .map(|n| Value::junction(kind, list[..n].to_vec()))
