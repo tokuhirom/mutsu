@@ -353,6 +353,13 @@ pub(super) static ROWS: &[MethodRow] = &[
     ),
     row!(
         "Metamodel::ClassHOW",
+        "is-implementation-detail",
+        1,
+        true,
+        |interp, _target, args, _named| Some(interp.mop_is_implementation_detail(args.to_vec()))
+    ),
+    row!(
+        "Metamodel::ClassHOW",
         "hides",
         1,
         true,
