@@ -27,6 +27,7 @@
 
 use super::vm_method_kernel_value::NumCmp;
 use super::vm_spec_body_finish::{ops_have_calls, patch_jumps, spec_return_of};
+use super::vm_spec_body_given::{SpecGiven, given_shape};
 use super::vm_spec_body_kinds::{is_guard, ops_are_leaf};
 use super::vm_spec_body_loop::{
     LoopShape, LoopSource, MAX_SPEC_LOOPS, SpecLoop, close_loop, for_loop_shape,
@@ -109,8 +110,21 @@ impl SpecBody {
         let mut hashes: Vec<u32> = Vec::new();
         let mut seeds: Vec<(u8, u16)> = Vec::new();
         let mut stored_seeds: u16 = 0;
+        let mut givens: Vec<SpecGiven> = Vec::new();
+        // The last of `givens` is being compiled.
+        let mut in_given = false;
         let mut i = 0usize;
         while i < n {
+            // The end of a `do given`: its `default` clause falls through
+            // with the topic below its value.
+            if in_given && givens.last()?.end == i {
+                in_given = false;
+                if live {
+                    ops.push(SOp::Nip);
+                    src_ip.push(u16::try_from(i).ok()?);
+                    depth = depth.checked_sub(1)?;
+                }
+            }
             start_of[i] = Some(u16::try_from(ops.len()).ok()?);
             let at = u16::try_from(i).ok()?;
             if !super::vm_method_kernel_stack::join_depths(&mut at_target, i, &mut depth, &mut live)
@@ -155,6 +169,46 @@ impl SpecBody {
             let mut deopt_skip = 0usize;
             let s = match op {
                 _ if let Some(k) = fused => SOp::MatchValue(k),
+                // `do given $x { when T { ... } ... }` (`vm_spec_body_given`).
+                OpCode::TagContainerRef(..) | OpCode::DoGivenExpr { .. }
+                    if !in_given
+                        && open_loop.is_none()
+                        && let Some(given) = given_shape(body, i, depth)
+                        && !at_target.iter().any(|(t, _)| *t > i && *t < given.end) =>
+                {
+                    i = given.at + 1;
+                    givens.push(given);
+                    in_given = true;
+                    continue;
+                }
+                OpCode::Default { .. } if in_given && givens.last()?.default_at(i) => {
+                    i += 1;
+                    continue;
+                }
+                OpCode::GetBareWord(..) | OpCode::LexImportCall { .. }
+                    if in_given && let Some(clause) = givens.last()?.when_at(i) =>
+                {
+                    let memo = super::vm_spec_body_typed::next_type_memo(&mut memos)?;
+                    ops.push(SOp::Dup);
+                    ops.push(SOp::TypeMatch {
+                        at,
+                        negate: false,
+                        memo,
+                    });
+                    src_ip.extend([at, at]);
+                    depth += 1;
+                    max_depth = max_depth.max(depth);
+                    jumps.push((ops.len(), clause.to + 1));
+                    width = clause.from - i;
+                    SOp::JumpIfFalse(0)
+                }
+                OpCode::Pop if in_given && givens.last()?.when_ends_at(i) => {
+                    ops.push(SOp::Nip);
+                    src_ip.push(at);
+                    depth = depth.checked_sub(1)?;
+                    jumps.push((ops.len(), givens.last()?.end));
+                    SOp::Jump(0)
+                }
                 // The block-entry registration of a later `my T $x` that this
                 // body declares itself (`local_decl`): only a by-name reader
                 // could see it, and a frame that continues the body registers
@@ -754,10 +808,19 @@ impl SpecBody {
                 _ => false,
             };
         let leaf = ops_are_leaf(&ops);
+        let lazy_frame = super::vm_spec_body_kinds::frame_can_wait(&ops);
         let match_nums = super::vm_spec_body_typed::match_nums_of(body, &ops)?;
+        for given in &mut givens {
+            given.place(&start_of);
+        }
+        static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+        let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Some(SpecBody {
+            id,
             returns_self,
             leaf,
+            lazy_frame,
+            light_misses: AtomicU32::new(0),
             ops: ops.into_boxed_slice(),
             entry_tuple: args
                 .iter()
@@ -795,6 +858,7 @@ impl SpecBody {
                 .fold(0u16, |m, k| m | (1 << k)),
             seeds: seeds.into_boxed_slice(),
             stored_seeds,
+            givens: givens.into_boxed_slice(),
         })
     }
 

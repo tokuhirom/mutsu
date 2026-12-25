@@ -196,6 +196,10 @@ impl Interpreter {
         if !crate::runtime::types::value_is_defined(&target) {
             return Ok(Value::NIL);
         }
+        // A Set, a Bag or a Mix is one value: the callable is called with it.
+        if target.is_quanthash() {
+            return self.call_sub_value(callable, vec![target]);
+        }
         // `@array.reduce(&[=:=])`: an Array's elements are its own Scalar
         // containers, so two positions are one container only when they share a
         // cell. The element values alone cannot say (`[$x, $y]` holds 3 and 3),
