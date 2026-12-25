@@ -127,8 +127,10 @@ impl Interpreter {
 
         if crate::vm::vm_closure_light_bind::call_owns_args_array(data) {
             let plain: Vec<Value> = args.iter().map(|a| a.unwrap_varref().clone()).collect();
-            self.env_mut()
-                .insert_sym(crate::symbol::wk::positional_slurpy(), Value::array(plain));
+            self.env_mut().insert_sym(
+                crate::symbol::wk::positional_slurpy(),
+                Value::real_array(plain),
+            );
         }
 
         for (param, arg) in params.iter().zip(args) {

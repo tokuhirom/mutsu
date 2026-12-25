@@ -99,7 +99,7 @@ impl Interpreter {
         if call_owns_args_array(data) {
             self.env_mut().insert_sym(
                 crate::symbol::wk::positional_slurpy(),
-                Value::array(Vec::new()),
+                Value::real_array(Vec::new()),
             );
         }
 

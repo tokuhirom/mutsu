@@ -281,9 +281,16 @@ impl Interpreter {
         let detached_pointy_copy = (restore_outer_topic && pointy_param.is_none())
             || bound_through_failover
             || bound_to_container;
+        // `given $_ { $_ = 7 }`: the topic is the outer one's own container.
+        let topic_is_outer = !topic_readonly
+            && !has_pointy_topic_binding
+            && element_source.is_none()
+            && container_binding.as_deref() == Some("_");
         let restore = move |this: &mut Self, write_back: bool| {
             let write_back =
                 write_back && !detached_pointy_copy && !this.topic_state.given_topic_rebound;
+            let keeps_topic =
+                restore_outer_topic || topic_is_outer && !this.topic_state.given_topic_rebound;
             this.topic_state.given_topic_rebound = saved_topic_rebound;
             this.topic_state.given_topic_depth -= 1;
             // Body execution (including any nested `BlockLocalScope`) has
@@ -341,8 +348,9 @@ impl Interpreter {
             }
             this.topic_state.set_when_matched(saved_when);
             // A block with a written parameter has no `$_` of its own: what the
-            // body assigned to `$_` is the outer one's value now (#24094).
-            if !restore_outer_topic {
+            // body assigned to `$_` is the outer one's value now (#24094). `given $_ { }` binds
+            // `$_` to itself.
+            if !keeps_topic {
                 if let Some(v) = saved_topic.clone() {
                     this.env_mut().insert_sym(crate::symbol::wk::topic(), v);
                 } else {
@@ -354,7 +362,7 @@ impl Interpreter {
             }
             // Restore the outer `$_` local slot (the sub `$_` param / `my $_`
             // shadowed by this given/with) to its entry value.
-            if let Some(slot) = topic_local_slot.filter(|_| !restore_outer_topic) {
+            if let Some(slot) = topic_local_slot.filter(|_| !keeps_topic) {
                 this.locals[slot] = saved_local_topic.clone().unwrap_or(Value::NIL);
             }
             // A pointy parameter (`-> @p`) is block-scoped in Raku, but its

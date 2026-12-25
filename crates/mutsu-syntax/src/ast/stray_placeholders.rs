@@ -12,7 +12,7 @@
 
 use super::compile_error::{CompileError, ErrAttr};
 use super::parse_failure::{ParseFailure, RuntimeErrorCode};
-use super::parsed::{BlockParams, OuterArgs, ParsedBlock, RoutineSite};
+use super::parsed::{BlockParams, OuterArgs, ParsedBlock, ParsedStmt, RoutineSite};
 use super::placeholder_kind::{is_blockless_prefix, start_block_body};
 use super::placeholders::is_implicit_placeholder_block;
 use super::scope_scan::{is_code_object, is_scope_declaration};
@@ -146,14 +146,22 @@ impl StrayFinder {
 }
 
 impl<'ast> Visit<'ast> for StrayFinder {
+    // ast-walkers: allow -- the visitor itself; an interpolated block is told from
+    // the other parts of its string by its parent
     fn visit_expr(&mut self, expr: &'ast Expr) {
         if self.found.is_some() {
             return;
         }
         let start = match expr {
-            Expr::Call { name, args, .. } if *name == crate::sym!("start") && args.len() == 1 => {
+            Expr::Call { name, args, .. }
+                if args.len() == 1
+                    && (*name == crate::sym!("start")
+                        || *name == crate::sym!("quietly")
+                        || *name == crate::sym!("sink")) =>
+            {
                 start_block_body(&args[0])
             }
+            Expr::Eager(block) => start_block_body(block),
             _ => None,
         };
         match start {
@@ -174,6 +182,7 @@ impl<'ast> Visit<'ast> for StrayFinder {
             }
             | Expr::Try { body, .. }
             | Expr::Once { body }
+            | Expr::PhaserExpr { body, .. }
             | Expr::Gather(body) => {
                 self.found = self.first_in(body).map(StrayPlaceholder::Block);
                 self.nested(self.declared, |v| walk_expr(v, expr));
@@ -208,6 +217,19 @@ impl<'ast> Visit<'ast> for StrayFinder {
                     }
                 }
                 self.nested(inner, |v| walk_expr(v, expr));
+            }
+            // `"{ ... }"`: each embedded block is one of its own.
+            Expr::StringInterpolation(parts) => {
+                for part in parts {
+                    match part {
+                        Expr::DoStmt(stmt) if matches!(**stmt, Stmt::Block(_)) => {
+                            if let Stmt::Block(body) = &**stmt {
+                                self.signatureless(body, |v| walk_expr(v, part));
+                            }
+                        }
+                        _ => self.visit_expr(part),
+                    }
+                }
             }
             _ if is_code_object(expr) => self.nested(self.declared, |v| walk_expr(v, expr)),
             _ => walk_expr(self, expr),
@@ -296,6 +318,31 @@ impl<'ast> Visit<'ast> for StrayFinder {
                 }
                 self.nested(inner, |v| walk_stmt(v, stmt));
             }
+            Stmt::Ast(node) if let ParsedStmt::Default(block) = &**node => {
+                self.signatureless(&block.body, |v| walk_stmt(v, stmt));
+            }
+            // Runs only under `--doc`.
+            Stmt::DocPhaser(_) => {}
+            Stmt::Default(body)
+            | Stmt::Catch(body)
+            | Stmt::Control(body)
+            | Stmt::React {
+                body,
+                blorst: false,
+            }
+            | Stmt::Phaser {
+                body, bare: false, ..
+            }
+            | Stmt::ClassDecl {
+                body,
+                is_unit: false,
+                ..
+            }
+            | Stmt::Package {
+                body,
+                is_unit: false,
+                ..
+            } => self.signatureless(body, |v| walk_stmt(v, stmt)),
             // `with X -> %_` declares the variable ahead of its block's body.
             Stmt::VarDecl { name, .. } if matches!(name.as_str(), "@_" | "%_") => {
                 walk_stmt(self, stmt);
@@ -347,6 +394,15 @@ impl<'ast> Visit<'ast> for StrayFinder {
 }
 
 impl StrayFinder {
+    /// A block that never takes a signature: `walk` goes through it.
+    // Cost: O(n), n = size of the body's own placeholder scope, plus `walk`.
+    fn signatureless(&mut self, body: &[Stmt], walk: impl FnOnce(&mut Self)) {
+        if self.found.is_none() {
+            self.found = self.first_in(body).map(StrayPlaceholder::Block);
+            self.nested(self.declared, walk);
+        }
+    }
+
     // Cost: O(n), n = size of the body's own placeholder scope.
     fn pointy(&mut self, body: &[Stmt]) -> Option<StrayPlaceholder> {
         // The parser refuses `$^a` in a pointy block itself.
