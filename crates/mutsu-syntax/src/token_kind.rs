@@ -394,9 +394,15 @@ pub fn lookup_unicode_char_by_name(name: &str) -> Option<char> {
 
 /// Look up an emoji sequence by its CLDR name (e.g., "woman gesturing OK").
 /// Returns the emoji string (which may contain multiple codepoints for ZWJ sequences).
+/// A flag, which CLDR names `flag: Japan`, answers to the region's name alone
+/// too (`"\c[united states]"`), unless another emoji has it (`turkey`).
+// Cost: O(n log N), n = name length, N = table entries.
 pub fn lookup_emoji_sequence(name: &str) -> Option<String> {
     use crate::ucd::emoji_name_table as t;
-    t::lookup_emoji_by_normalized_name(&t::normalize_emoji_name(name)).map(str::to_string)
+    let name = t::normalize_emoji_name(name);
+    t::lookup_emoji_by_normalized_name(&name)
+        .or_else(|| t::lookup_emoji_by_normalized_name(&format!("flag: {name}")))
+        .map(str::to_string)
 }
 
 /// Resolve a `\c[NAME]` / `uniparse` name that may denote more than one

@@ -89,7 +89,11 @@ impl Interpreter {
         let argc = Self::positional_light_argc(args);
         let admitted = entry.winners.iter().all(|w| {
             match &w.body {
-                Some(body) => Some(body),
+                // The caller refuses such a winner, and by then the checks
+                // would have run.
+                Some(body) => (w.caller_unit == self.current_unit
+                    && self.unit_admits_light_body(body))
+                .then_some(body),
                 None => compiled_fns
                     .get(&w.key)
                     .filter(|cf| cf.fingerprint == w.fingerprint),
@@ -261,8 +265,8 @@ impl Interpreter {
     /// [`Self::note_multi_plan_light_call`] for a winner the registry
     /// resolved, which the caller's `compiled_fns` does not hold (#22600):
     /// every candidate the program can pick records its own compiled body,
-    /// and the family is taken only when each lives in the running
-    /// compilation unit.
+    /// and the family is taken only when the light binds may enter the unit
+    /// of each ([`Self::unit_admits_light_body`]).
     // Cost: as `note_multi_plan_light_call`, plus one (cached) compile per
     // candidate, once per key.
     pub(super) fn note_multi_plan_light_def_call(
@@ -288,7 +292,7 @@ impl Interpreter {
                 Some(compiled) => Arc::clone(compiled),
                 None => self.otf_compile_function_def(candidate),
             };
-            if self.io.unit_of_source_sym(body.source_file_sym()) != self.current_unit {
+            if !self.unit_admits_light_body(&body) {
                 return;
             }
             winners.push(MultiLightWinner {

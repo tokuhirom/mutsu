@@ -17,6 +17,8 @@ during v2.0). Three neighbours hold the rest, and this file does not repeat them
 | after | [Merge the post branch back](#4-after-the-release-merge-the-post-branch-back) | `post-vX.Y` into `main` |
 | after | [Survey rakudo, Raku++ and roast](#5-survey-upstream-for-the-next-release) | issues for the next cycle |
 
+A bug that cannot wait for the next release gets a [hotfix release](#6-a-hotfix-release).
+
 ## 1. T-24h: start the release
 
 1. **Stop starting regression-prone fixes for `main`.** Fixes already in progress are finished and
@@ -182,3 +184,48 @@ it into work:
 | Covers (JST) | Done | rakudo | Raku++ | roast | Write-up | Issues |
 | --- | --- | --- | --- | --- | --- | --- |
 | 2026-11-24 to 2026-12-24 noon | 2026-12-24 | after 2026.11, before 2026.12 | v5.12.0 and later `main` | up to `9d4a9873` | [Raku 処理系の動向 2026年12月](https://claude.ai/artifact/YKs1SA8Lt6xGca1jvpJTdy) (private to the maintainer) | #23477 to #23487 |
+
+## 6. A hotfix release
+
+A hotfix (`vX.Y.Z` with a new `Z`) goes out between two ordinary releases, and only for what cannot
+wait for the next one.
+
+### What gets a hotfix
+
+(user decision, 2026-12-25)
+
+The bug must reproduce with the **published binary** of the current release, and be one of these:
+
+1. **A regression:** the release before it was right, and now the result is silently wrong or the
+   program crashes.
+2. **Corrupted data, memory corruption, or a security problem.**
+3. **mutsu cannot be installed or started.**
+
+Everything else waits for the next ordinary release: a bug that the release before already had (even
+when its result is wrong), a small difference from rakudo, slowness.
+
+- **To tell a regression from an old bug**, run the case with the tarballs of both releases and with
+  rakudo. "It was introduced recently" is a guess until the older binary gives the right answer.
+- **The hotfix carries the fixes that qualify and nothing else.**
+- **A bug found after the preparation started** is added only when it meets 1 to 3.
+
+### How to cut one
+
+`main` goes on as usual; the base of open pull requests does not change.
+
+1. **Settle the contents first.** Any code change means running both full sweeps again.
+2. **Branch `release/vX.Y.Z` from the previous tag**, not from `main`. Fix each bug on `main` first
+   and bring the fix over with `git cherry-pick -x`.
+3. **Bump the version on that branch**, as in step 2 of the
+   [`cut-release`](../.agents/skills/cut-release/SKILL.md) skill, including the install examples.
+4. **Test the head of the branch**, by running the workflows by hand on it: `ci.yml` (a pull request
+   into the branch starts no CI), `ecosystem-sweep.yml` (`scope=all`, `publish=branch`) and
+   `rea-ecosystem-sweep.yml`. No distribution may be worse than in the previous release.
+   To rehearse `release.yml`, run it on a second branch at the same commit whose name has no `/`: the
+   packaging step puts the branch name into a file name.
+5. **Merge the branch into `main` with a merge commit, before the tag.** `release.yml` refuses a tag
+   on a commit that `main` does not contain. In a conflict keep the code of `main`; only the version
+   and the install examples change there.
+6. **The user pushes the tag on the head of the release branch**, not on the merge commit, which has
+   everything else of `main` in it.
+7. Approve and check as for [an ordinary release](#3-the-release).

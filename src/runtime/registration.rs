@@ -706,8 +706,9 @@ impl Interpreter {
         if !has_fn && !has_multi {
             return Ok(false);
         }
-        let def = self.resolve_function_with_types_at(name, args, site).ok().flatten();
-        let Some(def) = def else {
+        // Two user candidates that tie make the call ambiguous; it does not go
+        // to the builtin of the name instead.
+        let Some(def) = self.resolve_function_with_types_at(name, args, site)? else {
             return Ok(false);
         };
         // The memoised probe, not `has_multi_function`: this is the same

@@ -558,6 +558,13 @@ pub(super) fn apply_spec_resume(
         }
     }
     for (slot, value) in resume.locals {
+        if slot == super::vm_spec_try::ERROR_SLOT {
+            // (A frame starts with `$!` as `Nil`.)
+            if !value.is_nil() {
+                vm.env_mut().assign_error_var(value);
+            }
+            continue;
+        }
         let idx = slot as usize;
         // A `my %h` or `my @x` that a later block reads by name has an env
         // mirror, which its declaration writes (`exec_set_local_decl_hash_fast`).
@@ -587,6 +594,7 @@ pub(super) fn apply_spec_resume(
         let _ = vm.exec_set_local_op(code, slot);
     }
     vm.stack.extend(resume.stack);
+    // (The two states are never both set: neither construct nests the other.)
     if let Some(state) = resume.for_resume {
         vm.async_state.gather_for_loop_resume = Some(state);
     }
