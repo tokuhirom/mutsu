@@ -2753,6 +2753,10 @@ pub(crate) struct LetSaveEntry {
     /// object keeps its identity and every holder of it sees the old value
     /// again (#16144).
     pub(crate) method_attr: Option<Box<(Value, String, Vec<Value>)>>,
+    /// The Array or Hash an `@` / `%` variable was bound to when it was saved.
+    /// The restore puts the saved elements back into it, so that every other
+    /// name of the container sees them.
+    pub(crate) aggregate: Option<Value>,
 }
 
 pub(crate) const MAINLINE_UNIT_KEY: &str = "UNIT<mainline>";

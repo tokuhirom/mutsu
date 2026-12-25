@@ -3811,52 +3811,7 @@ impl Interpreter {
         if stash_name == "DYNAMIC::" {
             let raw_key = crate::vm::vm_value_helpers::const_str(code, key_name_idx).to_string();
             let val = self.stack.pop().unwrap_or(Value::NIL);
-            let (sigil, bare) = (&raw_key[..1], &raw_key[2..]);
-            // The env key of the dynamic: `*x`, `@*x`, `%*x`, `&*x`.
-            let env_key = if sigil == "$" {
-                format!("*{bare}")
-            } else {
-                format!("{sigil}*{bare}")
-            };
-            if self.dynamic_declared_lexically(&env_key) {
-                let plain = match crate::vm::vm_var_assign_ops::split_bind_index_marker(val) {
-                    Ok((bound, _)) => bound,
-                    Err(plain) => plain,
-                };
-                // The binding is the declaring frame's: a by-name store
-                // reaches it, and is carried back across every return as a
-                // `$*x := v` the code does not declare is.
-                self.set_env_with_main_alias(&env_key, plain.clone());
-                self.record_foreign_dynamic_write(code, Symbol::intern(&env_key));
-                self.stack.push(plain);
-                return Ok(());
-            }
-            let global = if sigil == "$" {
-                format!("GLOBAL::{bare}")
-            } else {
-                format!("{sigil}GLOBAL::{bare}")
-            };
-            if self
-                .get_env_with_main_alias(&global)
-                .is_some_and(|v| !v.is_nil())
-            {
-                let plain = match crate::vm::vm_var_assign_ops::split_bind_index_marker(val) {
-                    Ok((bound, _)) => bound,
-                    Err(plain) => plain,
-                };
-                // The store keeps it both in the `our` store and in the env of
-                // the frame that ran it; the stash and `$GLOBAL::x` read both.
-                let in_our = self.get_our_var(&global).is_some();
-                if in_our {
-                    self.set_our_var(global.clone(), plain.clone());
-                }
-                if !loan_env!(self, set_in_holding_frame(&global, plain.clone())) && !in_our {
-                    self.set_env_with_main_alias(&global, plain.clone());
-                }
-                self.stack.push(plain);
-                return Ok(());
-            }
-            let stored = self.store_process_dynamic(&format!("{sigil}{bare}"), val, Some(code))?;
+            let stored = self.bind_dynamic_symbol(code, &raw_key, val)?;
             self.stack.push(stored);
             return Ok(());
         }

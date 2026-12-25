@@ -325,6 +325,7 @@ impl Interpreter {
             crate::lvalue_call::ASSIGN_METHOD => self.builtin_assign_method_lvalue(&args),
             "__mutsu_caller_stash_store" => self.builtin_caller_stash_store(&args),
             "__mutsu_dynamic_entry" => Ok(self.builtin_dynamic_entry(&args)),
+            "__mutsu_dynamic_bind" => self.builtin_dynamic_bind(&args),
             "__mutsu_entry_var_meta" => self.builtin_entry_var_meta(&args),
             "__mutsu_caller_entry" => self.builtin_caller_entry(&args),
             "__mutsu_no_such_lexical" => self.builtin_no_such_lexical(&args),

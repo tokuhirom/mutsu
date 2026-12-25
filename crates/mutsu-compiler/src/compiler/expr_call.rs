@@ -1661,6 +1661,23 @@ impl Compiler {
                 self.code.emit(OpCode::Pop);
             }
         }
+        // `cas(OUTER::<$x>, ...)`, `cas(f(), ...)`: the container the target
+        // answers, held by a temporary.
+        if *name == crate::sym!("cas")
+            && (args.len() == 2 || args.len() == 3)
+            && Self::cas_target_is_held(&args[0])
+        {
+            let (decl, held) = crate::ast::call_result::bind_container(args[0].clone());
+            let mut held_args = args.to_vec();
+            held_args[0] = held;
+            self.compile_stmt(&decl);
+            self.compile_expr(&Expr::Call {
+                name: *name,
+                args: held_args,
+                listop: false,
+            });
+            return;
+        }
         // Rewrite cas($var, ...) -> __mutsu_cas_var($var_name_str, ...)
         if *name == crate::sym!("cas")
             && (args.len() == 2 || args.len() == 3)

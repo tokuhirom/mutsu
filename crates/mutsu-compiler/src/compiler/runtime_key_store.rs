@@ -195,6 +195,28 @@ impl Compiler {
             && matches!(index, Expr::Literal(key) if key.as_str().is_some_and(|key| {
                 key.starts_with(['$', '@', '%']) && key.as_bytes().get(1) != Some(&b'*')
             }));
+        // Before 6.e no key of `DYNAMIC::` can be bound; from then on `$*x` is
+        // bound where the dynamic chain finds it.
+        if stash == "DYNAMIC::"
+            && let Expr::IndexBindValue(bound) = value
+            && (plain_dynamic
+                || !matches!(index, Expr::Literal(_))
+                || !super::compile_inputs::current_language_version_starts_with("6.e"))
+        {
+            self.compile_expr(index);
+            self.compile_return_rw_arg(bound);
+            let name_idx = self
+                .code
+                .add_constant(Value::str_from("__mutsu_dynamic_bind"));
+            self.code.emit(OpCode::CallFunc {
+                name_idx,
+                arity: 2,
+                arg_sources_idx: None,
+                literal_native_args: 0,
+                static_arg_types: crate::opcode::StaticArgTypes::NONE,
+            });
+            return true;
+        }
         if matches!(index, Expr::Literal(_)) && !plain_dynamic {
             return false;
         }
@@ -206,9 +228,6 @@ impl Compiler {
             let scope_idx = self.code.add_constant(Value::str(stash.to_string()));
             self.code.emit(OpCode::SymbolicDerefStore(scope_idx));
             return true;
-        }
-        if plain_dynamic {
-            return false;
         }
         let store = |key: Expr| Expr::IndexAssign {
             target: Box::new(Expr::PseudoStash(stash.to_string())),

@@ -492,19 +492,37 @@ impl Interpreter {
         if let ValueView::ContainerRef(inner) = cell.view() {
             self.seed_container_cell_constraint(&inner, name, constraint);
         }
+        self.rebind_frame_var(index, slot, name, &cell);
+        Some(cell)
+    }
+
+    /// Make `binding` what the scalar `name` of the frame of the entry at
+    /// `index` is bound to; `slot` is its [`Self::calling_slot`].
+    // Cost: O(c), c = live call frames.
+    fn rebind_frame_var(&mut self, index: usize, slot: Option<usize>, name: &str, binding: &Value) {
+        let sym = Symbol::intern(name);
         self.callframe_stack[index]
             .env
-            .insert_sym(sym, cell.clone());
+            .insert_sym(sym, binding.clone());
+        self.refresh_calling_env(index, sym, binding);
         if let Some(slot) = slot {
-            *self.locals.absolute_slot_mut(slot) = cell.clone();
-            self.refresh_calling_env(index, sym, &cell);
-        } else {
-            self.refresh_calling_env(index, sym, &cell);
-            if !self.running_frame_declares(sym) {
-                self.env.insert_sym(sym, cell.clone());
-                self.record_caller_var_writeback(name);
-            }
+            *self.locals.absolute_slot_mut(slot) = binding.clone();
+        } else if !self.running_frame_declares(sym) {
+            self.env.insert_sym(sym, binding.clone());
+            self.record_caller_var_writeback(name);
         }
-        Some(cell)
+    }
+
+    /// Bind the scalar `name` of the nearest caller's frame that has it to
+    /// `binding`. `false` when none has.
+    // Cost: O(s + c), s = caller frames searched, c = live call frames.
+    pub(crate) fn bind_nearest_caller_var(&mut self, name: &str, binding: &Value) -> bool {
+        let sym = Symbol::intern(name);
+        let Some(index) = self.frame_with_var(sym, 1, true) else {
+            return false;
+        };
+        let slot = self.calling_slot(index, sym);
+        self.rebind_frame_var(index, slot, name, binding);
+        true
     }
 }

@@ -13211,7 +13211,10 @@ impl CompiledCode {
                         self.constants.get(*name_idx as usize).map(Value::view),
                         Some(ValueView::Str(name)) if matches!(
                             name.as_str(),
-                            "DYNAMIC::" | "__mutsu_dynamic_entry" | "__mutsu_caller_entry"
+                            "DYNAMIC::"
+                                | "__mutsu_dynamic_entry"
+                                | "__mutsu_dynamic_bind"
+                                | "__mutsu_caller_entry"
                         )
                     ) =>
                 {

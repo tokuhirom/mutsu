@@ -5,7 +5,7 @@ use Test;
 # `is raw` routine and an `is rw` parameter get its container, not its value
 # (#23955).
 
-plan 37;
+plan 39;
 
 sub bind-caller() { my $q := CALLER::<$zz>; $q = 7 }
 sub bind-caller-var() { my $q := $CALLER::zz; $q = 7 }
@@ -161,4 +161,12 @@ isa-ok raw-out(), IO::Handle, 'a dynamic variable of the process';
     { my $p = a => OUTER::<$y>; $p.value = 9 }
     is $y, 9, 'OUTER::<$y> as the value of a Pair';
     { is OUTER::<$y>.VAR.name, '$y', 'OUTER::<$y>.VAR' }
+}
+
+# A dynamic variable is found through the frames, not in the scope's own slots.
+{
+    sub run-it(&code) { my $*x = 1; code() }
+    my $*x = 7;
+    is run-it({ OUTER::<$*x> }), 7, 'OUTER::<$*x> from a block called elsewhere';
+    { my $*x = 2; is OUTER::<$*x>, 7, 'OUTER::<$*x> past a declaration of its own' }
 }

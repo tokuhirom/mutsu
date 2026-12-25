@@ -848,20 +848,14 @@ impl Compiler {
 
     /// Whether `expr` is the entry of an enclosing scope or a caller's frame
     /// under a literal key, `OUTER::<$x>` or `$CALLER::x`, whose read answers
-    /// a value.
+    /// a value. A dynamic variable of an enclosing scope (`OUTER::<$*x>`) is
+    /// not one: it is not among the scope's own slots.
     // Cost: O(d), d = the parentheses around `expr`.
     pub(super) fn is_outer_entry(expr: &Expr) -> bool {
-        let outer = |stash: &str| {
-            [
-                "OUTER::",
-                "OUTERS::",
-                "UNIT::",
-                "CALLER::",
-                "CALLERS::",
-                "CLIENT::",
-            ]
-            .iter()
-            .any(|scope| stash.starts_with(scope))
+        let entry = |stash: &str, dynamic: bool| {
+            let names = |scopes: &[&str]| scopes.iter().any(|scope| stash.starts_with(scope));
+            names(&["CALLER::", "CALLERS::", "CLIENT::"])
+                || (!dynamic && names(&["OUTER::", "OUTERS::", "UNIT::"]))
         };
         match expr.peel_parens() {
             Expr::Index {
@@ -869,14 +863,36 @@ impl Compiler {
                 index,
                 is_positional: false,
                 ..
-            } => {
-                matches!(target.as_ref(), Expr::PseudoStash(stash) if outer(stash))
-                    && matches!(index.as_ref(), Expr::Literal(key)
-                        if key.as_str().is_some_and(|key| key.starts_with('$')))
-            }
-            Expr::Var(name) => outer(name),
+            } => match (target.as_ref(), index.as_ref()) {
+                (Expr::PseudoStash(stash), Expr::Literal(key)) => key
+                    .as_str()
+                    .is_some_and(|key| key.starts_with('$') && entry(stash, key.starts_with("$*"))),
+                _ => false,
+            },
+            Expr::Var(name) => entry(name, name.contains("::*")),
             _ => false,
         }
+    }
+
+    /// Whether `expr` is a pseudo-package's entry or a symbolic name.
+    // Cost: O(d), d = the parentheses around `expr`.
+    pub(super) fn names_symbolic_variable(expr: &Expr) -> bool {
+        match expr.peel_parens() {
+            Expr::Index { target, .. } => matches!(target.as_ref(), Expr::PseudoStash(_)),
+            Expr::SymbolicDeref { .. } => true,
+            _ => false,
+        }
+    }
+
+    /// Whether the target of a `cas` answers its container only when it runs:
+    /// an entry of a pseudo-package, a symbolic name or a routine's result.
+    // Cost: O(d), d = the parentheses around `target`.
+    pub(super) fn cas_target_is_held(target: &Expr) -> bool {
+        Self::names_symbolic_variable(target)
+            || matches!(
+                target.peel_parens(),
+                Expr::Ternary { .. } | Expr::Call { .. } | Expr::CallOn { .. }
+            )
     }
 
     /// Turn the entry just read ([`Self::is_outer_entry`]) into its variable's

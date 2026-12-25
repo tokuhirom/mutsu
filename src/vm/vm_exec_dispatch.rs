@@ -8839,7 +8839,7 @@ impl Interpreter {
                 is_temp,
                 slot,
             } => {
-                self.exec_let_save_op(code, *name_idx, *is_temp, *slot);
+                self.exec_let_save_op(code, *name_idx, *is_temp, *slot)?;
                 *ip += 1;
             }
             // Cost: O(1) for one key; O(k) for a slice, k = its keys.
