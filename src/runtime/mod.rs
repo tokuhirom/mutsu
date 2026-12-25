@@ -13,6 +13,7 @@ pub(crate) mod cmp_candidate_tie;
 pub(crate) mod compile_only;
 pub(crate) mod complex_real;
 mod core_routine_count;
+pub(crate) mod element_loans;
 pub(crate) mod eval_caller_world;
 mod eval_expression_lane;
 pub(crate) mod eval_pure_unit;
@@ -2956,7 +2957,7 @@ mod tests {
         let program = format!("use lib '{}'; use Bad;", dir.to_string_lossy());
         let err = interp.run(&program).unwrap_err();
         assert!(err.message.contains("Failed to parse module 'Bad'"));
-        assert!(err.message.contains("parse error"));
+        assert!(err.message.contains("Missing block"));
 
         let _ = fs::remove_file(mod_path);
         let _ = fs::remove_dir(dir);

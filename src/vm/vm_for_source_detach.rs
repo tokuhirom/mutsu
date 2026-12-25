@@ -173,6 +173,13 @@ impl LiveItems {
         self.items.borrow().get(index)
     }
 
+    /// How many elements there are now.
+    // Cost: O(1).
+    pub(crate) fn len(&self) -> usize {
+        self.follow();
+        self.items.borrow().len()
+    }
+
     /// The Array the elements live in now, where a write to one belongs;
     /// `source` when the items are not read from an Array.
     // Cost: O(1).

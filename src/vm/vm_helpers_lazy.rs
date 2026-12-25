@@ -641,6 +641,19 @@ impl Interpreter {
         Ok(())
     }
 
+    /// [`Self::reify_map_grep_seq`] for a hyper or race sequence only: a `Seq`
+    /// is left to the reader, which decides whether it consumes it.
+    // Cost: as `reify_map_grep_seq`; O(1) for every other value.
+    pub(crate) fn reify_hyper_stage(&mut self, value: &Value) -> Result<(), RuntimeError> {
+        if value
+            .seq_body_of()
+            .is_some_and(|body| body.is_hyper_stage())
+        {
+            self.reify_map_grep_seq(value)?;
+        }
+        Ok(())
+    }
+
     /// Run a not-yet-run `.map`/`.grep` or a plain gather an argument holds, so
     /// that a callee's pure code sees its elements. The callee decides whether
     /// its read consumes the Seq ([`SeqBody::pull`]).

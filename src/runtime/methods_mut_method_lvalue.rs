@@ -662,6 +662,7 @@ impl Interpreter {
                             method
                         )));
                     }
+                    let value = self.mixin_attr_store_value(mixins, method, value)?;
                     let mut updated = (**mixins).clone();
                     updated.insert(mixin_attr_key, value.clone());
                     updated.set_role_attribute_by_name(method, value.clone());
@@ -706,6 +707,7 @@ impl Interpreter {
                         method
                     )));
                 }
+                let value = self.mixin_attr_store_value(mixins, method, value)?;
                 // Role attributes are stored in the Mixin-owned live cell.  A
                 // method-lvalue assignment often reaches this branch through
                 // a temporary dot-assignment invocant; replacing the whole
@@ -1949,6 +1951,24 @@ pub(crate) fn method_refuses_lvalue_store(method_def: &MethodDef) -> bool {
     !crate::runtime::Interpreter::method_is_rw_capable(method_def) && !returns_rw_attr
 }
 
+impl Interpreter {
+    /// `value` as the attribute `method` a role in `mixins` declares stores it:
+    /// converted to its type, and refused when it does not fit (#24139).
+    // Cost: O(r * a) to find the attribute, r = mixed-in roles, a = their
+    // attributes; plus the check.
+    fn mixin_attr_store_value(
+        &mut self,
+        mixins: &crate::value::MixinOverrides,
+        method: &str,
+        value: Value,
+    ) -> Result<Value, RuntimeError> {
+        match self.types.mixin_public_attr(mixins, method) {
+            Some((role, attr)) => self.role_assigned_attr_value(&role, &attr, mixins, value),
+            None => Ok(value),
+        }
+    }
+}
+
 impl crate::runtime::type_state::TypeState {
     /// Whether the role attribute backing a mixin override key
     /// (`__mutsu_attr__{method}`) is declared `is rw`. Scans the mixin's
@@ -1977,15 +1997,27 @@ impl crate::runtime::type_state::TypeState {
     }
 
     fn mixin_has_public_attr(&self, mixins: &crate::value::MixinOverrides, method: &str) -> bool {
+        self.mixin_public_attr(mixins, method).is_some()
+    }
+
+    /// The public attribute `method` a role in `mixins` declares, with the
+    /// role's name.
+    // Cost: O(r * a), r = mixed-in roles, a = their attributes.
+    fn mixin_public_attr(
+        &self,
+        mixins: &crate::value::MixinOverrides,
+        method: &str,
+    ) -> Option<(String, crate::runtime::ClassAttributeDef)> {
         mixins
             .keys()
             .filter_map(|key| key.strip_prefix("__mutsu_role__"))
-            .any(|role_name| {
+            .find_map(|role_name| {
                 let base = role_name.split('[').next().unwrap_or(role_name);
-                [role_name, base].iter().any(|candidate| {
+                [role_name, base].into_iter().find_map(|candidate| {
                     self.collect_role_attributes_for_class(candidate)
-                        .iter()
-                        .any(|attr| attr.name == method && attr.is_public)
+                        .into_iter()
+                        .find(|attr| attr.name == method && attr.is_public)
+                        .map(|attr| (candidate.to_string(), attr))
                 })
             })
     }

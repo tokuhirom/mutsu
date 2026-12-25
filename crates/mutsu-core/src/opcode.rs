@@ -714,6 +714,10 @@ pub struct ForLoopSpec {
     /// a `for @a` over a real array skips promoting every element to a
     /// `ContainerRef` cell (#14495).
     pub topic_alias_unobservable: bool,
+    /// The block has a `$_` of its own: no parameter is written for it, or one
+    /// is `$_` itself. Otherwise `$_` in the body is the one around the loop,
+    /// and an assignment to it stays after the loop (#24094).
+    pub owns_topic: bool,
     /// What a `Failure` in place of the source does.
     pub failed_source: FailedSource,
     /// The only parameter is a positional slurpy (`-> *@a`, a block's own
@@ -1417,6 +1421,11 @@ pub enum HeldCells {
     List,
     /// The same, with a `Buf` left as it is.
     ArrayList,
+    /// A Seq of the element cells of an Array, a List or a Seq; any other
+    /// value itself.
+    ListedSeq,
+    /// The same, as a List.
+    ListedList,
 }
 
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
@@ -2966,7 +2975,9 @@ pub enum OpCode {
     /// role is only known at run time here, so the compiler emits both arms:
     /// the fall-through one builds the initializer with
     /// [`Self::MakeRoleInit`], the jump target is the ordinary call.
-    JumpIfNotRole(u32, i32),
+    ///
+    /// `.2` counts an enum as the role it composes as (`does`, not `but`).
+    JumpIfNotRole(u32, i32, bool),
     /// Build the role application `R => [v]` that `does`/`but` consume from
     /// the role and its initializer value. Stack: `[R, v] → [R => [v]]`. See
     /// [`Self::JumpIfNotRole`].
@@ -6804,6 +6815,10 @@ pub struct EvalScope {
     /// The routines the blocks and routine bodies among them declare, which
     /// the code of the unit reaches through their `&name` bindings.
     pub routines: Vec<Symbol>,
+    /// The names that a call by name reaches through a `&name` variable
+    /// there, not a routine: `f` where `my &f` or a `&f` parameter is nearer
+    /// than every `sub f`.
+    pub code_vars: Vec<Symbol>,
 }
 
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
@@ -16420,7 +16435,7 @@ impl CompiledCode {
             | OpCode::JumpIfFalse(offset)
             | OpCode::JumpIfTrue(offset)
             | OpCode::JumpIfNotNil(offset)
-            | OpCode::JumpIfNotRole(_, offset) => {
+            | OpCode::JumpIfNotRole(_, offset, _) => {
                 *offset = target;
             }
             _ => panic!("patch_jump on non-jump opcode"),

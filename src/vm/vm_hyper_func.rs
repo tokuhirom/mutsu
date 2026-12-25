@@ -19,8 +19,8 @@ impl Interpreter {
     ) -> Result<bool, RuntimeError> {
         let right = self.stack.pop().unwrap_or(Value::NIL);
         let left = self.stack.pop().unwrap_or(Value::NIL);
-        self.reify_map_grep_seq(&left)?;
-        self.reify_map_grep_seq(&right)?;
+        self.reify_hyper_stage(&left)?;
+        self.reify_hyper_stage(&right)?;
         let left_itemized = crate::vm::vm_hyper_ops::is_itemized_operand(&left);
         let right_itemized = crate::vm::vm_hyper_ops::is_itemized_operand(&right);
         // Hyper descends through Scalar containers (see deitemize_hyper_operand).

@@ -537,7 +537,7 @@ impl Interpreter {
         // does: its body is reified from birth, so the cached List is read
         // without claiming the sequence's one-shot iterator, and the same
         // HyperSeq binds again later (roast S06-signature/passing-arrays.t).
-        self.reify_map_grep_seq(&value)?;
+        self.reify_hyper_stage(&value)?;
         if let Some(list) = crate::runtime::methods_hyper_seq_rows::hyper_seq_as_list(&value) {
             return Ok(list);
         }
@@ -1221,7 +1221,7 @@ impl Interpreter {
             });
         if !skip_at_underscore {
             self.env
-                .insert_sym(args_key, Value::array(plain_args.clone()));
+                .insert_sym(args_key, Value::real_array(plain_args.clone()));
         }
         // Single-argument rule: when exactly one positional arg is a Seq/List
         // and the function expects multiple positional params, flatten the Seq/List
@@ -1642,7 +1642,7 @@ impl Interpreter {
             if owns_args_array {
                 self.env.insert_sym(
                     crate::symbol::wk::positional_slurpy(),
-                    Value::array(if bare_args.positional {
+                    Value::real_array(if bare_args.positional {
                         positional_args[positional_idx..]
                             .iter()
                             .cloned()

@@ -196,7 +196,7 @@ impl Interpreter {
         let args = self.read_gather_args(builtin_gather_read(name), args)?;
         Ok(std::borrow::Cow::Owned(if iterates_hyper_seq(name) {
             for arg in args.iter().filter(|arg| is_hyper_seq(arg)) {
-                self.reify_map_grep_seq(arg)?;
+                self.reify_hyper_stage(arg)?;
             }
             args.iter().map(hyper_seq_elements).collect()
         } else {
@@ -270,7 +270,7 @@ impl Interpreter {
                 _ if is_hyper_seq(arg)
                     && matches!(read, GatherRead::Consume | GatherRead::Cache) =>
                 {
-                    self.reify_map_grep_seq(arg)?;
+                    self.reify_hyper_stage(arg)?;
                     arg.clone()
                 }
                 _ if Self::is_gather_seq(arg) => self.read_gather_arg(arg.clone(), read)?,

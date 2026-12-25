@@ -146,7 +146,7 @@ impl Interpreter {
     /// and so is an element that is a cell.
     // Cost: as `try_call_closure_light`.
     #[inline]
-    fn call_light_item(
+    pub(super) fn call_light_item(
         &mut self,
         block: &mut LightItemBlock,
         items: &[Value],

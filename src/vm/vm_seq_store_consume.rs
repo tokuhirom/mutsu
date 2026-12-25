@@ -28,7 +28,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         if !value.is_seq_value() {
             if value.holds_seq_body() {
-                self.reify_map_grep_seq(&value)?;
+                self.reify_hyper_stage(&value)?;
             }
             return Ok(value);
         }
