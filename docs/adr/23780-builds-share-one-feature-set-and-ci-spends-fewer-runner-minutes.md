@@ -69,6 +69,10 @@ days when CI time hurts.
    `opt-level` or more codegen units is measured as build plus suites. It is adopted if the sum
    falls by more than a minute and no test hits its time limit. The published binaries keep today's
    profile, and the release gate tests with that one.
+   *Measured on 2026-12-25 and not adopted:* on one CI runner the workspace crates take 670 s at
+   level 3 and 643 s at level 2 (684 s and 666 s with the dependencies), which is under the minute
+   (PR 23888). A local four-core container had shown 729 s and 599 s. More codegen units were not
+   measured: the profile already uses the default of 16 on four cores.
 2. The `EVAL` ratchet runs in full on a pull request only when the parser, the RakuAST layer, the
    compiler or the ratchet's own scripts changed. Every other pull request runs it on the `t/`
    files it adds, changes or lists, which takes seconds. Nearly every bug fix adds such a file, and
@@ -91,7 +95,7 @@ from a week of it.
 
 - Alternating `cargo test` and `cargo build` stops costing three minutes.
 - Item 2 of D4 takes about 8% off a pull request that does not touch the front end; on a full day
-  that is room for two or three more runs an hour. The gain of item 1 is unknown until measured.
+  that is room for two or three more runs an hour. Item 1 turned out to gain under half a minute.
 - A change outside the front end that breaks the `EVAL` form of an *existing* file is found on
   `main` after the merge, as `debug-tap` failures are since ADR-11581.
 - D4 changes `.github/` and D5 the skills, both CODEOWNERS paths, so they wait for the maintainer.
