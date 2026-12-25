@@ -1304,7 +1304,7 @@ fn captured_match_live(live: &[Arc<FunctionDef>], captured: &[Value]) -> bool {
 /// Whether the captured candidate code value is the live candidate `live`:
 /// same package and name, and the same body when both are compiled.
 // Cost: O(1).
-fn is_same_candidate(captured: &Value, live: &FunctionDef) -> bool {
+pub(super) fn is_same_candidate(captured: &Value, live: &FunctionDef) -> bool {
     matches!(
         captured.view(),
         ValueView::Sub(data)

@@ -4532,6 +4532,11 @@ impl Interpreter {
                 self.stack.push(val);
                 *ip += 1;
             }
+            // Cost: see `Interpreter::list_assign_step`.
+            OpCode::ListAssignStep(step) => {
+                self.list_assign_step(*step)?;
+                *ip += 1;
+            }
             // Cost: O(1), or O(k) for a Seq of k stored elements.
             OpCode::SeqToList => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
@@ -8436,9 +8441,10 @@ impl Interpreter {
             OpCode::ShareLaterDecl {
                 key_idx,
                 type_idx,
+                name_idx,
                 rebinds,
             } => {
-                self.exec_share_later_decl_op(code, *key_idx, *type_idx, *rebinds);
+                self.exec_share_later_decl_op(code, *key_idx, *type_idx, *name_idx, *rebinds);
                 *ip += 1;
             }
             // Cost: O(1) for a scalar store; O(e) for an `@`/`%` list assignment (the RHS is copied, as in Rakudo).

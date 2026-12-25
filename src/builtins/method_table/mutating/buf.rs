@@ -57,6 +57,14 @@ pub(super) static ROWS: &[MethodRow] = &[
     row!("shift", shift_row),
     row!("splice", splice_row),
     row!("reallocate", reallocate_row),
+    MethodRow {
+        owner: "Buf",
+        name: "STORE",
+        arity: 1,
+        handler: Handler::Mut(store_row),
+        flags: RowFlags::NONE,
+        named: &[],
+    },
     blob_row!("push", blob_push_row),
     blob_row!("append", blob_append_row),
     blob_row!("unshift", blob_unshift_row),
@@ -118,6 +126,21 @@ handler!(pop_row, Pop);
 handler!(shift_row, Shift);
 handler!(splice_row, Splice);
 handler!(reallocate_row, Reallocate);
+
+/// `Buf.STORE`, which `@buf = LIST` calls: the elements are replaced in place.
+// Cost: O(e + n), e = old elements, n = new ones.
+fn store_row(
+    interp: &mut Interpreter,
+    place: &mut ReceiverPlace<'_>,
+    args: &[Value],
+    _named: Named<'_>,
+) -> Option<Result<Value, RuntimeError>> {
+    let target = place.value().descalarize().clone();
+    if !matches!(target.view(), ValueView::Instance { .. }) {
+        return None;
+    }
+    Some(interp.buf_store(&target, args.first()?).map(|()| target))
+}
 
 /// Apply `op` to the `Buf` the place holds.
 // Cost: O(k) for a push, append, unshift or prepend of k elements, O(e) for a

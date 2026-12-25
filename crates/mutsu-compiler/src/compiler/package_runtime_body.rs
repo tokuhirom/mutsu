@@ -187,6 +187,20 @@ impl Compiler {
         }
     }
 
+    /// Tell an EVAL'd unit which bare names are package variables: the `our`
+    /// names of its own `body` and `outer_ours`, those the package around the
+    /// `EVAL` has declared so far. Every other variable the unit does not
+    /// declare is the caller's lexical, in the package around the `EVAL` and
+    /// after the unit's own `unit package P;` alike, so
+    /// `qualify_variable_name` keeps it bare.
+    // Cost: O(n), n = size of `body`.
+    pub fn seed_eval_unit_package_ours(&mut self, body: &[Stmt], mut outer_ours: HashSet<String>) {
+        if !self.eval_unit_lax {
+            super::body_scans::collect_nested_our_names(body, &mut outer_ours);
+            self.package_runtime_our_names = Some(outer_ours);
+        }
+    }
+
     /// Record on the `PackageScope` at `pkg_idx` the local slots its body
     /// binds itself (`own_slots_idx`): every slot allocated since
     /// `locals_from`, and every slot named by one of `declared`, the names the

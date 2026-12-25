@@ -307,6 +307,10 @@ impl Interpreter {
             // never a caller's `my &name` (#10997).
             compiler.lexical_scope_known = true;
         }
+        if is_eval_unit {
+            let package = self.carrier_package_context(true).scope;
+            compiler.seed_eval_unit_package_ours(body, self.package_our_names(&package));
+        }
         // ADR-0106 Slice 0: stamp the chunks this compile produces with the unit
         // they belong to. `?FILE` already names it in every case: the script or
         // module for an ordinary closure/sub body recompiled here, and the
@@ -1074,36 +1078,76 @@ fn block_declares_code_name(code: &crate::opcode::CompiledCode, sym: Symbol) -> 
 }
 
 impl Interpreter {
+    /// The names of the variables `package` has declared `our` so far, spelled
+    /// as a declaration spells them (`a`, `@b`). None for `GLOBAL`, whose
+    /// variables are stored under their bare names.
+    // Cost: O(1) for `GLOBAL`, else O(e), e = names visible in the env.
+    fn package_our_names(&self, package: &str) -> HashSet<String> {
+        if crate::qualified::is_global_name(package) {
+            return HashSet::new();
+        }
+        let package_sym = crate::qualified::known_symbol(package);
+        let own_name = |key: &str| {
+            let (sigil, rest) = match key.as_bytes().first() {
+                Some(b'@' | b'%' | b'&') => key.split_at(1),
+                _ => ("", key),
+            };
+            let (owner, name) =
+                crate::qualified::split_qualified(crate::qualified::known_symbol(rest))?;
+            (owner == package_sym).then(|| format!("{sigil}{name}"))
+        };
+        self.env
+            .visible_keys_where(|key| own_name(key).is_some())
+            .iter()
+            .filter_map(|key| own_name(key))
+            .collect()
+    }
+
     /// Give the caller's plain scalar lexicals that an escaping closure of the
-    /// EVAL'd unit `code` captures a shared cell in the swapped-in env.
-    // Cost: O(c * f), c = closures of the unit, f = their free variables.
+    /// EVAL'd unit `code` captures, or that a routine it declares writes, a
+    /// shared cell in the swapped-in env.
+    ///
+    /// A method or a multi has no closure-creation op: it runs by name in a
+    /// frame of its own, so only a cell carries its write back
+    /// (`Compiler::bubble_method_body_captures` does the same for a unit's own
+    /// lexicals, which get their cell at the declaration).
+    // Cost: O(c * f + w), c = closures of the unit, f = their free variables,
+    // w = the outer names its routines write or hand on by reference.
     fn box_escaping_eval_captures(&mut self, code: &CompiledCode) {
         for (i, nested) in code.closure_compiled_codes.iter().enumerate() {
-            if !code.closure_escapes.get(i).copied().unwrap_or(false) {
+            if code.closure_escapes.get(i).copied().unwrap_or(false) {
+                self.box_eval_caller_lexicals(code, &nested.free_var_syms);
+            }
+        }
+        self.box_eval_caller_lexicals(code, &code.container_ref_capture_syms);
+        self.box_eval_caller_lexicals(code, &code.needs_cell_named_sub_free);
+    }
+
+    /// Give each of `syms` that is a plain scalar lexical of the EVAL's caller
+    /// a shared cell in the swapped-in env.
+    // Cost: O(n * l), n = names, l = locals of the unit.
+    fn box_eval_caller_lexicals(&mut self, code: &CompiledCode, syms: &[Symbol]) {
+        for sym in syms {
+            if sym.with_str(|s| {
+                !crate::env::is_plain_user_lexical(s)
+                    || s.starts_with(['@', '%', '&', '$'])
+                    || code.locals.iter().any(|l| l == s)
+            }) {
                 continue;
             }
-            for sym in &nested.free_var_syms {
-                if sym.with_str(|s| {
-                    !crate::env::is_plain_user_lexical(s)
-                        || s.starts_with(['@', '%', '&', '$'])
-                        || code.locals.iter().any(|l| l == s)
-                }) {
-                    continue;
-                }
-                if let Some(value) = self.env.get_sym(*sym).cloned()
-                    && !value.is_container_ref()
-                {
-                    self.env.insert_sym(
-                        *sym,
-                        Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(
-                            value,
-                        ))),
-                    );
-                    // The `EVAL` carrier's call site moves the cell into the
-                    // caller's slot (`writeback_carrier_writes`), keeping the
-                    // ADR-0097 §15 env/slot invariant (#20858).
-                    sym.with_str(|name| self.coherence.note_caller_env_write(name));
-                }
+            if let Some(value) = self.env.get_sym(*sym).cloned()
+                && !value.is_container_ref()
+            {
+                self.env.insert_sym(
+                    *sym,
+                    Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(
+                        value,
+                    ))),
+                );
+                // The `EVAL` carrier's call site moves the cell into the
+                // caller's slot (`writeback_carrier_writes`), keeping the
+                // ADR-0097 §15 env/slot invariant (#20858).
+                sym.with_str(|name| self.coherence.note_caller_env_write(name));
             }
         }
     }
