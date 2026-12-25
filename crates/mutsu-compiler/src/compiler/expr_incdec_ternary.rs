@@ -18,6 +18,11 @@ impl Compiler {
         op: TokenKind,
         postfix: bool,
     ) -> bool {
+        // `$x.item++` steps `$x`.
+        if let Some(source) = Self::container_behind_item(expr) {
+            self.compile_expr(&Self::incdec_of(Box::new(source.clone()), &op, postfix));
+            return true;
+        }
         let is_dynamic_entry = matches!(
             expr.peel_parens(),
             Expr::Index { target, .. }
