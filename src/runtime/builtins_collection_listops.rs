@@ -17,6 +17,22 @@ pub(crate) fn slurped_elements(args: &[Value]) -> Vec<Value> {
 }
 
 impl Interpreter {
+    /// `args` as the parameters of the core routine `name` bind them, see
+    /// [`crate::builtins::parameters`]. The deferred `Seq`s among several
+    /// values are pulled here: inside the list no later step sees them.
+    // Cost: O(a), a = arguments, plus pulling each deferred `.map`/`.grep`.
+    pub(crate) fn bind_core_arguments(
+        &mut self,
+        name: &str,
+        args: &[Value],
+    ) -> Result<Option<Vec<Value>>, RuntimeError> {
+        let Some(bound) = crate::builtins::parameters::bind_arguments(name, args) else {
+            return Ok(None);
+        };
+        self.reify_map_grep_seq_args(args)?;
+        Ok(Some(bound))
+    }
+
     /// The list a `+values` slurpy of a core routine is: a lone argument that
     /// is iterable and not itemized is the list itself, anything else is a
     /// list of the arguments.
