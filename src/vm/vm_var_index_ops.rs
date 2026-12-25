@@ -1985,8 +1985,14 @@ impl Interpreter {
                 Value::array(vec![one_element_positional_read(&target, &Value::int(0))])
             }
             // Whatever (*) index on Array: @a[*] returns all elements as a List
-            (ValueView::Array(items, _is_arr), ValueView::Whatever) => {
-                Value::array_with_kind(items.clone(), crate::value::ArrayKind::List)
+            (ValueView::Array(items, _), ValueView::Whatever) => {
+                Self::whatever_slice(&target, &items)
+            }
+            (_, ValueView::Whatever) if target.is_range() => {
+                if crate::builtins::is_infinite_range(&target) {
+                    return Err(RuntimeError::cannot_lazy("elems"));
+                }
+                Value::array(crate::runtime::utils::value_to_list(&target))
             }
             // HyperWhatever (**) hammer index on Array: @a[**] recursively
             // descends through nested arrays and returns every leaf element as a
@@ -4652,7 +4658,7 @@ impl crate::runtime::dispatch_state::DispatchState {
     /// `LexImportBuiltinOp` scope is active), so an Array receiver may be
     /// subscripted by one of its candidates rather than natively.
     // Cost: O(s), s = active lexical operator scopes.
-    fn lexical_postcircumfix_in_scope(&self) -> bool {
+    pub(super) fn lexical_postcircumfix_in_scope(&self) -> bool {
         let op_name = crate::symbol::Symbol::intern(
             crate::lexical_builtin_op::postcircumfix_of_subscript(true),
         );
