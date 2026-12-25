@@ -30,6 +30,7 @@ impl OuterCallee {
             .map(|(params, return_type)| Declared {
                 params,
                 return_type: return_type.as_deref(),
+                body: None,
             })
             .collect()
     }

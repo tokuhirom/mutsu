@@ -1369,8 +1369,12 @@ impl Interpreter {
             ) {
                 return result;
             }
-            crate::runtime::methods_hyper_seq_rows::note_hyper_read(&target, method)?;
-            let list = crate::runtime::methods_hyper_seq_rows::hyper_seq_as_list(&target).unwrap_or(Value::NIL);
+            // An infinite one is a `LazyList`, which holds no body.
+            let list = if matches!(target.view(), ValueView::LazyList(_)) {
+                Value::NIL
+            } else {
+                crate::builtins::method_table::hyper_seq_invocant(target, method)?
+            };
             return self.call_method_with_values(list, method, args);
         }
 

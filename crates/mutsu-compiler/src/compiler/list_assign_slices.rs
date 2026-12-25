@@ -135,12 +135,32 @@ pub(super) fn flatten_variable_lists(targets: &[Expr]) -> Vec<FlatTarget> {
     flat
 }
 
-/// Whether `target` is a list of scalar, array and hash variables.
+/// Whether `target` is a list of scalar, array and hash variables, read or
+/// declared there.
 pub(super) fn is_variable_list(target: &Expr) -> bool {
     matches!(target.peel_parens(), Expr::ArrayLiteral(items)
     if !items.is_empty() && items.iter().all(|item| {
         matches!(item, Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_))
+            || declared_variable(item).is_some()
     }))
+}
+
+/// The variable an inline declaration (`my $b` in `(my $a, my $b) = LIST`)
+/// leaves in the list.
+// Cost: O(n), n = length of the name.
+pub(super) fn declared_variable(target: &Expr) -> Option<Expr> {
+    match target {
+        Expr::DoStmt(stmt) => match stmt.as_ref() {
+            Stmt::VarDecl { name, .. } => Some(match name.split_at_checked(1) {
+                Some(("@", rest)) => Expr::ArrayVar(rest.to_string()),
+                Some(("%", rest)) => Expr::HashVar(rest.to_string()),
+                Some(("&", rest)) => Expr::CodeVar(rest.to_string()),
+                _ => Expr::Var(name.clone()),
+            }),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 /// Whether `dimensions` hold a `*`, a list or a Range, which select several
@@ -164,7 +184,9 @@ fn selects_along_a_dimension(dimensions: &[Expr]) -> bool {
 
 impl Compiler {
     /// Evaluate the subscripts of `targets` that the source does not size,
-    /// leaving each index list and its width in temporaries.
+    /// leaving each index list and its width in temporaries. A composed array
+    /// (`[$b, $c]`) is a new one, kept in a temporary of its own: it takes the
+    /// rest of the list as an array variable does, and `$b` and `$c` nothing.
     // Cost: O(n), n = nodes of the targets.
     pub(super) fn size_list_assign_targets(&mut self, targets: &[FlatTarget]) -> SizedTargets {
         let mut sized = SizedTargets {
@@ -214,6 +236,11 @@ impl Compiler {
                     let width = self.store_list_assign_temp("", "width").0;
                     (target.clone(), Some(width))
                 }
+                Expr::BracketArray(..) => {
+                    self.compile_expr(target);
+                    let (_, array) = self.store_list_assign_temp("@", "array");
+                    (Expr::ArrayVar(array), None)
+                }
                 _ => (target.clone(), None),
             };
             sized.targets.push(target);
@@ -261,6 +288,7 @@ pub(super) fn is_list_assign_target(target: &Expr) -> bool {
         | Expr::HashVar(_)
         | Expr::CodeVar(_)
         | Expr::Whatever
+        | Expr::BracketArray(..)
         | Expr::Index { .. }
         | Expr::MultiDimIndex { .. }
         | Expr::MethodCall { .. }

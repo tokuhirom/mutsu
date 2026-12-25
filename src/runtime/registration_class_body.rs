@@ -891,6 +891,7 @@ impl Interpreter {
             self.types.defining_class = saved;
         }
         result?;
+        self.note_body_lexical_type(Symbol::intern(cx.name), stmt);
         for outer_name in cx.saved_env.keys() {
             let class_scoped_name = crate::qualified::qualified_text(cx.name, outer_name)
                 .as_str()
