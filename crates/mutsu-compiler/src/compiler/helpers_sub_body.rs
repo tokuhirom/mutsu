@@ -2168,10 +2168,16 @@ impl Compiler {
         sub_compiler.code.lexically_in_routine = sub_compiler.return_lexically_in_routine();
         sub_compiler.code.fatalize_calls = sub_compiler.fatalize_calls;
         sub_compiler.code.succeed_passes_through = !Self::body_has_toplevel_when(body);
-        // Use the sub_compiler's source line if a SetLine was processed
-        // within the body, otherwise fall back to the parent compiler's
-        // last_source_line.
-        sub_compiler.code.source_line = sub_compiler.last_source_line.or(self.last_source_line);
+        // The line the code starts on: the arrow's, which the parser puts at the
+        // head of a pointy block's body, or the first statement's. The
+        // enclosing statement's when the body has none.
+        let first_line = body.iter().find_map(|stmt| match stmt {
+            Stmt::SetLine(line, _) => Some(*line),
+            _ => None,
+        });
+        sub_compiler.code.source_line = first_line
+            .or(sub_compiler.last_source_line)
+            .or(self.last_source_line);
         sub_compiler.bake_static_views_closing(0);
         sub_compiler.note_routines_naming_lexicals();
         sub_compiler.code.compute_needs_env_sync();
