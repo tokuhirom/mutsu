@@ -11,7 +11,7 @@ impl Interpreter {
     /// The error `class.new(|args)` dies with before the native constructor
     /// runs, or `None` when the arguments fit.
     // Cost: O(a), a = arguments.
-    pub(super) fn native_ctor_refusal(
+    pub(in crate::runtime) fn native_ctor_refusal(
         &mut self,
         class: &str,
         args: &[Value],

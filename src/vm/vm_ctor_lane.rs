@@ -119,7 +119,7 @@ impl Interpreter {
         if !self.types.user_declared_classes.contains(class.as_str())
             || self.types.registry().class_has_custom_how(class.as_str())
             || crate::runtime::find_method_intercept::any_user_find_method()
-            || self.types.has_any_wrap_chains()
+            || self.types.method_wrapped_on(class, method)
             || self.accessor_ref().get()
             || self.types.mro_declares_user_new(class)
             || self
@@ -216,7 +216,9 @@ impl Interpreter {
         if self.caches.ctor_lane.is_empty()
             || self.accessor_ref().get()
             || crate::runtime::find_method_intercept::any_user_find_method()
-            || self.types.registry().method_name_ever_wrapped("new")
+            || self
+                .types
+                .method_wrapped_on(class_sym, crate::symbol::wk::new_method())
         {
             return None;
         }

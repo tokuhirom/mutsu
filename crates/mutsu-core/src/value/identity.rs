@@ -328,6 +328,14 @@ pub fn values_identical(left: &Value, right: &Value) -> bool {
             {
                 // A Blob is a value type, identified by its content.
                 a_id == b_id || a_bytes == b_bytes
+            } else if a_name == b_name
+                && let (Some(a_held), Some(b_held)) = (
+                    crate::value::numeric_payload::identity_payload_of(&a_attrs),
+                    crate::value::numeric_payload::identity_payload_of(&b_attrs),
+                )
+            {
+                // A subclass of a value type (Int, Str, Set, ...) is one too.
+                a_id == b_id || values_identical(&a_held, &b_held)
             } else if a_name == b_name && matches!(a_name, "Date" | "DateTime") {
                 // Date and DateTime are value types: their native WHICH is
                 // derived from the calendar value, not the allocated instance.

@@ -358,7 +358,7 @@ impl Interpreter {
         };
         if !self.plain_method_lane_class_eligible(class_name)
             || !self.method_site_ic_gates_clear_for_replay()
-            || self.types.registry().method_sym_ever_wrapped(method)
+            || self.types.method_wrapped_on(class_name, method)
         {
             self.caches.method_site_ic_site = None;
             return;
@@ -430,7 +430,7 @@ impl Interpreter {
             MethodSiteIcAction::Plan { arg_keys, plan } => {
                 if !self
                     .types
-                    .method_site_ic_plan_current(method, write_generation)
+                    .method_site_ic_plan_current(class_name, method, write_generation)
                 {
                     return None;
                 }

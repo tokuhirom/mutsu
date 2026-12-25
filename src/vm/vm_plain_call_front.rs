@@ -208,10 +208,9 @@ impl Interpreter {
         let info = *info;
         if info.arity as usize != arity
             || crate::vm::vm_jit::USER_INFIX_DECLS.load(Relaxed) != 0
-            // `any_routine_rewrapped`'s other half, a scope routine
-            // prototype, lives in the wrap tables, whose generation the
-            // verdict's world stamp holds.
-            || crate::value::RoutineCell::any_rewrapped()
+            // A wrap of the callee, or a scope routine prototype, moves the
+            // wrap tables' generation, which the verdict's world stamp holds.
+            || crate::runtime::wrap_tables::inlined_routine_rewrapped()
             || info
                 .self_name
                 .is_some_and(|s| s != name_sym || cf.package_sym() != pkg_sym)
