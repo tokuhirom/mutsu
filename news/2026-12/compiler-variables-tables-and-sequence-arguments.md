@@ -10,6 +10,7 @@ without a sequence.
   interpolate, and so does a method call after a constant (`"$?LINE.^name()"`).
 - `=row`, `=column` and `=cell` outside a table are refused. The code after them was read as Pod
   and did not run.
-- `$(&f)(1)` calls the routine in the item.
+- `$(&f)(1)` calls the routine in the item, and `reduce`, `produce`, `cross(:with)` and
+  `zip(:with)` take such an item.
 - `.raku` of a capture that holds an unread `Seq` shows its elements.
 - `'&($f)'.AST` is a `Contextualizer::Item`.

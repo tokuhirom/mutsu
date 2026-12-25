@@ -32,6 +32,12 @@ fn class_of(kind: ContextKind) -> RakuAstClass {
     }
 }
 
+/// `&(...)`, whose contents are `inner`: rakudo's item contextualizer.
+// Cost: O(n), n = nodes of the contents.
+pub(super) fn view_item(names: &NameScope, inner: &Expr) -> Result<RakuAstNode, ParseFailure> {
+    view_node(names, ContextKind::Item, inner)
+}
+
 /// An [`Expr::Contextualizer`] as its `Contextualizer::*` node.
 // Cost: O(n), n = nodes of the contents.
 pub(super) fn view_node(

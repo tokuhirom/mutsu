@@ -506,7 +506,7 @@ impl Interpreter {
     pub(super) fn builtin_produce(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         let callable = args
             .first()
-            .cloned()
+            .map(|callable| callable.descalarize().clone())
             .ok_or_else(|| RuntimeError::new("produce expects a callable as first argument"))?;
         if !matches!(
             callable.view(),
