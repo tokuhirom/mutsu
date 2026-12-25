@@ -755,7 +755,7 @@ impl Interpreter {
         };
         let how = (*c.how).clone();
         if self.built_in_how_answers(&how, "name") {
-            return Ok(self.custom_type_data.get(&c.id).map(|data| data.name.clone()));
+            return Ok(self.types.custom_type_data.get(&c.id).map(|data| data.name.clone()));
         }
         if !self.value_can_method(&how, "name") {
             return Ok(None);

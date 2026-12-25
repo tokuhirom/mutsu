@@ -2,7 +2,7 @@ use Test;
 
 # #24315: what a BEGIN in a class body changes in that class stays.
 
-plan 11;
+plan 12;
 
 class WithMethod {
     BEGIN WithMethod.^add_method('m', method { 7 });
@@ -40,6 +40,7 @@ is Friend.ask, 9, 'a trustee added by BEGIN';
     my Mu $type := Metamodel::Primitives.create_type(Metamodel::ClassHOW.new, 'P6opaque');
     $type.^set_name('Named');
     is $type.^name, 'Named', '.^set_name on a type from create_type';
+    dies-ok { $type.no-such-method }, '... which answers no unknown method';
 }
 
 # A `.?DEPRECATED` that finds nothing says nothing about another attribute.

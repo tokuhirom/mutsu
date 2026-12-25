@@ -1474,6 +1474,9 @@ impl Interpreter {
                 | "note"
                 | "new"
         ) && let Some(how) = target.custom_how()
+            // `T.^name` is a question to the metaobject itself; the built-in
+            // one is asked below.
+            && !(method.starts_with('^') && self.built_in_how_answers(how, "find_method"))
         {
             let how_clone = how.clone();
             let found = self.call_method_with_values(
@@ -1483,6 +1486,8 @@ impl Interpreter {
             );
             if let Ok(callable) = found
                 && !callable.is_nil()
+                // The built-in metaobject answers `Mu` for no such method.
+                && !matches!(callable.view(), ValueView::Package(_))
             {
                 return self.eval_call_on_value(callable, vec![target.clone()]);
             }

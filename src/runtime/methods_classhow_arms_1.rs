@@ -176,7 +176,7 @@ impl Interpreter {
             if let ValueView::CustomType(c) = args[0].view() {
                 let how = (*c.how).clone();
                 if self.built_in_how_answers(&how, "set_name") {
-                    if let Some(data) = self.custom_type_data.get_mut(&c.id) {
+                    if let Some(data) = self.types.custom_type_data.get_mut(&c.id) {
                         data.name = new_name.clone();
                     }
                 } else if self.value_can_method(&how, "set_name") {

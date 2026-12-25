@@ -201,5 +201,9 @@ fn finish_row(
     _named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
     let attrs = attrs_of(target, "Thread")?;
-    Some(interp.dispatch_thread_finish(&attrs).map(|_| target.clone()))
+    Some(
+        interp
+            .dispatch_thread_finish(&attrs)
+            .map(|_| target.clone()),
+    )
 }

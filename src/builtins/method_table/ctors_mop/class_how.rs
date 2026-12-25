@@ -299,7 +299,9 @@ pub(super) static ROWS: &[MethodRow] = &[
         "add_role",
         2,
         true,
-        |interp, _target, args, _named| Some(interp.change_class(crate::runtime::Interpreter::mop_add_role, args))
+        |interp, _target, args, _named| Some(
+            interp.change_class(crate::runtime::Interpreter::mop_add_role, args)
+        )
     ),
     row!(
         "Metamodel::ParametricRoleHOW",
@@ -316,28 +318,36 @@ pub(super) static ROWS: &[MethodRow] = &[
         "add_method",
         3,
         true,
-        |interp, _target, args, _named| Some(interp.change_class(crate::runtime::Interpreter::mop_add_method, args))
+        |interp, _target, args, _named| Some(
+            interp.change_class(crate::runtime::Interpreter::mop_add_method, args)
+        )
     ),
     row!(
         "Metamodel::ClassHOW",
         "add_meta_method",
         3,
         true,
-        |interp, _target, args, _named| Some(interp.change_class(crate::runtime::Interpreter::mop_add_meta_method, args))
+        |interp, _target, args, _named| Some(
+            interp.change_class(crate::runtime::Interpreter::mop_add_meta_method, args)
+        )
     ),
     row!(
         "Metamodel::ClassHOW",
         "add_private_method",
         3,
         true,
-        |interp, _target, args, _named| Some(interp.change_class(crate::runtime::Interpreter::mop_add_private_method, args))
+        |interp, _target, args, _named| Some(
+            interp.change_class(crate::runtime::Interpreter::mop_add_private_method, args)
+        )
     ),
     row!(
         "Metamodel::ClassHOW",
         "add_multi_method",
         3,
         true,
-        |interp, _target, args, _named| Some(interp.change_class(crate::runtime::Interpreter::mop_add_multi_method, args))
+        |interp, _target, args, _named| Some(
+            interp.change_class(crate::runtime::Interpreter::mop_add_multi_method, args)
+        )
     ),
     row!(
         "Metamodel::ClassHOW",
@@ -386,14 +396,18 @@ pub(super) static ROWS: &[MethodRow] = &[
         "add_parent",
         2,
         true,
-        |interp, _target, args, _named| Some(interp.change_class(crate::runtime::Interpreter::mop_add_parent, args))
+        |interp, _target, args, _named| Some(
+            interp.change_class(crate::runtime::Interpreter::mop_add_parent, args)
+        )
     ),
     row!(
         "Metamodel::ClassHOW",
         "add_attribute",
         2,
         true,
-        |interp, _target, args, _named| Some(interp.change_class(crate::runtime::Interpreter::mop_add_attribute, args))
+        |interp, _target, args, _named| Some(
+            interp.change_class(crate::runtime::Interpreter::mop_add_attribute, args)
+        )
     ),
     row!(
         "Metamodel::ClassHOW",
