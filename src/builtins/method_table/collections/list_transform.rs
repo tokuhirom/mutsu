@@ -257,6 +257,7 @@ pub(crate) fn flat_plain(target: &Value, _args: &[Value]) -> Option<Result<Value
         }
         _ if crate::builtins::methods_0arg::is_infinite_range(target) => Some(Ok(target.clone())),
         ValueView::LazyList(_) => Some(Ok(target.clone())),
+        _ if target.is_quanthash() => Some(Ok(Value::seq(crate::runtime::value_to_list(target)))),
         _ => {
             // De-itemize the top-level receiver first; nested itemized items
             // stay single in flat_val, matching Raku's List semantics.

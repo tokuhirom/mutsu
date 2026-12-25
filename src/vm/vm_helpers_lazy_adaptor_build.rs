@@ -43,6 +43,7 @@ impl Interpreter {
             .iter()
             .map(|c| {
                 if super::vm_helpers_lazy_adaptor::is_item_seq(c)
+                    || c.is_quanthash()
                     || matches!(c.view(), ValueView::Array(_, kind) if kind.is_itemized())
                 {
                     PullOperand::Segments(vec![c.clone()])

@@ -20,8 +20,9 @@ fn named_value(arg: &Expr) -> Option<&Expr> {
     }
 }
 
-/// The helper that leaves out the named arguments a slipped value stands for.
-const SLIP_POSITIONALS: &str = "__mutsu_slip_positionals";
+/// The call that stands for leaving out the named arguments a slipped value
+/// holds; it compiles to `OpCode::SlipPositionals`.
+pub(super) const SLIP_POSITIONALS: &str = "__mutsu_slip_positionals";
 
 /// `|x` with the named arguments of `x` (a hash, a pair, a capture's) left out,
 /// or `None` where `arg` is no slip or its operand can hold none: the pairs of

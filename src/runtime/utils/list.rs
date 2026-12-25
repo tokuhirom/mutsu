@@ -106,6 +106,10 @@ pub(crate) fn hashlike_receiver_as_pairs_list(target: &Value, method: &str) -> O
     {
         return None;
     }
+    // `Set.produce` folds over the one Set, `Hash.produce` over its pairs.
+    if method == "produce" && target.is_quanthash() {
+        return Some(Value::array(vec![target.clone()]));
+    }
     Some(Value::array_with_kind(
         crate::gc::Gc::new(crate::value::ArrayData::new(value_to_list_for_receiver(
             target,

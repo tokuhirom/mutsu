@@ -47,6 +47,15 @@ pub(super) fn first_subscript_flag(code: &CompiledCode, flags_idx: u32) -> bool 
     }
 }
 
+/// The chunk's flag list of a subscript chain, the first subscript first.
+// Cost: O(d), d = subscripts.
+pub(super) fn subscript_flags(code: &CompiledCode, flags_idx: u32) -> Vec<bool> {
+    match code.constants[flags_idx as usize].view() {
+        ValueView::Array(flags, _) => flags.items().iter().map(Value::truthy).collect(),
+        _ => Vec::new(),
+    }
+}
+
 /// No subscript candidate takes `Mu`, which is no `Any`.
 // Cost: O(1) plus the message's length.
 pub(super) fn mu_subscript_refusal(positional: bool, index: Option<&Value>) -> RuntimeError {

@@ -3225,6 +3225,11 @@ impl Interpreter {
                 self.exec_make_slip_op()?;
                 *ip += 1;
             }
+            // Cost: O(1), plus O(p) for the p positionals of a capture or match.
+            OpCode::SlipPositionals => {
+                self.exec_slip_positionals_op();
+                *ip += 1;
+            }
             // Cost: O(e + d), e = elements slipped, d = `depth` (the entries
             // above it move down and back).
             OpCode::MakeSlipAt(depth) => {
@@ -6031,6 +6036,7 @@ impl Interpreter {
                 }
                 let stored = self.exec_index_assign_store(
                     code,
+                    *ip,
                     *name_idx,
                     None,
                     *is_positional,
@@ -6073,6 +6079,7 @@ impl Interpreter {
                 }
                 let stored = self.exec_index_assign_store(
                     code,
+                    *ip,
                     *name_idx,
                     Some(*slot),
                     *is_positional,
@@ -6133,6 +6140,12 @@ impl Interpreter {
                 self.vivify_typed_scalar_at_top(code, *name_idx, *target_slot, *inner_positional)?;
                 self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                 let pre = self.attr_elem_env_snapshot(code, *name_idx);
+                let flags = [*inner_positional, *outer_positional];
+                if self.store_by_assign_form(code, *ip, *name_idx, *target_slot, &flags)? {
+                    self.mirror_attr_elem_env_to_cell(code, *name_idx, pre);
+                    *ip += 1;
+                    return Ok(());
+                }
                 let bound = self.nested_bind_expression_value(2);
                 let stored = self.with_package_lexical_seeded(code, *name_idx, |vm| {
                     vm.with_slip_root_as_list(code, *name_idx, *target_slot, |vm| {
@@ -6164,6 +6177,19 @@ impl Interpreter {
                 self.vivify_typed_scalar_at_top(code, *name_idx, *target_slot, positional)?;
                 self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                 let pre = self.attr_elem_env_snapshot(code, *name_idx);
+                if self.user_subscript_routine_may_answer(true)
+                    || self.user_subscript_routine_may_answer(false)
+                {
+                    let flags = crate::vm::vm_typed_scalar_vivify::subscript_flags(
+                        code,
+                        *positional_flags_idx,
+                    );
+                    if self.store_by_assign_form(code, *ip, *name_idx, *target_slot, &flags)? {
+                        self.mirror_attr_elem_env_to_cell(code, *name_idx, pre);
+                        *ip += 1;
+                        return Ok(());
+                    }
+                }
                 let bound = self.nested_bind_expression_value(*depth as usize);
                 let stored = self.with_package_lexical_seeded(code, *name_idx, |vm| {
                     vm.with_slip_root_as_list(code, *name_idx, *target_slot, |vm| {
@@ -7901,6 +7927,10 @@ impl Interpreter {
             }
             // Cost: O(n + t), n = key/constraint text and grown array slots, t = validation/coercion cost.
             OpCode::IndexAssignGeneric { is_positional } => {
+                if self.computed_store_by_assign_form(code, *ip, *is_positional)? {
+                    *ip += 1;
+                    return Ok(());
+                }
                 let stored = self.exec_index_assign_generic_op(code, *is_positional);
                 self.worded_store_result(code, *ip, stored)?;
                 *ip += 1;
