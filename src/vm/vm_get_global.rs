@@ -272,7 +272,7 @@ impl Interpreter {
     pub(super) fn topic_lives_in_env(&self, code: &CompiledCode) -> bool {
         if (self.lexicals.atomic_var_seen()
             && crate::runtime::atomic_names::atomic_name_possible("_"))
-            || self.threads.sigilless_attrs_active
+            || self.sigilless_attr_possible("_")
             || !self.lexicals.escaping_our_lexical_names.is_empty()
         {
             return false;

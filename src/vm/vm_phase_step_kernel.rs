@@ -198,10 +198,7 @@ impl Interpreter {
                 return false;
             };
             if *layout.get_or_insert(layout_id) != layout_id
-                || code
-                    .locals
-                    .get(idx as usize)
-                    .is_none_or(|name| crate::runtime::atomic_names::atomic_name_possible(name))
+                || !crate::local_read_names::slot_is_whole(&code.locals, idx as usize)
             {
                 return false;
             }

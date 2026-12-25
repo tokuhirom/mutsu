@@ -149,6 +149,10 @@ pub fn assign_to_target_expr(target: Expr, value: Expr) -> Expr {
             )
         }
         Expr::Call { name, args, .. } => named_sub_lvalue_assign_expr(name.resolve(), args, value),
+        // A user's routine named like a built-in one (`sub item`).
+        Expr::UserRoutineCall { name, args, .. } => {
+            crate::lvalue_call::assign_named_sub(name.resolve(), args, value)
+        }
         Expr::LvalueCall { form, args } => {
             named_sub_lvalue_assign_expr(form.name().to_string(), args, value)
         }

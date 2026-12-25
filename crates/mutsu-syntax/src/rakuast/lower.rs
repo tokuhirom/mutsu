@@ -3450,8 +3450,9 @@ fn lower_named_call(names: &NameScope, node: &RakuAstNode) -> Result<Expr, Parse
         }
         crate::parser::stamp_call_site_markers(&name, line, &mut args);
     }
+    let user_call = super::declared_routines::is_user_call(node);
     let name = crate::symbol::Symbol::intern(&name);
-    if super::declared_routines::is_user_call(node) {
+    if user_call {
         Ok(Expr::UserRoutineCall {
             name,
             args,

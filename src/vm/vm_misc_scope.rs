@@ -1031,9 +1031,13 @@ impl Interpreter {
             Err(e)
         } else if let Some(resume_ip) = resume_ip {
             self.reenter_suspended_block(code, owned_slots);
-            self.run_range(code, resume_ip, queue_start, compiled_fns)
+            self.as_resumable_construct(|vm| {
+                vm.run_range(code, resume_ip, queue_start, compiled_fns)
+            })
         } else {
-            self.run_range(code, body_start, queue_start, compiled_fns)
+            self.as_resumable_construct(|vm| {
+                vm.run_range(code, body_start, queue_start, compiled_fns)
+            })
         };
         // A bounded pull of a lazy `gather` stops at a `take` in the block. The
         // block has not ended: no phaser runs, and its variables keep their

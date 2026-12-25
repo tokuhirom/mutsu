@@ -251,7 +251,7 @@ impl Interpreter {
     // a resumable exception ([`Self::resume_op_raise`]).
     #[cold]
     #[inline(never)]
-    fn exec_one_failed(
+    pub(crate) fn exec_one_failed(
         &mut self,
         code: &CompiledCode,
         at: usize,
@@ -3677,6 +3677,11 @@ impl Interpreter {
                 self.item_arg_container().set(binds);
                 *ip += 1;
             }
+            // Cost: O(1).
+            OpCode::EvalSite(scope) => {
+                self.eval.site = Some((std::ptr::from_ref(code) as usize, *scope));
+                *ip += 1;
+            }
             // Cost: O(1) behind the program-wide filter; a method callee then resolves the
             // method along the invocant's MRO, O(m).
             OpCode::MarkRwArgRefContextCallee(mark) => {
@@ -4517,6 +4522,11 @@ impl Interpreter {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
                 let val = self.list_assign_source(val)?;
                 self.stack.push(val);
+                *ip += 1;
+            }
+            // Cost: see `Interpreter::list_assign_step`.
+            OpCode::ListAssignStep(step) => {
+                self.list_assign_step(*step)?;
                 *ip += 1;
             }
             // Cost: O(1), or O(k) for a Seq of k stored elements.
@@ -7683,9 +7693,12 @@ impl Interpreter {
                 )?;
             }
             // Cost: O(1) (a hashed once-store claim keyed by a formatted scope key) plus the body on first run.
-            OpCode::OnceExpr { body_end } => {
+            OpCode::OnceExpr {
+                body_end,
+                candidate,
+            } => {
                 self.sync_source_line(code, *ip);
-                self.exec_once_expr_op(code, *body_end, ip, compiled_fns)?;
+                self.exec_once_expr_op(code, *body_end, *candidate, ip, compiled_fns)?;
             }
             // Cost: O(1) (a hashed once-store claim keyed by the clone's state scope) plus the body on first run.
             OpCode::FirstPhaser { body_end } => {
@@ -8420,9 +8433,10 @@ impl Interpreter {
             OpCode::ShareLaterDecl {
                 key_idx,
                 type_idx,
+                name_idx,
                 rebinds,
             } => {
-                self.exec_share_later_decl_op(code, *key_idx, *type_idx, *rebinds);
+                self.exec_share_later_decl_op(code, *key_idx, *type_idx, *name_idx, *rebinds);
                 *ip += 1;
             }
             // Cost: O(1) for a scalar store; O(e) for an `@`/`%` list assignment (the RHS is copied, as in Rakudo).

@@ -92,9 +92,10 @@ impl Interpreter {
         use std::sync::atomic::Ordering::Relaxed;
         if !super::vm_kernel::kernels_enabled()
             || super::vm_jit::USER_INFIX_DECLS.load(Relaxed) != 0
-            || super::vm_jit::LOCAL_READ_SPOILERS.load(Relaxed) != 0
             // `state` variables are synced per iteration by the drivers.
             || !code.state_locals.is_empty()
+            // The program is exiting, which the drivers unwind.
+            || self.control.is_halted()
         {
             return Ok(LoopOutcome::Declined);
         }
@@ -127,12 +128,22 @@ impl Interpreter {
                         str_appended: appended.into(),
                         str_assigned: assigned.into(),
                         val_slots: vals,
+                        names: crate::local_read_names::NameMask::of(
+                            code.locals
+                                .iter()
+                                .map(|name| name.as_str())
+                                .chain(code.upvalue_syms.iter().map(|name| name.as_str())),
+                        ),
                         variants: Vec::new(),
                     });
                     sites.len() - 1
                 }
             };
             let site = &mut sites[k];
+            // A variable of this code whose value may live outside its slot.
+            if site.names.any_possible() {
+                return Ok(LoopOutcome::Declined);
+            }
             let Some(carried) = site.carried.clone() else {
                 return Ok(LoopOutcome::Declined);
             };
@@ -332,6 +343,10 @@ impl Interpreter {
             if r.is_err() {
                 return Ok(LoopOutcome::Declined);
             }
+        }
+        // A user type may have taken the name of a built-in one since.
+        if !self.kernel_types_plain(code, &info.type_consts, &info.param_types) {
+            return Ok(LoopOutcome::Declined);
         }
         // A `"prefix$i"` key is built as the built-in interpolation builds
         // it, which a user `^find_method` could intercept (the plain-piece
@@ -683,6 +698,8 @@ impl Interpreter {
                         .map(|&(dip, slot)| (dip, slot, typed.slot_kind[&slot]))
                         .collect(),
                     readonly_checks: typed.readonly_checks.clone().into_boxed_slice(),
+                    type_consts: typed.type_consts.clone().into_boxed_slice(),
+                    param_types: typed.param_types.clone().into_boxed_slice(),
                     num_sites: typed.num_sites.clone().into_boxed_slice(),
                     elems_sites: typed.elems_sites.clone().into_boxed_slice(),
                     calls: typed.calls.clone().into_boxed_slice(),

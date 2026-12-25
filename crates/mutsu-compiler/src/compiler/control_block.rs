@@ -283,7 +283,8 @@ impl Compiler {
         // compile sites set `suppress_loop_block_state_reset` so its `state`
         // persists across iterations.
         let suppress_loop_reset = std::mem::take(&mut self.suppress_loop_block_state_reset);
-        let state_reset = (is_bare && !suppress_loop_reset)
+        // Nor is a desugar's statement list a block: `(state @t)[0] //= 1`.
+        let state_reset = (is_bare && !suppress_loop_reset && position.scopes_routines())
             .then(|| self.emit_nested_block_state_reset(stmts))
             .flatten();
         // #9521: mirror the runtime save/restore this opcode pair performs on

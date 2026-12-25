@@ -127,7 +127,7 @@ pub(crate) struct MethodCallPlan {
     /// The method's local slot names as one atomic-name mask, for the slot
     /// frame's per-call entry check (`slot_frame_entry_ok`): built once, so a
     /// process with an atomic variable somewhere asks only about these names.
-    pub(crate) slot_atomic_names: crate::runtime::atomic_names::AtomicNameMask,
+    pub(crate) slot_atomic_names: crate::local_read_names::NameMask,
     /// The method kernel of a slot-frame body that is closed arithmetic
     /// (`vm_method_kernel`), tried before the slot frame, or of a lean body
     /// that ends in a construction (`vm_method_kernel_ctor`).
