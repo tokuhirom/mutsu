@@ -134,6 +134,8 @@ is_doc_path() {
     scripts/check-interp-construction.py) return 1 ;;
     # `make check-slow-path` (#11510), likewise one of `make checks`.
     scripts/check-slow-path.py) return 1 ;;
+    # `make check-process-flags` (ADR-23783 D1), a prerequisite of it.
+    scripts/check-process-flags.py) return 1 ;;
     # `make check-interp-fields` (ADR-10779 D4) runs it with --check.
     scripts/interp-field-matrix.py) return 1 ;;
     # `make check-frame-fixtures` (ADR-14843), likewise a `make checks` guard.
