@@ -26,9 +26,11 @@ struct OurScoped {
 }
 
 /// Whether the declaration was written without a name (`enum <a b>`, `class {
-/// }`, `subset :: of Int`): it installs no symbol.
+/// }`, `subset :: of Int`) or with `anon`, whose name carries a NUL and a
+/// number: it installs no symbol.
+// Cost: O(n), n = the length of the name.
 fn is_anonymous(name: Symbol) -> bool {
-    name.with_str(|name| name.is_empty() || name.starts_with("__"))
+    name.with_str(|name| name.is_empty() || name.starts_with("__") || name.contains('\0'))
 }
 
 /// What `stmt` itself declares into the package around it.
