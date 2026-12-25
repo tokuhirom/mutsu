@@ -810,6 +810,18 @@ pub(crate) fn callable_id_key_for_syms(package_sym: Symbol, name_sym: Symbol) ->
     MetaNs::CallableId.key_pair(package_sym, name_sym)
 }
 
+/// [`callable_id_key_for_syms`] for a routine of `package_sym` called by the
+/// spelling `name_sym`: a qualified call (`P::tick(1)`) spells the package in
+/// the name, but the routine is registered under its short name.
+// Cost: O(1), plus one split of a qualified spelling.
+pub(crate) fn called_routine_id_key(package_sym: Symbol, name_sym: Symbol) -> Symbol {
+    if crate::qualified::is_qualified(name_sym) {
+        callable_id_key_for_syms(package_sym, crate::qualified::last_segment(name_sym))
+    } else {
+        callable_id_key_for_syms(package_sym, name_sym)
+    }
+}
+
 /// The `__mutsu_sigilless_readonly::<name>` env key as a pre-interned
 /// `Symbol`, memoized per name symbol like [`type_meta_key_for_sym`].
 ///

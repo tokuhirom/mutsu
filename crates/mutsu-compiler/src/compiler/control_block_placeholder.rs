@@ -55,17 +55,10 @@ impl Compiler {
     }
 
     /// For a bare `{ ... }` in the value position of a body: when it wants an
-    /// argument, emit the error of running it without one and return true. The
-    /// block of a statement modifier (`{ $^x } if 4`) has its argument: the
-    /// parser declares the placeholder at its head.
+    /// argument, emit the error of running it without one and return true.
     // Cost: O(n), n = size of `body`.
     pub(super) fn tail_block_wants_argument(&mut self, body: &[Stmt]) -> bool {
-        let supplied = body.iter().any(|stmt| {
-            matches!(stmt, Stmt::VarDecl { name, .. }
-                if name.trim_start_matches(['@', '%', '&']).starts_with('^'))
-        });
-        !supplied
-            && !self.is_construct_body_block(body)
+        !self.is_construct_body_block(body)
             && self.emit_inlined_body_placeholder_binds(body, ArgSupply::None)
     }
 

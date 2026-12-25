@@ -174,14 +174,16 @@ impl Compiler {
 
     /// Compile a `given` whose block takes the topic as its `@_`: the topic is
     /// bound where the block's placeholders are ([`Self::emit_given_args`]).
+    /// The block leaves `$_` alone, as one with a signature does.
     /// False when the block takes none, and nothing is emitted.
-    // Cost: O(n), n = size of the body's own placeholder scope, plus `compile`.
+    // Cost: O(n), n = size of the body (copied when it takes the topic), plus
+    // `compile`.
     pub(super) fn given_with_own_args(
         &mut self,
         topic: &Expr,
         body: &[Stmt],
         is_statement_modifier: bool,
-        compile: impl FnOnce(&mut Self),
+        compile: impl FnOnce(&mut Self, &Stmt),
     ) -> bool {
         if is_statement_modifier
             || self.given_binds_args
@@ -189,9 +191,18 @@ impl Compiler {
         {
             return false;
         }
+        let mut own_body = Vec::with_capacity(body.len() + 1);
+        own_body.push(crate::rakuast::pointy_bind::hidden_topic_arg());
+        own_body.extend_from_slice(body);
+        let given = Stmt::Given {
+            topic: topic.clone(),
+            body: own_body,
+            is_statement_modifier,
+            with_kind: None,
+        };
         let saved = self.emit_args_save();
         self.given_binds_args = true;
-        self.with_own_args(compile);
+        self.with_own_args(|c| compile(c, &given));
         self.given_binds_args = false;
         self.emit_if_args_restore(saved);
         true
@@ -199,10 +210,10 @@ impl Compiler {
 
     /// Bind the `@_` of a `given` block to a copy of the topic on the stack.
     // Cost: O(1).
-    pub(super) fn emit_given_args(&mut self) {
+    pub(super) fn emit_given_args(&mut self, topic: &Expr) {
         if std::mem::take(&mut self.given_binds_args) {
             self.code.emit(OpCode::Dup);
-            self.emit_block_args_bind();
+            self.emit_block_args_bind(topic);
         }
     }
 

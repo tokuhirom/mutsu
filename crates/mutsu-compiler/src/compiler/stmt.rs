@@ -3102,7 +3102,7 @@ impl Compiler {
                 } else if binds_args {
                     self.compile_condition_expr(Self::loop_supplied_condition(cond, *is_until));
                     self.code.emit(OpCode::Dup);
-                    self.emit_block_args_bind();
+                    self.emit_block_args_bind(Self::loop_supplied_condition(cond, *is_until));
                     if *is_until {
                         self.code.emit(OpCode::Not);
                     }
@@ -3560,8 +3560,8 @@ impl Compiler {
                 // `Given`; it changes nothing about how one executes.
                 with_kind,
             } => {
-                if self.given_with_own_args(topic, body, *is_statement_modifier, |c| {
-                    c.compile_stmt(stmt)
+                if self.given_with_own_args(topic, body, *is_statement_modifier, |c, given| {
+                    c.compile_stmt(given)
                 }) {
                     return;
                 }
@@ -3833,7 +3833,7 @@ impl Compiler {
                         self.code.emit(OpCode::Dup);
                     }
                     self.emit_inlined_body_placeholder_binds(body, ArgSupply::Topic);
-                    self.emit_given_args();
+                    self.emit_given_args(topic);
                 }
                 self.pointy_param_must_hold = pointy_must_hold;
                 let restore_outer_topic = body
