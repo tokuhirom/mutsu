@@ -55,6 +55,9 @@ impl Interpreter {
         role_bindings: Option<&rustc_hash::FxHashMap<String, Value>>,
         invocant: Option<&Value>,
     ) -> Result<bool, RuntimeError> {
+        if !self.native_params_admit(def, arg_values) {
+            return Ok(false);
+        }
         // Candidate matching is a *speculative* window: everything it binds
         // (role type params, the method's captured lexical scope, `self`, type
         // captures) is rolled back when it ends, and it can run for every

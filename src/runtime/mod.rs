@@ -99,6 +99,7 @@ mod synth_closure;
 mod token_defs_memo;
 mod token_render_memo;
 pub(crate) mod token_scope_stamps;
+pub(crate) use resolution_method_rank::has_native_positional_param;
 pub(crate) use synth_closure::{install_value_layer_compiler, synthesized_closure_code};
 mod import_type_aliases;
 mod lexical_package_keys;

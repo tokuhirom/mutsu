@@ -304,7 +304,10 @@ impl Interpreter {
         self.dispatch
             .call_arg_sources
             .as_ref()
-            .is_some_and(|sources| sources.get(pos_idx).is_some_and(Option::is_some))
+            .is_some_and(|sources| {
+                sources.get(pos_idx).is_some_and(Option::is_some)
+                    || sources.native_type(pos_idx).is_some()
+            })
     }
 
     fn multi_arg_type_keys_impl(
@@ -320,8 +323,11 @@ impl Interpreter {
                 && literal_native_args & (1 << pos_idx) != 0;
             // The common arguments, answered from their tag. A scalar whose
             // call recorded which variable it came from may be a captured
-            // native one, which keys its declared type below.
-            let from_variable = self.call_arg_from_variable(pos_idx);
+            // native one, which keys its declared type below. A lane reads its
+            // key before the sources are at hand, and holds no plan for a
+            // method whose winner depends on them (`install_method_call_plan`).
+            let from_variable =
+                named != NamedArgs::LaneKey && self.call_arg_from_variable(pos_idx);
             if Self::push_plain_arg_key(raw, literal_native || from_variable, keys) {
                 continue;
             }
@@ -829,6 +835,7 @@ impl Interpreter {
         let mut any_multi = false;
         let mut multi_where = false;
         let mut value_dependent = false;
+        let mut multi_native = false;
         'outer: for cn in mro.iter() {
             // ADR-0019 F4a: `Registry::method_entries` (and thus the plain
             // `get_method_overloads`) has no row at all for a role that is
@@ -855,6 +862,7 @@ impl Interpreter {
             for def in &overloads {
                 if def.is_multi {
                     any_multi = true;
+                    multi_native |= crate::runtime::has_native_positional_param(def);
                 }
                 for pd in def.param_defs.iter() {
                     if pd.where_constraint.is_some() || pd.literal_value.is_some() {
@@ -880,6 +888,7 @@ impl Interpreter {
             any_multi,
             multi_where,
             value_dependent,
+            multi_native,
         }
     }
 

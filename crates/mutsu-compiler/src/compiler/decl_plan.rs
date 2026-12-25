@@ -775,6 +775,10 @@ impl Compiler {
         let saved_static_code_vars = self.class_body_static_code_vars.clone();
         // A body `our &t` is assignable from a method body too (`&t = ...`
         // writes the package cell the body declaration shares, #19159).
+        let saved_native_attributes = std::mem::replace(
+            &mut self.native_attributes,
+            std::sync::Arc::new(Self::native_attributes_of(body)),
+        );
         let saved_method_our_code_vars = self.class_body_our_code_vars.clone();
         self.class_body_our_code_vars
             .extend(Self::body_our_code_var_names(body));
@@ -919,6 +923,7 @@ impl Compiler {
         }
         self.class_body_static_code_vars = saved_static_code_vars;
         self.class_body_our_code_vars = saved_method_our_code_vars;
+        self.native_attributes = saved_native_attributes;
         self.type_body_routine_names = saved_routine_names;
         keys
     }

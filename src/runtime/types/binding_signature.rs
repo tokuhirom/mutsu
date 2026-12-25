@@ -218,7 +218,7 @@ pub(crate) enum ArgSourcesFrom {
     Pending,
     /// The call site's own names ([`CallSite::arg_sources`](
     /// crate::runtime::call_site::CallSite)), `None` when the call has none.
-    Site(Option<std::sync::Arc<Vec<Option<String>>>>),
+    Site(Option<std::sync::Arc<crate::opcode::ArgSourceNames>>),
 }
 
 struct FunctionBindingOptions<'a> {
@@ -1130,7 +1130,7 @@ impl Interpreter {
                 ArgSourcesFrom::Pending => self.dispatch.pending_call_arg_sources_handle(),
                 ArgSourcesFrom::Site(sources) => sources.clone(),
             };
-            self.args_with_slip_elements(param_defs, args, sources.as_deref().map(Vec::as_slice))
+            self.args_with_slip_elements(param_defs, args, sources.as_deref().map(|sources| sources.as_slice()))
         };
         let args = slip_cells.as_deref().unwrap_or(args);
         // Binding a Raku parameter hllizes a raw `VMArray`/`VMHash` argument
@@ -1319,7 +1319,7 @@ impl Interpreter {
         let mut rw_bindings = Vec::new();
         self.fill_call_capture(
             call_args,
-            arg_sources.as_deref().map(Vec::as_slice),
+            arg_sources.as_deref().map(|sources| sources.as_slice()),
             &arg_source_slots,
             &mut rw_bindings,
         );
