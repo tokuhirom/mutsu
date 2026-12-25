@@ -1192,7 +1192,7 @@ impl Interpreter {
             // caught at the callback boundary.
             // The body's failure is the block's: hide the tapper's `CATCH`.
             let hidden = std::mem::take(&mut this.control.catch_handlers);
-            let res = this.call_react_callback(&cb, args);
+            let res = this.run_block_handler(emitter_sid, |interp| interp.call_react_callback(&cb, args));
             this.control.catch_handlers = hidden;
             drop(_react_done_handler);
             let mut emitted = this
@@ -1221,6 +1221,7 @@ impl Interpreter {
         // is not replayed and this whenever's LAST phasers do not run (the
         // block closes its subscriptions, it does not see them finish).
         let mut supply_completed = false;
+        let mut by_last = false;
         'replay: for v in values {
             let lazy = if let ValueView::LazyList(ll) = v.view() {
                 Some(ll.clone())
@@ -1246,6 +1247,7 @@ impl Interpreter {
                     Ok(false) => {}
                     Err(err) => {
                         if err.is_react_done() || err.is_last() || err.is_supply_body_done() {
+                            by_last = err.is_last();
                             break 'replay;
                         }
                         // A `return` leaves the routine enclosing the `whenever`
@@ -1263,6 +1265,9 @@ impl Interpreter {
             }
         }
 
+        if let Some(emitter_id) = Self::whenever_tap_emitter(callback).0.as_ref().and_then(emitter_supplier_id_of) {
+            crate::runtime::native_methods::supplier_note_whenever_end(emitter_id, by_last);
+        }
         if let Some(reason) = quit_reason {
             if quit_cbs.is_empty() {
                 return Ok((captured, Some(reason), false));

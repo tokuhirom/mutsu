@@ -228,13 +228,16 @@ impl Interpreter {
         let running = RunningHandler::enter(emitter_id);
         let result = handler(self);
         drop(running);
-        let result = result?;
+        // `next` and `last` end the body, not the block.
+        if result.as_ref().is_err_and(|err| !(err.is_next() || err.is_last())) {
+            return result;
+        }
         while !block_has_ended(emitter_id, done_before)
             && let Some(event) = queue.next_or_close()
         {
             self.call_setup_event(emitter_id, event)?;
         }
-        Ok(result)
+        result
     }
 
     /// Run the events of `queue` until it is empty or the block has ended, and
@@ -262,7 +265,7 @@ impl Interpreter {
 /// Has the block of `emitter_id` run `done` since its count was `done_before`,
 /// or been closed, or quit?
 // Cost: O(1).
-fn block_has_ended(emitter_id: u64, done_before: usize) -> bool {
+fn block_has_ended(emitter_id: u64, done_before: u64) -> bool {
     supplier_done_call_count(emitter_id) > done_before
         || supplier_block_is_closed(emitter_id)
         || supplier_status(emitter_id).2.is_some()

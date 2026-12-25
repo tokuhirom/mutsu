@@ -124,9 +124,7 @@ impl Compiler {
     /// `None` where `die` is the built-in one.
     // Cost: O(1), or O(a) for a call, a = size of the arguments.
     pub(super) fn user_die_call(&self, error: &Expr) -> Option<Expr> {
-        let own =
-            self.user_listop_shadows.contains("die") || self.amp_binding_in_active_scope("die");
-        own.then(|| Expr::Call {
+        self.has_own_die().then(|| Expr::UserRoutineCall {
             name: crate::sym!("die"),
             args: match error.peel_spelled() {
                 Expr::ArrayLiteral(args) => args.clone(),
@@ -136,18 +134,30 @@ impl Compiler {
         })
     }
 
+    /// Whether the program declares a `die` that is visible here.
+    // Cost: O(1) expected.
+    fn has_own_die(&self) -> bool {
+        self.user_listop_shadows.contains("die") || self.amp_binding_in_active_scope("die")
+    }
+
     /// The call [`Self::fatal_call_name`] renames, or `None` for any other
     /// expression.
     // Cost: O(1); O(a) for a renamed call, a = size of its arguments.
     pub(super) fn fatal_call(&self, expr: &Expr) -> Option<Expr> {
-        let Expr::Call { name, args, listop } = expr else {
+        let (Expr::Call { name, args, listop } | Expr::UserRoutineCall { name, args, listop }) =
+            expr
+        else {
             return None;
         };
         let renamed = self.fatal_call_name(*name);
-        (renamed != *name).then(|| Expr::Call {
-            name: renamed,
-            args: args.clone(),
-            listop: *listop,
+        if renamed == *name {
+            return None;
+        }
+        let (name, args, listop) = (renamed, args.clone(), *listop);
+        Some(if self.has_own_die() {
+            Expr::UserRoutineCall { name, args, listop }
+        } else {
+            Expr::Call { name, args, listop }
         })
     }
 

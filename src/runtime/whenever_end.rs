@@ -14,7 +14,7 @@
 
 use crate::runtime::native_methods::state::close_whenever;
 use crate::runtime::native_methods::{
-    is_whenever_closed, supplier_block_is_closed, supplier_done_call_count, supplier_mark_block_closed,
+    is_whenever_closed, supplier_block_is_closed, supplier_done_call_count, supplier_mark_block_closed, supplier_note_whenever_end,
     take_supplier_done_callbacks, take_whenever_closers, whenever_done_group_is_at_last,
 };
 use crate::runtime::supply_promise::emitter_supplier_id_of;
@@ -38,6 +38,20 @@ pub(crate) fn stamp_whenever_end(
     markers: Vec<Value>,
 ) -> (Value, Value) {
     use crate::runtime::native_supply_methods::sub_with_env_key;
+    // A `whenever` a LAST phaser runs joins the block's done group, as one in
+    // the body does.
+    let group_id = markers
+        .iter()
+        .find(|marker| matches!(marker.view(), ValueView::Instance { class_name, .. }
+            if class_name == crate::sym!("__WheneverDoneGroup")))
+        .and_then(|marker| instance_attr(marker, "group_id"));
+    let last_cbs = match group_id {
+        Some(id) => last_cbs
+            .iter()
+            .map(|cb| sub_with_env_key(cb, Interpreter::WHENEVER_DONE_GROUP_ENV_KEY, id.clone()))
+            .collect(),
+        None => last_cbs,
+    };
     let mut attrs = HashMap::new();
     attrs.insert("whenever_id".to_string(), Value::int(whenever_id as i64));
     attrs.insert("last_cbs".to_string(), Value::array(last_cbs));
@@ -184,6 +198,9 @@ impl Interpreter {
                 return Ok(false);
             }
         }
+        if let Some(id) = end.emitter_id {
+            supplier_note_whenever_end(id, false);
+        }
         self.run_block_handler(end.emitter_id, |interp| {
             for cb in &end.last_cbs {
                 if interp.invoke_done_callback(cb.clone())? {
@@ -203,6 +220,9 @@ impl Interpreter {
             return Ok(());
         };
         close_whenever(end.id);
+        if let Some(id) = end.emitter_id {
+            supplier_note_whenever_end(id, true);
+        }
         self.close_whenever_source(&end)?;
         for cb in &end.last_cbs {
             if self.invoke_done_callback(cb.clone())? {

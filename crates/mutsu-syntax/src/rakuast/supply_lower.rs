@@ -3,7 +3,9 @@
 //! (ADR-15334).
 
 use crate::ast::{Expr, Stmt, make_anon_sub};
-use crate::ast_visit::{VisitMut, walk_expr_mut, walk_stmt_mut, walk_stmts_mut};
+use crate::ast_visit::{
+    Visit, VisitMut, walk_expr, walk_expr_mut, walk_stmt, walk_stmt_mut, walk_stmts, walk_stmts_mut,
+};
 use crate::parser::is_user_declared_sub;
 use crate::regex_tree::RegexNode;
 use crate::symbol::Symbol;
@@ -74,6 +76,8 @@ pub(super) fn supply_method_call(body: Vec<Stmt>) -> Expr {
 fn rewrite_supply_body(mut stmts: Vec<Stmt>, emitter_name: &str) -> Vec<Stmt> {
     SupplyBody {
         emitter: emitter_name,
+        depth: 0,
+        closes_first: ends_with_its_only_whenever(&stmts),
     }
     .visit_stmts_mut(&mut stmts);
     stmts
@@ -95,6 +99,10 @@ fn rewrite_supply_body(mut stmts: Vec<Stmt>, emitter_name: &str) -> Vec<Stmt> {
 /// - a regex tree, a copy of the regex a match runs (#10550).
 struct SupplyBody<'a> {
     emitter: &'a str,
+    /// Blocks of the body around the statement being visited, its own included.
+    depth: usize,
+    /// The block runs its CLOSE phasers before it reports `done`.
+    closes_first: bool,
 }
 
 impl SupplyBody<'_> {
@@ -128,6 +136,45 @@ impl SupplyBody<'_> {
     }
 }
 
+/// Whether the last statement of the `supply` body `stmts` is a `whenever` and
+/// the only one of the block, those in its closures and routines included.
+/// Rakudo tears such a block down before its `done` (`single-last-whenever`).
+// Cost: O(n), n = size of the body's subtree.
+fn ends_with_its_only_whenever(stmts: &[Stmt]) -> bool {
+    let last = stmts.iter().rev().find(|stmt| !stmt.is_marker());
+    if !matches!(last, Some(Stmt::Whenever { .. })) {
+        return false;
+    }
+    let mut count = WheneverCount(0);
+    walk_stmts(&mut count, stmts);
+    count.0 == 1
+}
+
+/// Counts the `whenever`s that belong to one `supply` block: not those of a
+/// `supply` or `react` inside it.
+struct WheneverCount(usize);
+
+impl<'ast> Visit<'ast> for WheneverCount {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        match stmt {
+            Stmt::React { .. } => return,
+            Stmt::Whenever { .. } => self.0 += 1,
+            _ => {}
+        }
+        walk_stmt(self, stmt);
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        match expr {
+            Expr::Lambda { param, .. }
+                if param.starts_with(crate::parser::SUPPLY_EMITTER_PREFIX) => {}
+            Expr::Ast(node)
+                if matches!(node.as_ref(), crate::ast::parsed::ParsedExpr::Supply(_)) => {}
+            _ => walk_expr(self, expr),
+        }
+    }
+}
+
 fn is_builtin_emit(name: &Symbol) -> bool {
     name.resolve().as_str() == "emit" && !is_user_declared_sub("emit")
 }
@@ -145,7 +192,9 @@ impl VisitMut for SupplyBody<'_> {
     // lexicals, and a closure built before `my $id = ...` runs would capture
     // the not-yet-initialised variable (#10832).
     fn visit_stmts_mut(&mut self, body: &mut Vec<Stmt>) {
+        self.depth += 1;
         walk_stmts_mut(self, body);
+        self.depth -= 1;
         *body = hoist_close_registrations(std::mem::take(body));
     }
 
@@ -186,15 +235,20 @@ impl VisitMut for SupplyBody<'_> {
             // A CLOSE phaser in a `supply { ... }` block registers its body as
             // a close callback on the emitter, to run when the tap is closed
             // or the supply terminates. Rewrite it to a registration call so it
-            // survives as a value (a bare phaser compiles to a no-op).
+            // survives as a value (a bare phaser compiles to a no-op). One in
+            // an inner block, a `whenever`'s included, stays a no-op: rakudo
+            // runs the CLOSE phasers of the `supply` block alone (#23406).
             Stmt::Phaser {
                 kind: crate::ast::PhaserKind::Close,
                 body,
                 ..
-            } => {
+            } if self.depth == 1 => {
                 let mut body = std::mem::take(body);
                 self.visit_stmts_mut(&mut body);
-                let register = vec![make_anon_sub(body)];
+                let mut register = vec![make_anon_sub(body)];
+                if self.closes_first {
+                    register.push(Expr::Literal(crate::ast::Literal::truth(true)));
+                }
                 *stmt = Stmt::Expr(self.emitter_call("__mutsu_register_close_phaser", register));
             }
             // See the type doc: a nested routine or type keeps its `emit`s.

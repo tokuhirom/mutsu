@@ -386,8 +386,9 @@ impl Interpreter {
                 // body (#12873): falling off the end, an explicit `done` or a
                 // `die`. Its CLOSE phasers then run once, here, rather than
                 // only on a later explicit `Tap.close`. `Some(true)` when they
-                // run before the downstream `done` (a body `done`, finished
-                // cold `whenever`s), `Some(false)` after it (the plain end).
+                // run before the downstream `done` (a `done` in the block or a
+                // `whenever` of it), `Some(false)` after it (the plain end, or
+                // that of its cold `whenever`s).
                 let mut block_ended: Option<bool> = None;
                 // Set when an explicit `Supply.on-demand` producer returned
                 // without completing: `done` then waits on its emitter.
@@ -589,8 +590,6 @@ impl Interpreter {
                     // source: its opening counts as a member of the group.
                     let mut opening_member = false;
                     if is_block_body && !shared_on_demand && whenever_supplier_count == 0 {
-                        // Its `whenever`s, if any, were cold and are finished:
-                        // that end, like a body `done`, tears down first.
                         let had_whenever = emitted.iter().any(|item| {
                             matches!(item.view(), ValueView::Array(arr, ..)
                                 if arr.len() == 5
@@ -598,7 +597,7 @@ impl Interpreter {
                                         ValueView::Instance { class_name, .. }
                                             if crate::value::supply_class::is_supply_class(class_name)))
                         });
-                        block_ended = Some(body_ran_done || had_whenever);
+                        block_ended = Some(body_ran_done);
                         opening_member = had_whenever && !body_ran_done;
                     }
                     let mut done_group_id: Option<u64> = None;
@@ -623,6 +622,9 @@ impl Interpreter {
                         // with no `done =>`.
                         let close_marker = crate::runtime::native_supply_methods::make_supply_close_marker(emitter_supplier_id);
                         let group_done = match group_done {
+                            Some(done) if crate::runtime::native_methods::supplier_closes_first(emitter_supplier_id) => {
+                                crate::runtime::native_supply_methods::make_supply_done_chain(vec![close_marker, done])
+                            }
                             Some(done) => crate::runtime::native_supply_methods::make_supply_done_chain(vec![done, close_marker]),
                             None => close_marker,
                         };
@@ -1286,6 +1288,13 @@ impl Interpreter {
                             // No live source was opened: the block ends here.
                             crate::runtime::native_methods::whenever_done_group_discard(gid);
                             done_group_marker = None;
+                            // A tap that is a `whenever` of the outer block hears
+                            // of the end once its block's turn comes.
+                            block_ended = Some(
+                                body_done
+                                    || crate::runtime::native_methods::supplier_closes_first(emitter_supplier_id)
+                                    || done_cb.as_ref().is_some_and(crate::runtime::whenever_end::is_whenever_end),
+                            );
                         } else {
                             whenever_supplier_count = 1;
                             block_ended = None;
