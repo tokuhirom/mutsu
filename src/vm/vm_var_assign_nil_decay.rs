@@ -166,6 +166,19 @@ impl Interpreter {
         name: &str,
         value: Value,
     ) -> Result<Value, RuntimeError> {
+        self.decay_nil_elements_for_store_into(name, None, value)
+    }
+
+    /// [`Self::decay_nil_elements_for_var_assign`] for a variable reached by
+    /// name (a closure's `@y = 1, Nil`): the default is the one the array
+    /// stored into, `target`, carries.
+    // Cost: O(e), e = elements of `value`.
+    pub(crate) fn decay_nil_elements_for_store_into(
+        &mut self,
+        name: &str,
+        target: Option<&Value>,
+        value: Value,
+    ) -> Result<Value, RuntimeError> {
         let has_nil_elements = matches!(
             value.view(),
             ValueView::Array(items, kind)
@@ -181,7 +194,7 @@ impl Interpreter {
         // A type object item is refused against the right-hand side, before
         // it is built (`refuse_native_type_object_list_assign`, #21395).
         let default = self
-            .assign_store_nil_default(None, name, &value)
+            .assign_store_nil_default(None, name, target.unwrap_or(&value))
             .map_err(|native| native.into_error(crate::value::NativeNilStoreOp::List))?;
         let ValueView::Array(items, kind) = value.view() else {
             unreachable!("has_nil_elements only true for ValueView::Array");

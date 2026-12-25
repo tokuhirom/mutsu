@@ -14809,6 +14809,27 @@ impl CompiledCode {
                 }
             }
         }
+        // A closure hands on what the named subs in it write of ours: they write
+        // through the closure's capture, which may run after this frame moved on
+        // or below a caller with a variable of the same name (#23982).
+        for nested in &self.closure_compiled_codes {
+            for sym in &nested.needs_cell_named_sub_free {
+                if !sym.with_str(|s| own.contains(s)) {
+                    ncns_free.insert(*sym);
+                    continue;
+                }
+                // Our local of that name may be a later sibling's declaration.
+                let declared_at_emit = nested
+                    .free_var_syms
+                    .iter()
+                    .position(|free| free == sym)
+                    .and_then(|i| nested.free_var_parent_slots.get(i))
+                    .is_none_or(Option::is_some);
+                if declared_at_emit {
+                    ncns.insert(*sym);
+                }
+            }
+        }
         self.needs_cell_named_sub = sorted_by_name(ncns);
         self.needs_cell_named_sub_free = sorted_by_name(ncns_free);
         // Escaping-our-sub decl-site boxing: a local that a directly-nested
