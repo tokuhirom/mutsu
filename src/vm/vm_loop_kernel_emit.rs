@@ -510,7 +510,7 @@ impl Em<'_, '_> {
                     let r = self.bitop(op, x, y);
                     stack.push((r, K::Int));
                 }
-                OpCode::GetGlobal(_) => {
+                OpCode::GetGlobal(..) => {
                     debug_assert_eq!(self.var, Some(LoopVar::Topic));
                     stack.push((self.b.use_var(self.counter), K::Int));
                 }

@@ -115,10 +115,7 @@ impl Compiler {
             if let Some(&slot) = self.local_map.get(name) {
                 self.code.emit(OpCode::GetLocal(slot));
             } else {
-                let name_idx = self
-                    .code
-                    .add_constant(Value::str(self.qualify_variable_name(name)));
-                self.code.emit(OpCode::GetGlobal(name_idx));
+                self.emit_variable_read_by_name(name);
             }
             // Tag for container-ref consumers.
             let source_slot = self.local_map.get(name).copied();
@@ -232,8 +229,8 @@ impl Compiler {
             // value (#20580).
             let name_idx = self.code.add_constant(Value::str(name.to_string()));
             self.code.emit(OpCode::CheckReadOnly(name_idx));
-            self.code.emit(OpCode::SetGlobal(name_idx));
-            self.code.emit(OpCode::GetGlobal(name_idx));
+            self.emit_store_by_name(name_idx);
+            self.emit_read_by_name(name_idx);
         } else {
             let name_idx = self.code.add_constant(Value::str(name.to_string()));
             self.code.emit(OpCode::AssignExpr(name_idx, dot_twigil_rmw));
@@ -289,7 +286,7 @@ impl Compiler {
         self.emit_set_named_var(name);
         match source_slot {
             Some(slot) => self.code.emit(OpCode::GetLocal(slot)),
-            None => self.code.emit(OpCode::GetGlobal(name_idx)),
+            None => self.emit_read_by_name(name_idx),
         };
         // Its container is that of `t`, for a consumer that writes to it.
         self.code
@@ -673,6 +670,7 @@ impl Compiler {
                 if let Expr::ArrayLiteral(items) = &elems[0] {
                     // A slip flattens once the elements after it ran (#19135).
                     let deferred_slips = Self::deferred_slips(items);
+                    let late = s.expect_late_writes_in(items);
                     for (i, item) in items.iter().enumerate() {
                         if !s.compile_deferred_slip(&deferred_slips, i, item) {
                             s.compile_expr(item);
@@ -683,6 +681,7 @@ impl Compiler {
                         s.reread_late_written_operands(&operands, |s, item, _| {
                             s.compile_expr(item)
                         });
+                        s.emit_late_values(&late, items.len());
                     }
                     s.emit_deferred_list_slips(&deferred_slips);
                     s.code.emit(OpCode::MakeRealArray(items.len() as u32));
@@ -708,6 +707,7 @@ impl Compiler {
                 }
             } else {
                 let deferred_slips = Self::deferred_slips(elems);
+                let late = s.expect_late_writes_in(elems);
                 for (i, elem) in elems.iter().enumerate() {
                     if !s.compile_deferred_slip(&deferred_slips, i, elem) {
                         s.compile_expr(elem);
@@ -716,6 +716,7 @@ impl Compiler {
                 if deferred_slips.is_empty() {
                     let operands: Vec<&Expr> = elems.iter().collect();
                     s.reread_late_written_operands(&operands, |s, elem, _| s.compile_expr(elem));
+                    s.emit_late_values(&late, elems.len());
                 }
                 s.emit_deferred_list_slips(&deferred_slips);
                 if single_with_trailing_comma {
@@ -1303,7 +1304,7 @@ impl Compiler {
                 Some(slot) => self.code.emit(OpCode::GetLocalDeferred(slot)),
                 None => {
                     let idx = self.code.add_constant(Value::str(name.clone()));
-                    self.code.emit(OpCode::GetGlobalDeferred(idx))
+                    self.emit_deferred_read_by_name(idx)
                 }
             };
             return true;
@@ -1377,7 +1378,7 @@ impl Compiler {
             None if matches!(target, Expr::Var(_)) => {
                 self.register_deferred_root_if_free(name);
                 let name_idx = self.code.add_constant(Value::str(storage));
-                self.code.emit(OpCode::GetGlobalDeferred(name_idx));
+                self.emit_deferred_read_by_name(name_idx);
                 true
             }
             None => false,

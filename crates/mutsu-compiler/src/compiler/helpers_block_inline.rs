@@ -161,10 +161,7 @@ impl Compiler {
                     if let Some(&slot) = self.local_map.get(effective_name) {
                         self.code.emit(OpCode::GetLocal(slot));
                     } else {
-                        let name_idx = self
-                            .code
-                            .add_constant(Value::str(self.qualify_variable_name(effective_name)));
-                        self.code.emit(OpCode::GetGlobal(name_idx));
+                        self.emit_variable_read_by_name(effective_name);
                     }
                     return true;
                 }
@@ -774,7 +771,7 @@ impl Compiler {
                                     .expr_declared_syms
                                     .insert(crate::symbol::Symbol::intern(name));
                                 let idx = self.code.add_constant(Value::str(name.clone()));
-                                self.code.emit(OpCode::SetGlobal(idx));
+                                self.emit_slotless_declaration_store(idx);
                             } else {
                                 self.emit_set_named_var(name);
                             }
@@ -806,10 +803,7 @@ impl Compiler {
                             if let Some(&slot) = self.local_map.get(effective_name) {
                                 self.code.emit(OpCode::GetLocal(slot));
                             } else {
-                                let name_idx = self.code.add_constant(Value::str(
-                                    self.qualify_variable_name(effective_name),
-                                ));
-                                self.code.emit(OpCode::GetGlobal(name_idx));
+                                self.emit_variable_read_by_name(effective_name);
                             }
                             self.pop_dynamic_scope_lexical(saved);
                             return;

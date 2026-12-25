@@ -6,7 +6,7 @@ use Test;
 # declaring package is restored on EVERY dispatch path, not just the first
 # on-the-fly compile).
 
-plan 18;
+plan 23;
 
 # --- read-only `my` lexical, called more than once -------------------------
 {
@@ -111,4 +111,25 @@ plan 18;
     Q1::inc(); Q2::inc(); Q2::inc();
     is Q1::get(), 101, "same-named lexical isolated per package (Q1)";
     is Q2::get(), 202, "same-named lexical isolated per package (Q2)";
+}
+
+# --- `our` subs of the same name, each with its own block variable ----------
+{
+    package Q3 { my $only-here = 100; our sub up() { $only-here++; $only-here } }
+    package Q4 { my $only-here = 200; our sub up() { $only-here++; $only-here } }
+    Q3::up(); Q4::up();
+    is Q3::up(), 102, "same-named sub and lexical isolated per package (Q3)";
+    is Q4::up(), 202, "same-named sub and lexical isolated per package (Q4)";
+}
+{
+    package Q5 { my $level = 1; { my $level = 5; our sub up() { $level++; $level } } }
+    package Q6 { my $level = 9; our sub up() { $level++; $level } }
+    Q5::up(); Q6::up();
+    is Q5::up(), 7, "a sub of a nested block keeps the block's lexical";
+}
+{
+    package Q7 { my $depth = 1; { my $depth = 5; our sub up() { $depth++; $depth } } }
+    package Q8 { my $depth = 9; our sub up() { $depth++; $depth } }
+    is Q8::up(), 10, "a sub reads its package's lexical beside another's block lexical";
+    is Q7::up(), 6, "and the block's sub its own";
 }
