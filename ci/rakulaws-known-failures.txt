@@ -90,7 +90,6 @@ both	S03-feeds/basic	the fed list goes after the arguments already given, into t
 both	S03-feeds/double	a feed into * is kept for @(*)
 both	S03-feeds/double	and a second feed with ==>> adds to it
 both	S03-feeds/double	f(<== LIST) is f with the elements as its arguments
-#23535	S03-junctions/calls	junctions in named arguments: every combination once, of a sub, a multi and a method
 #23505	S03-metaops/hyper-calls	prefix and postfix operators go down to the numbers too
 #23505	S03-metaops/reduce-edges	[\X~] and [\Z~] give what the first one, two and three lists come to; one list is joined by itself
 both	S03-operators/assign-forms	an assignment to ($a, *) gives back every value
@@ -153,7 +152,6 @@ both	S04-statements/leave-in-full	the LEAVE phasers run
 both	S05-capture/alias	@x= puts the matches into a variable, declared with my or our, and captures nothing
 both	S05-capture/captures	a block that writes to another name leaves an alias as it is
 both	S05-capture/captures	a reference in a later group is to the capture before the group
-#23498	S05-capture/captures	a subrule keeps its own captures
 both	S05-capture/hash-alias	%x= puts the keys into a variable, declared with our or my
 both	S05-capture/hash-alias	a hash alias in the group of another: the words outside, the gaps under the inner name
 both	S05-capture/hash-alias	two hash aliases share out the repetitions
@@ -227,7 +225,6 @@ both	S06-multi/proto	the signature of the proto is checked too
 both	S06-operator-overloading/odd-names	a prefix and a postfix that bind equally tight: assoc<left> takes the prefix first, assoc<right> the postfix
 both	S06-operator-overloading/odd-names	an infix named # is an operator where it is declared, and # is a comment elsewhere
 both	S06-operator-overloading/operators-in-full	and to the left without a trait
-#23531	S06-other/main-in-full	what a program with a MAIN prints, where, and how it ends
 both	S06-other/main-options	a multi MAIN: an option given once goes to the scalar, given twice to the array
 both	S06-parameters/smiley	a written smiley is stronger than the pragma
 both	S06-parameters/smiley	no parameters is an error: the pragma cannot be taken back
