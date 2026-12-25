@@ -4203,7 +4203,7 @@ impl Interpreter {
             }
             // Cost: O(p*|n|), p = packages on the bare-name search path, n = the name.
             OpCode::JumpIfNotRole(name_idx, target) => {
-                match self.mixin_role_sym(code.const_sym(*name_idx)) {
+                match self.mixin_role_or_enum(code.const_sym(*name_idx))? {
                     Some(role) => {
                         self.stack.push(Value::package(role));
                         *ip += 1;

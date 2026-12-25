@@ -56,6 +56,29 @@ impl LazyList {
         ll
     }
 
+    /// The permutations of `n` things, too many to make: they have a number,
+    /// and reading them is refused ([`Self::refused_permutations`]).
+    // Cost: O(n) big-integer products.
+    pub fn new_refused_permutations(n: usize) -> Self {
+        let mut ll = Self::new_cached(Vec::new());
+        ll.cache = std::sync::Mutex::new(None);
+        let count = (1..=n).map(num_bigint::BigInt::from).product();
+        ll.elems_count = Some(Value::from_bigint(count));
+        ll
+    }
+
+    /// The number of permutations of a list made by
+    /// [`Self::new_refused_permutations`]: every other list with a number has
+    /// elements, or something that makes them.
+    // Cost: O(1).
+    pub fn refused_permutations(&self) -> Option<&Value> {
+        let made = self.lazy_pipe.is_some()
+            || self.compiled_code.is_some()
+            || self.sequence_spec.is_some()
+            || self.cache.lock().unwrap().is_some();
+        self.elems_count.as_ref().filter(|_| !made)
+    }
+
     /// Create an infinite sequence lazy list that can generate elements on demand.
     pub fn new_sequence(seeds: Vec<Value>, spec: SequenceSpec) -> Self {
         Self {

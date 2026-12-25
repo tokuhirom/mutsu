@@ -1509,6 +1509,7 @@ impl Interpreter {
     }
 
     fn force_lazy_list_vm_inner(&mut self, list: &LazyList) -> Result<Vec<Value>, RuntimeError> {
+        crate::runtime::utils::refuse_permutations(list)?;
         // A lazy `WALK(method)()` list is finite (one element per MRO-level
         // candidate): force them all by invoking every remaining candidate.
         if let Some(ref wp) = list.walk_pending {

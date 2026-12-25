@@ -340,6 +340,19 @@ impl Interpreter {
         self.smart_match_inner(left, right, err)
     }
 
+    /// Whether a hash's `element` (`Any` where it has none) matches the value of
+    /// a Pair, which may be the variable `key => $value` was written with.
+    // Cost: as the match of the two values.
+    fn element_matches(
+        &mut self,
+        element: Option<&Value>,
+        wanted: &Value,
+        err: &mut Option<RuntimeError>,
+    ) -> bool {
+        let missing = Value::package(crate::symbol::wk::any());
+        self.smart_match_into(element.unwrap_or(&missing), &wanted.deref_container(), err)
+    }
+
     /// The truth of what a matcher (`ACCEPTS`, a code value) answered, through
     /// a `Bool` method of its own. An exception goes to `err` and reads as no
     /// match.
@@ -1146,25 +1159,14 @@ impl Interpreter {
                     Some(cwd),
                 )
             }
-            // Hash ~~ Pair: check that key exists in hash and value smartmatches
             // Hash ~~ Pair: look up the pair's key and smartmatch the hash value
             // against the pair value. `key => val` literals build a `ValuePair`,
             // so accept both representations.
             (ValueView::Hash(map), ValueView::Pair(key, val)) => {
-                if let Some(hash_val) = map.get(key.as_str()) {
-                    self.smart_match_into(hash_val, val, err)
-                } else {
-                    // Key not in hash: compare against an undefined type object.
-                    self.smart_match_into(&Value::package(crate::sym!("Mu")), val, err)
-                }
+                self.element_matches(map.get(key.as_str()), val, err)
             }
             (ValueView::Hash(map), ValueView::ValuePair(key, val)) => {
-                let key = key.to_string_value();
-                if let Some(hash_val) = map.get(&key) {
-                    self.smart_match_into(hash_val, val, err)
-                } else {
-                    self.smart_match_into(&Value::package(crate::sym!("Mu")), val, err)
-                }
+                self.element_matches(map.get(&key.to_string_value()), val, err)
             }
             // Any ~~ Pair (`$x ~~ :so`, a `where :!so` clause): the method the
             // key names is called on the topic, and its truthiness is compared

@@ -2308,15 +2308,16 @@ impl Interpreter {
 
     fn are_specific_candidate_type_names(&mut self, value: &Value) -> Vec<String> {
         match value.view() {
-            // The `Any`/`Mu` that close the MRO of a value or a type object (as opposed to being
-            // its own type, `Mu.new`) are the LAST resort:
+            // The `Cool`/`Any`/`Mu` that close the MRO of a value or a type object (as opposed
+            // to being its own type, `Mu.new`) are the LAST resort:
             // they must not outrank the shared-role fallbacks the caller
-            // appends (`(DateTime.now, Date.today).are` is `Dateish`).
+            // appends (`(DateTime.now, Date.today).are` is `Dateish`,
+            // `(Int, Num).are` is `Real`).
             ValueView::Instance { class_name, .. } | ValueView::Package(class_name) => self
                 .types.class_mro(class_name.as_str())
                 .iter()
                 .enumerate()
-                .filter(|(i, s)| *i == 0 || (**s != crate::sym!("Any") && **s != crate::sym!("Mu")))
+                .filter(|(i, s)| *i == 0 || !matches!(s.as_str(), "Cool" | "Any" | "Mu"))
                 .map(|(_, s)| s.resolve())
                 .collect(),
             // ADR-0019 E1b: authoritative TypeId classifier owner (was

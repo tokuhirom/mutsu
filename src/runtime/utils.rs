@@ -45,6 +45,25 @@ pub(crate) fn twigil_dynamic_alias(name: &str) -> Option<String> {
     None
 }
 
+/// Refuse to read `list` when it stands for more permutations than Rakudo
+/// makes ([`crate::value::LazyList::new_refused_permutations`]).
+// Cost: O(1); O(n) big-integer divisions for the message, n = the things
+// permuted.
+pub(crate) fn refuse_permutations(list: &crate::value::LazyList) -> Result<(), RuntimeError> {
+    let Some(count) = list.refused_permutations() else {
+        return Ok(());
+    };
+    let one = num_bigint::BigInt::from(1);
+    let (mut rest, mut things) = (count.to_bigint(), 1);
+    while rest > one {
+        things += 1;
+        rest /= things;
+    }
+    Err(RuntimeError::new(format!(
+        "Cowardly refusing to permutate more than 20 elements, tried {things}"
+    )))
+}
+
 /// Build the `Failure` value raku yields when a count/numeric coercion is
 /// attempted on a lazy iterable (e.g. `(1..*).elems` / `.Int` / `+@a`):
 /// `X::Cannot::Lazy` with the message `Cannot .<action> a lazy list`.
