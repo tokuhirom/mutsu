@@ -20,6 +20,8 @@ pub(crate) fn compile_time_rest(stmts: Vec<Stmt>) -> Vec<Stmt> {
 }
 
 // Cost: O(n), n = the statements of a package body; O(1) for the rest.
+// ast-walkers: allow -- it rewrites a declaration spine by what each statement
+// is; an unknown statement is dropped, which is the point.
 fn compile_time_part(mut stmt: Stmt) -> Option<Stmt> {
     match &mut stmt {
         Stmt::Package { body, .. } | Stmt::PackageRuntimeBody { body, .. } => {
@@ -89,6 +91,7 @@ fn compile_time_part(mut stmt: Stmt) -> Option<Stmt> {
 /// What stays of a statement of a class body: its declarations, whose
 /// variables hold no value yet, but none of the statements that run.
 // Cost: O(n), n = the statements nested packages hold.
+// ast-walkers: allow -- the class-body half of `compile_time_part`.
 fn class_body_part(stmt: Stmt) -> Option<Stmt> {
     match stmt {
         Stmt::VarDecl { .. } | Stmt::Package { .. } | Stmt::ClassDecl { .. } => {
