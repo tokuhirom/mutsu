@@ -161,6 +161,33 @@ fn method_not_found_error_inner(
     err
 }
 
+/// `X::Method::NotFound` of a private method, with the private methods of the
+/// class and the public ones along its MRO (each with its class) to suggest.
+// Cost: that of the search for similar names (error path only).
+pub(super) fn make_private_not_found_error(
+    method_name: &str,
+    type_name: &str,
+    private: &[String],
+    public: &[(String, String)],
+) -> RuntimeError {
+    let display_type = crate::value::user_facing_type_name(type_name);
+    let message = super::did_you_mean::private_method_not_found_message(
+        method_name,
+        type_name,
+        private,
+        public,
+    );
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert("method".to_string(), Value::str(method_name.to_string()));
+    attrs.insert("typename".to_string(), Value::str(display_type.to_string()));
+    attrs.insert("private".to_string(), Value::TRUE);
+    attrs.insert("message".to_string(), Value::str(message.clone()));
+    let ex = Value::make_instance(crate::sym!("X::Method::NotFound"), attrs);
+    let mut err = RuntimeError::new(message);
+    err.exception = Some(Box::new(ex));
+    err
+}
+
 /// Create a structured X::Immutable error.
 pub(crate) fn make_x_immutable_error(method_name: &str, typename: &str) -> RuntimeError {
     let msg = format!(

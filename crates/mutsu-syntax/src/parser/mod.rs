@@ -181,6 +181,7 @@ pub fn parse_regex_call_arg_list(input: &str) -> Option<(&str, Vec<crate::ast::E
     primary::parse_bounded_call_arg_list(input).ok()
 }
 
+mod private_calls;
 pub mod stmt_ending_brace;
 pub mod term_boundary;
 pub mod term_origins;
@@ -802,6 +803,7 @@ fn suspend_unit_state(unit: &mut unit_state::SuspendedUnit) {
     unit.take(&INHERITED_SCOPES, None);
     unit.take_cell(&FRAGMENT_DEPTH, 0);
     unit.take_cell(&IN_BLOCK_FRAGMENT, false);
+    unit.take_cell(&REGEX_CODE, false);
 }
 
 /// Install the scope state [`parse_nested_block_fragment`] armed, if any
@@ -825,6 +827,13 @@ thread_local! {
     /// effects it cannot see, so none of its `BEGIN`s runs at parse time
     /// (ADR-17558 slice 5).
     static FRAGMENT_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+thread_local! {
+    /// Whether the parse in progress is that of a regex's code block
+    /// ([`parse_regex_code_with_user_subs`]), which does not see the package it
+    /// is in.
+    static REGEX_CODE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Whether the parse in progress is a fragment's (see `FRAGMENT_DEPTH`).
@@ -1672,6 +1681,7 @@ pub fn parse_program(input: &str) -> Result<(Vec<Stmt>, Option<String>), ParseFa
 /// (ADR-12199); an executing parse builds none (ADR-15760 §2.4).
 pub fn parse_program_unfinalized(input: &str) -> Result<(Vec<Stmt>, Option<String>), ParseFailure> {
     let _origins = term_origins::begin(true);
+    let _private_calls = private_calls::begin();
     // Re-entrant (a nested EVAL or module load parses from inside a running
     // program), which the claim-at-exit rule handles without a depth counter.
     let _region = crate::parse_hooks::enter_parse_region();
@@ -1740,7 +1750,8 @@ pub fn parse_program_unfinalized(input: &str) -> Result<(Vec<Stmt>, Option<Strin
                 err.set_parse_pos(source[..near_offset].chars().count());
                 Err(err)
             } else {
-                settle_unit(source, passes, &mut stmts).map(|()| (stmts, finish_content))
+                settle_unit(source, passes, &mut stmts, !eval_value_tail)
+                    .map(|()| (stmts, finish_content))
             }
         }
         Err(e) => {
@@ -1794,6 +1805,7 @@ fn settle_unit(
     source: &str,
     mut passes: unit_passes::UnitPasses,
     stmts: &mut [Stmt],
+    mainline: bool,
 ) -> Result<(), ParseFailure> {
     if let Some(line) = passes.whenever_out_of_scope()
         && !current_language_version_starts_with("6.c")
@@ -1816,6 +1828,12 @@ fn settle_unit(
         // same scope (X::Redeclaration::Outer), or `my $x = $x`
         // (X::Syntax::Variable::Initializer), is a compile-time error.
         return Err(outer_redecl::scope_diagnostic_error(diag.clone()));
+    }
+    let whole = mainline && !in_fragment_parse() && !REGEX_CODE.with(std::cell::Cell::get);
+    if let Some(error) = private_calls::refuse(source, stmts, whole) {
+        // A private call to a method its class does not have, or that names
+        // no class.
+        return Err(render_parse_error(source, error));
     }
     if let Some(error) = settle_soft_sorries(source, passes.has_check()) {
         // A "sorry" of the grammar no compile-phase code can observe
@@ -1928,7 +1946,9 @@ pub fn parse_regex_code_with_user_subs(
 ) -> Result<(Vec<Stmt>, Option<String>), ParseFailure> {
     stmt::set_eval_user_sub_preseed(user_sub_names.to_vec());
     let saved_language_version = stmt::simple::current_language_version();
+    let nested = REGEX_CODE.with(|flag| flag.replace(true));
     let result = parse_program(input);
+    REGEX_CODE.with(|flag| flag.set(nested));
     stmt::set_eval_user_sub_preseed(Vec::new());
     stmt::simple::set_current_language_version(&saved_language_version);
     result

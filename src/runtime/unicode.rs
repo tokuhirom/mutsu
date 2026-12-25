@@ -24,9 +24,29 @@ pub(super) fn check_unicode_property(name: &str, c: char) -> bool {
     {
         let prop = &name[..open];
         let value = &name[open + 1..close];
-        return crate::builtins::uniprop::unimatch(c, value, Some(prop));
+        return property_is(c, prop, value);
     }
     in_property_class(name, c)
+}
+
+/// Whether the property `prop` of `c` smartmatches `value`, as `<:prop<value>>`
+/// asks: a string is the property's value to the letter (`<:Script<latin>>` and
+/// `<:Script<Latn>>` match nothing). A General_Category also answers to its
+/// other names and its groups, and a binary property is no string.
+// Cost: that of the property's lookup.
+fn property_is(c: char, prop: &str, value: &str) -> bool {
+    use crate::builtins::uniprop::{unicode_property_value, unimatch};
+    if !unimatch(c, value, Some(prop)) {
+        return false;
+    }
+    let actual = unicode_property_value(c, prop);
+    match actual.view() {
+        crate::value::ValueView::Str(actual) => {
+            let category = crate::builtins::unicode::unicode_general_category(c);
+            actual.as_str() == value.trim() || actual.as_str() == category
+        }
+        _ => true,
+    }
 }
 
 /// Check a Unicode property with arguments, e.g. NumericValue(0 ^..^ 1) or name(/:s LATIN SMALL/).
@@ -61,7 +81,7 @@ pub(super) fn check_unicode_property_with_args(prop: &str, args: &str, c: char) 
         // `<:Numeric_Type(...)>` but not the `Nt` abbreviation.
         "numerictype" | "numeric_type" => {
             let actual = crate::builtins::uniprop::unicode_numeric_type(c);
-            actual.eq_ignore_ascii_case(args.trim())
+            actual == args.trim()
         }
         _ => {
             // Reconstruct property with angle-bracket args so check_unicode_property
