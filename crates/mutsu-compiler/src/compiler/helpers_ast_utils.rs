@@ -766,6 +766,7 @@ impl Compiler {
         names.sort_unstable();
         names.dedup();
         let site = crate::opcode::EvalScope {
+            code_vars: self.code_vars_called_by_name(&names),
             names,
             routines: self.lexsubs_in_scope(),
         };

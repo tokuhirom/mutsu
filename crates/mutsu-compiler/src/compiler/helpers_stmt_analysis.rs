@@ -222,7 +222,7 @@ impl Compiler {
     /// list is unknown, or names it (ADR-22620 D1). A set no `use` statement
     /// noted (a block's own operator set) may bind anything.
     // Cost: O(1).
-    fn use_set_may_bind(&self, id: Symbol, name: Symbol) -> bool {
+    pub(super) fn use_set_may_bind(&self, id: Symbol, name: Symbol) -> bool {
         let table = use_set_exports().read().unwrap_or_else(|e| e.into_inner());
         match table.get(&id) {
             Some(Some(names)) => names.contains(&name) || Self::set_extends_family(id, name),
