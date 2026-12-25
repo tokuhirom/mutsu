@@ -17283,10 +17283,15 @@ impl CompiledCode {
             panic!("add_role_decl_plan expects RoleDecl");
         };
         let (own_attribute_names, body_used_modules, body_declared_types) = role_body_prescan(body);
-        let method_outer_lexical_slots = outer_lexical_slots_unshadowed(
-            method_outer_lexical_slots,
-            &class_declared_static_names(body),
+        // The role's parameters are nearer than the variables around it.
+        let mut own_names = class_declared_static_names(body);
+        own_names.extend(
+            type_param_defs
+                .iter()
+                .map(|pd| Symbol::intern(&pd.storage_name())),
         );
+        let method_outer_lexical_slots =
+            outer_lexical_slots_unshadowed(method_outer_lexical_slots, &own_names);
         let mut method_decls = compile_method_decls(body);
         // ADR-0019 D3-8a: see `add_class_decl_plan`'s identical comment.
         debug_assert_eq!(method_decls.len(), method_compiled_keys.len());

@@ -762,6 +762,18 @@ impl Interpreter {
                 );
                 param_bindings.push((param_name.clone(), type_arg.clone()));
             }
+            // `@x`, and the variable of a `::T $x`, are read by that spelling.
+            if let Some(role) = &role {
+                for (name, value) in self.types.role_capture_variable_bindings(
+                    role_name,
+                    role.role_id,
+                    &param_names,
+                    type_arg_values,
+                ) {
+                    mixins.insert(MetaNs::RoleParam.owned_key_for_str(&name), value.clone());
+                    param_bindings.push((name, value));
+                }
+            }
         } else if role.is_some() {
             // No explicit arguments: instantiate the role at its defaults. The
             // composed name stays the unparameterised `Int+{R}` (raku agrees),

@@ -786,6 +786,7 @@ impl Interpreter {
             .iter()
             .cloned()
             .zip(role_arg_values.iter().cloned())
+            .chain(capture_variables.iter().cloned())
             .collect();
         for (name, value) in role_param_names.iter().zip(role_arg_values.iter()) {
             if matches!(
