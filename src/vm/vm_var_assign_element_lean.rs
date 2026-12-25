@@ -73,6 +73,26 @@ impl LeanStoreNode {
     }
 }
 
+/// The variable a lean store writes: a local of the running code, or the cell
+/// a closure captured (`try_lean_captured_element_store`).
+pub(super) enum LeanStorePlace {
+    Slot(usize),
+    Captured(Value),
+}
+
+impl LeanStorePlace {
+    /// The local's slot; for a captured variable an index no chunk has, whose
+    /// declared constraint reads `Unrecorded` ("ask by name").
+    // Cost: O(1).
+    #[inline(always)]
+    pub(super) fn slot(&self) -> usize {
+        match self {
+            Self::Slot(slot) => *slot,
+            Self::Captured(_) => usize::MAX,
+        }
+    }
+}
+
 /// Where the value and index sit on the stack for a store the lane accepted
 /// up to the container checks.
 struct LeanStoreOperands {
@@ -105,10 +125,20 @@ impl Interpreter {
         }
         if is_positional {
             code.lean_element_store_slot(slot)
-                && self.try_lean_local_array_store(code, slot, name_idx, index_first)
+                && self.try_lean_array_store(
+                    code,
+                    &LeanStorePlace::Slot(slot),
+                    name_idx,
+                    index_first,
+                )
         } else {
             code.lean_hash_store_slot(slot)
-                && self.try_lean_local_hash_store(code, slot, name_idx, index_first)
+                && self.try_lean_hash_store(
+                    code,
+                    &LeanStorePlace::Slot(slot),
+                    name_idx,
+                    index_first,
+                )
         }
     }
 
@@ -132,23 +162,33 @@ impl Interpreter {
             return false;
         }
         if is_positional {
-            self.try_lean_local_array_store(code, slot, name_idx, false)
+            self.try_lean_array_store(code, &LeanStorePlace::Slot(slot), name_idx, false)
         } else {
-            self.try_lean_local_hash_store(code, slot, name_idx, false)
+            self.try_lean_hash_store(code, &LeanStorePlace::Slot(slot), name_idx, false)
         }
     }
 
-    /// The array lane once the caller admitted the slot.
+    /// The lane of the variable a store addresses.
+    // Cost: as `lean_store_slot_lane`.
+    #[inline(always)]
+    pub(super) fn lean_store_place_lane(&self, place: &LeanStorePlace) -> Option<LeanLane> {
+        match place {
+            LeanStorePlace::Slot(slot) => self.lean_store_slot_lane(*slot),
+            LeanStorePlace::Captured(cell) => Self::lean_store_word_lane(cell),
+        }
+    }
+
+    /// The array lane once the caller admitted the variable.
     // Cost: O(1) amortized.
     #[inline(always)]
-    fn try_lean_local_array_store(
+    pub(super) fn try_lean_array_store(
         &mut self,
         code: &CompiledCode,
-        slot: usize,
+        place: &LeanStorePlace,
         name_idx: u32,
         index_first: bool,
     ) -> bool {
-        let Some(ops) = self.lean_store_preamble(code, slot, name_idx, true, index_first) else {
+        let Some(ops) = self.lean_store_preamble(code, place, name_idx, true, index_first) else {
             return false;
         };
         let ValueView::Int(i) = self.stack[ops.index_at].view() else {
@@ -162,7 +202,7 @@ impl Interpreter {
             guard,
             node: LeanStoreNode::Array(items),
             cell: slot_cell,
-        }) = self.lean_store_slot_lane(slot)
+        }) = self.lean_store_place_lane(place)
         else {
             return false;
         };
@@ -186,7 +226,15 @@ impl Interpreter {
             && i - items.len() <= MAX_LEAN_GAP
             && ops.constraint.is_none()
             && !items.is_lazy();
+        // An element handed out as a container (`{ @a[0] = $x }()`) is stored
+        // through its cell.
+        let element_cell = items
+            .items()
+            .get(i)
+            .filter(|_| ops.constraint.is_none())
+            .and_then(lean_element_cell);
         if !opens_gap
+            && element_cell.is_none()
             && !crate::vm::vm_var_assign_element_fast_shared::element_slot_takes_plain_store(
                 &items, i,
             )
@@ -199,6 +247,12 @@ impl Interpreter {
         }
         // ---- commit ----
         let val = self.lean_store_take_value(&ops);
+        if let Some(cell) = element_cell {
+            Value::store_through_cell(&cell, &val);
+            drop(guard);
+            self.stack.push(Self::itemize_value(val));
+            return true;
+        }
         let stored = Self::itemize_value_for_element_store(val.clone());
         // SAFETY: audited aliased in-place container write (see
         // `value::aliased_mut`), the same one `try_fast_array_element_assign`
@@ -214,16 +268,16 @@ impl Interpreter {
         true
     }
 
-    /// The hash lane once the caller admitted the slot.
+    /// The hash lane once the caller admitted the variable.
     // Cost: O(1) expected, plus O(k) to copy a new key, k = key bytes.
-    fn try_lean_local_hash_store(
+    pub(super) fn try_lean_hash_store(
         &mut self,
         code: &CompiledCode,
-        slot: usize,
+        place: &LeanStorePlace,
         name_idx: u32,
         index_first: bool,
     ) -> bool {
-        let Some(ops) = self.lean_store_preamble(code, slot, name_idx, false, index_first) else {
+        let Some(ops) = self.lean_store_preamble(code, place, name_idx, false, index_first) else {
             return false;
         };
         // The checks read the key's text where it sits on the stack; the
@@ -232,13 +286,13 @@ impl Interpreter {
             let view = self.stack[ops.index_at].view();
             match &view {
                 ValueView::Str(key) => (
-                    self.lean_hash_store_target(code, slot, name_idx, &ops, key.as_str()),
+                    self.lean_hash_store_target(code, place, name_idx, &ops, key.as_str()),
                     None,
                 ),
                 ValueView::Int(n) => {
                     let key = super::vm_decimal_key::DecimalKey::of(*n);
                     (
-                        self.lean_hash_store_target(code, slot, name_idx, &ops, key.as_str()),
+                        self.lean_hash_store_target(code, place, name_idx, &ops, key.as_str()),
                         Some(key),
                     )
                 }
@@ -291,7 +345,7 @@ impl Interpreter {
     fn lean_hash_store_target(
         &self,
         code: &CompiledCode,
-        slot: usize,
+        place: &LeanStorePlace,
         name_idx: u32,
         ops: &LeanStoreOperands,
         key: &str,
@@ -300,7 +354,7 @@ impl Interpreter {
             guard,
             node: LeanStoreNode::Hash(hash),
             cell: slot_cell,
-        }) = self.lean_store_slot_lane(slot)
+        }) = self.lean_store_place_lane(place)
         else {
             return None;
         };
@@ -349,13 +403,15 @@ impl Interpreter {
     fn lean_store_preamble(
         &self,
         code: &CompiledCode,
-        slot: usize,
+        place: &LeanStorePlace,
         name_idx: u32,
         is_positional: bool,
         index_first: bool,
     ) -> Option<LeanStoreOperands> {
         if self.user_subscript_routine_may_answer(is_positional)
-            && !(is_positional && self.user_subscripts_reject_slot(slot))
+            && !(is_positional
+                && matches!(place, LeanStorePlace::Slot(slot)
+                    if self.user_subscripts_reject_slot(*slot)))
         {
             return None;
         }
@@ -374,7 +430,7 @@ impl Interpreter {
         if !(lean_store_value_is_plain(value) || lean_store_value_is_object(value)) {
             return None;
         }
-        let constraint = self.lean_store_variable_constraint(code, slot, name_idx)?;
+        let constraint = self.lean_store_variable_constraint(code, place.slot(), name_idx)?;
         Some(LeanStoreOperands {
             value_at,
             index_at,
@@ -575,6 +631,27 @@ pub(super) fn lean_hash_commit(
     drop(guard);
     drop(displaced);
     crate::runtime::Interpreter::itemize_value(val)
+}
+
+/// The cell of an element a plain store writes through: a writable one with
+/// no type of its own, holding a plain value. `None` once a second mutator
+/// thread exists, whose stores the general path guards per cell.
+// Cost: O(1), one cell lock.
+fn lean_element_cell(element: &Value) -> Option<crate::gc::Gc<crate::value::ContainerCell>> {
+    if !element.is_container_ref()
+        || element.container_ref_is_itemized()
+        || crate::value::container_lock::multi_mutator_threads_live()
+    {
+        return None;
+    }
+    let ValueView::ContainerRef(cell) = element.view() else {
+        return None;
+    };
+    let plain = cell.readonly_kind().is_none()
+        && crate::value::lookup_cell_constraint_unless_trivial(&cell).is_none()
+        && !crate::value::cell_descriptor_hook::is_hooked(&cell)
+        && cell.lock().ok()?.is_plain_scalar_store_slot();
+    plain.then(|| crate::gc::Gc::clone(&cell))
 }
 
 /// A value the lane stores as is: an immutable scalar (not a container, a

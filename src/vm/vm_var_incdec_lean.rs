@@ -30,7 +30,7 @@
 //! runs exactly as before.
 
 use super::vm_container_lane::LeanLane;
-use super::vm_var_assign_element_lean::LeanStoreNode;
+use super::vm_var_assign_element_lean::{LeanStoreNode, LeanStorePlace};
 use super::*;
 
 impl Interpreter {
@@ -40,7 +40,7 @@ impl Interpreter {
     /// stack untouched.
     // Cost: O(1) expected (one hash probe, then an in-place write or one
     // insert), plus O(k) to copy a new key, k = key bytes.
-    pub(super) fn try_lean_local_hash_incdec(
+    fn try_lean_local_hash_incdec(
         &mut self,
         code: &CompiledCode,
         slot: u32,
@@ -52,7 +52,34 @@ impl Interpreter {
         if slot >= self.locals.len() || !code.lean_hash_store_slot(slot) {
             return false;
         }
-        self.lean_hash_incdec_admitted(code, slot, name_idx, increment, return_new)
+        self.lean_hash_incdec_admitted(
+            code,
+            &LeanStorePlace::Slot(slot),
+            name_idx,
+            increment,
+            return_new,
+        )
+    }
+
+    /// The step on the variable an increment op names: the local in `slot`,
+    /// or, with no slot, the one a closure captured (#17497).
+    // Cost: as `try_lean_local_hash_incdec`, plus `captured_store_place` for
+    // a captured variable.
+    pub(super) fn try_lean_hash_incdec(
+        &mut self,
+        code: &CompiledCode,
+        slot: Option<u32>,
+        name_idx: u32,
+        increment: bool,
+        return_new: bool,
+    ) -> bool {
+        if let Some(slot) = slot {
+            return self.try_lean_local_hash_incdec(code, slot, name_idx, increment, return_new);
+        }
+        self.captured_store_place(code, name_idx)
+            .is_some_and(|place| {
+                self.lean_hash_incdec_admitted(code, &place, name_idx, increment, return_new)
+            })
     }
 
     /// The same step on a private aggregate attribute's slot, which the
@@ -74,15 +101,21 @@ impl Interpreter {
         if self.attr_container_may_be_shared() {
             return false;
         }
-        self.lean_hash_incdec_admitted(code, slot, name_idx, increment, return_new)
+        self.lean_hash_incdec_admitted(
+            code,
+            &LeanStorePlace::Slot(slot),
+            name_idx,
+            increment,
+            return_new,
+        )
     }
 
-    /// The step's checks and commit once the slot is admitted.
+    /// The step's checks and commit once the variable is admitted.
     // Cost: as `try_lean_local_hash_incdec`.
     fn lean_hash_incdec_admitted(
         &mut self,
         code: &CompiledCode,
-        slot: usize,
+        place: &LeanStorePlace,
         name_idx: u32,
         increment: bool,
         return_new: bool,
@@ -106,7 +139,7 @@ impl Interpreter {
             }
             _ => return false,
         };
-        if !self.lean_store_variable_ok(code, slot, name_idx) {
+        if !self.lean_store_variable_ok(code, place.slot(), name_idx) {
             return false;
         }
         // The checks below and the step run under the container's guard.
@@ -114,7 +147,7 @@ impl Interpreter {
             guard,
             node: LeanStoreNode::Hash(hash),
             cell: slot_cell,
-        }) = self.lean_store_slot_lane(slot)
+        }) = self.lean_store_place_lane(place)
         else {
             return false;
         };
