@@ -243,12 +243,27 @@ impl Interpreter {
                     | ValueView::GenericRange { .. }
                     | ValueView::LazyList(_)
             );
+        let shaped = crate::runtime::utils::is_shaped_array(&left);
         let mut left_cells = if left_is_item {
             vec![left.clone()]
+        } else if shaped {
+            crate::runtime::utils::shaped_array_leaves(&left)
         } else {
             runtime::value_to_list(&left)
         };
-        let right_list = runtime::value_to_list(&right);
+        // `Z` pulls no more of an endless right side than it pairs.
+        let right_list = match right.view() {
+            ValueView::LazyList(_) if meta == MetaKind::Zip => {
+                let mut pulled = Vec::with_capacity(left_cells.len());
+                while pulled.len() < left_cells.len()
+                    && let Some(item) = self.pull_source_element(&right, pulled.len())?
+                {
+                    pulled.push(item);
+                }
+                pulled
+            }
+            _ => runtime::value_to_list(&right),
+        };
 
         // Per-op assignment results, in evaluation order.
         let mut results: Vec<Value> = Vec::new();
@@ -287,7 +302,9 @@ impl Interpreter {
         }
 
         let result_seq = Value::seq(results);
-        let mutated_left = if left_is_listy {
+        let mutated_left = if shaped {
+            crate::runtime::utils::replace_shaped_leaves(&left, &left_cells)
+        } else if left_is_listy {
             Value::real_array(left_cells)
         } else {
             left_cells.into_iter().next().unwrap_or(Value::NIL)
