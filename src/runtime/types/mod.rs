@@ -976,6 +976,9 @@ impl Interpreter {
     /// value's type name answered `Package` or `Any`.
     // Cost: O(1), or O(k) for a mixin, k = number of mixin override keys.
     pub(crate) fn captured_type_object_of(&mut self, value: &Value) -> Value {
+        // An itemized argument captures the type of what it holds
+        // (`f(Int.item)` is Int, not the type of the container's type object).
+        let value = &value.unwrap_varref().deref_container().descalarize().clone();
         if let ValueView::Mixin(..) = value.view()
             && let Ok(what) = self.dispatch_what(value, Vec::new())
         {

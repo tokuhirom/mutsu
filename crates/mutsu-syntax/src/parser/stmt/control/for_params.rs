@@ -20,10 +20,18 @@ pub fn parse_for_params(input: &str) -> PResult<'_, ForParams> {
     {
         return written;
     }
-    match general_for_params(input) {
-        Some(general) => Ok(general),
-        None => written,
+    if let Some(general) = general_for_params(input) {
+        return Ok(general);
     }
+    // `for 1 -> $x 5 { }`; a `;` is a missing block, which the caller reports.
+    if let Ok((r, _)) = &written
+        && r.len() < input.len()
+        && let (at, _) = ws(r)?
+        && !at.starts_with(';')
+    {
+        crate::parser::primary::misc::refuse_after_parameter(at)?;
+    }
+    written
 }
 
 /// Pointy parameters the dedicated reader below does not know
@@ -288,8 +296,7 @@ fn parse_for_params_written(input: &str) -> PResult<'_, ForParams> {
             let mut params_def = vec![first_def];
             let mut r = r;
             loop {
-                let (r2, _) = parse_char(r, ',')?;
-                let (r2, _) = ws(r2)?;
+                let r2 = super::super::sub::after_param_comma(r)?;
                 if ends_pointy_param_list(r2) {
                     r = r2;
                     break;

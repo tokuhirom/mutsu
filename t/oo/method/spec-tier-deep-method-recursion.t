@@ -30,9 +30,9 @@ for <f a p m> -> $name {
 
 {
     my $code = 'class A { method f($n) { $n == 0 ?? 0 !! 1 + self.f($n - 1) } }; say A.f(1_000_000)';
-    my $proc = run $*EXECUTABLE, '-e', $code, :out, :err;
+    # One pipe for both streams: the backtrace can be larger than a pipe holds.
+    my $proc = run $*EXECUTABLE, '-e', $code, :merge;
     my $out = $proc.out.slurp(:close);
-    my $err = $proc.err.slurp(:close);
-    ok $out eq "1000000\n" || ($proc.exitcode == 1 && $err ~~ /'Too deep recursion'/),
+    ok $out eq "1000000\n" || ($proc.exitcode == 1 && $out ~~ /'Too deep recursion'/),
         'uncaught, the program answers or dies with the error (no signal)';
 }

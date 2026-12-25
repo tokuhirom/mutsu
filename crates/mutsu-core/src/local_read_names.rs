@@ -1,18 +1,14 @@
 //! The names whose local reads have to ask more than their slot.
 //!
-//! A `GetLocal` normally pushes what its slot holds. Three kinds of variable
+//! A `GetLocal` normally pushes what its slot holds. Two kinds of variable
 //! live somewhere else as well: an atomic variable (its storage may be the
-//! name-keyed atomic lane), an array or hash some thread changed through that
-//! lane, and the bare name of a twigil-less attribute
-//! (`has $x`, read as `$x`), which means `self`'s attribute cell. Every fast
-//! read, in the interpreter, the compiled bodies and the JIT, has to know
-//! that its variable is none of them.
+//! name-keyed atomic lane), and an array or hash some thread changed through
+//! that lane. Every fast read, in the interpreter, the compiled bodies and the
+//! JIT, has to know that its variable is neither.
 //!
-//! All are facts of a NAME, so the question is asked of the name (ADR-23783
-//! D1). They used to raise process-wide latches: one method call on an object
-//! of a class with a `has $x` sent every local read of the program, of every
-//! variable, down the full path for good, and one `atomicint` kept every loop
-//! out of the loop kernels.
+//! Both are facts of a NAME, so the question is asked of the name (ADR-23783
+//! D1). They used to raise process-wide latches: one `atomicint`
+//! kept every loop out of the loop kernels.
 //!
 //! The set is a bitset over a hash of the name's bytes. Soundness is one
 //! directional: a name is marked before its second storage can be created and
@@ -69,7 +65,7 @@ pub fn mark(name: &str) {
 }
 
 /// Mark `var`, which was found to alias a marked name. An attribute's own
-/// twigil name (`!x`, the other half of a `has $x` alias) is never read from
+/// twigil name (`!x`) is never read from
 /// a slot by its name alone, so it is left out.
 // Cost: as `mark`.
 fn mark_alias(var: &str) {

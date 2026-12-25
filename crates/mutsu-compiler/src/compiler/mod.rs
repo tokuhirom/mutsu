@@ -2321,6 +2321,9 @@ pub struct Compiler {
     /// one: a nested block before that point gets its own, a later one reads
     /// this code's.
     implicit_underscore: bool,
+    /// The `given` compiled next binds its topic to the `@_` of its block
+    /// (`given_with_own_args`).
+    given_binds_args: bool,
     /// [`Self::implicit_underscore`] for `%_`.
     implicit_named_underscore: bool,
     /// The next closure body belongs to a pointy block, whose `*@_` / `*%_` is
@@ -2847,6 +2850,7 @@ impl Compiler {
             enclosing_local_names: enclosing_names::EnclosingNames::default(),
             detached_from_scopes: false,
             implicit_underscore: false,
+            given_binds_args: false,
             implicit_named_underscore: false,
             next_body_is_pointy: false,
             next_body_has_method_hash: false,
@@ -5726,23 +5730,25 @@ impl Compiler {
                 if is_positional_slurpy {
                     // `_.skip(n).Array` — a fresh per-iteration Array holding the
                     // unconsumed tail of the chunk (empty when nothing is left).
-                    Expr::MethodCall {
-                        target: Box::new(Expr::MethodCall {
-                            target: Box::new(chunk_var()),
-                            name: Symbol::intern("skip"),
-                            args: vec![Expr::Literal(crate::ast::Literal::int(
-                                positional_slot as i64,
-                            ))],
-                            modifier: None,
-                            quoted: false,
-                            sugar: false,
-                        }),
-                        name: Symbol::intern("Array"),
-                        args: Vec::new(),
+                    // `*@r` flattens it: `_.skip(n).flat.Array`; `+@r` opens
+                    // one level.
+                    let call = |target: Expr, method: &str, args: Vec<Expr>| Expr::MethodCall {
+                        target: Box::new(target),
+                        name: Symbol::intern(method),
+                        args,
                         modifier: None,
                         quoted: false,
                         sugar: false,
+                    };
+                    let taken = Expr::Literal(crate::ast::Literal::int(positional_slot as i64));
+                    let mut rest = call(chunk_var(), "skip", vec![taken]);
+                    if params_def[i].onearg {
+                        let one = Expr::Literal(crate::ast::Literal::int(1));
+                        rest = call(rest, "flat", vec![one]);
+                    } else if params_def[i].slurpy && !params_def[i].double_slurpy {
+                        rest = call(rest, "flat", Vec::new());
                     }
+                    call(rest, "Array", Vec::new())
                 } else {
                     Expr::Hash(Vec::new(), crate::ast::HashSpelling::Composer)
                 }

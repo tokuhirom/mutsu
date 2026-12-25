@@ -59,7 +59,7 @@ pub(super) fn parse_for_modifier<'a>(
                     if items.len() == 1 && !trailing_comma {
                         (r, items.into_iter().next().unwrap())
                     } else {
-                        (r, Expr::ArrayLiteral(items))
+                        (r, crate::parser::list_or_feed(items))
                     }
                 };
                 (r, iterable)

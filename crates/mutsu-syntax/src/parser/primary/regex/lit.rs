@@ -141,6 +141,25 @@ fn unterminated_regex_error(close_ch: char) -> PError {
     PError::comp_group_with_panic(sorrow, false, panic, SORROW.to_string())
 }
 
+/// `.[...]` / `.{...}`: the subscript `parsed` of the topic.
+// Cost: O(1).
+fn topic_subscript(parsed: crate::parser::expr::ParsedBracketIndex, is_positional: bool) -> Expr {
+    let target = Box::new(Expr::Var("_".to_string()));
+    match parsed {
+        crate::parser::expr::ParsedBracketIndex::Single(index) => Expr::Index {
+            target,
+            index: Box::new(index),
+            is_positional,
+            spelling: crate::ast::IndexSpelling::TopicSubscript,
+        },
+        crate::parser::expr::ParsedBracketIndex::MultiDim(dimensions) => Expr::MultiDimIndex {
+            target,
+            dimensions,
+            is_positional,
+        },
+    }
+}
+
 /// The error for a substitution whose replacement half has no end:
 /// `s/abc/d`.
 // Cost: O(1).
@@ -148,59 +167,6 @@ fn malformed_replacement_error(close_ch: char) -> PError {
     PError::fatal(format!(
         "X::Syntax::Malformed: Malformed Replacement part; couldn't find final {close_ch}"
     ))
-}
-
-fn parse_topic_brace_index(input: &str) -> PResult<'_, Expr> {
-    let (r, first) = expression(input)?;
-    let mut current_dim = vec![first];
-    let mut dimensions: Vec<Expr> = Vec::new();
-    let mut has_semicolons = false;
-    let mut r = r;
-
-    loop {
-        let (r2, _) = ws(r)?;
-        if r2.starts_with(',') {
-            let (r3, _) = parse_char(r2, ',')?;
-            let (r3, _) = ws(r3)?;
-            let (r3, next) = expression(r3)?;
-            current_dim.push(next);
-            r = r3;
-            continue;
-        }
-        if r2.starts_with(';') && !r2.starts_with(";;") {
-            has_semicolons = true;
-            let dim_expr = if current_dim.len() == 1 {
-                current_dim.remove(0)
-            } else {
-                Expr::ArrayLiteral(std::mem::take(&mut current_dim))
-            };
-            dimensions.push(dim_expr);
-            current_dim = Vec::new();
-            let (r3, _) = parse_char(r2, ';')?;
-            let (r3, _) = ws(r3)?;
-            let (r3, next) = expression(r3)?;
-            current_dim.push(next);
-            r = r3;
-            continue;
-        }
-        if has_semicolons {
-            let dim_expr = if current_dim.len() == 1 {
-                current_dim.remove(0)
-            } else {
-                Expr::ArrayLiteral(current_dim)
-            };
-            dimensions.push(dim_expr);
-            return Ok((r2, Expr::ArrayLiteral(dimensions)));
-        }
-        return Ok((
-            r2,
-            if current_dim.len() == 1 {
-                current_dim.remove(0)
-            } else {
-                Expr::ArrayLiteral(current_dim)
-            },
-        ));
-    }
 }
 
 pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
@@ -821,8 +787,8 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
             return Ok((
                 rest,
                 Expr::Transliterate {
-                    from: process_trans_escapes(from),
-                    to: process_trans_escapes(to),
+                    from: process_trans_escapes(from)?,
+                    to: process_trans_escapes(to)?,
                     delete,
                     complement,
                     squash,
@@ -1305,21 +1271,7 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
         let (r, parsed) = crate::parser::expr::parse_bracket_indices_inner(r)?;
         let (r, _) = ws(r)?;
         let (r, _) = parse_char(r, ']')?;
-        let topic = Box::new(Expr::Var("_".to_string()));
-        let expr = match parsed {
-            crate::parser::expr::ParsedBracketIndex::Single(index) => Expr::Index {
-                target: topic,
-                index: Box::new(index),
-                is_positional: true,
-                spelling: crate::ast::IndexSpelling::TopicSubscript,
-            },
-            crate::parser::expr::ParsedBracketIndex::MultiDim(dimensions) => Expr::MultiDimIndex {
-                target: topic,
-                dimensions,
-                is_positional: true,
-            },
-        };
-        return Ok((r, expr));
+        return Ok((r, topic_subscript(parsed, true)));
     }
     // `.{}` — the zen slice on the topic ($_{}), same trick as `.[]` above:
     // hand the bare topic back with the brace unconsumed so the general
@@ -1336,18 +1288,10 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
     // .{index} — topicalized hash/associative lookup on $_
     if let Some(r) = r.strip_prefix('{') {
         let (r, _) = ws(r)?;
-        let (r, index) = parse_topic_brace_index(r)?;
+        let (r, parsed) = crate::parser::expr::parse_bracket_indices_inner(r)?;
         let (r, _) = ws(r)?;
         let (r, _) = parse_char(r, '}')?;
-        return Ok((
-            r,
-            Expr::Index {
-                target: Box::new(Expr::Var("_".to_string())),
-                index: Box::new(index),
-                is_positional: false,
-                spelling: crate::ast::IndexSpelling::TopicSubscript,
-            },
-        ));
+        return Ok((r, topic_subscript(parsed, false)));
     }
     // .&foo(...) / .&foo: ... — call a code object/sub with topic as first arg
     if let Some(r) = r.strip_prefix('&') {

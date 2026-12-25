@@ -1,5 +1,7 @@
 //! Runtime-free constructors for structural regex diagnostics.
 
+use crate::char_escape::{CharEscapeError, EscapeHome};
+use crate::symbol::Symbol;
 use crate::value::{RuntimeError, Value};
 use std::collections::HashMap;
 
@@ -180,11 +182,14 @@ pub fn make_solitary_backtrack_control_error() -> RuntimeError {
     err
 }
 
-pub fn make_backslash_unrecognized_error(esc: char) -> RuntimeError {
-    let msg = format!("Unrecognized backslash sequence: \\{esc}");
+/// The error of a malformed codepoint escape (`\c[no such name]`, `\x[zz]`),
+/// and of a letter that is no escape at all (`\q`), which rakudo words alike.
+// Cost: O(n), n = length of the message.
+pub fn make_char_escape_error(error: &CharEscapeError, home: EscapeHome) -> RuntimeError {
+    let msg = error.message(home);
     let mut attrs = HashMap::new();
     attrs.insert("message".to_string(), Value::str(msg.clone()));
-    let ex = Value::make_instance(crate::sym!("X::Backslash::UnrecognizedSequence"), attrs);
+    let ex = Value::make_instance(Symbol::intern(error.type_name(home)), attrs);
     let mut err = RuntimeError::new(msg);
     err.exception = Some(Box::new(ex));
     err

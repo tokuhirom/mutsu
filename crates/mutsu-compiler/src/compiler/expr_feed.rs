@@ -186,6 +186,14 @@ pub fn lower_feed_node(source: Expr, sink: Expr, append: bool) -> Expr {
 }
 
 pub fn build_pipe_feed_expr(source: Expr, sink: Expr) -> Expr {
+    // What is fed is one positional argument, a pair too: `a => 1 ==> f()`.
+    let source = match source {
+        pair @ Expr::Binary {
+            op: crate::token_kind::TokenKind::FatArrow,
+            ..
+        } => Expr::PositionalPair(Box::new(pair)),
+        other => other,
+    };
     match sink {
         Expr::Index {
             target,

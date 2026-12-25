@@ -240,7 +240,7 @@ impl Interpreter {
         if has_k || has_kv || has_p {
             let original_items = list_items.clone();
             let (filtered, matched_indices) =
-                self.eval_grep_over_items_indexed(func, list_items)?;
+                self.eval_grep_one_by_one(func, list_items)?;
             // The grep loop's own indices, where it has them: re-deriving them
             // by scanning the source for a value `===` to each result element
             // cannot find a `Proxy` slot, which shifts every key after it.

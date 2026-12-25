@@ -1,4 +1,3 @@
-use super::vm_method_call_attrs::CallAttrs;
 use super::*;
 
 /// The verdict of [`Interpreter::method_fast_gate`].
@@ -18,8 +17,6 @@ pub(crate) struct MethodFastGate {
     /// exit needs only the runtime-name carry the fast binder's non-skip
     /// arm does, which the lean frame can do too (#18267).
     pub(crate) merge_is_name_carry_only: bool,
-    /// The receiver's attributes carry sigilless-alias metadata.
-    pub(crate) has_attr_aliases: bool,
     /// The fast binder (`call_compiled_method_fast`) can bind this call.
     pub(crate) fast: bool,
 }
@@ -41,10 +38,9 @@ impl Interpreter {
         cc: &CompiledCode,
         owner_class: &str,
         base: &Value,
-        attributes: CallAttrs<'_>,
         args: &[Value],
     ) -> MethodFastGate {
-        self.method_fast_gate_with::<false>(method_def, cc, owner_class, base, attributes, args)
+        self.method_fast_gate_with::<false>(method_def, cc, owner_class, base, args)
     }
 
     /// [`Self::method_fast_gate`]; `WHERE_TRUSTED` says the dispatch already
@@ -58,7 +54,6 @@ impl Interpreter {
         cc: &CompiledCode,
         owner_class: &str,
         base: &Value,
-        attributes: CallAttrs<'_>,
         args: &[Value],
     ) -> MethodFastGate {
         let mut fast = false;
@@ -139,14 +134,6 @@ impl Interpreter {
             && !shares_scalar_container
             && !cc.has_env_writes
             && !cc.has_calls;
-
-        // Whether any sigilless-attribute alias metadata is present. Computed
-        // once: the fast-path gate below needs it, and the merge path's
-        // `is_method_local` predicate uses it to skip the per-env-key
-        // `attr_alias_local` scan over ALL attributes (O(env keys x attrs) on
-        // every full-path method exit) in the overwhelmingly common no-alias
-        // case.
-        let has_attr_aliases = attributes.has_alias_meta();
 
         // Fast path: bypass env entirely and populate locals directly from
         // source data. Avoids the ~12μs Arc::make_mut deep clone that the
@@ -392,7 +379,6 @@ impl Interpreter {
                 && !has_missing_required
                 && !has_invocant_constraint
                 && !has_type_capture
-                && !has_attr_aliases
                 && !has_complex_params
                 && !needs_default_eval
                 && !has_arg_mismatch
@@ -415,7 +401,6 @@ impl Interpreter {
             has_rw_params,
             can_skip_merge,
             merge_is_name_carry_only,
-            has_attr_aliases,
             fast,
         }
     }
