@@ -75,9 +75,7 @@ pub use errors::{
     non_list_associative_error, syntax_exception,
 };
 pub use list_infix::{attach_trailing_adverbs, sequence_only_expr};
-pub use list_infix_loop::{
-    parse_list_infix_loop, parse_list_infix_loop_with_operand,
-};
+pub use list_infix_loop::{parse_list_infix_loop, parse_list_infix_loop_with_operand};
 pub use list_infix_top::{item_expr, list_infix_after, list_infix_top};
 pub use logic::{assign_not_expr_mode, word_logical_after_pair, word_logical_tail};
 pub use logic2::{is_loose_not_or_so_prefix, junctive_expr_mode, not_expr_mode, or_or_expr_mode};

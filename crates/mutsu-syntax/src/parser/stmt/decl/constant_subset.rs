@@ -5,9 +5,9 @@ use super::super::{ident, keyword, qualified_ident};
 use super::helpers::{
     parse_export_trait_tags, parse_sigilless_decl_name, register_term_symbol_from_decl_name,
 };
-use crate::parser::stmt::assign::parse_feed_operand;
 use super::parse_statement_modifier;
 use crate::ast::{Expr, Stmt};
+use crate::parser::stmt::assign::parse_feed_operand;
 use crate::symbol::Symbol;
 
 use super::super::sub::parse_type_constraint_expr;

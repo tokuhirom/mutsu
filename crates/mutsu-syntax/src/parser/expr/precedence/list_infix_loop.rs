@@ -54,13 +54,7 @@ pub fn parse_list_infix_loop_with_operand<'a>(
     current_assoc_key: &mut Option<String>,
     operand: ListInfixOperand,
 ) -> Result<&'a str, PError> {
-    parse_list_infix_loop_impl(
-        input,
-        orig_input,
-        left,
-        current_assoc_key,
-        operand,
-    )
+    parse_list_infix_loop_impl(input, orig_input, left, current_assoc_key, operand)
 }
 
 /// Whether the right operand of `meta` over `op` is a comma list. `Ror` and

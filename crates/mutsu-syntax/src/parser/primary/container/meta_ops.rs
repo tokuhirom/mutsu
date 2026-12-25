@@ -1,8 +1,6 @@
 use crate::ast::{Expr, Stmt};
 use crate::parser::expr::precedence::{non_list_associative_error, top_list_infix};
-use crate::parser::expr::{
-    contains_whatever, expression_no_feed, expression_no_sequence_or_feed,
-};
+use crate::parser::expr::{contains_whatever, expression_no_feed, expression_no_sequence_or_feed};
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult, parse_char};
 use crate::token_kind::TokenKind;

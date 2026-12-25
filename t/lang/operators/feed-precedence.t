@@ -2,7 +2,7 @@ use Test;
 
 # A feed is the loosest infix: looser than the comma, assignment, the word
 # logicals and a listop's arguments (#23908).
-plan 37;
+plan 38;
 
 my @fed;
 sub t(|c) { @fed.push: c.list.raku; |c }
@@ -51,3 +51,14 @@ for ('1, 2 ==> Int', '1, 2 ==> 5', '1, 2 ==> { 3 }', '1, 2 ==> my ($a, $b)') -> 
 }
 throws-like { EVAL 'sub s(*@a) { }; 1, 2 ==> &s' }, Exception,
     message => /'may not sink values into a code object'/, 'a code object is refused';
+
+{
+    my $log = '';
+    {
+        my $z will leave { $log ~= 'left' } = 5, 6;
+        $log ~= $z;
+        my $w will leave { $log ~= 'w' } = 7 and 8;
+        $log ~= $w;
+    }
+    is $log, '57wleft', 'a will trait before a list or a word logical runs';
+}

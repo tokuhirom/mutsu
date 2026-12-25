@@ -678,8 +678,7 @@ pub(in crate::parser) fn extend_listop_arg_list_infix<'a>(
 ) -> PResult<'a, Expr> {
     let mut expr = expr;
     let mut assoc_key: Option<String> = None;
-    let rest =
-        precedence::parse_list_infix_loop(rest, orig_input, &mut expr, &mut assoc_key)?;
+    let rest = precedence::parse_list_infix_loop(rest, orig_input, &mut expr, &mut assoc_key)?;
     Ok((rest, expr))
 }
 
