@@ -800,6 +800,7 @@ impl SpecBody {
         patch_jumps(&mut ops, &jumps, &start_of, &loops)?;
         super::vm_spec_body_finish::fuse_attr_index(&mut ops);
         let has_calls = ops_have_calls(&ops);
+        let asks_names = super::vm_spec_body_finish::ops_ask_names(&ops);
         let rets = ops.iter().filter(|s| matches!(s, SOp::Ret)).count();
         let returns_self = jumps.is_empty()
             && match ops.as_slice() {
@@ -832,6 +833,7 @@ impl SpecBody {
             local_slots: declared.clone().into_boxed_slice(),
             src_ip: src_ip.into_boxed_slice(),
             has_calls,
+            asks_names,
             accessor_calls: AtomicBool::new(false),
             attr_code_memo: AtomicU64::new(0),
             #[cfg(feature = "jit")]
