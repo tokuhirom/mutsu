@@ -444,6 +444,7 @@ impl Interpreter {
         let mut cf = CompiledFunction {
             code: std::sync::Arc::new(cc),
             frame_needs_memo: Default::default(),
+            positional_prologue_memo: Default::default(),
             source_file: def.source_file.clone(),
             params: def.params.clone(),
             param_defs: def.param_defs.clone(),
@@ -813,8 +814,13 @@ impl Interpreter {
         let callee_unit = self.io.unit_of_source_sym(cf.source_file_sym());
         let unit_admits_light = callee_unit == self.current_unit
             || self.module.unit_is_settled_loaded_module(callee_unit);
+        let light_trust = if WHERE_VERDICT_KNOWN || self.has_multi_candidates_cached_sym(def.name) {
+            super::vm_call_eligibility::LightBindTrust::None
+        } else {
+            super::vm_call_eligibility::LightBindTrust::OnlyRoutine
+        };
         let light_eligible = unit_admits_light
-            && self.is_positional_light_call_eligible(
+            && self.is_positional_light_call_eligible_where(
                 &cf,
                 &name,
                 Self::positional_light_argc(&args),
@@ -825,6 +831,7 @@ impl Interpreter {
                 // parameter always declines here -- see
                 // `is_positional_light_call_eligible`'s own doc comment.
                 None,
+                light_trust,
             )
             && !loan_env!(self, routine_is_test_assertion_by_name(&name, &args))
             && !self.routine_is_wrapped_mut(&name);

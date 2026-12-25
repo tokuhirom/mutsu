@@ -106,37 +106,6 @@ impl Interpreter {
         };
     }
 
-    /// The sub form of a class body's `my method NAME`, when a bare call of
-    /// `NAME` inside a method of that class means it. `None` unless the
-    /// reserved env key exists (a `my method` was registered and this frame's
-    /// closure chain carries it), no nearer lexical `&NAME` slot shadows it, and
-    /// the name is not a multi or proto family.
-    // Cost: O(1) -- one memoized key, one flag-word read, plus one env probe
-    // once a `my method` of that name was ever registered.
-    #[inline]
-    pub(super) fn class_lexical_method_callable(
-        &mut self,
-        code: &CompiledCode,
-        name_sym: Symbol,
-    ) -> Option<Value> {
-        if self.in_lvalue_assignment || crate::qualified::is_qualified(name_sym) {
-            return None;
-        }
-        let key = dispatch_key::class_lexical_method_sym(name_sym);
-        if !crate::symbol::maybe_env_key(key) {
-            return None;
-        }
-        if !code
-            .local_slots_of(dispatch_key::amp_sym(name_sym))
-            .is_empty()
-            || self.has_multi_candidates_cached_sym(name_sym)
-        {
-            return None;
-        }
-        let sub = self.env().get_sym(key).cloned()?;
-        matches!(sub.view(), ValueView::Sub(_)).then_some(sub)
-    }
-
     pub(crate) fn env_callable_is_lexical_override(val: &Value, name: &str) -> bool {
         if let ValueView::Sub(sub) = val.view() {
             let stored = sub.name.as_str();
@@ -609,7 +578,7 @@ impl Interpreter {
             || crate::qualified::is_qualified(name_sym)
             || IncrementOp::from_routine_name(name_str).is_some()
             || self.dispatch.empty_sig_proto_names.contains(&name_sym)
-            || crate::parser::static_outer_latch::static_outer_observed()
+            || code.may_declare_static_view_routine()
             || self.env().frame_activation_binds_routine(name_str)
             || self.name_caches_skipped(name_sym))
     }
@@ -619,7 +588,7 @@ impl Interpreter {
     /// hit (the door kernels and TRIR take) if it ran now, with the name and
     /// package it resolves under. `None` when any probe ahead of that hit could
     /// claim the call (a frame-lexical routine, a frame-activation binding, the
-    /// static-outer latch, a dispatcher builtin, an `nqp::` op or atomic helper,
+    /// a static view this code declares, a dispatcher builtin, an `nqp::` op or atomic helper,
     /// a qualified name, an increment operator, an empty-signature proto, the
     /// cache bypass list), when it has a named or slipped argument, or when
     /// the cache holds no body for it (ADR-19288: a loop kernel calls a sub
@@ -1149,12 +1118,11 @@ impl Interpreter {
                 compiled_fns,
             ));
         }
-        // Under the static-outer latch, a routine this very code declares
-        // below its unit's top level runs as its code object of this
-        // activation, linked to the declaring scope (ADR-12529 A1 (b)).
-        if crate::parser::static_outer_latch::static_outer_observed()
-            && let Some(done) =
-                self.try_static_view_call(code, name_idx, arity, arg_sources_idx, compiled_fns)
+        // A routine this very code declares below its unit's top level, with
+        // a static view, runs as its code object of this activation, linked
+        // to the declaring scope (ADR-12529 A1 (b)).
+        if let Some(done) =
+            self.try_static_view_call(code, name_idx, arity, arg_sources_idx, compiled_fns)
         {
             return Some(done);
         }
@@ -1523,12 +1491,14 @@ impl Interpreter {
                             )
                         } else if !named_share
                             && !call_has_named
-                            && self.is_positional_light_call_eligible(
+                            // This cache holds no multi candidate.
+                            && self.is_positional_light_call_eligible_where(
                                 &cf,
                                 name_str,
                                 Self::positional_light_argc(&args),
                                 &args,
                                 Some(code),
+                                super::vm_call_eligibility::LightBindTrust::OnlyRoutine,
                             )
                         {
                             // Promote to the ultra-fast positional cache at the
@@ -2628,26 +2598,6 @@ impl Interpreter {
                             ValueView::Sub(data) if data.returns_container()
                         )
                     });
-            // A class body's `my method NAME` called in its sub form from a
-            // sibling method (`NAME(self, $x)`): the registry holds the sub
-            // form but never resolves it by the short name from here, so the
-            // call used to climb the whole ladder (six full resolutions) down
-            // to the interpreter terminal's last-resort lookup of this very
-            // reserved key. A lexical beats a same-named package routine, so
-            // ask the key first. Gated by the key's env flag word, so a
-            // program with no `my method` pays one load.
-            if !lexical_rw_callable
-                && let Some(callable) = self.class_lexical_method_callable(code, name_sym)
-            {
-                let result = self.call_lexical_callable_with_sources(
-                    callable,
-                    args,
-                    &arg_sources.as_deref().cloned(),
-                    Some(compiled_fns),
-                );
-                self.dispatch.set_pending_call_arg_sources(None);
-                return result;
-            }
             let compiled = if !self.has_proto_cached_sym(name, name_sym) && !lexical_rw_callable {
                 self.find_compiled_function_memo(
                     compiled_fns,
@@ -2669,14 +2619,15 @@ impl Interpreter {
                 // this general path instead of reaching the cached dispatch,
                 // which tries TRIR itself first (#17441).
                 let positional_light = !call_has_named
-                    && self.is_positional_light_call_eligible(
+                    && !self.has_multi_candidates_cached_sym(name_sym)
+                    && self.is_positional_light_call_eligible_where(
                         cf,
                         name,
                         Self::positional_light_argc(&args),
                         &args,
                         Some(code),
+                        super::vm_call_eligibility::LightBindTrust::OnlyRoutine,
                     )
-                    && !self.has_multi_candidates_cached_sym(name_sym)
                     && !loan_env!(self, routine_is_test_assertion_by_name(name, &args))
                     && !self.routine_is_wrapped_mut(name);
                 if positional_light {
@@ -2844,14 +2795,25 @@ impl Interpreter {
                         )
                     );
                     self.dispatch.push_samewith_context(name, None, None);
-                    let result = self.call_compiled_function_positional_light(
-                        cf,
-                        &args,
-                        compiled_fns,
-                        (name, name_sym),
-                        Some(code),
-                        site,
-                    );
+                    let result = if where_verified {
+                        self.call_compiled_function_positional_light_wheres_run(
+                            cf,
+                            &args,
+                            compiled_fns,
+                            (name, name_sym),
+                            Some(code),
+                            site,
+                        )
+                    } else {
+                        self.call_compiled_function_positional_light(
+                            cf,
+                            &args,
+                            compiled_fns,
+                            (name, name_sym),
+                            Some(code),
+                            site,
+                        )
+                    };
                     self.dispatch.pop_samewith_context();
                     if pushed_dispatch {
                         self.dispatch.pop_multi_dispatch();

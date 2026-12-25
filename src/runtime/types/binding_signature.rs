@@ -407,7 +407,7 @@ impl Interpreter {
     /// `CallSite::skip_constraint_recheck`'s doc comment for why that verdict may be
     /// trusted instead of re-running the constraint.
     #[allow(clippy::too_many_arguments)]
-    pub(in crate::runtime) fn check_positional_param_where_constraint(
+    pub(crate) fn check_positional_param_where_constraint(
         &mut self,
         pd: &ParamDef,
         binding_name: &str,

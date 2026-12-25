@@ -1,8 +1,7 @@
 use Test;
 
-# ADR-21132 D1: `Lock.protect` is a frame row. The VM's call-method ops run a
-# block literal of the calling frame inline (the frame path); every other entry
-# calls the block as the closure it is (the fallback). The two must agree.
+# The code of a block literal runs in place (ADR-15530); every other entry calls
+# the block as the closure it is. The two must agree.
 
 plan 16;
 

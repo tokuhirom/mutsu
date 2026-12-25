@@ -111,7 +111,10 @@ impl Interpreter {
         // declines.
         #[cfg(feature = "jit")]
         let mut driver = super::vm_jit_while_driver::WhileDriver::cstyle(
-            release.is_none() && !spec.collect && code.state_locals.is_empty(),
+            release.is_none()
+                && !self.in_task_root_frame(code)
+                && !spec.collect
+                && code.state_locals.is_empty(),
             step_begin,
         );
         'c_loop: loop {
@@ -224,10 +227,11 @@ impl Interpreter {
                     Some(r) => r,
                     None => {
                         self.async_state.lazy_take_boundary_defer = body_defer;
-                        let r = self.run_range(
+                        let start = body_entry.take().unwrap_or(body_start);
+                        let r = self.run_cond_loop_body(
                             code,
-                            body_entry.take().unwrap_or(body_start),
-                            step_begin,
+                            start..step_begin,
+                            spec.collect,
                             compiled_fns,
                         );
                         self.async_state.lazy_take_boundary_defer = true;
@@ -312,10 +316,7 @@ impl Interpreter {
                         );
                         break 'body_redo;
                     }
-                    Err(e)
-                        if e.message
-                            == crate::runtime::Interpreter::LAZY_GATHER_TAKE_LIMIT_SIGNAL =>
-                    {
+                    Err(e) if crate::vm::vm_try_catch_gather::is_suspension(&e) => {
                         // Gather coroutine suspend inside a `loop`/`while`/C-style
                         // loop. Run this iteration's step now (it would otherwise
                         // run after the body's normal completion below), so that
@@ -519,12 +520,9 @@ impl Interpreter {
             first = false;
             'body_redo: loop {
                 self.async_state.lazy_take_boundary_defer = body_defer;
-                let body_res = self.run_range(
-                    code,
-                    body_entry.take().unwrap_or(body_start),
-                    cond_start,
-                    compiled_fns,
-                );
+                let start = body_entry.take().unwrap_or(body_start);
+                let body_res =
+                    self.run_cond_loop_body(code, start..cond_start, false, compiled_fns);
                 self.async_state.lazy_take_boundary_defer = true;
                 // State mutations persist on every exit path (`next`/`redo`/
                 // `last`/exception), not just normal completion.
@@ -569,10 +567,7 @@ impl Interpreter {
                         self.stack.truncate(stack_base);
                         break 'body_redo;
                     }
-                    Err(e)
-                        if e.message
-                            == crate::runtime::Interpreter::LAZY_GATHER_TAKE_LIMIT_SIGNAL =>
-                    {
+                    Err(e) if crate::vm::vm_try_catch_gather::is_suspension(&e) => {
                         // A gather coroutine suspends inside this body: at a
                         // `take` here (resume right after it) or inside a
                         // loop nested in the body (resume into that loop).

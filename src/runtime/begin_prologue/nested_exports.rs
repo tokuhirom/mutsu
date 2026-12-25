@@ -152,6 +152,7 @@ fn nested_exported_decls(stmt: &Stmt) -> Vec<Stmt> {
     let declared = names_of(stmt, is_declaration);
     let mut lifted: HashSet<String> = HashSet::new();
     let mut copies = Vec::new();
+    let mut found_export = false;
     for decl in finder.found {
         let own = names_of(decl, is_declaration);
         let blocked = names_of(decl, is_reference).into_iter().any(|name| {
@@ -161,14 +162,17 @@ fn nested_exported_decls(stmt: &Stmt) -> Vec<Stmt> {
             continue;
         }
         lifted.extend(own);
-        copies.push(decl.clone());
+        found_export |= !matches!(decl, Stmt::Use { .. });
+        // The body of the class runs where the class is declared.
+        copies.push(crate::runtime::compile_only::declaration_only(decl.clone()));
     }
-    copies
+    if found_export { copies } else { Vec::new() }
 }
 
 /// Collects the exported declarations nested in code: a `constant`, an
 /// `enum`, and a lexical class (an `our` class is already installed at
-/// compile time, by its nested type shell).
+/// compile time, by its nested type shell). The plain `use`s between them come
+/// along: a declaration can name what they import.
 #[derive(Default)]
 struct ExportedDecls<'ast> {
     found: Vec<&'ast Stmt>,
@@ -187,6 +191,11 @@ impl<'ast> Visit<'ast> for ExportedDecls<'ast> {
             }
             Stmt::EnumDecl {
                 is_export: true, ..
+            }
+            | Stmt::Use {
+                arg: None,
+                condition: None,
+                ..
             } => self.found.push(stmt),
             Stmt::ClassDecl {
                 is_lexical: true,

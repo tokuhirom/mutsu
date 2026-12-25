@@ -42,8 +42,7 @@ impl Interpreter {
                 "callsame" | "callwith" | "nextsame" | "nextwith" | "samewith"
             ) && !self.has_declared_function_cached_sym(name, name_sym)
                 && !self.has_multi_candidates_cached_sym(name_sym)
-                && !self.has_proto_cached_sym(name, name_sym)
-                && self.class_lexical_method_callable(code, name_sym).is_none());
+                && !self.has_proto_cached_sym(name, name_sym));
         if !terminal_only {
             return None;
         }

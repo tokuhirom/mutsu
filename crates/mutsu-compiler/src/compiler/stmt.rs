@@ -731,7 +731,9 @@ impl Compiler {
         // routine's own block (#20539).
         let top = self.enter_inner_block_if(Self::opens_inner_block(stmt));
         let shadowed = self.publish_slots_stmt_shadows(stmt);
+        let value_only = self.note_value_only(Self::value_only_operand(stmt));
         self.compile_stmt_body(stmt);
+        self.value_only_expr = value_only;
         if let Some(slots_idx) = shadowed {
             self.code.emit(OpCode::ShadowedBodySlots {
                 slots_idx,
@@ -753,6 +755,10 @@ impl Compiler {
         if Self::is_feed_modifier(stmt)
             && let Some(rewritten) = self.hoist_feed_sinks(stmt)
         {
+            self.compile_stmt(&rewritten);
+            return;
+        }
+        if let Some(rewritten) = self.hoist_elsif_condition_decls(stmt) {
             self.compile_stmt(&rewritten);
             return;
         }
@@ -3401,8 +3407,12 @@ impl Compiler {
                 self.code.emit(OpCode::Redo(label.clone()));
             }
             Stmt::Return(expr) => {
+                // `return` hands back a copy, never the variable itself.
+                let copied = self.return_is_routine().then_some(expr);
+                let value_only = self.note_value_only(copied);
                 // A returned closure escapes the routine frame (escape analysis).
                 self.with_escape(true, |c| c.compile_expr(expr));
+                self.value_only_expr = value_only;
                 // `return |EXPR` flattens the return value before it reaches
                 // the caller. Keep this distinct from returning a first-class
                 // `.Slip`/`slip(...)` value, which must remain a Slip.
