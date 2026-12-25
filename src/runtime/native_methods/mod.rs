@@ -43,6 +43,7 @@ mod supply_derive_migrate;
 mod supply_derive_multi;
 mod supply_quit_forwarder;
 mod system;
+pub(crate) mod socket_datagram;
 pub(crate) mod udp_socket;
 pub(crate) mod thread_lock_count;
 

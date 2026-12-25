@@ -138,7 +138,7 @@ pub(super) static ROWS: &[MethodRow] = &[
         "Supply",
         Handler::Interp(|i, t, a, n| Some(i.async_socket_supply(&attrs(t)?, &with_named(a, n)))),
         ARGS,
-        &["bin", "enc"]
+        &["bin", "datagram", "enc"]
     ),
     async_row!(
         "print",
@@ -170,6 +170,20 @@ pub(super) static ROWS: &[MethodRow] = &[
         "write-to",
         Handler::Interp(|i, t, a, _| Some(i.async_socket_send_to(&attrs(t)?, a, false))),
         ARGS,
+        &[]
+    ),
+    row!(
+        "IO::Socket::Async::Datagram",
+        "decode",
+        Handler::Interp(|i, t, a, n| i.datagram_recode(t, with_named(a, n), false)),
+        ARGS.or(RowFlags::ANY_NAMED),
+        &[]
+    ),
+    row!(
+        "IO::Socket::Async::Datagram",
+        "encode",
+        Handler::Interp(|i, t, a, n| i.datagram_recode(t, with_named(a, n), true)),
+        ARGS.or(RowFlags::ANY_NAMED),
         &[]
     ),
 ];
