@@ -21,6 +21,7 @@ pub(crate) mod world_decl_lock;
 /// Elastic worker pool for short-lived user tasks (ADR-0020, ADR-0123).
 pub(crate) mod stack_id;
 pub(crate) mod unbounded_range;
+mod package_type_names;
 mod undeclared_names;
 pub(crate) mod dynamic_postdeclaration;
 pub(crate) mod experimental_pragma;

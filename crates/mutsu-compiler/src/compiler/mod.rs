@@ -1068,6 +1068,7 @@ mod assign_operator_routine;
 mod attr_aggregate_slot;
 mod class_body_inline;
 mod class_body_order;
+mod class_body_types;
 mod code_var_direct_call;
 mod deferred_slip;
 mod expr_call_result;
@@ -1873,6 +1874,9 @@ pub struct Compiler {
     /// The names a class body around this code declares both as a type and
     /// as a scalar (`type_beside_scalar.rs`).
     types_beside_scalars: std::collections::HashSet<String>,
+    /// The types the class bodies around this code declare. The scope chain
+    /// does not list them: each statement of such a body is its own chunk.
+    class_body_types: class_body_types::ClassBodyTypes,
     /// ADR-0037 §2.3: set only for an EVAL unit whose `context => $ctx` named
     /// a routine that had already exited the dynamic call stack when the
     /// `EVAL` ran (decided once, at EVAL entry, by `builtin_eval`). Only
@@ -2811,6 +2815,7 @@ impl Compiler {
             our_over_my: Default::default(),
             class_body_names: None,
             types_beside_scalars: Default::default(),
+            class_body_types: Default::default(),
             eval_context_dead_routine: false,
             lexically_in_block: false,
             lexically_in_method: false,
