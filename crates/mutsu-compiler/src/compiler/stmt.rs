@@ -5439,6 +5439,7 @@ impl Compiler {
                     let sym = Symbol::intern(variant);
                     self.code.my_declared_sym.insert(sym);
                     self.code.my_declared_enum_sym.insert(sym);
+                    self.hide_term(variant);
                 }
                 let idx = self.code.add_stmt(stmt.clone());
                 self.code.emit(OpCode::RegisterEnum(idx));

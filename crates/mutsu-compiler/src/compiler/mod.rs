@@ -2239,6 +2239,9 @@ pub struct Compiler {
     /// lexical block like `constant_vars_in_scope`, and handed to nested
     /// closure compilers by `inherit_enclosing_scopes`.
     lexical_type_shadows: std::collections::HashSet<String>,
+    /// The sigil-less bindings (`my \x`) and constants that a type or an enum
+    /// key declared in an open block hides. Leaving the block brings them back.
+    hidden_terms: Vec<(String, term_constants::HiddenTerm)>,
     /// Names a `use X` of this scope (the unit's own, or the enclosing block's)
     /// declares as the package `X`: a bareword `X` after it names that package,
     /// not a sigilless `\X` of an outer scope (#15806). A later `my \X` of the
@@ -2879,6 +2882,7 @@ impl Compiler {
             enclosing_readonly_scalar_params: std::collections::HashSet::new(),
             constant_vars_in_scope: std::collections::HashSet::new(),
             lexical_type_shadows: std::collections::HashSet::new(),
+            hidden_terms: Vec::new(),
             use_declared_names: std::collections::HashSet::new(),
             in_eval_unit: false,
             in_eval_lineage: false,

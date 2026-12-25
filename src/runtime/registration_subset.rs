@@ -73,6 +73,24 @@ impl Interpreter {
                 .subsets
                 .get(name)
                 .is_some_and(|existing| !existing.lexical || !self.enclosing_routine_exists()));
+        // The spelling is the name of another type outside this package: the
+        // subset is found by its registered name only.
+        let pkg = self.current_package();
+        let names_outer_type = {
+            let registry = self.types.registry();
+            let in_package = !crate::qualified::is_global_package(
+                crate::qualified::known_symbol(&pkg),
+            );
+            (is_my || in_package)
+                && (registry.classes.contains_key(name)
+                    || registry.roles.contains_key(name)
+                    || registry.enum_types.contains_key(name)
+                    || (in_package
+                        && registry.subsets.get(name).is_some_and(|existing| {
+                            !existing.lexical && existing.decl_package_sym.as_str() != pkg
+                        })))
+        };
+        let shadows_package_subset = shadows_package_subset || (is_my && names_outer_type);
         // Drop any cached compiled predicate for this name so a redeclaration
         // recompiles against the new predicate (see `subset_predicate_cache`).
         self.types.subset_predicate_cache.remove(name);
@@ -81,7 +99,6 @@ impl Interpreter {
         // so register that alias too — smartmatch resolves the constraint by
         // the exact name it was referenced with. A `my subset` is lexical and
         // must NOT get the package-qualified alias (S12-subset/type-subset.t).
-        let pkg = self.current_package();
         // `my subset SI2 of S-Int` refines the `S-Int` visible HERE: a lexical
         // base lives under its declaration-site storage name (ADR-0047), so
         // record that identity rather than the spelling.
@@ -251,7 +268,7 @@ impl Interpreter {
             if !shadows_package_subset {
                 self.types.registry_mut().subsets.insert(name.to_string(), def);
             }
-        } else {
+        } else if !names_outer_type {
             self.types.registry_mut().subsets.insert(name.to_string(), def);
         }
         if crate::runtime::types::is_core_scalar_check_name(name) {

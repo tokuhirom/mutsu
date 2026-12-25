@@ -304,6 +304,15 @@ impl Interpreter {
             // which one it runs in: nothing is known then.
             if let [scope] = self.eval_scope_names() {
                 compiler.seed_eval_nearest_code_vars(&scope.code_vars);
+                // A `\x` of the calling code is a variable, which a routine of
+                // the unit closes over.
+                let sigilless: Vec<String> = scope
+                    .names
+                    .iter()
+                    .filter_map(|name| crate::term_names::term_spelling(name))
+                    .map(str::to_string)
+                    .collect();
+                compiler.seed_enclosing_sigilless(&sigilless);
             }
             // An `EVAL`'s own top-level `use` is lexical to the EVAL'd unit,
             // as a block's is to the block: it binds in an import set too.
