@@ -1340,6 +1340,23 @@ pub enum CodeVarStore {
     Constant,
 }
 
+/// The parts of a list assignment to targets only the run time can size
+/// ([`OpCode::ListAssignStep`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+pub enum ListAssignStep {
+    /// `[target, index] → [index, width]`: the subscript with its `*` and
+    /// Ranges settled for `target`, as a list, and how many elements it
+    /// selects.
+    Width { is_positional: bool },
+    /// `[list] → [list]`: the values, read before any target is written. A
+    /// lazy list stays as it is.
+    Snapshot,
+    /// `[list, width] → [rest, values]`: the values of a target of `width`
+    /// past the first `offset`, and what follows them.
+    Take { offset: u32 },
+}
+
 /// What [`OpCode::HeldCells`] makes of an Array.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
 pub enum HeldCells {
@@ -3190,6 +3207,9 @@ pub enum OpCode {
     /// compiler emits as this op instead of a by-name call
     /// (`Interpreter::list_assign_rhs_value` is the one implementation).
     ListAssignRhs,
+    /// A step of a list assignment with a slice among its targets whose
+    /// width the source does not say (`(@a[@i], $b) = …`).
+    ListAssignStep(ListAssignStep),
     /// Mark a sunk `start` promise for Raku's deferred unhandled-exception
     /// diagnostic, then let the following `SinkPop` discard its value.
     MarkPromiseSink,
@@ -6047,10 +6067,13 @@ pub enum OpCode {
     /// `OUTER::` key) for a variable the scope declares further down, so that
     /// `{ OUTER::<$x> = 5 }; my $x` stores into the variable (#23567). A `$`
     /// variable holds the type object `type_idx` names.
+    /// `name_idx`: the variable's own name, published too when a sub of the
+    /// scope can use the variable before its declaration runs.
     /// `rebinds`: a `$OUTER::x := ...` may name it, as in `BoxOuterRef`.
     ShareLaterDecl {
         key_idx: u32,
         type_idx: u32,
+        name_idx: Option<u32>,
         rebinds: bool,
     },
 
@@ -10761,7 +10784,7 @@ impl CompiledCode {
     ///
     /// Everything a *name* cannot decide — a `$CALLER::x :=` alias, an atomic
     /// variable, a shared cell, a sigilless alias table — is the dynamic half,
-    /// and is what [`crate::vm::vm_jit::local_read_unspoiled`] answers.
+    /// and is what [`crate::local_read_names::possible`] answers.
     ///
     /// Memoized per chunk for the same reason [`Self::local_attr_key`] is: this
     /// runs on the single most frequent opcode in the VM, and the byte tests

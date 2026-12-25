@@ -30,7 +30,7 @@ pub fn parse_where_constraint_expr(input: &str) -> PResult<'_, Expr> {
     // Parse the constraint without consuming a trailing `=` default value: in a
     // signature `$x where <constraint> = <default>`, the `=` introduces the
     // parameter default, not an assignment to the constraint expression.
-    crate::parser::expr::expression_no_assign(input)
+    crate::parser::expr::tighter_than_assignment(input)
 }
 
 /// Whether an operator or a postfix follows a block, on its line.

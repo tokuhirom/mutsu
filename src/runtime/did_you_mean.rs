@@ -346,6 +346,45 @@ pub(crate) fn method_not_found_with(method: &str, typename: &str, extra: &[Strin
     RuntimeError::typed("X::Method::NotFound", attrs)
 }
 
+/// The `X::Method::NotFound` of `$x.VAR.zork`, where neither the `Scalar` nor
+/// the `value` it holds has the method: Rakudo says that the call was on a
+/// container, before its other suggestions.
+// Cost: see `suggestions`.
+pub(crate) fn container_method_not_found(method: &str, value: &Value) -> RuntimeError {
+    let subject = match value.view() {
+        crate::value::ValueView::Str(text) => format!("string '{}'", text.as_str()),
+        _ => "invocant of type 'Scalar'".to_string(),
+    };
+    let head = format!("No such method '{method}' for {subject}.");
+    let container =
+        format!("You actually called '{method}' on a container, was that what you intended?");
+    let found = suggestions(method, "Any", &[]);
+    let quoted: Vec<String> = found.iter().map(|name| format!("'{name}'")).collect();
+    let meant = match quoted.as_slice() {
+        [] => None,
+        [one] => Some(format!("Did you mean {one}?")),
+        many => Some(format!("Did you mean any of these: {}?", many.join(", "))),
+    };
+    let msg = match meant {
+        None => naive_word_wrap(&format!("{head} {container}"), 72),
+        Some(meant) => {
+            let mut msg = naive_word_wrap(&format!("{head} Possible causes are:"), 72);
+            for cause in [container, meant] {
+                for line in naive_word_wrap(&format!("- {cause}"), 68).lines() {
+                    msg.push_str("\n    ");
+                    msg.push_str(line);
+                }
+            }
+            msg
+        }
+    };
+    let mut attrs = ValueMap::default();
+    attrs.insert("method".to_string(), Value::str(method.to_string()));
+    attrs.insert("typename".to_string(), Value::str_from("Scalar"));
+    attrs.insert("message".to_string(), Value::str(msg));
+    RuntimeError::typed("X::Method::NotFound", attrs)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
