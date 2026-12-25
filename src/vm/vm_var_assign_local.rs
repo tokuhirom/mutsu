@@ -171,10 +171,7 @@ impl Interpreter {
             let val = if name.starts_with(['@', '%']) {
                 raw.clone()
             } else {
-                Self::itemize_scalar_store(
-                    name,
-                    crate::vm::vm_var_assign_typed::normalize_scalar_assignment_value(raw.clone()),
-                )
+                Self::itemize_scalar_store(name, raw.clone())
             };
             if self.materialize_bound_slot_to_cell(code, idx, val.clone())? {
                 self.stack.push(val);
@@ -335,10 +332,7 @@ impl Interpreter {
             }
             assigned
         } else {
-            Self::itemize_scalar_store(
-                name,
-                crate::vm::vm_var_assign_typed::normalize_scalar_assignment_value(raw_val),
-            )
+            Self::itemize_scalar_store(name, raw_val)
         };
         if val.is_nil()
             && let Some(decayed) = self.sigilless_alias_nil_decay(code, idx)

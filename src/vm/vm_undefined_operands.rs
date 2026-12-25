@@ -126,6 +126,8 @@ impl Interpreter {
         right: Value,
     ) -> Result<(Value, Value), RuntimeError> {
         self.require_infix_operands(op, &left, &right)?;
+        let left = self.seq_operand_count(left)?;
+        let right = self.seq_operand_count(right)?;
         for operand in [&left, &right] {
             // Every integer infix asks for `.Int`, `%%` and `mod` for `.Real`.
             if let ValueView::Complex(re, im) = operand.view()

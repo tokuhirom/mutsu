@@ -165,6 +165,14 @@ impl Interpreter {
                 non_inheritance_parents.insert(parent.clone());
                 continue;
             }
+            // `is implementation-detail` marks the class (`begin_class_def`).
+            if parent == crate::runtime::implementation_detail_types::TRAIT_NAME
+                && !does_parents.contains(parent)
+                && !hidden_parents.contains(parent)
+            {
+                non_inheritance_parents.insert(parent.clone());
+                continue;
+            }
             // `class B does Blob[uint8] is repr('VMArray')`: a buffer role over
             // a VMArray body makes the class's instances buffers (#9438). Blob
             // and Buf are native value types here, not registered roles, so the

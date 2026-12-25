@@ -17,6 +17,11 @@ impl Interpreter {
         if args.is_empty() {
             return Ok(Value::NIL);
         }
+        if let [regex] = args
+            && let Some(answer) = self.match_through_wrappers(&target, regex)
+        {
+            return answer;
+        }
         let text = crate::runtime::MatchTarget::primed_subject(&target);
         let mut overlap = false;
         let mut exhaustive = false;
@@ -141,6 +146,9 @@ impl Interpreter {
                 // discarded (a `{ ... }` block in it would have run anyway).
                 self.regex_match_non_overlapping_from(&pat, &text, scan_from)
             };
+            if let Some(err) = crate::runtime::runtime_init::take_pending_regex_error() {
+                return Err(err);
+            }
             if continue_pos.is_none()
                 && let Some(pos) = anchored_pos
                 && selected.first().is_some_and(|first| first.from != pos)

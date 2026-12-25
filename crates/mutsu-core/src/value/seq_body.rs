@@ -158,10 +158,24 @@ pub enum SeqSource {
     /// is private to this body and never handed to user code except by a
     /// steal that consumes the Seq ([`SeqBody::take_gather_source`]).
     Gather(Value),
+    /// `.map`/`.grep` of a hyper or race sequence: rakudo batches it when the
+    /// result is read, so the callback has not run yet.
+    HyperMapGrep(Box<HyperStage>),
     /// The source was handed away by a consuming method (`.iterator`,
     /// `.list`, ...). A later attempt to reify or take again throws
     /// `X::Seq::Consumed`.
     Taken,
+}
+
+/// The call a [`SeqSource::HyperMapGrep`] defers.
+#[derive(Clone)]
+pub struct HyperStage {
+    /// The `HyperSeq` or `RaceSeq` it was called on.
+    pub source: Value,
+    pub is_map: bool,
+    pub args: Vec<Value>,
+    /// `use fatal` as it stood at the call (see [`SeqSource::MapGrep`]).
+    pub fatal: bool,
 }
 
 struct SeqState {
@@ -1047,6 +1061,7 @@ impl SeqBody {
             SeqSource::Iterator(_)
                 | SeqSource::IoLines { .. }
                 | SeqSource::MapGrep { .. }
+                | SeqSource::HyperMapGrep(_)
                 | SeqSource::Gather(_)
         ) {
             pull(&source, &mut PullOut::default())?;
@@ -1139,7 +1154,17 @@ impl SeqBody {
     /// VM to pull (`Value::truthy`, `.gist`), which must not mistake an
     /// un-pulled body's empty seed for a genuinely empty sequence.
     pub fn is_map_grep_source(&self) -> bool {
-        matches!(self.lock_state().source, SeqSource::MapGrep { .. })
+        matches!(
+            self.lock_state().source,
+            SeqSource::MapGrep { .. } | SeqSource::HyperMapGrep(_)
+        )
+    }
+
+    /// Whether this body is a not-yet-run `.map`/`.grep` of a hyper or race
+    /// sequence, which runs whole or not at all.
+    // Cost: O(1), one lock.
+    pub fn is_hyper_stage(&self) -> bool {
+        matches!(self.lock_state().source, SeqSource::HyperMapGrep(_))
     }
 
     /// Non-destructive peek at a not-yet-touched `IoLines` source's parts
@@ -1194,6 +1219,7 @@ impl SeqBody {
         matches!(
             self.lock_state().source,
             SeqSource::MapGrep { .. }
+                | SeqSource::HyperMapGrep(_)
                 | SeqSource::Iterator(_)
                 | SeqSource::IoLines { .. }
                 | SeqSource::Gather(_)
@@ -1489,6 +1515,12 @@ impl SeqSource {
                     | MapGrepMode::GrepArray(src)
                     | MapGrepMode::GrepArrayValues(src) => src.gc_trace(visit),
                     MapGrepMode::Map | MapGrepMode::Grep | MapGrepMode::Flat => {}
+                }
+            }
+            SeqSource::HyperMapGrep(stage) => {
+                stage.source.gc_trace(visit);
+                for arg in &stage.args {
+                    arg.gc_trace(visit);
                 }
             }
             SeqSource::Pure(PureCursor::List(list_gen)) => list_gen.trace_edges(visit),

@@ -51,9 +51,10 @@ impl Interpreter {
             ValueView::Instance { class_name, .. } => class_name,
             _ => return false,
         };
-        error
-            .method_not_found_typename()
-            .is_some_and(|typename| typename != class.as_str())
-            && self.has_user_method_of(class, crate::symbol::Symbol::intern(name))
+        error.method_not_found_typename().is_some_and(|typename| {
+            // The error names a lexical class by its declared name.
+            typename != class.as_str()
+                && typename != crate::value::user_facing_type_name(class.as_str())
+        }) && self.has_user_method_of(class, crate::symbol::Symbol::intern(name))
     }
 }

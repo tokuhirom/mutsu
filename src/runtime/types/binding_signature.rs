@@ -309,7 +309,7 @@ impl Interpreter {
             }
             _ => self
                 .eval_param_where_value(pd, true)
-                .map(|v| self.smart_match(&bound_val, &v)),
+                .and_then(|v| self.try_smart_match(&bound_val, &v)),
         };
         if let Some(previous) = saved_topic {
             self.env.insert("_".to_string(), previous);
@@ -357,7 +357,7 @@ impl Interpreter {
             }
             _ => self
                 .eval_param_where_value(pd, true)
-                .map(|v| self.smart_match(value, &v)),
+                .and_then(|v| self.try_smart_match(value, &v)),
         };
         if let Some(previous) = saved_topic {
             self.env.insert("_".to_string(), previous);
@@ -463,7 +463,7 @@ impl Interpreter {
             }
             _ => self
                 .eval_param_where_value(pd, record_free_var_writes)
-                .map(|v| self.smart_match(value, &v)),
+                .and_then(|v| self.try_smart_match(value, &v)),
         };
         if let Some(previous) = saved_topic {
             self.env.insert("_".to_string(), previous);
@@ -537,6 +537,7 @@ impl Interpreter {
         // does: its body is reified from birth, so the cached List is read
         // without claiming the sequence's one-shot iterator, and the same
         // HyperSeq binds again later (roast S06-signature/passing-arrays.t).
+        self.reify_hyper_stage(&value)?;
         if let Some(list) = crate::runtime::methods_hyper_seq_rows::hyper_seq_as_list(&value) {
             return Ok(list);
         }
@@ -2230,7 +2231,7 @@ impl Interpreter {
                             }
                             _ => self
                                 .eval_param_where_value(pd, false)
-                                .map(|v| self.smart_match(&capture_value, &v)),
+                                .and_then(|v| self.try_smart_match(&capture_value, &v)),
                         };
                         if let Some(previous) = saved_topic {
                             self.env.insert("_".to_string(), previous);
@@ -2756,7 +2757,7 @@ impl Interpreter {
                             }
                             _ => self
                                 .eval_param_where_value(pd, false)
-                                .map(|v| self.smart_match(&slurpy_value, &v)),
+                                .and_then(|v| self.try_smart_match(&slurpy_value, &v)),
                         };
                         if let Some(previous) = saved_topic {
                             self.env.insert("_".to_string(), previous);

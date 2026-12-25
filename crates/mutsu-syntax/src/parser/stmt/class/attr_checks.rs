@@ -27,7 +27,8 @@ pub fn no_self_error(variable: &str) -> PError {
 /// `X::Syntax::Regex::NullRegex` — an empty `token`/`regex`/`rule` body (e.g.
 /// `regex foo { }`) is a null regex, rejected by Raku at parse time.
 pub fn null_regex_error() -> PError {
-    let msg = "Null regex not allowed".to_string();
+    let msg = "Null regex not allowed. Please use .comb if you wanted to produce a\nsequence of characters from a string."
+        .to_string();
     let mut attrs = crate::ast::compile_error::ErrAttrs::new();
     attrs.insert(
         "message",

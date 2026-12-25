@@ -27,7 +27,7 @@ pub fn assignment_metaop_base(op: &str) -> Option<&str> {
     // Exclude operators where the trailing `=` is part of the operator itself.
     if matches!(
         op,
-        "==" | "!=" | "<=" | ">=" | "===" | "!==" | "=:=" | "!=:=" | "<=>"
+        "==" | "!=" | "<=" | ">=" | "===" | "!==" | "=:=" | "!=:=" | "<=>" | "=~="
     ) {
         return None;
     }

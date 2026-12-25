@@ -903,6 +903,7 @@ impl<'a> TypeArgs<'a> {
         };
         if let Some(base) = super::undeclared_decl_type::nominal_name(parent)
             && !traits.contains(base)
+            && base != super::implementation_detail_types::TRAIT_NAME
             && !super::registration_class_parents::is_builtin_parent(base)
             && !self.is_known(base)
         {

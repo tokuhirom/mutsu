@@ -699,6 +699,7 @@ impl Interpreter {
         // Gated on the PROSE-FREE view of the source: a module named only in a
         // comment or a Pod block must not switch a prelude on (GH #7611).
         let code = crate::runtime::source_code_text::CodeText::from_source(&preprocessed);
+        self.declare_unit_data(&preprocessed, &mut stmts);
         crate::runtime::run_prelude::inject_unit_preludes(&code, &mut stmts);
         // Every pass below asks whether a type is lexical (#23539).
         crate::compiler::make_core_named_types_lexical(&mut stmts);
@@ -1900,6 +1901,25 @@ fn stmt_tail_is_fresh_rvalue(stmt: &Stmt) -> bool {
         // A bare block's value is its own last statement's value.
         Stmt::Block(body) | crate::ast::sequence!(body) => {
             tail_stmt_sinks_fresh_rvalue(body)
+        }
+        Stmt::Given { body, .. } => tail_stmt_sinks_fresh_rvalue(body),
+        // The value is that of the branch that ran, whichever it was.
+        Stmt::If {
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            let branches = [then_branch, else_branch];
+            branches
+                .iter()
+                .any(|branch| tail_stmt_sinks_fresh_rvalue(branch))
+                && branches.iter().all(|branch| {
+                    crate::ast::last_value_stmt(branch, crate::ast::TailSkip::MarkersAndPhasers)
+                        .is_none_or(|tail| {
+                            stmt_tail_is_fresh_rvalue(tail)
+                                || matches!(tail, Stmt::Expr(crate::ast::Expr::Literal(_)))
+                        })
+                })
         }
         _ => false,
     }

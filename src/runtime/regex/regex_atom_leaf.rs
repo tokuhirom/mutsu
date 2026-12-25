@@ -446,20 +446,8 @@ impl Interpreter {
                 super::regex_ltm_fate::ltm_record_fate(pos);
                 return None;
             }
-            super::super::regex_parse::PENDING_REGEX_ERROR.with(|e| {
-                let msg = format!(
-                    "No such method '{}' for invocant of type 'Match'",
-                    method_name
-                );
-                let mut err = RuntimeError::new(msg.clone());
-                let mut attrs = std::collections::HashMap::new();
-                attrs.insert("message".to_string(), Value::str(msg));
-                attrs.insert("method".to_string(), Value::str(method_name.clone()));
-                attrs.insert("typename".to_string(), Value::str("Match".to_string()));
-                let ex = Value::make_instance(crate::sym!("X::Method::NotFound"), attrs);
-                err.exception = Some(Box::new(ex));
-                *e.borrow_mut() = Some(err);
-            });
+            let error = self.no_such_subrule(&method_name, pkg);
+            super::super::regex_parse::PENDING_REGEX_ERROR.with(|e| *e.borrow_mut() = Some(error));
             return None;
         }
         // Anything else matches the name as literal text.

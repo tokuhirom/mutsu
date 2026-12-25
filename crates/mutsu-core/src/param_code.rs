@@ -14,6 +14,72 @@
 use crate::ast::host_slot::{HostAny, HostCell, HostCellCodec};
 use std::sync::{Arc, OnceLock};
 
+/// How the value of a parameter's default expression may be computed once the
+/// frame of the call is finished.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, bincode::Encode, bincode::Decode)]
+#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+pub enum DefaultRun {
+    /// In a scope that shows the parameter itself as undefined.
+    #[default]
+    Scoped,
+    /// Without one: the expression opens no scope and does not name its own
+    /// parameter.
+    Simple,
+    /// On the frame's own stack: a [`Self::Simple`] expression that only
+    /// combines constants and variables with built-in operators
+    /// (`CompiledDeclExpr::is_operator_expression`).
+    Operator,
+}
+
+impl DefaultRun {
+    /// How `chunk`, the default of `pd`, may run.
+    // Cost: O(n + t), n = the chunk's ops and free variables, t = traits.
+    pub fn of(chunk: &crate::opcode::CompiledDeclExpr, pd: &crate::ast::ParamDef) -> Self {
+        // An `is rw` or `is raw` parameter keeps the container a default gives.
+        if pd.name.starts_with(['@', '%'])
+            || pd.traits.iter().any(|t| t == "raw" || t == "rw")
+            || !chunk.opens_no_scope()
+            || may_read_binding_of(&chunk.code, pd)
+        {
+            Self::Scoped
+        } else if chunk.is_operator_expression() {
+            Self::Operator
+        } else {
+            Self::Simple
+        }
+    }
+}
+
+/// Whether `code` may read a variable that `pd` binds: its own, or one that
+/// its sub-signature names (`:tol(:$tolerance)` binds `$tolerance`).
+// Cost: O(p * f), p = parameters in the tree of `pd`, f = free variables.
+fn may_read_binding_of(code: &crate::opcode::CompiledCode, pd: &crate::ast::ParamDef) -> bool {
+    may_read_parameter(code, pd)
+        || [&pd.sub_signature, &pd.outer_sub_signature]
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|leaf| may_read_binding_of(code, leaf))
+}
+
+/// Whether `code` may read the parameter `pd`. A term (`\x`) and a routine
+/// call (`c()` of a `&c`) are not among its free variables, so a parameter
+/// they could name counts as read.
+// Cost: O(f), f = free variables of `code`.
+pub(crate) fn may_read_parameter(
+    code: &crate::opcode::CompiledCode,
+    pd: &crate::ast::ParamDef,
+) -> bool {
+    let name = pd.name.as_str();
+    if pd.sigilless || name.starts_with('&') {
+        return true;
+    }
+    let bare = name.trim_start_matches('$');
+    code.free_var_syms
+        .iter()
+        .any(|sym| sym.with_str(|free| free == name || free == bare))
+}
+
 /// The bytecode for a parameter's signature-time expressions, compiled once in
 /// the declaring scope by `Compiler::attach_param_chunks` (ADR-0133).
 ///
@@ -38,6 +104,8 @@ pub struct ParamChunks {
     pub where_int_compare: Option<crate::predicate_shape::TopicIntCompare>,
     /// A default expression that is not an immutable scalar literal.
     pub default_chunk: Option<crate::opcode::CompiledDeclExpr>,
+    /// How `default_chunk` may run.
+    pub default_run: DefaultRun,
     /// One entry per `shape_constraints` element; `None` for a `*` or literal
     /// dimension the binder reads without evaluating.
     pub shape_chunks: Vec<Option<crate::opcode::CompiledDeclExpr>>,

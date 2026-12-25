@@ -68,3 +68,17 @@ impl super::OpCode {
         )
     }
 }
+
+impl super::OpCode {
+    /// The constant of the name this instruction reads as that of a type, for
+    /// one whose key a `$`-scalar of the name shares.
+    // Cost: O(1).
+    pub fn type_name_const(&self) -> Option<u32> {
+        match self {
+            Self::GetBareWord(idx, _)
+            | Self::GetTypeCapture(idx)
+            | Self::GetGlobal(idx, ByNameReason::LexicalType) => Some(*idx),
+            _ => None,
+        }
+    }
+}

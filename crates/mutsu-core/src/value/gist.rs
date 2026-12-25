@@ -42,9 +42,10 @@ pub fn str_needs_dispatch(value: &Value) -> bool {
         if matches!(v.view(), ValueView::Mixin(..)) {
             return true;
         }
-        if v.is_seq_value()
+        if v.holds_seq_body()
             && matches!(v.view(), ValueView::Seq(body)
-                if body.is_map_grep_source() || body.is_gather_source())
+                | ValueView::HyperSeq(body)
+                | ValueView::RaceSeq(body) if body.is_map_grep_source() || body.is_gather_source())
         {
             return true;
         }
