@@ -228,6 +228,18 @@ impl Interpreter {
         self.failure_to_runtime_error(value, false)
     }
 
+    /// The error of the value a protected block ends with, when that is an
+    /// unhandled Failure. A routine that returns its `$` parameter hands out
+    /// the parameter's read-only Scalar, which is looked through (#24150).
+    // Cost: O(1).
+    pub(crate) fn trailing_failure_error(&self, value: &Value) -> Option<RuntimeError> {
+        if value.is_container_ref() {
+            self.failure_to_runtime_error(&value.deref_container(), false)
+        } else {
+            self.failure_to_runtime_error(value, false)
+        }
+    }
+
     /// The error of the first Failure among the elements of the slice on top
     /// of the VM stack (`OpCode::FatalizeSlice`).
     // Cost: O(k), k = the elements of the slice.

@@ -24,7 +24,6 @@ use sprintf_fmt::native_sprintf;
 pub(crate) use crate::value::flat::{deitemize_flat_operand, flat_val};
 pub(crate) use flat::{is_join_lazy, join_flat, join_items_threading_junctions};
 pub(crate) use junction::build_junction;
-pub(crate) use math::factorial_bigint;
 pub(crate) use uniparse::uniparse_impl;
 
 // ── Built-in function dispatch ───────────────────────────────────────

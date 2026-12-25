@@ -315,6 +315,8 @@ pub(crate) struct ClassDeclModifiers<'a> {
     /// registration time. Empty for registration paths with no compiled plan
     /// available (role-pun/mixin synthesis, `augment class`).
     pub(crate) declared_static_names: &'a [Symbol],
+    /// See [`crate::opcode::CompiledClassDeclPlan::body_names`].
+    pub(crate) body_names: &'a crate::opcode::ClassBodyNames,
     /// See [`crate::opcode::CompiledClassDeclPlan::nested_decl_names`].
     pub(crate) nested_decl_names: &'a [Symbol],
     /// Precompiled declaration-trait-arg chunks for each `is`/`does`/`hides`

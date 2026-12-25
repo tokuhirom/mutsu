@@ -106,6 +106,12 @@ pub(crate) fn removal_refused_failure(what: &str, target: &Value) -> Value {
 /// A slice (`%map<a b> = 1, 2`) fails at its first key.
 // Cost: O(k) expected, k = key string length.
 pub(crate) fn refuse_map_assignment(map: &Value, key: &Value) -> RuntimeError {
+    refuse_map_assignment_of("Map", map, key)
+}
+
+/// [`refuse_map_assignment`] for `map`, the storage of an object of `type_name`.
+// Cost: as `refuse_map_assignment`.
+pub(crate) fn refuse_map_assignment_of(type_name: &str, map: &Value, key: &Value) -> RuntimeError {
     let key = match key.view() {
         ValueView::Array(keys, kind) if !kind.is_itemized() && !keys.items().is_empty() => {
             keys.items()[0].to_string_value()
@@ -120,7 +126,7 @@ pub(crate) fn refuse_map_assignment(map: &Value, key: &Value) -> RuntimeError {
         Some(_) => ("change", "in"),
         None => ("add", "to"),
     };
-    RuntimeError::new(format!("Cannot {verb} key '{key}' {prep} an immutable Map"))
+    RuntimeError::new(format!("Cannot {verb} key '{key}' {prep} an immutable {type_name}"))
         .refusing(held.unwrap_or(Value::NIL))
 }
 

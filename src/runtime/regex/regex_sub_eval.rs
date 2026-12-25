@@ -26,6 +26,104 @@ use crate::env::Env;
 use crate::symbol::Symbol;
 
 impl Interpreter {
+    /// Run `f` for a rule whose code runs in `package`. When that is not the
+    /// running package, `package`'s own variables are bound meanwhile: the
+    /// grammar inheriting or composing the rule may have some of the same
+    /// names. A name the running rule binds itself (`frame_authoritative`,
+    /// see [`Self::with_rule_lexicals`]) stays its own.
+    // Cost: O(1) when `package` is current or has no variables; else O(s), s =
+    // its variables; plus `f`.
+    pub(in crate::runtime) fn with_declaring_body_statics<R>(
+        &mut self,
+        package: Symbol,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        if package == self.current_package_sym()
+            || !self.lexicals.class_has_package_lexicals(package.as_str())
+        {
+            return f(self);
+        }
+        let mut shadowed: Vec<(Symbol, Option<Value>)> = Vec::new();
+        let own = std::mem::take(&mut self.frame_authoritative);
+        self.inject_class_body_statics_saving_except(package.as_str(), &mut shadowed, &own);
+        self.frame_authoritative = own;
+        let result = f(self);
+        self.restore_class_body_statics(shadowed.into_iter());
+        result
+    }
+
+    /// Run `f`, code of a rule declared in `declared` and called from `pkg`,
+    /// in the package it was declared in: its free names are not looked up in
+    /// a grammar that inherits the rule, or a class that composes it, with a
+    /// variable or routine of its own of the same name.
+    // Cost: as `with_regex_rule_package_context`.
+    pub(in crate::runtime) fn in_rule_package<R>(
+        &mut self,
+        declared: Option<Symbol>,
+        pkg: Symbol,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        self.with_regex_rule_package_context(declared, |interp| {
+            let _package = declared
+                .filter(|package| *package != pkg)
+                .map(|package| interp.enter_package_guarded_sym(package));
+            f(interp)
+        })
+    }
+
+    /// Run `f`, a variable read of the rule `rule` called from `pkg`, over the
+    /// variables of the package `declared` it was declared in; `None` when
+    /// that is `pkg`, whose variables are bound already.
+    // Cost: O(1) when `declared` is `None`, else as `with_rule_lexicals` plus
+    // `with_declaring_body_statics`.
+    pub(in crate::runtime) fn with_rule_variables<R>(
+        &mut self,
+        declared: Option<Symbol>,
+        (rule, pkg): (Option<Symbol>, Symbol),
+        caps: &RegexCaptures,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let Some(declared) = declared else {
+            return f(self);
+        };
+        self.with_rule_lexicals(caps, rule, pkg, |interp| {
+            interp.with_declaring_body_statics(declared, f)
+        })
+    }
+
+    /// Run `f` for the rule `rule` called from `pkg`: the names the rule binds
+    /// itself -- the `:my` lexicals of `caps` and its parameters -- are read
+    /// ahead of a package's variable of the same name.
+    // Cost: O(1) when no package has a variable to shadow; else O(v + p), v =
+    // the lexicals, p = the parameters (a memo probe); plus `f`.
+    pub(in crate::runtime) fn with_rule_lexicals<R>(
+        &mut self,
+        caps: &RegexCaptures,
+        rule: Option<Symbol>,
+        pkg: Symbol,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        if self.lexicals.package_lexicals.read().is_empty() {
+            return f(self);
+        }
+        let params = rule.and_then(|rule| self.runtime_rule_params_sym(rule.as_str(), rule, pkg));
+        let own = caps
+            .regex_vars()
+            .keys()
+            .map(|name| Symbol::intern(name))
+            .chain(
+                params
+                    .iter()
+                    .flat_map(|names| names.iter())
+                    .map(|name| Symbol::intern(name)),
+            )
+            .collect();
+        let outer = std::mem::replace(&mut self.frame_authoritative, own);
+        let result = f(self);
+        self.frame_authoritative = outer;
+        result
+    }
+
     /// Stamp a named rule's declaration package on its match-time code while
     /// retaining the outer regex literal's captured context for its own code.
     /// The caller separately keeps the rule's dispatch package active; these
@@ -55,7 +153,7 @@ impl Interpreter {
         // not to an outer literal that happened to call it. A regex body is
         // not a lexical Routine return boundary on Rakudo.
         self.env.insert_sym(routine_context_key, Value::FALSE);
-        let result = f(self);
+        let result = self.with_declaring_body_statics(pkg, f);
         match saved_package {
             Some(value) => self.env.insert_sym(package_key, value),
             None => self.env.remove_sym(package_key),

@@ -4114,6 +4114,7 @@ impl Compiler {
     // Cost: O(f), f = the code's free variables.
     pub fn record_routine_scoped_free(&mut self) {
         self.record_my_over_our();
+        self.record_writable_free_scalars();
         if self.routine_scoped_names.is_empty() {
             return;
         }
@@ -4684,9 +4685,11 @@ impl Compiler {
                 } else {
                     self.local_map.insert(name, outer_slot);
                 }
-            } else if matches!(name.as_str(), "@_" | "%_") {
-                // No undeclared-variable check speaks for these two: a block
-                // that reads one after the scope takes it as its own slurpy.
+            } else if matches!(name.as_str(), "/" | "@_" | "%_") {
+                // These need no declaration, so no undeclared-variable check
+                // speaks for them: after the scope `$/` is the routine's own
+                // again, which has no slot here, and a block that reads `@_`
+                // or `%_` takes it as its own slurpy.
                 self.local_map.remove(&name);
             }
         }

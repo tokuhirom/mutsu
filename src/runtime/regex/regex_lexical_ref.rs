@@ -194,7 +194,7 @@ impl Interpreter {
             ));
         }
         let pattern = pattern?;
-        let parsed = self.parse_candidate_in_pkg(&pattern, pkg)?;
+        let parsed = self.parse_candidate_in_pkg(&pattern, pkg, pkg)?;
         Some(std::sync::Arc::new(
             super::regex_token_candidates::TokenCandidates::new(vec![(parsed, pkg, pkg, None)]),
         ))

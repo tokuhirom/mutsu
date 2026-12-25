@@ -59,6 +59,16 @@ pub(super) fn multidim_missing_result() -> Value {
     }
 }
 
+/// Whether the language is 6.e or later and `dims` name one element by as many
+/// numbers as the shaped array `target` has dimensions.
+// Cost: O(d), d = dimensions.
+fn one_element_from_6e(target: &Value, dims: &[Value]) -> bool {
+    crate::parser::current_language_version().starts_with("6.e")
+        && crate::runtime::utils::shaped_array_shape(target)
+            .is_some_and(|shape| shape.len() == dims.len())
+        && dims.iter().all(|dim| matches!(dim.view(), ValueView::Int(i) if i >= 0))
+}
+
 impl Interpreter {
     /// `:delete` on an ASSOCIATIVE multi-dim subscript (`%h{1;2}:delete`).
     ///
@@ -138,7 +148,11 @@ impl Interpreter {
         // A shaped array (`my @a[2;2]`) has fixed dimensions; an out-of-range
         // index in any dimension is an error (raku throws X::AdHoc), not a
         // silent no-op that yields Any.
-        self.shaped_subscript(&target_val, &raw_indices)?;
+        // From 6.e on such an element is `Nil`, as one that was never set.
+        match self.shaped_subscript(&target_val, &raw_indices) {
+            Err(_) if one_element_from_6e(&target_val, &raw_indices) => return Ok(Value::NIL),
+            checked => checked?,
+        };
         // Multi-result mode for Whatever/list indices: collect each leaf, then
         // delete, returning the deleted values (each decontainerized).
         if has_multi_indices(&indices) {

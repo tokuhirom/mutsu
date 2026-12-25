@@ -300,16 +300,6 @@ pub fn expr_stmt(input: &str) -> PResult<'_, Stmt> {
         }
     }
 
-    // Reverse bind assignment is intentionally unsupported in Raku.
-    if !matches!(expr, Expr::AssignExpr { .. })
-        && (rest.starts_with("R:=") || rest.starts_with("R::="))
-    {
-        return Err(PError::fatal(
-            "Cannot reverse the args of := because list assignment operators are too fiddly"
-                .to_string(),
-        ));
-    }
-
     // Generic assignment on non-variable lhs (e.g. `.key = 1`).
     // TODO: Introduce a dedicated assignment AST form for arbitrary lvalues.
     // Current fallback consumes `lhs = rhs` and preserves both sides as expressions.

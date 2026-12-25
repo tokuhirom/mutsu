@@ -1,6 +1,6 @@
 use super::*;
 use crate::chain_compare::{ChainParts, into_chain};
-use crate::parser::expr::precedence::errors::not_iffy_operator;
+use crate::parser::expr::precedence::errors::{refuse_c_operator, refuse_meta_of_fixed_infix};
 use crate::parser::expr::precedence_meta_ops::{ReverseLevel, Shifted, reversed_infix};
 
 /// Comparison: ==, !=, <, >, <=, >=, eq, ne, lt, gt, le, ge, ~~, !~~, ===, <=>
@@ -241,89 +241,8 @@ fn comparison_tail_ops(rest: &str, mut left: Expr, mode: ExprMode) -> PResult<'_
             ));
         }
     }
-    // `5 ! == 3`: the operator follows the `!` directly.
-    if let Some(after) = r.strip_prefix('!')
-        && (after.is_empty() || after.starts_with(char::is_whitespace) || after.starts_with(';'))
-        && crate::parser::stmt::simple::match_user_declared_infix_symbol_op(r).is_none()
-    {
-        return Err(PError::comp_adhoc_at(
-            "Negation metaoperator not followed by valid infix".to_string(),
-            after,
-        ));
-    }
-    // `1 ? 2 : 3`: a `:` later in the statement makes it C's conditional.
-    if let Some(after) = r.strip_prefix('?')
-        && !after.starts_with('?')
-        && after.split(';').next().is_some_and(|s| s.contains(':'))
-        && crate::parser::stmt::simple::match_user_declared_infix_symbol_op(r).is_none()
-    {
-        return Err(PError::obsolete_at(
-            "? and : for the ternary conditional operator",
-            "?? and !!",
-            after,
-        ));
-    }
-    // `5 !+ 3`: only an operator that answers a Bool can be negated.
-    if let Some((op, kind)) = r.strip_prefix('!').and_then(not_iffy_operator) {
-        let message = format!(
-            "X::Syntax::CannotMeta: Cannot negate {op} because {kind} operators are not iffy enough"
-        );
-        return Err(PError::expected_at(message, r));
-    }
-    // Detect !. which is not a valid metaop
-    if r.starts_with("!.") && !r.starts_with("!..") {
-        let after = &r[2..];
-        let after_trimmed = after.trim_start();
-        if after_trimmed.starts_with('"') || after_trimmed.starts_with('\'') {
-            return Err(PError::expected_at(
-                "X::Obsolete: Unsupported use of !. to concatenate strings; in Raku please use ~",
-                r,
-            ));
-        }
-        return Err(PError::expected_at(
-            "X::Syntax::CannotMeta: Cannot negate . because it is too fiddly",
-            r,
-        ));
-    }
-    // Detect R. metaop misuse.
-    if r.starts_with("R.") && !r.starts_with("R..") {
-        let after = &r[2..];
-        let after_trimmed = after.trim_start();
-        if after_trimmed.starts_with('"') || after_trimmed.starts_with('\'') {
-            return Err(PError::expected_at(
-                "X::Obsolete: Perl . is dead. Please use ~ to concatenate strings.",
-                r,
-            ));
-        }
-        return Err(PError::expected_at(
-            "X::Syntax::CannotMeta: Cannot reverse the args of . because it is too fiddly",
-            r,
-        ));
-    }
-    // Detect X. metaop misuse.
-    if r.starts_with("X.") && !r.starts_with("X..") {
-        let after = &r[2..];
-        let after_trimmed = after.trim_start();
-        if after_trimmed.starts_with('"') || after_trimmed.starts_with('\'') {
-            return Err(PError::expected_at(
-                "X::Obsolete: Perl . is dead. Please use ~ to concatenate strings.",
-                r,
-            ));
-        }
-        return Err(cannot_meta_error("cross with", ".", "dotty-infix", r.len()));
-    }
-    // Detect Z. metaop misuse.
-    if r.starts_with("Z.") && !r.starts_with("Z..") {
-        let after = &r[2..];
-        let after_trimmed = after.trim_start();
-        if after_trimmed.starts_with('"') || after_trimmed.starts_with('\'') {
-            return Err(PError::expected_at(
-                "X::Obsolete: Perl . is dead. Please use ~ to concatenate strings.",
-                r,
-            ));
-        }
-        return Err(cannot_meta_error("zip with", ".", "dotty-infix", r.len()));
-    }
+    refuse_c_operator(r)?;
+    refuse_meta_of_fixed_infix(r)?;
     // A declared `multi infix:<eq>` (or another core comparison word) keeps the
     // core operator's level, which is this one: it is taken here, not at the
     // additive level every other trait-less declared word defaults to.

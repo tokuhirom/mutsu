@@ -336,12 +336,10 @@ pub fn parse_param_list_with_return_inner(
             multi_invocant = false;
             let (r, _) = ws(r)?;
             if r.starts_with(')') {
-                mark_params_as_invocant(&mut params);
                 return Ok((r, (params, return_type)));
             }
             if let Some(stripped) = r.strip_prefix("-->") {
                 let (r, rt) = parse_final_return_type_annotation(stripped)?;
-                mark_params_as_invocant(&mut params);
                 return Ok((r, (params, Some(rt))));
             }
             let (r, mut p) = parse_single_param(r)?;

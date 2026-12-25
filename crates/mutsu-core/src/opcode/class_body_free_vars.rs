@@ -26,7 +26,12 @@ impl CompiledCode {
                 self.role_decl_plans
                     .iter()
                     .flat_map(|plan| plan.deferred_body_ops.iter())
-                    .filter(|op| op.kind == DeferredBodyOpKind::Plain)
+                    .filter(|op| {
+                        matches!(
+                            op.kind,
+                            DeferredBodyOpKind::Plain | DeferredBodyOpKind::Begin
+                        )
+                    })
                     .filter_map(|op| op.chunk.as_ref()),
             )
             .map(|chunk| chunk.code.as_ref())
