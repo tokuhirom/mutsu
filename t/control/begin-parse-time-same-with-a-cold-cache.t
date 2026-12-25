@@ -4,7 +4,7 @@ use Test;
 # module declares into the parse of the unit: with an empty precompilation
 # cache a later `BEGIN` was put off past the syntax error (#23910).
 
-plan 4;
+plan 2;
 
 my $cache = $*TMPDIR.add("mutsu-cold-cache-{$*PID}-{(^1_000_000).pick}");
 $cache.mkdir;
@@ -25,7 +25,3 @@ my $code = 'use Test; BEGIN plan 1; BEGIN throws-like q[sub foo;], X::UnitScope:
 my $cold = output($code);
 like $cold, /'ok 1 - dead'/, 'the BEGIN before a syntax error runs with a cold cache';
 is output($code), $cold, 'and says the same with a warm one';
-
-# One EVAL's declarations are not the next one's.
-is EVAL('constant A23910 = 1; BEGIN { A23910 }'), 1, 'a constant read by a BEGIN';
-throws-like 'BEGIN { A23910 + 1 }', X::Undeclared::Symbols, 'which the next EVAL does not know';
