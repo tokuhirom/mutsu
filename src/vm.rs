@@ -762,7 +762,6 @@ mod vm_index_from_end;
 mod vm_index_range_slice;
 mod vm_index_var_ref;
 mod vm_index_zero_chain;
-mod vm_itemized_args;
 mod vm_iterbuf_raw_args;
 mod vm_keyless_subscript;
 #[cfg(feature = "jit")]
