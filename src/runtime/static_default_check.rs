@@ -108,11 +108,12 @@ impl StaticDefaults {
     fn lookup(&self, name: &str) -> Option<&Declared> {
         let find = |name: &str| self.scopes.iter().rev().find_map(|scope| scope.get(name));
         find(name).or_else(|| {
+            let symbol = crate::qualified::known_symbol(name);
+            let (package, short) = crate::qualified::split_qualified(symbol)?;
             self.packages
                 .iter()
-                .rev()
-                .find_map(|package| name.strip_prefix(package.as_str())?.strip_prefix("::"))
-                .and_then(find)
+                .any(|open| open == package.as_str())
+                .then(|| find(short.as_str()))?
         })
     }
 
@@ -124,6 +125,7 @@ impl StaticDefaults {
     }
 
     /// The value of `expr`, when the text shows it.
+    // ast-walkers: allow -- reads one value, through its parentheses only
     // Cost: O(d + s), d = open scopes, s = size of `expr`.
     fn known(&self, expr: &Expr) -> Option<Known> {
         match expr {
