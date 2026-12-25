@@ -1,7 +1,19 @@
 //! Routine / block / gather execution-stack accessors and current-package state.
+use crate::runtime::async_state::GatherCollector;
 use super::*;
 
 use mutsu_core::routine_frame::FrameDisplay;
+
+/// What a pushed block frame stands for.
+#[derive(Clone, Copy)]
+enum BlockFrame {
+    /// A statement-level block compiled in place.
+    Inlined,
+    /// A called block: its own id, and that of the callable around it.
+    Called { id: u64, outer_id: u64 },
+    /// Any other.
+    Plain,
+}
 
 impl Interpreter {
     /// Announce that something a name-keyed dispatch cache depends on changed,
@@ -172,7 +184,13 @@ impl Interpreter {
     pub(crate) fn routine_stack_snapshot(
         &self,
     ) -> Option<std::sync::Arc<super::routine_stack::FrameNode>> {
-        self.routine_stack.snapshot()
+        // A routine's frame is found by the id its blocks captured.
+        self.routine_stack.snapshot(|frame| match frame.callable_id {
+            0 if !frame.is_block => self
+                .registration_clone_id(frame.package.as_str(), frame.name.as_str())
+                .unwrap_or(0),
+            id => id,
+        })
     }
 
     /// Package that owns the lexical context of a private-method call.
@@ -445,6 +463,7 @@ impl Interpreter {
             def_file,
             invocation_id,
             callable_id: 0,
+            outer_id: 0,
             code,
             fixtures: 0,
             unit_scoped,
@@ -476,7 +495,31 @@ impl Interpreter {
         file: Option<Symbol>,
         def_file: Option<Symbol>,
     ) {
-        self.push_block_frame(package, name, line, file, def_file, false);
+        self.push_block_frame(package, name, line, file, def_file, BlockFrame::Plain);
+    }
+
+    /// [`Self::push_block_routine_with_location`] for a call of the block
+    /// `data`, which a backtrace names by the code around it. The frame of a
+    /// `WhateverCode` records nothing: a backtrace leaves it out.
+    // Cost: O(1) amortized.
+    pub(crate) fn push_called_block_frame(
+        &mut self,
+        data: &crate::value::SubData,
+        name: Symbol,
+        line: Option<u32>,
+        file: Option<Symbol>,
+        is_whatever_code: bool,
+    ) {
+        let kind = if is_whatever_code {
+            BlockFrame::Plain
+        } else {
+            BlockFrame::Called {
+                id: data.id,
+                outer_id: data.env.callable_id().unwrap_or(0) as u64,
+            }
+        };
+        let def_file = data.source_file_sym();
+        self.push_block_frame(data.package, name, line, file, def_file, kind);
     }
 
     /// Push the frame of an inlined bare block -- a statement-level `{ ... }`
@@ -489,7 +532,7 @@ impl Interpreter {
         line: Option<u32>,
         file: Option<Symbol>,
     ) {
-        self.push_block_frame(package, crate::sym!(""), line, file, None, true);
+        self.push_block_frame(package, crate::sym!(""), line, file, None, BlockFrame::Inlined);
     }
 
     /// Push the frame a `gather` body runs under when it is pulled: a block
@@ -499,7 +542,7 @@ impl Interpreter {
     // Cost: O(1) amortized.
     pub(crate) fn push_gather_body_frame(&mut self, def_file: Symbol) {
         let package = self.current_package_sym();
-        self.push_block_frame(package, crate::sym!(""), None, None, Some(def_file), false);
+        self.push_block_frame(package, crate::sym!(""), None, None, Some(def_file), BlockFrame::Plain);
     }
 
     // Cost: O(1) amortized.
@@ -510,8 +553,13 @@ impl Interpreter {
         line: Option<u32>,
         file: Option<Symbol>,
         def_file: Option<Symbol>,
-        is_inlined: bool,
+        kind: BlockFrame,
     ) {
+        let is_inlined = matches!(kind, BlockFrame::Inlined);
+        let (callable_id, outer_id) = match kind {
+            BlockFrame::Called { id, outer_id } => (id, outer_id),
+            BlockFrame::Inlined | BlockFrame::Plain => (0, 0),
+        };
         let invocation_id = self.async_state.take_invocation_id();
         // A block without a declaring file of its own (a `try` body, an
         // inlined bare block) belongs to the routine that lexically encloses
@@ -535,7 +583,8 @@ impl Interpreter {
             is_hidden_from_backtrace: false,
             def_file,
             invocation_id,
-            callable_id: 0,
+            callable_id,
+            outer_id,
             code: 0,
             fixtures: 0,
             unit_scoped: false,
@@ -1270,23 +1319,35 @@ impl Interpreter {
         )
     }
 
+    /// `take val`: add it to the innermost `gather`, past the sequence of a
+    /// loop used as an expression.
+    // Cost: O(1) amortized, plus the loop sequences passed by.
     pub(crate) fn take_value(&mut self, val: Value) -> Result<(), RuntimeError> {
+        let gathers = &mut self.async_state.gathers;
+        match gathers.iter().rposition(|gather| !gather.loop_values) {
+            Some(depth) if depth + 1 < gathers.len() => {
+                // Only the innermost pull can suspend here; the end of the
+                // loop's pull tells this gather (`close_gather`).
+                push_taken(&mut gathers[depth].items, val);
+                Ok(())
+            }
+            _ => self.take_innermost(val),
+        }
+    }
+
+    /// Add `val` to the innermost collector, and suspend its pull once it has
+    /// what it wants.
+    // Cost: O(1) amortized (O(k) for a Slip of k elements).
+    pub(crate) fn take_innermost(&mut self, val: Value) -> Result<(), RuntimeError> {
         let call_depth = self.call_frames.len();
         let routine_depth = self.lazy_pull_routine_depth();
         let chain_frame = self.gather_chain_frame_here(routine_depth);
-        if let Some(items) = self.async_state.gather_items.last_mut() {
-            // `take` of a Slip flattens it into the gather (`take Empty` /
-            // `take slip(1,2)` add zero / two elements — Rakudo semantics);
-            // every other value, including a List/Seq, is added as one element
-            // (a later `flat`/`.flat` on the gather result flattens those).
-            if let ValueView::Slip(elems) = val.view() {
-                items.extend(elems.iter().cloned());
-            } else {
-                items.push(val);
-            }
-            if let Some(Some(limit)) = self.async_state.gather_take_limits.last()
-                && items.len() >= *limit
+        if let Some(gather) = self.async_state.gathers.last_mut() {
+            push_taken(&mut gather.items, val);
+            if let Some(limit) = gather.limit
+                && gather.items.len() >= limit
             {
+                let taken = gather.items.len();
                 // A take inside a routine call NESTED under the lazy-pull
                 // driver cannot suspend soundly AT THE TAKE (the driver
                 // snapshots only its own frame; the signal would unwind the
@@ -1335,7 +1396,7 @@ impl Interpreter {
                     // overshoot backstop still signals here if no boundary is
                     // ever reached.
                     self.async_state.gather_suspend_pending = true;
-                    if !on_chain && items.len() >= limit.saturating_add(64) {
+                    if !on_chain && taken >= limit.saturating_add(64) {
                         self.async_state.gather_suspend_pending = false;
                         return Err(RuntimeError::new(
                             "__mutsu_lazy_gather_take_limit_reached__",
@@ -1842,35 +1903,60 @@ pub(crate) struct GatherScope {
 
 impl crate::runtime::async_state::AsyncState {
     pub(crate) fn gather_items_len(&self) -> usize {
-        self.gather_items.len()
+        self.gathers.len()
     }
 
-    pub(crate) fn push_gather_items(&mut self, items: Vec<Value>) {
-        self.gather_items.push(items);
+    /// Start collecting for a pull of `list` that wants `limit` items; `items`
+    /// are those it already has.
+    /// `handlers` counts the CONTROL handlers active around the pull.
+    // Cost: O(1).
+    pub(crate) fn open_gather(
+        &mut self,
+        list: &crate::value::LazyList,
+        items: Vec<Value>,
+        limit: Option<usize>,
+        handlers: usize,
+    ) {
+        self.gathers.push(GatherCollector {
+            items,
+            limit,
+            loop_values: list.origin.is_some_and(|origin| origin.loop_values),
+            handlers,
+        });
     }
 
-    pub(crate) fn pop_gather_items(&mut self) -> Option<Vec<Value>> {
-        self.gather_items.pop()
+    /// End the collector at `depth` (and any left above it) and hand back its
+    /// items. A `take` that passed a loop's sequence by may have filled the
+    /// pull of the gather around it, which could not suspend in the middle of
+    /// this one: it does at its next opportunity.
+    // Cost: O(1), plus the collectors left above `depth`.
+    pub(crate) fn close_gather(&mut self, depth: usize) -> Vec<Value> {
+        self.gathers.truncate(depth + 1);
+        let Some(closed) = self.gathers.pop() else {
+            return Vec::new();
+        };
+        if closed.loop_values && self.gathers.last().is_some_and(GatherCollector::limit_reached) {
+            self.gather_suspend_pending = true;
+        }
+        closed.items
+    }
+
+    /// The innermost collector a `take` goes to.
+    // Cost: O(d), d = loop sequences being pulled inside the innermost gather.
+    pub(crate) fn taking_gather(&self) -> Option<&GatherCollector> {
+        self.gathers.iter().rfind(|gather| !gather.loop_values)
     }
 
     /// The take collector at `depth` on the gather-items stack.
     pub(crate) fn gather_items_at(&self, depth: usize) -> Option<&[Value]> {
-        self.gather_items.get(depth).map(Vec::as_slice)
+        self.gathers.get(depth).map(|gather| gather.items.as_slice())
     }
 
     pub(crate) fn current_gather_items(&self) -> Vec<Value> {
-        self.gather_items
+        self.gathers
             .last()
-            .cloned()
+            .map(|gather| gather.items.clone())
             .unwrap_or_default()
-    }
-
-    pub(crate) fn push_gather_take_limit(&mut self, limit: Option<usize>) {
-        self.gather_take_limits.push(limit);
-    }
-
-    pub(crate) fn pop_gather_take_limit(&mut self) {
-        self.gather_take_limits.pop();
     }
 
     /// The next routine-invocation id (see `RoutineFrame::invocation_id`), taken
@@ -1953,6 +2039,18 @@ impl crate::runtime::module_state::ModuleState {
     }
 }
 
+/// `take` of a Slip flattens it into the gather (`take Empty` / `take
+/// slip(1,2)` add zero / two elements); every other value, a List or Seq too,
+/// is one element.
+// Cost: O(1) amortized, O(k) for a Slip of k elements.
+fn push_taken(items: &mut Vec<Value>, val: Value) {
+    if let ValueView::Slip(elems) = val.view() {
+        items.extend(elems.iter().cloned());
+    } else {
+        items.push(val);
+    }
+}
+
 #[cfg(test)]
 mod call_site_file_tests {
     use super::*;
@@ -1973,6 +2071,7 @@ mod call_site_file_tests {
             def_file,
             invocation_id: 1,
             callable_id: 0,
+            outer_id: 0,
             code: 0,
             fixtures: 0,
             unit_scoped: false,

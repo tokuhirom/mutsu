@@ -421,6 +421,10 @@ fn cache(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> 
     {
         return Some(Ok(result));
     }
+    // A `Slip` is its own cache.
+    if matches!(target.view(), ValueView::Slip(_)) {
+        return Some(Ok(target.clone().with_slip_itemized(false)));
+    }
     // An already reified Positional caches as itself (`@a.cache` is `@a`, a
     // List's is `self`). A method result is decontainerized, so an itemized
     // invocant (`$node.cache`) returns the plain array: `for $node.cache`

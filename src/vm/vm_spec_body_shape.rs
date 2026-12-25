@@ -49,7 +49,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         }
         SOp::HashRowStore(_) => (3, 1),
         SOp::Deopt | SOp::AttrClear(_) => (0, 0),
-        SOp::AttrPush(_) | SOp::AttrHashAssign(_) | SOp::ArrayDecl(_) => (1, 0),
+        SOp::AttrPush(_) | SOp::AttrHashAssign(_) | SOp::ArrayDecl { .. } => (1, 0),
         SOp::Accessor(..)
         | SOp::AttrPushValue(_)
         | SOp::MatchValue(_)
@@ -90,6 +90,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         // The callee is the receiver's attribute, not a stack value.
         SOp::CallAttrCode { arity, .. } => (usize::from(arity), 1),
         SOp::Dup => (1, 2),
+        SOp::Nip => (2, 1),
         SOp::AccessorElemStore(_) => (5, 1),
         SOp::VarTarget => (1, 1),
         SOp::SubscriptAdverb(lexchain) => (5 + usize::from(lexchain), 1),

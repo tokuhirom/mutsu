@@ -495,16 +495,9 @@ mod tests {
 
     #[test]
     fn quantifier_ends_litlen() {
-        // NOT `'ab' ** 2`: a captureless, separator-less, single-atom fixed-
-        // count `**N` is string-unrolled into literal repeated text by the
-        // pre-existing `expand_ltm_pattern` engine pass BEFORE the token
-        // parser ever runs (`regex_parse_core.rs`'s `mode ==
-        // RegexParseMode::Match` branch) — so by the time this walk sees it,
-        // it is indistinguishable from a hand-written `'abab'` and the
-        // quantifier-boundary information this rule depends on is already
-        // gone. `+`/`*`/`?` are NOT touched by that pass (its trigger regex
-        // matches literal `**` only), so they exercise the real check.
         assert_eq!(litlen("'ab'+", "abab"), 0);
+        assert_eq!(litlen("'ab' ** 2", "abab"), 0);
+        assert_eq!(litlen("'ab' ** 2..*", "abab"), 0);
     }
 
     #[test]

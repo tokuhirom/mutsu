@@ -891,27 +891,3 @@ impl Interpreter {
 
 
 }
-
-impl crate::runtime::lexical_state::LexicalState {
-    /// Save and clear var_bindings, returning the saved state.
-    pub(crate) fn take_var_bindings(&mut self) -> HashMap<String, String> {
-        std::mem::take(&mut self.var_bindings)
-    }
-
-    /// Restore previously saved var_bindings.
-    pub(crate) fn restore_var_bindings(&mut self, bindings: HashMap<String, String>) {
-        self.var_bindings = bindings;
-    }
-}
-
-impl crate::runtime::lexical_state::LexicalState {
-    /// Resolve a variable name through bindings (follow aliases).
-    pub(crate) fn resolve_binding(&self, name: &str) -> Option<&str> {
-        // Empty-map fast exit: this runs on every GetLocal, and the common
-        // program never creates a `$CALLER::x := ...` binding.
-        if self.var_bindings.is_empty() {
-            return None;
-        }
-        self.var_bindings.get(name).map(|s| s.as_str())
-    }
-}
