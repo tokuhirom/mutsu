@@ -24,6 +24,9 @@ use std::rc::Rc;
 enum Members {
     /// A set of General_Category values ([`GeneralCategory::mask`]).
     Categories(u32),
+    /// The categories of `C` (`Other`). Rakudo counts a noncharacter (U+FFFE)
+    /// among them, though not the other unassigned codepoints.
+    Other(u32),
     /// Sorted codepoint ranges.
     Ranges(Rc<[(char, char)]>),
 }
@@ -53,7 +56,11 @@ fn category_set(prop: &str) -> Option<u32> {
 
 fn resolve(prop: &str) -> Option<Members> {
     if let Some(set) = category_set(prop) {
-        return Some(Members::Categories(set));
+        return Some(if Some(set) == category_set("C") {
+            Members::Other(set)
+        } else {
+            Members::Categories(set)
+        });
     }
     resolve_ranges(prop).map(Members::Ranges)
 }
@@ -98,6 +105,12 @@ pub(crate) fn in_property_class(prop: &str, c: char) -> Option<bool> {
         }?;
         let ranges = match members {
             Members::Categories(set) => return Some(general_category(c).in_mask(set)),
+            Members::Other(set) => {
+                return Some(
+                    general_category(c).in_mask(set)
+                        || crate::builtins::unicode::is_noncharacter(u32::from(c)),
+                );
+            }
             Members::Ranges(ranges) => ranges,
         };
         Some(
@@ -170,6 +183,14 @@ mod tests {
                 "{c:?}"
             );
         }
+    }
+
+    #[test]
+    fn other_holds_the_noncharacters() {
+        assert_eq!(in_property_class("C", '\u{FFFE}'), Some(true));
+        assert_eq!(in_property_class("Other", '\u{1FFFE}'), Some(true));
+        assert_eq!(in_property_class("C", '\u{378}'), Some(false));
+        assert_eq!(in_property_class("C", 'a'), Some(false));
     }
 
     #[test]
