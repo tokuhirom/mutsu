@@ -4204,8 +4204,17 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(p*|n|), p = packages on the bare-name search path, n = the name.
-            OpCode::JumpIfNotRole(name_idx, target) => {
-                match self.mixin_role_or_enum(code.const_sym(*name_idx))? {
+            OpCode::JumpIfNotRole(name_idx, target, enums) => {
+                let name = code.const_sym(*name_idx);
+                let role = if *enums {
+                    self.mixin_role_or_enum(name)?
+                } else if self.resolve_enum_type_key(name.as_str()).is_some() {
+                    // An enum composed before is registered as a role too.
+                    None
+                } else {
+                    self.mixin_role_sym(name)
+                };
+                match role {
                     Some(role) => {
                         self.stack.push(Value::package(role));
                         *ip += 1;
