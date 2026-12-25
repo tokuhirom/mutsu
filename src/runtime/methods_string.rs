@@ -132,10 +132,8 @@ impl Interpreter {
         // built from its source so the regex-pattern branch below drives the
         // substitution (mirrors `.match`); otherwise it fell through to the
         // literal-string branch and matched its stringified `sub ...` form.
-        let pattern_owned: Value = match self.named_regex_routine_pattern(pattern) {
-            Some(p) => Value::regex(p),
-            None => pattern.clone(),
-        };
+        let pattern_owned: Value =
+            self.regex_routine_as_regex_value(pattern.clone());
         let pattern = &pattern_owned;
         let replacement_val = positional.get(1).cloned();
         let is_closure = replacement_val

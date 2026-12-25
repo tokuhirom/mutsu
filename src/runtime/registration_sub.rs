@@ -2554,7 +2554,7 @@ impl Interpreter {
         source_line: Option<i64>,
         qq_thunk_chunks: &[(Symbol, crate::opcode::CompiledDeclExpr)],
     ) -> Result<(), RuntimeError> {
-        let (name, params, param_defs, body, multi, is_my) = match stmt {
+        let (name, params, param_defs, body, multi, is_my, traits) = match stmt {
             Stmt::TokenDecl {
                 name,
                 params,
@@ -2562,6 +2562,7 @@ impl Interpreter {
                 body,
                 multi,
                 is_my,
+                custom_traits,
                 ..
             }
             | Stmt::RuleDecl {
@@ -2571,8 +2572,9 @@ impl Interpreter {
                 body,
                 multi,
                 is_my,
+                custom_traits,
                 ..
-            } => (name, params, param_defs, body, *multi, *is_my),
+            } => (name, params, param_defs, body, *multi, *is_my, custom_traits),
             _ => unreachable!("register_token_decl_from_stmt expects TokenDecl/RuleDecl"),
         };
         let captured_body = self.token_body_with_qq_thunks(body, qq_thunk_chunks)?;
@@ -2590,7 +2592,14 @@ impl Interpreter {
             captured_body.as_deref().unwrap_or(body),
             multi,
             source_line,
-        )
+        )?;
+        self.apply_regex_is_traits(super::regex_traits::TraitedRegex {
+            name: name.as_str(),
+            param_defs,
+            body,
+            source_line,
+            traits,
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
