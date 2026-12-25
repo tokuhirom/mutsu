@@ -659,16 +659,6 @@ impl Interpreter {
         } else {
             crate::value::AttrMap::new()
         });
-        // The `has $x` (no twigil) alias metadata every construction adds,
-        // collected across the MRO once instead of per construction.
-        let alias_attributes: std::sync::Arc<[String]> = {
-            let mro = self.types.class_mro(cn_resolved);
-            let registry = self.types.registry();
-            mro.iter()
-                .filter_map(|cn| registry.classes.get(cn.as_str()))
-                .flat_map(|cd| cd.alias_attributes.iter().map(|a| a.to_string()))
-                .collect()
-        };
         let seed_defaults = (0..class_attrs.len())
             .map(|_| std::sync::OnceLock::new())
             .collect();
@@ -720,7 +710,6 @@ impl Interpreter {
             deferred_seeds,
             store_check_needed,
             container_elem_types,
-            alias_attributes,
             eligible,
             eligible_when_user_new_declines,
             noarg_user_new_declines: std::sync::OnceLock::new(),

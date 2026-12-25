@@ -48,13 +48,10 @@ impl Interpreter {
     ) -> Option<Step> {
         let target = stack.peek(n)?;
         let class = target.plain_instance_class()?;
-        let peek = target.as_instance()?;
-        if super::vm_method_call_attrs::CallAttrs::Cell(&peek.attributes).has_alias_meta()
-            // The call that is due for a stack check grows the stack, which
-            // takes the replay (ADR-0100).
-            || self.stack_check_countdown == 0
-            || self.stack_check_due()
-        {
+        target.as_instance()?;
+        // The call that is due for a stack check grows the stack, which
+        // takes the replay (ADR-0100).
+        if self.stack_check_countdown == 0 || self.stack_check_due() {
             return None;
         }
         self.sync_source_line(run.body, usize::from(at));

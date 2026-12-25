@@ -142,6 +142,33 @@ impl Interpreter {
         }
     }
 
+    /// The answer to the 0-argument call of `method_sym` at `code.ops[ip]` on
+    /// the inert scalar `target`, for the specializing tier (ADR-22739),
+    /// whose stack holds the receiver: [`Self::trir_scalar_row_lane`] on the
+    /// site's own memo, which the frame's run of the site fills the same way.
+    /// `None` leaves the call to its caller.
+    // Cost: as `trir_scalar_row_lane`.
+    pub(super) fn spec_scalar_row(
+        &mut self,
+        code: &CompiledCode,
+        ip: usize,
+        target: &Value,
+        method_sym: crate::symbol::Symbol,
+    ) -> Option<Value> {
+        let site = scalar_row_front_name(code.ops.get(ip)?)? as usize;
+        if !crate::vm::vm_method_site_static::method_site_static_ok(code, ip) {
+            return None;
+        }
+        self.trir_scalar_row_lane(
+            &code.method_sites,
+            code.constants.len(),
+            site,
+            target,
+            method_sym,
+        )?
+        .ok()
+    }
+
     /// Complete a call the front (or a JIT scalar-row arm) answered with
     /// `value`: the bookkeeping the full path performs for a native answer,
     /// then `value` in place of the receiver.

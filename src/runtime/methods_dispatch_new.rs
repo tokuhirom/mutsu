@@ -418,10 +418,6 @@ impl Interpreter {
         crate::alloc_scope_named!(_sc_defaults, "bless:attr-defaults");
         let cn_resolved = class_name.as_str();
         let mut attributes = AttrMap::with_layout(plan.layout.clone());
-        // `has $x`, which a method spells `$x`.
-        if !plan.alias_attributes.is_empty() {
-            self.types.add_alias_attribute_metadata(cn_resolved, &mut attributes);
-        }
         let mut deferred_defaults: Vec<super::attr_build_defaults::DeferredAttrDefault> =
             Vec::new();
         // The object under construction, made on the first initializer that can

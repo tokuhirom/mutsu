@@ -567,15 +567,6 @@ impl Interpreter {
                             result
                         })
                     };
-                let has_attr_aliases = match target.view() {
-                    ValueView::Instance { attributes, .. } => attributes
-                        .as_map()
-                        .keys()
-                        .any(|k| k.starts_with(super::vm_method_dispatch::ATTR_ALIAS_META_PREFIX)),
-                    _ => super::vm_method_call_attrs::CallAttrs::Empty
-                        .type_object_aliases(self, entry.owner_class.as_str())
-                        .is_some(),
-                };
                 // Slice 2d (method follow-up): a container variable passed into a
                 // plain scalar `$` param must share the caller's container, which
                 // only the slow `bind_function_args_values` path realizes. Skip
@@ -588,11 +579,7 @@ impl Interpreter {
                         &entry.method_def,
                         &args,
                     );
-                if !needs_default_eval
-                    && !has_attr_aliases
-                    && !shares_scalar_container
-                    && !seq_into_array_param
-                {
+                if !needs_default_eval && !shares_scalar_container && !seq_into_array_param {
                     let owner_class = entry.owner_class;
                     let method_def = entry.method_def.clone();
                     let cc = entry.compiled_code.clone();

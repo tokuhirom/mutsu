@@ -215,9 +215,6 @@ pub enum MetaNs {
     /// lexical `my $*name`: that binding is the frame's own, not the
     /// process-level dynamic `PROCESS::<$name>` reports.
     LexicalDynamic,
-    /// `__mutsu_attr_alias::<attr>` — the public accessor name a private
-    /// attribute is also reachable under.
-    AttrAlias,
 
     // --- The mixin/role registry. These live in a `MixinOverrides` map keyed
     // by `String`, not in an `Env`, so their callers want
@@ -312,7 +309,6 @@ impl MetaNs {
         MetaNs::VarDynamic,
         MetaNs::VarComplaint,
         MetaNs::LexicalDynamic,
-        MetaNs::AttrAlias,
         MetaNs::Role,
         MetaNs::RoleSeq,
         MetaNs::RoleId,
@@ -369,7 +365,6 @@ impl MetaNs {
             MetaNs::VarDynamic => "__mutsu_var_dynamic::",
             MetaNs::VarComplaint => "__mutsu_var_complaint::",
             MetaNs::LexicalDynamic => "__mutsu_lexical_dynamic::",
-            MetaNs::AttrAlias => "__mutsu_attr_alias::",
             MetaNs::Role => "__mutsu_role__",
             MetaNs::RoleSeq => "__mutsu_role_seq__",
             MetaNs::RoleId => "__mutsu_role_id__",
@@ -664,7 +659,6 @@ mod tests {
             (MetaNs::VarDynamic, "__mutsu_var_dynamic::@a"),
             (MetaNs::VarComplaint, "__mutsu_var_complaint::@a"),
             (MetaNs::LexicalDynamic, "__mutsu_lexical_dynamic::@a"),
-            (MetaNs::AttrAlias, "__mutsu_attr_alias::@a"),
             (MetaNs::Role, "__mutsu_role__@a"),
             (MetaNs::RoleSeq, "__mutsu_role_seq__@a"),
             (MetaNs::RoleId, "__mutsu_role_id__@a"),
