@@ -330,6 +330,9 @@ impl Compiler {
                     } => {
                         self.compile_check_phaser_value(body);
                     }
+                    s if self.compile_tail_builtin_value(s) => {}
+                    // A named `sub` is its own value.
+                    Stmt::SubDecl { .. } => self.compile_expr_do_stmt(stmt),
                     _ => {
                         self.compile_stmt(stmt);
                         self.emit_nil_value();
@@ -812,9 +815,8 @@ impl Compiler {
         self.code.patch_block_local_body_end(idx);
     }
 
-    /// Bracket an if-branch value with the save frame owned by the branch.
-    /// `body` supplies the position-specific branch lowering while the frame
-    /// consistently reads the value stack, preserving the enclosing topic.
+    /// Compile the value of an `if` branch: the save frame and the succeed
+    /// barrier the branch owns, around `body`, its position-specific lowering.
     pub(super) fn compile_if_value_branch(&mut self, stmts: &[Stmt], body: impl FnOnce(&mut Self)) {
         self.compile_if_value_branch_scoped(stmts, false, body)
     }
@@ -823,14 +825,26 @@ impl Compiler {
     /// a STATEMENT MODIFIER's body rather than a block. A modifier opens no
     /// `let`/`temp` scope of its own -- see
     /// [`Compiler::compile_if_statement_branch_scoped`], which makes the same
-    /// distinction for the statement position.
+    /// distinction for the statement position -- and is no block for a clause
+    /// to end.
     pub(super) fn compile_if_value_branch_scoped(
         &mut self,
         stmts: &[Stmt],
         is_statement_modifier: bool,
         body: impl FnOnce(&mut Self),
     ) {
-        let let_frame = (Self::has_let_deep(stmts) && !is_statement_modifier).then(|| {
+        if is_statement_modifier {
+            body(self);
+            return;
+        }
+        self.with_value_let_frame(stmts, |c| c.with_succeed_barrier(stmts, true, body));
+    }
+
+    /// Bracket `body`, which leaves the value of the block `stmts` on the
+    /// stack, with the `let`/`temp` save frame the block owns. The frame reads
+    /// the value stack, preserving the enclosing topic.
+    pub(super) fn with_value_let_frame(&mut self, stmts: &[Stmt], body: impl FnOnce(&mut Self)) {
+        let let_frame = Self::has_let_deep(stmts).then(|| {
             self.code.emit(OpCode::LetBlock {
                 body_end: 0,
                 value_on_stack: true,
@@ -1159,12 +1173,23 @@ impl Compiler {
     /// for `if`/`unless` branches and loop bodies; `Stmt::Block`'s own
     /// `SucceedBarrier` (`stmt.rs`) is the twin for a bare `{ ... }`, and
     /// `run()` (`runtime/run.rs`) is the twin for the mainline.
-    pub(super) fn with_succeed_barrier(&mut self, stmts: &[Stmt], f: impl FnOnce(&mut Self)) {
+    ///
+    /// `has_value`: `body` leaves the block's value on the stack, and so does a
+    /// succeed.
+    pub(super) fn with_succeed_barrier(
+        &mut self,
+        stmts: &[Stmt],
+        has_value: bool,
+        f: impl FnOnce(&mut Self),
+    ) {
         if !Self::body_has_toplevel_when(stmts) {
             f(self);
             return;
         }
-        let idx = self.code.emit(OpCode::SucceedBarrier { body_end: 0 });
+        let idx = self.code.emit(OpCode::SucceedBarrier {
+            body_end: 0,
+            has_value,
+        });
         f(self);
         self.code.patch_succeed_barrier_body_end(idx);
     }
@@ -1173,7 +1198,7 @@ impl Compiler {
     /// CATCH or CONTROL blocks. This should be used for any block context (bare blocks,
     /// if branches, loop bodies, sub bodies) to ensure CATCH/CONTROL are not silently ignored.
     pub(super) fn compile_body_with_implicit_try(&mut self, stmts: &[Stmt]) {
-        self.with_succeed_barrier(stmts, |c| {
+        self.with_succeed_barrier(stmts, false, |c| {
             c.compile_body_with_implicit_try_inner(stmts, false)
         });
     }
@@ -1220,7 +1245,7 @@ impl Compiler {
             self.compile_body_with_implicit_try(stmts);
             return;
         }
-        self.with_succeed_barrier(stmts, |c| {
+        self.with_succeed_barrier(stmts, false, |c| {
             for stmt in stmts {
                 c.compile_stmt(stmt);
                 if Self::stmt_nets_a_stack_value(stmt) {
@@ -1238,7 +1263,7 @@ impl Compiler {
     /// sink context, so the tail statement has to be compiled for value to
     /// produce one. The caller balances the stack.
     pub(super) fn compile_body_with_implicit_try_value(&mut self, stmts: &[Stmt]) {
-        self.with_succeed_barrier(stmts, |c| {
+        self.with_succeed_barrier(stmts, true, |c| {
             c.compile_body_with_implicit_try_inner(stmts, true)
         });
     }
@@ -1455,10 +1480,13 @@ impl Compiler {
             .as_deref()
             .map(Self::control_block_is_resume_safe)
             .unwrap_or(false);
-        let control_handles_take = control_stmts
+        let control_offers = control_stmts
             .as_deref()
-            .map(Self::control_block_handles_take)
-            .unwrap_or(false);
+            .map(|body| crate::opcode::ControlOffers {
+                take: Self::control_block_offer(body, "CX::Take"),
+                emit: Self::control_block_offer(body, "CX::Emit"),
+            })
+            .unwrap_or_default();
         // Emit TryCatch placeholder. Mark it a bare-block callframe when the
         // `Stmt::Block` arm requested it for a genuine source
         // `{ ...; CATCH { } }`, or for the source block of an explicit `try`.
@@ -1498,7 +1526,7 @@ impl Compiler {
             explicit_catch: has_explicit_catch,
             catch_value,
             resume_safe,
-            control_handles_take,
+            control_offers,
             is_bare_block,
             traps,
             decay_failure,
@@ -1802,6 +1830,23 @@ impl Compiler {
     /// with named args once fell to a value-less statement op and the routine
     /// returned its topic instead: JSON::Marshal's `to-json($ret,
     /// :$sorted-keys, :$pretty)` tail made `marshal` return Any.)
+    /// Compile a statement-form builtin (`say`, `put`, `print`, `note`, `take`,
+    /// `take-rw`) that ends a block, leaving its value on the stack: the
+    /// output routines answer `True`, `take` the value it took. `false` (and
+    /// nothing compiled) for any other statement.
+    // Cost: as compiling the statement.
+    pub(super) fn compile_tail_builtin_value(&mut self, stmt: &Stmt) -> bool {
+        match stmt {
+            Stmt::Say(_) | Stmt::Put(_) | Stmt::Print(_) | Stmt::Note(_) => {
+                self.compile_stmt(stmt);
+                self.code.emit(OpCode::LoadOutputResult);
+            }
+            Stmt::Take(expr, kind) => self.compile_take(expr, *kind, true),
+            _ => return false,
+        }
+        true
+    }
+
     pub(super) fn compile_tail_stmt_call_value(
         &mut self,
         name: crate::symbol::Symbol,
@@ -1928,18 +1973,39 @@ impl Compiler {
         }
     }
 
-    /// Whether a CONTROL block has an arm that can match a `CX::Take`: an
-    /// explicit `when CX::Take` clause or a catch-all `default`. Anything else
-    /// (a `when` for a different `CX::` type, or an unclassifiable matcher)
-    /// does not count — a `when` whose matcher we cannot read stays
-    /// conservative (`false`), keeping `take`'s direct fast path.
-    fn control_block_handles_take(stmts: &[Stmt]) -> bool {
-        stmts.iter().any(|s| match s {
-            Stmt::SetLine(..) => false,
-            Stmt::Default(_) => true,
-            Stmt::When { cond, .. } => matches!(cond, Expr::BareWord(n) if n == "CX::Take"),
-            _ => false,
-        })
+    /// What a CONTROL block does with a control exception of `class`: its
+    /// first `when` or `default` arm for it, else a tail `.resume` that every
+    /// exception reaches. A matcher or statement we cannot read before that
+    /// leaves it to the run.
+    // Cost: O(s), s = statements of the block.
+    fn control_block_offer(stmts: &[Stmt], class: &str) -> crate::opcode::ControlOffer {
+        use crate::opcode::ControlOffer;
+        for stmt in stmts.iter().filter(|s| !s.is_marker()) {
+            match stmt {
+                Stmt::Default(_) => return ControlOffer::Takes,
+                Stmt::When {
+                    cond: Expr::BareWord(name),
+                    ..
+                } if name == class => return ControlOffer::Takes,
+                Stmt::When {
+                    cond: Expr::BareWord(name),
+                    ..
+                } if name.starts_with("CX::") => {}
+                Stmt::Expr(e) if Self::expr_is_resume_call(e) => return ControlOffer::Takes,
+                Stmt::When { .. } => return ControlOffer::Unknown,
+                other if Self::stmt_exits_control_block(other) => return ControlOffer::Unknown,
+                // It may run before an arm that does not match.
+                _ if !matches!(
+                    stmts.iter().rfind(|s| !s.is_marker()),
+                    Some(Stmt::Expr(e)) if Self::expr_is_resume_call(e)
+                ) =>
+                {
+                    return ControlOffer::Unknown;
+                }
+                _ => {}
+            }
+        }
+        ControlOffer::Declines
     }
 
     fn expr_is_resume_call(e: &Expr) -> bool {

@@ -489,6 +489,7 @@ impl OpCode {
             | OpCode::ExistsIndexNamedAdv { .. }
             | OpCode::Reduction(..)
             | OpCode::Take
+            | OpCode::TakeLoopValue
             | OpCode::PackageScope { .. }
             | OpCode::RegisterPackage { .. }
             | OpCode::ApplyPackageTrait { .. }

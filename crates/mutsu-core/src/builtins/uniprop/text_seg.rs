@@ -1,44 +1,16 @@
-/// UAX #29 GraphemeBreakProperty values, tried in an order where no two
-/// patterns can both match (each codepoint has exactly one GCB value), so a
-/// hit on any pattern is final.
-///
-/// Queried straight from the `regex` crate's own Unicode tables rather than
-/// hand-derived from General_Category plus exception lists: the previous
-/// hand-maintained `Prepend`/`SpacingMark` exception sets and the
-/// `Grapheme_Extend`-based `Extend` check were current for the Unicode
-/// version they were written against, but drifted as Unicode's own GCB
-/// classifications moved code points between categories (emoji modifiers
-/// U+1F3FB..U+1F3FF went from `E_Modifier`/Other to `Extend` in Unicode 11 —
-/// [#9799](https://github.com/tokuhirom/mutsu/issues/9799)). The `regex`
-/// crate's `Grapheme_Cluster_Break=<value>` enumeration is generated from a
-/// current Unicode Character Database, so it can't go stale the same way.
-const GCB_VALUES: &[(&str, &str)] = &[
-    ("CR", "Grapheme_Cluster_Break=CR"),
-    ("LF", "Grapheme_Cluster_Break=LF"),
-    ("Control", "Grapheme_Cluster_Break=Control"),
-    ("Extend", "Grapheme_Cluster_Break=Extend"),
-    ("ZWJ", "Grapheme_Cluster_Break=ZWJ"),
-    (
-        "Regional_Indicator",
-        "Grapheme_Cluster_Break=Regional_Indicator",
-    ),
-    ("Prepend", "Grapheme_Cluster_Break=Prepend"),
-    ("SpacingMark", "Grapheme_Cluster_Break=SpacingMark"),
-    ("L", "Grapheme_Cluster_Break=L"),
-    ("V", "Grapheme_Cluster_Break=V"),
-    ("T", "Grapheme_Cluster_Break=T"),
-    ("LV", "Grapheme_Cluster_Break=LV"),
-    ("LVT", "Grapheme_Cluster_Break=LVT"),
-];
+/// Whether `ch` has the binary property `prop`.
+fn has(ch: char, prop: &str) -> bool {
+    super::binary_props::try_binary_property(ch, prop) == Some(true)
+}
 
-/// Grapheme_Cluster_Break property (UAX #29 GraphemeBreakProperty).
+/// Grapheme_Cluster_Break property (UAX #29 GraphemeBreakProperty), from the
+/// table the segmenter itself reads. An unassigned codepoint has none.
+// Cost: O(log t), t = ranges in the table.
 pub fn unicode_grapheme_cluster_break(ch: char) -> &'static str {
-    for (value, pattern) in GCB_VALUES {
-        if super::binary_props::check_binary_property(ch, pattern) {
-            return value;
-        }
+    if crate::builtins::unicode::unicode_general_category(ch) == "Cn" {
+        return "Other";
     }
-    "Other"
+    crate::grapheme_break::grapheme_cluster_break(ch)
 }
 
 /// Joining_Type property (ArabicShaping.txt). Everything not in the
@@ -253,160 +225,104 @@ pub fn unicode_joining_group(ch: char) -> &'static str {
     }
 }
 
-/// UAX #29 Sentence_Break=SContinue set.
-fn is_sb_scontinue(cp: u32) -> bool {
-    matches!(
-        cp,
-        0x002C
-            | 0x002D
-            | 0x003A
-            | 0x055D
-            | 0x060C
-            | 0x060D
-            | 0x07F8
-            | 0x1802
-            | 0x1808
-            | 0x2013
-            | 0x2014
-            | 0x3001
-            | 0xFE10
-            | 0xFE11
-            | 0xFE13
-            | 0xFE31
-            | 0xFE32
-            | 0xFE50
-            | 0xFE51
-            | 0xFE55
-            | 0xFF0C
-            | 0xFF0D
-            | 0xFF1A
-            | 0xFF64
-    )
-}
-
 /// Sentence_Break property (UAX #29 SentenceBreakProperty).
+// Cost: O(log t), t = ranges in the largest property table asked.
 pub fn unicode_sentence_break(ch: char) -> &'static str {
-    let cp = ch as u32;
-    match cp {
+    match ch as u32 {
         0x000D => return "CR",
         0x000A => return "LF",
         0x0085 | 0x2028 | 0x2029 => return "Sep",
+        0x002E | 0x2024 | 0xFE52 | 0xFF0E => return "ATerm",
+        0x002C..=0x002D
+        | 0x003A..=0x003B
+        | 0x037E
+        | 0x055D
+        | 0x060C..=0x060D
+        | 0x07F8
+        | 0x1802
+        | 0x1808
+        | 0x2013..=0x2014
+        | 0x3001
+        | 0xFE10..=0xFE11
+        | 0xFE13..=0xFE14
+        | 0xFE31..=0xFE32
+        | 0xFE50..=0xFE51
+        | 0xFE54..=0xFE55
+        | 0xFE58
+        | 0xFE63
+        | 0xFF0C..=0xFF0D
+        | 0xFF1A..=0xFF1B
+        | 0xFF64 => return "SContinue",
+        // Quotation marks that are not `Pi` or `Pf`.
+        0x0022
+        | 0x0027
+        | 0x275B..=0x2760
+        | 0x2E00..=0x2E01
+        | 0x2E06..=0x2E08
+        | 0x2E0B
+        | 0x1F676..=0x1F678 => return "Close",
+        // Numeric without being a decimal digit.
+        0x066B..=0x066C | 0x19DA => return "Numeric",
+        // HEBREW PUNCTUATION GERESH
+        0x05F3 => return "OLetter",
+        // Georgian: Mtavruli are capitals for all-caps text only.
+        0x10D0..=0x10FA | 0x10FD..=0x10FF | 0x1C90..=0x1CBA | 0x1CBD..=0x1CBF => return "OLetter",
         _ => {}
     }
     let gc = crate::builtins::unicode::unicode_general_category(ch);
-    // Extend: grapheme-extending marks, spacing marks, and ZWJ.
-    if gc == "Mc"
-        || cp == 0x200D
-        || super::binary_props::check_binary_property(ch, "Grapheme_Extend")
-    {
+    if gc == "Mc" || ch == '\u{200D}' || has(ch, "Grapheme_Extend") {
         return "Extend";
     }
     if gc == "Cf" {
-        return "Format";
+        return if has(ch, "Prepended_Concatenation_Mark") && ch != '\u{070F}' {
+            "Numeric"
+        } else {
+            "Format"
+        };
     }
-    if super::binary_props::check_binary_property(ch, "White_Space") {
+    if has(ch, "White_Space") {
         return "Sp";
     }
     if gc == "Nd" {
         return "Numeric";
     }
-    if cp == 0x002E || cp == 0x2024 || cp == 0xFF0E {
-        return "ATerm";
-    }
-    if super::binary_props::check_binary_property(ch, "Sentence_Terminal") {
+    if has(ch, "Sentence_Terminal") {
         return "STerm";
     }
-    // Close: open/close/quotation punctuation plus straight quotes.
-    if matches!(gc, "Ps" | "Pe" | "Pi" | "Pf") || cp == 0x0022 || cp == 0x0027 {
+    if matches!(gc, "Ps" | "Pe" | "Pi" | "Pf") {
         return "Close";
     }
-    if is_sb_scontinue(cp) {
-        return "SContinue";
-    }
-    if gc == "Lt" || super::binary_props::check_binary_property(ch, "Uppercase") {
+    if gc == "Lt" || has(ch, "Uppercase") {
         return "Upper";
     }
-    if super::binary_props::check_binary_property(ch, "Lowercase") {
+    if has(ch, "Lowercase") {
         return "Lower";
     }
-    if super::binary_props::check_binary_property(ch, "Alphabetic") {
+    if has(ch, "Alphabetic") {
         return "OLetter";
     }
     "Other"
 }
 
-/// Is `cp` in the UAX #29 Word_Break=Katakana set (includes Common-script
-/// katakana-related marks alongside the Katakana script proper).
-fn is_wb_katakana(cp: u32) -> bool {
-    matches!(cp,
-        0x3031..=0x3035 | 0x309B | 0x309C | 0x30A0..=0x30FA | 0x30FC..=0x30FF
-        | 0x31F0..=0x31FF | 0x32D0..=0x32FE | 0x3300..=0x3357
-        | 0xFF66..=0xFF9D | 0x1B000 | 0x1B164..=0x1B167)
-}
-
 /// Word_Break property (UAX #29 WordBreakProperty).
+// Cost: O(log t), t = ranges in the table.
 pub fn unicode_word_break(ch: char) -> &'static str {
+    use super::word_break_table::{WORD_BREAK_NAMES, WORD_BREAK_RANGES};
     let cp = ch as u32;
-    // Line separators, joiners, and explicit punctuation classes.
-    match cp {
-        0x000D => return "CR",
-        0x000A => return "LF",
-        0x000B | 0x000C | 0x0085 | 0x2028 | 0x2029 => return "Newline",
-        0x200D => return "ZWJ",
-        0x0022 => return "Double_Quote",
-        0x0027 => return "Single_Quote",
-        // MidNumLet
-        0x002E | 0x2018 | 0x2019 | 0x2024 | 0xFE52 | 0xFF07 | 0xFF0E => {
-            return "MidNumLet";
-        }
-        // MidLetter
-        0x003A | 0x00B7 | 0x0387 | 0x05F4 | 0x2027 | 0xFE13 | 0xFE55 | 0xFF1A => {
-            return "MidLetter";
-        }
-        // MidNum
-        0x002C | 0x003B | 0x037E | 0x0589 | 0x060C | 0x060D | 0x066C | 0x07F8 | 0x2044 | 0xFE10
-        | 0xFE14 | 0xFE50 | 0xFE54 | 0xFF0C | 0xFF1B => {
-            return "MidNum";
-        }
-        _ => {}
+    let i = WORD_BREAK_RANGES.partition_point(|&(_, last, _)| last < cp);
+    if let Some(&(first, _, value)) = WORD_BREAK_RANGES.get(i)
+        && first <= cp
+    {
+        return WORD_BREAK_NAMES[value as usize];
     }
-    if is_wb_katakana(cp) {
-        return "Katakana";
-    }
-    let gc = crate::builtins::unicode::unicode_general_category(ch);
-    // Connector_Punctuation is exactly the ExtendNumLet base set.
-    if gc == "Pc" {
-        return "ExtendNumLet";
-    }
-    // Extend: queried from the `regex` crate's own `Word_Break=Extend` table
-    // (covers emoji modifiers and spacing marks that `Grapheme_Extend` misses).
-    if super::binary_props::check_binary_property(ch, "Word_Break=Extend") {
+    // Extend: grapheme-extending marks, spacing marks and emoji modifiers.
+    if crate::builtins::unicode::unicode_general_category(ch) == "Mc"
+        || has(ch, "Grapheme_Extend")
+        || has(ch, "Emoji_Modifier")
+    {
         return "Extend";
     }
-    // Format controls (joiners and ZWSP already handled above).
-    if gc == "Cf" && cp != 0x200B {
-        return "Format";
-    }
-    match gc {
-        "Nd" => "Numeric",
-        "Lu" | "Ll" | "Lt" | "Lm" | "Lo" => {
-            let script = crate::builtins::unicode::unicode_script_name(ch);
-            if script == "Hebrew" && (gc == "Lo" || gc == "Lm") {
-                return "Hebrew_Letter";
-            }
-            // ALetter excludes ideographs, Hiragana, and Complex_Context
-            // (Line_Break=SA: Thai/Lao/Myanmar/Khmer/...) letters.
-            if super::binary_props::check_binary_property(ch, "Ideographic")
-                || script == "Hiragana"
-                || unicode_line_break(ch) == "SA"
-            {
-                "Other"
-            } else {
-                "ALetter"
-            }
-        }
-        _ => "Other",
-    }
+    "Other"
 }
 
 /// Line_Break property.

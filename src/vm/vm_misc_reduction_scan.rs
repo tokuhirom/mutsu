@@ -250,10 +250,18 @@ impl Interpreter {
         self.take_statement(val)
     }
 
-    /// `take val`: the statement form, and `Mu.take` (`method take { take
-    /// self }` in Rakudo), which shares it.
+    /// The value of one iteration of a loop used as an expression, for that
+    /// loop's own sequence.
     // Cost: O(1) amortized, as `exec_take_op`.
-    pub(crate) fn take_statement(&mut self, mut val: Value) -> Result<(), RuntimeError> {
+    pub(super) fn exec_take_loop_value_op(&mut self) -> Result<(), RuntimeError> {
+        let val = self.stack.pop().unwrap_or(Value::NIL);
+        let val = self.taken_value(val)?;
+        self.take_innermost(val)
+    }
+
+    /// `val` as a `gather` collects it.
+    // Cost: O(1); O(n) to run a gather of n items that has not run yet.
+    fn taken_value(&mut self, mut val: Value) -> Result<Value, RuntimeError> {
         // `take <gather>` (a coroutine-backed lazy `Seq`, e.g. the recursive
         // `take internals($child)` in the P62 binary-tree walk) is reified to a
         // concrete `Seq` here, at the point it is taken. The gather was just
@@ -271,33 +279,46 @@ impl Interpreter {
         }
         // `take` of a lazy-tail Slip adds the elements of its ending lazy
         // items (#13117).
-        let val = self.reify_lazy_slip_tail(val)?;
-        if self.async_state.gather_items_len() > 0 {
-            // Raku's `take` ALWAYS raises a `CX::Take` control exception, and
-            // `gather` is only its outermost handler: a lexically nearer
-            // `CONTROL { when CX::Take {...} }` (or a catch-all `default`)
-            // intercepts it first and may `.resume` it, which discards the
-            // value. mutsu appends straight into the gather buffer for speed,
-            // so route through the control exception only when the innermost
-            // active CONTROL handler actually declares an arm that can match a
-            // `CX::Take` (`OpCode::TryCatch::control_handles_take`). Handlers
-            // that cannot match it keep the direct path, so the common
-            // `gather`+`CATCH`/`CONTROL` combination is unaffected.
-            if self
-                .control
-                .control_handlers
-                .last()
-                .is_some_and(|h| h.handles_take)
-            {
-                return Err(RuntimeError::take_signal(val));
-            }
+        self.reify_lazy_slip_tail(val)
+    }
+
+    /// `take val`: the statement form, and `Mu.take` (`method take { take
+    /// self }` in Rakudo), which shares it.
+    // Cost: O(1) amortized, as `exec_take_op`.
+    pub(crate) fn take_statement(&mut self, val: Value) -> Result<(), RuntimeError> {
+        let val = self.taken_value(val)?;
+        // `take` always raises a `CX::Take` in Raku, and `gather` is only its
+        // outermost handler: a nearer `CONTROL { when CX::Take {...} }` sees it
+        // first and may `.resume` it, which discards the value.
+        if self.offer_take(&val)? {
+            return Ok(());
+        }
+        if self.async_state.taking_gather().is_some() {
             self.take_value(val)
         } else {
-            // No enclosing gather — raise a CX::Take control exception so a
-            // CONTROL block can observe it. If unhandled, the runtime wraps
-            // it as X::ControlFlow with illegal=>"take", enclosing=>"gather".
+            // No enclosing gather: raise a `CX::Take` for a CONTROL block to
+            // observe. If unhandled, the runtime wraps it as X::ControlFlow
+            // with illegal => "take", enclosing => "gather".
             Err(RuntimeError::take_signal(val))
         }
+    }
+
+    /// Offer a `take` of `val` to the CONTROL handlers nearer than the gather
+    /// it goes to; `true` when one resumed it.
+    // Cost: O(1) with no such handler, else as `offer_control_signal`.
+    pub(crate) fn offer_take(&mut self, val: &Value) -> Result<bool, RuntimeError> {
+        if self.control.control_handlers.is_empty() {
+            return Ok(false);
+        }
+        let floor = self
+            .async_state
+            .taking_gather()
+            .map_or(0, |gather| gather.handlers);
+        self.offer_control_signal(
+            floor,
+            |offers| offers.take,
+            || RuntimeError::take_signal(val.clone()),
+        )
     }
 
     pub(super) fn exec_phaser_end_op(&mut self, code: &CompiledCode, idx: u32, site_id: u64) {
