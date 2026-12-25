@@ -76,15 +76,21 @@ impl Interpreter {
             SOp::Defined => {
                 // (An `is rw` attribute reads as its Scalar.)
                 let v = stack.peek(0)?.deref_container();
-                let answer = match spec_defined(&v) {
-                    Some(answer) => answer,
-                    None => self.spec_object_defined(&v)?,
-                };
+                let answer = self.spec_is_defined(&v)?;
                 stack.set_top(Value::truth(answer))?;
             }
             _ => return None,
         }
         Some(())
+    }
+
+    /// Whether `v` is defined; `None` when user code answers it.
+    // Cost: O(1) expected.
+    pub(super) fn spec_is_defined(&mut self, v: &Value) -> Option<bool> {
+        match spec_defined(v) {
+            Some(answer) => Some(answer),
+            None => self.spec_object_defined(v),
+        }
     }
 
     /// `.defined` of a plain object, or of a user class's type object, whose

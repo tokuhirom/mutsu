@@ -2,7 +2,7 @@ use Test;
 
 # The topic of `given @g[1]` / `with %h<a>` and the raw or rw parameter of `if`,
 # `elsif`, `else` and `unless` are the container of the variable or the element. #24058
-plan 29;
+plan 34;
 
 is (do { my @o; my @g = 1,2; given @g[1] { $_ = 5; @o.push: (@g).gist; }; @o.push: (@g).gist;; @o.join("|") }).raku,
     Q｢"[1 5]|[1 5]"｣;
@@ -62,3 +62,16 @@ is (do { my @o; if 5 -> \r { try { r = 6 }; @o.push: ($!.message).gist; @o.push:
     Q｢"Cannot modify an immutable Int (5)|6|5"｣;
 is (do { my @o; sub f { my $x = 3; if $x -> \y { return y } }; @o.push: (f()).gist; sub g($n) { if $n -> \y { y * g(y - 1) } else { 1 } }; @o.push: (g(5)).gist;; @o.join("|") }).raku,
     Q｢"3|120"｣;
+
+# A read-only parameter on an element that is not there: run twice, it
+# holds the value and creates nothing.
+is (do { my @o; my %h is default(5); sub f($p) { with %h{$p} -> $r { @o.push: $r } }; f("a"); f("a"); @o.push: %h.elems; @o.join("|") }).raku,
+    Q｢"5|5|0"｣;
+is (do { my @o; my %h; sub f($p) { given %h{$p} -> $r { @o.push: $r.gist } }; f("a"); f("a"); @o.push: %h.elems; @o.join("|") }).raku,
+    Q｢"(Any)|(Any)|0"｣;
+is (do { my @o; my @h; sub f($p) { given @h[$p] -> $r { @o.push: $r.gist } }; f(2); f(2); @o.push: @h.elems; @o.join("|") }).raku,
+    Q｢"(Any)|(Any)|0"｣;
+is (do { my @o; my %h; sub f($p) { @o.push: do given %h{$p}<b> -> $r { $r // 4 } }; f("a"); f("a"); @o.push: %h.elems; @o.join("|") }).raku,
+    Q｢"4|4|0"｣;
+is (do { my @o; my %h; for ^3 { given %h<a> -> $r { @o.push: $r.gist; %h<a> = 1 + ($r // 0); @o.push: $r.gist } }; @o.join("|") }).raku,
+    Q｢"(Any)|(Any)|1|1|2|2"｣;
