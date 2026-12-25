@@ -27,17 +27,22 @@ impl Walker<'_> {
         constraint: Option<&str>,
         argument: &mut Expr,
     ) {
-        let Some(checked) =
-            constraint.and_then(|constraint| checked_argument(name, constraint, argument))
-        else {
+        let check = |argument: &Expr, at_begin| {
+            constraint.and_then(|constraint| checked_argument(name, constraint, argument, at_begin))
+        };
+        let Some(checked) = check(argument, true) else {
             return self.lift_default_argument(argument);
         };
         // A value that is the same at any time stays where it is written.
-        let written = begin_argument(argument).is_none().then(|| argument.clone());
-        if !self.lift_argument_value(argument, checked.clone()) {
+        let written = (begin_argument(argument).is_none()
+            && !matches!(argument, Expr::PhaserExpr { .. }))
+        .then(|| argument.clone());
+        if self.lift_argument_value(argument, checked) {
+            if let Some(written) = written {
+                *argument = written;
+            }
+        } else if let Some(checked) = check(argument, false) {
             *argument = checked;
-        } else if let Some(written) = written {
-            *argument = written;
         }
     }
 

@@ -53,8 +53,15 @@ pub const CHECK_DEFAULT_TYPE: &str = "__mutsu_check_default_type";
 /// check that its value is of the declared type `constraint`. `None` when
 /// there is nothing to check at compile time: a literal known to fit, a
 /// coercion type, a native or parameterized one, or an anonymous subset.
+/// With `at_begin` the call is to run in a `BEGIN` of its own, so an argument
+/// that is one already gives its value.
 // Cost: O(n), n = size of `argument`.
-pub fn checked_argument(name: &str, constraint: &str, argument: &Expr) -> Option<Expr> {
+pub fn checked_argument(
+    name: &str,
+    constraint: &str,
+    argument: &Expr,
+    at_begin: bool,
+) -> Option<Expr> {
     let base = constraint
         .rsplit_once(':')
         .filter(|(_, smiley)| matches!(*smiley, "D" | "U" | "_"))
@@ -68,19 +75,28 @@ pub fn checked_argument(name: &str, constraint: &str, argument: &Expr) -> Option
             .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '\'' | ':'));
     if !named
         || crate::native_types::is_native_type_name(element)
-        || matches!(argument, Expr::PhaserExpr { .. })
         || (base == constraint && literal_fits(argument, element))
     {
         return None;
     }
     let text = |text: &str| Expr::Literal(crate::ast::Literal::str(text.to_string()));
     let sigil = &name[..name.starts_with(['@', '%', '&']) as usize];
+    let value = match argument {
+        Expr::PhaserExpr {
+            kind: super::PhaserKind::Begin,
+            body,
+        } if at_begin => match body.as_slice() {
+            [super::Stmt::Expr(value)] => value,
+            _ => argument,
+        },
+        _ => argument,
+    };
     Some(Expr::Call {
         name: crate::symbol::Symbol::intern(CHECK_DEFAULT_TYPE),
         args: vec![
             // `is default(a => 1)` is a Pair, not a named argument.
             Expr::PositionalPair(Box::new(
-                begin_argument(argument).unwrap_or_else(|| argument.clone()),
+                begin_argument(value).unwrap_or_else(|| value.clone()),
             )),
             text(constraint),
             text(sigil),
