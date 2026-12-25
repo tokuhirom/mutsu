@@ -1461,6 +1461,15 @@ impl Interpreter {
         let cur_sym = self.current_package_sym();
         let cur: &str = cur_sym.as_str();
         let name_sym = Symbol::intern(name);
+        // A lexical of the running code (`frame_authoritative`) is no
+        // package's variable, as for a read (`package_scope_lexical_key`).
+        if !self.frame_authoritative.is_empty()
+            && self
+                .frame_authoritative
+                .contains(&crate::qualified::unqualified_part(name_sym))
+        {
+            return false;
+        }
         if let Some(candidate) = package_qualified_candidate(name_sym, cur_sym)
             && self.has_our_var(candidate.as_str())
             && !self.running_code_means_enclosing_my(name_sym)

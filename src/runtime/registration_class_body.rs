@@ -58,9 +58,9 @@ pub(super) struct ClassBodyCx<'a> {
     /// The ambient program-wide compiled-function pool (ADR-0019 D3-8b); see
     /// `ClassDeclModifiers::compiled_fns`.
     pub(super) compiled_fns: &'a crate::opcode::CompiledFns,
-    /// The whole body: a role the body composes (`also does`) may run its own
-    /// before a declaration that stands further down.
-    pub(super) body_plan: &'a [crate::opcode::ClassBodyOp],
+    /// The names of the whole body: a role the body composes (`also does`) may
+    /// run its own before a declaration that stands further down.
+    pub(super) body_names: &'a crate::opcode::ClassBodyNames,
     /// See [`super::registration_class::ClassDeclModifiers::is_hoisted_shell`].
     pub(super) is_hoisted_shell: super::registration_class::HoistedShell,
     /// Deferred `compose` hooks queued by `apply_attribute_traits` (#8845) —
@@ -157,6 +157,7 @@ impl Interpreter {
         method_name_chunks: &[Option<crate::opcode::CompiledDeclExpr>],
         method_decls: &[crate::opcode::CompiledMethodDecl],
         declared_static_names: &[Symbol],
+        body_names: &crate::opcode::ClassBodyNames,
         nested_decl_names: &[Symbol],
         compiled_fns: &crate::opcode::CompiledFns,
         body_plan: &[crate::opcode::ClassBodyOp],
@@ -219,7 +220,7 @@ impl Interpreter {
             method_decls,
             method_name_chunk_idx: 0,
             compiled_fns,
-            body_plan,
+            body_names,
             is_hoisted_shell,
             pending_attr_composes: Vec::new(),
             type_aliases: body_type_aliases(body_plan),
@@ -732,6 +733,7 @@ impl Interpreter {
             body_facts_cache: std::sync::OnceLock::new(),
             // A proto a slang's action worked on at parse time keeps that
             // object's cell (ADR-19903, #19949).
+            composed_role: None,
             routine_host: crate::value::routine_cell_slot(crate::runtime::minted_meta_objects::adopted_routine_cell(trait_args)
                 .unwrap_or_default()),
         };

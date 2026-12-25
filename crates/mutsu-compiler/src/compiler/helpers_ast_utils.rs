@@ -1389,13 +1389,18 @@ impl Compiler {
                 ..
             } => {
                 let decl_id = *decl_id;
+                let body_names = crate::opcode::ClassBodyNames::of_body(body);
                 *body = Self::type_decl_shell_body(body, nested);
                 // A nested shell is the compile-time declaration: it applies
                 // the user traits, once (#12708).
                 if !nested {
                     custom_traits.retain(|(t, _)| keep_trait(t));
                 }
-                (decl_id, self.add_class_decl_plan(&shell, pass))
+                let idx = self.add_class_decl_plan(&shell, pass);
+                if let Some(plan) = self.code.class_decl_plans.last_mut() {
+                    plan.body_names = body_names;
+                }
+                (decl_id, idx)
             }
             Stmt::RoleDecl {
                 custom_traits,

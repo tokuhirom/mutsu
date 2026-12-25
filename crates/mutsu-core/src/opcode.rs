@@ -7298,6 +7298,10 @@ pub struct CompiledClassDeclPlan {
     /// `persist_class_body_statics` re-walking the raw body on every
     /// registration to decide which lexicals are body statics.
     pub declared_static_names: Vec<Symbol>,
+    /// The variables, enum keys and subs of the whole body as written. A
+    /// hoisted shell's `body_plan` keeps only some of the statements, but the
+    /// roles it composes must know every name the class has of its own.
+    pub body_names: ClassBodyNames,
     /// Names declared by a `my`/`state` or a block parameter in a block NESTED
     /// in the class body (a file-scope `for` of a `unit class`), precomputed at
     /// plan lowering. They are the body's stale per-iteration copies, not
@@ -7321,6 +7325,35 @@ pub struct CompiledClassDeclPlan {
     /// `parent_arg_chunks`; the remaining arms carry their raw statement
     /// alongside their precompiled `chunk`.
     pub body_plan: Vec<ClassBodyOp>,
+}
+
+/// The names a class body declares for itself, which a composed role's body
+/// may declare too (see [`CompiledClassDeclPlan::body_names`]).
+#[derive(Debug, Clone, Default, bincode::Encode, bincode::Decode)]
+#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+pub struct ClassBodyNames {
+    /// See [`deferred_body_op_declared_vars`].
+    pub vars: Vec<Symbol>,
+    /// The keys of the body's `my enum`s, as written.
+    pub enum_keys: Vec<Symbol>,
+    pub subs: Vec<Symbol>,
+}
+
+impl ClassBodyNames {
+    // Cost: O(n), n = the body's statements and enum keys.
+    pub fn of_body(body: &[Stmt]) -> Self {
+        let mut names = Self::default();
+        for stmt in crate::ast::scope_members(body) {
+            if let Stmt::SubDecl { name, .. } = stmt {
+                names.subs.push(*name);
+            }
+            names.vars.extend(deferred_body_op_declared_vars(stmt));
+            names
+                .enum_keys
+                .extend(deferred_body_op_enum_keys(stmt).map(Symbol::intern));
+        }
+        names
+    }
 }
 
 /// One class-body statement, typed (ADR-0019 D6-3a). See
@@ -7887,6 +7920,21 @@ pub fn deferred_body_op_declared_vars(stmt: &Stmt) -> Vec<Symbol> {
         }
     }
     out
+}
+
+/// The keys of the `my enum` a role or class body statement declares: lexicals
+/// of the body, as its `my` variables are.
+// Cost: O(k), k = the enum's keys.
+pub fn deferred_body_op_enum_keys(stmt: &Stmt) -> impl Iterator<Item = &str> {
+    let variants = match stmt {
+        Stmt::EnumDecl {
+            is_my: true,
+            variants,
+            ..
+        } => variants.as_slice(),
+        _ => &[],
+    };
+    variants.iter().map(|(key, _)| key.as_str())
 }
 
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
@@ -16991,6 +17039,7 @@ impl CompiledCode {
             method_outer_lexical_slots,
             body_bind_source_slots,
             declared_static_names,
+            body_names: ClassBodyNames::of_body(body),
             nested_decl_names,
             parent_arg_chunks,
             body_plan,
