@@ -17,5 +17,5 @@ pub(super) fn unread_seq_elems(target: &Value, method: &str, args: &[Value]) -> 
     let ValueView::Seq(body) = seq.view() else {
         return None;
     };
-    body.unread_known_count().map(|n| Value::int(n as i64))
+    body.unread_known_count()
 }

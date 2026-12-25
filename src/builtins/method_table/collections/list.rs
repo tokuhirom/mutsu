@@ -179,24 +179,29 @@ pub(super) static ROWS: &[MethodRow] = &[
 ];
 
 fn len(target: &Value) -> i64 {
-    // An unread Seq whose source knows its count (`%h.keys`, `@a.keys`)
-    // answers without reifying (#19499).
-    if let ValueView::Seq(body) = target.view()
-        && let Some(n) = body.unread_known_count()
-    {
-        return n as i64;
-    }
     target.as_list_items().map_or(0, |items| items.len() as i64)
 }
 
 // Cost: O(1), a length read on the reified items. Also `List.Numeric` and
 // `List.Int`: a list numifies to its element count.
 pub(crate) fn elems(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
+    // An unread Seq whose source knows its count (`%h.keys`, `@a.keys`)
+    // answers without reifying (#19499).
+    if let ValueView::Seq(body) = target.view()
+        && let Some(count) = body.unread_known_count()
+    {
+        return Ok(count);
+    }
     Ok(Value::int(len(target)))
 }
 
 // Cost: O(1), a length read on the reified items.
 pub(crate) fn end(target: &Value, _args: &[Value]) -> Result<Value, RuntimeError> {
+    if let ValueView::Seq(body) = target.view()
+        && let Some(count) = body.unread_known_count()
+    {
+        return Ok(Value::from_bigint(count.to_bigint() - 1));
+    }
     Ok(Value::int(len(target) - 1))
 }
 
@@ -381,6 +386,10 @@ pub(crate) fn head(target: &Value, args: &[Value]) -> Option<Result<Value, Runti
                 } else {
                     i64::MAX
                 })
+        }
+        // `Any.head(Int(Cool) $n)`: `"2"`, `True`, an enum value.
+        ValueView::Str(_) | ValueView::Mixin(..) | ValueView::Bool(_) | ValueView::Enum { .. } => {
+            crate::runtime::to_float_value(arg)? as i64
         }
         _ => return None,
     };
