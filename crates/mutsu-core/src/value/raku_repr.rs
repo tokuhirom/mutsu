@@ -1376,6 +1376,8 @@ fn raku_value_node(v: &Value) -> String {
                 // one names the role with it: `Set+{R}.new("a")`. Every other
                 // kind renders through its inner value unchanged.
                 rendered
+            } else if let ValueView::Enum { key, .. } = inner.view() {
+                enum_raku_repr(&crate::value::types::what_type_name(v), key.as_str())
             } else {
                 raku_value(inner)
             }

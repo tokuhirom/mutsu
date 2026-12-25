@@ -58,8 +58,7 @@ impl Interpreter {
         match outcome {
             Ok(()) => {
                 let val = self
-                    .last_stack_value()
-                    .cloned()
+                    .take_last_stack_value()
                     .or_else(|| seed_topic.cloned())
                     .or_else(|| self.env().get_sym(crate::symbol::wk::topic()).cloned())
                     .unwrap_or(Value::NIL);

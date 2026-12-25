@@ -154,8 +154,9 @@ pub(super) fn local_decl(
 /// The local slot `my @x` declares at body op `at` (its `SetVarDynamic`)
 /// when its `my @x = e` store can be the tier's own (`SOp::ArrayDecl`): an
 /// untyped plain `@` lexical the static half of the declaration lane admits
-/// (`ENV_FREE_DECL_ARRAY`) and nothing reads by name (no env mirror to
-/// write).
+/// (`ENV_FREE_DECL_ARRAY`), or one a closure captures, as for
+/// `hash_decl_slot`. An env mirror another op reads by name is written when a
+/// frame goes on with the body (`apply_spec_resume`): no op of the tier does.
 // Cost: O(1).
 pub(super) fn array_decl_slot(body: &CompiledCode, at: usize) -> Option<u32> {
     let OpCode::SetVarDynamic {
@@ -177,8 +178,7 @@ pub(super) fn array_decl_slot(body: &CompiledCode, at: usize) -> Option<u32> {
             .get(idx)
             .is_some_and(|d| d.flags.simple_array_local())
         && body.declared_constraint(idx) == crate::binding_desc::DeclaredConstraint::Untyped
-        && flags & crate::opcode::ENV_FREE_DECL_ARRAY != 0
-        && flags & crate::opcode::ENV_FREE_DECL_ARRAY_SYNCED == 0)
+        && flags & (crate::opcode::ENV_FREE_DECL_ARRAY | crate::opcode::ENV_FREE_DECL_CELLED) != 0)
         .then_some(*slot)
 }
 

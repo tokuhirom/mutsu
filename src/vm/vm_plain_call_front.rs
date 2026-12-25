@@ -102,6 +102,19 @@ impl Interpreter {
         static_arg_types: StaticArgTypes,
         compiled_fns: &CompiledFns,
     ) -> Option<Result<(), RuntimeError>> {
+        if !(code.lexical_routines.is_empty() && code.block_lexical_routines.is_empty())
+            && plain_call_front_enabled()
+            && let Some(done) = self.try_frame_lexical_front(
+                code,
+                name_idx,
+                arity,
+                arg_sources_idx,
+                static_arg_types,
+                compiled_fns,
+            )
+        {
+            return Some(done);
+        }
         let name_sym = code.const_sym(name_idx);
         let way = CallIcSlot::way(name_sym);
         if self.call_ic[way].plain == CallIcSlot::PLAIN_NONE

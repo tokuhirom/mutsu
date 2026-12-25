@@ -13,7 +13,7 @@ impl Interpreter {
             ValueView::Seq(body) => {
                 let body = std::sync::Arc::clone(&body);
                 if body.is_map_grep_source() || body.is_gather_source() {
-                    self.reify_seq_body(&body)?;
+                    self.pull_seq_body(&body)?;
                 }
                 Ok(Some(Value::array_with_kind(
                     crate::value::Value::array_arc(body.to_vec()),
@@ -369,11 +369,13 @@ impl Interpreter {
         let target_is_array = self
             .place_env_get(place, &var_name)
             .is_some_and(|v| matches!(v.deref_container().view(), ValueView::Array(..)));
-        let idx = if target_is_array {
-            self.aggregate_index_to_int(idx)?
-        } else {
-            idx
-        };
+        let mut idx = crate::vm::vm_positional_index_key::string_range_subscript(idx);
+        if !target_is_hash {
+            idx = self.complex_subscript(idx)?;
+        }
+        if target_is_array {
+            idx = self.aggregate_index_to_int(idx)?;
+        }
         let idx = match idx.view() {
             ValueView::Array(items, crate::value::ArrayKind::ItemList) if !target_is_hash => {
                 Value::int(items.len() as i64)
@@ -906,7 +908,7 @@ impl Interpreter {
         crate::vm::vm_var_ops::throw_if_failure(&idx)?;
         let mut idx = self.itemized_seq_subscript(idx)?;
         if kind == SubscriptKind::Positional {
-            idx = self.aggregate_index_to_int(idx)?;
+            idx = self.converted_subscript(idx)?;
         }
         let mut target = self.stack.pop().unwrap_or(Value::NIL);
         // A user `postcircumfix` candidate takes `:delete` itself (#14538).

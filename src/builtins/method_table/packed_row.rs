@@ -129,6 +129,8 @@ pub(crate) mod name_fact {
     pub(crate) const VAR: u8 = 1 << 5;
     /// [`crate::runtime::proxy_store::computes_with_elements`].
     pub(crate) const COMPUTES_ELEMENTS: u8 = 1 << 6;
+    /// [`crate::runtime::count_argument::reads_counts`].
+    pub(crate) const READS_COUNTS: u8 = 1 << 7;
 }
 
 impl PackedRow {
@@ -170,6 +172,10 @@ fn facts_of(name: &str) -> u8 {
             RENDERS_ELEMENTS,
         ),
         (name == "VAR", VAR),
+        (
+            crate::runtime::count_argument::reads_counts(crate::symbol::Symbol::intern(name)),
+            READS_COUNTS,
+        ),
     ] {
         if holds {
             facts |= bit;
