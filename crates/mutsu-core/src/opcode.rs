@@ -42,6 +42,7 @@ mod reflective_names;
 mod regex_code_writes;
 pub mod spec_profile;
 mod state_slot_flags;
+mod stored_capture_tail;
 use crate::value::HostValueExt;
 use crate::value::LiteralValueExt;
 use compile_latches::CompileLatch;
