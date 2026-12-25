@@ -91,6 +91,18 @@ fn parse_list_infix_loop_impl<'a>(
         if let Some(err) = cannot_meta_loose_bracket_assign_error(r) {
             return Err(err);
         }
+        if super::redeclared_core_infix(r, &["X", "Z"])
+            && let Some(new_rest) = super::custom_infix::try_custom_infix_word(
+                r,
+                left,
+                i32::MIN,
+                crate::parser::stmt::simple::PREC_COMMA,
+                &|s| operand.parse_single(s),
+            )?
+        {
+            rest = new_rest;
+            continue;
+        }
         // `1 S, 2 S, 3`: the comma list under the `S` metaoperator (#22962).
         if r.starts_with("S,") {
             if let Some(err) = super::sequential_comma::mixed_with_comma(orig_input) {

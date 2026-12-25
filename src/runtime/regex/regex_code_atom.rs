@@ -7,6 +7,7 @@
 //! compiled engine's `Code` / `VarDecl` ops call it.
 
 use super::super::*;
+use super::regex_grammar_cursor::RuleSelf;
 
 impl Interpreter {
     /// Run one `CodeAssertion` atom `atom` at `pos`: the position it leaves the
@@ -37,7 +38,7 @@ impl Interpreter {
         };
         // Taken first, so the compiled engine's publication for this op never
         // outlives it, whichever way the atom returns.
-        let start_invocant = self.regex_state.code_block_start_invocant();
+        let rule_self = self.regex_state.take_rule_self();
         // Declarative-prefix (LTM) measurement: never execute the code
         // (ADR-0009). The two kinds are treated differently, per
         // roast/S05-grammar/protoregex.t:
@@ -69,11 +70,12 @@ impl Interpreter {
         // attribute (`$!n`, `$.n`) reads it too (#10730). The start rule's
         // own blocks run on the built invocant `.parse` made (#10848); every
         // other rule's on a cursor minted without BUILD.
-        let self_cursor = (code_needs_self(code) && self.class_is_grammar(pkg.as_str()))
-            .then(|| start_invocant.unwrap_or_else(|| self.new_grammar_cursor(chars, pos, pkg)));
-        let fixtures_mark = self_cursor
-            .as_ref()
-            .map(|cursor| self.begin_scoped_invocant(cursor.clone()));
+        let fixtures_mark = self.enter_rule_self(
+            code_needs_self(code),
+            rule_self.unwrap_or(RuleSelf::EnteredAt(pos)),
+            chars,
+            pkg,
+        );
         // The rule's code closes over the scope of the file declaring it
         // (#13915), which is not the running rule's for an inherited one.
         let rule = self.regex_state.code_atom_rule.take();
@@ -164,8 +166,11 @@ impl Interpreter {
         chars: &[char],
         pos: usize,
         current_caps: &RegexCaptures,
+        pkg: Symbol,
     ) -> Option<(usize, RegexCaptures)> {
-        self.regex_var_decl_run(code, chars, pos, current_caps)
+        self.with_rule_self(code, chars, pos, pkg, |interp| {
+            interp.regex_var_decl_run(code, chars, pos, current_caps)
+        })
     }
 
     /// The value an `@`/`%` `:my` declaration stores from its initializer
