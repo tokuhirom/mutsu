@@ -539,11 +539,12 @@ pub(crate) fn analyze_parse_time_sub(
 ) -> Option<(Vec<Stmt>, crate::runtime::begin_prologue::ClosedBegin)> {
     // The lowering and the install are not part of the unit's parse: a
     // parse they trigger must not see or disturb the unit's parser state.
+    let unit_names = crate::parser::unit_names();
     let suspended = crate::parser::unit_state::suspend();
     let lowered = crate::rakuast::frontend::finish_unit(vec![decl.clone()]);
     let closed = match lowered.as_deref() {
         Ok([sub @ (Stmt::SubDecl { .. } | Stmt::ProtoDecl { .. })]) => {
-            closed_routine_names(sub, unit_var, unit_sub, unit_type)
+            closed_routine_names(sub, &unit_names, unit_var, unit_sub, unit_type)
         }
         _ => None,
     };
@@ -632,6 +633,7 @@ fn package_subs_closed(decl: &Stmt) -> bool {
 // Cost: O(n), n = size of the declaration.
 fn closed_routine_names(
     sub: &Stmt,
+    unit_names: &crate::parser::UnitNames,
     unit_var: &dyn Fn(&str) -> bool,
     unit_sub: &dyn Fn(&str) -> bool,
     unit_type: &dyn Fn(&str) -> bool,
@@ -654,7 +656,7 @@ fn closed_routine_names(
             return None;
         }
         let anon = anon_routine(params, param_defs, return_type, body, false, false);
-        return closed_anon_names(&anon, unit_var, unit_sub, unit_type);
+        return closed_anon_names(&anon, unit_names, unit_var, unit_sub, unit_type);
     }
     // A `multi` candidate is one of a scope's family (`begin_scope_multis`);
     // the unit's own top-level routines are plain ones (`UNIT_SUB_NAMES`).
@@ -689,7 +691,7 @@ fn closed_routine_names(
         return None;
     }
     let anon = anon_routine(params, param_defs, return_type, body, *is_rw, *is_raw);
-    closed_anon_names(&anon, unit_var, unit_sub, unit_type)
+    closed_anon_names(&anon, unit_names, unit_var, unit_sub, unit_type)
 }
 
 /// An anonymous `sub` with a routine declaration's signature and body, whose
@@ -721,6 +723,7 @@ fn anon_routine(
 // Cost: O(n), n = size of `anon`.
 fn closed_anon_names(
     anon: &Stmt,
+    unit_names: &crate::parser::UnitNames,
     unit_var: &dyn Fn(&str) -> bool,
     unit_sub: &dyn Fn(&str) -> bool,
     unit_type: &dyn Fn(&str) -> bool,
@@ -741,6 +744,7 @@ fn closed_anon_names(
         unit_type,
         package_var: &no_import,
         package_our: &no_import,
+        unit_names,
         package_sub: &no_import,
         scope_our: &|_: &str| None,
         scope_declares_var: &no_import,

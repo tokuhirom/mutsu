@@ -117,7 +117,7 @@ fn collect_pod_param_declarants(owner_key: &str, param_defs: &[ParamDef], out: &
         if def.name.is_empty() || def.name == "self" || def.name == "%_" {
             continue;
         }
-        let sig_param = crate::value::signature::param_def_to_sig_param(def);
+        let sig_param = crate::value::signature::param_def_to_sig_param(def, crate::value::signature::SigHome::Routine);
         // The parser's doc table keys a parameter by its SIGILED name
         // (`$a`, or a bare `$`/`@`/`%` for an anonymous one), while
         // `ParamDef::name` drops the `$`. Rebuild the

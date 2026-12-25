@@ -2,7 +2,8 @@
 //! `signature.rs`.
 
 use super::signature::parameter_type_spelling;
-use super::{Value, ValueView, user_facing_type_name};
+use super::signature_render::type_spelling;
+use super::{Value, ValueView};
 use crate::value::AttrMap;
 
 /// Construct the `.raku` string for a Parameter instance from its attributes.
@@ -40,11 +41,18 @@ pub fn parameter_to_raku(attrs: &AttrMap) -> String {
             type_name = inner.to_string();
         }
     }
-    if !type_name.is_empty() && type_name != "Any" && type_name != "Mu" {
-        parts.push(user_facing_type_name(&type_name).into_owned());
-    } else if type_name == "Mu" {
-        parts.push("Mu".to_string());
+    // A `::T` capture comes before the type, which leaves its space when it is
+    // left out (`::T  $x`).
+    let shown = (!type_name.is_empty() && type_name != "Any").then(|| type_spelling(&type_name));
+    if let Some(ValueView::Array(captures, _)) = attrs.get("type_captures").map(Value::view)
+        && let Some(capture) = captures.first()
+    {
+        parts.push(format!("::{}", capture.to_string_value()));
+        if shown.is_none() {
+            parts.push(String::new());
+        }
     }
+    parts.extend(shown);
 
     // Name with sigil
     let name = attrs
@@ -64,22 +72,12 @@ pub fn parameter_to_raku(attrs: &AttrMap) -> String {
     }
     let is_capture = attrs.get("capture").map(Value::truthy).unwrap_or(false);
     let is_sigilless = !is_capture && attrs.get("sigilless").map(Value::truthy).unwrap_or(false);
-    // `:key($var)`: a named parameter whose key differs from its variable name.
-    let renamed_key = if is_named && prefix.is_empty() && !name.is_empty() {
-        let var = name.trim_start_matches(|c: char| !c.is_alphanumeric() && c != '_');
-        match attrs.get("named_names").map(Value::view) {
-            Some(ValueView::Array(keys, _)) => keys
-                .first()
-                .map(Value::to_string_value)
-                .filter(|k| !k.is_empty() && k != var),
-            _ => None,
-        }
-    } else {
-        None
-    };
-    if let Some(key) = renamed_key {
-        // `:key($var)`, the variable keeping its sigil.
-        param_str.push_str(&format!(":{key}({name})"));
+    if let Some(renamed) = is_named
+        .then(|| renamed_spelling(attrs, &name))
+        .flatten()
+        .filter(|_| prefix.is_empty())
+    {
+        param_str.push_str(&renamed);
     } else {
         // A slurpy hash is "named" in mutsu's model but is spelled `*%h`, not
         // `*:%h`.
@@ -116,12 +114,24 @@ pub fn parameter_to_raku(attrs: &AttrMap) -> String {
     if !suffix.is_empty() {
         param_str.push_str(&suffix);
     }
+    if let Some(ValueView::Instance { attributes, .. }) =
+        attrs.get("sub_signature").map(Value::view)
+        && let Some(sub) = attributes.as_map().get("raku")
+    {
+        let sub = sub.to_string_value();
+        param_str.push(' ');
+        param_str.push_str(sub.trim_start_matches(':'));
+    }
 
     // Traits
     let is_raw = attrs.get("raw").map(Value::truthy).unwrap_or(false);
     let is_rw = attrs.get("rw").map(Value::truthy).unwrap_or(false);
     let is_copy = attrs.get("copy").map(Value::truthy).unwrap_or(false);
 
+    // A nameless parameter of a subset type is the subset alone (`UInt`).
+    if let Some(subset) = nameless_subset(attrs, &name, &type_name) {
+        return subset;
+    }
     parts.push(param_str);
 
     if is_raw && !is_capture && !is_sigilless {
@@ -160,4 +170,51 @@ pub fn parameter_to_raku(attrs: &AttrMap) -> String {
     }
 
     parts.join(" ")
+}
+
+/// `:key($var)`, for a named parameter that a caller names differently from
+/// its variable; a chain nests (`:g(:h($i))`). `None` for a plain `:$var`.
+// Cost: O(k), k = the parameter's names.
+fn renamed_spelling(attrs: &AttrMap, name: &str) -> Option<String> {
+    let Some(ValueView::Array(keys, _)) = attrs.get("named_names").map(Value::view) else {
+        return None;
+    };
+    let variable = name.trim_start_matches(|c: char| !c.is_alphanumeric() && c != '_');
+    // The innermost name comes first.
+    let mut keys: Vec<String> = keys.iter().map(Value::to_string_value).collect();
+    let mut spelling = name.to_string();
+    if keys.first().is_some_and(|key| key == variable) {
+        spelling.insert(0, ':');
+        keys.remove(0);
+    }
+    if keys.is_empty() || name.is_empty() {
+        return None;
+    }
+    for key in keys {
+        spelling = format!(":{key}({spelling})");
+    }
+    Some(spelling)
+}
+
+/// The subset a nameless scalar parameter was declared with, unless it is a
+/// subset of `Any`, which rakudo writes as `$ where { ... }`.
+// Cost: O(n), n = chars of the type name.
+fn nameless_subset(attrs: &AttrMap, name: &str, nominal: &str) -> Option<String> {
+    let scalar = attrs
+        .get("sigil")
+        .is_some_and(|sigil| sigil.to_string_value() == "$");
+    if !name.is_empty() || !scalar || nominal == "Any" {
+        return None;
+    }
+    let Some(ValueView::Array(constraints, _)) = attrs.get("constraint_list").map(Value::view)
+    else {
+        return None;
+    };
+    let [constraint] = &constraints[..] else {
+        return None;
+    };
+    match constraint.view() {
+        ValueView::Package(subset) => Some(type_spelling(subset.as_str())),
+        _ => None,
+    }
 }

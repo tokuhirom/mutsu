@@ -478,7 +478,7 @@ impl Interpreter {
                 {
                     let constraint =
                         self.attribute_constraint_with_smiley(class_name, attr_name, smiley);
-                    let err = crate::runtime::utils::definite_type_check_assignment_error(
+                    let err = self.type_check_assignment_failure(
                         &format!("$!{}", attr_name),
                         &constraint,
                         value,
@@ -499,7 +499,7 @@ impl Interpreter {
                 "U" if super::types::value_is_defined(value) => {
                     let constraint =
                         self.attribute_constraint_with_smiley(class_name, attr_name, smiley);
-                    let err = crate::runtime::utils::definite_type_check_assignment_error(
+                    let err = self.type_check_assignment_failure(
                         &format!("$!{}", attr_name),
                         &constraint,
                         value,
@@ -511,7 +511,7 @@ impl Interpreter {
                 "D" if !super::types::value_is_defined(value) => {
                     let constraint =
                         self.attribute_constraint_with_smiley(class_name, attr_name, smiley);
-                    let err = crate::runtime::utils::definite_type_check_assignment_error(
+                    let err = self.type_check_assignment_failure(
                         &format!("$!{}", attr_name),
                         &constraint,
                         value,

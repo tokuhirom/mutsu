@@ -79,6 +79,12 @@ pub fn install(hooks: &'static ParseHooks) {
     let _ = HOOKS.set(hooks);
 }
 
+/// Whether a runtime is there to answer.
+// Cost: O(1).
+pub fn installed() -> bool {
+    HOOKS.get().is_some()
+}
+
 /// [`ParseHooks::validate_regex`]; `Ok` with no runtime.
 // Cost: the regex engine's parse of `pattern`.
 pub fn validate_regex(pattern: &str) -> Result<(), ParseFailure> {

@@ -1216,6 +1216,7 @@ mod outer_ref;
 mod package_runtime_body;
 mod package_stash_assign;
 mod package_traits;
+mod protect_region;
 mod proto_decl;
 mod pseudo_stash_store;
 mod require_stubs;
@@ -1704,6 +1705,13 @@ pub struct Compiler {
     /// One-shot: the next `push_dynamic_scope_lexical` enters a scope that
     /// does not own its declarations (see [`Self::decl_scope_depth`]).
     pub next_scope_decl_transparent: bool,
+    /// Compiling the ordinary call behind a `ProtectRegion`: a `.protect`
+    /// block literal in it gets no region of its own (ADR-15530 §3).
+    in_protect_fallback: bool,
+    /// Address of the expression whose value is only read where it stands, so
+    /// that a container it may be is not seen (`Compiler::note_value_only`);
+    /// 0 when there is none. Compared, never dereferenced.
+    value_only_expr: usize,
     /// One-shot, read with [`Self::next_scope_decl_transparent`]: that scope
     /// is a source block all the same, which `OUTER::` counts (the last
     /// `{ ... }` of a block or an `EVAL`).
@@ -2713,6 +2721,8 @@ impl Compiler {
             decl_scope_depth: 0,
             in_real_loop_body: false,
             next_scope_decl_transparent: false,
+            in_protect_fallback: false,
+            value_only_expr: 0,
             next_scope_is_source_block: false,
             promoted_expr_decl_names: HashSet::new(),
             decl_initializer_aggregates: Vec::new(),
@@ -5394,6 +5404,17 @@ impl Compiler {
         })
     }
 
+    /// Whether a declaration of `name` in the current scope hides a local of an
+    /// enclosing one.
+    // Cost: O(d), d = open scopes.
+    fn shadows_outer_local(&self, name: &str) -> bool {
+        self.enclosing_local_names.contains(name)
+            || self
+                .local_scopes
+                .split_last()
+                .is_some_and(|(_, outer)| outer.iter().any(|scope| scope.contains_key(name)))
+    }
+
     fn add_arg_sources_constant(&mut self, args: &[Expr]) -> Option<u32> {
         let mut entries = Vec::with_capacity(args.len());
         // `f(:$x, y => 1)`: the call as a whole passes no bare named arguments
@@ -5430,15 +5451,9 @@ impl Compiler {
                     is_our: false,
                     ..
                 } = stmt.as_ref()
+                && self.shadows_outer_local(name)
             {
-                let shadows_outer = self.enclosing_local_names.contains(name)
-                    || self.local_scopes.len() >= 2
-                        && self.local_scopes[..self.local_scopes.len() - 1]
-                            .iter()
-                            .any(|scope| scope.contains_key(name));
-                if shadows_outer {
-                    self.declare_local(name);
-                }
+                self.declare_local(name);
             }
             let bare_named = matches!(arg, Expr::Binary { op: TokenKind::FatArrow, right, .. }
                 if self.reads_bare_binding(right));
