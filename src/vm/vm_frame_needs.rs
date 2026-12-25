@@ -63,7 +63,16 @@ fn compute_routine_frame_needs(cf: &CompiledFunction) -> FrameNeeds {
 // Cost: O(t + d), t = traits, d = the length of the type name.
 fn positional_param_needs(cf: &CompiledFunction, i: usize, pd: &ParamDef) -> FrameNeeds {
     if pd.named {
-        return FrameNeeds::PARAM_NAMED;
+        return FrameNeeds::PARAM_NAMED
+            .with_if(pd.where_constraint.is_some(), FrameNeeds::PARAM_WHERE)
+            .with_if(
+                pd.where_constraint.is_some()
+                    && !crate::opcode::positional_prologue::named_where_deferrable(
+                        &cf.param_defs,
+                        i,
+                    ),
+                FrameNeeds::PARAM_WHERE_GENERAL,
+            );
     }
     let planned_aggregate = i < 64 && cf.aggregate_positional_params & (1u64 << i) != 0;
     let bindable =
@@ -188,8 +197,8 @@ fn named_plan_binds(cf: &CompiledFunction, i: usize, pd: &ParamDef) -> bool {
     } else {
         None
     };
-    let common = pd.where_constraint.is_none()
-        && !pd.slurpy
+    // A `where` clause has bits of its own (`positional_param_needs`).
+    let common = !pd.slurpy
         && !pd.double_slurpy
         && (pd.default.is_none()
             || named_fast.as_ref().is_some_and(|fill| fill.is_some())

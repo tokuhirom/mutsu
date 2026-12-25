@@ -371,7 +371,8 @@ const LIGHT_REFUSES: FrameNeeds = LIGHT_FRAME_REFUSES
 /// What the light named-call path does not provide.
 const NAMED_LIGHT_REFUSES: FrameNeeds = LIGHT_REFUSES
     .with(FrameNeeds::RAW_RESULT)
-    .with(FrameNeeds::PARAM_UNPLANNED);
+    .with(FrameNeeds::PARAM_UNPLANNED)
+    .with(FrameNeeds::PARAM_WHERE_GENERAL);
 
 /// What the positional-light path does not provide when the dispatch vouches
 /// for every constraint. `is raw` is admitted: its raw return is compiled into
@@ -410,12 +411,21 @@ pub(super) fn is_fast_call_eligible(cf: &CompiledFunction, fn_name: &str) -> boo
 ///
 /// It takes signatures with at least one named parameter or a `*%o`, all-named
 /// or mixed; an all-positional one takes the positional-light path.
+///
+/// The bind runs the `where` clauses, so only a caller that knows no dispatch
+/// has run them (`trust` is [`LightBindTrust::OnlyRoutine`]) may call a routine
+/// with one.
 // Cost: O(1) once the routine's needs are memoized.
-pub(super) fn is_light_call_eligible(cf: &CompiledFunction, fn_name: &str) -> bool {
+pub(super) fn is_light_call_eligible(
+    cf: &CompiledFunction,
+    fn_name: &str,
+    trust: LightBindTrust,
+) -> bool {
     let needs = routine_frame_needs(cf);
     !fn_name.is_empty()
         && needs.any_of(FrameNeeds::PARAM_NAMED.with(FrameNeeds::PARAM_NAMED_SLURPY))
         && !needs.any_of(NAMED_LIGHT_REFUSES)
+        && (trust == LightBindTrust::OnlyRoutine || !needs.any_of(FrameNeeds::PARAM_WHERE))
 }
 
 /// The routine's half of

@@ -861,7 +861,7 @@ impl Interpreter {
         // gives it; its name-keyed cache is not populated here.
         let named_light = unit_admits_light
             && !light_eligible
-            && crate::vm::vm_call_eligibility::is_light_call_eligible(&cf, &name)
+            && crate::vm::vm_call_eligibility::is_light_call_eligible(&cf, &name, light_trust)
             && !self.named_light_call_needs_binder(&cf, &args, arg_sources.as_deref())
             && !loan_env!(self, routine_is_test_assertion_by_name(&name, &args))
             && !self.routine_is_wrapped_mut(&name);

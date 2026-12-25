@@ -1511,8 +1511,11 @@ impl Interpreter {
                         let body_fns = cf.compiled_fns.clone();
                         let compiled_fns = body_fns.as_deref().unwrap_or(compiled_fns);
                         let result = if !named_share
-                            && crate::vm::vm_call_eligibility::is_light_call_eligible(&cf, name_str)
-                        {
+                            && crate::vm::vm_call_eligibility::is_light_call_eligible(
+                                &cf,
+                                name_str,
+                                super::vm_call_eligibility::LightBindTrust::OnlyRoutine,
+                            ) {
                             self.call_compiled_function_light(
                                 &cf,
                                 &args,
@@ -2754,8 +2757,11 @@ impl Interpreter {
                 // those candidates got distinct compiled-routine keys, resolution
                 // could not hand this path a per-candidate body at all
                 // (roast/S06-multi/positional-vs-named.t).
-                if crate::vm::vm_call_eligibility::is_light_call_eligible(cf, name)
-                    && !self.has_multi_candidates_cached_sym(name_sym)
+                if crate::vm::vm_call_eligibility::is_light_call_eligible(
+                    cf,
+                    name,
+                    super::vm_call_eligibility::LightBindTrust::OnlyRoutine,
+                ) && !self.has_multi_candidates_cached_sym(name_sym)
                     && !self.named_light_call_needs_binder(
                         cf,
                         &args,
