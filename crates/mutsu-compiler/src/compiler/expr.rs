@@ -1869,6 +1869,12 @@ impl Compiler {
                     expr: expr.clone(),
                 });
             }
+            Expr::Reduction { op, expr }
+                if let Some(declared) =
+                    crate::rakuast::function_meta::declared_around_reduction(op, expr) =>
+            {
+                self.compile_expr(&declared);
+            }
             Expr::Reduction { op, expr } if self.reduction_without_nameds(op, expr) => {}
             Expr::Reduction { op, expr } => {
                 // For short-circuit operators with a literal argument list, compile
