@@ -49,7 +49,7 @@ impl Interpreter {
         };
         if method.as_str().starts_with('!')
             || !self.method_site_ic_gates_clear()
-            || self.types.registry().method_sym_ever_wrapped(method)
+            || self.types.method_wrapped_on(class, method)
             || super::vm_call_method_plain_lane::spec_instance_method_excluded(method.as_str())
             || !self.plain_method_lane_class_eligible(class)
         {

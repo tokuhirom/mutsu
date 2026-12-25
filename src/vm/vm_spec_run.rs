@@ -169,7 +169,7 @@ impl Interpreter {
         // frame's entry state, and, for a body that stores, the store lane's
         // program-wide latches (`commit_phase_stores`).
         if super::vm_jit::USER_INFIX_DECLS.load(Relaxed) != 0
-            || self.dispatch.any_routine_rewrapped()
+            || self.dispatch.compiled_bodies_miss_a_wrap()
             || !self.slot_frame_entry_ok(&plan.slot_atomic_names)
             || (spec.stores
                 && (!self.mark_ctx.store_flags_clear()

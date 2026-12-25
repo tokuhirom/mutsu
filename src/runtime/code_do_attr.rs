@@ -310,9 +310,6 @@ impl Interpreter {
             chain.retain(|(h, _)| *h != DO_BODY_HANDLE);
             chain.insert(0, (DO_BODY_HANDLE, body));
         });
-        let short = crate::qualified::last_segment(data.name);
-        short.with_str(super::wrap_tables::note_wrap_probe_name);
-        self.dispatch.write_wraps(|wraps| wraps.do_bound_names.insert(short));
         Ok(())
     }
 

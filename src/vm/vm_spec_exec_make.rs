@@ -126,7 +126,7 @@ impl Interpreter {
     pub(super) fn spec_class_scoped_read(&mut self, target: &Value, name: Symbol) -> Option<Value> {
         let class = target.plain_instance_class()?;
         if crate::runtime::find_method_intercept::any_user_find_method()
-            || self.types.registry().method_sym_ever_wrapped(name)
+            || self.types.method_wrapped_on(class, name)
             || self.has_user_method_memo(class, name)
             || self.has_public_accessor_memo(class, name)
         {

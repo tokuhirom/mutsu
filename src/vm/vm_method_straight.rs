@@ -374,7 +374,9 @@ impl Interpreter {
         let ValueView::Instance { class_name, .. } = target.view() else {
             return None;
         };
-        if self.dispatch.raw_invocant_arrival.is_some() || self.types.has_any_wrap_chains() {
+        if self.dispatch.raw_invocant_arrival.is_some()
+            || self.types.method_wrapped_on(class_name, method_sym)
+        {
             return None;
         }
         let arg_keys = self.multi_arg_type_keys_with_named(args)?;
@@ -438,7 +440,7 @@ impl Interpreter {
         let method = method_sym.as_str();
         crate::vm::vm_call_method_mut_prenative::is_pure_scalar_receiver(receiver)
             && !self.accessor_ref().get()
-            && !self.types.registry().method_name_ever_wrapped(method)
+            && !self.types.method_wrapped_for(receiver, method_sym)
             && !crate::vm::vm_call_method_mut_ops::scalar_early_lane_skips(method)
             && !crate::vm::vm_call_method_mut_prenative::dispatch_branches_before_native_probe(
                 method,

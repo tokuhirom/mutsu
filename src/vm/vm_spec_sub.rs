@@ -367,7 +367,7 @@ impl Interpreter {
         atomic_names: &crate::runtime::atomic_names::AtomicNameMask,
     ) -> bool {
         super::vm_jit::USER_INFIX_DECLS.load(Relaxed) == 0
-            && !self.dispatch.any_routine_rewrapped()
+            && !self.dispatch.compiled_bodies_miss_a_wrap()
             && !self.types.core_scalar_name_subset
             && self.slot_frame_entry_ok(atomic_names)
     }
