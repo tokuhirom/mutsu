@@ -51,6 +51,9 @@ pub fn comparison_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         }
         let rhs = |s| structural_comparison_expr_mode(s, mode);
         if let Some(r2) = set_relation_tail(r, &mut left, &rhs)? {
+            if let Some(link) = left.as_mut() {
+                crate::chain_compare::set_relations::mark_negated_link(link);
+            }
             chaining = r.split_whitespace().next();
             // The set relations keep an application of their own.
             has_reversed = false;
@@ -68,7 +71,8 @@ pub fn comparison_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
             chaining = super::chain_cmp::chaining_op_spelling(r);
         }
         rest = r2;
-        left = Some(l2);
+        let link = left.insert(l2);
+        crate::chain_compare::set_relations::mark_negated_link(link);
         if !progressed {
             break;
         }

@@ -207,6 +207,9 @@ struct SeqState {
     /// `source`/`cache_requested`, which is why it is its own flag rather
     /// than routed through `take`.
     hyper_iterator_claimed: bool,
+    /// A `HyperSeq`/`RaceSeq` whose elements a caching read (`.cache`, `.gist`,
+    /// a subscript) kept: it can be iterated any number of times.
+    hyper_cached: bool,
     /// A `for`-loop's own single-use gate — see [`SeqBody::claim_single_use_once`]
     /// for why `for` needs its own flag rather than routing through `take`
     /// like every other `seq_consumes` entry (raku exempts `for` on a
@@ -424,6 +427,7 @@ impl SeqBody {
                     hyper: None,
                     hyper_source: None,
                     hyper_iterator_claimed: false,
+                    hyper_cached: false,
                     single_use_claimed: false,
                     retained: false,
                     puller: None,
@@ -478,6 +482,7 @@ impl SeqBody {
                     hyper: None,
                     hyper_source: None,
                     hyper_iterator_claimed: false,
+                    hyper_cached: false,
                     single_use_claimed: false,
                     retained: false,
                     puller: None,
@@ -1453,13 +1458,29 @@ impl SeqBody {
     }
 
     /// `HyperSeq`/`RaceSeq.iterator` (rakudo #4413): claim the single
-    /// allowed iterator, atomically. `Err` if already claimed.
+    /// allowed iterator, atomically. `Err` if already claimed, unless the
+    /// elements are cached ([`Self::cache_hyper`]).
     pub fn claim_hyper_iterator_once(&self) -> Result<(), RuntimeError> {
         let mut state = self.lock_state();
+        if state.hyper_cached {
+            return Ok(());
+        }
         if state.hyper_iterator_claimed {
             return Err(super::seq_consumed_error());
         }
         state.hyper_iterator_claimed = true;
+        Ok(())
+    }
+
+    /// A caching read of a `HyperSeq`/`RaceSeq`: its elements stay readable.
+    /// `Err` if its iterator was claimed before anything cached them.
+    // Cost: O(1).
+    pub fn cache_hyper(&self) -> Result<(), RuntimeError> {
+        let mut state = self.lock_state();
+        if state.hyper_iterator_claimed && !state.hyper_cached {
+            return Err(super::seq_consumed_error());
+        }
+        state.hyper_cached = true;
         Ok(())
     }
 

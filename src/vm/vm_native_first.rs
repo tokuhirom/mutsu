@@ -24,7 +24,7 @@ impl FirstMatcher for VmFirstMatcher<'_> {
                 .vm_call_on_value(pattern.clone(), vec![call_item], None)?
                 .truthy())
         } else {
-            self.0.try_smart_match(item, pattern)
+            self.0.try_match_element(item, pattern)
         }
     }
 }
