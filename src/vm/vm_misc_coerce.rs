@@ -10,6 +10,13 @@ impl Interpreter {
         } else {
             val
         };
+        // An unread Seq whose source knows its count (`+permutations(12)`).
+        if let ValueView::Seq(body) = val.view()
+            && let Some(count) = body.unread_known_count()
+        {
+            self.stack.push(count);
+            return Ok(());
+        }
         // ADR-0058: numifying a Seq counts its elements, so a still-deferred
         // `.map` has to run its callback first.
         self.reify_map_grep_seq(&val)?;
@@ -126,6 +133,10 @@ impl Interpreter {
                         && !self.type_matches_value("Cool", &val)
                         && !self.type_matches_value("Numeric", &val) =>
                 {
+                    return Err(err);
+                }
+                // A `Failure` throws when it is numified.
+                Err(err) if crate::value::failure_class::is_failure_value(&val) => {
                     return Err(err);
                 }
                 // A `Range` subclass has `Range.Numeric` (its element count),
@@ -636,6 +647,7 @@ impl Interpreter {
         // The bound is read by value: a `Proxy` (an element of a native
         // `CArray`) is FETCHed first, as `prefix:<+>` does.
         let bound = loan_env!(self, auto_fetch_proxy(&bound))?;
+        Self::unhandled_failure_error(&bound)?;
         let bound = self.seq_operand_count(bound)?;
         let bound = self.numify_container_endpoint(bound)?;
         let value = crate::vm::vm_misc_typed_range::scalarize_range_endpoint(bound);

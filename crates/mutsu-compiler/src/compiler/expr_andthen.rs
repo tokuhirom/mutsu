@@ -67,4 +67,45 @@ impl Compiler {
             static_arg_types: crate::opcode::StaticArgTypes::NONE,
         });
     }
+
+    /// `a notandthen b notandthen c`: the first defined operand ends the whole
+    /// chain with `Empty`; an undefined one is the topic of the next, and the
+    /// last is the answer. Parentheses around `a notandthen b` keep it a value
+    /// of its own.
+    // Cost: O(n), n = operands of the chain, plus compiling each once.
+    pub(super) fn compile_notandthen_chain(&mut self, left: &Expr, right: &Expr) {
+        let mut rest = vec![right];
+        let mut first = left;
+        while let Expr::Binary {
+            left,
+            op: TokenKind::NotAndThen,
+            right,
+            ..
+        } = first
+        {
+            rest.push(right);
+            first = left;
+        }
+        self.compile_expr(first);
+        let mut ends = Vec::with_capacity(rest.len());
+        for operand in rest.into_iter().rev() {
+            self.code.emit(OpCode::SaveTopic);
+            self.code.emit(OpCode::Dup);
+            self.code.emit(OpCode::CallDefined);
+            let undefined = self.code.emit(OpCode::JumpIfFalse(0));
+            self.code.emit(OpCode::RestoreTopic);
+            self.code.emit(OpCode::Pop);
+            // `Empty`, an empty Slip, vanishes in a list.
+            let empty = self.code.add_constant(Value::slip(vec![]));
+            self.code.emit(OpCode::LoadConst(empty));
+            ends.push(self.code.emit(OpCode::Jump(0)));
+            self.code.patch_jump(undefined);
+            let calls = Self::andthen_rhs_is_block_literal(operand);
+            self.compile_andthen_rhs(operand, calls);
+            self.code.emit(OpCode::RestoreTopic);
+        }
+        for end in ends {
+            self.code.patch_jump(end);
+        }
+    }
 }

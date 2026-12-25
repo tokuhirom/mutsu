@@ -39,6 +39,11 @@ pub fn cursor_match_marker() -> crate::symbol::Symbol {
     *MARKER.get_or_init(|| crate::symbol::Symbol::intern(CURSOR_MATCH_MARKER))
 }
 
+/// Internal attribute marking the cursor a method called as a rule runs on
+/// (`token t { a <b> }` with `method b`): an instance of the grammar whose
+/// `orig`, `from` and `pos` say what the calling rule has matched so far.
+pub const LIVE_CURSOR_MARKER: &str = "__live_cursor__";
+
 /// Internal attribute holding the callable that produced this cursor —
 /// rakudo's `$!regexsub`, which is what `CURSOR_MORE` re-invokes to find the
 /// next match (#7931). Written only by the cursor-protocol call path
@@ -115,6 +120,27 @@ pub fn is_capture_list_method(method: &str) -> bool {
 // Cost: O(1).
 pub fn match_list_answers_itself(method: &str) -> bool {
     matches!(method, "List" | "Hash")
+}
+
+/// The `Str` of a live cursor with these attributes: the text its rule has
+/// matched so far. `None` when they are not a live cursor's.
+// Cost: O(1) for any other instance; else O(p), p = the cursor's position.
+pub fn live_cursor_text(attributes: &crate::value::InstanceAttrs) -> Option<String> {
+    let map = attributes.as_map();
+    map.get(crate::sym!("__live_cursor__"))?;
+    let place = |name: Symbol| match map.get(name).map(Value::view) {
+        Some(ValueView::Int(at)) => usize::try_from(at).ok(),
+        _ => None,
+    };
+    let from = place(crate::sym!("from"))?;
+    let pos = place(crate::sym!("pos"))?;
+    let orig = map.get(crate::sym!("orig"))?.to_string_value();
+    Some(
+        orig.chars()
+            .skip(from)
+            .take(pos.saturating_sub(from))
+            .collect(),
+    )
 }
 
 impl Value {

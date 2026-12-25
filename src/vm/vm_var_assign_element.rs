@@ -1,3 +1,4 @@
+use super::vm_one_item_subscript::OneItemStore;
 use super::vm_var_assign_hash_fast::PlainHashTarget;
 use super::*;
 use crate::value::ValueMap;
@@ -852,7 +853,10 @@ impl Interpreter {
         // a bind is `X::Bind`.
         if is_positional
             && self.stack.len() >= 2
-            && let ValueView::Int(index) = self.stack[self.stack.len() - 1].view()
+            && !matches!(
+                self.stack[self.stack.len() - 1].view(),
+                ValueView::Str(_) | ValueView::Package(_)
+            )
             && let Some(target) = target_slot
                 .and_then(|slot| self.locals.get(slot as usize).cloned())
                 .or_else(|| self.env().get_sym(code.const_sym(name_idx)).cloned())
@@ -867,13 +871,14 @@ impl Interpreter {
             if Self::is_bind_index_value(&rhs) {
                 return Err(RuntimeError::bind("Hash"));
             }
+            let index = self.stack[self.stack.len() - 1].clone();
             self.stack.truncate(self.stack.len() - 2);
-            if index != 0 {
-                return Err(RuntimeError::out_of_range(
-                    "Index",
-                    Value::int(index),
-                    "0..0",
-                ));
+            match self.one_item_store_target(&target, &index)? {
+                OneItemStore::Item => {}
+                // The slice holds the hash itself, which is no container.
+                OneItemStore::Slice(_) => {
+                    return Err(RuntimeError::new("Cannot assign to an immutable value"));
+                }
             }
             let rhs = rhs.deref_container();
             self.store_into_hash(&gc, &rhs)?;

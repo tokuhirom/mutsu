@@ -53,7 +53,11 @@ pub(super) fn spec_return_of(def: &crate::runtime::MethodDef) -> Option<SpecRetu
 
 /// Points each jump at the compiled op its body-op target starts at;
 /// `None` when a target folded away.
-// Cost: O(j), j = jumps.
+///
+/// The op at the end of a loop with no `RestoreForParam` starts with the
+/// loop's `ForNext`: a jump from inside the loop goes there (`next`), and one
+/// from outside (`if $c { while ... { } }` with a false `$c`) past it.
+// Cost: O(j * l), j = jumps, l = loops.
 pub(super) fn patch_jumps(
     ops: &mut [SOp],
     jumps: &[(usize, usize)],
@@ -61,16 +65,15 @@ pub(super) fn patch_jumps(
     loops: &[super::vm_spec_body_loop::SpecLoop],
 ) -> Option<()> {
     for &(at, t) in jumps {
-        let to = start_of[t]?;
+        let ends = loops
+            .iter()
+            .filter(|lp| !lp.restore && lp.body_end as usize == t && at < usize::from(lp.first));
+        let to = start_of[t]? + u16::try_from(ends.count()).ok()?;
         ops[at] = match ops[at] {
-            SOp::ForStart { l, takes, .. } => SOp::ForStart {
-                l,
-                // The op at the loop's end starts with its `ForNext`.
-                end: to + u16::from(!loops.get(usize::from(l))?.restore),
-                takes,
-            },
+            SOp::ForStart { l, takes, .. } => SOp::ForStart { l, end: to, takes },
             SOp::JumpIfFalse(_) => SOp::JumpIfFalse(to),
             SOp::JumpIfTrue(_) => SOp::JumpIfTrue(to),
+            SOp::JumpIfDefined(_) => SOp::JumpIfDefined(to),
             _ => SOp::Jump(to),
         };
     }
@@ -119,6 +122,8 @@ pub(super) fn ops_have_calls(ops: &[SOp]) -> bool {
                 | SOp::AttrHashAssign(_)
                 | SOp::HashRowStore(_)
                 | SOp::AttrElemStore(_)
+                | SOp::FreePush(_)
+                | SOp::FreeHashStore(_)
         )
     })
 }

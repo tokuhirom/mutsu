@@ -193,7 +193,7 @@ pub(crate) fn rebless_datetime_result(
     }
     let merged = (**original_attrs).clone();
     for key in [
-        "year", "month", "day", "hour", "minute", "second", "timezone", "epoch",
+        "year", "month", "day", "hour", "minute", "second", "timezone",
     ] {
         if let Some(value) = attributes.as_map().get(key) {
             merged.insert(key.to_string(), value.clone());
@@ -236,7 +236,7 @@ pub(crate) fn rebless_date_result(
         return result;
     }
     let merged = (**original_attrs).clone();
-    for key in ["year", "month", "day", "days"] {
+    for key in ["year", "month", "day"] {
         if let Some(value) = attributes.as_map().get(key) {
             merged.insert(key.to_string(), value.clone());
         }

@@ -430,6 +430,12 @@ impl Interpreter {
     }
 }
 
+/// Whether `name` is a core type a class may inherit from.
+// Cost: O(k), k = the length of the lists.
+pub(super) fn is_builtin_parent(name: &str) -> bool {
+    BUILTIN_PARENT_TYPES.contains(&name) || BUILTIN_INHERITABLE_TYPES.contains(&name)
+}
+
 /// rakudo's error for a type that names a parent twice.
 // Cost: O(|child| + |parent|).
 pub(super) fn repeated_parent_error(child: &str, parent: &str) -> RuntimeError {
