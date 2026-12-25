@@ -131,11 +131,15 @@ impl Compiler {
         self.implicit_named_underscore &= !reads.hash;
     }
 
-    /// [`Self::note_implicit_slurpy_read`] for an assignment to `name`.
+    /// [`Self::note_implicit_slurpy_read`] for an assignment statement.
     // Cost: O(1).
-    pub(super) fn note_implicit_slurpy_store(&mut self, name: &str) {
-        self.implicit_underscore &= name != "@_";
-        self.implicit_named_underscore &= name != "%_";
+    pub(super) fn note_implicit_slurpy_store(&mut self, stmt: &Stmt) {
+        if (self.implicit_underscore || self.implicit_named_underscore)
+            && let Stmt::Assign { name, .. } = stmt
+        {
+            self.implicit_underscore &= name != "@_";
+            self.implicit_named_underscore &= name != "%_";
+        }
     }
 
     /// [`Self::note_implicit_slurpy_read`] for the statement of a prefix.
