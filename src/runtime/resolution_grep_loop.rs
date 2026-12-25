@@ -39,7 +39,7 @@ impl<'a> LoopFeed<'a> {
     }
 
     // Cost: O(1) plus `fetch`'s cost.
-    fn fetch(&self, i: usize) -> Option<Value> {
+    pub(crate) fn fetch(&self, i: usize) -> Option<Value> {
         (self.fetch)(i)
     }
 
@@ -375,6 +375,21 @@ impl Interpreter {
                 return Ok((list_items, matched));
             }
 
+            let mut start = 0usize;
+            if arity == 1 {
+                let mut run = crate::vm::LightGrepRun {
+                    items: &mut list_items,
+                    feed: feed.as_ref(),
+                    result: &mut *result,
+                    matched: &mut matched,
+                    consumed: &mut *consumed,
+                };
+                match self.light_grep_front(&data, slot, &mut run)? {
+                    Some(at) => start = at,
+                    None => return Ok((list_items, Some(matched))),
+                }
+            }
+
             // Compile once, reuse VM for every iteration (and reuse a cached
             // compile across repeated calls to this same closure literal —
             // see `compile_loop_block_cached`). `return` inside this block
@@ -455,7 +470,7 @@ impl Interpreter {
                     .is_none()
                     .then(|| vm.light_item_block(&data, code, arity))
                     .flatten();
-                let mut i = 0usize;
+                let mut i = start;
                 let mut stop = false;
                 loop {
                     if let Some(feed) = &feed {
