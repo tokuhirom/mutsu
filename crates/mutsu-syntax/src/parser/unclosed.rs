@@ -181,6 +181,12 @@ impl Unclosed {
     fn error(&self, rest: &str) -> Option<PError> {
         let Opener { bracket, line, .. } = self.opener;
         let closer = closer(bracket)?;
+        // The source from offset `at`; `rest` itself when it starts after that.
+        let from = |at: usize| {
+            source_offset(rest)
+                .and_then(|start| rest.get(at.checked_sub(start)?..))
+                .unwrap_or(rest)
+        };
         Some(match self.what {
             TWO_TERMS if line_break_before(rest) => PError::fatal_at(
                 format!("X::Syntax::Confused: {TWO_TERMS_ACROSS_LINES}"),
@@ -191,19 +197,25 @@ impl Unclosed {
                 "X::Syntax::Malformed: Malformed parameter".to_string(),
                 rest,
             ),
-            QUOTED => PError::fatal(format!(
-                "X::Comp::AdHoc: Couldn't find terminator {closer} (corresponding {bracket} was at line {line})"
-            )),
-            WORD_SUBSCRIPT => PError::fatal(format!(
-                "X::Comp::AdHoc: Unable to parse quote-words subscript; couldn't find '{closer}' \
-                 (corresponding '{bracket}' was at line {line})"
-            )),
+            QUOTED => PError::fatal_at(
+                format!(
+                    "X::Comp::AdHoc: Couldn't find terminator {closer} (corresponding {bracket} was at line {line})"
+                ),
+                from(self.stop),
+            ),
+            WORD_SUBSCRIPT => PError::fatal_at(
+                format!(
+                    "X::Comp::AdHoc: Unable to parse quote-words subscript; couldn't find '{closer}' \
+                     (corresponding '{bracket}' was at line {line})"
+                ),
+                from(self.opener.at + bracket.len_utf8()),
+            ),
             what => {
                 let goal = match closer {
                     '\'' => "\"'\"".to_string(),
                     _ => format!("'{closer}'"),
                 };
-                super::primary::fail_goal_error(what, &goal, line, Some(rest))
+                super::primary::fail_goal_error(what, &goal, line, Some(from(self.stop)))
             }
         })
     }

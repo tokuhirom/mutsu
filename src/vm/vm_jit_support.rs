@@ -68,6 +68,7 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::DecontBelow(_)
             | OpCode::Pop
             | OpCode::ListAssignRhs
+            | OpCode::ListAssignStep(..)
             | OpCode::MarkPromiseSink
             // Variable reads
             | OpCode::GetGlobal(..)

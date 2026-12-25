@@ -216,6 +216,21 @@ impl Compiler {
         names
     }
 
+    /// Whether `name` (with its `&`) is a routine's name rather than a code
+    /// variable in scope here, so that an assignment to it is refused. A
+    /// `my &k` of an enclosing frame or package body is an ordinary container.
+    // Cost: O(1), a few set probes.
+    pub(super) fn code_name_is_routine(&self, name: &str) -> bool {
+        name.starts_with('&')
+            && !name.contains("::")
+            && !self.local_map.contains_key(name)
+            && !self.enclosing_local_names.contains(name)
+            && !self.package_body_lexicals.contains(name)
+            && !self.class_body_static_code_vars.contains(name)
+            && !self.class_body_our_code_vars.contains(name)
+            && !name.starts_with("&!")
+    }
+
     /// Whether a bare `name` read here names a routine an enclosing block
     /// declared (see the module doc): this closure body inherited it and
     /// declares no routine or `&name` binding of that name itself.

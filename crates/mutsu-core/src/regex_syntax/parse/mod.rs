@@ -16,6 +16,7 @@ pub mod regex_parse_fold_modes;
 pub mod regex_parse_grapheme;
 pub mod regex_parse_ltm_expand;
 pub mod regex_parse_numbering;
+pub mod regex_parse_prop_expr;
 pub mod regex_parse_split;
 pub mod regex_parse_split_atom;
 pub mod regex_parse_textual;

@@ -960,6 +960,10 @@ impl Interpreter {
                 });
                 let mut out = Vec::with_capacity(indices.len());
                 for idx in indices.iter() {
+                    // `@a[0, *-1; 0]`: an element counts from the end of this
+                    // level, as a lone `*-1` does.
+                    let resolved = self.resolve_whatever_code_index(idx, target);
+                    let idx = resolved.as_ref().unwrap_or(idx);
                     let level =
                         crate::vm::vm_var_multidim_helpers::index_to_usize(idx).and_then(|i| {
                             crate::vm::vm_multidim_level_read::multidim_level_elem(target, i)
