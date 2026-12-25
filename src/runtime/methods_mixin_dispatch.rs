@@ -1454,13 +1454,85 @@ impl crate::runtime::type_state::TypeState {
         let ValueView::Mixin(inner, _) = target.view() else {
             return None;
         };
-        if !matches!(inner.view(), ValueView::LazyList(_) | ValueView::Seq(_))
-            || !(crate::builtins::method_table::seq_consumes(method)
-                || matches!(method, "elems" | "list" | "Seq" | "end" | "Numeric" | "Int"))
-            || self.mixin_composes_method(target, method)
-        {
+        let reads = match inner.view() {
+            ValueView::LazyList(_) | ValueView::Seq(_) => {
+                crate::builtins::method_table::seq_consumes(method)
+                    || matches!(method, "elems" | "list" | "Seq" | "end" | "Numeric" | "Int")
+            }
+            _ if is_built_in_container(inner) => {
+                let same_hash = method == "Hash" && matches!(inner.view(), ValueView::Hash(_));
+                return ((same_hash || READS_MIXED_IN_ELEMENTS.contains(&method))
+                    && !self.mixin_composes_method(target, method)
+                    && !self.mixin_composes_method(target, "iterator"))
+                .then(|| inner.as_ref().descalarize().clone());
+            }
+            _ => false,
+        };
+        if !reads || self.mixin_composes_method(target, method) {
             return None;
         }
         Some(inner.as_ref().clone())
     }
+
+    /// The built-in list, range or hash under a role mixin
+    /// (`(1, 2) but R`), for an operator or a subscript that reads its
+    /// elements. `None` when a role brings its own way to read them, which
+    /// the operator has to go through.
+    // Cost: O(1) plus five role-method probes, r = composed roles each.
+    pub(crate) fn mixed_in_elements(&self, value: &Value) -> Option<Value> {
+        let value = value.descalarize();
+        if !value.is_mixin_value() {
+            return None;
+        }
+        let ValueView::Mixin(inner, _) = value.view() else {
+            return None;
+        };
+        if !is_built_in_container(inner)
+            || ["iterator", "list", "elems", "AT-POS", "AT-KEY"]
+                .iter()
+                .any(|method| self.mixin_composes_method(value, method))
+        {
+            return None;
+        }
+        Some(inner.as_ref().descalarize().clone())
+    }
 }
+
+/// Whether `value` is a built-in container whose elements stay readable under
+/// a role mixin: an array or list, a range, a hash or a quant hash.
+// Cost: O(1), a tag probe.
+fn is_built_in_container(value: &Value) -> bool {
+    let value = value.descalarize();
+    value.is_range()
+        || matches!(
+            value.view(),
+            ValueView::Array(..)
+                | ValueView::Hash(_)
+                | ValueView::Set(..)
+                | ValueView::Bag(..)
+                | ValueView::Mix(..)
+        )
+}
+
+/// The methods of `Any` and `List` that answer from the invocant's elements
+/// alone, so a role mixed into a built-in container does not change the
+/// answer unless it declares the method or its own `iterator`.
+const READS_MIXED_IN_ELEMENTS: [&str; 17] = [
+    "batch",
+    "categorize",
+    "classify",
+    "combinations",
+    "first",
+    "flatmap",
+    "grep",
+    "head",
+    "map",
+    "permutations",
+    "pick",
+    "produce",
+    "reduce",
+    "roll",
+    "rotor",
+    "sort",
+    "toggle",
+];
