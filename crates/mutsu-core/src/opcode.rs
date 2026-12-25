@@ -14807,6 +14807,34 @@ impl CompiledCode {
                     needs_cell_free.insert(*sym);
                 }
             }
+            // A named sub this closure declares writes the variable: no op of
+            // the closure itself shows the write, so the scan above never saw
+            // it. Without a cell the closure captures a snapshot, and the sub
+            // writes only that (`gather { my sub f { $i = 5 }; f() }`,
+            // #23982). An `@`/`%` shares its container already.
+            for sym in &nested.needs_cell_named_sub_free {
+                if sym.with_str(|s| s.starts_with(['@', '%', '&', '\\'])) {
+                    continue;
+                }
+                if !sym.with_str(|s| own.contains(s)) {
+                    needs_cell_free.insert(*sym);
+                    continue;
+                }
+                // Our same-named local declared after the closure is another
+                // variable (see `declared_at_emit` above).
+                let slot = nested
+                    .free_var_syms
+                    .iter()
+                    .position(|free| free == sym)
+                    .and_then(|i| nested.free_var_parent_slots.get(i));
+                if !matches!(slot, Some(None)) {
+                    captured_mutated.insert(*sym);
+                    needs_cell.insert(*sym);
+                    if let Some(Some(slot)) = slot {
+                        needs_cell_slots.insert(*slot);
+                    }
+                }
+            }
         }
         // Escaping-our-sub cell requirements bubbled up from nested scopes (an
         // `our sub` declared inside a nested block whose captured lexical we own).
