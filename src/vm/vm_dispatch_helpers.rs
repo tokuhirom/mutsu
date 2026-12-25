@@ -1301,6 +1301,10 @@ impl Interpreter {
             ..
         } = target.view()
         {
+            // A wrapped core routine runs its chain, as a call by name does.
+            if !is_regex && let Some(wrapped) = self.wrapped_core_routine(package, name) {
+                return self.call_sub_value(wrapped, args);
+            }
             // A plain builtin operator on two operands (#15847).
             if !is_regex
                 && let Some(result) = self.try_plain_infix_routine_value(package, name, &args)
