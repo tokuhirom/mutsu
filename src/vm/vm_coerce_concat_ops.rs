@@ -40,6 +40,32 @@ impl Interpreter {
         Ok(())
     }
 
+    /// `SlipPositionals`: what `|x` passes to a routine that ignores named
+    /// arguments. A hash or a pair is nothing but named arguments, a capture
+    /// or a match has both kinds, and any other value passes its elements.
+    // Cost: O(p), p = the positionals of a capture or match; else O(1).
+    pub(super) fn exec_slip_positionals_op(&mut self) {
+        let Some(top) = self.stack.last() else {
+            return;
+        };
+        let value = top.deref_container();
+        let positionals = match value.view() {
+            ValueView::Hash(_) | ValueView::Pair(..) | ValueView::ValuePair(..) => Vec::new(),
+            ValueView::Capture { positional, .. } => positional.to_vec(),
+            _ if value.is_match_instance() => {
+                let captures = value.match_list();
+                captures
+                    .as_ref()
+                    .map(crate::runtime::value_to_list)
+                    .unwrap_or_default()
+            }
+            // `MakeSlip` looks through the container itself.
+            _ => return,
+        };
+        self.stack.pop();
+        self.stack.push(Value::slip(positionals));
+    }
+
     /// `MakeSlip` on the entry `depth` below the stack top (`MakeSlipAt`).
     // Cost: O(e + d), e = elements slipped, d = depth.
     pub(super) fn exec_make_slip_at_op(&mut self, depth: usize) -> Result<(), RuntimeError> {

@@ -643,7 +643,7 @@ On top of 1b (the seam), we **actually implemented the 1e flip** (adding a `VM.e
 `get_dynamic_var` / `restore_let_saves` (transitively via `restore_let_value`) / `container_type_metadata` /
 `var_default` / `var_hash_key_constraint` / `get_caller_var` / `push/pop_caller_env` / `proxy_fetch` /
 `get/set_shared_var` / `sync_shared_vars_to_env` / `get/set_state_var` / `our_vars_iter` / `set_our_var` /
-`restore_var_bindings` / `resolve_indirect_type_name` / `render_*_value` (user gist calls = carrier) …
+`resolve_indirect_type_name` / `render_*_value` (user gist calls = carrier) …
 
 → **Physically moving env makes these 62+ methods read the "loaned-out, now-empty interpreter.env".** Lending via swap to carriers
 alone is not enough; **all 62+ methods (hundreds of sites) would need to be wrapped in swap wrappers**.

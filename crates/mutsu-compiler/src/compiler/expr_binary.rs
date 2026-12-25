@@ -159,8 +159,12 @@ impl Compiler {
         // A lexical `&infix:<op>` (parameter or `my &infix:<op>`) shadows the
         // builtin operator: `$a op $b` calls it (#16967).
         if !self.lexical_infix_ops.is_empty()
+            // `a => 1` is a pair literal, not a use of the operator.
+            && !(matches!(op, TokenKind::FatArrow)
+                && matches!(left, Expr::Literal(lit) if lit.as_str().is_some()))
             && let Some(name) = self.lexical_infix_callable(op)
         {
+            self.note_lexical_infix_call(&name);
             self.compile_expr(&Expr::CallOn {
                 target: Box::new(Expr::CodeVar(name)),
                 args: vec![left.clone(), right.clone()],
