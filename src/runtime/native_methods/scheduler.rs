@@ -784,12 +784,12 @@ fn cue_nan_error() -> RuntimeError {
     let mut attrs = HashMap::new();
     attrs.insert(
         "message".to_string(),
-        Value::str_from("Cannot pass NaN as a number of seconds"),
+        Value::str_from("Cannot pass NaN as a number of seconds to Scheduler.cue"),
     );
     let ex = Value::make_instance(crate::sym!("X::Scheduler::CueInNaNSeconds"), attrs);
     RuntimeError {
         exception: Some(Box::new(ex)),
-        ..RuntimeError::new("Cannot pass NaN as a number of seconds")
+        ..RuntimeError::new("Cannot pass NaN as a number of seconds to Scheduler.cue")
     }
 }
 
