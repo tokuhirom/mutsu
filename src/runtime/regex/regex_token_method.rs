@@ -244,11 +244,24 @@ impl Interpreter {
         // A mainline `my token` lives in a slot the match's env does not
         // carry, but the call resolves to it in GLOBAL.
         let global = crate::symbol::wk::global_package();
-        let chain = self.types.get_method_wrap_chain(global.as_str(), name, 0)?;
-        self.resolve_token_patterns_static_in_pkg(name, Symbol::intern(pkg))
+        let reached = self
+            .resolve_token_patterns_static_in_pkg(name, Symbol::intern(pkg))
             .first()
-            .is_some_and(|(_, _, owner, _)| *owner == global)
-            .then_some(chain)
+            .map(|(_, _, owner, _)| *owner);
+        if reached == Some(global)
+            && let Some(chain) = self.types.get_method_wrap_chain(global.as_str(), name, 0)
+        {
+            return Some(chain);
+        }
+        // A class's `my regex`, or one a method of it declares, that a regex
+        // literal of the running method calls: its `&name` answers the class
+        // as its package, and the chain is filed there (#24241).
+        let defs = self.resolve_token_defs(name)?;
+        let owner = crate::runtime::lexical_tokens::rule_declaring_package(defs.first()?);
+        if owner == global || reached.is_some_and(|r| r != global && r != owner) {
+            return None;
+        }
+        self.types.get_method_wrap_chain(owner.as_str(), name, 0)
     }
 
 

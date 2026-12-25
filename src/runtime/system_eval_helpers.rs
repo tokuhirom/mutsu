@@ -147,6 +147,18 @@ impl Interpreter {
         for name in self.module.imported_operator_names.iter() {
             seen.insert(name.clone());
         }
+        // A `term:<name>` a `use` around the EVAL bound in its lexical import
+        // set has no entry in the environment.
+        {
+            let tables = self.module.lexical_imports.read();
+            for set in self.active_lexical_import_chain().iter().filter_map(|id| tables.sets.get(id)) {
+                seen.extend(
+                    set.keys()
+                        .filter(|name| name.with_str(|n| n.starts_with("term:<")))
+                        .map(|name| name.resolve()),
+                );
+            }
+        }
         let mut names: Vec<String> = seen.into_iter().collect();
         names.sort();
         names

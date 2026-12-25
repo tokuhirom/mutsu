@@ -1,4 +1,5 @@
 use super::*;
+use crate::runtime::role_concretizations::concretization_owner;
 
 /// How deep `type_matches_value_why` may nest in itself (a subset whose base
 /// leads back to it, an alias cycle). A legitimate check nests a handful of
@@ -907,6 +908,10 @@ impl Interpreter {
     ) -> bool {
         if self.type_matches_value_why_core(constraint, value, why) {
             return true;
+        }
+        // A role's concretization in a class is a type of that class.
+        if let Some(class) = concretization_owner(constraint) {
+            return self.type_matches_value_why_core(&class, value, why);
         }
         // A declaration object the resolver made (`Declaration::External::
         // Setting`, an instance rather than a node) does the roles rakudo's
