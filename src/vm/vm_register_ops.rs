@@ -949,7 +949,9 @@ impl Interpreter {
                 // So is one the body reads only as a variable: a class body
                 // around this one declares it (#24180).
                 .filter(|alias| {
-                    signature_types.contains(alias) || names_type_by(&method_code, *alias)
+                    signature_types.contains(alias)
+                        || alias.with_str(crate::term_names::is_lexical_type_key)
+                        || names_type_by(&method_code, *alias)
                 })
                 .collect();
             // A lexical type of an enclosing scope that the method names (its
@@ -988,13 +990,23 @@ impl Interpreter {
                     names_itself.then(|| (*sym, value.clone()))
                 })
                 .collect();
+            // In an `EVAL`'d unit, also a variable of the code that called it.
+            let caller_vars: Vec<(Symbol, Value)> = capture_syms
+                .iter()
+                .filter(|sym| {
+                    !captured_type_aliases.contains(sym)
+                        && !captured_lexical_types.iter().any(|(ty, _)| ty == *sym)
+                        && !outer_lexical_slots.iter().any(|(outer, _)| outer == *sym)
+                })
+                .filter_map(|sym| Some((*sym, self.eval_caller_capture(code, *sym)?)))
+                .collect();
             capture_syms.retain(|sym| {
                 captured_type_aliases.contains(sym)
                     || captured_lexical_types.iter().any(|(ty, _)| ty == sym)
                     || outer_lexical_slots.iter().any(|(outer, _)| outer == sym)
             });
             let lexsubs = self.bind_lexsub_upvalues(code, &method_code, &mut []);
-            if capture_syms.is_empty() && lexsubs.is_empty() {
+            if capture_syms.is_empty() && lexsubs.is_empty() && caller_vars.is_empty() {
                 continue;
             }
             // A class may be used before its declaring routine returns, so this
@@ -1077,6 +1089,9 @@ impl Interpreter {
             });
             for (amp, routine) in lexsubs {
                 env.insert_sym(amp, routine);
+            }
+            for (sym, value) in caller_vars {
+                env.insert_sym(sym, value);
             }
             if !env.is_empty() {
                 captures

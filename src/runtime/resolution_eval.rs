@@ -1205,16 +1205,7 @@ impl Interpreter {
             if let Some(value) = self.env.get_sym(*sym).cloned()
                 && !value.is_container_ref()
             {
-                self.env.insert_sym(
-                    *sym,
-                    Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(
-                        value,
-                    ))),
-                );
-                // The `EVAL` carrier's call site moves the cell into the
-                // caller's slot (`writeback_carrier_writes`), keeping the
-                // ADR-0097 §15 env/slot invariant (#20858).
-                sym.with_str(|name| self.coherence.note_caller_env_write(name));
+                self.box_eval_caller_variable(*sym, value);
             }
         }
     }
