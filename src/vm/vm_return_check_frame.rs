@@ -34,7 +34,7 @@ impl ReturningRoutine {
         Self {
             package: data.package,
             name: frame_name(data.name),
-            def_file: data.source_file_sym(),
+            def_file: data.source_file,
             is_hidden_from_backtrace: false,
             line: last_line(cc),
         }
