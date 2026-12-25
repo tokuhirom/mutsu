@@ -6,7 +6,6 @@
 //! `runtime::regex_parse*` path.
 
 pub mod regex_parse;
-pub mod regex_parse_atom_scan;
 pub mod regex_parse_charclass;
 pub mod regex_parse_charclass_alts;
 pub mod regex_parse_charclass_union;
@@ -14,7 +13,6 @@ pub mod regex_parse_core;
 pub mod regex_parse_escape;
 pub mod regex_parse_fold_modes;
 pub mod regex_parse_grapheme;
-pub mod regex_parse_ltm_expand;
 pub mod regex_parse_numbering;
 pub mod regex_parse_prop_expr;
 pub mod regex_parse_split;

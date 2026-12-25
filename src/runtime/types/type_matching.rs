@@ -483,6 +483,9 @@ impl Interpreter {
             // package type is registered.
             if bracket_start.is_none() && !constraint.contains('(') {
                 let (base, smiley) = crate::runtime::types::strip_type_smiley(constraint);
+                if let Some(own) = self.package_type_behind_lexical(base) {
+                    return Some(pinned_type_name(own, smiley));
+                }
                 // A core type's spelling (`Bool:D`, `Int`) settles here: the
                 // package alias above was its only override, the lexical
                 // probe below refuses a catalogued core name, and

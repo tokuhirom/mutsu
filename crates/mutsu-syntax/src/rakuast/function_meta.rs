@@ -31,7 +31,7 @@ pub struct RoutineInfix<'o> {
     pub assigns: bool,
 }
 
-/// Reads the `op` of an [`Expr::MetaOp`]: `&op`, `R&op=`. `None` for an
+/// Reads the `op` of an [`Expr::MetaOp`]: `&op`, `R&op=`, `&infix:<+>`. `None` for an
 /// operator, the infixes `&` and `&&` included.
 // Cost: O(k), k = length of `op`.
 pub fn routine_infix(op: &str) -> Option<RoutineInfix<'_>> {

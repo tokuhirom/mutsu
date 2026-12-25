@@ -105,6 +105,7 @@ pub(super) fn given_shape(body: &CompiledCode, i: usize, depth: usize) -> Option
         body_end,
         restore_outer_topic: false,
         topic_slot: None,
+        pointy_rw: false,
     } = body.ops.get(at)?
     else {
         return None;
