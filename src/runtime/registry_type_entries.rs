@@ -367,6 +367,7 @@ impl Registry {
             async_repr_classes,
             vmhash_classes: _,
             hidden_classes,
+            implementation_detail_types,
             role_pun_stand_ins,
             lexical_classes,
             method_local_types,
@@ -531,6 +532,11 @@ impl Registry {
         copy(role_array_type_args, &mut dst.role_array_type_args, names);
         copy(async_repr_classes, &mut dst.async_repr_classes, names);
         copy(hidden_classes, &mut dst.hidden_classes, names);
+        copy(
+            implementation_detail_types,
+            &mut dst.implementation_detail_types,
+            names,
+        );
         copy(role_pun_stand_ins, &mut dst.role_pun_stand_ins, names);
         copy(lexical_classes, &mut dst.lexical_classes, names);
         copy(method_local_types, &mut dst.method_local_types, names);

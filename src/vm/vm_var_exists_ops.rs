@@ -67,7 +67,8 @@ impl Interpreter {
             let index = match kind {
                 SubscriptKind::Positional => {
                     let index = self.complex_subscript(index)?;
-                    self.aggregate_index_to_int(index)?
+                    let index = self.aggregate_index_to_int(index)?;
+                    self.object_index_as_int(index)?
                 }
                 SubscriptKind::Associative => {
                     crate::vm::vm_positional_index_key::hash_key_slice(index)

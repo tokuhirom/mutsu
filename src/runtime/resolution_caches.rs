@@ -640,7 +640,7 @@ pub(crate) struct ResolutionCaches {
     /// Memoized `(class, method) -> does this name have >= 2 structural dispatch
     /// candidates across the MRO` (counting overloads BEFORE arg-matching).
     /// `false` means the name resolves to at most one candidate, so
-    /// `push_method_dispatch_frame` can skip the per-call `resolve_all_methods_with_owner`
+    /// `push_method_dispatch_frame` can skip the per-call the former per-level MRO walk
     /// MRO walk + MethodDef clones entirely (a single/zero candidate never produces
     /// a deferral frame regardless of args — arg-matching only reduces the count).
     /// Structural (registry-shape) only, so it is sound to key on `(class, method)`
