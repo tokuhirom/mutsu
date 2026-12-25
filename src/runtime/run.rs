@@ -719,6 +719,8 @@ impl Interpreter {
         self.control.early_routine_use =
             crate::runtime::undeclared_routines::early_begin_time_use(&stmts, |_| false);
         let early_routine = self.control.early_routine_use.clone();
+        // So are the traits nothing takes, on each declaration as written.
+        let unknown_traits = self.check_mainline_unknown_traits(&stmts);
         crate::runtime::begin_prologue::lift_package_var_traits(&mut stmts);
         crate::runtime::begin_prologue::lift_unit_var_traits(&mut stmts);
         crate::runtime::begin_prologue::split_package_bodies(&mut stmts);
@@ -743,7 +745,7 @@ impl Interpreter {
         // So are the types its declarations name.
         let undeclared_types = self
             .check_mainline_undeclared_types(&stmts)
-            .and_then(|()| self.check_mainline_unknown_traits(&stmts));
+            .and(unknown_traits);
         // `my $x will leave { ... }` expands to a scopeless `SyntheticBlock`
         // holding the declaration and its exit phasers. Those phasers belong to
         // the unit's scope, so lift them out where `split_block_phasers` sees
@@ -930,14 +932,15 @@ impl Interpreter {
                 (end > 0, if end > 0 { end + 1 } else { 0 })
             }
             Err(err) => {
-                if prologue_len > 0 {
-                    self.run_begin_prologue_only(&body_main[..prologue_len])
-                        .map_err(|e| {
-                            crate::runtime::undeclared_routines::at_compile_time(
-                                e,
-                                self.current_source_line(),
-                            )
-                        })?;
+                if prologue_len > 0
+                    && let Err(e) = self.run_begin_prologue_only(&body_main[..prologue_len])
+                    // The declaration the check refused is in it too.
+                    && e.message != err.message
+                {
+                    return Err(crate::runtime::undeclared_routines::at_compile_time(
+                        e,
+                        self.current_source_line(),
+                    ));
                 }
                 return Err(err);
             }

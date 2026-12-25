@@ -104,6 +104,14 @@ impl Interpreter {
             buf.push(value);
             return Ok(Value::NIL);
         }
+        let resumed = self.offer_control_signal(
+            0,
+            |offers| offers.emit,
+            || RuntimeError::emit_signal(value.clone()),
+        )?;
+        if resumed {
+            return Ok(Value::NIL);
+        }
         Err(RuntimeError::emit_signal(value))
     }
 }

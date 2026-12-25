@@ -244,7 +244,7 @@ impl Interpreter {
                         list: None,
                         items: None,
                     }),
-                    trips >= 16 || !first,
+                    (trips >= 16 || !first, first),
                     compiled_fns,
                 ) {
                     Ok(super::vm_loop_kernel::LoopOutcome::Declined) => {
@@ -253,7 +253,8 @@ impl Interpreter {
                         }
                     }
                     Ok(super::vm_loop_kernel::LoopOutcome::Done) => break 'for_loop,
-                    Ok(super::vm_loop_kernel::LoopOutcome::Bailed(at)) => {
+                    Ok(super::vm_loop_kernel::LoopOutcome::Bailed(at, wait)) => {
+                        kernel_try_at = at.checked_add(1 + i64::from(wait));
                         i = at;
                         continue 'for_loop;
                     }

@@ -73,6 +73,7 @@ fn wrap_capture_isolated_atom(
             from_runtime_interpolation: false,
             subrule_call_capture: false,
             sym_literal_capture: false,
+            keeps_backtracking: false,
         }],
         anchor_start: false,
         anchor_end: false,

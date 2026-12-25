@@ -122,8 +122,8 @@ need a name-keyed, scope-shared view. Each is a constraint on the migration:
    forces whole-frame env writeback when any closure exists.
 3. **Bare-word / class-name resolution** — consults `env` for `my`-declared names.
 4. **Dynamic variables** (`$*foo`) and `$CALLER::`/`$OUTER::` — dynamic scope via env.
-5. **`:=` binding aliases** — `GetLocal` calls `resolve_binding` then reads `env`
-   by the bound name (`exec_get_local_op`, vm_var_assign_ops.rs:3921).
+5. ~~**`:=` binding aliases**~~ — gone (#23868): `$CALLER::x := …` binds the caller's own
+   container, so no read follows a name alias.
 6. **Atomics / CAS** (`atomicint`, atomic arrays) — authoritative value lives in
    `env` / shared-var store so cross-thread reads see updates
    (vm_var_assign_ops.rs:3930–3964).

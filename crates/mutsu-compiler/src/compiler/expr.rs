@@ -1059,7 +1059,8 @@ impl Compiler {
             }
             Expr::CallOn { target, args }
                 if args.len() == 2
-                    && matches!(target.as_ref(), Expr::CodeVar(n) if n == "infix:<=:=>") =>
+                    && matches!(target.as_ref(), Expr::CodeVar(n) if n == "infix:<=:=>")
+                    && self.lexical_infix_named("=:=").is_none() =>
             {
                 self.compile_expr(&Expr::Binary {
                     left: Box::new(args[0].clone()),
@@ -1586,7 +1587,7 @@ impl Compiler {
                     self.code.emit(OpCode::MakeGather(
                         idx,
                         Some(cc_idx),
-                        crate::opcode::GatherMode::LazyList,
+                        crate::opcode::GatherMode::LazyLoop,
                     ));
                 } else {
                     self.compile_expr_method_generic(target, name, args, &None, false);
@@ -1862,6 +1863,12 @@ impl Compiler {
                 self.code.emit(OpCode::DeitemizeZen);
             }
             // Reduction ([+] @arr)
+            Expr::Reduction { op, expr } if let Some(op) = self.lexical_meta_operator(op) => {
+                self.compile_expr(&Expr::Reduction {
+                    op,
+                    expr: expr.clone(),
+                });
+            }
             Expr::Reduction { op, expr } if self.reduction_without_nameds(op, expr) => {}
             Expr::Reduction { op, expr } => {
                 // For short-circuit operators with a literal argument list, compile
@@ -2368,7 +2375,7 @@ impl Compiler {
                         ControlFlowKind::Last
                     )));
                     self.code.emit(OpCode::Dup);
-                    self.code.emit(OpCode::Take);
+                    self.code.emit(OpCode::TakeLoopValue);
                 }
                 self.code.emit(match kind {
                     ControlFlowKind::Last => OpCode::LastValue,
@@ -2671,33 +2678,13 @@ impl Compiler {
                 uses_block_magic,
             } = stmt.as_ref()
         {
-            let mut new_body = body.clone();
-            // Wrap the last expression statement with `take(...)`.
-            // Otherwise append `take $_`.
-            let has_last_expr = matches!(new_body.last(), Some(Stmt::Expr(_)));
-            if has_last_expr {
-                let last = new_body.pop().unwrap();
-                if let Stmt::Expr(inner_expr) = last {
-                    new_body.push(Stmt::Expr(Expr::Call {
-                        name: crate::symbol::Symbol::intern("take"),
-                        args: vec![inner_expr],
-                        listop: false,
-                    }));
-                }
-            } else {
-                new_body.push(Stmt::Expr(Expr::Call {
-                    name: crate::symbol::Symbol::intern("take"),
-                    args: vec![Expr::Var("_".to_string())],
-                    listop: false,
-                }));
-            }
             let gather_body = vec![Stmt::For {
                 iterable: iterable.clone(),
                 param: param.clone(),
                 param_def: param_def.clone(),
                 params: params.clone(),
                 params_def: params_def.clone(),
-                body: new_body,
+                body: Self::wrap_loop_body_last_in_take(body),
                 label: label.clone(),
                 mode: *mode,
                 rw_block: *rw_block,
