@@ -32,10 +32,17 @@ pub(super) fn lib_none_error() -> PError {
 /// `after` is the text after the version.
 // Cost: O(n), n = length of `version`.
 pub(super) fn unsupported_version_error(version: &str, after: &str) -> Option<PError> {
-    let known = matches!(
-        version.trim_end_matches('+'),
-        "v6" | "v6.*" | "v6.c" | "v6.d" | "v6.e" | "v6.d.PREVIEW" | "v6.e.PREVIEW"
-    );
+    // The dot after `v6` is optional: `use v6c`.
+    let known = version
+        .trim_end_matches('+')
+        .strip_prefix("v6")
+        .map(|release| release.strip_prefix('.').unwrap_or(release))
+        .is_some_and(|release| {
+            matches!(
+                release,
+                "" | "*" | "c" | "d" | "e" | "d.PREVIEW" | "e.PREVIEW"
+            )
+        });
     (!known).then(|| {
         typed(
             "X::Language::Unsupported",

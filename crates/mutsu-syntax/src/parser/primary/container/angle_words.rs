@@ -154,7 +154,7 @@ fn parse_quote_word_list<'a>(
         return Err(crate::parser::parse_result::PError::obsolete_at(
             "<STDIN>",
             "$*IN.lines (or add whitespace to suppress warning)",
-            &input[..],
+            input,
         ));
     }
     if quoted_words {

@@ -2207,8 +2207,7 @@ mod tests {
     #[test]
     fn parse_program_reports_line_and_column_for_unparsed_input() {
         let err = parse_program("}").unwrap_err();
-        assert!(err.message.contains("line 1, column 1"));
-        assert!(err.message.contains("unparsed input"));
+        assert!(err.message.contains("Unexpected closing bracket"));
         assert!(matches!(err.code(), Some(RuntimeErrorCode::ParseUnparsed)));
         assert_eq!(err.line(), Some(1));
         assert_eq!(err.column(), Some(1));
@@ -2232,7 +2231,7 @@ mod tests {
         // has its own diagnosis (`X::Syntax::InfixInTermPosition`, pinned by
         // `parse_program_reports_infix_in_term_position` below), so this case
         // needs input that genuinely has no better description than "confused".
-        let err = parse_program("say 1;\nsay 1 ]").unwrap_err();
+        let err = parse_program("say 1;\nsay 5 !! 3").unwrap_err();
         assert!(err.message.contains("line 2"));
         assert!(err.message.contains("column"));
         assert!(err.message.contains("parse error"));
@@ -2255,7 +2254,7 @@ mod tests {
     #[test]
     fn parse_program_unparsed_column_skips_leading_whitespace() {
         let err = parse_program("say 1;\n   }").unwrap_err();
-        assert!(err.message.contains("line 2, column 4"));
+        assert_eq!((err.line(), err.column()), (Some(2), Some(4)));
     }
 
     #[test]
