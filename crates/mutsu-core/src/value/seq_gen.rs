@@ -19,6 +19,10 @@ pub enum SeqMode {
     Geometric(f64),
     /// `last * num / den`, exact.
     GeometricRat(i64, i64),
+    /// `last + step`, where a `Num` would lose a part of a term.
+    ExactStep(Value),
+    /// `last * ratio`, where a `Num` would lose a part of a term.
+    ExactRatio(Value),
     /// A user generator closure.
     Closure,
     /// The seeds, whose last three follow no pattern: the first term after

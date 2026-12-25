@@ -161,7 +161,7 @@ impl Interpreter {
         self.seq_subscript_on_top()?;
         // A slice receiver of a method that hands out its elements is the
         // `List` of the selected elements' own cells (#17401).
-        if slice_cells && let Some(cells) = self.take_subscript_slice_cells(is_positional, false) {
+        if slice_cells && let Some(cells) = self.take_slice_cells(is_positional, false)? {
             self.dispatch.skip_postcircumfix_overload = false;
             self.stack.push(cells);
             return Ok(());
@@ -307,10 +307,12 @@ impl Interpreter {
         }
         if !self.missing_symbol_on_top()
             && self.index_arg_callee_binds_container(code, mark)
-            && let Some(cell) = self
-                .take_subscript_element_cell(mark.is_positional, true)
-                .or_else(|| self.take_subscript_slice_cells(mark.is_positional, true))
-                .or_else(|| self.take_element_reference(mark.is_positional))
+            && let Some(cell) = match self.take_subscript_element_cell(mark.is_positional, true) {
+                Some(cell) => Some(cell),
+                None => self
+                    .take_slice_cells(mark.is_positional, true)?
+                    .or_else(|| self.take_element_reference(mark.is_positional)),
+            }
         {
             // Scoped to ONE subscript dispatch; consume it here too so producing
             // a cell instead cannot leak the suppression onto the next one.
@@ -320,7 +322,7 @@ impl Interpreter {
         }
         if self.stack.last().is_some_and(selects_a_slice)
             && self.index_arg_callee_writes_elements(code, mark)
-            && let Some(slice) = self.take_subscript_slice_cells(mark.is_positional, true)
+            && let Some(slice) = self.take_slice_cells(mark.is_positional, true)?
         {
             self.dispatch.skip_postcircumfix_overload = false;
             self.stack.push(slice);
@@ -518,8 +520,9 @@ impl Interpreter {
             // Only a *mutable* array has element locations to hand out. A
             // `List`/`ItemList` element is immutable in raku (`(1,2)[0].mut`
             // dies), so promoting one to a cell would turn a refusal into a
-            // silent success — worse than the silent no-op it is today. `Lazy`
-            // is excluded because promoting an element would reify it.
+            // silent success — worse than the silent no-op it is today. A
+            // `Lazy` array has a location for each element it holds already;
+            // the others are the caller's to reify (`take_slice_cells`).
             let len = match target.view() {
                 ValueView::Array(
                     items,
@@ -527,6 +530,13 @@ impl Interpreter {
                     | crate::value::ArrayKind::ItemArray
                     | crate::value::ArrayKind::Shaped,
                 ) => items.len(),
+                ValueView::Array(items, crate::value::ArrayKind::Lazy) => {
+                    match index.view() {
+                        ValueView::Int(i) if usize::try_from(i).is_ok_and(|i| i < items.len()) => {}
+                        _ => return None,
+                    }
+                    items.len()
+                }
                 // A `List` item that already IS a container (a `*@a is raw`
                 // slurpy's element, which binds the caller's variable; a
                 // `($a, 1)` literal) is that location: hand it over as it is.
@@ -618,6 +628,26 @@ impl Interpreter {
             _ => return None,
         }
         Some(cell)
+    }
+
+    /// [`Self::take_subscript_slice_cells`] over an array that may still have a
+    /// lazy tail: the tail first gives the elements the slice selects.
+    // Cost: O(k) amortized, k = selected elements, plus what producing them costs.
+    fn take_slice_cells(
+        &mut self,
+        is_positional: bool,
+        bound: bool,
+    ) -> Result<Option<Value>, RuntimeError> {
+        if is_positional && let [.., target, index] = self.stack.as_slice() {
+            let target = target.deref_container();
+            if let ValueView::Array(items, _) = target.view()
+                && items.lazy_tail.is_some()
+                && let Some(reach) = slice_reach(index)
+            {
+                self.reify_array_to(&target, reach)?;
+            }
+        }
+        Ok(self.take_subscript_slice_cells(is_positional, bound))
     }
 
     /// A slice argument (`f(@a[0, 2])`, `f(%h<a c>)`) toward a callee that
@@ -762,6 +792,30 @@ impl Interpreter {
         ));
         true
     }
+}
+
+/// The number of leading elements a finite `index` (a Range or a list of plain
+/// positions) needs: one past the highest position. `None` for any other index.
+// Cost: O(k), k = items of a list index.
+fn slice_reach(index: &Value) -> Option<usize> {
+    let end = match index.view() {
+        ValueView::Range(_, last) | ValueView::RangeExclStart(_, last) => last.checked_add(1)?,
+        ValueView::RangeExcl(_, last) | ValueView::RangeExclBoth(_, last) => {
+            (last != i64::MAX).then_some(last)?
+        }
+        ValueView::Array(items, _) if items.lazy_tail.is_none() => {
+            let mut end = 0;
+            for item in items.iter() {
+                let ValueView::Int(position) = item.view() else {
+                    return None;
+                };
+                end = end.max(position.checked_add(1)?);
+            }
+            end
+        }
+        _ => return None,
+    };
+    usize::try_from(end).ok()
 }
 
 /// The slice of the containers `cells`: flagged as a bound one, whose

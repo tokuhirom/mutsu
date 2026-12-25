@@ -324,6 +324,7 @@ pub(crate) mod vm_phase_step_kernel;
 pub(crate) mod vm_phase_step_lean;
 mod vm_protocol_verdicts;
 mod vm_push_s_lexfree;
+mod vm_range_subscript;
 mod vm_receiver_classify;
 mod vm_redeclare_our_container;
 mod vm_region_registry;
@@ -729,6 +730,7 @@ mod vm_range_real_endpoint;
 mod vm_rebound_container_capture;
 mod vm_role_binding_observers;
 mod vm_role_capture_propagate;
+mod vm_settle_item_list;
 mod vm_shaped_array_assign;
 pub(crate) mod vm_shaped_bounds;
 mod vm_shaped_receiver;
@@ -740,6 +742,7 @@ pub(crate) mod vm_undefined_operands;
 mod vm_user_infix_candidates;
 mod vm_user_iterator_lazy;
 pub(crate) use vm_slot_type_constraint::StoreDecl;
+mod vm_aggregate_assign_form;
 mod vm_attr_owner;
 pub(crate) mod vm_capture_element_store;
 mod vm_index_bind_result;
@@ -980,11 +983,10 @@ pub(crate) struct ControlHandlerEntry {
     /// recorded verdict instead of running the handler again (#9469). Nested
     /// active regions always carry increasing tokens, innermost largest.
     pub token: u64,
-    /// Whether this handler has an arm that can match a `CX::Take` (see
-    /// `OpCode::TryCatch::control_handles_take`). Read by `exec_take_op` to
-    /// decide whether a `take` inside a `gather` must raise the control
-    /// exception instead of appending to the gather buffer directly.
-    pub handles_take: bool,
+    /// What this handler does with a `CX::Take` and a `CX::Emit` (see
+    /// `OpCode::TryCatch::control_offers`): one that has an arm for it runs at
+    /// the raise site (`Interpreter::offer_control_signal`).
+    pub offers: crate::opcode::ControlOffers,
     /// The lexical scope that installed this handler, including its live slot
     /// coordinates and the bindings visible there.
     pub installing_scope: HandlerInstallScope,

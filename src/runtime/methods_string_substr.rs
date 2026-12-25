@@ -259,9 +259,12 @@ impl Interpreter {
             // A `Cool` offset is numified like rakudo's `Cool.substr`: `"3.7"`
             // truncates to 3 and `" 4 "` is 4, rather than failing a strict
             // `i64` parse and silently starting at 0.
-            ValueView::Str(_) | ValueView::Bool(_) | ValueView::Enum { .. } => {
-                substr_cool_to_i64(pos)
-            }
+            // A list counts its elements.
+            ValueView::Str(_)
+            | ValueView::Bool(_)
+            | ValueView::Enum { .. }
+            | ValueView::Array(..)
+            | ValueView::Hash(_) => substr_cool_to_i64(pos),
             _ => Ok(pos.to_string_value().parse::<i64>().unwrap_or(0)),
         }
     }

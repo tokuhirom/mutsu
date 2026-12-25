@@ -500,6 +500,9 @@ impl Interpreter {
         if let ValueView::Hash(map) = left.view()
             && !is_listy(right)
         {
+            if hash_refuses_scalar(map.len(), dwim_left, dwim_right) {
+                return Err(hyperop_nondwim_error(map.len(), 1, op.leaf()));
+            }
             let map = map.clone();
             let mut result = crate::value::user_key_map::with_capacity(map.len());
             for (key, value) in map.iter() {
@@ -516,6 +519,9 @@ impl Interpreter {
         if let ValueView::Hash(map) = right.view()
             && !is_listy(left)
         {
+            if hash_refuses_scalar(map.len(), dwim_right, dwim_left) {
+                return Err(hyperop_nondwim_error(1, map.len(), op.leaf()));
+            }
             let map = map.clone();
             let mut result = crate::value::user_key_map::with_capacity(map.len());
             for (key, value) in map.iter() {
@@ -782,11 +788,23 @@ fn hyperop_infinite_error(side: &str) -> RuntimeError {
     err
 }
 
+/// Whether a hyper operator refuses a hash of `keys` keys against a scalar:
+/// the scalar is one element, which only a dwim arrow repeats for each key.
+// Cost: O(1).
+pub(super) fn hash_refuses_scalar(keys: usize, dwim_hash: bool, dwim_scalar: bool) -> bool {
+    !dwim_scalar && keys != 1 && (keys != 0 || !dwim_hash)
+}
+
 /// Build an `X::HyperOp::NonDWIM` exception carrying `left-elems`,
 /// `right-elems`, and `operator` attributes for a non-dwimmy hyper op length
 /// mismatch. `op` is the infix source (e.g. `+`); `.operator` is exposed as
 /// a routine handle named `infix:<+>` so `.operator.name` works.
-fn hyperop_nondwim_error(left_elems: usize, right_elems: usize, op: &str) -> RuntimeError {
+// Cost: O(1).
+pub(crate) fn hyperop_nondwim_error(
+    left_elems: usize,
+    right_elems: usize,
+    op: &str,
+) -> RuntimeError {
     let mut attrs = std::collections::HashMap::new();
     attrs.insert("left-elems".to_string(), Value::int(left_elems as i64));
     attrs.insert("right-elems".to_string(), Value::int(right_elems as i64));
@@ -799,10 +817,10 @@ fn hyperop_nondwim_error(left_elems: usize, right_elems: usize, op: &str) -> Run
         ),
     );
     let msg = format!(
-        "Lists on both sides of non-dwimmy hyperop are not of the same length: \
-         left: {} elements, right: {} elements",
-        left_elems, right_elems
+        "Lists on either side of non-dwimmy hyperop of infix:<{op}> are not of the same \
+         length while recursing\nleft: {left_elems} elements, right: {right_elems} elements"
     );
+    attrs.insert("recursing".to_string(), Value::TRUE);
     attrs.insert("message".to_string(), Value::str(msg.clone()));
     let mut err = RuntimeError::new(format!("X::HyperOp::NonDWIM: {}", msg));
     err.exception = Some(Box::new(Value::make_instance(

@@ -80,6 +80,16 @@ impl Compiler {
         .then_some(name.as_str())
     }
 
+    /// The bare name of the scalar attribute a choice operand reads (`$!a //
+    /// 2`): the topic is the attribute's own container.
+    // Cost: O(d + |name|), d = the operand's grouping depth.
+    fn choice_operand_attribute(operand: &Expr) -> Option<(&str, String)> {
+        match operand.peel_parens() {
+            Expr::Var(name) => Some((name, Self::rw_tail_attribute_name(name)?)),
+            _ => None,
+        }
+    }
+
     /// The choice `topic` makes, peeled of grouping parentheses, when at least
     /// one of the operands it can return is a plain scalar variable.
     // Cost: O(d), d = the topic's grouping depth.
@@ -127,6 +137,7 @@ impl Compiler {
         };
         let aliased = |operand: &Expr| {
             Self::choice_operand_source(operand).is_some()
+                || Self::choice_operand_attribute(operand).is_some()
                 || matches!(
                     operand.peel_parens(),
                     Expr::Index { .. } | Expr::MultiDimIndex { .. } | Expr::Ternary { .. }
@@ -178,6 +189,14 @@ impl Compiler {
                 self.code.emit(OpCode::TagContainerRef(name_idx, slot));
                 return;
             }
+        }
+        if !as_item && let Some((name, attr)) = Self::choice_operand_attribute(operand) {
+            let attr_idx = self.code.add_constant(Value::str(attr));
+            self.code.emit(OpCode::AttrContainerRef(attr_idx));
+            let name_idx = self.code.add_constant(Value::str(name.to_string()));
+            let slot = self.local_map.get(name).copied();
+            self.code.emit(OpCode::TagContainerRef(name_idx, slot));
+            return;
         }
         match source {
             Some(name) => {
