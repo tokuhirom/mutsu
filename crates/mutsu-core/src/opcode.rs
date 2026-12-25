@@ -709,6 +709,10 @@ pub struct ForLoopSpec {
     pub topic_alias_unobservable: bool,
     /// What a `Failure` in place of the source does.
     pub failed_source: FailedSource,
+    /// The only parameter is a positional slurpy (`-> *@a`, a block's own
+    /// `@_`): it flattens or keeps the element by whether a container holds
+    /// it, so the body gets a chunk array and never the bare element.
+    pub lone_slurpy: bool,
 }
 
 impl ForLoopSpec {
@@ -723,7 +727,7 @@ impl ForLoopSpec {
     /// itself a list — `for (1,2),(3,4) -> $a, *@rest` must bind `$a` to the
     /// whole `(1,2)`, not to `1`.
     pub fn chunks_items(&self) -> bool {
-        self.arity > 1 || self.multi_param_names.len() > 1
+        self.arity > 1 || self.multi_param_names.len() > 1 || self.lone_slurpy
     }
 }
 
@@ -6744,7 +6748,7 @@ pub fn compiled_routine_metadata(
     // `RoutineBodyFacts::uses_return_rw`).
     let _ = (is_rw, is_raw);
     let (uses_positional, uses_named) = if params.is_empty() && param_defs.is_empty() {
-        let (positional, named) = crate::ast_visit::legacy_arg_reads(body);
+        let (positional, named) = crate::ast::implicit_args::auto_signature_uses(body);
         (positional && !outer_args.array, named && !outer_args.hash)
     } else {
         (false, false)
@@ -17788,7 +17792,7 @@ impl FastParamCheck {
 
     /// How many slurpies end the signature `defs` in a shape the
     /// positional-light bind fills itself: a plain `*@r`, a plain `*%o`, or
-    /// both in that order, after required positionals only. `None` when the
+    /// both in that order, or a plain `|c`, after required positionals only. `None` when the
     /// signature has a slurpy of any other kind or place.
     ///
     /// Plain means what it does for [`Self::light_aggregate_sigil`].
@@ -17804,10 +17808,27 @@ impl FastParamCheck {
         }
         let plain = Self::is_plain_slurpy;
         match tail {
-            [one] if plain(one, '@') || plain(one, '%') => Some(1),
+            [one] if plain(one, '@') || plain(one, '%') || Self::is_plain_capture(one) => Some(1),
             [list, hash] if plain(list, '@') && plain(hash, '%') => Some(2),
             _ => None,
         }
+    }
+
+    /// Whether `pd` is a named `|c` with nothing attached: no type, trait,
+    /// `where` or sub-signature.
+    // Cost: O(1).
+    pub fn is_plain_capture(pd: &ParamDef) -> bool {
+        pd.is_plain_capture()
+            && pd.no_traits()
+            && pd.name.starts_with(|c: char| c.is_alphabetic())
+            && !pd.optional_marker
+            && pd.default.is_none()
+            && pd.type_constraint.is_none()
+            && pd.type_capture.is_none()
+            && pd.where_constraint.is_none()
+            && pd.literal_value.is_none()
+            && pd.outer_sub_signature.is_none()
+            && pd.code_signature.is_none()
     }
 
     /// Whether `pd` is a slurpy `*@x` / `*%x` (its `sigil`) that is plain as

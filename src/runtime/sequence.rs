@@ -1019,6 +1019,7 @@ impl Interpreter {
                     Some(crate::value::SequenceSpec::Geometric { ratio: *ratio })
                 }
                 SeqMode::Closure
+                | SeqMode::Objects(_)
                 | SeqMode::Undeducible(_)
                 | SeqMode::ExactStep(_)
                 | SeqMode::ExactRatio(_) => None,
