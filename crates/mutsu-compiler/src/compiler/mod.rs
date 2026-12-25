@@ -6618,7 +6618,7 @@ impl Compiler {
     fn note_decont_scalar_params(&mut self, param_defs: &[crate::ast::ParamDef]) {
         for pd in param_defs {
             if let Some(parts) = &pd.sub_signature {
-                self.note_raw_parts(parts);
+                self.note_scalar_parts(parts);
             }
             // An `is raw` `$` parameter binds the argument itself (#21427):
             // a Scalar argument keeps its item, but an Array, Range, Seq or
@@ -6651,20 +6651,26 @@ impl Compiler {
         }
     }
 
-    /// Record the `is raw` `$` parts of a destructured parameter
-    /// (`($a is raw, $b)`), bound as an `is raw` parameter is.
+    /// Record how the `$` parts of a destructured parameter are bound: an
+    /// `is raw` part (`($a is raw, $b)`) as an `is raw` parameter is, a part
+    /// without a trait as a read-only one.
     // Cost: O(p * t), p = parts, nested ones included, t = traits of each.
-    fn note_raw_parts(&mut self, parts: &[crate::ast::ParamDef]) {
+    fn note_scalar_parts(&mut self, parts: &[crate::ast::ParamDef]) {
         for pd in parts {
-            if !pd.name.is_empty()
+            let scalar = !pd.name.is_empty()
                 && !pd.sigilless
-                && !pd.name.starts_with(['@', '%', '&'])
-                && pd.traits.iter().any(|t| t == "raw")
-            {
+                && !pd.slurpy
+                && !pd.double_slurpy
+                && !pd.name.starts_with(['@', '%', '&']);
+            let has = |names: &[&str]| pd.traits.iter().any(|t| names.contains(&t.as_str()));
+            if scalar && has(&["raw"]) {
                 self.decont_scalar_params.insert(pd.name.clone());
             }
+            if scalar && !has(&["rw", "raw", "copy"]) {
+                self.readonly_scalar_params.insert(pd.name.clone());
+            }
             if let Some(nested) = &pd.sub_signature {
-                self.note_raw_parts(nested);
+                self.note_scalar_parts(nested);
             }
         }
     }

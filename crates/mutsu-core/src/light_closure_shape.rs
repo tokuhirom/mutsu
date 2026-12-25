@@ -500,7 +500,15 @@ impl LightClosureShape {
                 // the assignment that may follow the call.
                 OpCode::MarkReadonlyRwTail => {}
                 OpCode::CaptureVarCell
-                    if ip > 0 && matches!(cc.ops[ip - 1], OpCode::WrapVarRef { .. }) => {}
+                    if ip > 0 && matches!(cc.ops[ip - 1], OpCode::WrapVarRef { .. }) =>
+                {
+                    // Handing out a slot's container puts its cell into the
+                    // env under the variable's name.
+                    boxes_slots |= matches!(
+                        cc.ops[ip - 1],
+                        OpCode::WrapVarRef { slot, .. } if slot != u32::MAX
+                    );
+                }
                 OpCode::Jump(target)
                 | OpCode::JumpIfFalse(target)
                 | OpCode::JumpIfTrue(target)
