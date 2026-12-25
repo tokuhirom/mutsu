@@ -1,6 +1,6 @@
 use Test;
 
-plan 14;
+plan 15;
 
 # `::<NAME>` looks a name up in the scopes around it, the setting included.
 
@@ -30,3 +30,8 @@ is-deeply ::<Foo Int>, (Foo, Int), 'an own type beside a core one';
 
 my $name = 'Pair';
 is ::{$name}.new(1, 2), (1 => 2), 'a computed name';
+
+{
+    my class Str { method own { 8 } }
+    is LEXICAL::<Str>.own, 8, 'LEXICAL:: finds the own type first';
+}

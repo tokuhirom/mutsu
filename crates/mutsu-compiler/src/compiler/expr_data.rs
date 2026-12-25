@@ -1036,7 +1036,7 @@ impl Compiler {
                 OuterStash::Any if bare.starts_with('&') => {
                     let key = bare.clone();
                     self.emit_outers_var_access(bare);
-                    self.emit_core_entry_fallback(&key);
+                    self.emit_core_routine_fallback(&key);
                 }
                 OuterStash::Any => self.emit_outers_var_access(bare),
                 OuterStash::Unit => self.emit_unit_var_access(bare),
@@ -1064,6 +1064,15 @@ impl Compiler {
             self.raw_list_elem_terminal = saved_raw_list_elem_terminal;
             return;
         }
+        // `LEXICAL::<Int>`: the setting is the outermost lexical scope, which
+        // the root stash reaches too.
+        let root_stash = matches!((target, index), (Expr::PseudoStash(stash), Expr::Literal(lit))
+            if stash == "LEXICAL::"
+                && !use_autovivify
+                && !is_positional
+                && lit.as_str().is_some_and(crate::ast::core_named_type::is_core_type_name))
+        .then(|| Expr::PseudoStash("::".to_string()));
+        let target = root_stash.as_ref().unwrap_or(target);
         // `LEXICAL::<&name>`: every lexical visible here, the setting's
         // routines included, so a routine no enclosing scope binds is CORE's
         // (#17846).
@@ -1080,7 +1089,7 @@ impl Compiler {
             self.code.emit(OpCode::Index {
                 is_positional: false,
             });
-            self.emit_core_entry_fallback(key);
+            self.emit_core_routine_fallback(key);
             self.bind_terminal = saved_terminal;
             self.raw_list_elem_terminal = saved_raw_list_elem_terminal;
             return;
@@ -1127,10 +1136,6 @@ impl Compiler {
             self.code.emit(OpCode::Index {
                 is_positional: false,
             });
-            // `LEXICAL::<Int>`: the setting is the outermost lexical scope.
-            if stash == "LEXICAL::" && !key.starts_with(['$', '@', '%']) {
-                self.emit_core_entry_fallback(key);
-            }
             self.bind_terminal = saved_terminal;
             self.raw_list_elem_terminal = saved_raw_list_elem_terminal;
             return;
