@@ -1088,6 +1088,7 @@ mod topicless_with;
 mod typed_scalar_container;
 mod unit_hidden_names;
 use unit_hidden_names::routine_may_name;
+mod assigned_element;
 mod atomic_elem_forms;
 mod atomic_target;
 pub mod begin_use;

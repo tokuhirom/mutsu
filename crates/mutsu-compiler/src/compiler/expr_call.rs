@@ -2708,7 +2708,7 @@ impl Compiler {
                         let callee = (accessor_ref_invocant.is_none()
                             && (matches!(arg, Expr::Index { .. })
                                 || self.may_choose_container(arg)
-                                || Self::index_assign_arg_element(arg).is_some()))
+                                || Self::is_assigned_arg(arg, false)))
                         .then(|| name.resolve());
                         self.compile_named_callee_arg(
                             callee.as_deref(),
