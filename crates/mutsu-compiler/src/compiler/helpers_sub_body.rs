@@ -750,7 +750,7 @@ impl Compiler {
         });
         let mut cf = CompiledFunction {
             code: std::sync::Arc::new(std::mem::take(&mut sub_compiler.code)),
-            light_call_memo: Default::default(),
+            frame_needs_memo: Default::default(),
             source_file: None,
             params: params.to_vec().into(),
             param_defs: param_defs.to_vec().into(),
@@ -806,8 +806,6 @@ impl Compiler {
             package_sym_cache: std::sync::OnceLock::new(),
             source_file_sym_cache: std::sync::OnceLock::new(),
             package_routine_scoped_cache: std::sync::OnceLock::new(),
-            light_signature_cache: std::sync::OnceLock::new(),
-            light_verified_signature_memo: Default::default(),
             outer_var_reads_cache: std::sync::OnceLock::new(),
             names_self_or_closes_cache: std::sync::OnceLock::new(),
         };

@@ -178,6 +178,7 @@ impl OpCode {
             | OpCode::Subst { .. }
             | OpCode::NonDestructiveSubst { .. }
             | OpCode::Transliterate { .. }
+            | OpCode::TakeMatchVar
             | OpCode::TryCatch { .. } => FrameOpClass::RoutineState,
             OpCode::FlattenSlurpy
             | OpCode::MakeCapture(..)

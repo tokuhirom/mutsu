@@ -30,6 +30,10 @@ pub(crate) fn is_list_infix_meta(meta: &str, op: &str) -> bool {
     if matches!(meta, "Z" | "X") {
         return true;
     }
+    // `1, 2 RX[&op] 3, 4`.
+    if let Some(infix) = super::function_meta::routine_infix(op) {
+        return infix.metas.contains(['X', 'Z']);
+    }
     let mut op = op;
     loop {
         if matches!(
@@ -445,6 +449,7 @@ pub fn normalize_chained_zip_meta(expr: Expr) -> Expr {
             } = *left
                 && inner_meta == "Z"
                 && *inner_op == op
+                && super::function_meta::routine_infix(&op).is_none()
             {
                 let mut args: Vec<Expr> = left
                     .flatten_meta_chain("Z", &op)
@@ -478,6 +483,7 @@ pub fn normalize_chained_zip_meta(expr: Expr) -> Expr {
                 }) = left_items.pop()
                 && inner_meta == "Z"
                 && inner_op == op
+                && super::function_meta::routine_infix(&op).is_none()
                 && let Expr::ArrayLiteral(inner_right_items) = *inner_right
             {
                 let mut first_col = left_items;
@@ -574,7 +580,11 @@ fn lift_meta_ops_in_paren_list(items: Vec<Expr>) -> Vec<Expr> {
         let has_standalone_whatever = columns_rev
             .iter()
             .any(|col| col.len() == 1 && matches!(col[0], Expr::Whatever));
-        let lifted_expr = if *meta == "Z" && columns_rev.len() > 2 && !has_standalone_whatever {
+        let lifted_expr = if *meta == "Z"
+            && columns_rev.len() > 2
+            && !has_standalone_whatever
+            && super::function_meta::routine_infix(op).is_none()
+        {
             let mut args: Vec<Expr> = columns_rev.into_iter().map(col_to_expr).collect();
             // A BARE `Z` chain zips into tuples with no combining operator, so
             // it takes no `with` adverb: emitting one built `infix:<>`, which

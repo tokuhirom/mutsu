@@ -423,18 +423,12 @@ impl Interpreter {
     }
 
     /// Whether [`Self::wrapped_sub_for_call`] has to find the routine `name`
-    /// reaches: something was wrapped, and either a real wrapper exists
-    /// somewhere or `name` is one a `$!do` rebind or a family wrap named.
-    // Cost: O(1) expected: two relaxed loads, then one intern and two set
-    // probes while only `$!do` rebinds exist.
+    /// reaches: a routine or a multi family of that name was wrapped once.
+    // Cost: O(1) expected: a filter probe, then one intern and two set probes
+    // for a name the filter lets through.
     fn wrap_probe_reaches_routine(&self, name: &str) -> bool {
         if !crate::value::RoutineCell::any_wrapped() {
             return false;
-        }
-        // Only `$!do` rebinds so far (NativeCall's `is native` routines): a
-        // name none of them has carries no chain (#22598).
-        if crate::value::RoutineCell::any_rewrapped() {
-            return true;
         }
         if !super::wrap_tables::wrap_probe_name_may_match(name) {
             return false;
@@ -443,14 +437,14 @@ impl Interpreter {
         if wraps.wrapped_family(name) {
             return true;
         }
-        // A name never interned was never `$!do`-bound. A bare name is its
+        // A name never interned was never wrapped. A bare name is its
         // own short name; only a qualified one is split.
         let short = if name.as_bytes().contains(&b':') {
             Some(crate::qualified::last_segment(Symbol::intern(name)))
         } else {
             Symbol::lookup(name)
         };
-        short.is_some_and(|short| wraps.do_bound_names.contains(&short))
+        short.is_some_and(|short| wraps.wrapped_names.contains(&short))
     }
 
     /// [`Self::wrapped_sub_for_call`] for a caller holding `&mut self`: when
@@ -2137,16 +2131,15 @@ impl crate::runtime::dispatch_state::DispatchState {
         crate::value::RoutineCell::any_wrapped() || self.any_scope_routine_prototype()
     }
 
-    /// [`Self::any_routine_wrapped`] without the `$!do` rebinds: whether a
-    /// `.wrap` (or a scope routine's prototype) may change what some call
-    /// runs. A `$!do` rebind changes only the calls of its own routine, which
-    /// the name-keyed call caches never hold (their fill skips a routine with
-    /// a chain, and a chain edit retires them), so a fast path that runs a
-    /// cached callee or one that no user code declares asks this one (#22598).
+    /// Whether a wrap may change what a compiled body computes without a call
+    /// (`wrap_tables::inlined_routine_rewrapped`), or a scope routine's
+    /// prototype waits for a registration a body could skip. A wrap of a
+    /// routine that is *called* is no reason to refuse a body: each call asks
+    /// its own callee (ADR-23783 D2).
     // Cost: O(1).
     #[inline]
-    pub(crate) fn any_routine_rewrapped(&self) -> bool {
-        crate::value::RoutineCell::any_rewrapped() || self.any_scope_routine_prototype()
+    pub(crate) fn compiled_bodies_miss_a_wrap(&self) -> bool {
+        super::wrap_tables::inlined_routine_rewrapped() || self.any_scope_routine_prototype()
     }
 
     /// Push the callsame frame for a wrapped auto-generated attribute

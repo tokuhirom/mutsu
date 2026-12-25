@@ -34,15 +34,16 @@ pub(super) fn refuse_second_term(leftover: &str) {
     }
 }
 
-/// File the refusal of a `[` after an interpolated term that nothing closes;
-/// `text` is what follows it (`"$x[0"`).
-// Cost: O(n), n = the leading whitespace.
-pub(super) fn refuse_open_subscript(text: &str) {
-    refuse(crate::parser::primary::container::fail_goal_error_at(
-        "subscript",
-        "']'",
-        Some(text),
-    ));
+/// File the failure to read the subscript `text` starts with: its own compile
+/// error if the expression in it has one, else that no closer was found.
+// Cost: O(1).
+pub(super) fn refuse_subscript(error: PError, text: &str) {
+    refuse(if error.is_fatal() {
+        error
+    } else {
+        let goal = if text.starts_with('[') { "']'" } else { "'}'" };
+        crate::parser::primary::container::fail_goal_error_at("subscript", goal, Some(text))
+    });
 }
 
 /// [`try_interpolate_var`], with the compile error of a term rakudo refuses.
