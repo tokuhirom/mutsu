@@ -15,12 +15,14 @@ type ForParams = (
 /// `rw_block` is `true` when `<->` is used instead of `->`.
 pub fn parse_for_params(input: &str) -> PResult<'_, ForParams> {
     let written = parse_for_params_written(input);
-    if let Ok((r, _)) = &written
+    if let Ok((r, params)) = &written
         && ws(r).is_ok_and(|(r, _)| r.starts_with('{'))
     {
+        validate_for_params(params)?;
         return written;
     }
     if let Some(general) = general_for_params(input) {
+        validate_for_params(&general.1)?;
         return Ok(general);
     }
     // `for 1 -> $x 5 { }`; a `;` is a missing block, which the caller reports.
@@ -32,6 +34,17 @@ pub fn parse_for_params(input: &str) -> PResult<'_, ForParams> {
         crate::parser::primary::misc::refuse_after_parameter(at)?;
     }
     written
+}
+
+/// [`crate::parser::stmt::sub::validate_pointy_params`] for what [`parse_for_params`] read.
+// Cost: O(p), p = parameters.
+fn validate_for_params((_, def, _, defs, _, _): &ForParams) -> Result<(), PError> {
+    let defs = if defs.is_empty() {
+        def.as_slice()
+    } else {
+        defs.as_slice()
+    };
+    crate::parser::stmt::sub::validate_pointy_params(defs)
 }
 
 /// Pointy parameters the dedicated reader below does not know
@@ -686,10 +699,12 @@ fn parse_for_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
     // optional marker so the compiler does not count `$x?` toward the required
     // arity of a multi-param loop.
     let mut optional_marker = false;
+    let mut required = false;
     let mut rest = if let Some(after) = r.strip_prefix('?') {
         optional_marker = true;
         after
     } else if let Some(after) = r.strip_prefix('!') {
+        required = true;
         after
     } else {
         r
@@ -738,7 +753,7 @@ fn parse_for_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
             name: param_name,
             default,
             multi_invocant: true,
-            required: false,
+            required,
             named: false,
             named_alias: false,
             slurpy,

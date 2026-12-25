@@ -558,14 +558,22 @@ impl Interpreter {
             let found_val = found_val.or(from_earlier.as_ref());
             let Some(v) = found_val else {
                 if npb.required {
-                    // Missing required named param => runtime X::AdHoc.
-                    let err = RuntimeError::typed_msg(
-                        "X::AdHoc",
-                        crate::runtime::types::missing_required_named_message(
-                            &cf.param_defs[i],
-                            &cf.param_defs,
-                        ),
-                    );
+                    // Missing required named param => runtime X::AdHoc, unless
+                    // the call has a positional too many: rakudo counts first.
+                    let err = crate::runtime::types::surplus_positional_error(
+                        &cf.param_defs,
+                        args,
+                        false,
+                    )
+                    .unwrap_or_else(|| {
+                        RuntimeError::typed_msg(
+                            "X::AdHoc",
+                            crate::runtime::types::missing_required_named_message(
+                                &cf.param_defs[i],
+                                &cf.param_defs,
+                            ),
+                        )
+                    });
                     bind_err = Some(self.enhance_binding_error_at_site(
                         err,
                         site,
