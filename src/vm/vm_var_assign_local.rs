@@ -1257,6 +1257,8 @@ pub(crate) fn hyperslice_recurse(
     use crate::ast::HyperSliceAdverb;
 
     for (key, value) in hash.iter() {
+        // An entry whose pair was handed out (`.map({ .value })`) holds a cell.
+        let value = &value.deref_container();
         let mut cur_path: Vec<String> = path.to_vec();
         cur_path.push(key.clone());
 

@@ -5,7 +5,7 @@ use Test;
 # subscripted: an attribute, an element, a sigilless name, a method's result or
 # the topic, not only a variable. It used to do nothing at all (#24049).
 
-plan 28;
+plan 31;
 
 sub nested { a => { b => 1, c => 2 }, z => { b => 3 } }
 
@@ -65,4 +65,13 @@ sub nested { a => { b => 1, c => 2 }, z => { b => 3 } }
     is h{|| <a c>}, 2, '{||path} of a sigilless name';
     is (h{**}:v).sort, (2, 3), '{**} of a sigilless name';
     is (h{|| <a c>}:delete), 2, '{||path}:delete of a sigilless name';
+}
+{
+    my %t = A => { B => 1 }, J => 7;
+    my @values = %t.map({ .value });
+    is (%t{**}:k).sort, <B J>, '{**} goes into a hash whose entries were read as pairs';
+    my @a = [[1, 2], [3, 4]], [[5, 6], [7, 8]];
+    my &two = -> $n { 0, 1 };
+    is @a[(1, 2); &two; (0, 1)].elems, 8, 'a block names its indices also below a row that is not there';
+    is-deeply @a[2; &two; 0], Any, 'a missing element, with single indices only';
 }

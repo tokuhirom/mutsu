@@ -7,3 +7,6 @@ error. It now deletes from the container the expression gives.
 
 `.{"a"; "b"}` on the topic is a subscript of two dimensions instead of a slice
 of two keys, and `{||@path}` and `{**}` also follow a sigilless name.
+
+`%h{**}` goes into nested hashes also after `%h.map({ .value })`, and a block in
+`@a[(1, 2); {0, 1}; 0]` names its indices also below a row that is not there.
