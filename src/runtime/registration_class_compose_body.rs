@@ -881,12 +881,7 @@ impl Interpreter {
             // package, where the role's private helpers (`SL::FS::ser`)
             // are out of reach of its body (Shareable via Storable::Lite).
             let runs_in_role_package = role_lexical_package.is_none()
-                && op.kind == crate::opcode::DeferredBodyOpKind::Plain
-                && !(is_lexical_sub_decl
-                    && matches!(
-                        op.raw,
-                        Stmt::SubDecl { multi: true, .. }
-                    ));
+                && op.kind == crate::opcode::DeferredBodyOpKind::Plain;
             let lexical_sub_name = match &op.raw {
                 Stmt::SubDecl {
                     name,

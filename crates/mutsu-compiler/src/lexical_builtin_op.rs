@@ -338,8 +338,8 @@ pub fn infix_of_opcode(op: &OpCode) -> Option<&'static str> {
         OpCode::Gcd => "infix:<gcd>",
         OpCode::Lcm => "infix:<lcm>",
         OpCode::Eqv => "infix:<eqv>",
-        OpCode::InfixMin => "infix:<min>",
-        OpCode::InfixMax => "infix:<max>",
+        OpCode::InfixMin { .. } => "infix:<min>",
+        OpCode::InfixMax { .. } => "infix:<max>",
         OpCode::Concat => "infix:<~>",
         // A string interpolation folds its pieces through `~`'s candidates.
         OpCode::StringConcat(_) => "infix:<~>",
@@ -413,6 +413,17 @@ pub fn infix_of_compound(op: CompoundBaseOp) -> Option<&'static str> {
 // Cost: O(m), m = bytes of `op`.
 pub fn infix_of_meta(op: &str) -> Option<String> {
     is_lexical_infix(op).then(|| format!("infix:<{op}>"))
+}
+
+/// The `infix:<op>` routine under the `Z`, `X` and `R` metaoperators that `op`
+/// starts with (`Z+`, `XR~`), when its user candidates bind lexically.
+// Cost: O(m), m = bytes of `op`.
+pub fn infix_under_metas(op: &str) -> Option<String> {
+    let inner = op.trim_start_matches(['Z', 'X', 'R']);
+    if inner.len() == op.len() {
+        return None;
+    }
+    infix_of_meta(inner)
 }
 
 /// Whether the operator routine `name` binds in a lexical import set

@@ -25,8 +25,8 @@
 //! - the names the plain path inspects before its native probe that the
 //!   `CallMethodMut` lists do not already cover (`of`, `package_at_key`,
 //!   `ASSIGN-KEY`, which the shared resolve leaves to the full path anyway);
-//! - `map`, `grep` and `first` are left to the full path for every inline
-//!   receiver (the variable lane tells a named array apart; this one cannot);
+//! - `map`, `grep` and `first` are also answered on a finite integer Range
+//!   (`(^3).map({ ... })`, `callback_range_admitted`);
 //! - a receiver with no shape is never answered here (the shapeless lane keys
 //!   on the receiver variable's name); an immutable scalar, a `Match`, or a
 //!   plain `Hash`, `Array` or `List` is admitted (`inline_receiver_admitted`).
@@ -72,6 +72,7 @@ impl Interpreter {
         }
         let base = self.stack.len().checked_sub(arity as usize + 1)?;
         if !inline_receiver_admitted(&self.stack[base])
+            && !callback_range_admitted(code, name_idx, &self.stack[base])
             && !(arity == 0 && shapeless_receiver_admitted(code, name_idx, &self.stack[base]))
         {
             return None;
@@ -155,6 +156,25 @@ fn inline_receiver_admitted(receiver: &Value) -> bool {
                     | S::Array
                     | S::List
             )
+        )
+}
+
+/// Whether the call is a `.map`, `.grep` or `.first` on a Range of integers
+/// with an end: the full path hands it to the same row. A Range that never
+/// ends is left to the full path, which streams it.
+// Cost: O(1), a tag probe and a short name compare.
+fn callback_range_admitted(code: &CompiledCode, name_idx: u32, receiver: &Value) -> bool {
+    let end = match receiver.view() {
+        ValueView::Range(_, end)
+        | ValueView::RangeExcl(_, end)
+        | ValueView::RangeExclStart(_, end)
+        | ValueView::RangeExclBoth(_, end) => end,
+        _ => return false,
+    };
+    end != i64::MAX
+        && matches!(
+            crate::vm::vm_value_helpers::const_str(code, name_idx),
+            "map" | "grep" | "first"
         )
 }
 

@@ -611,7 +611,7 @@ pub fn augment_class_decl(input: &str) -> PResult<'_, Stmt> {
     let (rest, body) = package_body_block(rest)?;
     // An `is export` operator method added by the augment is importable like
     // one in the original declaration (`import Name` teaches the parser it).
-    let exported_ops = super::export_scan::extract_exported_operator_methods(&body);
+    let exported_ops = super::export_scan::extract_exported_subs(&body);
     super::super::simple::register_inline_module_exports(&name, exported_ops);
     Ok((
         rest,
@@ -1032,14 +1032,10 @@ pub fn class_decl_body_opt(input: &str, is_lexical: bool, anonymous: bool) -> PR
             _ => None,
         })
     });
-    // Record `is export` operator methods so `import ClassName` teaches the
-    // parser the new operator symbols (`method infix:<as> is export` makes `as`
-    // a usable infix in code parsed after the `import`).
-    // Its `is export` subs are importable as a module's are.
-    let mut exported_ops = super::export_scan::extract_exported_operator_methods(&body);
-    exported_ops.extend(super::export_scan::extract_exported_subs(&body));
-    if !exported_ops.is_empty() {
-        super::super::simple::register_inline_module_exports(&name, exported_ops);
+    // Its `is export` routines are importable as a module's are.
+    let exported = super::export_scan::extract_exported_subs(&body);
+    if !exported.is_empty() {
+        super::super::simple::register_inline_module_exports(&name, exported);
     }
 
     routine_trait::attach(&mut body, written);

@@ -223,75 +223,17 @@ impl Interpreter {
         func: Option<Value>,
         has_end: bool,
     ) -> Result<Value, RuntimeError> {
-        // A live (Supplier-backed) source has emitted nothing yet when
-        // `.first` is called, so its `values` snapshot is empty. Build the
-        // pipeline rakudo does instead (`self.grep(|c).head`, or
-        // `self.grep(|c).tail` for `:end`): a live grep stage, then a head(1)
-        // stage that emits the first match and is done -- or a tail(1) stage
-        // that emits the last one when the source is done (#11839).
-        if !attributes.contains_key("shared_on_demand")
-            && crate::runtime::native_methods::supplier_id_from_attrs(attributes).is_some()
-        {
-            let stage = if has_end { "tail" } else { "head" };
-            let grepped = match func {
-                Some(matcher) => self.make_live_transform_supply(
-                    attributes,
-                    matcher,
-                    crate::runtime::native_methods::TransformMode::Grep,
-                ),
-                None => None,
-            };
-            // Through the method dispatch, so a per-tap recipe grep stage
-            // (ADR-18443) meets the stage that knows it.
-            return match grepped {
-                Some(grepped) => self.call_method_with_values(grepped, stage, Vec::new()),
-                None => self.native_supply(attributes, stage, Vec::new()),
-            };
-        }
-        let source_values = if let Some(on_demand_cb) = attributes.get("on_demand_callback") {
-            let emitter = Value::make_instance(crate::sym!("Supplier"), {
-                let mut a = HashMap::new();
-                a.insert("done".to_string(), Value::FALSE);
-                a
-            });
-            self.async_state
-                .supply_emit_buffer
-                .push(EmitFrame::default());
-            let _ = self.call_sub_value(on_demand_cb.clone(), vec![emitter]);
-            self.async_state
-                .supply_emit_buffer
-                .pop()
-                .unwrap_or_default()
-                .values
-        } else {
-            attributes
-                .get("values")
-                .and_then(|v| {
-                    if let ValueView::Array(items, ..) = v.view() {
-                        Some(items.to_vec())
-                    } else {
-                        None
-                    }
-                })
-                .unwrap_or_default()
+        // The pipeline rakudo builds (`self.grep(|c).head`, or
+        // `self.grep(|c).tail` for `:end`): a grep stage, then a head(1) stage
+        // that emits the first match and is done -- or a tail(1) stage that
+        // emits the last one when the source is done (#11839). Nothing runs
+        // before a tap (#24166).
+        let source = Self::supply_from_attrs(attributes);
+        let source = match func {
+            Some(matcher) => self.call_method_with_values(source, "grep", vec![matcher])?,
+            None => source,
         };
-
-        let result_values = if let Some((_, value)) =
-            self.find_first_match_over_items(func, &source_values, has_end)?
-        {
-            vec![value]
-        } else {
-            Vec::new()
-        };
-
-        let mut attrs = HashMap::new();
-        attrs.insert("values".to_string(), Value::array(result_values));
-        attrs.insert("taps".to_string(), Value::array(Vec::new()));
-        attrs.insert(
-            "live".to_string(),
-            attributes.get("live").cloned().unwrap_or(Value::FALSE),
-        );
-        Ok(Value::make_instance(crate::sym!("Supply"), attrs))
+        self.call_method_with_values(source, if has_end { "tail" } else { "head" }, Vec::new())
     }
 
     /// `$n.polymod(@divisors)` — successive modular decomposition.

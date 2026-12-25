@@ -83,6 +83,36 @@ pub(crate) fn refuse_named_for_topic_block(
     }
 }
 
+/// The error of a second positional argument passed to a block without a
+/// written signature: its implicit one is `$_?`, whether the body reads `$_`
+/// or not. A block that reads `@_` takes them all.
+// Cost: O(a), a = arguments; O(1) for any other callee.
+fn refuse_surplus_for_topic_block(
+    data: &crate::value::SubData,
+    cc: &CompiledCode,
+    args: &[Value],
+) -> Result<(), RuntimeError> {
+    if args.len() < 2
+        || !data.is_bare_block
+        || data.empty_sig
+        || !data.params.is_empty()
+        || !data.param_defs.is_empty()
+        || cc.reads_args_array
+    {
+        return Ok(());
+    }
+    let given = args
+        .iter()
+        .filter(|arg| !matches!(arg.view(), ValueView::Pair(..)))
+        .count();
+    if given < 2 {
+        return Ok(());
+    }
+    Err(RuntimeError::new(
+        crate::runtime::types::arity_message::too_many_positionals(0, 1, given),
+    ))
+}
+
 impl Interpreter {
     fn restore_forced_outer_scalar_params(
         &mut self,
@@ -231,6 +261,7 @@ impl Interpreter {
         if site.written_call {
             refuse_named_for_topic_block(data, cc, &args)?;
         }
+        refuse_surplus_for_topic_block(data, cc, &args)?;
         // RAII (`PragmaGuard`, `todo/deep/panic-unwind-leaks-side-channel-call-state.md`):
         // restores pragma state on drop -- including on a Rust panic unwind
         // through `call_compiled_closure_with_topic` below -- rather than a

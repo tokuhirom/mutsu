@@ -153,6 +153,7 @@ impl OpCode {
             | OpCode::PublishExportStashVar { .. }
             | OpCode::ShareLazyArrayInit { .. }
             | OpCode::SetCallerVar { .. }
+            | OpCode::CallerVarCell { .. }
             | OpCode::SymbolicDerefStore(..)
             | OpCode::IndirectTypeLookupStore
             | OpCode::IndirectSymbolBind(..) => FrameOpClass::NameWrite,
@@ -321,8 +322,8 @@ impl OpCode {
             | OpCode::IntMod
             | OpCode::Gcd
             | OpCode::Lcm
-            | OpCode::InfixMin
-            | OpCode::InfixMax
+            | OpCode::InfixMin { .. }
+            | OpCode::InfixMax { .. }
             | OpCode::StringRepeat
             | OpCode::ListRepeat { .. }
             | OpCode::FunctionCompose

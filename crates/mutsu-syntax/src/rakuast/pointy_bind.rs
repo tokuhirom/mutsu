@@ -16,11 +16,8 @@ use crate::symbol::Symbol;
 /// independently of dynamic `$_`.
 pub fn pointy_topic_bind(pd: &ParamDef) -> Stmt {
     let binding = pointy_topic_bind_inner(pd);
-    // A pointy `given`/`with` parameter reads the new topic exactly once, when
-    // its synthetic declaration initializes. After that binding, the block's
-    // `$_` continues to refer to the enclosing topic. Mark the declaration so
-    // the compiler emits the matching `ExitPointyTopic` immediately after it, inside
-    // any `BlockLocalScope` that wraps the body.
+    // Such a block has no `$_` of its own: `$_` in it is the enclosing topic.
+    // The mark tells the compiler, whose `given` op then leaves `$_` alone.
     if pd.name != "_" {
         return crate::ast::var_marks::with_restore_pointy_given_topic(binding);
     }
@@ -30,10 +27,10 @@ pub fn pointy_topic_bind(pd: &ParamDef) -> Stmt {
 fn pointy_topic_bind_inner(pd: &ParamDef) -> Stmt {
     let unpacked = if super::for_capture::is_capture(pd) {
         // `given $x -> |c`: the capture holds the topic, `\($x)`.
-        let topic = Expr::Var("_".to_string());
+        let topic = Expr::GivenPointyTopic;
         Some(super::for_capture::capture_binds(pd, topic))
     } else if let Some(sub_params) = &pd.sub_signature {
-        let topic = Expr::Var("_".to_string());
+        let topic = Expr::GivenPointyTopic;
         // A destructuring parameter (`given $obj -> (:@list, |) { ... }`,
         // ASTQuery::Match) binds nothing under its own name: it unpacks the
         // topic into the sub-signature's lexicals. That unpack is the same
@@ -166,7 +163,7 @@ fn pointy_topic_bind_inner(pd: &ParamDef) -> Stmt {
             },
             anonymous: false,
             name: pd.name.clone(),
-            expr: Expr::Var("_".to_string()),
+            expr: Expr::GivenPointyTopic,
             type_constraint: pd.pointy_type_constraint().map(str::to_string),
             is_state: false,
             is_our: false,

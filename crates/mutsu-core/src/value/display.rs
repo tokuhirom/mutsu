@@ -1121,14 +1121,9 @@ impl Value {
             // objects stringify (and so `eq`) differently even with equal attributes.
             // A storage name (a lexical class's `K\0<id>`, a role pun's `R\0pun`)
             // shows its user-facing spelling, as `.^name` does.
-            // A grammar's cursor is a `Match`: its `Str` is the text matched.
-            ValueView::Instance {
-                class_name,
-                attributes,
-                id,
-            } => crate::value::match_view::live_cursor_text(&attributes).unwrap_or_else(|| {
+            ValueView::Instance { class_name, id, .. } => {
                 format!("{}<{}>", user_facing_type_name(class_name.as_str()), id)
-            }),
+            }
             ValueView::Junction { kind, values } => {
                 let kind_str = match kind {
                     JunctionKind::Any => "any",

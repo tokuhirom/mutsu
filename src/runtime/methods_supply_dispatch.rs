@@ -494,42 +494,15 @@ impl Interpreter {
         ) {
             return Ok(live);
         }
-        // On-demand source: the mapped supply taps it per tap of its own
-        // (see `native_methods::supply_derive`).
-        // A `head(N)` stage over a channel-backed source (`Supply.interval`)
-        // keeps its limit in `head_limit` and only counts at tap time, so a
-        // transform stacked on it taps that stage instead of snapshotting it.
-        if Self::source_is_tapped_per_tap(attributes) {
-            return Ok(Self::make_on_demand_derived_supply(
-                target.clone(),
-                crate::runtime::native_methods::TransformMode::Map,
-                mapper,
-            ));
-        }
-        let source_values = self.supply_list_values(attributes, true)?;
-
-        let mut mapped_values = Vec::with_capacity(source_values.len());
-        let mut quit = None;
-        for value in source_values {
-            let mapped = self.with_catch_marker(|this| {
-                this.call_supply_callback(mapper.clone(), vec![value])
-            });
-            match mapped {
-                Ok(mapped) => mapped_values.push(mapped),
-                Err(e) => {
-                    quit = Some(supply_stage_quit_reason(e)?);
-                    break;
-                }
-            }
-        }
-        Ok(static_supply_from_stage(
-            mapped_values,
-            attributes,
-            quit,
+        // Any other source, a finite one too: the mapped supply taps it, and
+        // runs the mapper, per tap of its own (see
+        // `native_methods::supply_derive`).
+        Ok(Self::make_on_demand_derived_supply(
+            target.clone(),
+            crate::runtime::native_methods::TransformMode::Map,
+            mapper,
         ))
     }
-
-
 
     /// If `attributes` describes a live (Supplier-backed) supply, register a
     /// `grep`/`map` transform tap on it and return a new live derived Supply
@@ -664,25 +637,8 @@ impl Interpreter {
             reduce_attrs.insert("live".to_string(), Value::FALSE);
             return Ok(Value::make_instance(crate::sym!("Supply"), reduce_attrs));
         }
-        // An on-demand or channel-backed source (`Proc::Async` output) emits
-        // only once tapped: fold per tap of the reduced supply.
-        if attributes.contains_key("on_demand_callback")
-            || Self::is_channel_backed_source(attributes)
-        {
-            return Ok(Self::make_on_demand_reduce_supply(target, callable));
-        }
-        let items = self.supply_list_values(attributes, true)?;
-        let reduced = self.reduce_items(callable, items)?;
-        let values = if reduced.is_nil() {
-            Vec::new()
-        } else {
-            vec![reduced]
-        };
-        let mut reduce_attrs = HashMap::new();
-        reduce_attrs.insert("values".to_string(), Value::array(values));
-        reduce_attrs.insert("taps".to_string(), Value::array(Vec::new()));
-        reduce_attrs.insert("live".to_string(), Value::FALSE);
-        Ok(Value::make_instance(crate::sym!("Supply"), reduce_attrs))
+        // Any other source is folded per tap of the reduced supply.
+        Ok(Self::make_on_demand_reduce_supply(target, callable))
     }
 
     /// Handle a `grep`/`map`/`do` transform tap emission on a live supply: run

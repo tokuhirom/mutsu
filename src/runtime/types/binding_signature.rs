@@ -1220,7 +1220,7 @@ impl Interpreter {
             });
         if !skip_at_underscore {
             self.env
-                .insert_sym(args_key, Value::array(plain_args.clone()));
+                .insert_sym(args_key, Value::real_array(plain_args.clone()));
         }
         // Single-argument rule: when exactly one positional arg is a Seq/List
         // and the function expects multiple positional params, flatten the Seq/List
@@ -1641,7 +1641,7 @@ impl Interpreter {
             if owns_args_array {
                 self.env.insert_sym(
                     crate::symbol::wk::positional_slurpy(),
-                    Value::array(if bare_args.positional {
+                    Value::real_array(if bare_args.positional {
                         positional_args[positional_idx..]
                             .iter()
                             .cloned()
@@ -1941,7 +1941,9 @@ impl Interpreter {
                                 }
                             }
                             ValueView::Slip(arr) => arr.to_vec(),
-                            ValueView::Seq(arr) => arr.to_vec(),
+                            ValueView::Seq(arr)
+                            | ValueView::HyperSeq(arr)
+                            | ValueView::RaceSeq(arr) => arr.to_vec(),
                             ValueView::Range(..)
                             | ValueView::RangeExcl(..)
                             | ValueView::RangeExclStart(..)
@@ -2660,6 +2662,8 @@ impl Interpreter {
                             | ValueView::RangeExclBoth(..)
                             | ValueView::GenericRange { .. }
                             | ValueView::Seq(..)
+                            | ValueView::HyperSeq(..)
+                            | ValueView::RaceSeq(..)
                             | ValueView::Slip(..) => {
                                 flatten_into_slurpy(std::slice::from_ref(&arg), &mut items);
                             }

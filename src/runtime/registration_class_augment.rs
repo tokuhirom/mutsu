@@ -1608,23 +1608,13 @@ impl Interpreter {
                 {
                     Some(regex_owner)
                 }
-                // A multi `sub` registers where the composer can reach it, as
-                // before. An exported plain one does not: it is the role
-                // body's routine, and the twin in
-                // `run_composed_role_deferred_body_inner` runs it in the role's
-                // package too. Re-declared in the composer's package, the
-                // copy shadowed the importer's own import of it and read the
-                // role body's lexicals (`my constant %D`) under the composer's
-                // package, where they are not (#18106).
-                crate::opcode::DeferredBodyOpKind::Plain
-                    if matches!(op.raw, Stmt::SubDecl { multi: true, .. }) =>
-                {
-                    None
-                }
                 // Every other body statement runs in the role's package: its
-                // own plain `sub`s are registered there at declaration, and a
-                // statement that calls one finds it there -- see the twin in
-                // `run_composed_role_deferred_body` (#13645).
+                // own `sub`s and `multi`s are registered there at declaration,
+                // and a statement that calls one finds it there -- see the twin
+                // in `run_composed_role_deferred_body` (#13645). Declared again
+                // in the composer's package, a copy would shadow the importer's
+                // own import of it (#18106), or join another role's family
+                // there (#24148).
                 crate::opcode::DeferredBodyOpKind::Plain
                 | crate::opcode::DeferredBodyOpKind::Begin => Some(type_owner),
             };
