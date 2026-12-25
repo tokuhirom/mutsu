@@ -56,7 +56,8 @@ pub(super) fn kernels_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     crate::jit_flag::jit_enabled()
         && *ENABLED.get_or_init(|| {
-            !matches!(std::env::var("MUTSU_KERNEL").ok().as_deref(), Some(v)
+            !crate::opcode::frame_needs::full_frames()
+                && !matches!(std::env::var("MUTSU_KERNEL").ok().as_deref(), Some(v)
                 if v == "0" || v.eq_ignore_ascii_case("off"))
         })
         && !crate::vm::vm_poll::profiler_armed()

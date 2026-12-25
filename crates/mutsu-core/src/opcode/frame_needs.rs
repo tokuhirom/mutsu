@@ -177,6 +177,19 @@ impl FrameNeedsMemo {
     }
 }
 
+/// `MUTSU_CALL_FRAME=full` (ADR-23784 D6): every call of a routine binds and
+/// runs with all the steps of the general frame, so `t/` run with it and
+/// without it compares the short paths with the general one. Kernels, the
+/// specializing tier and TRIR bodies, which run a call without that frame, are
+/// off with it. Methods and closures have call paths of their own and are not
+/// covered.
+// Cost: O(1) after the first call.
+#[inline]
+pub fn full_frames() -> bool {
+    static FULL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *FULL.get_or_init(|| std::env::var("MUTSU_CALL_FRAME").is_ok_and(|v| v == "full"))
+}
+
 impl CompiledCode {
     /// What this body needs from its frame. Asked at run time only: the
     /// compiler is still filling the fields it reads.
