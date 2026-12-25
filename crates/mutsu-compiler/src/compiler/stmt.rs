@@ -4453,9 +4453,12 @@ impl Compiler {
                 body,
                 lexicals,
                 our_names,
+                constants,
                 decl,
             } => {
-                self.compile_package_runtime_body(*name, body, lexicals, our_names, *decl);
+                self.compile_package_runtime_body(
+                    *name, body, lexicals, our_names, constants, *decl,
+                );
             }
 
             // ADR-0048 Phase 2: no phaser body takes a signature in raku

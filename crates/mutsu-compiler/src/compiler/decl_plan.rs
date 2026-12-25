@@ -40,13 +40,8 @@ impl Compiler {
         // A constant visible at the declaration is known to its chunks, as it
         // is to a sub body (`inherit_fold_ctx`): a hoisted registration runs
         // a chunk before the mainline has stored the constant (#21992).
-        chunk_compiler.outer_constant_values = self
-            .outer_constant_values
-            .iter()
-            .chain(self.constant_values.iter())
-            .filter(|(name, _)| !self.type_body_constants.contains(name.as_str()))
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect();
+        chunk_compiler.outer_constant_values = self.visible_constant_values();
+        chunk_compiler.type_body_constants = std::sync::Arc::clone(&self.type_body_constants);
         chunk_compiler.is_routine = self.is_routine;
         chunk_compiler.lexically_in_routine = self.lexically_in_routine;
         chunk_compiler.in_closure_body = self.in_closure_body;
@@ -364,9 +359,12 @@ impl Compiler {
         };
         let name_chunk = name_expr.as_ref().map(|e| self.compile_decl_expr(e));
         let trait_args = self.compile_decl_trait_args(custom_traits);
-        let saved_constants = std::mem::replace(
-            &mut self.type_body_constants,
-            Self::package_body_constant_names(body),
+        let saved_constants = self.enter_type_body_constants(
+            body,
+            name_expr
+                .is_none()
+                .then(|| self.declared_type_name(&name.resolve(), self.decl_name_is_prequalified()))
+                .as_deref(),
         );
         let attr_decls = self.compile_class_attr_decls(body);
         self.bubble_attr_decl_captures(&attr_decls);
@@ -1074,10 +1072,7 @@ impl Compiler {
             panic!("add_role_decl_plan expects RoleDecl");
         };
         let trait_args = self.compile_decl_trait_args(custom_traits);
-        let saved_constants = std::mem::replace(
-            &mut self.type_body_constants,
-            Self::package_body_constant_names(body),
-        );
+        let saved_constants = self.enter_type_body_constants(body, None);
         let attr_decls = self.compile_role_attr_decls(body);
         self.type_body_constants = saved_constants;
         self.bubble_attr_decl_captures(&attr_decls);
