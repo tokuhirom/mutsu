@@ -52,7 +52,15 @@ impl Interpreter {
                     // the parametrized name followed by the base type's
                     // catalog chain, just as the registry and receiver
                     // classifier already model it.
+                    // `L[Int]` of a class `L is Array`: the chain of `L`.
                     if let Some((base, _)) = class_name.split_once('[')
+                        && class_name.ends_with(']')
+                        && self.types.registry().classes.contains_key(base)
+                    {
+                        std::iter::once(class_name.clone())
+                            .chain(self.types.class_mro(base).iter().map(|s| s.resolve()))
+                            .collect()
+                    } else if let Some((base, _)) = class_name.split_once('[')
                         && class_name.ends_with(']')
                         && let Some(info) = crate::builtin_types::catalog::builtin_type_info(base)
                     {

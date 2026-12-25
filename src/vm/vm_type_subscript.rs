@@ -43,6 +43,27 @@ pub(super) fn multi_dim_type_object_error(name: Symbol, dims: usize) -> RuntimeE
     )
 }
 
+/// Whether no item of the container `list` is in a `Scalar`: what a List, a
+/// Map or a Capture was made from, and the values a slurpy parameter took.
+// Cost: O(k), k = items.
+fn holds_bare_items(list: &Value) -> bool {
+    let is_cell = |item: &Value| item.is_container_ref();
+    match list.view() {
+        ValueView::Array(items, kind) if kind.is_immutable_list() => !items.iter().any(is_cell),
+        ValueView::Array(items, _) => {
+            items.iter().next().is_some() && items.iter().all(Value::is_immutable_element)
+        }
+        ValueView::Hash(items) => {
+            (items.bare_values || items.declared_type.as_deref() == Some("Map"))
+                && !items.values().any(is_cell)
+        }
+        ValueView::Capture { positional, named } => {
+            !positional.iter().chain(named.values()).any(is_cell)
+        }
+        _ => false,
+    }
+}
+
 impl Interpreter {
     /// Stack: `[target, index] -> [target, index]`, or `[(type,), 0]` when
     /// `target` is a type object: the subscript op that follows, whichever
@@ -159,24 +180,20 @@ impl Interpreter {
                         || self.name_is_readonly_binding_for(name, None)
                 })
             }
-            // An item of a List or a Map in a variable, unless it is a
-            // variable's container (`my $l = ($x, 1)`).
+            // An item of a List, a Map, a Capture or slurped arguments in a
+            // variable, unless it is a variable's container (`($x, 1)`).
             Some(OpCode::Index { .. } | OpCode::IndexInvocantRef { .. }) => {
-                let Some(OpCode::GetLocal(slot) | OpCode::GetLocalDeferred(slot)) =
-                    at.checked_sub(2).and_then(|at| code.ops.get(at))
-                else {
-                    return false;
-                };
-                let Some(list) = self.locals.get(*slot as usize) else {
-                    return false;
-                };
-                let is_cell = |item: &Value| matches!(item.view(), ValueView::ContainerRef(_));
-                match list.deref_container().view() {
-                    ValueView::Array(items, kind) => {
-                        kind.is_immutable_list() && !items.iter().any(is_cell)
+                let list = match at.checked_sub(2).and_then(|at| code.ops.get(at)) {
+                    Some(OpCode::GetLocal(slot) | OpCode::GetLocalDeferred(slot)) => {
+                        self.locals.get(*slot as usize).map(Value::deref_container)
                     }
-                    _ => false,
-                }
+                    Some(OpCode::GetArrayVar(name)) => self
+                        .env()
+                        .get_sym(code.const_sym(*name))
+                        .map(Value::deref_container),
+                    _ => None,
+                };
+                list.is_some_and(|list| holds_bare_items(&list))
             }
             _ => false,
         }
@@ -221,16 +238,52 @@ impl Interpreter {
 
     /// The missing element of a container that holds the type object `ty`:
     /// `Any`, or what a typed array starts its elements as.
-    // Cost: O(n), n = length of the type's name.
+    // Cost: O(n + c), n = length of the type's name, c = its parent classes.
     fn missing_element_of_type(&self, ty: &Value) -> Value {
+        self.missing_item_of_type(ty, "Array")
+    }
+
+    /// The value of a key a container that holds the type object `ty` lacks:
+    /// `Any`, or what a typed hash starts its values as.
+    // Cost: as `missing_element_of_type`.
+    pub(super) fn missing_value_of_type(&self, ty: &Value) -> Value {
+        self.missing_item_of_type(ty, "Hash")
+    }
+
+    /// The type argument of the container type `base` that `ty` is or inherits
+    /// from, as written (`Hash[Int:D]<a>` is `Int:D`), else `Any`.
+    // Cost: O(n + c), n = length of the type's name, c = its parent classes.
+    fn missing_item_of_type(&self, ty: &Value, base: &str) -> Value {
+        let Some(item) = ty
+            .package_symbol()
+            .and_then(|name| self.type_arguments_of(name.as_str(), base))
+            .and_then(|args| {
+                crate::runtime::split_balanced_comma_list(&args)
+                    .first()
+                    .map(|item| item.trim().to_string())
+            })
+        else {
+            return Value::package(crate::symbol::wk::any());
+        };
+        let bare = crate::type_smiley::strip_type_smiley(&item);
+        if bare.len() < item.len() {
+            return Value::package(Symbol::intern(&item));
+        }
+        self.nominal_element_type_object(&item)
+    }
+
+    /// The value of a key a container that holds the type object `ty` lacks:
+    /// `Any`, or what a typed hash starts its values as.
+    // Cost: O(n), n = length of the type's name.
+    pub(super) fn missing_value_of_type(&self, ty: &Value) -> Value {
         if let Some(name) = ty.package_symbol()
-            && let Some(element) = name
+            && let Some(params) = name
                 .as_str()
-                .strip_prefix("Array[")
+                .strip_prefix("Hash[")
                 .and_then(|rest| rest.strip_suffix(']'))
-            && !element.contains(',')
+            && let Some(value) = crate::runtime::split_balanced_comma_list(params).first()
         {
-            return self.nominal_element_type_object(element);
+            return self.nominal_element_type_object(value.trim());
         }
         Value::package(crate::symbol::wk::any())
     }
@@ -294,7 +347,7 @@ impl Interpreter {
             }
         };
         Ok(match (source, position) {
-            (_, i) if i < 0 => crate::vm::vm_var_index_ops::make_out_of_range_failure(i),
+            (_, i) if i < 0 => crate::vm::vm_var_index_ops::make_scalar_effective_index_failure(i),
             (TypeObjectSource::Container, _) => self.missing_element_of_type(target),
             (TypeObjectSource::Value, 0) => target.clone(),
             (TypeObjectSource::Value, i) => {

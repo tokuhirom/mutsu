@@ -1950,17 +1950,9 @@ impl Interpreter {
                 if is_rebind
                     && bind_source.is_none()
                     && crate::env::closure_meta_keys_possible()
-                    && let Some(alias) = self.env().get_sym(alias_key).filter(|v| !v.is_nil())
+                    && self.env().get_sym(alias_key).is_some_and(|v| !v.is_nil())
                 {
-                    // The alias of a twigil-less `has $x` stays: the name IS the
-                    // attribute, and binding it to a value binds the attribute
-                    // (#18356), which the alias walk below seats.
-                    let attr_alias = self.threads.sigilless_attrs_active
-                        && matches!(alias.view(), ValueView::Str(target)
-                            if Self::attr_twigil_base(target.as_str()).is_some());
-                    if !attr_alias {
-                        self.env_mut().insert_sym(alias_key, Value::NIL);
-                    }
+                    self.env_mut().insert_sym(alias_key, Value::NIL);
                 }
                 if let Some(source_name) = bind_source.as_ref() {
                     let mut resolved_source = source_name.clone();
@@ -2164,21 +2156,6 @@ impl Interpreter {
                         if !source_is_unit_lexical {
                             self.env_mut()
                                 .insert(resolved_source.clone(), container.clone());
-                        }
-                        // If the target is an attribute alias (`has $x` makes `x`
-                        // an alias for `!x`), the attribute is bound too: seat
-                        // the container in `self` now, as `$!x := $var` does
-                        // (#18356). Check via the reverse alias:
-                        // `__mutsu_sigilless_alias::!x` → `"x"`.
-                        if self.threads.sigilless_attrs_active {
-                            let priv_key = format!("!{name}");
-                            let reverse_key = crate::runtime::sigilless_alias_key(&priv_key);
-                            if let Some(reverse_val) = self.env().get_sym(reverse_key).cloned()
-                                && let ValueView::Str(target) = reverse_val.view()
-                                && target.as_str() == name
-                            {
-                                self.bind_self_attr_through_alias(&priv_key, container.clone());
-                            }
                         }
                         // When rebinding to a new source, the old alias target
                         // keeps its existing value/ContainerRef — we only break

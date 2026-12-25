@@ -1,7 +1,7 @@
 //! Declaration-metadata types for the class/role/method object model —
 //! `ClassDef`/`RoleDef`/`RoleCandidateDef`/`SubsetDef`/`MethodDef` and the
 //! dispatch-frame helpers (`MethodDispatchFrame`/`WrapDispatchFrame`,
-//! `ProtoMethodCtx`, `SquishIteratorMeta`).
+//! `ProtoMethodCtx`).
 //!
 //! Extracted verbatim from `runtime/mod.rs` (2026-07-21 hygiene re-slim).
 //! Previously module-private structs/fields are widened to `pub(crate)` so the
@@ -15,12 +15,6 @@ use crate::value::Value;
 use crate::value::ValueMap;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-
-/// The attribute name behind an alias variable's name: `@a` -> `a`.
-// Cost: O(1).
-pub(crate) fn alias_attribute_bare(var: &str) -> &str {
-    var.strip_prefix(['@', '%']).unwrap_or(var)
-}
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct ClassDef {
@@ -36,11 +30,6 @@ pub(crate) struct ClassDef {
     /// to the member (`runtime::cstruct_layout`). Empty for every ordinary
     /// class.
     pub(crate) embedded_attributes: HashSet<String>,
-    /// Attributes declared with no twigil (`has $x`, `has @a`, `has %h`), by
-    /// the name of the variable that aliases the attribute inside class
-    /// methods: `x` for `$!x`, `@a` for `@!a`, `%h` for `%!h`. Always
-    /// empty: the frontend spells such a variable as the attribute.
-    pub(crate) alias_attributes: HashSet<String>,
     pub(crate) native_methods: HashSet<String>,
     pub(crate) mro: std::sync::Arc<[crate::symbol::Symbol]>,
     /// Attribute var names (e.g. "!foo") that have `handles *` wildcard delegation.
@@ -685,17 +674,6 @@ pub(crate) struct WrapDispatchFrame {
     pub(crate) arg_sources: Option<Vec<Option<String>>>,
     /// ADR-0019 E9b-0: see `MethodDispatchFrame::dispatch_token`.
     pub(crate) dispatch_token: u64,
-}
-
-#[derive(Debug, Clone)]
-pub(crate) struct SquishIteratorMeta {
-    /// Keeps the table's address key from naming a different, newer `Seq`.
-    pub(crate) life: crate::value::seq_body::SeqLife,
-    pub(crate) source_items: Vec<Value>,
-    pub(crate) as_func: Option<Value>,
-    pub(crate) with_func: Option<Value>,
-    pub(crate) revert_values: ValueMap,
-    pub(crate) revert_remove: Vec<String>,
 }
 
 impl crate::value::signature::SubsetBases for crate::runtime::Interpreter {

@@ -20,7 +20,7 @@
 //!
 //! * the plan is lean and has neither a container parameter, a `*%h` nor a
 //!   private method, so the replay's per-call checks before the kernel are
-//!   `has_alias_meta`, `slot_frame_entry_ok` and `lean_args_ok`, all re-asked
+//!   `slot_frame_entry_ok` and `lean_args_ok`, both re-asked
 //!   here;
 //! * every argument is a plain instance of exactly the class its plan key
 //!   names (the replay's own key comparison for such arguments), so no
@@ -108,12 +108,11 @@ impl Interpreter {
         }
         let target_idx = self.stack.len().checked_sub(arity + 1)?;
         let (target, args) = self.stack.get(target_idx..)?.split_first()?;
-        let crate::value::InstancePeek { attributes, .. } = target.as_instance()?;
+        target.as_instance()?;
         if !args
             .iter()
             .zip(arg_keys)
             .all(|(arg, key)| direct_arg_keyed(arg, *key))
-            || super::vm_method_call_attrs::CallAttrs::Cell(&attributes).has_alias_meta()
         {
             return None;
         }
@@ -265,10 +264,8 @@ impl Interpreter {
         {
             return None;
         }
-        let crate::value::InstancePeek { attributes, .. } = target.as_instance()?;
-        if super::vm_method_call_attrs::CallAttrs::Cell(&attributes).has_alias_meta()
-            || !self.slot_frame_entry_ok(&plan.slot_atomic_names)
-            || !self.lean_args_ok(&plan.def, args)
+        target.as_instance()?;
+        if !self.slot_frame_entry_ok(&plan.slot_atomic_names) || !self.lean_args_ok(&plan.def, args)
         {
             return None;
         }

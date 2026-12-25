@@ -28,7 +28,12 @@ pub(super) fn has_light_named_slurpy(cf: &CompiledFunction) -> bool {
 /// tell which named arguments are variables a `*%o` would hold on to.
 // Cost: as that function.
 pub(super) fn multi_named_light_shape(cf: &CompiledFunction, name: &str) -> bool {
-    !has_light_named_slurpy(cf) && super::vm_call_eligibility::is_light_call_eligible(cf, name)
+    !has_light_named_slurpy(cf)
+        && super::vm_call_eligibility::is_light_call_eligible(
+            cf,
+            name,
+            super::vm_call_eligibility::LightBindTrust::None,
+        )
 }
 
 /// The named arguments of a call that no parameter but a `*%o` takes, in

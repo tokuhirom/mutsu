@@ -472,8 +472,9 @@ fn method_gather_read(target: &Value, method: &str) -> GatherRead {
         }
         // `Supply.from-list` pulls the gather itself, so that a gather that
         // dies quits the supply; `polymod` pulls only the divisors the
-        // decomposition reaches, leaving the Seq readable.
-        "push" | "unshift" | "from-list" | "polymod" => GatherRead::Pass,
+        // decomposition reaches, leaving the Seq readable, and `rotor` the
+        // sizes of the lists it makes.
+        "push" | "unshift" | "from-list" | "polymod" | "rotor" => GatherRead::Pass,
         "new" | "append" | "prepend" => GatherRead::Consume,
         _ => GatherRead::Cache,
     }

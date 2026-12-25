@@ -27,12 +27,12 @@ pub fn named_fast_fill(pd: &crate::ast::ParamDef) -> Option<Option<crate::value:
         if pd.default.is_some() {
             return None;
         }
-        NamedFast::of_param_in(pd, true, true, true)?;
+        NamedFast::of_param_in(pd, true, true, true, true)?;
         return Some(None);
     }
     // `is copy` is the light plan's to bind (its own container), so it does
     // not keep a parameter off it here.
-    let plan = NamedFast::of_param_in(pd, false, true, true)?;
+    let plan = NamedFast::of_param_in(pd, false, true, true, true)?;
     // A coercion binds only a value that needs none. An omitted one is served
     // by its default: a constant, an earlier parameter's value, or what the
     // prologue evaluates and coerces.
@@ -101,20 +101,22 @@ impl NamedFast {
     /// a constant default is a value no store can reach through it.
     // Cost: O(t), t = traits.
     pub fn of_method_param(pd: &crate::ast::ParamDef) -> Option<Self> {
-        Self::of_param_in(pd, false, true, false)
+        Self::of_param_in(pd, false, true, false, false)
     }
 
     /// The plan for a plain named scalar, also admitting a named alias's outer
     /// parameter (`:degree(:$d)`) when `rename_ok`: its sub-signature is a
     /// rename the light named-call plan binds itself; and an `is copy`
     /// parameter when `copy_ok`, and a coercion to a core scalar type when
-    /// `coerce_ok` (the caller then admits only values of the target type).
+    /// `coerce_ok` (the caller then admits only values of the target type), and
+    /// one with a `where` clause when `where_ok` (the caller then runs it).
     // Cost: O(t), t = traits.
     fn of_param_in(
         pd: &crate::ast::ParamDef,
         rename_ok: bool,
         copy_ok: bool,
         coerce_ok: bool,
+        where_ok: bool,
     ) -> Option<Self> {
         use crate::opcode::{CompiledFunction, FastParamCheck};
         if !pd.named
@@ -129,7 +131,7 @@ impl NamedFast {
             || pd.sigilless
             || pd.is_invocant
             || (pd.required && pd.default.is_some())
-            || pd.where_constraint.is_some()
+            || (pd.where_constraint.is_some() && !where_ok)
             || (pd.sub_signature.is_some() && !(rename_ok && pd.named_alias))
             || pd.outer_sub_signature.is_some()
             || pd.code_signature.is_some()
