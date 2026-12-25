@@ -31,7 +31,7 @@ impl Interpreter {
         let attrs = attributes.as_map();
         let mut rendered = format!("{}{}", " ".repeat(level), class_name.resolve());
         let mut pairs = Vec::new();
-        for name in ["config", "name", "level", "caption", "type", "term"] {
+        for name in ["caption", "config", "level", "name", "term", "type"] {
             let Some(value) = attrs.get(name) else {
                 continue;
             };
@@ -40,7 +40,11 @@ impl Interpreter {
             }
             let value =
                 if value.as_list_items().is_some() || matches!(value.view(), ValueView::Hash(..)) {
-                    crate::builtins::methods_0arg::raku_repr::raku_value(value)
+                    // Rakudo reads it from an attribute, which itemizes it.
+                    format!(
+                        "${}",
+                        crate::builtins::methods_0arg::raku_repr::raku_value(value)
+                    )
                 } else {
                     value.to_string_value()
                 };
@@ -54,14 +58,15 @@ impl Interpreter {
             rendered.push_str(&format!("{{{}}}", pairs.join(", ")));
         }
         let is_table = class_name.as_str() == "Pod::Block::Table";
+        rendered.push('\n');
         if let Some(contents) = attrs.get("contents").and_then(Value::as_list_items) {
             for content in contents {
-                rendered.push('\n');
                 if self.types.is_pod_block_instance(content) {
                     rendered.push_str(&self.pod_gist(content, level + 2));
                 } else {
                     let text = if is_table && content.as_list_items().is_some() {
-                        crate::builtins::methods_0arg::raku_repr::raku_value(content)
+                        let row = crate::builtins::methods_0arg::raku_repr::raku_value(content);
+                        row.strip_prefix('$').map_or(row.clone(), str::to_string)
                     } else {
                         content.to_string_value()
                     };
@@ -73,6 +78,7 @@ impl Interpreter {
                             .collect::<Vec<_>>()
                             .join("\n"),
                     );
+                    rendered.push('\n');
                 }
             }
         }
