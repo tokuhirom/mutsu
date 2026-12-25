@@ -1017,7 +1017,7 @@ impl Interpreter {
                         && !captured_lexical_types.iter().any(|(ty, _)| ty == *sym)
                         && !outer_lexical_slots.iter().any(|(outer, _)| outer == *sym)
                 })
-                .filter_map(|sym| Some((*sym, self.eval_caller_capture(code, *sym)?)))
+                .filter_map(|sym| Some((*sym, self.eval_caller_capture(code, *sym, Some(owner))?)))
                 .collect();
             capture_syms.retain(|sym| {
                 captured_type_aliases.contains(sym)

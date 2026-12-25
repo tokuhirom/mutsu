@@ -3,7 +3,7 @@ use Test;
 # A routine an `EVAL`'d string declares closes over the variables around the
 # `EVAL`, also in a closure that the mainline calls (#24184).
 
-plan 23;
+plan 34;
 
 my $x = 3;
 my &read = -> $s { my $x = 5; EVAL q[sub m { $x }; m] };
@@ -71,3 +71,30 @@ my &kept = -> $v { EVAL 'my $x = 5; my class P4 { our sub get { $x } }; P4::get(
 is kept(1), 5, 'in a closure held in a variable';
 is (1..3).map(-> $n { call(-> $v { EVAL 'my $x = $n; my class P5 { our sub get { $x } }; P5::get()' }) }), (1, 2, 3),
     'each run has its own variable';
+
+# What the package a routine of the string is written in declares itself is
+# nearer than a variable around the `EVAL`.
+is call({ my $x = 5; EVAL 'my class O1 { my $x = 7; method m { $x } }; O1.m' }), 7, "a class's own variable";
+is-deeply call({ my @x = 5; EVAL 'my class O2 { my @x = 7; method m { @x } }; O2.m' }), [7], 'and an array';
+is call({ my $x = 5; EVAL 'my role O3 { my $x = 7; method m { $x } }; my class O4 does O3 { }; O4.m' }), 7,
+    "a role's own variable";
+is call({ my \x = 5; EVAL 'my role O5 { my \x = 7; method m { x } }; my class O6 does O5 { }; O6.m' }), 7,
+    'and one without a sigil';
+is call({ my $n = 5; EVAL 'my role O7[$n] { sub f { $n }; method m { f } }; my class A does O7[1] { }; my class B does O7[2] { }; A.m ~ B.m' }),
+    '12', "a role's parameter, read by its sub";
+is call({ my $x = 5; EVAL 'my role O8[$n] { sub f { $x + $n }; method m { f } }; my class A does O8[1] { }; my class B does O8[2] { }; A.m ~ B.m' }),
+    '67', 'beside a variable of the caller';
+is call({ my $x = 5; EVAL 'my role O10[:$x] { method m { $x } }; my class A does O10[:x(3)] { }; A.m' }), 3,
+    'a named parameter';
+is EVAL('class O11 { my $iv = 1; method v { $iv }; my role R[\n] { my $iv = n * 2; method v { $iv } }; method mk($n) { self but R[$n] } }; O11.new.mk(5).v ~ O11.new.v'),
+    '101', 'a role in a class, both with the variable';
+
+class Around {
+    my $x = 1;
+    method near-sub { my $x = 5; EVAL 'sub near { $x }; near' }
+    method near-class { my $x = 5; EVAL 'my class Q { method f { $x } }; Q.f' }
+    method far-class { EVAL 'my class Q { method f { $x } }; Q.f' }
+}
+is Around.near-sub, 5, "the caller's variable is nearer than its class's, to a sub";
+is Around.near-class, 5, 'to a method';
+is Around.far-class, 1, "the class's, when the caller has none";
