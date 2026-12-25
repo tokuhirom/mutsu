@@ -24,8 +24,8 @@
 //! intrinsic declines (a wrong argument count, a callback, a return check).
 
 use super::*;
-use crate::value::routine_cell::DO_BODY_HANDLE;
 use crate::runtime::dispatch_key;
+use crate::value::routine_cell::DO_BODY_HANDLE;
 
 /// The first site payload that names a native routine; those below it are the
 /// builtin routes of `vm_native_call_site.rs`.
