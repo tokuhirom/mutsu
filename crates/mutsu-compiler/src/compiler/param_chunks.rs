@@ -102,6 +102,18 @@ impl Compiler {
             .flatten()
     }
 
+    /// The registered name of the type of a package that the bare word `name`
+    /// names in this scope (`CompiledCode::package_type_words`). A `my` type is
+    /// found by the bindings of its scope.
+    // Cost: O(s), s = scope frames.
+    pub(super) fn package_type_word(&self, name: &str) -> Option<String> {
+        self.written_param_type(name)
+            .filter(|registered| {
+                !registered.contains('\u{0}') && crate::qualified::is_qualified_str(registered)
+            })
+            .map(str::to_string)
+    }
+
     /// [`Self::written_param_type`] for a routine's return type
     /// (`CompiledCode::return_written_type`). Ask the compiler of the scope
     /// that declares the routine.

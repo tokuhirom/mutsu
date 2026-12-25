@@ -8659,6 +8659,11 @@ pub struct CompiledCode {
     /// declaration: as `ParamCode::written_type`, for the return type
     /// (#23111). `None` for every other chunk.
     pub return_written_type: Option<String>,
+    /// The type a bare word of this chunk names where it is written, by the
+    /// index of the word's constant, for a type the unit declares in a package:
+    /// `R` in `unit module M; class R { }` is `M::R`, whatever `R` the program
+    /// around the running call declares (#24231).
+    pub package_type_words: Vec<(u32, String)>,
     /// ADR-21102 §2.2-§2.3 for a METHOD body whose
     /// [`Self::return_spec_capture_free`] is set: its resolved return spec
     /// and the instance memo's type key, for one owner and registry
@@ -10813,6 +10818,7 @@ impl CompiledCode {
             lexically_in_routine: false,
             method_fatal_pragma: false,
             return_written_type: None,
+            package_type_words: Vec::new(),
             return_spec_capture_free: false,
             return_spec_cache: Default::default(),
             param_types_capture_free: false,
@@ -16805,6 +16811,32 @@ impl CompiledCode {
         self.push_const_sym(&value);
         self.constants.push(value);
         idx
+    }
+
+    /// The constant of the bare word `name` that names the package's type
+    /// `registered` ([`Self::package_type_words`]).
+    // Cost: O(w), w = such words of the chunk.
+    pub fn add_package_type_word(&mut self, name: &str, registered: &str) -> u32 {
+        let known = self
+            .package_type_words
+            .iter()
+            .find(|(_, own)| own == registered);
+        if let Some((idx, _)) = known {
+            return *idx;
+        }
+        let idx = self.add_unshared_constant(Value::str(name.to_string()));
+        self.package_type_words.push((idx, registered.to_string()));
+        idx
+    }
+
+    /// The package's type the bare word of the constant `name_idx` names.
+    // Cost: O(w), w = such words of the chunk.
+    pub fn package_type_word(&self, name_idx: u32) -> Option<&str> {
+        let (_, registered) = self
+            .package_type_words
+            .iter()
+            .find(|(idx, _)| *idx == name_idx)?;
+        Some(registered)
     }
 
     /// Extend `const_syms` for a constant about to be appended, so the table

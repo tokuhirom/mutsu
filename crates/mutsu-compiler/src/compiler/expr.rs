@@ -724,6 +724,9 @@ impl Compiler {
                     // (`my $bar = 3; sub f { bar }`).
                     let name_idx = self.code.add_constant(Value::str(name.clone()));
                     self.emit_bare_word_over_scalar(name_idx);
+                } else if let Some(registered) = self.package_type_word(name) {
+                    let name_idx = self.code.add_package_type_word(name, &registered);
+                    self.emit_bare_word(name_idx);
                 } else {
                     let name_idx = self.code.add_constant(Value::str(name.clone()));
                     // A bare `g` naming a routine a block-scoped `use` bound is

@@ -42,6 +42,7 @@ pub fn qualify_program(stmts: &mut [Stmt]) {
         scopes: Vec::new(),
         lexical_classes: Vec::new(),
         pinned: Vec::new(),
+        routine_depth: 0,
     };
     let later = later_core_types(stmts, true);
     pass.in_scope(stmts, |pass, stmts| {
@@ -118,6 +119,7 @@ impl UnitQualify {
             scopes: vec![HashMap::new()],
             lexical_classes: vec![std::mem::take(&mut self.lexical_classes)],
             pinned: vec![pinned],
+            routine_depth: 0,
         };
         pass.visit_stmt_mut(stmt);
         self.lexical_classes = pass.lexical_classes.swap_remove(0);
@@ -401,6 +403,8 @@ struct Qualify<'d> {
     /// scope as it stands where it is written, so it keeps the core type and
     /// is spelled `CORE::Name` (the `my class` is not yet in scope there).
     pinned: Vec<HashSet<String>>,
+    /// Routine bodies being walked.
+    routine_depth: usize,
 }
 
 impl Qualify<'_> {
@@ -545,6 +549,21 @@ impl Qualify<'_> {
         })
     }
 
+    /// The package type the unit declares, or the import of a block's `use`,
+    /// that the bare `name` in a routine's body names. A declaration there runs
+    /// with the routine, in a program that may have a type of the name too
+    /// (#24231). Outside any routine it runs in its package.
+    // Cost: O(s + d * |name|), s = open statement lists, d = package nesting depth.
+    fn resolve_in_routine(&self, name: &str) -> Option<String> {
+        if self.routine_depth == 0 || self.scopes.iter().any(|scope| scope.contains_key(name)) {
+            return self.resolve_import(name);
+        }
+        (1..=self.packages.len()).rev().find_map(|depth| {
+            let candidate = format!("{}::{name}", prefix(&self.packages[..depth])?);
+            self.declared.contains(&candidate).then_some(candidate)
+        })
+    }
+
     /// `spelling` with each bare type name qualified: the base name and the
     /// names in a parameterization or coercion (`R:D`, `Box[R]`, `R(Str)`).
     // Cost: O(s * d), s = length of the spelling.
@@ -608,17 +627,23 @@ impl Qualify<'_> {
         }
     }
 
-    /// Qualify the parameterized type spelling a `.=` attribute default calls
-    /// its method on (`call_assign_invocant`), like the attribute's type.
+    /// Qualify the type an attribute default is, when it is one the package
+    /// declares (an attribute without an initializer starts as its type), or
+    /// the type a `.=` default calls its method on (`call_assign_invocant`),
+    /// like the attribute's type.
     // Cost: O(n * d), n = the spelling's length, d = package nesting depth.
-    fn qualify_call_assign_invocant(&self, default: &mut Expr) {
+    fn qualify_default_type(&self, default: &mut Expr) {
         let call = match default {
             Expr::Spelled(spelled) => &mut spelled.expr,
             other => other,
         };
-        if let Expr::MethodCall { target, .. } = call
+        if let Expr::BareWord(name) = call {
+            if self.package_declares(name) {
+                self.qualify(name);
+            }
+        } else if let Expr::MethodCall { target, .. } = call
             && let Expr::BareWord(name) = target.as_mut()
-            && name.contains('[')
+            && (name.contains('[') || self.package_declares(name))
         {
             self.qualify(name);
         }
@@ -659,22 +684,22 @@ impl VisitMut for Qualify<'_> {
                 // spelled as written; the default runs when an object is
                 // built, outside the package that names `S` (#20752).
                 if let Some(default) = default {
-                    self.qualify_call_assign_invocant(default);
+                    self.qualify_default_type(default);
                 }
             }
-            // A class's parents and roles a block's `use` imports.
             Stmt::ClassDecl {
                 parents,
                 does_parents,
                 ..
             } => {
                 for parent in parents.iter_mut().chain(does_parents.iter_mut()) {
-                    self.qualify_with(parent, Self::resolve_import);
+                    self.qualify_with(parent, Self::resolve_in_routine);
                 }
             }
+            Stmt::SubsetDecl { base, .. } => self.qualify_with(base, Self::resolve_in_routine),
             Stmt::DoesDecl { name, .. } => {
                 let mut spelling = name.as_str().to_string();
-                self.qualify_with(&mut spelling, Self::resolve_import);
+                self.qualify_with(&mut spelling, Self::resolve_in_routine);
                 if spelling != name.as_str() {
                     *name = crate::symbol::Symbol::intern(&spelling);
                 }
@@ -684,6 +709,8 @@ impl VisitMut for Qualify<'_> {
             | Stmt::ProtoDecl { return_type, .. } => self.qualify_opt(return_type),
             _ => {}
         }
+        let in_routine = matches!(stmt, Stmt::SubDecl { .. } | Stmt::MethodDecl { .. });
+        self.routine_depth += usize::from(in_routine);
         // The open package's name outlives the borrow of `stmt`: the stack
         // holds names leaked into the symbol table's `'static` strings.
         match opened_package(stmt, self.packages.is_empty()).map(|(name, unit)| {
@@ -703,13 +730,17 @@ impl VisitMut for Qualify<'_> {
             }
             None => walk_stmt_mut(self, stmt),
         }
+        self.routine_depth -= usize::from(in_routine);
     }
 
     fn visit_expr_mut(&mut self, expr: &mut Expr) {
         if let Expr::AnonSubParams { return_type, .. } = expr {
             self.qualify_opt(return_type);
         }
+        let in_routine = matches!(expr, Expr::AnonSub { .. } | Expr::AnonSubParams { .. });
+        self.routine_depth += usize::from(in_routine);
         walk_expr_mut(self, expr);
+        self.routine_depth -= usize::from(in_routine);
     }
 
     fn visit_param_mut(&mut self, param: &mut ParamDef) {
