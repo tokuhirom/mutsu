@@ -2028,6 +2028,7 @@ impl Interpreter {
                     for slot in body_bind_source_slots {
                         self.box_decl_local_cell(code, *slot as usize);
                     }
+                    self.redeclare_parse_composed_role_multis(&qualified_name, deferred_body_ops)?;
                     self.adopt_unit_compiled_role_body(&qualified_name, role_id, deferred_body_ops);
                     self.record_role_body_bind_cells(code, &qualified_name, body_bind_source_slots);
                 }
@@ -2074,6 +2075,9 @@ impl Interpreter {
                 type_params,
                 parent_ops,
             )?;
+            if !is_hoisted_shell {
+                self.drop_superseded_role_multis(&qualified_name, deferred_body_ops);
+            }
             loan_env!(
                 self,
                 register_role_decl(
