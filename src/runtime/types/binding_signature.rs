@@ -1641,7 +1641,10 @@ impl Interpreter {
             if owns_args_array {
                 self.env.insert_sym(
                     crate::symbol::wk::positional_slurpy(),
-                    Value::real_array(if bare_args.positional {
+                    Value::real_array(if bare_args.positional
+                        && crate::runtime::callback_containers::all_bare_scalars(
+                            &positional_args[positional_idx..],
+                        ) {
                         positional_args[positional_idx..]
                             .iter()
                             .cloned()
@@ -2708,7 +2711,10 @@ impl Interpreter {
                             &lazy_slots,
                             true,
                         )
-                    } else if bare_args.positional && pd.elems_exposed {
+                    } else if bare_args.positional
+                        && pd.elems_exposed
+                        && crate::runtime::callback_containers::all_bare_scalars(call_args)
+                    {
                         // No argument has a container, and the body may
                         // observe that (#23118).
                         Value::real_array(
