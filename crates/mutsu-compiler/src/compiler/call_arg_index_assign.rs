@@ -6,7 +6,7 @@ impl Compiler {
     /// `Expr::Grouped` so `.AST` can render them, but the argument machinery
     /// (an `is rw` parameter binding the assigned container) keys on the bare
     /// assignment, which `(...)` does not change. A parenthesised declaration
-    /// (`f((my $ = 7))`) is passed the same way.
+    /// (`f((my $ = 7))`) and an element (`f((@a[0]))`) are passed the same way.
     // Cost: O(1).
     pub(super) fn peel_assign_parens(arg: &Expr) -> &Expr {
         match arg {
@@ -16,6 +16,8 @@ impl Compiler {
                     Expr::AssignExpr { .. }
                         | Expr::IndexAssign { .. }
                         | Expr::CompoundAssign { .. }
+                        | Expr::Index { .. }
+                        | Expr::MultiDimIndex { .. }
                 ) || matches!(inner.as_ref(), Expr::DoStmt(stmt)
                     if matches!(stmt.as_ref(), Stmt::VarDecl { .. } | Stmt::DeclCompoundGroup(_))) =>
             {

@@ -27,9 +27,6 @@ thread_local! {
     /// The last statements of blocks whose value the statement around them
     /// sinks (`do { 3; 4 }` on its own), already reported as sunk.
     static SUNK_VALUES: RefCell<Vec<*const Stmt>> = const { RefCell::new(Vec::new()) };
-    /// The bodies the statement around them walked (`$(3; 4)` on its own),
-    /// which [`BodyScan`] passes over.
-    static WALKED_BODIES: RefCell<Vec<*const Stmt>> = const { RefCell::new(Vec::new()) };
     /// Where the statement being walked starts.
     static STATEMENT_START: Cell<u32> = const { Cell::new(0) };
 }
@@ -48,6 +45,16 @@ pub(super) fn note_position(line: i64, at: Option<u32>) {
         .filter(|at| *at != u32::MAX)
         .unwrap_or_else(|| STATEMENT_START.with(Cell::get));
     POSITIONS.with(|p| p.borrow_mut().push((line, at)));
+}
+
+/// Sort the warning added last as one that points at `at`, on `line`.
+// Cost: O(1).
+pub(super) fn sort_last_after(line: i64, at: u32) {
+    POSITIONS.with(|p| {
+        if let Some(last) = p.borrow_mut().last_mut() {
+            *last = (line, at);
+        }
+    });
 }
 
 /// The sink warnings `f` emits, each with its position, taken back out of the
@@ -70,25 +77,6 @@ pub(super) fn note_sunk_value(stmt: &Stmt) {
 // Cost: O(v), v = values noted.
 pub(super) fn forget_sunk_values() {
     SUNK_VALUES.with(|s| s.borrow_mut().clear());
-    WALKED_BODIES.with(|s| s.borrow_mut().clear());
-}
-
-/// Walk `body`, whose last statement is a value, ahead of [`BodyScan`]: the
-/// warnings in it come before that of the statement which holds it.
-// Cost: O(n), n = size of the body.
-pub(super) fn walk_value_body_first(body: &[Stmt], line: i64) {
-    let holder = STATEMENT_START.with(Cell::get);
-    let before = POSITIONS.with(|p| p.borrow().len());
-    walk_value_body(body, &Cell::new(line));
-    // The warnings are sorted by position: these stand where the statement
-    // starts, not behind it.
-    POSITIONS.with(|p| {
-        for position in p.borrow_mut().iter_mut().skip(before) {
-            *position = (line, holder);
-        }
-    });
-    note_statement_start(holder);
-    WALKED_BODIES.with(|s| s.borrow_mut().push(body.as_ptr()));
 }
 
 /// Walk the last statement of `body` as sunk; [`BodyScan`] reports the ones
@@ -382,21 +370,16 @@ fn expr_body(expr: &Expr) -> Option<(&[Stmt], Tail)> {
             ..
         }
         | Expr::Try { body, .. } => Some((body, Tail::Value)),
+        // `$(1; 2)`: the statements of a contextualizer, which open with the
+        // marker of the first one's position.
+        Expr::DoBlock {
+            body,
+            origin: crate::ast::DoBlockOrigin::Desugar,
+            ..
+        } if matches!(body.first(), Some(Stmt::SetLine(..))) => Some((body, Tail::Value)),
         Expr::DoStmt(stmt) => Some((std::slice::from_ref(stmt.as_ref()), Tail::Value)),
         Expr::PhaserExpr { kind, body } => Some((body, phaser_tail(kind))),
         Expr::Gather(body) => Some((body, Tail::Sunk)),
-        // `$(3; 4)`, `@(3; 4)`: the statements before the value are sunk.
-        Expr::Contextualizer { inner, .. } => match inner.as_ref() {
-            Expr::DoBlock {
-                body,
-                origin: crate::ast::DoBlockOrigin::Desugar,
-                ..
-            } => Some((body, Tail::Value)),
-            _ => None,
-        },
-        Expr::MethodCall { .. } => {
-            crate::parser::item_statements_parts(expr).map(|body| (body, Tail::Value))
-        }
         Expr::Ast(node) => match node.as_ref() {
             ParsedExpr::Supply(body) => Some((body, Tail::Value)),
             _ => None,
@@ -419,9 +402,6 @@ impl BodyScan {
 
     // Cost: O(n), n = size of the body.
     fn body(&self, body: &[Stmt], tail: Tail) {
-        if WALKED_BODIES.with(|s| s.borrow().contains(&body.as_ptr())) {
-            return;
-        }
         let line = Cell::new(self.line.get());
         match tail {
             Tail::Value => walk_value_body(body, &line),

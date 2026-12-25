@@ -240,6 +240,9 @@ pub fn reversed_infix<'a>(
             &format!("{}{}", next.meta, next.op),
         ));
     }
+    if list {
+        crate::parser::primary::sunk_spans::note_infix(r, rest);
+    }
     let written = std::mem::replace(left, Expr::Literal(crate::ast::Literal::NIL));
     *left = if level == ReverseLevel::Power {
         power_chain(op, written, right)
@@ -253,7 +256,7 @@ pub fn reversed_infix<'a>(
 
 /// Whether the infix `op`, reversed or not, is list-associative.
 // Cost: O(log n + k), n = built-in operator count, k = length of `op`.
-fn is_list_associative(op: &str) -> bool {
+pub(in crate::parser) fn is_list_associative(op: &str) -> bool {
     let op = op.trim_start_matches('R');
     crate::op_prec::builtin("infix", op).is_some_and(|entries| {
         entries
