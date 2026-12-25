@@ -1152,7 +1152,7 @@ mod tests {
             ("-", "X::Syntax::Regex::UnrecognizedMetachar"),
             ("!", "X::Syntax::Regex::UnrecognizedMetachar"),
             ("00:11:22", "X::Syntax::Regex::UnrecognizedModifier"),
-            (r"\q", "X::Backslash::UnrecognizedSequence"),
+            (r"\q", "X::Comp::AdHoc"),
             ("%var", "X::Syntax::Reserved"),
             ("$!attr", "X::Attribute::Regex"),
             ("<::IO::File=bar>", "X::Syntax::Regex::Alias::LongName"),
