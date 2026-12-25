@@ -465,6 +465,7 @@ impl Compiler {
         // Hoist sub declarations within the sub body
         sub_compiler.mark_lexical_body(body);
         sub_compiler.hoist_sub_decls(body, true);
+        sub_compiler.note_registered_lexsubs(body);
         // ...and the body's typed `my` declarations, which are in effect for the
         // whole routine body, not just from their textual position (see
         // `hoist_typed_var_decls`).
@@ -683,9 +684,12 @@ impl Compiler {
             || self.in_closure_body
             || self.in_role_body);
         // A value-position block (`do { my sub h {...} }`) opens a nested
-        // declaration scope without setting `lexically_in_block` (#22076).
-        sub_compiler.code.declared_in_block =
-            self.lexically_in_block || self.in_closure_body || self.decl_scope_depth > 0;
+        // declaration scope without setting `lexically_in_block` (#22076). The
+        // scope of an `EVAL`'s unit ends like a block's.
+        sub_compiler.code.declared_in_block = self.lexically_in_block
+            || self.in_closure_body
+            || self.decl_scope_depth > 0
+            || self.in_eval_unit;
         // The import regions of the blocks the declaration sits in: the frame
         // does not hide what those blocks imported
         // (`hide_unit_names_from_frame`).
@@ -1740,6 +1744,7 @@ impl Compiler {
             sub_compiler.declare_param(param);
         }
         Self::force_param_chunk_captures(&mut sub_compiler, param_defs);
+        Self::note_param_chunk_lexsubs(&mut sub_compiler, param_defs);
         // A WhateverCode is a compiler-generated callable, not a source lexical
         // scope. Its `my` declarations therefore use captured slots belonging to
         // the surrounding source block.
@@ -1803,7 +1808,9 @@ impl Compiler {
         sub_compiler.hoist_sub_decls(body, true);
         // A method body's own routines are frame lexicals, like a sub body's:
         // a closure that captured one as a binding would disqualify it.
-        if !(is_routine && frame_lexicals) {
+        if is_routine && frame_lexicals {
+            sub_compiler.note_registered_lexsubs(body);
+        } else {
             sub_compiler.note_block_lexsubs(body);
         }
         // ...and the body's typed `my` declarations (see `hoist_typed_var_decls`).
@@ -2180,10 +2187,16 @@ impl Compiler {
         sub_compiler.code.lexically_in_routine = sub_compiler.return_lexically_in_routine();
         sub_compiler.code.fatalize_calls = sub_compiler.fatalize_calls;
         sub_compiler.code.succeed_passes_through = !Self::body_has_toplevel_when(body);
-        // Use the sub_compiler's source line if a SetLine was processed
-        // within the body, otherwise fall back to the parent compiler's
-        // last_source_line.
-        sub_compiler.code.source_line = sub_compiler.last_source_line.or(self.last_source_line);
+        // The line the code starts on: the arrow's, which the parser puts at the
+        // head of a pointy block's body, or the first statement's. The
+        // enclosing statement's when the body has none.
+        let first_line = body.iter().find_map(|stmt| match stmt {
+            Stmt::SetLine(line, _) => Some(*line),
+            _ => None,
+        });
+        sub_compiler.code.source_line = first_line
+            .or(sub_compiler.last_source_line)
+            .or(self.last_source_line);
         sub_compiler.bake_static_views_closing(0);
         sub_compiler.note_routines_naming_lexicals();
         sub_compiler.code.compute_needs_env_sync();

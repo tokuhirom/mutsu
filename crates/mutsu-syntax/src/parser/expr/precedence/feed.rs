@@ -95,12 +95,15 @@ pub fn lift_feed_in_list(
     }
 }
 
-/// The list of `items`, or the feed their last item ends in.
-// Cost: O(k), k = operators of the feed chain.
+/// The list of `items` under the operators looser than the comma that they
+/// hold: a feed and the word logicals.
+// Cost: O(n), n = items plus the operands of those operators.
+// ast-walkers: allow -- builds the list of a feed's first operand, not a walk
 pub fn list_or_feed(items: Vec<Expr>) -> Expr {
-    match lift_feed_in_list(items, Expr::ArrayLiteral) {
+    match lift_feed_in_list(items, list_or_feed) {
         Ok(feed) => feed,
-        Err(items) => Expr::ArrayLiteral(items),
+        Err(items) => super::loose_list::lift_loose_infixes(items, Expr::ArrayLiteral)
+            .unwrap_or_else(Expr::ArrayLiteral),
     }
 }
 

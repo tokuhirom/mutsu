@@ -72,18 +72,15 @@ pub(super) fn sub_call_op(body: &CompiledCode, at: usize) -> Option<SOp> {
             ..
         } => {
             let kinds = super::vm_call_helpers::stack_arg_kinds(body, *arg_sources_idx);
-            if *arity == 0
-                || kinds.named
-                || kinds.slip
-                || static_arg_types.owed_arg_consumer()
-                || body.lexical_routine_at(*name_idx).is_some()
-            {
+            if *arity == 0 || kinds.named || kinds.slip || static_arg_types.owed_arg_consumer() {
                 return None;
             }
             let at = u16::try_from(at).ok()?;
             let arity = u8::try_from(*arity).ok()?;
             Some(
-                if pure_builtin(body.const_sym(*name_idx), usize::from(arity)) {
+                if pure_builtin(body.const_sym(*name_idx), usize::from(arity))
+                    && body.lexical_routine_at(*name_idx).is_none()
+                {
                     SOp::CallPure { at, arity }
                 } else {
                     SOp::CallSub { at, arity }
@@ -112,6 +109,18 @@ pub(super) fn sub_call_op(body: &CompiledCode, at: usize) -> Option<SOp> {
                 arity: u8::try_from(*arity).ok()?,
             })
         }
+        // The same call under a `use` (`vm_spec_sub_import`).
+        OpCode::LexImportCall { .. } => match sub_call_op(body, at + 1)? {
+            SOp::CallSub { arity, .. } | SOp::CallPure { arity, .. }
+                if matches!(body.ops.get(at + 1), Some(OpCode::CallFunc { .. })) =>
+            {
+                Some(SOp::CallImport {
+                    at: u16::try_from(at).ok()?,
+                    arity,
+                })
+            }
+            _ => None,
+        },
         // An argument that an `is rw` parameter would bind the variable, the
         // attribute or the element of.
         OpCode::WrapVarRef { .. } | OpCode::MarkRwArgRefContext { .. } => {
@@ -172,6 +181,12 @@ fn consuming_call(body: &CompiledCode, at: usize) -> Option<usize> {
             | OpCode::IntDiv
             | OpCode::Index { .. }
             | OpCode::IndexArgRef(..) => held = held.checked_sub(1).filter(|h| *h > 0)?,
+            // The prefix stands for the call it belongs to.
+            OpCode::LexImportCall { .. } => match body.ops.get(ip + 1)? {
+                OpCode::CallFunc { arity, .. } if *arity as usize >= held => return Some(ip),
+                OpCode::CallFunc { .. } => {}
+                _ => return None,
+            },
             OpCode::CallFunc { arity, .. } | OpCode::CallFuncNamed { arity, .. } => {
                 let arity = *arity as usize;
                 if arity >= held {
@@ -220,10 +235,16 @@ impl Interpreter {
     /// this argument's value and not its variable.
     // Cost: O(1), the cache's probes.
     pub(super) fn spec_value_arg(&mut self, run: &SpecRun<'_>, at: u16) -> Option<()> {
-        if let Some(OpCode::CallFunc { name_idx, .. }) = run.body.ops.get(usize::from(at))
-            && self.spec_name_is_builtin(run.body, *name_idx)
-        {
-            return Some(());
+        if let Some(OpCode::LexImportCall { .. }) = run.body.ops.get(usize::from(at)) {
+            return self.spec_import_value_arg(run, at);
+        }
+        if let Some(OpCode::CallFunc { name_idx, .. }) = run.body.ops.get(usize::from(at)) {
+            if let Some(r) = run.body.lexical_routine_at(*name_idx) {
+                return self.spec_lexical_binds_values(r);
+            }
+            if self.spec_name_is_builtin(run.body, *name_idx) {
+                return Some(());
+            }
         }
         let no_fns = CompiledFns::default();
         let fns = run.fns.unwrap_or(&no_fns);
@@ -322,6 +343,7 @@ impl Interpreter {
         let no_fns = CompiledFns::default();
         let fns = run.fns.unwrap_or(&no_fns);
         let OpCode::CallFunc {
+            name_idx,
             arg_sources_idx,
             literal_native_args,
             static_arg_types,
@@ -330,6 +352,9 @@ impl Interpreter {
         else {
             return self.spec_call_by_name(run, at, fns, (stack, n), (stores, effected));
         };
+        if let Some(r) = run.body.lexical_routine_at(*name_idx) {
+            return self.spec_call_lexical(run, (at, r), fns, (stack, n), (stores, effected));
+        }
         let Some((cf, name, package)) = self.spec_sub_callee(run, at, fns) else {
             return self.spec_call_by_name(run, at, fns, (stack, n), (stores, effected));
         };

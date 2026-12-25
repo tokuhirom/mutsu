@@ -576,6 +576,9 @@ impl Interpreter {
         // suspension came from, not the top of the body (see
         // [`Interpreter::nested_loop_entry`]).
         let mut body_entry: Option<usize> = None;
+        // Where the resumed condition goes on, its operands restored; its end
+        // when only the test is left.
+        let mut cond_entry: Option<usize> = None;
         if matches!(
             self.async_state.gather_for_loop_resume,
             Some(crate::value::ForLoopResumeState::CStyleLoop { .. })
@@ -602,11 +605,16 @@ impl Interpreter {
                     resume_body_ip,
                     body_stack,
                 ) {
-                    resume_in_body = true;
-                    body_entry = Some(body_ip);
+                    // Inside the condition (a specialized body that stopped
+                    // there), or in the body.
+                    if in_body {
+                        body_entry = Some(body_ip);
+                    } else {
+                        cond_entry = Some(body_ip);
+                    }
                 }
             }
-        } else if !code.state_locals.is_empty() {
+        } else if code.has_block_state() {
             // Fresh entry to the loop statement: state variables declared in
             // the condition or body re-initialize (fresh block clone per
             // statement execution — see `reset_state_locals_in_range`).
@@ -641,6 +649,11 @@ impl Interpreter {
                 && !spec.isolate_topic
                 && code.state_locals.is_empty(),
         );
+        // A kernel starts at an iteration's boundary, not where one resumes.
+        #[cfg(feature = "jit")]
+        if cond_entry.is_some() && kernel_at.is_some() {
+            kernel_at = Some(1);
+        }
         'while_loop: loop {
             #[cfg(feature = "jit")]
             if kernel_at == Some(iterations)
@@ -664,7 +677,7 @@ impl Interpreter {
                     compiled_fns,
                 ) {
                     Ok(super::vm_loop_kernel::LoopOutcome::Declined) => {}
-                    Ok(super::vm_loop_kernel::LoopOutcome::Done) => break 'while_loop,
+                    Ok(super::vm_loop_kernel::LoopOutcome::Done(_)) => break 'while_loop,
                     Ok(super::vm_loop_kernel::LoopOutcome::Bailed(_, wait)) => {
                         kernel_at = iterations.checked_add(1 + wait);
                     }
@@ -702,7 +715,7 @@ impl Interpreter {
             let mut driven_cond: Option<Result<(), RuntimeError>> = None;
             let mut driven_body: Option<Result<(), RuntimeError>> = None;
             #[cfg(feature = "jit")]
-            if !resume_in_body && body_entry.is_none() {
+            if !resume_in_body && body_entry.is_none() && cond_entry.is_none() {
                 use super::vm_jit_while_driver::Driven;
                 let ranges = (cond_start, body_start, loop_end);
                 let tally = (&mut iterations, kernel_at);
@@ -725,7 +738,8 @@ impl Interpreter {
                     Some(r) => r,
                     None => {
                         self.topic_state.loop_cond_active = true;
-                        let r = self.run_range_unpolled(code, cond_start, body_start, compiled_fns);
+                        let start = cond_entry.take().unwrap_or(cond_start);
+                        let r = self.run_range_unpolled(code, start, body_start, compiled_fns);
                         self.topic_state.loop_cond_active = false;
                         r
                     }

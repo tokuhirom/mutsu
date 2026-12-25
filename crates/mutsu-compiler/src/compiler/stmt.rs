@@ -2669,15 +2669,7 @@ impl Compiler {
                 // declared in an enclosing frame is an ordinary Callable
                 // container that a closure may assign through. So is one of
                 // the unit pad a parse-time `BEGIN` reaches by name.
-                if name.starts_with('&')
-                    && !name.contains("::")
-                    && !self.local_map.contains_key(name.as_str())
-                    && !self.enclosing_local_names.contains(name.as_str())
-                    && !self.package_body_lexicals.contains(name)
-                    && !self.class_body_static_code_vars.contains(name)
-                    && !self.class_body_our_code_vars.contains(name)
-                    && !name.starts_with("&!")
-                {
+                if self.code_name_is_routine(name) {
                     // The right-hand side runs first, as on rakudo, and the
                     // free variables of a closure in it are the code's own
                     // (a parse-time `BEGIN`'s closed analysis reads them).
@@ -3112,6 +3104,7 @@ impl Compiler {
                     self.compile_condition_expr(cond);
                 }
                 self.code.patch_while_cond_end(loop_idx);
+                let body_start = self.code.ops.len();
                 if own_block {
                     self.compile_loop_body_block(&loop_body);
                 } else {
@@ -3145,6 +3138,9 @@ impl Compiler {
                     self.compile_scope_restored_loop_body(&loop_body, body, *is_statement_modifier);
                 }
                 self.code.patch_loop_end(loop_idx);
+                if !*is_statement_modifier || Self::loop_body_is_sole_block(&loop_body) {
+                    self.scope_once_sites(body_start);
+                }
                 if let Some(outer) = outer_args {
                     self.end_own_args(outer);
                 }
@@ -3275,6 +3271,7 @@ impl Compiler {
                     self.code.emit(OpCode::LoadTrue);
                 }
                 self.code.patch_cstyle_cond_end(loop_idx);
+                let body_start = self.code.ops.len();
                 // Compile body. A sole `{ ... }` here is a nested bare block
                 // (C-style `loop` has no statement-modifier form), so its
                 // `state` restarts per iteration — no reset suppression.
@@ -3290,6 +3287,7 @@ impl Compiler {
                     self.compile_scope_restored_loop_body(&loop_body, body, false);
                 }
                 self.code.patch_cstyle_step_start(loop_idx);
+                self.scope_once_sites(body_start);
                 // Compile step (if any)
                 if let Some(step_expr) = step {
                     self.compile_expr(step_expr);

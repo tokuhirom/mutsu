@@ -98,6 +98,13 @@ my constant TO-S = 'Type check failed in assignment to $s; expected ';
         message => 'Cannot assign to a readonly variable or a value';
     sub typed(Int $x) { $x[0] = 1 }
     throws-like { typed(Int) }, X::Assignment::RO, 'a typed read-only parameter';
+    {
+        CATCH { default { isa-ok $_, X::Assignment::RO, 'also in a call by name' } }
+        typed(Int);
+    }
+    sub any(Any $x) { $x[0] = 1 }
+    throws-like { any(Int) }, Exception, 'a read-only parameter of type Any',
+        message => 'Cannot assign to a readonly variable or a value';
     sub copied(Int $s is copy) { $s[0] = 1 }
     refused { copied(Int) }, TO-S ~ 'Int but got Array ([])', 'an is copy parameter';
     sub free($x is copy) { $x[0] = 1; $x }

@@ -1839,17 +1839,30 @@ impl Compiler {
 
     /// Compile CallOn expression: @($x), %($x), &code(args), value(args).
     pub(super) fn compile_expr_call_on(&mut self, target: &Expr, args: &[Expr]) {
+        self.compile_expr_call_on_named(target, args, false);
+    }
+
+    /// [`Self::compile_expr_call_on`]; `by_name` says that `target` stands for
+    /// the declared routine a call `name(...)` names, whose variable arguments
+    /// are tagged with their containers as in any call by name.
+    // Cost: O(size of the call).
+    pub(super) fn compile_expr_call_on_named(
+        &mut self,
+        target: &Expr,
+        args: &[Expr],
+        by_name: bool,
+    ) {
         // A call's invocant and arguments are value reads, never the target of
         // the enclosing `:=` bind. Reset scalar-bind autovivify so an
         // intermediate `%h<key>()...` invocant isn't promoted to a cell
         // (the bind leaf is the outermost index chain, compiled by the caller).
         let saved_bind_autoviv = self.scalar_bind_autovivify;
         self.scalar_bind_autovivify = false;
-        self.compile_expr_call_on_inner(target, args);
+        self.compile_expr_call_on_inner(target, args, by_name);
         self.scalar_bind_autovivify = saved_bind_autoviv;
     }
 
-    fn compile_expr_call_on_inner(&mut self, target: &Expr, args: &[Expr]) {
+    fn compile_expr_call_on_inner(&mut self, target: &Expr, args: &[Expr], by_name: bool) {
         let own = match target {
             Expr::CodeVar(name) => self.my_code_var(name),
             _ => None,
@@ -2019,6 +2032,14 @@ impl Compiler {
                 if !Self::is_named_arg_expr(arg) {
                     self.code.emit(OpCode::ContainerizePair);
                 }
+                if by_name
+                    && matches!(arg, Expr::Var(_))
+                    && !self.is_readonly_param_operand(arg)
+                    && !matches!(self.code.ops.last(), Some(OpCode::WrapVarRef { .. }))
+                    && let Some(name) = self.lvalue_root_key(arg, crate::ast::LvaluePeel::ASSIGN)
+                {
+                    self.emit_wrap_var_ref_arg_tag(&name);
+                }
             }
             self.reread_late_written_args(None, args, &deferred_slips);
             self.emit_deferred_slip_args(&deferred_slips, args, |_| code_var_callee.clone());
@@ -2038,10 +2059,14 @@ impl Compiler {
                 bare_args,
                 upvalue: None,
                 local_slot,
+                static_arg_types: crate::opcode::StaticArgTypes::NONE,
             });
             self.mark_bare_args_site(args);
         } else {
-            self.compile_expr(target);
+            // `{ f($x) }()`: the block runs in a frame of its own, as a stored
+            // one does, so a variable it hands to a call is a shared cell.
+            let escaping = self.escaping_position || Self::is_closure_literal_arg(target);
+            self.with_escape(escaping, |c| c.compile_expr(target));
             let arg_sources_idx = self.add_arg_sources_constant(&source_args);
             let positional_indices = Self::arg_positional_indices(args);
             let deferred_slips = Self::deferred_slips(args);

@@ -216,6 +216,10 @@ impl Interpreter {
                 chunk.outers[i].name.as_str()
             )));
         };
+        // A variable the program rebinds with `:=` is held behind a binding
+        // cell: assign the container it is bound to now, not the binding,
+        // which every holder of the variable shares (#23904).
+        let cell = Self::value_cell_of(&cell);
         // A variable bound to a Proxy runs its STORE, as the untyped store
         // does: user code, so the deferred routine-stack entries are pushed
         // first. (A container the cell holds is the value assigned to it --

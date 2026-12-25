@@ -184,6 +184,10 @@ impl Interpreter {
             self.stack.push(val);
             return Ok(());
         }
+        if let Some(val) = self.enclosing_lexsub_binding(code, code.const_sym(name_idx)) {
+            self.stack.push(val);
+            return Ok(());
+        }
         // A `my sub name` declared in this very chunk is what its own `&name`
         // reads, whatever an enclosing caller bound under that name in env: a
         // method that declares `my sub process` and passes `&process` to a
@@ -405,6 +409,30 @@ impl Interpreter {
         self.stack.push(val);
     }
 
+    /// The routine a `use` that the running frame itself ran binds `name` to,
+    /// for a `&::($name)` there. It is the frame's own lexical, so it shadows
+    /// a `&name` of the scopes around the frame's code and of its callers.
+    // Cost: O(1) when no import scope is open; else O(s + r), s = the open
+    // import scopes' sets, r = the routine stack's inlined blocks.
+    fn indirect_name_imported_here(&self, code: &CompiledCode, name: &str) -> Option<Value> {
+        if self.module.import_scope_stack.is_empty()
+            || !code.is_routine
+            || crate::qualified::is_qualified_str(name)
+        {
+            return None;
+        }
+        let name = crate::symbol::Symbol::lookup(name)?;
+        let chain = self.frame_import_sets();
+        if chain.is_empty()
+            || !code
+                .local_slots_of(crate::runtime::dispatch_key::amp_sym(name))
+                .is_empty()
+        {
+            return None;
+        }
+        self.lexical_import_code_object(&chain, name)
+    }
+
     /// Execute symbolic variable dereference: $::("name"), @::("name"), %::("name").
     /// Pops the name string from the stack, prepends the sigil, and looks up the variable.
     ///
@@ -570,7 +598,10 @@ impl Interpreter {
             // a cached unit deferred (ADR-21203) registers first, as a
             // literal `&name` does (ProcStats' `&::('extract-' ~ ...)`).
             self.materialize_pending_for_indirect(&format!("&{name}"));
-            let mut val = loan_env!(self, resolve_code_var(&name));
+            let mut val = match self.indirect_name_imported_here(code, &name) {
+                Some(imported) => imported,
+                None => loan_env!(self, resolve_code_var(&name)),
+            };
             // An indirect name is also looked up in the package (`OUR::`), as
             // `::("x")` does in raku: an `our sub` whose declaring scope (an
             // `EVAL` unit, another thread) is gone is still a package member.

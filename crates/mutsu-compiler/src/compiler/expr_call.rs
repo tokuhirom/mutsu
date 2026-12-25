@@ -698,7 +698,14 @@ impl Compiler {
         // activation that created it (`block_lexsubs.rs`).
         if self.reads_enclosing_lexsub(*name) {
             let target = Expr::CodeVar(name.resolve());
-            self.compile_expr_call_on(&target, args);
+            self.compile_expr_call_on_named(&target, args, true);
+            let facts = self.static_arg_types(*name, args);
+            if let Some(OpCode::CallOnCodeVar {
+                static_arg_types, ..
+            }) = self.code.ops.last_mut()
+            {
+                *static_arg_types = facts;
+            }
             return;
         }
         // `f(...) = v` where `f` is a `my &f` binding. The parser lowers the
@@ -1203,6 +1210,9 @@ impl Compiler {
                                 &item,
                                 crate::opcode::CodeVarStore::Assign,
                             );
+                            if self.code_name_is_routine(&name) {
+                                self.code.emit(OpCode::AssignReadOnly);
+                            }
                             self.emit_assign_local_or_name(&name);
                         } else {
                             self.emit_assign_local_or_name(var_name);

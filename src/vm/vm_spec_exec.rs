@@ -32,8 +32,8 @@ pub(super) struct SpecRun<'a> {
     /// that reads it.
     pub(super) receiver: &'a Value,
     pub(super) args: &'a [Value],
-    /// The captured variables of the closure being run, by upvalue index;
-    /// empty for any other target.
+    /// The captured variables of the closure being run, by upvalue index; for
+    /// a sub, the bindings of `SpecBody::frees`; empty for any other target.
     pub(super) upvalues: &'a [Option<Value>],
     /// The routine frame the body's first real call pushes; `None` when the
     /// caller already pushed what the body needs.
@@ -176,10 +176,15 @@ impl Interpreter {
                         Step::StopIn { pc, drain } => (pc, drain),
                         _ => (pc, true),
                     };
+                    // (The body ops a call that ran covers.)
+                    let width = match spec.ops.get(at) {
+                        Some(SOp::CallImport { .. }) => 2,
+                        _ => 1,
+                    };
                     let ip = spec
                         .src_ip
                         .get(at)
-                        .map_or(0, |at| usize::from(*at) + usize::from(drain));
+                        .map_or(0, |at| usize::from(*at) + if drain { width } else { 0 });
                     return RunEnd::Stop(self.spec_resume(
                         run,
                         ip,
@@ -191,10 +196,13 @@ impl Interpreter {
                 None => {
                     if super::vm_spec_tier::spec_tier_why() {
                         eprintln!(
-                            "[mutsu spec-tier] stopped at op {pc} of {}{:?}: {:?}",
+                            "[mutsu spec-tier] stopped at op {pc} of {}{:?}: {:?} for {:?}",
                             run.target.owner,
                             run.target.def.params,
-                            spec.ops.get(pc)
+                            spec.ops.get(pc),
+                            spec.src_ip
+                                .get(pc)
+                                .and_then(|at| run.body.ops.get(usize::from(*at)))
                         );
                     }
                     break;
@@ -320,13 +328,24 @@ impl Interpreter {
     ) -> Box<SpecResume> {
         let stop_ip = ip;
         let mut items = stack.take_all();
+        let ip = super::vm_spec_body_nested::topic_resume(
+            &run.spec.topics,
+            ip,
+            locals.as_slice(),
+            &mut items,
+        );
         let (ip, given_from) = run.spec.given_resume(ip, drain, &mut items);
         let in_try = super::vm_spec_try::try_resume(run.body, &run.spec.tries, ip, &mut items);
         let (ip, for_resume) = match in_try {
             Some((ip, state)) => (ip, Some(state)),
             None => {
-                match Self::spec_loop_resume(run.body, &run.spec.loops, (locals.as_slice(), lr), ip)
-                {
+                let held = items.len();
+                match Self::spec_loop_resume(
+                    run.body,
+                    &run.spec.loops,
+                    (locals.as_slice(), lr),
+                    (ip, held),
+                ) {
                     Some((mut state, loop_ip, depth)) if depth <= items.len() => {
                         let own = items.split_off(depth);
                         if let Some(
@@ -357,8 +376,10 @@ impl Interpreter {
                 // The frame binds a scalar parameter itself, to the same
                 // value; an `@` copy the body may have stored into is ours.
                 .filter(|(k, (_, v))| {
-                    v.as_array().is_some()
-                        || !run.spec.seeds.iter().any(|(s, _)| usize::from(*s) == *k)
+                    // (A region's topic is the frame's to bind.)
+                    !run.spec.topics.iter().any(|t| usize::from(t.local) == *k)
+                        && (v.as_array().is_some()
+                            || !run.spec.seeds.iter().any(|(s, _)| usize::from(*s) == *k))
                 })
                 .map(|(_, slot)| slot)
                 .map(|(slot, v)| (*slot, v.clone()))
@@ -428,6 +449,7 @@ impl Interpreter {
             SOp::Named(idx) => stack.push(self.spec_named_param(run, usize::from(idx))?)?,
             SOp::SelfValue => stack.push(run.receiver.clone())?,
             SOp::Upvalue(i) => stack.push(spec_upvalue(run, i)?)?,
+            SOp::Free(i) => stack.push(self.spec_free_read(run, i)?)?,
             SOp::Attr(idx) => {
                 let v = match stores.get(idx) {
                     Some(v) => v.clone(),
@@ -515,8 +537,13 @@ impl Interpreter {
                     }
                 }
             }
-            SOp::AggAccessor(name, memo) => {
+            SOp::AggAccessor(name, memo, at) => {
                 let target = stack.peek(0)?;
+                // A string or a number has no container to give (`$s.lc`).
+                if let Some(v) = self.spec_scalar_row(run.body, usize::from(at), target, name) {
+                    stack.set_top(v)?;
+                    return Some(Step::Next);
+                }
                 target.as_instance()?;
                 let v =
                     match self.kernel_accessor_read(&run.spec.accessor_slots, memo, target, name) {
@@ -603,6 +630,8 @@ impl Interpreter {
                 let v = stack.peek(0)?.deref_container();
                 if !(v.is_inert_scalar_store_payload()
                     || v.plain_instance_class().is_some()
+                    // Itemized already: what the `my` would hold.
+                    || v.as_array().is_some_and(|(_, kind)| kind.is_itemized())
                     || matches!(v.view(), ValueView::Sub(_)))
                 {
                     return None;
@@ -735,6 +764,27 @@ impl Interpreter {
                     return Some(Step::Jump(t));
                 }
             }
+            SOp::JumpIfDefined(t) => {
+                if self.spec_is_defined(stack.peek(0)?)? {
+                    return Some(Step::Jump(t));
+                }
+            }
+            SOp::LocalStep(k, up) => {
+                let local = locals.get_mut(usize::from(k))?;
+                let i = local.as_int()?;
+                *local = Value::int(if up {
+                    i.checked_add(1)?
+                } else {
+                    i.checked_sub(1)?
+                });
+            }
+            SOp::RealArray(_) | SOp::CommaList(_) | SOp::VarCell { .. } => {
+                self.spec_small_list(run, op, stack)?;
+            }
+            SOp::FreePush(at) => self.spec_free_push(run, at, stack, (stores, effected))?,
+            SOp::FreeHashStore(i) => {
+                self.spec_free_hash_store(run, i, stack, (stores, effected))?;
+            }
             SOp::Jump(t) => return Some(Step::Jump(t)),
             SOp::Ret => return Some(Step::Ret(stack.pop()?)),
             SOp::Call { at, arity, method } => {
@@ -826,6 +876,9 @@ impl Interpreter {
             }
             SOp::CallSub { at, arity } => {
                 return self.spec_call_sub(run, (at, arity), stack, stores, effected);
+            }
+            SOp::CallImport { at, arity } => {
+                return self.spec_call_import(run, (at, arity), stack, stores, effected);
             }
             SOp::CallPure { at, arity } => {
                 let v = self.spec_call_pure(run, at, stack.top(usize::from(arity))?)?;

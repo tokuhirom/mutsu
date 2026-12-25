@@ -30,6 +30,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::SelfValue
         | SOp::Attr(_)
         | SOp::Upvalue(_)
+        | SOp::Free(_)
         | SOp::KeyUpvalue { .. }
         | SOp::AttrIndex { .. }
         | SOp::LocalGet(_)
@@ -86,7 +87,9 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::IndexKey
         | SOp::IndexRecv(_)
         | SOp::ExistsKey(_) => (2, 1),
-        SOp::CallSub { arity, .. } | SOp::CallPure { arity, .. } => (usize::from(arity), 1),
+        SOp::CallSub { arity, .. }
+        | SOp::CallImport { arity, .. }
+        | SOp::CallPure { arity, .. } => (usize::from(arity), 1),
         SOp::ValueArg(_) => (1, 1),
         SOp::WhileStart(_) => (0, 0),
         SOp::WhileTest(_) => (1, 0),
@@ -106,7 +109,11 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         SOp::IndexArgKey => (2, 1),
         SOp::ForStart { takes, .. } => (usize::from(takes), 0),
         SOp::ForNext { .. } | SOp::ForLast(_) => (0, 0),
-        SOp::JumpIfTrue(_) => (1, 1),
+        SOp::JumpIfTrue(_) | SOp::JumpIfDefined(_) => (1, 1),
+        SOp::LocalStep(..) => (0, 0),
+        SOp::RealArray(n) | SOp::CommaList(n) => (usize::from(n), 1),
+        SOp::VarCell { .. } => (1, 1),
+        SOp::FreePush(_) | SOp::FreeHashStore(_) => (2, 1),
         SOp::Jump(_) | SOp::NoOpImport { .. } => (0, 0),
         SOp::NamedPair | SOp::PairOf { .. } => (2, 1),
         SOp::MakeHash(n) => (2 * usize::from(n), 1),
