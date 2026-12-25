@@ -17,7 +17,10 @@ use super::placeholder_kind::{is_blockless_prefix, start_block_body};
 use super::placeholders::is_implicit_placeholder_block;
 use super::scope_scan::{is_code_object, is_scope_declaration};
 use super::{Expr, ParamDef, RoutineDeclarator, SrcSpan, Stmt};
-use crate::ast_visit::{NameKind, Visit, VisitMut, walk_expr, walk_parsed_block, walk_stmt};
+use crate::ast_visit::{
+    NameKind, Visit, VisitMut, walk_expr, walk_parsed_block, walk_regex_node, walk_stmt,
+};
+use crate::regex_tree::RegexNode;
 
 /// A placeholder in a body that cannot take it.
 #[derive(Debug, PartialEq, Eq)]
@@ -304,6 +307,10 @@ impl<'ast> Visit<'ast> for StrayFinder {
             Stmt::TokenDecl { .. } | Stmt::RuleDecl { .. } | Stmt::HasDecl { .. } => {
                 let mut inner = self.declared;
                 inner.hash = true;
+                if let Stmt::TokenDecl { param_defs, .. } | Stmt::RuleDecl { param_defs, .. } = stmt
+                {
+                    inner.add_params(param_defs);
+                }
                 if let Stmt::HasDecl {
                     default: Some(default),
                     ..
@@ -378,6 +385,21 @@ impl<'ast> Visit<'ast> for StrayFinder {
             }
             walk_parsed_block(v, block);
         });
+    }
+
+    /// A code block in a regex takes no signature; an `@_` in the pattern
+    /// itself is read by the code around.
+    // Cost: O(n), n = size of the node.
+    fn visit_regex_node(&mut self, node: &'ast RegexNode) {
+        match node {
+            RegexNode::CodeAssertion { body, .. }
+            | RegexNode::CodeBlock { body, .. }
+            | RegexNode::InterpolatedBlock { body, .. } => {
+                self.signatureless(body, |v| walk_regex_node(v, node));
+            }
+            RegexNode::ArrayInterpolation { name, .. } => self.declared.array |= name == "_",
+            _ => walk_regex_node(self, node),
+        }
     }
 
     fn visit_name(&mut self, name: &str, kind: NameKind) {

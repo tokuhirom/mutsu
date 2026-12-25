@@ -37,6 +37,18 @@ pub fn auto_signature_uses(stmts: &[Stmt]) -> (bool, bool) {
             }
             walk_expr_placeholder_scope(self, expr);
         }
+        // A code block in a regex is one of its own; an `@_` in the pattern is
+        // read here.
+        fn visit_regex_node(&mut self, node: &'ast crate::regex_tree::RegexNode) {
+            use crate::regex_tree::RegexNode;
+            match node {
+                RegexNode::CodeAssertion { .. }
+                | RegexNode::CodeBlock { .. }
+                | RegexNode::InterpolatedBlock { .. } => {}
+                RegexNode::ArrayInterpolation { name, .. } => self.positional |= name == "_",
+                _ => crate::ast_visit::walk_regex_node(self, node),
+            }
+        }
         fn visit_name(&mut self, name: &str, kind: crate::ast_visit::NameKind) {
             match kind {
                 crate::ast_visit::NameKind::ArrayVar if name == "_" => self.positional = true,
