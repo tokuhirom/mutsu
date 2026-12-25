@@ -58,6 +58,8 @@ enum ScopeSave {
         /// while the window is installed.
         routine: Option<(Symbol, Symbol)>,
     },
+    /// What a rule's `:temp` / `:let` statement saved (`rx_temporize`).
+    Temporized(super::rx_temporize::Temporized),
 }
 
 /// A call's binding window, as `rx_call_resolve` installed it.
@@ -83,6 +85,30 @@ pub(super) struct CallWindow {
 #[derive(Default)]
 pub(super) struct Scopes {
     saves: Vec<ScopeSave>,
+    /// Whether any of them is a `Temporized`, so a rule's return in a run that
+    /// has none looks no further.
+    pub(super) any_temporized: bool,
+}
+
+impl Scopes {
+    // Cost: O(1) amortized.
+    pub(super) fn push_temporized(&mut self, saved: super::rx_temporize::Temporized) {
+        self.any_temporized = true;
+        self.saves.push(ScopeSave::Temporized(saved));
+    }
+
+    /// The `:temp` / `:let` statements the run has executed.
+    // Cost: O(s), s = the binding sets the run installed.
+    pub(super) fn temporized(
+        &mut self,
+    ) -> impl DoubleEndedIterator<Item = &mut super::rx_temporize::Temporized> {
+        self.saves
+            .iter_mut()
+            .filter_map(|save| match save {
+                ScopeSave::Temporized(saved) => Some(saved),
+                _ => None,
+            })
+    }
 }
 
 impl Interpreter {
@@ -183,6 +209,7 @@ impl Interpreter {
                 );
                 self.restore_subrule_dynamic_params(shadowed);
             }
+            Some(ScopeSave::Temporized(saved)) => self.rx_temporized_restore(saved),
             None => {}
         }
     }
@@ -233,7 +260,8 @@ impl Interpreter {
                 }
                 *saved = Some(shadowed);
             }
-            None => {}
+            // Not on the trail (`rx_temporize`).
+            Some(ScopeSave::Temporized(_)) | None => {}
         }
     }
 

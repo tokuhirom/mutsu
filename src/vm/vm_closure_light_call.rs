@@ -177,7 +177,8 @@ impl Interpreter {
             .is_some_and(|sources| {
                 sources.len() == args.len() && sources.iter().any(Option::is_some)
             });
-        let admitted = self.closure_light_admits(data, cc, shape, param_syms, args, sources_any)?;
+        let admitted =
+            self.closure_light_admits(data, cc, shape, param_syms, (args, None), sources_any)?;
         if loop_item && admitted.needs_names {
             return None;
         }
@@ -267,7 +268,9 @@ impl Interpreter {
             return None;
         }
         let kinds = crate::vm::vm_call_helpers::stack_arg_kinds(code, arg_sources_idx);
-        if kinds.named {
+        let param_syms = data.param_name_syms();
+        let fill = param_syms.light_fill_params.as_ref();
+        if kinds.named && (fill.is_none() || kinds.slip) {
             return None;
         }
         // A `|slip` argument (`f(|$A[1..3])`) is spread into positionals
@@ -275,8 +278,17 @@ impl Interpreter {
         // (`spread_call_args_by_syntax`), into a copy: the stack stays as it
         // was until the call is admitted. A spread item the slip marked as a
         // named argument (a Pair) declines.
+        // A call that leaves parameters out, or names them, is filled into one
+        // argument per parameter.
         let spread = if kinds.slip {
             Some(SpreadArgs::of(
+                code,
+                arg_sources_idx,
+                &self.stack[start..end],
+            )?)
+        } else if let Some(fill) = fill {
+            Some(SpreadArgs::fill(
+                fill,
                 code,
                 arg_sources_idx,
                 &self.stack[start..end],
@@ -284,14 +296,14 @@ impl Interpreter {
         } else {
             None
         };
+        let filled = fill.filter(|_| !kinds.slip);
         let sources_any = crate::vm::vm_call_helpers::arg_sources_name_any(code, arg_sources_idx);
-        let param_syms = data.param_name_syms();
         let admitted = self.closure_light_admits(
             &data,
             &cc,
             shape,
             param_syms,
-            spread.as_deref().unwrap_or(&self.stack[start..end]),
+            (spread.as_deref().unwrap_or(&self.stack[start..end]), filled),
             sources_any,
         )?;
         if spread.is_some()
@@ -364,13 +376,17 @@ impl Interpreter {
     }
 
     /// Whether the call qualifies, and how its arguments bind. Reads only.
+    /// `filled`: the signature `args` were laid out for (`SpreadArgs::fill`).
     fn closure_light_admits<'p>(
         &self,
         data: &'p crate::value::SubData,
         cc: &CompiledCode,
         shape: &LightClosureShape,
         param_syms: &'p crate::value::ParamNameSyms,
-        args: &[Value],
+        (args, filled): (
+            &[Value],
+            Option<&'p crate::param_fill_shape::LightFillParams>,
+        ),
         sources_any: bool,
     ) -> Option<LightAdmission<'p>> {
         // A light frame can't join a `start` task's chain of parkable frames
@@ -509,7 +525,10 @@ impl Interpreter {
                 Some(LightCallLegacy::Placeholders) => LightBind::Placeholders,
                 Some(LightCallLegacy::Topic) if cc.is_whatever_code => LightBind::Topic,
                 Some(LightCallLegacy::Topic) => return None,
-                None => LightBind::Def(param_syms.light_def_params.as_deref()?),
+                None => LightBind::Def(match filled {
+                    Some(fill) => &fill.params,
+                    None => param_syms.light_def_params.as_deref()?,
+                }),
             }
         };
         // The parameters are the frame, in order.

@@ -2246,6 +2246,9 @@ pub struct ParamNameSyms {
     /// (`-> $a, $b { … }`) have. Classified by
     /// [`crate::param_bind_shape::light_def_params`]; see there for what is refused.
     pub light_def_params: Option<Box<[crate::param_bind_shape::LightDefParam]>>,
+    /// The signature the light closure call serves once it has filled the
+    /// optional and named parameters ([`crate::param_fill_shape`]).
+    pub light_fill_params: Option<crate::param_fill_shape::LightFillParams>,
     /// The signature as the full closure entry's bind sees it
     /// ([`crate::closure_entry_params::entry_params`]), or `None` when that bind may not serve
     /// it; tried when the light binds decline.
@@ -2422,6 +2425,7 @@ impl SubData {
             } else {
                 crate::param_bind_shape::light_def_params(&self.param_defs)
             };
+            let light_fill_params = crate::param_fill_shape::light_fill_params(&self.param_defs);
             let entry_params = crate::closure_entry_params::entry_params(&self.param_defs);
             let light_call_legacy = if light_bindable {
                 None
@@ -2447,6 +2451,7 @@ impl SubData {
                 call_local,
                 light_bindable,
                 light_def_params,
+                light_fill_params,
                 entry_params,
                 light_call_legacy,
             })
