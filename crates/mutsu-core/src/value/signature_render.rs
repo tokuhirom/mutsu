@@ -119,7 +119,6 @@ fn is_subset_alone(p: &SigParam, interp: Option<&dyn SubsetBases>) -> bool {
             .is_some_and(|(base, _)| base != "Any")
 }
 
-// ast-walkers: allow -- walks the parameters of sub-signatures, not a tree
 // Cost: O(p), p = parameters.
 fn sub_signature(params: &[SigParam], home: SigHome, interp: Option<&dyn SubsetBases>) -> String {
     let parts: Vec<String> = params

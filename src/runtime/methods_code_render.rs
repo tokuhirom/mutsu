@@ -7,6 +7,10 @@
 use super::*;
 use crate::value::signature::{SigHome, make_signature_value, param_defs_to_sig_info};
 
+/// Marks the method object of a method written in Rust. Rakudo's own is the
+/// proto of its candidates.
+pub(super) const BUILT_IN_METHOD: &str = "__mutsu_built_in_method";
+
 impl Interpreter {
     /// `gist` / `raku` of a `&name` handle on a routine reached through the
     /// registry (`ValueView::Routine`).
@@ -19,6 +23,13 @@ impl Interpreter {
         package: &str,
         method: &str,
     ) -> Option<Result<Value, RuntimeError>> {
+        if matches!(target.view(), ValueView::Routine { is_regex: true, .. })
+            && let Some(source) = self
+                .resolve_token_defs(name)
+                .and_then(|defs| super::methods_classhow_method_obj::token_def_source(defs.first()?, name))
+        {
+            return Some(Ok(Value::str(source)));
+        }
         if method == "gist" {
             // Rakudo: a Sub handle gists as `&name` and a builtin-method
             // lookup handle (package = owning type) as the bare name.
@@ -40,7 +51,7 @@ impl Interpreter {
             // builtins, so the long candidate-signature form remains.
             // For Routine handles, render using the first candidate's signature
             let candidates = self.routine_candidate_subs(package, name);
-            let sig_gist = if !candidates.is_empty() {
+            let sig_text = if !candidates.is_empty() {
                 if let Ok(sig) =
                     self.call_method_with_values(candidates[0].clone(), "signature", Vec::new())
                     && let ValueView::Instance { attributes, .. } = sig.view()
@@ -108,10 +119,45 @@ impl Interpreter {
             };
             let (declarator, class) = declarator_and_class(Symbol::intern(name));
             return Some(Ok(Value::str(format!(
-                "{declarator} {name} {sig_gist} {{ #`({class}|0) ... }}"
+                "{declarator} {name} {sig_text} {{ #`({class}|0) ... }}"
             ))));
         }
         None
+    }
+
+    /// `.raku` of a method object (`.^lookup`, `.^methods`): its declarator,
+    /// name and signature, `method m (C $:: $a, *%_) { #`(Method|1) ... }`. A
+    /// dispatcher and a built-in method are spelled as their proto, a grammar's
+    /// `token` as its declaration.
+    // Cost: O(1), the signature's text is built with the object.
+    pub(super) fn method_object_raku(
+        class_name: Symbol,
+        class: &str,
+        attributes: &crate::value::InstanceAttrs,
+        id: u64,
+    ) -> String {
+        let attrs = attributes.as_map();
+        if let Some(source) = attrs.get("__mutsu_regex_source") {
+            return source.to_string_value();
+        }
+        let name = attrs.get("name").map(Value::to_string_value).unwrap_or_default();
+        let signature = attrs.get("signature").map(signature_text).unwrap_or_default();
+        let flag = |key: &str| attrs.get(key).is_some_and(Value::truthy);
+        if flag("is_dispatcher") || flag(BUILT_IN_METHOD) {
+            return format!("proto method {name} {signature} {{*}}");
+        }
+        let multi = if flag("multi") { "multi " } else { "" };
+        let declarator = if class_name == crate::sym!("Submethod") { "submethod" } else { "method" };
+        format!("{multi}{declarator} {name} {signature} {{ #`({class}|{id}) ... }}")
+    }
+
+    /// The class a code object reports, with the roles mixed into it:
+    /// `Method`, `Method+{Callable[Int]}`.
+    // Cost: O(1) amortized.
+    pub(super) fn code_class_name(&mut self, target: &Value) -> String {
+        self.call_method_with_values(target.clone(), "^name", Vec::new())
+            .map(|name| name.to_string_value())
+            .unwrap_or_else(|_| "Method".to_string())
     }
 
     /// `gist` / `raku` of a `Sub` value (a routine, closure or block).
@@ -128,10 +174,7 @@ impl Interpreter {
         if matches!(method, "raku")
            
             && data.env.contains_key("__mutsu_multi_dispatch_candidates")
-            && !matches!(
-                data.env.get("__mutsu_callable_type").map(Value::view),
-                Some(ValueView::Str(kind)) if matches!(kind.as_str(), "Method" | "Submethod")
-            )
+            && method_callable_kind(data).is_none()
             && let Some(raku) = self.dispatcher_raku(data.package.as_str(), data.name.as_str())
         {
             return Some(Ok(Value::str(raku)));
@@ -142,15 +185,7 @@ impl Interpreter {
         }
         if matches!(method, "raku" | "gist") {
             let sig = self.sub_signature_value(data);
-            let sig_text = if let ValueView::Instance { attributes, .. } = sig.view() {
-                attributes
-                    .as_map()
-                    .get("raku")
-                    .map(|v| v.to_string_value().trim_start_matches(':').to_string())
-                    .unwrap_or_else(|| "()".to_string())
-            } else {
-                "()".to_string()
-            };
+            let sig_text = signature_text(&sig);
             let name = data.name.resolve();
             let id = data.id;
             let is_anon = name.is_empty() || name == "<anon>";
@@ -181,15 +216,22 @@ impl Interpreter {
                 // real method `Instance`, such as the `WHEREFORE` of a
                 // `Pod::Block::Declarator`.
                 if is_anon {
-                    return Some(Ok(Value::str_from("sub { }")));
+                    let text = if method_callable_kind(data).is_some() { "" } else { "sub { }" };
+                    return Some(Ok(Value::str_from(text)));
                 }
-                if matches!(
-                    data.env.get("__mutsu_callable_type").map(Value::view),
-                    Some(ValueView::Str(kind)) if matches!(kind.as_str(), "Method" | "Submethod")
-                ) {
+                if method_callable_kind(data).is_some() {
                     return Some(Ok(Value::str(name)));
                 }
                 return Some(Ok(Value::str(format!("&{}", name))));
+            }
+            if let Some(kind) = method_callable_kind(data) {
+                let declarator = if kind == "Submethod" { "submethod" } else { "method" };
+                let class = self.code_class_name(target);
+                let name = if is_anon { String::new() } else { format!(" {name}") };
+                let multi = if data.env.contains_key("__mutsu_is_multi_candidate") { "multi " } else { "" };
+                return Some(Ok(Value::str(format!(
+                    "{multi}{declarator}{name} {sig_text} {{ #`({class}|{id}) ... }}"
+                ))));
             }
             // .raku / .perl — an empty signature is omitted entirely:
             // `sub foo { ... }`, `sub ($x) { ... }`, `sub { ... }`.
@@ -198,20 +240,9 @@ impl Interpreter {
             } else {
                 format!("{} ", sig_text)
             };
-            // A method's value (`my method m`, `method { }`) says so.
-            let method_kind = match data.env.get("__mutsu_callable_type").map(Value::view) {
-                Some(ValueView::Str(kind)) if kind.as_str() == "Method" => {
-                    Some(("method", "Method"))
-                }
-                Some(ValueView::Str(kind)) if kind.as_str() == "Submethod" => {
-                    Some(("submethod", "Submethod"))
-                }
-                _ => None,
-            };
             if is_anon {
-                let (declarator, class) = method_kind.unwrap_or(("sub", "Sub"));
                 return Some(Ok(Value::str(format!(
-                    "{declarator} {sig_part}{{ #`({class}|{id}) ... }}"
+                    "sub {sig_part}{{ #`(Sub|{id}) ... }}"
                 ))));
             }
             // A `multi` candidate (an entry of a dispatcher's `.candidates`)
@@ -221,13 +252,38 @@ impl Interpreter {
             } else {
                 ""
             };
-            let (declarator, class) =
-                method_kind.unwrap_or_else(|| declarator_and_class(data.name));
+            let (declarator, class) = declarator_and_class(data.name);
             return Some(Ok(Value::str(format!(
                 "{multi}{declarator} {name} {sig_part}{{ #`({class}|{id}) ... }}"
             ))));
         }
         None
+    }
+}
+
+/// Whether a `Sub` value stands for a method: `Method` or `Submethod`.
+// Cost: O(1).
+fn method_callable_kind(data: &crate::value::SubData) -> Option<&'static str> {
+    match data.env.get("__mutsu_callable_type")?.view() {
+        ValueView::Str(kind) => match kind.as_str() {
+            "Method" => Some("Method"),
+            "Submethod" => Some("Submethod"),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The text of a `Signature` value without its leading `:`.
+// Cost: O(1), the text is built with the object.
+fn signature_text(signature: &Value) -> String {
+    match signature.view() {
+        ValueView::Instance { attributes, .. } => attributes
+            .as_map()
+            .get("raku")
+            .map(|raku| raku.to_string_value().trim_start_matches(':').to_string())
+            .unwrap_or_else(|| "()".to_string()),
+        _ => "()".to_string(),
     }
 }
 

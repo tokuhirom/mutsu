@@ -47,6 +47,9 @@ pub(super) struct Typed {
     pub(super) str_keys: bool,
     /// The region reads a captured array's element (`IndexUpvalue`).
     pub(super) upvalue_index_reads: bool,
+    /// The name constants the region's by-name stores (`IndexAssignExprNamed`)
+    /// write to, each once.
+    pub(super) named_stores: Vec<u32>,
     /// The ips of the region's scalar `GetLexFree` reads.
     pub(super) lex_free_sites: Vec<u32>,
     /// The inlined calls and scalar-replaced constructions the region was
@@ -203,7 +206,10 @@ impl Walk<'_> {
             // `@a.elems`: the length of a read array's view, an `Int`.
             if let Some(s) = super::vm_loop_kernel_elems::elems_call(self.code, i) {
                 let &(_, shape, _) = self.elem_reads.iter().find(|e| e.0 == s)?;
-                if shape != ElemShape::Array {
+                // `Live`: the read arrays of a run while other threads exist (an
+                // array the region also stores has no `.elems`,
+                // `live_stores_end`).
+                if !matches!(shape, ElemShape::Array | ElemShape::Live) {
                     return None;
                 }
                 self.t.elems_sites.push(i as u32);
@@ -272,7 +278,10 @@ impl Walk<'_> {
                     stack.push(K::Int);
                 }
                 // A plain positional store, as `carried_slots` admitted it.
-                OpCode::IndexAssignExprNamed { .. } => {
+                OpCode::IndexAssignExprNamed { name_idx, .. } => {
+                    if !self.t.named_stores.contains(name_idx) {
+                        self.t.named_stores.push(*name_idx);
+                    }
                     (stack.pop()? == K::Int && stack.pop()? == K::Int).then_some(())?;
                     stack.push(K::Int);
                 }
@@ -388,7 +397,9 @@ impl Walk<'_> {
                     self.t.readonly_checks.push((true, *n));
                     stack.push(K::Int);
                 }
-                OpCode::GetGlobal(n) if self.topic && is_topic(self.code, *n) => stack.push(K::Int),
+                OpCode::GetGlobal(n, _) if self.topic && is_topic(self.code, *n) => {
+                    stack.push(K::Int)
+                }
                 OpCode::LoadConst(c) if super::vm_loop_kernel_types::str_const(self.code, *c) => {
                     stack.push(K::StrConst(*c))
                 }
@@ -695,6 +706,7 @@ pub(super) fn type_region(
             joins: BTreeMap::new(),
             str_keys: false,
             upvalue_index_reads: false,
+            named_stores: Vec::new(),
             lex_free_sites: Vec::new(),
             objs: objs.clone(),
             virt_lanes: BTreeMap::new(),

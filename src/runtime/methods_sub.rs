@@ -167,6 +167,12 @@ impl Interpreter {
             return Some(Ok(Self::signature_arity_or_count(&sig, which)));
         }
 
+        if matches!(which, ArityCount::Count)
+            && crate::qualified::is_global_package(package)
+            && super::core_routine_count::is_list_infix(name.as_str())
+        {
+            return Some(Ok(Value::num(f64::INFINITY)));
+        }
         let (params, param_defs) = self.callable_signature(target);
         let defs = if !param_defs.is_empty() {
             param_defs
