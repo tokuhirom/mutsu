@@ -1181,19 +1181,27 @@ impl Compiler {
     /// A call evaluates its callee first, so one of the two has to be free of
     /// side effects for the order of a method call to be kept.
     // Cost: O(d), d = the depth of the subscripts and parentheses.
-    // ast-walkers: allow -- a spine: looks through `&(...)` only
     pub(super) fn calls_code_on_receiver(target: &Expr, name_expr: &Expr) -> bool {
-        let code = name_expr.peel_parens();
+        let code = Self::called_code(name_expr);
         match code {
             // Compiled by name (`compile_expr_dynamic_method`).
             Expr::CodeVar(_) => !matches!(name_expr, Expr::CodeVar(_)),
             Expr::AnonSub { .. } | Expr::AnonSubParams { .. } | Expr::Lambda { .. } => true,
-            // `$x.&({ ... })`: `&(...)` is an item contextualizer.
+            _ => Self::effect_free_read(target) || Self::effect_free_read(code),
+        }
+    }
+
+    /// The code `$x.&(EXPR)` calls: EXPR itself. `&(...)` is an item
+    /// contextualizer, and the item of a method object would hide its
+    /// signature from the arguments.
+    // Cost: O(d), d = the depth of the parentheses.
+    pub(super) fn called_code(name_expr: &Expr) -> &Expr {
+        match name_expr.peel_parens() {
             Expr::Contextualizer {
                 kind: crate::ast::ContextKind::Item,
                 inner,
-            } => Self::calls_code_on_receiver(target, inner),
-            _ => Self::effect_free_read(target) || Self::effect_free_read(code),
+            } => inner.peel_parens(),
+            code => code,
         }
     }
 

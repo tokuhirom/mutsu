@@ -1633,7 +1633,7 @@ impl Compiler {
                 let args =
                     std::iter::once(Self::receiver_as_argument(target)).chain(args.iter().cloned());
                 self.compile_expr(&Expr::CallOn {
-                    target: name_expr.clone(),
+                    target: Box::new(Self::called_code(name_expr).clone()),
                     args: args.collect(),
                 });
             }

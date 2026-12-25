@@ -114,8 +114,10 @@ impl Interpreter {
                 // declaration: the call is the plain call, so it replays that
                 // call's plan (ADR-12875 D5). The plan's method being the
                 // object's declaration already answers the owner-type test
-                // below, so it is asked first.
+                // below, so it is asked first. The plan binds a value as the
+                // invocant: a container waiting for a raw one goes on.
                 if !is_multi_candidate
+                    && self.dispatch.raw_invocant_arrival.is_none()
                     && !matches!(
                         am.get(crate::sym!("__mutsu_private_method")).map(Value::view),
                         Some(ValueView::Bool(true))
