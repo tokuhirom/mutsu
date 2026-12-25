@@ -85,7 +85,7 @@ struct LightAdmission<'a> {
     /// The closure has a return spec, to check on the way out.
     returns: bool,
     /// The body calls a method that needs the frame's own env tier.
-    framed_methods: bool,
+    needs_names: bool,
 }
 
 /// Make `frame`, the env of a call of `data`, resolve a lexical through the
@@ -137,6 +137,11 @@ fn light_closure_of(
         && super::vm_closure_topic_twin::takes_topic(data, cc)
         && !Interpreter::is_callsite_line_marker(arg)
     {
+        // A warning about an undefined topic names the variable it is.
+        let topic = arg.unwrap_varref();
+        if topic.is_nil() || topic.is_package_value() {
+            return None;
+        }
         let twin = super::vm_closure_topic_twin::topic_call_code(data, cc)?;
         return Some((data.clone(), twin));
     }
@@ -173,7 +178,7 @@ impl Interpreter {
                 sources.len() == args.len() && sources.iter().any(Option::is_some)
             });
         let admitted = self.closure_light_admits(data, cc, shape, param_syms, args, sources_any)?;
-        if loop_item && admitted.framed_methods {
+        if loop_item && admitted.needs_names {
             return None;
         }
         let base =
@@ -369,10 +374,15 @@ impl Interpreter {
         sources_any: bool,
     ) -> Option<LightAdmission<'p>> {
         // A light frame can't join a `start` task's chain of parkable frames
-        // (`claim_task_root`), so an `await` below it would hold the thread,
-        // and a `take` below it could not suspend the pull.
-        if !self.async_state.task_park.active.is_empty()
-            && self.may_join_chain(&data.param_defs, cc, cc)
+        // (`claim_task_root`), nor be the task's root frame, so an `await`
+        // below it would hold the thread, and a `take` below it could not
+        // suspend the pull.
+        let park = &self.async_state.task_park;
+        if park
+            .root
+            .as_ref()
+            .is_some_and(|root| root.sub_id == data.id)
+            || (!park.active.is_empty() && self.may_join_chain(&data.param_defs, cc, cc))
         {
             return None;
         }
@@ -412,10 +422,13 @@ impl Interpreter {
                 return None;
             }
         }
-        let framed_methods = !self.light_method_rows_answer(cc, shape, args);
+        let needs_names = !self.light_method_rows_answer(cc, shape, args);
+        if needs_names && shape.topic_param && !Self::topic_methods_stay_light(cc, shape) {
+            return None;
+        }
         // The outer scope of these is not the capture alone
         // (`call_compiled_closure_in_unit`).
-        if (shape.uses_capture_env() || framed_methods)
+        if (shape.uses_capture_env() || needs_names)
             && (cc.static_name_lookup
                 || data.env.is_activation_capture()
                 || data.env.is_eval_unit_capture())
@@ -577,7 +590,7 @@ impl Interpreter {
             bind,
             upvalues,
             returns,
-            framed_methods,
+            needs_names,
         })
     }
 
@@ -694,7 +707,7 @@ impl Interpreter {
         // declaration's by-name clears stay in, a readonly scope that journals
         // the mark it lifts, and store marks apart from the caller's.
         // So does one that calls by name, over the closure's capture.
-        let uses_capture_env = shape.uses_capture_env() || admitted.framed_methods;
+        let uses_capture_env = shape.uses_capture_env() || admitted.needs_names;
         let declares = shape.declares(cc) || uses_capture_env;
         let _mark_context_guard =
             declares.then(|| crate::vm::vm_call_state_guard::MarkContextGuard::new(self));
@@ -703,7 +716,7 @@ impl Interpreter {
             if uses_capture_env {
                 link_closure_capture(&mut frame, data, shape);
             }
-            if admitted.framed_methods {
+            if admitted.needs_names {
                 self.name_light_params(&mut frame, cc, shape);
             }
             std::mem::replace(self.env_mut(), frame)

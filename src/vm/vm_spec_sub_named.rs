@@ -191,7 +191,7 @@ impl Interpreter {
         self.run_sub_spec(
             cf,
             entry,
-            args,
+            &args,
             (compiled_fns, func_name_sym, false),
             resume,
         )

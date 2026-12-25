@@ -390,6 +390,19 @@ impl Interpreter {
             return Ok(result);
         }
 
+        // Pairs without an end fail in the same way.
+        if generator.is_none()
+            && extra_rhs.is_empty()
+            && endpoint_kind.is_none()
+            && !seeds.is_empty()
+            && seeds.iter().all(super::sequence_objects::is_pair)
+        {
+            let end = Value::num(f64::INFINITY);
+            if let Some(result) = self.eval_object_sequence(&seeds, &end, exclusive)? {
+                return Ok(result);
+            }
+        }
+
         // The first seed that is the endpoint ends the sequence, whatever the
         // seeds after it would have made of it (`1, 1 ... 1` is `(1)`).
         if let Some(EndpointKind::Value(ep)) = endpoint_kind.as_ref()

@@ -14,6 +14,7 @@
 
 use super::super::*;
 use super::regex_eval_class::class_matches_ignorecase;
+use crate::regex_syntax::case_runs::casefold_iter;
 use crate::runtime::unicode::{check_unicode_property, check_unicode_property_with_args};
 use crate::runtime::unicode_name_prop::is_name_regex_test;
 
@@ -412,9 +413,9 @@ fn first_not_rejected(chars: &[char], from: usize, last: usize, set: [char; 4]) 
 
 /// The characters a literal atom can match at a start position.
 ///
-/// Without `:i` that is the character itself. With it, the engine's test is
-/// `ch.to_lowercase().to_string() == c.to_lowercase().to_string()`
-/// (`regex_match_atom_simple.rs`), which this enumerates exactly over ASCII —
+/// Without `:i` that is the character itself. With it, the engine compares
+/// case-folded texts (`regex_match_atom_simple.rs`), so this enumerates the
+/// ASCII characters whose fold begins as the literal's does —
 /// the fold closure, not a folded needle: a folded needle is unsound because
 /// multi-character folds (`ß`/`SS`, `ﬁ`/`fi`) make a case-folded literal
 /// *variable-length* (ADR-0099 §4 constraint 2). Every non-ASCII character is
@@ -424,11 +425,12 @@ pub(super) fn literal_first_set(ch: char, ignore_case: bool) -> FirstSet {
     if !ignore_case {
         return FirstSet::single(ch);
     }
-    let want = ch.to_lowercase().to_string();
+    // `ß` starts where an `s` is.
+    let want = casefold_iter(ch).next();
     let mut set = FirstSet::ascii_none_rest_all();
     for cp in 0u8..128 {
         let c = cp as char;
-        if c.to_lowercase().to_string() == want {
+        if casefold_iter(c).next() == want {
             set.insert(c);
         }
     }

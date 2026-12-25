@@ -153,6 +153,10 @@ pub fn reads_live_receiver(method: &str) -> bool {
 /// container (`my $x := @a.first(...)` binds into `@a`), and its chunked scan
 /// (`find_first_match_chunked_with`) reads the length and promotes each chunk
 /// under the stripe, then runs the matcher with nothing held.
+///
+/// `.hyper`/`.race` on any Array are exempt too: the sequence keeps the Array
+/// for the callbacks of its stages, which write into it. They copy the
+/// elements out, and store the written ones back, under the stripe.
 // Cost: O(1) when no snapshot is taken; `shared_snapshot`'s otherwise.
 pub fn snapshot_read_receiver(method: &str, container: &Value) -> Option<Value> {
     if !multi_mutator_threads_live() || reads_live_receiver(method) {
@@ -162,6 +166,9 @@ pub fn snapshot_read_receiver(method: &str, container: &Value) -> Option<Value> 
         && matches!(container.view(), ValueView::Array(..))
         && !crate::value::shaped_array::is_shaped_array(container)
     {
+        return None;
+    }
+    if matches!(method, "hyper" | "race") && matches!(container.view(), ValueView::Array(..)) {
         return None;
     }
     shared_snapshot(container)

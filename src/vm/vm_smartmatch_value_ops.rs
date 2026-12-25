@@ -38,6 +38,8 @@ impl Interpreter {
             return Ok(Value::truth(crate::builtins::arith::int_mod_i64(a, b) == 0));
         }
         let (left, right) = self.defined_integer_operands("%%", left, right)?;
+        crate::vm::vm_arith_ops::throw_if_not_a_number(&left)?;
+        crate::vm::vm_arith_ops::throw_if_not_a_number(&right)?;
         let (l, r) = runtime::coerce_numeric(left.clone(), right);
         if !r.truthy() {
             return Ok(RuntimeError::divide_by_zero_failure(

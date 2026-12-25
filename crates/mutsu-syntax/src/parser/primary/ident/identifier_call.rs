@@ -2759,6 +2759,12 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         // parentheses, but cannot gobble a following infix as a listop arg.
         && (!crate::parser::stmt::simple::is_user_declared_type(&name)
             || crate::parser::stmt::simple::is_user_declared_sub(&name))
+        // Nor can an enum's value: `A max 3`. The values of a block's enum are
+        // recorded for the whole unit, so one that shadows a core routine
+        // (`enum <all>`) stays a listop head: outside the block, it is one.
+        && (!crate::parser::stmt::simple::is_user_declared_enum_value(&name)
+            || crate::parser::stmt::simple::is_user_declared_sub(&name)
+            || crate::core_routine_names::is_core_routine(&name))
         // An infix word (`before`, `eq`, `and`, ...) is refused as a listop
         // head UNLESS a `sub` of that exact name is declared and in scope —
         // this is term position (a fresh term is being parsed), so a

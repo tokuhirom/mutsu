@@ -79,9 +79,10 @@ fn compute_method_site_static(code: &CompiledCode, ip: usize) -> bool {
         // A callback that binds `$_` rw writes back into the named array
         // (`@a.map({ $_++ })`), or a Pair value into the named hash
         // (`%h.map({ .value = 1 })`, #21876): the rw dispatch must see the
-        // call (ADR-11276 §9.60). An inline receiver is not told apart.
+        // call (ADR-11276 §9.60). An inline receiver has no name to write
+        // back to: its row maps over the element containers itself.
         && !(matches!(name, "map" | "grep" | "first")
-            && target_name_idx.is_none_or(|t| crate::vm::vm_value_helpers::const_str(code, t).starts_with(['@', '%'])))
+            && target_name_idx.is_some_and(|t| crate::vm::vm_value_helpers::const_str(code, t).starts_with(['@', '%'])))
         // A property of the receiver variable, not of the method.
         && !target_name_idx
             .is_some_and(|t| crate::vm::vm_var_assign_computed_attr::is_array_hash_attr_twigil(crate::vm::vm_value_helpers::const_str(code, t)))

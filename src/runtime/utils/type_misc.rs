@@ -96,9 +96,29 @@ pub(crate) fn require_coercion_candidate(
     Ok(())
 }
 
-/// [`require_coercion_candidate`] for `.Numeric`.
+/// [`require_coercion_candidate`] of an operand of the numeric infix `op`. A
+/// `Version` has no number either, though the comparisons (`v1 < v2`) have a
+/// candidate for it.
+// Cost: O(1)
+pub(crate) fn require_infix_candidate(value: &Value, op: &str) -> Result<(), RuntimeError> {
+    let coercion = infix_operand_coercion(op);
+    if matches!(value.view(), ValueView::Version { .. })
+        && !is_chain_comparison_op(op)
+    {
+        return Err(mu_coercion_no_match_error(coercion, "Version"));
+    }
+    require_coercion_candidate(value, coercion)
+}
+
+/// [`require_coercion_candidate`] for `.Numeric`, which a `Version` lacks too.
 // Cost: O(1)
 pub(crate) fn require_numeric_candidate(value: &Value) -> Result<(), RuntimeError> {
+    if matches!(value.view(), ValueView::Version { .. }) {
+        return Err(mu_coercion_no_match_error(
+            "Numeric",
+            value_type_name(value),
+        ));
+    }
     require_coercion_candidate(value, "Numeric")
 }
 

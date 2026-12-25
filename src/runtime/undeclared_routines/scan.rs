@@ -9,8 +9,9 @@
 //! outside the list is `Undeclared routine` (#13111, #15861). Such a routine
 //! is recorded in the list's [`Frame`], and a call is explained by it only
 //! when the call sits in that scope — before or after the declaration, since
-//! the check runs at CHECK time. An `is export` routine stays unit-wide: an
-//! import makes it reachable from outside its scope.
+//! the check runs at CHECK time. An `is export` routine is in the scope of an
+//! `import` of its package too ([`unit_exports`]); it is taken as unit-wide when
+//! what the unit imports is not known.
 //! Types and variables stay scope-blind: a `class K` in a routine body is
 //! `our`-scoped and reachable from outside.
 //!
@@ -55,6 +56,8 @@ pub(super) struct Frame {
 pub(super) struct Scan<'u> {
     /// The unit's own statements.
     unit: &'u [Stmt],
+    /// The answer of [`Scan::imports_known`], once asked.
+    imports_known: Option<bool>,
     pub(super) declared: HashSet<String>,
     /// The subset of `declared` that is a *routine* declaration (`sub`, `multi
     /// sub`). `declared` deliberately also absorbs variables and types, because
@@ -179,6 +182,16 @@ impl<'u> Scan<'u> {
     /// for the calls in that body only.
     fn declare_routine(&mut self, name: &str) {
         self.declare_routine_in(name, self.current);
+    }
+
+    /// Whether every `import` of the unit is judged by what it brings in, so
+    /// an exported routine is visible outside its scope only through one.
+    // Cost: O(1) once answered; the first ask is `every_import_is_known`.
+    fn imports_known(&mut self) -> bool {
+        let unit = self.unit;
+        *self
+            .imports_known
+            .get_or_insert_with(|| unit_exports::every_import_is_known(unit))
     }
 
     /// Record a routine that an import makes reachable outside its scope.
@@ -420,8 +433,12 @@ impl<'ast> Visit<'ast> for Scan<'_> {
             Stmt::Import { module, tags, .. }
                 if unit_exports::exports_are_known(self.unit, module) =>
             {
-                for term in unit_exports::imported_terms(self.unit, module, tags) {
-                    self.declare_term(&term, false);
+                let imported = unit_exports::imported_names(self.unit, module, tags);
+                for term in &imported.terms {
+                    self.declare_term(term, false);
+                }
+                for routine in &imported.routines {
+                    self.declare_routine(routine);
                 }
             }
             Stmt::No { .. } | Stmt::Need { .. } | Stmt::Import { .. } if !self.eval => self.bail = true,
@@ -441,7 +458,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
             Stmt::SubDecl {
                 name, is_export, ..
             } => {
-                if *is_export {
+                if *is_export && !self.imports_known() {
                     self.declare_unit_wide_routine(name.as_str());
                 } else {
                     self.declare_routine(name.as_str());

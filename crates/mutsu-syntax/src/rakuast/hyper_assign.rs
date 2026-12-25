@@ -31,6 +31,10 @@ pub fn assignment_metaop_base(op: &str) -> Option<&str> {
     ) {
         return None;
     }
+    // The shifts end in `<` / `>` and do have an assignment form.
+    if matches!(base, "+<" | "+>" | "~<" | "~>") {
+        return Some(base);
+    }
     // A base that itself ends in `=`/`<`/`>`/`!` is a comparison-like operator
     // (`==`, `<=`, `>=`, `!=`), not an assignment meta-op.
     if base.ends_with(['=', '<', '>', '!']) {

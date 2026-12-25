@@ -17,10 +17,7 @@ impl Interpreter {
         // position via the same cursor `method_name_chunks` already uses
         // (D3-1/D3-3) instead of calling `CompiledMethodDecl::from_stmt` on
         // the raw statement. This walk does not read
-        // `is_our`/`custom_traits`/`is_export`/
-        // `export_tags` — a role method is never `our`-registered as a
-        // package sub and custom traits/exports on a role method are not
-        // handled here, matching the walk's original ignored bindings.
+        // `is_our`: a role method is never `our`-registered as a package sub.
         let chunk_idx = cx.method_name_chunk_idx;
         cx.method_name_chunk_idx += 1;
         let decl = cx
@@ -379,6 +376,20 @@ impl Interpreter {
         // Submethods (is_submethod) DO get composed even though
         // is_my is true.
         let is_role_private = decl.is_my && !decl.is_submethod;
+        // Exported as a sub, as a class's method is (`class_body_method_decl`).
+        if decl.is_export && !decl.is_private && !self.module.suppress_exports {
+            let tags = if decl.export_tags.is_empty() {
+                vec!["DEFAULT".to_string()]
+            } else {
+                decl.export_tags.clone()
+            };
+            self.register_exported_operator_method_sub(
+                name,
+                &resolved_method_name,
+                &def.param_defs,
+                tags,
+            );
+        }
         if !is_role_private {
             if decl.multi {
                 cx.role_def

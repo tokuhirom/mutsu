@@ -500,10 +500,10 @@ impl NanBox {
         )
     }
 
-    /// Element slice if this is an Array/Seq/Slip (optionally Hyper/Race),
-    /// borrowed from the payload (the `as_list_items*` accessors).
+    /// Element slice if this is an Array/Seq/HyperSeq/RaceSeq/Slip,
+    /// borrowed from the payload (the `as_list_items` accessor).
     #[inline]
-    pub(in crate::value) fn as_list_slice(&self, with_hyper: bool) -> Option<&[Value]> {
+    pub(in crate::value) fn as_list_slice(&self) -> Option<&[Value]> {
         let bits = self.0.get();
         let Classified::Kind(kind) = classify(bits) else {
             return None;
@@ -525,8 +525,7 @@ impl NanBox {
                     _ => Some(peek_gc::<crate::value::SlipNode>(bits).items()),
                 }
             },
-            Kind::Seq => Some(&unsafe { peek_arc::<crate::value::SeqBody>(bits) }[..]),
-            Kind::HyperSeq | Kind::RaceSeq if with_hyper => {
+            Kind::Seq | Kind::HyperSeq | Kind::RaceSeq => {
                 Some(&unsafe { peek_arc::<crate::value::SeqBody>(bits) }[..])
             }
             _ => None,

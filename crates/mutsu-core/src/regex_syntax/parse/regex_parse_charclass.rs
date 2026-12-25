@@ -687,29 +687,17 @@ impl RegexParser<'_> {
         s.len()
     }
 
-    /// Skip whitespace and embedded comments (#`[...]) in character class expressions.
+    /// Skip whitespace and embedded comments (#`[...], #`(...)) in character class expressions.
+    // Cost: O(n), n = the length skipped, or of `s` past a comment marker.
     fn skip_charclass_whitespace_and_comments(s: &str) -> &str {
         let mut remaining = s;
         loop {
             let before = remaining;
             remaining = remaining.trim_start();
-            // Handle embedded comments: #`[...]
-            if remaining.starts_with("#`[") {
-                let mut depth = 0;
-                let mut chars = remaining.chars();
-                let mut count = 0;
-                for ch in chars.by_ref() {
-                    count += ch.len_utf8();
-                    if ch == '[' {
-                        depth += 1;
-                    } else if ch == ']' {
-                        depth -= 1;
-                        if depth == 0 {
-                            break;
-                        }
-                    }
-                }
-                remaining = &remaining[count..];
+            if remaining.starts_with("#`")
+                && let Some(rest) = crate::source_comments::skip_bracketed_comment(remaining)
+            {
+                remaining = rest;
             }
             if remaining.len() == before.len() {
                 break;

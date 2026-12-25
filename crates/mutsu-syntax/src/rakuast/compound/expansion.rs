@@ -1013,6 +1013,10 @@ fn store_combined_place(lhs: Expr, combine: &dyn Fn(Expr) -> Expr) -> Result<Exp
         Expr::HashVar(name) => assign(format!("%{name}"), Expr::HashVar(name)),
         // `(&f o= &g)` (#22962).
         Expr::CodeVar(name) => assign(format!("&{name}"), Expr::CodeVar(name)),
+        Expr::BareWord(name) => assign(
+            crate::term_names::bareword_target_key(&name),
+            Expr::BareWord(name),
+        ),
         Expr::SymbolicDeref { sigil, expr } => Expr::SymbolicDerefAssign {
             sigil: sigil.clone(),
             expr: expr.clone(),

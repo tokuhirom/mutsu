@@ -414,7 +414,7 @@ impl Interpreter {
             // named) — re-processing here would re-flip an already-correct
             // named item back to positional. Pass through unchanged.
             ValueView::Slip(items) => (*items).to_vec(),
-            ValueView::Seq(items) => items
+            ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => items
                 .iter()
                 .cloned()
                 .map(Self::containerize_pair_item)

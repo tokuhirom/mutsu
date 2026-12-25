@@ -542,6 +542,8 @@ impl Interpreter {
                                         | ValueView::RangeExclBoth(..)
                                         | ValueView::GenericRange { .. }
                                         | ValueView::Seq(..)
+                                        | ValueView::HyperSeq(..)
+                                        | ValueView::RaceSeq(..)
                                         | ValueView::Slip(..)
                                 ) || (matches!(arg.view(), ValueView::Hash(..))
                                     && !arg.hash_is_itemized())

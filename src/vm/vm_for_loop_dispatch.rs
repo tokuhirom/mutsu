@@ -187,6 +187,10 @@ impl Interpreter {
         }
 
         let mut iterable = self.stack.pop().unwrap();
+        // `for ^$n` of a command-line `$n`: its elements are plain integers.
+        if let Some(range) = iterable.int_range_of_written() {
+            iterable = range;
+        }
         if spec.failed_source != FailedSource::IsItem
             && let Some(err) = self.failed_loop_source(&iterable, spec.failed_source)
         {
@@ -435,6 +439,13 @@ impl Interpreter {
             *ip = loop_end;
             return Ok(());
         }
+        // A loop over `@a.hyper` binds the elements of `@a` themselves.
+        if let ValueView::HyperSeq(body) | ValueView::RaceSeq(body) = iterable.view()
+            && let Some(source) = body.hyper_source()
+            && matches!(source.view(), ValueView::Array(_, kind) if kind.is_real_array())
+        {
+            iterable = source;
+        }
         iterable = self.reify_or_consume_seq_target(iterable, "for")?;
         // A plain Array bound one element per iteration is iterated in place,
         // reading the live array by index (`ForItemIter::Live`): no copy at
@@ -580,7 +591,23 @@ impl Interpreter {
             // preserved so `hyper` stays ordered). A writeback loop stays on
             // the historical one-thread path so concurrent element stores
             // cannot race.
-            let result = if spec.do_writeback {
+            let lent = if spec.do_writeback || spec.autothread_junctions || spec.lone_slurpy {
+                None
+            } else {
+                crate::runtime::element_loans::ElementLoans::lend(&iterable)
+            };
+            let result = if let Some((lent, loans)) = lent {
+                let ran = self.exec_threaded_for_loop(
+                    code,
+                    spec,
+                    &lent,
+                    body_start,
+                    loop_end,
+                    compiled_fns,
+                );
+                self.settle_element_loans(loans)?;
+                ran
+            } else if spec.do_writeback {
                 std::thread::scope(|s| {
                     s.spawn(|| {
                         self.exec_for_loop_body(

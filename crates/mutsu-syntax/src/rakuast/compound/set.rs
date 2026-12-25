@@ -124,6 +124,7 @@ pub fn build_set_compound_assign_expr(expr: Expr, set_tok: TokenKind, rhs: Expr)
         Expr::Var(name) => Some(name.clone()),
         Expr::ArrayVar(name) => Some(format!("@{name}")),
         Expr::HashVar(name) => Some(format!("%{name}")),
+        Expr::BareWord(name) => Some(crate::term_names::bareword_target_key(name)),
         _ => None,
     };
     let combined = Expr::Binary {
