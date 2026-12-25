@@ -1388,6 +1388,10 @@ impl Compiler {
                 );
                 chunk_compiler.enter_role_body();
                 chunk_compiler.role_type_param_names = params.to_vec();
+                // Any other bare variable is a lexical around the role, also
+                // where this unit does not contain its declaration (a role
+                // the parse registers on its own).
+                chunk_compiler.package_runtime_our_names = Some(Self::package_body_our_names(body));
                 // A `my` that a closure or a routine of the body writes is
                 // declared in a shared cell, as in a class body.
                 let shared: Vec<Symbol> =

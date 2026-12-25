@@ -3981,6 +3981,10 @@ impl Compiler {
         // compiled under a loader routine's frame is no such routine (#18017).
         sub.routine_scoped_names
             .extend(self.routine_scoped_names_here().cloned());
+        // What the statement of a package body sees around it, a closure in
+        // the statement sees too.
+        sub.package_body_lexicals
+            .extend(self.package_body_lexicals.iter().cloned());
         sub.class_body_static_code_vars
             .extend(self.class_body_static_code_vars.iter().cloned());
         sub.class_body_our_code_vars

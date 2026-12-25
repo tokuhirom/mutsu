@@ -753,6 +753,9 @@ impl Compiler {
             .iter()
             .chain(self.local_scopes.iter())
             .flat_map(|frame| frame.all_declared_names())
+            // A statement of a package body is compiled apart from the scopes
+            // around it, whose lexicals are listed here.
+            .chain(self.package_body_lexicals.iter())
             .cloned()
             .collect();
         names.sort_unstable();
