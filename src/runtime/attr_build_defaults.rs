@@ -716,6 +716,11 @@ impl Interpreter {
             self.env.insert_sym(dot, a_val.clone());
         }
         saved_attr_env.extend(self.install_attribute_role_arguments(role));
+        // A string the default `EVAL`s finds a `my &code` of the class body in
+        // the env, as one a method `EVAL`s does.
+        if matches!(arg, DeclTraitArg::Compiled(chunk) if chunk.code.static_name_lookup) {
+            self.inject_class_body_statics_saving(decl_package, &mut saved_attr_env);
+        }
         // Temporarily switch to the class package so that class-scoped subs
         // (e.g. `sub inner`) are found when evaluating the initializer.
         let saved_package = self.current_package();

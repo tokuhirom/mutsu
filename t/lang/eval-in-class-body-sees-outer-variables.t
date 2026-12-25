@@ -174,6 +174,27 @@ my @rows =
     ｢sub o { my $t = 5; my class B { submethod TWEAK { say EVAL q[$t] } } }; o().new｣
         => ｢5
 ｣,
+    ｢class B { my &z = { 1 }; has $.x = EVAL q[z()] }; say B.new.x｣
+        => ｢1
+｣,
+    ｢class B { my &z = { 1 }; has $.x = EVAL q[&z] }; say B.new.x.()｣
+        => ｢1
+｣,
+    ｢class B { my &z = { 1 }; has $.x = EVAL q[&z = { 2 }; z()]; method m { z() } }; say B.new.x, B.m｣
+        => ｢22
+｣,
+    ｢class B { my $z = 1; has $.x = EVAL q[$z++]; method m { $z } }; B.new; B.new; say B.m｣
+        => ｢3
+｣,
+    ｢class B { my @z = 1; has $.x = EVAL q[@z.push(2); 3]; method m { @z } }; B.new; say B.m｣
+        => ｢[1 2]
+｣,
+    ｢my $z = 9; class B { my $z = 1; has $.x = EVAL q[$z] }; say B.new.x, $z｣
+        => ｢19
+｣,
+    ｢class A { my &z = { 1 }; has $.x = EVAL q[z()] }; class B is A { my &z = { 2 } }; say B.new.x｣
+        => ｢1
+｣,
 ;
 
 plan +@rows;
