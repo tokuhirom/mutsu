@@ -701,7 +701,6 @@ impl Interpreter {
         // mask covers every local, attribute slots included, so it also
         // stands for the attribute read below.
         !atomic_names.any_possible()
-            && self.lexicals.var_bindings.is_empty()
             // A `return` would look a rebound `&return` up by name.
             && !crate::env::return_rebound_possible()
             // The attribute read below answers from the instance cell; the
