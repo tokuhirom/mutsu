@@ -111,7 +111,7 @@ impl Interpreter {
                 let name_part = if pd.name == "__ANON_STATE#" {
                     "$".to_string()
                 } else {
-                    format!("{}{}", sigil, pd.name)
+                    format!("{sigil}{}", pd.name.replacen(['^', ':'], "", 1))
                 };
                 let mut part = String::new();
                 if pd.slurpy {

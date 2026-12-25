@@ -259,7 +259,7 @@ impl Compiler {
                 let tmp_key = format!("__mutsu_nested_incdec_key_{}", self.code.constants.len());
                 let tmp_key_idx = self.code.add_constant(Value::str(tmp_key.clone()));
                 self.compile_expr(index);
-                self.code.emit(OpCode::SetGlobal(tmp_key_idx));
+                self.emit_store_by_name(tmp_key_idx);
                 let hoisted = Expr::Index {
                     target: target.clone(),
                     index: Box::new(Expr::Var(tmp_key)),
@@ -287,7 +287,7 @@ impl Compiler {
 
             // 1. Read current value and store in tmp_val
             self.compile_expr(expr);
-            self.code.emit(OpCode::SetGlobal(tmp_val_idx));
+            self.emit_store_by_name(tmp_val_idx);
 
             // 2. PostIncrement/PostDecrement on tmp_val:
             //    - pushes old value on stack
@@ -298,7 +298,7 @@ impl Compiler {
                 self.code.emit(OpCode::PostDecrement(tmp_val_idx, None));
             }
             // Stack now has old value; tmp_val has new value
-            self.code.emit(OpCode::SetGlobal(tmp_old_idx));
+            self.emit_store_by_name(tmp_old_idx);
 
             // 3. Write back the new value (tmp_val) via IndexAssign. Preserve the
             //    subscript's positional/associative kind so an autovivified
@@ -319,7 +319,7 @@ impl Compiler {
             self.code.emit(OpCode::Pop);
 
             // 4. Push the old value as the result of the post-increment expression
-            self.code.emit(OpCode::GetGlobal(tmp_old_idx));
+            self.emit_read_by_name(tmp_old_idx);
         }
     }
 }

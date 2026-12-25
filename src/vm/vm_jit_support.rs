@@ -65,15 +65,16 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::LoadFalse
             | OpCode::Dup
             | OpCode::ReplaceBelow(_)
+            | OpCode::DecontBelow(_)
             | OpCode::Pop
             | OpCode::ListAssignRhs
             | OpCode::MarkPromiseSink
             // Variable reads
-            | OpCode::GetGlobal(_)
+            | OpCode::GetGlobal(..)
             | OpCode::GetOurVar(_)
             | OpCode::GetArrayVar(_)
             | OpCode::GetHashVar(_)
-            | OpCode::GetBareWord(_)
+            | OpCode::GetBareWord(..)
             // `True`/`False`/`Nil`/... in a compunit that imported through a
             // `sub EXPORT` hook (#9047): the folded constant unless the hook
             // installed the name. Its arm only advances `ip` by one. Unlisted,
@@ -97,11 +98,11 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             // The same reads for a subscript that vivifies its variable:
             // straight-line as well, and as common (`g($h<a>)` of a captured
             // `$h`).
-            | OpCode::GetGlobalDeferred(_)
+            | OpCode::GetGlobalDeferred(..)
             | OpCode::GetUpvalueDeferred { .. }
             | OpCode::GetLexFreeDeferred { .. }
             // Variable writes / declarations
-            | OpCode::SetGlobal(_)
+            | OpCode::SetGlobal(..)
             | OpCode::SetUpvalue { .. }
             | OpCode::SetGlobalRaw { .. }
             | OpCode::SetCallTemp(_)

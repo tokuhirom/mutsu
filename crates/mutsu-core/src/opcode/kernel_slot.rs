@@ -307,6 +307,13 @@ pub struct LoopKernelInfo {
     /// subscript-dispatch conditions its helper relies on are checked once at
     /// entry (`vm_kernel_upvalue`).
     pub upvalue_index_reads: bool,
+    /// The name constants the region stores to by name
+    /// (`IndexAssignExprNamed`, a captured array), resolved at entry.
+    pub named_stores: Box<[u32]>,
+    /// The region's only helper calls that could take a container guard or
+    /// run code are its array accesses: a run over one array may keep that
+    /// array's guard across iterations (ADR-23783 D4).
+    pub quiet: bool,
     /// The `GetLexFree` (scalar) ops of the region: a routine-nested sub's
     /// free-variable reads. The entry fills each one's slot as the op's
     /// first read of a call would (`vm_kernel_upvalue`).

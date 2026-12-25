@@ -69,7 +69,7 @@ pub(super) fn slot_replay_of(cc: &CompiledCode) -> Option<SlotReplay> {
     };
     for op in &cc.ops {
         match *op {
-            OpCode::GetBareWord(idx) => {
+            OpCode::GetBareWord(idx, _) => {
                 sites.push(idx);
                 note(cc.const_sym(idx));
             }
@@ -121,7 +121,7 @@ impl Interpreter {
                 for (&idx, value) in replay.sites.iter().zip(answers) {
                     let at = body.add_unshared_constant(value);
                     for op in &mut body.ops {
-                        if matches!(*op, OpCode::GetBareWord(i) if i == idx) {
+                        if matches!(*op, OpCode::GetBareWord(i, _) if i == idx) {
                             *op = OpCode::LoadConst(at);
                         }
                     }
