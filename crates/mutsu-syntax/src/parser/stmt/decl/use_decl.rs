@@ -68,8 +68,8 @@ pub(in crate::parser::stmt) fn use_stmt(input: &str) -> PResult<'_, Stmt> {
         super::super::simple::set_current_language_version(&version);
         let (r, _) = ws(r)?;
         // A version takes no import list.
-        if r.starts_with(',') {
-            return Err(PError::fatal_infix_in_term_position(",", &r[1..]));
+        if let Some(after) = r.strip_prefix(',') {
+            return Err(PError::fatal_infix_in_term_position(",", after));
         }
         let _ = opt_char(r, ';');
         let (r, _) = opt_char(r, ';');
