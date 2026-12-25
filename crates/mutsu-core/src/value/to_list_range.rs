@@ -154,10 +154,7 @@ pub(super) fn generic_range_to_list(
                 // Check for Date-like instances with .succ support
                 let is_date_like = |v: &Value| -> bool {
                     if let ValueView::Instance { attributes, .. } = v.view() {
-                        attributes.contains_key("year")
-                            && attributes.contains_key("month")
-                            && attributes.contains_key("day")
-                            && !attributes.contains_key("hour")
+                        crate::value::temporal_core::is_date(&attributes.as_map())
                     } else {
                         false
                     }

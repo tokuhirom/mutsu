@@ -313,11 +313,28 @@ impl Interpreter {
 
 }
 
+/// The error of an assignment to a `substr` that starts at `start`, outside a
+/// string of `len` characters.
+// Cost: O(1).
+pub(super) fn substr_start_out_of_range(start: i64, len: usize) -> RuntimeError {
+    let exception = substr_out_of_range("Start argument to substr", start, &format!("0..{len}"));
+    RuntimeError::from_exception_value(exception)
+}
+
 /// A Failure wrapping rakudo's X::OutOfRange for a substr argument
 /// (`what`) that is out of `range`, with its hint to index relative to
 /// the end.
 // Cost: O(1).
 fn substr_out_of_range_failure(what: &str, got: i64, range: &str) -> Value {
+    let mut failure_attrs = std::collections::HashMap::new();
+    failure_attrs.insert("exception".to_string(), substr_out_of_range(what, got, range));
+    failure_attrs.insert("handled".to_string(), Value::FALSE);
+    Value::make_instance(crate::sym!("Failure"), failure_attrs)
+}
+
+/// The `X::OutOfRange` of the argument `what` of `substr`.
+// Cost: O(1).
+fn substr_out_of_range(what: &str, got: i64, range: &str) -> Value {
     let mut ex_attrs = std::collections::HashMap::new();
     ex_attrs.insert("what".to_string(), Value::str(what.to_string()));
     ex_attrs.insert("got".to_string(), Value::str(got.to_string()));
@@ -329,9 +346,5 @@ fn substr_out_of_range_failure(what: &str, got: i64, range: &str) -> Value {
             got.unsigned_abs()
         )),
     );
-    let exception = Value::make_instance(crate::sym!("X::OutOfRange"), ex_attrs);
-    let mut failure_attrs = std::collections::HashMap::new();
-    failure_attrs.insert("exception".to_string(), exception);
-    failure_attrs.insert("handled".to_string(), Value::FALSE);
-    Value::make_instance(crate::sym!("Failure"), failure_attrs)
+    Value::make_instance(crate::sym!("X::OutOfRange"), ex_attrs)
 }

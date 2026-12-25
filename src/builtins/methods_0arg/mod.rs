@@ -208,7 +208,9 @@ fn gist_array_brackets(kind: ArrayKind) -> (&'static str, &'static str) {
 /// Re-export complex_trig for external use.
 pub(crate) use crate::builtins::method_table::complex_math::complex_trig;
 
-pub(crate) use dispatch_core_coerce::{complex_not_real_error, complex_not_real_exception};
+pub(crate) use dispatch_core_coerce::{
+    complex_not_orderable_error, complex_not_real_error, complex_not_real_exception,
+};
 /// Re-export the X::Str::Numeric Failure builder for the VM's prefix-`+` op.
 pub(crate) use dispatch_core_coerce::{str_numeric_error, str_numeric_failure};
 

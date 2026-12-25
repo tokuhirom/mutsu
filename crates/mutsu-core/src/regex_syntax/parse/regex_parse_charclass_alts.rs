@@ -26,6 +26,8 @@ pub struct CharClassAltTally {
     separate: usize,
     /// Whether any entry lands in the shared `enumcharlist` alternative.
     merged: bool,
+    /// The entries that are a run of several characters (`\x[41,42]`).
+    pub runs: Vec<String>,
 }
 
 impl CharClassAltTally {
@@ -37,6 +39,13 @@ impl CharClassAltTally {
     /// An entry Rakudo compiles as its own alternative.
     pub fn separate(&mut self) {
         self.separate += 1;
+    }
+
+    /// A run of several characters, an alternative of its own.
+    // Cost: O(1).
+    pub fn run(&mut self, text: String) {
+        self.separate();
+        self.runs.push(text);
     }
 
     /// A class escape item: `\h` and `\v` are plain enumerations, every other

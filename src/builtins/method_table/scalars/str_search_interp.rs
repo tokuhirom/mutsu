@@ -108,8 +108,11 @@ fn ends_with_pure(t: &Value, args: &[Value]) -> Answer {
     one_plain_needle(args).then(|| super::str_search::ends_with(t, args))
 }
 
-// Cost: as `str_search::index`.
+// Cost: as `str_search::index`, or `str_search::index_from` with a position.
 fn index_pure(t: &Value, args: &[Value]) -> Answer {
+    if let [needle, from] = args {
+        return super::str_search::index_from(t, needle, from).map(Ok);
+    }
     one_scalar_needle(args).then(|| super::str_search::index(t, args))
 }
 

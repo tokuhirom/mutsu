@@ -220,7 +220,7 @@ impl Interpreter {
     // Cost: O(l), l = names of the running `for` parameters; O(1) when none
     // runs and no atomic variable exists.
     #[inline]
-    fn lex_free_guards_hold_at(
+    pub(super) fn lex_free_guards_hold_at(
         &self,
         code: &CompiledCode,
         name_idx: u32,
@@ -270,7 +270,7 @@ impl Interpreter {
     /// answer against the chain on every first read.
     // Cost: O(l + v), l = running `for` parameter names, v = the sub's
     // free-variable cells selected at call entry.
-    fn lex_free_binding(
+    pub(super) fn lex_free_binding(
         &self,
         code: &CompiledCode,
         name_idx: u32,

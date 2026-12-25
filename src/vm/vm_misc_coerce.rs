@@ -131,6 +131,10 @@ impl Interpreter {
                 {
                     return Err(err);
                 }
+                // A `Failure` throws when it is numified.
+                Err(err) if crate::value::failure_class::is_failure_value(&val) => {
+                    return Err(err);
+                }
                 // A `Range` subclass has `Range.Numeric` (its element count),
                 // which the compiled resolver above already ran: its error is
                 // `+$range`'s error, not a reason to dispatch again.
@@ -647,6 +651,7 @@ impl Interpreter {
         // The bound is read by value: a `Proxy` (an element of a native
         // `CArray`) is FETCHed first, as `prefix:<+>` does.
         let bound = loan_env!(self, auto_fetch_proxy(&bound))?;
+        Self::unhandled_failure_error(&bound)?;
         let bound = self.seq_operand_count(bound)?;
         let bound = self.numify_container_endpoint(bound)?;
         let value = crate::vm::vm_misc_typed_range::scalarize_range_endpoint(bound);
