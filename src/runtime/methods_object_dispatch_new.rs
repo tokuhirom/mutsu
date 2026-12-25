@@ -1956,6 +1956,8 @@ impl Interpreter {
                                 crate::runtime::methods_object::native_scalar_default(tc).is_some()
                                     || tc.contains('[') && !tc.contains('(')
                                     || self.package_type_spelling(tc).is_some()
+                                    // The storage name of a `my` class.
+                                    || tc.contains('\u{0}')
                             })
                     {
                         // The seed of a parameterized type (`has CA2[uint16] $.k`)

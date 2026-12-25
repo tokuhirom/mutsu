@@ -325,8 +325,8 @@ impl Interpreter {
     /// the pinned `CArray` class's own candidates: `new(::?CLASS:)` is
     /// `nqp::create(self)`, which this runs. `None` for any other receiver,
     /// including a subclass (another class) and a class that gained a `new`.
-    // Cost: O(m + a), m = the mixin class's MRO, a = candidates checked; plus
-    // the display-name probe of `mixin_class_of_type_object`.
+    // Cost: O(1) expected once `CARRAY_CLASS`'s `new` is known to be what the
+    // class runs, plus the allocation; before that, `pinned_carray_new_role`'s.
     pub(crate) fn try_carray_new_intrinsic(
         &mut self,
         receiver: &Value,
@@ -341,25 +341,37 @@ impl Interpreter {
             return None;
         }
         let class = Symbol::intern(&self.types.mixin_class_of_type_object(receiver)?);
-        self.typed_carray_role(class, crate::sym!("AT-POS"))?;
-        let new = crate::sym!("new");
-        let mro = self.types.class_mro(class.as_str());
-        let owner = mro
-            .iter()
-            .copied()
-            .find(|cn| self.types.registry().user_method_overloads_sym(*cn, new).is_some())?;
-        if owner.as_str() != CARRAY_CLASS {
-            return None;
-        }
-        let pinned = self
-            .types.registry()
-            .user_method_overloads_sym(owner, new)?
-            .iter()
-            .all(|def| def.source_file.as_deref().is_some_and(is_pinned_nativecall_types_source));
-        if !pinned {
-            return None;
+        self.pinned_carray_new_role(class)?;
+        // What `nqp::create` of this mixin comes to once the composed class
+        // records its array type (`nqp_create_mixin`).
+        if self.types.recorded_array_type(class.as_str()).is_some()
+            && self.types.is_carray_repr_class(CARRAY_CLASS)
+        {
+            return Some(self.create_carray_instance(class, &Value::package(class)));
         }
         Some(self.nqp_create(receiver.clone()))
+    }
+
+    /// The typed role of `class` when its `.new` is the pinned `CArray`
+    /// class's own: remembered beside the element methods' roles, under the
+    /// same registry write generation (a class that gains a `new` moves it).
+    // Cost: O(1) expected on a hit; a miss is O(m + a), m = the class's MRO,
+    // a = candidates checked.
+    fn pinned_carray_new_role(&mut self, class: Symbol) -> Option<TypedCArrayRole> {
+        let new = crate::sym!("new");
+        let generation = self.types.registry_write_generation();
+        if let Some(&(seen, role)) = self.caches.typed_carray_roles.get(&(class, new))
+            && seen == generation
+        {
+            return role;
+        }
+        let role = self
+            .typed_carray_role(class, crate::sym!("AT-POS"))
+            .filter(|_| self.types.runs_pinned_carray_new(class));
+        self.caches
+            .typed_carray_roles
+            .insert((class, new), (generation, role));
+        role
     }
 
     /// ADR-22471 amendment 1, D5: `$c[$i] = $v` on a typed `CArray`, when
@@ -421,6 +433,26 @@ impl Interpreter {
 
 
 impl crate::runtime::type_state::TypeState {
+    /// Whether `.new` of `class` resolves to the pinned `CArray` class's own
+    /// candidates.
+    // Cost: O(m + a), m = the class's MRO, a = candidates checked.
+    fn runs_pinned_carray_new(&mut self, class: Symbol) -> bool {
+        let new = crate::sym!("new");
+        let mro = self.class_mro(class.as_str());
+        let registry = self.registry();
+        let owned = mro
+            .iter()
+            .find_map(|cn| Some((*cn, registry.user_method_overloads_sym(*cn, new)?)));
+        owned.is_some_and(|(owner, candidates)| {
+            owner.as_str() == CARRAY_CLASS
+                && candidates.iter().all(|def| {
+                    def.source_file
+                        .as_deref()
+                        .is_some_and(is_pinned_nativecall_types_source)
+                })
+        })
+    }
+
     /// Which typed `CArray` role of the pinned `Types.rakumod` the class
     /// `class` takes every candidate of its own `method` from. `None` when the
     /// class declares no such method, or any candidate comes from elsewhere.

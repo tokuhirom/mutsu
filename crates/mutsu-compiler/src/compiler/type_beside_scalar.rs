@@ -25,12 +25,18 @@ fn declared_type(stmt: &Stmt) -> Option<String> {
     }
 }
 
+/// The names of the types `body` declares at its own level.
+// Cost: O(n), n = statements at the body's own level.
+pub(super) fn body_types(body: &[Stmt]) -> HashSet<String> {
+    crate::ast::scope_members(body)
+        .filter_map(declared_type)
+        .collect()
+}
+
 /// The names `body` declares at its own level both as a type and as a scalar.
 // Cost: O(n), n = statements at the body's own level.
 pub(super) fn types_beside_scalars(body: &[Stmt]) -> HashSet<String> {
-    let types: HashSet<String> = crate::ast::scope_members(body)
-        .filter_map(declared_type)
-        .collect();
+    let types = body_types(body);
     if types.is_empty() {
         return types;
     }

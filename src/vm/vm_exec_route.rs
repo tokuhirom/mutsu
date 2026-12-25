@@ -263,6 +263,7 @@ impl Interpreter {
             | OpCode::NqpOp { .. }
             | OpCode::Print(..)
             | OpCode::Put(..)
+            | OpCode::RunAssignedCall(..)
             | OpCode::Say(..) => self.exec_ops_group_08(code, ip, compiled_fns),
             OpCode::ClearContainerRefTag
             | OpCode::ClearElementSource

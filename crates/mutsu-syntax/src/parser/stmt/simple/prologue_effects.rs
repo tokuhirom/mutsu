@@ -149,8 +149,19 @@ impl<'ast> Visit<'ast> for Finder {
                             && !names_type(parent)
                     })
             }
-            Stmt::RoleDecl { custom_traits, .. } | Stmt::Package { custom_traits, .. } => {
+            Stmt::Package { custom_traits, .. } => !custom_traits.is_empty(),
+            // `role R is flagged` keeps the name among the body's statements.
+            Stmt::RoleDecl {
+                custom_traits,
+                body,
+                ..
+            } => {
                 !custom_traits.is_empty()
+                    || body.iter().any(|member| {
+                        matches!(member, Stmt::DoesDecl { name, from_is: true, .. }
+                            if name.as_str().starts_with(|c: char| c.is_lowercase())
+                                && !names_type(name.as_str()))
+                    })
             }
             Stmt::HasDecl { unknown_traits, .. } => !unknown_traits.is_empty(),
             // A `use` the parse loaded has `site` set; its load already ran, in

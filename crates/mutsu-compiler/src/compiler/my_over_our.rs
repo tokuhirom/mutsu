@@ -85,6 +85,7 @@ impl Compiler {
     pub(super) fn within_class_body_names<R>(
         &mut self,
         body: &[Stmt],
+        class: Option<&str>,
         f: impl FnOnce(&mut Self) -> R,
     ) -> R {
         let unit_has_our = self.unit_our_names.as_ref().is_some_and(|n| !n.is_empty());
@@ -94,7 +95,9 @@ impl Compiler {
         // Those of the bodies further out are visible here as well.
         beside.extend(self.types_beside_scalars.iter().cloned());
         let saved_beside = std::mem::replace(&mut self.types_beside_scalars, beside);
-        let result = f(self);
+        // A class of a role body belongs to a composition, which names it.
+        let class = class.filter(|_| !self.in_role_body);
+        let result = self.within_body_types(body, class, f);
         self.class_body_names = saved;
         self.types_beside_scalars = saved_beside;
         result
@@ -116,6 +119,7 @@ impl Compiler {
         sub.unit_our_names.clone_from(&self.unit_our_names);
         sub.types_beside_scalars
             .clone_from(&self.types_beside_scalars);
+        sub.class_body_types.clone_from(&self.class_body_types);
         let Some(names) = self.unit_our_names.as_ref().filter(|n| !n.is_empty()) else {
             return;
         };
