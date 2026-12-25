@@ -85,24 +85,8 @@ fn constrained_bool(pd: &ParamDef) -> Option<ParamDef> {
     })
 }
 
-/// `sub f(Inf)` / `sub f(NaN)`: the parser reads the literal as a type-only
-/// parameter of type `Inf` / `NaN` (which dispatch treats as the value);
-/// rakudo's tree has a `Num` parameter with that value.
-// Cost: O(1).
-pub(super) fn special_num(pd: &ParamDef) -> Option<f64> {
-    if pd.target != crate::ast::ParamTarget::TypeOnly || pd.literal_value.is_some() || pd.named {
-        return None;
-    }
-    match pd.type_constraint.as_deref()? {
-        "Inf" => Some(f64::INFINITY),
-        "NaN" => Some(f64::NAN),
-        _ => None,
-    }
-}
-
 /// The view of a parameter written as a value's name, or `None` for any other
-/// parameter: `sub f(Inf)` / `sub f(NaN)` is a literal parameter, while
-/// `sub f(True)` is one whose type is named `True`.
+/// parameter: `sub f(True)` is one whose type is named `True`.
 // Cost: O(1).
 pub(super) fn named_value_view(
     names: &NameScope,
@@ -112,31 +96,10 @@ pub(super) fn named_value_view(
     if let Some(named) = constrained_bool(pd) {
         return Some(super::view::parameter(names, &named, type_setting));
     }
-    if let Some(name) = pd.bool_literal_name() {
-        let named = ParamDef {
-            type_constraint: Some(name.to_string()),
-            where_constraint: None,
-            ..pd.clone()
-        };
-        return Some(super::view::parameter(names, &named, type_setting));
-    }
-    let num = special_num(pd)?;
-    let literal = ParamDef {
-        name: NAME.to_string(),
-        target: crate::ast::ParamTarget::Literal,
-        type_constraint: None,
+    let named = ParamDef {
+        type_constraint: Some(pd.bool_literal_name()?.to_string()),
+        where_constraint: None,
         ..pd.clone()
     };
-    Some(view_node(names, &literal, &Item::num(num)))
-}
-
-/// The parser's type name for a `Num` literal parameter it reads as a type
-/// (`Inf`, `NaN`), the inverse of [`special_num`].
-// Cost: O(1).
-pub(super) fn special_num_name(value: &Item) -> Option<&'static str> {
-    match value.view() {
-        ItemView::Num(f) if f.is_nan() => Some("NaN"),
-        ItemView::Num(f) if f == f64::INFINITY => Some("Inf"),
-        _ => None,
-    }
+    Some(super::view::parameter(names, &named, type_setting))
 }

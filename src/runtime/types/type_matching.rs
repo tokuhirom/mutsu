@@ -2248,8 +2248,7 @@ impl Interpreter {
                 .map(|(base, _)| base)
                 .unwrap_or_else(|| crate::runtime::types::optional_type_object_name(constraint));
             if base_name.as_str() == constraint_base
-                || self.types.role_is_subtype(base_name.as_str(), &constraint_base)
-                || self.role_application_does(base_name.as_str(), type_args, &constraint_base, None)
+                || self.curried_role_does(base_name.as_str(), type_args, &constraint_base)
             {
                 return true;
             }

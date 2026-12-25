@@ -3214,6 +3214,7 @@ impl Interpreter {
                                         if fresh {
                                             let root = self.resolve_alias_root(&src);
                                             self.mark_fresh_cell_declared_untyped(&cell, &root);
+                                            self.carry_caller_descriptor(&cell, &root, None, raw_arg);
                                         }
                                         self.env.insert(src, cell.clone());
                                         cell
@@ -3222,6 +3223,7 @@ impl Interpreter {
                                 // As in the positional arm: the parameter is
                                 // the caller's container (#11196).
                                 crate::value::name_container_cell(&bound_value, &descriptor);
+                                bound_value = Self::bound_container(bound_value);
                             } else if matches!(
                                 bound_value.view(),
                                 ValueView::ContainerRef(cell) if !(named_is_rw && cell.is_readonly())
@@ -3667,9 +3669,18 @@ impl Interpreter {
                     // A coercion-typed parameter (`Num() \y`) binds the coerced
                     // value, a fresh one rather than the caller's container, so
                     // there is no variable to alias.
+                    // So is a read-only `for` topic over plain values, handed
+                    // over bare by its `WrapVarRef` site (see the `is rw`
+                    // refusal below).
+                    let arg_is_readonly_topic = caller_topic_readonly
+                        && !arg_is_container_ref
+                        && arg_source_name.as_deref() == Some("_")
+                        && !args[positional_idx].is_varref()
+                        && !args[positional_idx].is_proxy_value();
                     let implicit_raw_veto = is_raw
                         && !pd.traits.iter().any(|t| t == "raw")
-                        && ((!arg_is_container_ref
+                        && (arg_is_readonly_topic
+                            || (!arg_is_container_ref
                             && !arg_is_multidim_slice
                             && !args[positional_idx].is_proxy_value()
                             && arg_source_name.is_none())
@@ -3680,11 +3691,13 @@ impl Interpreter {
                     // value rather than a caller container; allowing the raw
                     // writeback makes a nested call replace the caller's
                     // type-object selector (for example `my \\type = Person`
-                    // passed through JSON::Unmarshal's `$obj is raw`).
+                    // passed through JSON::Unmarshal's `$obj is raw`). Nor
+                    // through a read-only topic.
                     let raw_readonly_source = is_raw
-                        && arg_source_name
-                            .as_deref()
-                            .is_some_and(|name| self.name_is_readonly_binding(name));
+                        && (arg_is_readonly_topic
+                            || arg_source_name
+                                .as_deref()
+                                .is_some_and(|name| self.name_is_readonly_binding(name)));
                     // A coercion-typed `is rw` / `is raw` parameter whose
                     // variable argument the coercion converts (`Int() $b is rw`
                     // given a Str variable) binds the coerced value, immutable,
@@ -4509,6 +4522,11 @@ impl Interpreter {
                     }
                     // Wrap native integer values for sub parameter binding (overflow wrapping)
                     if let Some(constraint) = &pd.type_constraint {
+                        if let Some(refused) =
+                            self.types.native_store_unbox_refusal(constraint, &value)
+                        {
+                            return Err(refused);
+                        }
                         value = wrap_native_int_for_binding(self, constraint, value)?;
                     }
                     // Untyped routine $ parameters default to Any, which
@@ -4705,7 +4723,7 @@ impl Interpreter {
                                 self.caller_slot_promote(cell_key, slot, &args[positional_idx])
                         {
                             crate::value::name_container_cell(&cell, cell_key);
-                            value = cell;
+                            value = Self::bound_container(cell);
                             rw_shared_cell_key = None;
                             // The parameter holds the caller's container, so
                             // a later `:=` from it binds that container. An
@@ -4821,6 +4839,9 @@ impl Interpreter {
                                         if fresh {
                                             let root = self.resolve_alias_root(&cell_key);
                                             self.mark_fresh_cell_declared_untyped(&cell, &root);
+                                            let arg = &args[positional_idx];
+                                            let slot = Self::arg_source_slot(arg, Some(&root), &arg_source_slots);
+                                            self.carry_caller_descriptor(&cell, &root, slot, arg);
                                         }
                                         self.env.insert(cell_key, cell.clone());
                                         cell
@@ -4830,6 +4851,10 @@ impl Interpreter {
                                 // whose descriptor names the caller's variable
                                 // (`$x.VAR.name` is `$a`, #11196).
                                 crate::value::name_container_cell(&value, &descriptor);
+                                // Not the cell its closures share the binding
+                                // through, which a `:=` of the parameter
+                                // would rebind.
+                                value = Self::bound_container(value);
                             }
                         }
                         // Plain `$` params are item bindings (raku: `f([1,2])`
@@ -5189,6 +5214,7 @@ fn parameter_binding_error(
     let mut err = RuntimeError::new(message);
     let mut ex_attrs = std::collections::HashMap::new();
     ex_attrs.insert("message".to_string(), Value::str(err.message.to_string()));
+    ex_attrs.insert("symbol".to_string(), Value::str(param_display_name(pd)));
     let exception =
         Value::make_instance(crate::sym!("X::TypeCheck::Binding::Parameter"), ex_attrs);
     err.exception = Some(Box::new(exception));

@@ -8,41 +8,12 @@ use super::*;
 use crate::value::ArrayKind;
 
 use super::builtins_multidim::{
-    array_to_list, has_multi_indices, leaf_key_tuple, make_key_tuple, multidim_collect_leaves, negated_adverb_value, negated_adverb_value_in_slice, pair_leaf_value, plain_leaf_value,
-    multidim_delete, multidim_index, multidim_index_with_hole,
+    has_multi_indices, leaf_key_tuple, make_key_tuple, multidim_collect_leaves, negated_adverb_value, negated_adverb_value_in_slice, pair_leaf_value, plain_leaf_value,
+    multidim_delete, multidim_index_with_hole,
 };
 use super::builtins_multidim_ops::{multidim_empty_list, multidim_missing_result};
 
 impl Interpreter {
-    /// Handle dynamic adverbs on multidim index: @array[$a;$b;$c]:$delete
-    /// Args: [inner_expr_result, adverb_name, adverb_value]
-    pub(super) fn builtin_multidim_adverb(
-        &mut self,
-        args: &[Value],
-    ) -> Result<Value, RuntimeError> {
-        if args.len() < 3 {
-            return Err(RuntimeError::new(
-                "__mutsu_multidim_adverb expects value, adverb_name, and adverb_value",
-            ));
-        }
-        let value = args[0].clone();
-        let _adverb_name = args[1].to_string_value();
-        let adverb_value = &args[2];
-
-        // If the adverb is False, just return the value unchanged
-        if !adverb_value.truthy() {
-            return Ok(value);
-        }
-
-        // Adverb is True — currently only "delete" is supported.
-        // When the inner expression is a MultiDimIndex result, we need to
-        // delete the element from the array. However, the value has already
-        // been evaluated, so we return it as-is for now.
-        // TODO: Implement actual delete by restructuring the parser to
-        // pass target array info.
-        Ok(value)
-    }
-
     /// Handle subscript adverbs (:kv, :k, :v, :p, etc.) on multidim index.
     /// Args: [target_array, adverb_name, dim0, dim1, dim2, ...]
     pub(super) fn builtin_multidim_subscript_adverb(
@@ -195,75 +166,22 @@ impl Interpreter {
         Ok(Value::array(out))
     }
 
-    /// Handle dynamic adverb (:$delete) on multidim index.
-    /// Args: [var_name_string, adverb_name, adverb_value, dim0, dim1, ...]
-    pub(super) fn builtin_multidim_dynamic_adverb(
-        &mut self,
-        args: &mut [Value],
-    ) -> Result<Value, RuntimeError> {
-        if args.len() < 4 {
-            return Err(RuntimeError::new(
-                "__mutsu_multidim_dynamic_adverb expects var_name, name, value, and indices",
-            ));
-        }
-        let var_name = args[0].to_string_value();
-        let adverb_value = args[2].truthy();
-        let raw_indices = args[3..].to_vec();
-
-        let target = self.env.get(&var_name).cloned().unwrap_or(Value::NIL);
-        let indices = self.resolve_multidim_indices(&target, &raw_indices)?;
-
-        if adverb_value {
-            // Multi-result mode for Whatever/list indices
-            if has_multi_indices(&indices) {
-                let mut leaves = Vec::new();
-                multidim_collect_leaves(&target, &indices, &[], &mut leaves);
-                if let Some(t) = self.env.get_mut(&var_name) {
-                    multidim_delete(t, &indices);
-                    self.writeback_multidim_var_to_local(&var_name);
-                }
-                let values: Vec<Value> = leaves
-                    .into_iter()
-                    .map(|(_, v, _)| array_to_list(v))
-                    .collect();
-                return Ok(Value::array(values));
-            }
-            // A non-existent (out-of-range) element deletes to `Nil`, not the
-            // `Any` hole-value that `multidim_delete` returns for a missing slot.
-            if multidim_index(&target, &indices).is_nil() {
-                return Ok(Value::NIL);
-            }
-            let Some(target) = self.env.get_mut(&var_name) else {
-                return Ok(Value::NIL);
-            };
-            let result = multidim_delete(target, &indices);
-            self.writeback_multidim_var_to_local(&var_name);
-            // The deleted element is returned decontainerized — an Array leaf
-            // (`[314]`) comes back as a List (`(314,)`), matching raku's
-            // multi-dim `:delete` (the test's `$resnona` is `$result.List`).
-            Ok(array_to_list(result))
-        } else {
-            Ok(multidim_index(&target, &indices))
-        }
-    }
-
     /// Handle :kv/:k/:v/:p with dynamic :$delete on multidim index.
-    /// Args: [var_name_str, adverb_name, delete_flag, dim0, dim1, ...]
+    /// Args: [target, adverb_name, delete_flag, dim0, dim1, ...]
     pub(super) fn builtin_multidim_subscript_adverb_dyn(
         &mut self,
-        args: &mut [Value],
+        args: &[Value],
     ) -> Result<Value, RuntimeError> {
         if args.len() < 4 {
             return Err(RuntimeError::new(
-                "__mutsu_multidim_subscript_adverb_dyn expects var_name, adverb, delete, and indices",
+                "__mutsu_multidim_subscript_adverb_dyn expects a target, adverb, delete, and indices",
             ));
         }
-        let var_name = args[0].to_string_value();
         let adverb = args[1].to_string_value();
         let do_delete = args[2].truthy();
         let raw_indices = args[3..].to_vec();
 
-        let target = self.env.get(&var_name).cloned().unwrap_or(Value::NIL);
+        let target = args[0].deref_container();
         let indices = self.resolve_multidim_indices(&target, &raw_indices)?;
 
         // A value deleted from a hash keeps its container.
@@ -280,9 +198,8 @@ impl Interpreter {
             // Collect leaves before potentially deleting
             let mut leaves = Vec::new();
             multidim_collect_leaves(&target, &indices, &[], &mut leaves);
-            if do_delete && let Some(t) = self.env.get_mut(&var_name) {
-                multidim_delete(t, &indices);
-                self.writeback_multidim_var_to_local(&var_name);
+            if do_delete {
+                multidim_delete(&mut target.clone(), &indices);
             }
             let mut out = Vec::new();
             for (path, value, is_hole) in leaves {
@@ -330,14 +247,8 @@ impl Interpreter {
         // for an out-of-range slot, which would wrongly look "present".
         let (read_value, read_is_hole) = multidim_index_with_hole(&target, &indices);
         let exists = !read_value.is_nil() && !read_is_hole;
-        let value = if do_delete {
-            if exists && let Some(target) = self.env.get_mut(&var_name) {
-                let r = multidim_delete(target, &indices);
-                self.writeback_multidim_var_to_local(&var_name);
-                r
-            } else {
-                read_value
-            }
+        let value = if do_delete && exists {
+            multidim_delete(&mut target.clone(), &indices)
         } else {
             read_value
         };

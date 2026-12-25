@@ -369,8 +369,12 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         }
     }
 
-    // Sigilless single-argument rule slurpy: +foo
-    if rest.starts_with('+') && rest.len() > 1 && rest.as_bytes()[1].is_ascii_alphabetic() {
+    // Sigilless single-argument rule slurpy: +foo; `+Inf` is the literal.
+    if rest.starts_with('+')
+        && rest.len() > 1
+        && rest.as_bytes()[1].is_ascii_alphabetic()
+        && !(rest.starts_with("+Inf") && super::helpers::parse_literal_param_value(rest).is_some())
+    {
         let r = &rest[1..];
         if let Ok((r, name)) = super::super::ident(r) {
             let (r, _) = ws(r)?;

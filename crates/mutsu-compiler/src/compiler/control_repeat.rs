@@ -33,10 +33,10 @@ impl Compiler {
         });
         let outer_args = binds_args.then(|| {
             let outer = self.begin_own_args();
-            // The first pass gets `Mu`.
-            let idx = self.code.add_constant(Value::str("Mu".to_string()));
+            // The first pass gets `Mu`, which an array holds as its default.
+            let idx = self.code.add_constant(Value::str("Any".to_string()));
             self.emit_bare_word(idx);
-            self.emit_block_args_bind();
+            self.emit_block_args_bind(&Expr::BareWord("Any".to_string()));
             outer
         });
         let condition_param = match init.as_deref() {
@@ -88,7 +88,7 @@ impl Compiler {
                 self.compile_condition_expr(supplied);
                 self.code.emit(OpCode::Dup);
                 if binds_args {
-                    self.emit_block_args_bind();
+                    self.emit_block_args_bind(Self::loop_supplied_condition(cond_expr, is_until));
                 } else if let Some(name) = condition_param {
                     self.emit_set_named_var(name);
                 } else {

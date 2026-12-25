@@ -1,6 +1,6 @@
 //! The declaration lanes of a routine's own untyped variables that live in the
-//! frame's env as well as in their slot: a dynamic scalar (`my $*x = <value>`)
-//! and a code variable (`my &f = <Sub>`). `vm_decl_lane.rs` serves the plain
+//! frame's env as well as in their slot: a dynamic scalar (`my $*x = <value>`),
+//! a code variable (`my &f = <Sub>`) and a scalar shared with a closure. `vm_decl_lane.rs` serves the plain
 //! `my $x = <scalar>`, whose slot is its only home.
 //!
 //! The general store takes both through the whole scalar cascade and the
@@ -19,6 +19,10 @@
 //! lexical dynamic, so there is no process-level binding to publish.
 //!
 //! For a code variable, the `Sub` in the slot and in the env.
+//!
+//! For a scalar that a closure or a nested routine shares
+//! (`my $k = <value>; sub { $k }`), the itemized value in its cell, in the
+//! slot and the env, as for a dynamic one but without the twin.
 //!
 //! The common shape: a declaration carrying only its own marks, in a routine
 //! (whose own variable is never the compunit's of that name, #19887), of a
@@ -73,6 +77,16 @@ impl Interpreter {
         Some(sym)
     }
 
+    /// The value on top of the stack is one the scalar lanes store as it is.
+    /// An aggregate read from a variable is not: the full path shares it.
+    // Cost: O(1).
+    fn mirrored_decl_value_storable(&self) -> bool {
+        let shares = self.array_share_context().get();
+        self.stack.last().is_some_and(|v| {
+            v.is_plain_scalar_store_payload() && (!shares || v.is_never_array_share_source())
+        })
+    }
+
     /// `my $*x = <scalar>` in a routine; see the module documentation.
     /// Declines (`false`, nothing consumed) for anything else, and the caller
     /// falls through to the full path.
@@ -92,12 +106,7 @@ impl Interpreter {
         else {
             return false;
         };
-        // An aggregate read from a variable is shared with it by the full path.
-        let shares = self.array_share_context().get();
-        let storable = self.stack.last().is_some_and(|v| {
-            v.is_plain_scalar_store_payload() && (!shares || v.is_never_array_share_source())
-        });
-        if !storable {
+        if !self.mirrored_decl_value_storable() {
             return false;
         }
         // -- committed: from here the store cannot fall back --
@@ -114,6 +123,54 @@ impl Interpreter {
         self.env_mut().insert_sym(dynamic_twin_sym(sym), v);
         self.box_decl_local_cell(code, idx);
         self.decide_declared_binding_writable(code, idx);
+        true
+    }
+
+    /// `my $x = <scalar>` in a routine whose `$x` a closure or a nested
+    /// routine shares; see the module documentation. Declines as
+    /// [`Self::exec_set_local_decl_dynamic_fast`] does.
+    // Cost: O(1).
+    pub(super) fn exec_set_local_decl_captured_fast(
+        &mut self,
+        code: &CompiledCode,
+        idx: u32,
+    ) -> bool {
+        let slot = idx as usize;
+        if code.simple_scalar_local_desc(slot).is_none()
+            || !code.locals_sym.get(slot).is_some_and(|sym| {
+                code.needs_cell_ref_capture_slots.contains(&idx)
+                    || code.needs_cell_named_sub.contains(sym)
+            })
+        {
+            return false;
+        }
+        let Some(sym) = self.mirrored_decl_slot(code, slot) else {
+            return false;
+        };
+        let name = &code.locals[slot];
+        // Two variables of the name in one routine, `our`, and a hoisted
+        // sub's cell all keep the general store's by-name bookkeeping.
+        if code.dup_named_locals.get(slot).copied().unwrap_or(true)
+            || code.our_locals.iter().any(|(s, ..)| *s == slot)
+            || code.needs_cell_captured_containers.contains(&sym)
+            || self.slot_holds_hoist_pending_cell(slot)
+            || !self.env_free_name_checks(code, name, slot, (false, false))
+            || !self.mirrored_decl_value_storable()
+        {
+            return false;
+        }
+        // -- committed: from here the store cannot fall back --
+        let v = self.stack.pop().unwrap_or(Value::NIL);
+        let v = if v.is_inert_scalar_store_payload() {
+            v
+        } else {
+            Self::itemize_scalar_store(name, v)
+        };
+        self.mark_ctx.consume_for_store();
+        self.clear_decl_name_markers(name, Some(sym));
+        self.locals[slot] = v;
+        self.box_decl_local_cell(code, slot);
+        self.decide_declared_binding_writable(code, slot);
         true
     }
 
