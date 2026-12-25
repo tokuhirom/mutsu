@@ -4,14 +4,16 @@
 //! a `while` (its condition, then its body). The typing pass
 //! (`vm_loop_kernel_typing`) walks the region once with the kinds its carried
 //! slots hold at entry and decides, by a closed op list, whether every value is
-//! a machine `Int` or `Num` (or a comparison result). An op not matched declines the loop, so a new opcode can only make
-//! loop kernels rarer.
+//! a machine `Int` or `Num` (or a comparison result). An op not matched declines
+//! the loop, or the branch it is in (`vm_loop_kernel_branch`), so a new opcode
+//! can only make loop kernels rarer.
 //!
 //! The region may branch forward only, inside one segment (a jump to a
 //! segment's end is allowed: that is how `&&`/`||` reach a `while`
 //! condition's result). A value may sit on the stack across such a join; its
 //! kind must agree on every edge.
 
+use super::vm_loop_kernel_branch::{BailPoints, BranchWalk};
 use super::vm_loop_kernel_decl::{
     UNASSIGNED_DECL_LEN, kernel_type, typed_carried, unassigned_decl,
 };
@@ -388,20 +390,44 @@ fn live_stores_end(code: &CompiledCode, shape: &LoopShape, elems: &[ElemSlot]) -
     })
 }
 
-/// What `carried_slots` finds: the carried slots, the element locals, the
-/// object sites and the value slots (ADR-9291 D9).
-/// The carried slots, the element slots, the object sites, the value slots
-/// and the alias binds (`vm_loop_kernel_bind::alias_binds`).
+/// What `carried_slots` finds: the carried slots, the element slots, the
+/// object sites, the value slots (ADR-9291 D9) and the alias binds
+/// (`vm_loop_kernel_bind::alias_binds`).
 pub(super) type CarriedRegion = (Vec<u32>, Vec<ElemSlot>, Vec<u32>, Vec<u32>, Vec<(u32, u32)>);
+
+/// Scan the region ([`scan_region`]), and again for each branch it cannot
+/// run, which becomes a bail point (ADR-18034 D4).
+// Cost: O(n * b), n = ops in the region, b = bail points (at most
+// `MAX_BAIL_POINTS`).
+pub(super) fn carried_slots(
+    code: &CompiledCode,
+    shape: &LoopShape,
+) -> Option<(CarriedRegion, BailPoints)> {
+    let mut bails = BailPoints::default();
+    loop {
+        let mut walk = BranchWalk::new(&bails);
+        match scan_region(code, shape, &mut walk) {
+            Some(region) => return Some((region, bails)),
+            None => {
+                let found = walk.found?;
+                bails.add(found)?;
+            }
+        }
+    }
+}
 
 /// The slots a region reads or writes that it does not declare and that are
 /// not its loop variable: the frame state the kernel carries in and out.
-/// `None` when the region contains an op no loop kernel admits, so the loop
-/// is never retried. Also returns the array locals whose elements the region
+/// `None` when the region contains an op no loop kernel admits; `walk.found`
+/// is then the branch to bail in, if a jump goes around the op. Also returns the array locals whose elements the region
 /// reads or stores (`kernel_elem_slot_ok`); a local both read and stored
 /// declines, so a replayed iteration never reads its own earlier store.
 // Cost: O(n), n = ops in the region.
-pub(super) fn carried_slots(code: &CompiledCode, shape: &LoopShape) -> Option<CarriedRegion> {
+fn scan_region(
+    code: &CompiledCode,
+    shape: &LoopShape,
+    walk: &mut BranchWalk<'_>,
+) -> Option<CarriedRegion> {
     let mut elems: Vec<ElemSlot> = Vec::new();
     let mut elem = |slot: u32, name_idx: u32, store: bool, hash: bool| -> Option<()> {
         match elems.iter_mut().find(|e| e.slot == slot) {
@@ -468,8 +494,13 @@ pub(super) fn carried_slots(code: &CompiledCode, shape: &LoopShape) -> Option<Ca
     for (start, end, _) in shape.segments() {
         let ops = code.ops.get(start..end)?;
         let mut k = 0;
+        walk.segment(start, end);
         while let Some(op) = ops.get(k) {
             let i = start + k;
+            if let Some(resume) = walk.at(code, i) {
+                k = resume - start;
+                continue;
+            }
             k += 1;
             if code.borrow_call_sites().starts_at(i)
                 && let Some(call) = code.borrow_call_site(i)
@@ -612,13 +643,16 @@ pub(super) fn carried_slots(code: &CompiledCode, shape: &LoopShape) -> Option<Ca
                 calls = true;
             }
             match op {
-                OpCode::ForLoop(spec) => loop_vars.push(spec.param_local?),
+                OpCode::ForLoop(spec) if i > start && nested_range(code, i - 1).is_some() => {
+                    loop_vars.push(spec.param_local?)
+                }
+                OpCode::MakeRange | OpCode::MakeRangeExcl if nested_range(code, i).is_some() => {}
+                OpCode::WhileLoop { .. } | OpCode::CStyleLoop { .. }
+                    if nested_while(code, i).is_some() => {}
+                OpCode::NqpOp { id, arity: 2 }
+                    if super::vm_loop_kernel_uniprop::uniprop_op(*id).is_some() => {}
                 OpCode::GetBareWord(..)
-                | OpCode::MakeRange
-                | OpCode::MakeRangeExcl
                 | OpCode::RestoreForParam
-                | OpCode::WhileLoop { .. }
-                | OpCode::CStyleLoop { .. }
                 | OpCode::Not
                 | OpCode::LoadTrue
                 | OpCode::ContainerizePair
@@ -718,7 +752,9 @@ pub(super) fn carried_slots(code: &CompiledCode, shape: &LoopShape) -> Option<Ca
                     used.push(*slot);
                     written.push(*slot);
                 }
-                OpCode::SetVarDynamic { .. } => declared.push(plain_decl(op)?),
+                OpCode::SetVarDynamic { .. } if plain_decl(op).is_some() => {
+                    declared.push(plain_decl(op)?)
+                }
                 // A flattened `given` ladder over an Int topic (ADR-22515 D3):
                 // its topic slot is the ladder's own compiler slot, stored at
                 // its entry and never typed, so it is neither carried nor a
@@ -741,12 +777,8 @@ pub(super) fn carried_slots(code: &CompiledCode, shape: &LoopShape) -> Option<Ca
                     tc_idx,
                     scoped: true,
                     ..
-                } => {
-                    kernel_type(code, *tc_idx)?;
-                }
-                OpCode::TypeCheck(tc, ..) => {
-                    kernel_type(code, *tc)?;
-                }
+                } if kernel_type(code, *tc_idx).is_some() => {}
+                OpCode::TypeCheck(tc, ..) if kernel_type(code, *tc).is_some() => {}
                 OpCode::SetLocalDecl { .. }
                 | OpCode::LoadConst(_)
                 | OpCode::Add
@@ -802,7 +834,10 @@ pub(super) fn carried_slots(code: &CompiledCode, shape: &LoopShape) -> Option<Ca
                 OpCode::SetTermMark { slot, .. } if code.lean_readonly_term_slot(*slot as usize) => {}
                 OpCode::GetGlobal(n, _)
                     if is_topic(code, *n) && shape.loop_var() == Some(LoopVar::Topic) => {}
-                _ => return None,
+                _ => {
+                    walk.unlisted(i);
+                    return None;
+                }
             }
         }
     }

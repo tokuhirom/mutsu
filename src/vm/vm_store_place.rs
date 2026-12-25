@@ -443,6 +443,7 @@ impl Interpreter {
     pub(crate) fn exec_index_assign_store(
         &mut self,
         code: &CompiledCode,
+        ip: usize,
         name_idx: u32,
         target_slot: Option<u32>,
         is_positional: bool,
@@ -496,6 +497,12 @@ impl Interpreter {
         // written back only when the store rebound it (ADR-18356 D2); any
         // other target takes the by-name snapshot and mirror.
         let pre = self.attr_elem_op_prologue(code, name_idx, target_slot);
+        // A user assignment form that takes an array or a hash answers the
+        // whole store.
+        if self.store_by_assign_form(code, ip, name_idx, target_slot, &[is_positional])? {
+            self.attr_elem_op_epilogue(code, name_idx, pre);
+            return Ok(());
+        }
         // The refreshed attribute slot holds the attribute's own node: a
         // plain store writes into it in place (`try_lean_attr_element_store`).
         if pre.refreshed_slot()

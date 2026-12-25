@@ -2678,6 +2678,39 @@ pub enum VarTraitOp {
     Initializer,
 }
 
+/// What a [`Stmt::Take`] hands over, and to whom.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum TakeKind {
+    /// `take`: a value for the innermost `gather`.
+    Take,
+    /// `take-rw`: as `take`, but an lvalue gives its container (a shared
+    /// `ContainerRef` cell), so the gathered item stays `=:=` to the original.
+    Rw,
+    /// The value of one iteration of a loop used as an expression (`do while`,
+    /// `do loop`, `lazy for`). The compiler makes it, the parser never does;
+    /// it goes to the loop's own sequence, and a `take` in the body passes
+    /// that sequence by.
+    LoopValue,
+}
+
+impl TakeKind {
+    /// The routine that takes this way.
+    // Cost: O(1).
+    pub(crate) fn name(self) -> &'static str {
+        if self == Self::Rw { "take-rw" } else { "take" }
+    }
+
+    /// The kind of a call spelled `take` or `take-rw`.
+    // Cost: O(1).
+    pub(crate) fn of_name(name: &str) -> Self {
+        if name == "take-rw" {
+            Self::Rw
+        } else {
+            Self::Take
+        }
+    }
+}
+
 #[derive(Debug, Clone, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Stmt {
     VarDecl {
@@ -3253,10 +3286,9 @@ pub enum Stmt {
     /// `DOC <phaser>` (e.g. `DOC INIT { ... }`): the phaser runs only under
     /// `--doc` and is a no-op in an ordinary run, as in rakudo.
     DocPhaser(Box<Stmt>),
-    /// `take` / `take-rw`. The bool is `is_rw`: a `take-rw` of an lvalue captures
-    /// the source container (a shared `ContainerRef` cell) so the gathered value
-    /// keeps container identity with the original (`=:=`), instead of a snapshot.
-    Take(Expr, bool),
+    /// `take` / `take-rw`, or the value of one iteration of a collecting loop
+    /// (see [`TakeKind`]).
+    Take(Expr, TakeKind),
     Goto(Expr),
     Label {
         name: String,
@@ -4129,7 +4161,7 @@ pub fn expand_take_logical_tail(value: Expr, op: TokenKind, right: Expr) -> Stmt
             bind: None,
             where_constraint: None,
         },
-        Stmt::Take(variable.clone(), false),
+        Stmt::Take(variable.clone(), TakeKind::Take),
         Stmt::Expr(Expr::Binary {
             left: Box::new(variable),
             op,

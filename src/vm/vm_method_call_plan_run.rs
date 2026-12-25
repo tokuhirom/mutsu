@@ -114,7 +114,7 @@ impl Interpreter {
         ),
         method_sym: Symbol,
         plan: &MethodCallPlan,
-        mut args: Vec<Value>,
+        args: Vec<Value>,
     ) -> PlanReplay {
         let mut lean_args = None;
         let mut resume = None;
@@ -127,6 +127,35 @@ impl Interpreter {
         ) {
             return PlanReplay::Done(result);
         }
+        PlanReplay::Done(self.run_replayed_method_frame(
+            site,
+            (target, class_sym, attrs_cell, target_id),
+            method_sym,
+            plan,
+            args,
+            (lean_args, resume),
+        ))
+    }
+
+    /// The frame of an admitted plan's call that neither a kernel nor a
+    /// compiled body finished: its deferral frame and the frame `plan`
+    /// decided, continuing at `resume` when a compiled body stopped there.
+    /// `lean_args` as for [`Self::run_planned_method_frame`].
+    // Cost: O(1) beyond the method body and its binding.
+    pub(super) fn run_replayed_method_frame(
+        &mut self,
+        site: Option<(&CompiledCode, &str)>,
+        (target, class_sym, attrs_cell, target_id): (
+            Value,
+            Symbol,
+            Option<crate::gc::Gc<crate::value::InstanceAttrs>>,
+            Option<u64>,
+        ),
+        method_sym: Symbol,
+        plan: &MethodCallPlan,
+        mut args: Vec<Value>,
+        (mut lean_args, resume): (Option<bool>, Option<Box<super::vm_spec_run::SpecResume>>),
+    ) -> Result<Value, RuntimeError> {
         let def = &*plan.def;
         self.dispatch.method_dispatch_pure = false;
         crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "user");
@@ -148,7 +177,7 @@ impl Interpreter {
             Ok(pushed) => pushed,
             Err(e) => {
                 self.dispatch.disarm_raw_invocant_arrival(armed);
-                return PlanReplay::Done(Err(e));
+                return Err(e);
             }
         };
         // While the caller's frame is still current (`vm_method_named_slurpy`).
@@ -181,7 +210,7 @@ impl Interpreter {
         {
             crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "notfound");
         }
-        PlanReplay::Done(result)
+        result
     }
 
     /// The per-call half of a plan's gate (shared by every replay): `false`

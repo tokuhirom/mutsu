@@ -311,6 +311,7 @@ impl Interpreter {
         // with its own `ASSIGN-POS`/`BIND-POS` is handed that `Int`
         // (`@o[2.9] = v` calls `ASSIGN-POS(2, v)`, #15996).
         if is_positional {
+            idx = self.aggregate_index_to_int(idx)?;
             idx = crate::vm::vm_positional_index_key::positional_index_as_int(idx);
         }
         idx = self.itemized_seq_subscript(idx)?;
