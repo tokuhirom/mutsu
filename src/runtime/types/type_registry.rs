@@ -918,7 +918,14 @@ impl Interpreter {
     // Cost: O(1) when no running package is lexical, else O(d), d = its
     // nesting depth.
     pub(crate) fn type_of_lexical_package(&self, name: &str) -> Option<String> {
-        if name.is_empty() || name.contains(['[', '(', '{', ':']) || self.has_type_direct(name) {
+        if name.is_empty()
+            || name.contains(['[', '(', '{', ':'])
+            || self.has_type_direct(name)
+                && !self
+                    .types
+                    .lexical_package_members
+                    .contains(&crate::symbol::Symbol::intern(name))
+        {
             return None;
         }
         self.running_package_candidates()
