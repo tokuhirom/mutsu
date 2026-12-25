@@ -203,6 +203,9 @@ impl Interpreter {
     /// Run the `try` region `t` of `run`, whose `Try` op is `pc`, and go on
     /// after it with its value, or `Nil`, on the stack and `$!` set.
     // Cost: O(n) plus the calls made, n = ops of the region.
+    // Out of line: `spec_one_op` is on the stack of every nested call, and this
+    // frame would be part of it.
+    #[inline(never)]
     pub(super) fn spec_try(
         &mut self,
         run: &SpecRun<'_>,
