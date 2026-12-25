@@ -4208,6 +4208,9 @@ impl Interpreter {
                 let name = code.const_sym(*name_idx);
                 let role = if *enums {
                     self.mixin_role_or_enum(name)?
+                } else if self.resolve_enum_type_key(name.as_str()).is_some() {
+                    // An enum composed before is registered as a role too.
+                    None
                 } else {
                     self.mixin_role_sym(name)
                 };
