@@ -863,9 +863,10 @@ impl Interpreter {
         if self.exec_set_local_decl_array_fast(code, idx)? {
             return Ok(());
         }
-        // `my $*x = <scalar>` and `my &f = <Sub>` in a routine (see
-        // `vm_decl_mirrored_lane`).
-        if self.exec_set_local_decl_dynamic_fast(code, idx)
+        // `my $x = <scalar>` shared with a closure, `my $*x = <scalar>` and
+        // `my &f = <Sub>` in a routine (see `vm_decl_mirrored_lane`).
+        if self.exec_set_local_decl_captured_fast(code, idx)
+            || self.exec_set_local_decl_dynamic_fast(code, idx)
             || self.exec_set_local_decl_code_fast(code, idx)
         {
             return Ok(());
