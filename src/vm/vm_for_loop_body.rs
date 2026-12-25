@@ -901,8 +901,12 @@ impl Interpreter {
         // program wrote. A Slip in it gives any number of items, so the index of
         // an item says which variable it is only when the counts agree
         // (`for |@l, $p { @r.push($_) }` stored `@l[1]` in `$p`).
+        let source_count = match live {
+            Some(_) => total_items,
+            None => items.len(),
+        };
         let has_source_vars =
-            !spec.source_var_names.is_empty() && items.len() == spec.source_var_names.len();
+            !spec.source_var_names.is_empty() && source_count == spec.source_var_names.len();
         #[cfg(feature = "jit")]
         let mut next_index = resume_index;
         'for_loop: loop {

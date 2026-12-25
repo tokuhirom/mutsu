@@ -41,7 +41,7 @@ impl Interpreter {
         bound.all(|(pd, arg)| {
             pd.is_variadic()
                 || pd.type_constraint.as_deref().is_none_or(|constraint| {
-                    self.type_matches_value(constraint, &arg.unwrap_varref())
+                    self.type_matches_value(constraint, arg.unwrap_varref())
                 })
         })
     }

@@ -260,6 +260,17 @@ impl Compiler {
             collect,
         } = parts;
 
+        // `for ($a) { $_++ }` writes `$a` as `for $a { $_++ }` does.
+        let topic_loop = param.is_none() && params.is_empty() && !explicit_zero_params;
+        let iterable = match (iterable, iterable.peel_parens()) {
+            (Expr::Grouped(_), inner @ Expr::Var(name))
+                if topic_loop && self.scalar_var_is_item_container(name) =>
+            {
+                inner
+            }
+            _ => iterable,
+        };
+
         // A loop parameter spelled `$self` is the user lexical (ADR-0061).
         let self_lexical = |p: &String| {
             if p == "self" {
