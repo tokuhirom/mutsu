@@ -2536,17 +2536,16 @@ impl Interpreter {
             && let Some(crate::lvalue_call_values::ValueLvalueCall::AssignNamedSub(call)) =
                 crate::lvalue_call_values::classify_values(name, &args)
             && let Some(callee) = call.routine.as_str()
+            && let Some(callable) = self.assigned_code_variable(code, callee)
         {
-            if let Some(callable) = self.assigned_code_variable(code, callee) {
-                let call_args = Self::sub_call_args_from_value(Some(call.call_args));
-                let value = call.last.clone();
-                let result = loan_env!(
-                    self,
-                    assign_callable_lvalue_with_values(callable, call_args, value)
-                )?;
-                self.apply_pending_rw_writeback(code);
-                return Ok(result);
-            }
+            let call_args = Self::sub_call_args_from_value(Some(call.call_args));
+            let value = call.last.clone();
+            let result = loan_env!(
+                self,
+                assign_callable_lvalue_with_values(callable, call_args, value)
+            )?;
+            self.apply_pending_rw_writeback(code);
+            return Ok(result);
         }
         if name == "__PROTO_DISPATCH__" {
             // `{*}` (ledger §D): the parser emits this call for the onlystar
