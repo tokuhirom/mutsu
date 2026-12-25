@@ -712,22 +712,16 @@ impl Interpreter {
 
     /// The routine forms of `unique`/`repeated`/`squish` (`+values, :&as,
     /// :&with`): the `:as`/`:with` pairs go to the method, the rest is the
-    /// list under the single-argument rule, with a `Slip` argument slipping
-    /// into it (`unique((1, 2).Slip, (2, 3).Slip)` is `(1 2 3)`, #13506).
-    // Cost: O(n) to gather the arguments, n = arguments plus slipped items,
+    /// list. `bind_core_arguments` has made one list of all but plain values.
+    // Cost: O(n) to gather the arguments, n = arguments,
     // then the method's own cost.
     fn builtin_uniq_family(&mut self, args: &[Value], method: &str) -> Result<Value, RuntimeError> {
         let mut positional = Vec::new();
         let mut method_args = Vec::new();
-        let mut slipped = false;
         for arg in args {
             match arg.view() {
                 ValueView::Pair(key, _) if key == "as" || key == "with" => {
                     method_args.push(arg.clone());
-                }
-                ValueView::Slip(items) => {
-                    slipped = true;
-                    positional.extend(items.iter().cloned());
                 }
                 _ => positional.push(arg.clone()),
             }
@@ -735,7 +729,7 @@ impl Interpreter {
         if positional.is_empty() {
             return Ok(Value::array(Vec::new()));
         }
-        let target = if positional.len() == 1 && !slipped {
+        let target = if positional.len() == 1 {
             positional.pop().unwrap_or(Value::NIL)
         } else {
             Value::array(positional)

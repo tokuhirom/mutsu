@@ -263,3 +263,124 @@ pub(crate) fn consumed_seq(name: &str, args: &[Value]) -> Option<usize> {
         if matches!(body.view(), SeqView::Seq | SeqView::ItemSeq));
     (is_seq && values.next().is_none()).then_some(at)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::builtins::rakudo_candidates::core_sub_candidates;
+    use crate::builtins::rakudo_core_sub_names::CORE_SUB_NAMES;
+
+    /// Routines with a `+values` parameter and no row, and why.
+    const WITHOUT_ROW: &[(&str, &str)] = &[
+        ("cross", "`spliced` leaves each argument a column"),
+        ("roundrobin", "`spliced` leaves each argument a column"),
+        ("zip", "`spliced` leaves each argument a column"),
+        ("first", "the handler keeps the elements' containers"),
+        ("grep", "the handler keeps the elements' containers"),
+        ("map", "the handler keeps the elements' containers"),
+        ("pick", "the handler takes the values"),
+        ("roll", "the handler takes the values"),
+    ];
+
+    /// Routines with a row and no `+values` parameter, and why.
+    const WITHOUT_SLURPY: &[(&str, &str)] = &[(
+        "permutations",
+        "its `Iterable \\n` sees through a container as an `@values` does",
+    )];
+
+    fn has_reason(reasons: &[(&str, &str)], name: &str) -> bool {
+        reasons.iter().any(|(routine, _)| *routine == name)
+    }
+
+    /// The parameters of `signature`, each without its return type and `!`.
+    fn parameters(signature: &str) -> Vec<&str> {
+        let inner = signature.trim_start_matches(":(").trim_end_matches(')');
+        let inner = inner.split("-->").next().unwrap_or("");
+        inner
+            .split(',')
+            .map(|p| p.trim().trim_end_matches('!'))
+            .filter(|p| !p.is_empty())
+            .collect()
+    }
+
+    fn slurpy_place(params: &[&str]) -> Option<usize> {
+        params.iter().position(|p| p.starts_with('+'))
+    }
+
+    #[test]
+    fn every_routine_with_one_list_parameter_has_a_row_or_a_reason() {
+        for name in CORE_SUB_NAMES.iter() {
+            // Operators bind their operands themselves (ADR-23782).
+            if name.contains("fix:") {
+                continue;
+            }
+            let takes_values = core_sub_candidates(name)
+                .iter()
+                .any(|c| slurpy_place(&parameters(c.signature)).is_some());
+            let has_row = row(name, &[]).is_some();
+            if has_reason(WITHOUT_SLURPY, name) {
+                assert!(has_row && !takes_values, "{name}");
+                continue;
+            }
+            assert_eq!(
+                takes_values,
+                has_row || has_reason(WITHOUT_ROW, name),
+                "{name}"
+            );
+            assert!(!(has_row && has_reason(WITHOUT_ROW, name)), "{name}");
+        }
+    }
+
+    #[test]
+    fn rows_agree_with_rakudos_signatures() {
+        for name in CORE_SUB_NAMES.iter() {
+            let Some(row) = row(name, &[]) else { continue };
+            let candidates: Vec<Vec<&str>> = core_sub_candidates(name)
+                .iter()
+                .map(|c| parameters(c.signature))
+                .collect();
+            let places: Vec<usize> = candidates.iter().filter_map(|c| slurpy_place(c)).collect();
+            assert!(
+                places.contains(&row.lead) || has_reason(WITHOUT_SLURPY, name),
+                "{name}: lead {}",
+                row.lead
+            );
+
+            let whole_list = |c: &Vec<&str>| {
+                c.get(row.lead)
+                    .is_some_and(|p| p.starts_with('@') || matches!(*p, "\\SELF" | "Iterable \\n"))
+            };
+            let expected = if candidates.iter().any(whole_list) {
+                "list"
+            } else if candidates.iter().any(|c| c.contains(&"Range:D $range")) {
+                "range"
+            } else {
+                "value"
+            };
+            let actual = match row.lone_item {
+                LoneItem::PositionalIsTheList => "list",
+                LoneItem::RangeIsTheList => "range",
+                LoneItem::IsOneValue => "value",
+            };
+            assert_eq!(actual, expected, "{name}: a lone argument in a container");
+
+            let declared: Vec<&str> = candidates
+                .iter()
+                .flatten()
+                .filter_map(|p| p.strip_prefix(':'))
+                .map(|p| p.trim_start_matches(['$', '&', '@', '%']))
+                .collect();
+            for named in &declared {
+                assert!(row.named.contains(named), "{name}: no :{named} in the row");
+            }
+            // What the method behind the routine names comes in through these.
+            let passes_on = candidates
+                .iter()
+                .flatten()
+                .any(|p| p.starts_with("*%") || *p == "|c");
+            for named in row.named {
+                assert!(passes_on || declared.contains(named), "{name}: :{named}");
+            }
+        }
+    }
+}
