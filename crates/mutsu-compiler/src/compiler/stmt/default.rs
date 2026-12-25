@@ -54,6 +54,16 @@ impl Compiler {
         });
     }
 
+    /// Tell the `StateVarInit` that follows that the `state` variable
+    /// initialized with `init` is declared with a shape (`state @a[2]`), so
+    /// that it keeps the shape a plain `state @a = @shaped` drops.
+    // Cost: O(d), d = dimensions of the declaration.
+    pub(in crate::compiler) fn mark_shaped_state_decl(&mut self, init: &Expr) {
+        if crate::ast::shaped_decl::split(init).is_some() {
+            self.code.emit(OpCode::MarkShapedDeclContext);
+        }
+    }
+
     /// `state @a is default(D) = RHS`: store the initializer into the
     /// container [`Compiler::emit_default_before_initializer`] already
     /// gave its default, then hand that container (not the raw RHS list) to

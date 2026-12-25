@@ -1775,6 +1775,8 @@ impl Compiler {
                     };
                     self.compile_expr(&assign_expr);
                 }
+            } else if !matches!(&args[0], Expr::Literal(_)) {
+                self.compile_expr(&super::undefine_target::undefine_call(&args[0]));
             } else {
                 // Evaluate the expression and check at runtime whether the
                 // result is mutable.  Immutable values (Bool, Int, etc.)

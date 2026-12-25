@@ -614,7 +614,7 @@ fn is_shaped_decl(init_expr: &Expr, marks: &crate::ast::var_marks::VarMarks) -> 
     if marks.shaped {
         return true;
     }
-    let Expr::MethodCall { name, args, .. } = init_expr else {
+    let Expr::MethodCall { name, args, sugar: true, .. } = init_expr else {
         return false;
     };
     name.with_str(|n| n == "new") && args.iter().any(|arg| {

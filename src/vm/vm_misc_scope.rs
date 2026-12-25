@@ -394,6 +394,7 @@ impl Interpreter {
         base_key: crate::symbol::Symbol,
     ) -> Result<(), RuntimeError> {
         let init_val = self.stack.pop().unwrap_or(Value::NIL);
+        let shaped_decl = self.shaped_decl_context().take();
         let scoped_key = self.lexicals.scoped_state_key(base_key);
         let slot_idx = slot as usize;
         let name = &code.locals[slot_idx];
@@ -405,7 +406,14 @@ impl Interpreter {
         // coercion below would copy out nothing.
         let init_val = if self.lexicals.get_state_var(scoped_key).is_none() {
             let init_val = self.reify_container_initializer_seq(name, init_val)?;
-            self.checked_state_hash_initializer(code, slot_idx, name, init_val)?
+            let init_val = self.checked_state_hash_initializer(code, slot_idx, name, init_val)?;
+            // A shaped array gives a plain `state @a` its elements alone.
+            if name.starts_with('@') && !shaped_decl {
+                self.assign_from_shaped(None, &init_val)?
+                    .unwrap_or(init_val)
+            } else {
+                init_val
+            }
         } else {
             init_val
         };

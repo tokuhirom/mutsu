@@ -5391,7 +5391,7 @@ impl Interpreter {
     /// [`Self::fresh_typed_element`], or a plain container for an element
     /// without such a type.
     // Cost: O(|ty|).
-    fn fresh_element_container(ty: Option<&str>, positional: bool) -> Value {
+    pub(super) fn fresh_element_container(ty: Option<&str>, positional: bool) -> Value {
         ty.and_then(|ty| Self::fresh_typed_element(ty, positional))
             .unwrap_or_else(|| Self::fresh_autoviv_container(positional))
     }
@@ -5983,7 +5983,7 @@ impl Interpreter {
         // enum value (`@a[B][9] := v`) or Bool must become the `Int` it names
         // first: `"B"` addressed no element and the store fell through to the
         // next level's key, binding `@a[9]` instead of `@a[1][9]`.
-        let indices: Vec<String> = indices_val
+        let mut indices: Vec<String> = indices_val
             .iter()
             .zip(
                 positional_flags
@@ -6000,6 +6000,9 @@ impl Interpreter {
                 }
             })
             .collect();
+        let path_root = self.place_env_get_sym(place, var_sym).cloned();
+        let key_objects =
+            self.object_hash_path_keys(path_root, &indices_val, &positional_flags, &mut indices)?;
         let val = raw_val_for_junction;
         // A `[0]` tail over a defined scalar collapses onto the level that
         // reached it (#18960).
@@ -6383,6 +6386,11 @@ arr.store_element(
                         let hash = crate::value::gc_data_mut(hash_arc);
                         if !hash.contains_key(key.as_str()) {
                             binding_creates_path = true;
+                            super::vm_object_hash_path::record_key_object(
+                                hash,
+                                key,
+                                key_objects[level].as_ref(),
+                            );
                             let element_type = hash.value_type.clone();
 hash.insert(
                                 key.clone(),
@@ -6623,6 +6631,11 @@ hash.insert(
                     } else if cur
                         .with_hash_mut(|hash_arc| {
                             let hash = crate::value::gc_data_mut(hash_arc);
+                            super::vm_object_hash_path::record_key_object(
+                                hash,
+                                key,
+                                key_objects[level].as_ref(),
+                            );
                             if is_bind_value {
                                 hash.insert(key.clone(), leaf_val.clone());
                             } else {

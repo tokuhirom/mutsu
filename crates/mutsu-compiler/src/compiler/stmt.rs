@@ -2121,6 +2121,7 @@ impl Compiler {
                     }
                 }
                 if *is_state {
+                    self.mark_shaped_state_decl(expr);
                     if let Some((guard_idx, key_sym)) = state_guard_idx {
                         if preapply_container_default {
                             self.emit_state_store_into_defaulted(slot);
