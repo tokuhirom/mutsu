@@ -141,9 +141,21 @@ impl Interpreter {
                     }
                 }
             }
+            // Type captures (`::T $a`) are declared by one parameter and
+            // referenced by later ones as `T` or `Array[T]`, which is not a
+            // real type. Rakudo defers checking such capture-constrained params at
+            // priming time, so collect the declared capture names and skip
+            // them below (checking against the literal "T" would spuriously
+            // fail the bind).
+            let capture_decls: std::collections::HashSet<String> = next
+                .param_defs
+                .iter()
+                .filter_map(|pd| pd.captured_type_name().map(str::to_owned))
+                .collect();
             for pd in next.param_defs.iter().filter(|pd| pd.named) {
                 if let Some(value) = incoming_named.get(&pd.name)
                     && let Some(constraint) = &pd.type_constraint
+                    && !super::begin_prologue::mentions_bound(constraint, &capture_decls)
                     && !self.type_matches_value(constraint, value)
                 {
                     return Some(Err(self.typecheck_binding_parameter_failure(
@@ -156,17 +168,6 @@ impl Interpreter {
             // Check positional type constraints (only for $-sigil params,
             // not @- or %-sigil where the constraint applies to elements)
             {
-                // Type captures (`::T $a`) are declared by one parameter and
-                // referenced by later ones as a bare `T`, which is not a real
-                // type. Rakudo defers checking such capture-constrained params at
-                // priming time, so collect the declared capture names and skip
-                // them below (checking against the literal "T" would spuriously
-                // fail the bind).
-                let capture_decls: std::collections::HashSet<&str> = next
-                    .param_defs
-                    .iter()
-                    .filter_map(|pd| pd.captured_type_name())
-                    .collect();
                 for (pos_idx, pd) in next
                     .param_defs
                     .iter()
@@ -187,7 +188,7 @@ impl Interpreter {
                     }
                     if let Some(constraint) = &pd.type_constraint
                         && !crate::qualified::is_type_capture(constraint)
-                        && !capture_decls.contains(constraint.as_str())
+                        && !super::begin_prologue::mentions_bound(constraint, &capture_decls)
                         && !self.type_matches_value(constraint, assumed)
                     {
                         // Add $ sigil to the symbol name if it's bare

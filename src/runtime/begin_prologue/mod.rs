@@ -43,6 +43,7 @@ mod nested_exports;
 mod package_body;
 mod package_phasers;
 mod parameterizations;
+pub(in crate::runtime) use parameterizations::mentions_bound;
 mod trait_begins;
 mod use_if;
 
