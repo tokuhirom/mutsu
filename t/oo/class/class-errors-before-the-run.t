@@ -95,6 +95,8 @@ my @accepted =
         'multi trait_mod:<is>(Mu:U $type, :$marked!) { }; class A is marked { }',
     'a parent the class body declares',
         'class A { class In { }; also is In }',
+    'an attribute of a role of the setting',
+        'class A does Enumeration { method m { $!key } }',
     'a hidden role',
         'role R is hidden { }; role S hides Int { }';
 
