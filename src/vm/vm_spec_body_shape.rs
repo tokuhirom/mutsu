@@ -416,7 +416,7 @@ pub(super) fn action_op(
     (at, match_param): (usize, bool),
 ) -> Option<SOp> {
     Some(match op {
-        OpCode::GetCaptureVar(idx)
+        OpCode::GetCaptureVar(idx, None)
             if match_param
                 && crate::vm::vm_value_helpers::const_str(body, *idx)
                     .strip_prefix('<')

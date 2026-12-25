@@ -247,7 +247,9 @@ impl Value {
                 a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| x.eqv_inner(y, seen))
             }
             // Seqs: recursively use eqv for elements
-            (ValueView::Seq(a), ValueView::Seq(b)) => {
+            (ValueView::Seq(a), ValueView::Seq(b))
+            | (ValueView::HyperSeq(a), ValueView::HyperSeq(b))
+            | (ValueView::RaceSeq(a), ValueView::RaceSeq(b)) => {
                 a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| x.eqv_inner(y, seen))
             }
             // RakuAST nodes are model objects: eqv compares their complete

@@ -12,6 +12,7 @@ use super::infix_origins::{byte_range, leaf_text};
 use super::{RakuAstClass, RakuAstFieldValue, RakuAstNode};
 use crate::ast::SrcSpan;
 use crate::rakuast::{Item, ItemView};
+use crate::text_indent::{TABSTOP, indent_line_negative, visual_indent_width};
 
 /// Place the segments of `node`, an interpolating `QuotedString` with an
 /// origin.
@@ -245,7 +246,7 @@ fn literal_matches(segment: &RakuAstNode, from: usize, to: usize, indent: usize)
     .is_some()
 }
 
-/// `text` without up to `indent` blanks at the start of each of its lines
+/// `text` without up to `indent` columns of blanks at the start of each of its lines
 /// (its first line too when `line_start`).
 // Cost: O(n), n = length of `text`.
 fn dedent(text: &str, indent: usize, line_start: bool) -> String {
@@ -258,12 +259,7 @@ fn dedent(text: &str, indent: usize, line_start: bool) -> String {
             out.push_str(line);
             continue;
         }
-        let blank = line
-            .chars()
-            .take(indent)
-            .take_while(|c| matches!(c, ' ' | '\t'))
-            .count();
-        out.push_str(&line[blank..]);
+        out.push_str(&indent_line_negative(line, indent, TABSTOP));
     }
     out
 }
@@ -318,7 +314,7 @@ pub(super) fn heredoc(
     written: SrcSpan,
     stop: &str,
 ) {
-    let indent = stop.chars().take_while(|c| matches!(c, ' ' | '\t')).count();
+    let indent = visual_indent_width(stop, TABSTOP);
     leading_indent_literal(node, indent);
     if !written.is_some() {
         return;

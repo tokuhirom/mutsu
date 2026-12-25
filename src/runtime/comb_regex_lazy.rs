@@ -185,6 +185,7 @@ impl Interpreter {
             attributes.insert(ATTR_POS, Value::int(pos.map_or(-1, to_i64)));
             attributes.insert(ATTR_LEFT, Value::int(to_i64(left)));
             attributes.insert(ATTR_BATCH, Value::int(to_i64(batch)));
+            return crate::runtime::runtime_init::surface_regex_error(Ok(out));
         }
         Ok(out)
     }

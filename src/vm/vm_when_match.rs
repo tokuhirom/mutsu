@@ -102,6 +102,8 @@ impl Interpreter {
             // read by value, as the plain `~~` operator reads it.
             let topic = self.fetch_proxy_operand(topic_snapshot)?;
             match cond_val.view() {
+                // A named regex is matched, not called: its signature is that of a
+                // method, which takes no argument.
                 ValueView::Sub(_)
                 | ValueView::Routine {
                     is_regex: false, ..

@@ -98,10 +98,13 @@ impl Interpreter {
         if decl.is_my || decl.is_our {
             self.types.registry_mut().role_class_level_attrs.insert(
                 (cx.name.to_string(), attr_name_str.clone()),
-                crate::runtime::decl_types::RoleClassAttr {
-                    default: decl.default.clone(),
+                super::class_scoped_accessor::RoleClassLevelAttr {
                     sigil: decl.sigil,
-                    type_constraint: decl.type_constraint.clone(),
+                    scalar: super::class_scoped_accessor::ClassLevelScalar {
+                        type_constraint: decl.type_constraint.clone(),
+                        is_default: decl.is_default.clone(),
+                    },
+                    initializer: decl.default.clone(),
                 },
             );
             return Ok(());

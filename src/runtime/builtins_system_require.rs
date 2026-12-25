@@ -858,6 +858,19 @@ impl Interpreter {
         }
     }
 
+    /// The registry keys of the routines called `MAIN` (a superset: any key
+    /// that spells it).
+    // Cost: O(r), r = registry routines.
+    fn main_routine_keys(&self) -> std::collections::HashSet<Symbol> {
+        self.types
+            .routines()
+            .functions
+            .keys_materialized()
+            .filter(|key| key.as_str().contains("MAIN"))
+            .copied()
+            .collect()
+    }
+
     pub(super) fn builtin_require(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         let mut module_value: Option<Value> = None;
         let mut file_target: Option<String> = None;
@@ -923,6 +936,14 @@ impl Interpreter {
             || module_name
                 .as_ref()
                 .is_some_and(|m| require_target_is_path_like(m));
+        // `require` imports only what it lists, so an exported `MAIN` it does
+        // not list is not the program's (Rakudo).
+        let main_keys_before = (!imports.iter().any(|symbol| symbol == "&MAIN")
+            && (load_from_file
+                || module_name
+                    .as_ref()
+                    .is_some_and(|m| !self.module.world.loaded_modules.read().contains(m))))
+        .then(|| self.main_routine_keys());
         if load_from_file {
             let file = file_target
                 .clone()
@@ -963,6 +984,14 @@ impl Interpreter {
             result?;
         } else {
             return Err(RuntimeError::new("require expects a module name"));
+        }
+        if let Some(before) = main_keys_before {
+            remove_leaked_main_routines(
+                self.types.routines_mut().functions_mut(),
+                &before,
+                false,
+            );
+            self.invalidate_fn_resolution();
         }
 
         // `require ::($name)` of a name nothing had declared yet: rakudo's

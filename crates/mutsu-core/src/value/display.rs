@@ -118,6 +118,14 @@ pub fn is_core_metamodel_name(name: &str) -> bool {
     NAMES.binary_search(&name).is_ok()
 }
 
+/// The name the stub of a `my module S { ... }` waits under for its
+/// definition. `name` is the written name or the definition's own storage
+/// name; an `our` stub waits under the written name.
+// Cost: O(n), n = bytes of the name.
+pub fn my_package_stub_name(name: &str) -> String {
+    format!("{}\u{0}my-stub", user_facing_type_name(name))
+}
+
 /// A lexically-scoped `my class`/`my role` whose bare name collides with an
 /// earlier same-named lexical declaration is stored in the registry under a
 /// mangled internal name `Foo\u{0}<site-id>` so its instances keep their own

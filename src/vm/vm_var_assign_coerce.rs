@@ -734,6 +734,7 @@ impl Interpreter {
         name: &str,
         value: Value,
     ) -> Result<Value, RuntimeError> {
+        self.reify_hyper_stage(&value)?;
         match value.view() {
             // Associative types are preserved as-is. A Pair is Associative
             // regardless of flavour (ADR-0021: named-ness is a call-site
@@ -818,7 +819,7 @@ impl Interpreter {
                 let hash = self.constant_map_from_items(items.iter().cloned().collect())?;
                 Ok(hash)
             }
-            ValueView::Seq(items) => {
+            ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
                 let hash = self.constant_map_from_items(items.iter().cloned().collect())?;
                 Ok(hash)
             }
@@ -965,9 +966,12 @@ impl Interpreter {
         // A Seq not yet run is run only as far as the assignment can consume
         // (ADR-11678).
         self.reify_map_grep_prefix(val, needed)?;
+        self.reify_hyper_stage(val)?;
         Ok(match val.view() {
             ValueView::Array(v, ..) => v.as_ref().clone().into_items(),
-            ValueView::Seq(v) => v.iter().cloned().collect(),
+            ValueView::Seq(v) | ValueView::HyperSeq(v) | ValueView::RaceSeq(v) => {
+                v.iter().cloned().collect()
+            }
             ValueView::Slip(v) => v.iter().cloned().collect(),
             ValueView::Range(a, b) => {
                 let end = if b == i64::MAX {
@@ -1156,7 +1160,9 @@ pub(crate) fn hash_initializer_has_nil(value: &Value) -> bool {
     let nil_item = |item: &Value| item.is_nil() || initializer_pair_is_nil(item);
     match value.view() {
         ValueView::Array(items, _) => items.iter().any(nil_item),
-        ValueView::Seq(items) => items.iter().any(nil_item),
+        ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
+            items.iter().any(nil_item)
+        }
         ValueView::Slip(items) => items.iter().any(nil_item),
         _ => initializer_pair_is_nil(value),
     }

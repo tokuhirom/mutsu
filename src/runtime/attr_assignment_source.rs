@@ -457,7 +457,9 @@ fn holds_nil(value: &Value, sigil: char) -> bool {
     let nil = |item: &Value| item.deref_container().is_nil();
     match value.view() {
         ValueView::Array(items, kind) => !kind.is_itemized() && items.iter().any(nil),
-        ValueView::Seq(items) => !items.has_deferred_source() && items.iter().any(nil),
+        ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
+            !items.has_deferred_source() && items.iter().any(nil)
+        }
         ValueView::Slip(items) => items.iter().any(nil),
         _ => value.is_nil(),
     }
@@ -469,7 +471,9 @@ fn holds_nil(value: &Value, sigil: char) -> bool {
 fn nil_replaced(value: Value, sigil: char, reset: &Value) -> Result<Value, RuntimeError> {
     let items: Vec<Value> = match value.view() {
         ValueView::Array(items, _) => items.iter().cloned().collect(),
-        ValueView::Seq(items) => items.iter().cloned().collect(),
+        ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
+            items.iter().cloned().collect()
+        }
         ValueView::Slip(items) => items.iter().cloned().collect(),
         _ => vec![value.clone()],
     };
