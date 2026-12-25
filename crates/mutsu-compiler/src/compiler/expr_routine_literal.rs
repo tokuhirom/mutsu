@@ -212,6 +212,33 @@ impl Compiler {
         true
     }
 
+    /// Whether the block of a `when` has an `@_` of its own, which `body` does
+    /// not declare yet.
+    // Cost: O(n), n = size of the condition and the body.
+    pub(super) fn when_takes_own_args(&mut self, cond: &Expr, body: &[Stmt]) -> bool {
+        !matches!(body.first(), Some(Stmt::VarDecl { name, .. }) if name == "@_")
+            && self.branch_takes_own_args(cond, body)
+    }
+
+    /// Compile a `when` whose block has an `@_` of its own: the block is called
+    /// without arguments, so it is a declaration of an empty one (#24108), which
+    /// is gone however the clause is left.
+    // Cost: O(n), n = size of the body (copied), plus its compilation.
+    pub(super) fn compile_when_with_own_args(&mut self, cond: &Expr, body: &[Stmt]) {
+        let mut own_body = Vec::with_capacity(body.len() + 1);
+        own_body.push(Self::plain_var_decl(
+            "@_".to_string(),
+            Expr::BracketArray(Vec::new(), false),
+        ));
+        own_body.extend_from_slice(body);
+        let when = Stmt::When {
+            cond: cond.clone(),
+            body: own_body,
+            is_statement_modifier: false,
+        };
+        self.with_own_args(|c| c.compile_stmt(&when));
+    }
+
     /// Bind the `@_` of a `given` block to a copy of the topic on the stack.
     /// Whether the block has one.
     // Cost: O(1).
@@ -229,9 +256,13 @@ impl Compiler {
     /// find the name declared, and read this `@_` once the block has.
     // Cost: O(1) to emit.
     pub(super) fn begin_own_args(&mut self) -> OuterArgsState {
+        // Keeping the enclosing `@_` reads it, which is no read of the program.
+        let own = self.implicit_underscore;
+        let saved = self.emit_args_save();
+        self.implicit_underscore = true;
         let outer = OuterArgsState {
-            saved: self.emit_args_save(),
-            own: std::mem::replace(&mut self.implicit_underscore, true),
+            saved,
+            own,
             enclosing: std::mem::replace(&mut self.enclosing_underscore_implicit, true),
             slot: self.local_map.get("@_").copied(),
         };

@@ -4023,6 +4023,13 @@ impl Compiler {
             Stmt::When {
                 cond,
                 body,
+                is_statement_modifier: false,
+            } if self.when_takes_own_args(cond, body) => {
+                self.compile_when_with_own_args(cond, body);
+            }
+            Stmt::When {
+                cond,
+                body,
                 is_statement_modifier,
             } => {
                 let rw_branch = std::mem::take(&mut self.rw_tail_branch);
