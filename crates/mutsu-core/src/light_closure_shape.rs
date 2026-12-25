@@ -3,8 +3,8 @@
 //! bytecode alone.
 
 use crate::light_closure_methods::{
-    LightMethodSite, captured_arg_sources, frame_free_builtin, light_method_site,
-    topic_read_after_method,
+    LightMethodSite, captured_aggregate, captured_arg_sources, frame_free_builtin,
+    light_method_site, topic_read_after_method,
 };
 use crate::opcode::frame_needs::FrameNeeds;
 use crate::opcode::{
@@ -62,11 +62,13 @@ pub struct LightClosureShape {
     /// the site's memoized pure row answers each for that argument
     /// (`Interpreter::light_method_rows_answer`).
     pub param_method_sites: Box<[(u32, u32)]>,
-    /// The body makes other method calls, which always need that tier.
-    pub framed_methods: bool,
-    /// The captured variables that are the receivers of such calls. Each must
-    /// be captured as a shared cell: a method may rebind its receiver's
-    /// variable, and a rebound value would have to be copied back.
+    /// The body makes other method calls, or names a captured `@` or `%`
+    /// variable, for which it always needs that tier.
+    pub needs_names: bool,
+    /// The captured variables that are the receivers of such calls, and those
+    /// whose elements the body names or stores. Each must be captured as a
+    /// shared cell: a method or a store may rebind the variable, and a rebound
+    /// value would have to be copied back.
     pub captured_receivers: Box<[Symbol]>,
     /// The body is a block's whose topic is read after a method call.
     pub topic_read_after_method: bool,
@@ -175,7 +177,7 @@ impl LightClosureShape {
         let mut bare_words = Vec::new();
         let mut code_var_upvalues = Vec::new();
         let mut param_method_sites = Vec::new();
-        let mut framed_methods = false;
+        let mut needs_names = false;
         let mut captured_receivers: Vec<Symbol> = Vec::new();
         let mut named_calls = false;
         let mut sourced_captures = Vec::new();
@@ -383,9 +385,9 @@ impl LightClosureShape {
                         LightMethodSite::Param { slot } if !slot_in(declared, slot) => {
                             param_method_sites.push((slot, ip as u32));
                         }
-                        LightMethodSite::Param { .. } => framed_methods = true,
+                        LightMethodSite::Param { .. } => needs_names = true,
                         LightMethodSite::Framed { captured } => {
-                            framed_methods = true;
+                            needs_names = true;
                             captured_receivers.extend(captured);
                             sourced_captures.extend(captured_arg_sources(cc, ip));
                         }
@@ -394,23 +396,40 @@ impl LightClosureShape {
                 // The container of an element, or its value, for a subscript
                 // the body ends with; as `Index`, it reads the stack alone.
                 OpCode::IndexTailElem { .. } => {}
+                // A captured `@a` or `%h` read by name, and a store to one of
+                // its elements: both find the variable in the frame's tier.
+                OpCode::GetArrayVar(name_idx)
+                | OpCode::GetHashVar(name_idx)
+                | OpCode::IndexAssignExprNamed { name_idx, .. }
+                | OpCode::PostIncrementIndex(name_idx, None, _)
+                | OpCode::PostDecrementIndex(name_idx, None, _)
+                | OpCode::PreIncrementIndex(name_idx, None, _)
+                | OpCode::PreDecrementIndex(name_idx, None, _)
+                    if captured_aggregate(cc, *name_idx) =>
+                {
+                    needs_names = true;
+                    captured_receivers.push(cc.const_sym(*name_idx));
+                }
                 op if Self::op_is_pure(op) => {}
                 _ => return None,
             }
         }
         // Only a call that has the frame's env, and a read by name, look for
         // the container.
-        if !(named_calls || framed_methods)
+        if !(named_calls || needs_names)
             && sourced_captures.iter().any(|s| !named_captures.contains(s))
         {
             return None;
         }
         // Every store to an enclosing variable is one of those above.
-        if !cc.free_var_container_writes.is_empty()
+        if cc
+            .free_var_container_writes
+            .iter()
+            .any(|s| !captured_receivers.contains(s))
             || cc
                 .free_var_writes
                 .iter()
-                .any(|s| !written_captures.contains(s))
+                .any(|s| !(written_captures.contains(s) || captured_receivers.contains(s)))
         {
             return None;
         }
@@ -448,7 +467,7 @@ impl LightClosureShape {
             bare_words: bare_words.into_boxed_slice(),
             code_var_upvalues: code_var_upvalues.into_boxed_slice(),
             param_method_sites: param_method_sites.into_boxed_slice(),
-            framed_methods,
+            needs_names,
             captured_receivers: captured_receivers.into_boxed_slice(),
             topic_read_after_method: topic_param && topic_read_after_method(cc),
             params,
@@ -514,6 +533,11 @@ impl LightClosureShape {
                 | OpCode::Dup
                 | OpCode::ReplaceBelow(_)
                 | OpCode::Pop
+                | OpCode::SinkPop(..)
+                | OpCode::SinkPopKeepProxy(..)
+                | OpCode::SinkPopAssign
+                | OpCode::ExistsIndexAdv(_)
+                | OpCode::MetaAssignIdentity(_)
                 // A plain parameter handed out as the body's value (#17134).
                 | OpCode::ReadonlyParamCell
                 | OpCode::ReadonlyParamLocal(_)

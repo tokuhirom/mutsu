@@ -23,7 +23,7 @@ impl Interpreter {
         shape: &LightClosureShape,
         args: &[Value],
     ) -> bool {
-        !shape.framed_methods
+        !shape.needs_names
             && shape.param_method_sites.iter().all(|&(slot, ip)| {
                 let ip = ip as usize;
                 args.get(slot as usize).is_some_and(|arg| {

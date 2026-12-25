@@ -6506,6 +6506,8 @@ impl CompiledDeclExpr {
                     name.starts_with(char::is_alphabetic) && !name.contains(':') && name != "self"
                 }),
                 OpCode::Index { .. }
+                | OpCode::ExistsIndexAdv(_)
+                | OpCode::MetaAssignIdentity(_)
                 | OpCode::IndexInvocantRef { .. }
                 | OpCode::IndexAutovivifyLazyTerminal { .. }
                 | OpCode::ReadonlyParamCell

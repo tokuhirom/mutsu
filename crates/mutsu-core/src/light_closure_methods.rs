@@ -81,6 +81,15 @@ pub(crate) fn light_method_site(
     })
 }
 
+/// Whether the name constant `name_idx` is an `@` or `%` variable around the
+/// closure, whose name is an ordinary one.
+// Cost: O(|name| + l), l = locals.
+pub(crate) fn captured_aggregate(cc: &CompiledCode, name_idx: u32) -> bool {
+    let sym = cc.const_sym(name_idx);
+    sym.with_str(|name| name.starts_with(['@', '%']) && captured_receiver_name(name))
+        && !cc.locals_sym.contains(&sym)
+}
+
 /// Whether `cc`, a topic-in-a-slot twin, reads its topic after a method call,
 /// which may have written the variable the topic is.
 // Cost: O(n), n = ops.
