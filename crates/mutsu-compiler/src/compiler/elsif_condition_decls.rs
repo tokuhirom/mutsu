@@ -47,7 +47,9 @@ fn split_decl(stmt: &Stmt) -> Option<(Stmt, Expr)> {
     else {
         return None;
     };
-    if marks.bound || marks.sigilless_decl {
+    // The value under test of an `orwith` is no variable of the program, and
+    // an assignment would itemize it (`orwith (3, 4) -> *@a`).
+    if marks.bound || marks.sigilless_decl || crate::with_desugar::is_tmp_name(name) {
         return None;
     }
     if !has_initializer {

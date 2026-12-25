@@ -192,6 +192,44 @@ impl Interpreter {
         Some(self.call_method_with_values(text, method, args.to_vec()))
     }
 
+    /// `Cool`'s numeric methods are `self.Numeric.METHOD` (Rakudo's `Cool.abs`
+    /// and kin): a `Cool` instance whose class declares its own `Numeric` is
+    /// read through it (`class C is Cool { method Numeric { -4.5 } };
+    /// C.new.abs`). `None` for any other call, and for a `Numeric` that answers
+    /// the instance itself. A `Real` class has the role's rows instead
+    /// (ADR-11276 §9.179).
+    // Cost: O(m) for the name test, m = `Cool`'s numeric names, then O(d) for
+    // the MRO of an instance with a `Numeric`, plus the two calls.
+    pub(crate) fn cool_instance_number_via_numeric(
+        &mut self,
+        target: &Value,
+        method: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let ValueView::Instance { class_name, .. } = target.view() else {
+            return None;
+        };
+        if !crate::value::cool_numeric_method(method)
+            || !self.has_user_method(class_name.as_str(), "Numeric")
+            || self.has_user_method_including_role(class_name.as_str(), method)
+            || !self
+                .types
+                .class_mro(class_name.as_str())
+                .contains(&crate::sym!("Cool"))
+        {
+            return None;
+        }
+        let number =
+            match self.try_compiled_method_or_interpret(target.clone(), "Numeric", Vec::new()) {
+                Ok(number) => number,
+                Err(err) => return Some(Err(err)),
+            };
+        if number == *target {
+            return None;
+        }
+        Some(self.try_compiled_method_or_interpret(number, method, args.to_vec()))
+    }
+
     /// `Cool.fmt` with the default format: `sprintf('%s', self)` of a `Cool` type
     /// object, which stringifies to `""` with the uninitialized-value warning
     /// (`Str.fmt` and `Int.fmt` are `""`). A call with a format already
