@@ -43,21 +43,24 @@ impl Interpreter {
             OpCode::GetGlobal(name_idx, _) => self.exec_get_global_op(code, *name_idx, ip),
             // Cost: as `GetLexFree` of a scalar.
             OpCode::GetLexFreeDeferred { slot, name_idx } => {
+                let at = *ip;
                 let scalar = crate::opcode::LexFreeKind::Scalar;
                 self.exec_get_lex_free_op(code, *slot, *name_idx, scalar, ip)?;
-                self.root_deferred_element_at_top(code, *name_idx, None);
+                self.root_deferred_element_at_top(code, *name_idx, None, at);
                 Ok(())
             }
             // Cost: O(1) for a filled upvalue, as `GetUpvalue`.
             OpCode::GetUpvalueDeferred { index, name_idx } => {
+                let at = *ip;
                 self.exec_get_upvalue_op(code, *index, *name_idx, ip)?;
-                self.root_deferred_element_at_top(code, *name_idx, Some(*index));
+                self.root_deferred_element_at_top(code, *name_idx, Some(*index), at);
                 Ok(())
             }
             // Cost: as `GetGlobal`.
             OpCode::GetGlobalDeferred(name_idx, _) => {
+                let at = *ip;
                 self.exec_get_global_op(code, *name_idx, ip)?;
-                self.root_deferred_element_at_top(code, *name_idx, None);
+                self.root_deferred_element_at_top(code, *name_idx, None, at);
                 Ok(())
             }
             // Cost: O(l) on a filled slot, l = names of the running `for` parameters;

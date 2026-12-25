@@ -34,6 +34,10 @@ use std::sync::{Arc, Mutex};
 pub struct PullOut {
     pub produced: Vec<Value>,
     pub consumed: usize,
+    /// The consumer reads each element when it gets it (`my @a = SEQ`,
+    /// `.join`): a `Proxy` the source answers is FETCHed before the source
+    /// goes on, not after its last element (#24237).
+    pub reads_values: bool,
 }
 
 mod count_only;

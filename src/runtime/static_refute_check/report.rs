@@ -180,7 +180,7 @@ impl Interpreter {
     /// does (#19994). The native marker role has neither method, and its
     /// position is the one [`stamp_comp_position`] stored.
     // Cost: O(1) method calls.
-    pub(super) fn set_comp_role_position(
+    pub(in crate::runtime) fn set_comp_role_position(
         &mut self,
         refutation: &Value,
         mixed: &Value,

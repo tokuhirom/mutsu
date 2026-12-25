@@ -110,7 +110,13 @@ pub(super) fn repeat_pointy_body(
         // A plain scalar is the body's own lexical, declared from a hidden
         // one: the loop's condition and whatever follows the loop see an
         // enclosing variable of that name (#23436).
-        Some(def) if !def.sigilless && is_plain_scalar_param(&def) => {
+        Some(def) if def.sigilless => {
+            let tmp = format!("mutsu-repeat-raw-{}", next_call_arg());
+            let mut body = body;
+            body.insert(0, sigilless_bind(&def.name, &tmp));
+            (Some(tmp), body)
+        }
+        Some(def) if is_plain_scalar_param(&def) => {
             let tmp = format!("mutsu-while-arg-{}", next_call_arg());
             let mut own = Vec::with_capacity(body.len() + 1);
             own.push(simple_pointy_bind(
@@ -246,11 +252,12 @@ fn expand_loop(
             expr: Box::new(cond),
             // An `is rw` (or `<->`) parameter binds the condition's container,
             // so writing it writes the source (#20643).
+            // So does a sigilless one, which takes a value without itemizing it.
             is_bind: aggregate_tmp.is_some()
-                || (sigilless_tmp.is_none()
-                    && param_def
-                        .as_ref()
-                        .is_some_and(|def| def.traits.iter().any(|t| t == "rw"))),
+                || sigilless_tmp.is_some()
+                || param_def
+                    .as_ref()
+                    .is_some_and(|def| def.traits.iter().any(|t| t == "rw")),
         }
     } else {
         cond
@@ -318,7 +325,7 @@ fn expand_loop(
     )
 }
 
-/// The name of the scalar temporary a `while`/`until COND -> \r` loop assigns
+/// The name of the scalar temporary a `while`/`until COND -> \r` loop binds
 /// its condition to, when the parameter is sigilless; the body then starts
 /// with the per-iteration binding `my \r = $tmp`. `None` for any other
 /// parameter, which the loop assigns directly.
@@ -329,9 +336,29 @@ fn sigilless_loop_tmp(
     body: &mut Vec<Stmt>,
 ) -> Option<String> {
     let param = param_binding.as_ref().filter(|_| sigilless)?;
-    let tmp = "mutsu-while-cond".to_string();
-    body.insert(0, simple_pointy_bind(param, &Expr::Var(tmp.clone()), true));
+    // A name of its own: a nested loop binds its own condition.
+    let tmp = format!("mutsu-while-arg-{}", next_call_arg());
+    body.insert(0, sigilless_bind(param, &tmp));
     Some(tmp)
+}
+
+/// `my \param := $tmp`: a sigilless loop parameter is the condition's
+/// container, so assigning it writes the source.
+// Cost: O(|param| + |tmp|).
+fn sigilless_bind(param: &str, tmp: &str) -> Stmt {
+    let mut decl = simple_pointy_bind(param, &Expr::Var(tmp.to_string()), true);
+    if let Stmt::VarDecl {
+        marks,
+        has_initializer,
+        ..
+    } = &mut decl
+    {
+        marks.term = crate::ast::var_marks::TermMark::Bound;
+        marks.sigilless_decl = true;
+        marks.pointy_param = false;
+        *has_initializer = true;
+    }
+    crate::ast::var_marks::bound_decl_group(decl)
 }
 
 /// The `init`/`step` pair a `repeat while/until COND -> $param { }` loop keeps
