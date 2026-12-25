@@ -18,7 +18,7 @@ use num_bigint::BigInt as NumBigInt;
 /// An Instant holding `tai` seconds, stored as Rakudo stores them (see
 /// [`super::temporal::tai_rat`]).
 // Cost: O(d), see `tai_rat`.
-fn make_instant(tai: Value) -> Value {
+pub(crate) fn make_instant(tai: Value) -> Value {
     let mut attrs = std::collections::HashMap::new();
     attrs.insert("value".to_string(), super::temporal::tai_rat(&tai));
     Value::make_instance(crate::sym!("Instant"), attrs)

@@ -1,7 +1,6 @@
 use super::registration_class::{
     AttrValidationCtx, ResolvedHandle, make_delegation_method, resolve_role_pseudo_types_in_method,
 };
-use super::registration_class_body_method_forms::method_sub_form_params;
 use super::*;
 use crate::ast::HandleSpec;
 use crate::symbol::Symbol;
@@ -391,7 +390,7 @@ impl Interpreter {
                                 .as_str()
                                 .to_string();
                         let (our_params, our_param_defs) =
-                            method_sub_form_params(&effective_params, &effective_param_defs);
+                            self.class_method_sub_form(name, &effective_params, &effective_param_defs);
                         let func_def = crate::ast::FunctionDef {
                             is_cached: false,
                             package: Symbol::intern(name),
@@ -431,7 +430,7 @@ impl Interpreter {
                     }
                     if decl.is_my && !decl.is_submethod {
                         let (my_params, my_param_defs) =
-                            method_sub_form_params(&effective_params, &effective_param_defs);
+                            self.class_method_sub_form(name, &effective_params, &effective_param_defs);
                         let func_def = crate::ast::FunctionDef {
                             is_cached: false,
                             package: Symbol::intern(name),

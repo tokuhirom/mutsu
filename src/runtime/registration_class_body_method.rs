@@ -4,7 +4,6 @@
 
 use super::registration_class::make_delegation_method;
 use super::registration_class_body::ClassBodyCx;
-use super::registration_class_body_method_forms::method_sub_form_params;
 use super::*;
 use crate::ast::HandleSpec;
 use crate::symbol::Symbol;
@@ -392,7 +391,7 @@ impl Interpreter {
                 .as_str()
                 .to_string();
             let (our_params, our_param_defs) =
-                method_sub_form_params(&effective_params, &effective_param_defs);
+                self.class_method_sub_form(cx.name, &effective_params, &effective_param_defs);
             let func_def = crate::ast::FunctionDef {
                 is_cached: false,
                 package: Symbol::intern(cx.name),
@@ -438,7 +437,7 @@ impl Interpreter {
         // `submethod ok` next to `our sub ok`).
         if decl.is_my && !decl.is_submethod {
             let (my_params, my_param_defs) =
-                method_sub_form_params(&effective_params, &effective_param_defs);
+                self.class_method_sub_form(cx.name, &effective_params, &effective_param_defs);
             let mut func_def = crate::ast::FunctionDef {
                 is_cached: false,
                 package: Symbol::intern(cx.name),

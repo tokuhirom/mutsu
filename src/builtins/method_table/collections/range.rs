@@ -197,7 +197,21 @@ fn int_bounds_rw(
         .then(|| interp.range_int_bounds_rw(target, args))
 }
 
-/// `Range.rand`: a `Num` in the range, and a failure for a range whose
+/// `seconds` as an `Instant` or a `Duration` when the range starts at one.
+// Cost: O(1).
+fn like_endpoint(start: &Value, seconds: Value) -> Value {
+    match start.view() {
+        ValueView::Instance { class_name, .. } if class_name == crate::sym!("Instant") => {
+            crate::builtins::arith::make_instant(seconds)
+        }
+        ValueView::Instance { class_name, .. } if class_name == crate::sym!("Duration") => {
+            crate::builtins::arith::make_duration_from_value(seconds)
+        }
+        _ => seconds,
+    }
+}
+
+/// `Range.rand`: a `Num` (an `Instant` for a range of them) in the range, and a failure for a range whose
 /// endpoints are not ordered (`min >= max`, whatever the exclusions) or that has
 /// a non-numeric end. An excluded end is never returned.
 // Cost: O(1).
@@ -235,7 +249,8 @@ pub(crate) fn rand(target: &Value, _args: &[Value]) -> Option<Result<Value, Runt
             if !from.is_finite() || !to.is_finite() || from > to {
                 return Some(Ok(Value::NIL));
             }
-            return Some(Ok(Value::num(sample(from, to))));
+            let seconds = Value::num(sample(from, to));
+            return Some(Ok(like_endpoint(start, seconds)));
         }
         _ => return None,
     };
