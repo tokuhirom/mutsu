@@ -110,7 +110,8 @@ fn gist(i: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Answer {
     if t.is_range() && crate::runtime::container_needs_raku_dispatch(t) {
         return i
             .raku_repr_with_dispatch(t)
-            .map(|text| Ok(Value::str(text)));
+            .transpose()
+            .map(|text| text.map(Value::str));
     }
     // Rakudo's `Mu:D` gist is its `raku`: a code object Rakudo declares no
     // `gist` for (a `Block`) renders through its own `raku` row (§9.234).

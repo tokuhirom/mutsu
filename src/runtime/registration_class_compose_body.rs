@@ -134,9 +134,11 @@ impl Interpreter {
                 .cloned()
                 .ok_or_else(|| RuntimeError::new(format!("Unknown class: {class_name}")))?;
             if !class_def.parents.iter().any(|parent| parent == &role_name) {
-                class_def.parents.push(role_name);
+                class_def.parents.push(role_name.clone());
                 class_def.mro = [].into();
             }
+            self.types
+                .record_builtin_role(class_name, &mut class_def, &role_name);
             self.types.registry_mut()
                 .classes
                 .insert(class_name.to_string(), class_def);

@@ -827,6 +827,16 @@ impl RuntimeError {
         msg.contains("no matching candidates") || msg.contains("none of these signatures match")
     }
 
+    /// Whether a call of `name` that mutsu makes by itself (`say` asking for
+    /// a `gist`) found nothing to run: the method is missing, or none of its
+    /// candidates takes the call. An error of the method that did run, a call
+    /// of another missing method included, is the program's own.
+    // Cost: O(m), m = length of the message.
+    pub fn is_dispatch_miss(&self, name: &str) -> bool {
+        self.is_method_not_found_for(name)
+            || (self.is_multi_no_match() && self.message.contains(&format!("caller {name}(")))
+    }
+
     /// Create a RuntimeError from an exception Value.
     /// Extracts the message from the exception's attributes and wraps it.
     pub fn from_exception_value(ex: Value) -> Self {

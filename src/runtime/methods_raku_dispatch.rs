@@ -169,9 +169,9 @@ impl Interpreter {
         value: &Value,
         active: &mut Vec<usize>,
         depth: usize,
-    ) -> Value {
+    ) -> Result<Value, RuntimeError> {
         if depth > MAX_DEPTH {
-            return value.clone();
+            return Ok(value.clone());
         }
         // A typed container inside the one being rendered keeps its type. Its
         // element `Scalar` adds no `$`: a typed array never shows one, and a
@@ -182,19 +182,19 @@ impl Interpreter {
                 ValueView::Scalar(inner) => inner.clone(),
                 _ => value.clone(),
             };
-            if let Some(text) = self.typed_aggregate_raku(&inner) {
-                return raku_raw_iterable(text);
+            if let Some(text) = self.typed_aggregate_raku(&inner)? {
+                return Ok(raku_raw_iterable(text));
             }
         }
         // A subtree with nothing to dispatch is shared as-is.
         if !contains_dispatch_leaf(value) {
-            return value.clone();
+            return Ok(value.clone());
         }
         // A container that is its own ancestor is left for `raku_value`'s cycle
         // placeholder; rebuilding it would recurse forever.
         if let Some(id) = container_id(value) {
             if active.contains(&id) {
-                return value.clone();
+                return Ok(value.clone());
             }
             active.push(id);
             let rebuilt = self.expand_container(value, active, depth);
@@ -204,7 +204,12 @@ impl Interpreter {
         self.expand_container(value, active, depth)
     }
 
-    fn expand_container(&mut self, value: &Value, active: &mut Vec<usize>, depth: usize) -> Value {
+    fn expand_container(
+        &mut self,
+        value: &Value,
+        active: &mut Vec<usize>,
+        depth: usize,
+    ) -> Result<Value, RuntimeError> {
         // A list that is read on demand (`$supply.list`) is a List: pull it,
         // and render its elements.
         if let ValueView::LazyList(ll) = value.view()
@@ -224,9 +229,9 @@ impl Interpreter {
         if needs_raku_dispatch(value) {
             // A `$`-held Array/Hash subclass shows its container.
             if raku_scalar_itemized(value)
-                && let Some(text) = self.raku_repr_with_dispatch(value)
+                && let Some(text) = self.raku_repr_with_dispatch(value)?
             {
-                return raku_raw_iterable(text);
+                return Ok(raku_raw_iterable(text));
             }
             let dispatch_target = value.clone().with_instance_itemized(false);
             return match self.dispatch_raku_leaf(&dispatch_target) {
@@ -236,16 +241,18 @@ impl Interpreter {
                 // rendered text alone cannot say.
                 Ok(rendered) => {
                     let text = rendered.to_string_value();
-                    if raku_leaf_is_iterable(value) {
+                    Ok(if raku_leaf_is_iterable(value) {
                         raku_raw_iterable(text)
                     } else {
                         raku_raw(text)
-                    }
+                    })
                 }
-                Err(_) => value.clone(),
+                // Nothing answers `raku` for it: the pure renderer names it.
+                Err(e) if e.is_dispatch_miss("raku") => Ok(value.clone()),
+                Err(e) => Err(e),
             };
         }
-        match value.view() {
+        Ok(match value.view() {
             ValueView::Array(data, kind) => {
                 let mut rebuilt = ArrayData::clone(&data);
                 let items = rebuilt.take_items();
@@ -264,7 +271,7 @@ impl Interpreter {
                             };
                             self.expand_raku_leaves(&item, active, depth + 1)
                         })
-                        .collect(),
+                        .collect::<Result<_, RuntimeError>>()?,
                 );
                 Value::array_with_kind(crate::gc::Gc::new(rebuilt), kind)
             }
@@ -276,7 +283,7 @@ impl Interpreter {
                     .collect();
                 let mut rebuilt = HashData::clone(&map);
                 for (k, v) in entries {
-                    let expanded = self.expand_raku_leaves(&v, active, depth + 1);
+                    let expanded = self.expand_raku_leaves(&v, active, depth + 1)?;
                     rebuilt.map.insert(k, expanded);
                 }
                 let itemized = value.hash_is_itemized();
@@ -285,7 +292,7 @@ impl Interpreter {
             ValueView::Pair(key, v) => {
                 let key = key.clone();
                 let v = v.clone();
-                Value::pair(key, self.expand_raku_leaves(&v, active, depth + 1))
+                Value::pair(key, self.expand_raku_leaves(&v, active, depth + 1)?)
             }
             ValueView::ValuePair(k, v) => {
                 let (k, v) = (k.clone(), v.clone());
@@ -295,18 +302,18 @@ impl Interpreter {
                 let k = if matches!(k.view(), ValueView::Package(_)) {
                     k
                 } else {
-                    self.expand_raku_leaves(&k, active, depth + 1)
+                    self.expand_raku_leaves(&k, active, depth + 1)?
                 };
-                let v = self.expand_raku_leaves(&v, active, depth + 1);
+                let v = self.expand_raku_leaves(&v, active, depth + 1)?;
                 Value::value_pair(k, v)
             }
             ValueView::Scalar(inner) => {
                 let inner = inner.clone();
-                Value::scalar(self.expand_raku_leaves(&inner, active, depth + 1))
+                Value::scalar(self.expand_raku_leaves(&inner, active, depth + 1)?)
             }
             ValueView::ContainerRef(cell) => {
                 let inner = cell.load();
-                self.expand_raku_leaves(&inner, active, depth + 1)
+                self.expand_raku_leaves(&inner, active, depth + 1)?
             }
             ValueView::Seq(_) | ValueView::HyperSeq(_) | ValueView::RaceSeq(_) => {
                 // A `List`-typed view of a Seq body (what `.cache` returns)
@@ -315,7 +322,7 @@ impl Interpreter {
                 if let Some(as_list) = Value::seq_list_view_as_list(value) {
                     return self.expand_raku_leaves(&as_list, active, depth);
                 }
-                let items = self.expand_list_items(value, active, depth);
+                let items = self.expand_list_items(value, active, depth)?;
                 match value.view() {
                     ValueView::HyperSeq(_) => Value::hyper_seq(items),
                     ValueView::RaceSeq(_) => Value::race_seq(items),
@@ -329,36 +336,36 @@ impl Interpreter {
                 let positional: Vec<Value> = positional
                     .iter()
                     .map(|v| self.expand_raku_leaves(v, active, depth + 1))
-                    .collect();
+                    .collect::<Result<_, RuntimeError>>()?;
                 let named = named
                     .into_iter()
                     .map(|(k, v)| {
-                        let expanded = self.expand_raku_leaves(&v, active, depth + 1);
-                        (k, expanded)
+                        let expanded = self.expand_raku_leaves(&v, active, depth + 1)?;
+                        Ok((k, expanded))
                     })
-                    .collect();
+                    .collect::<Result<_, RuntimeError>>()?;
                 Value::capture(positional, named)
             }
             ValueView::Set(data, is_mut) => {
                 let mut rebuilt = crate::value::SetData::clone(&data);
                 rebuilt.original_keys =
-                    self.expand_typed_keys(rebuilt.original_keys, active, depth);
+                    self.expand_typed_keys(rebuilt.original_keys, active, depth)?;
                 Value::set_parts(crate::gc::Gc::new(rebuilt), is_mut)
             }
             ValueView::Bag(data, is_mut) => {
                 let mut rebuilt = crate::value::BagData::clone(&data);
                 rebuilt.original_keys =
-                    self.expand_typed_keys(rebuilt.original_keys, active, depth);
+                    self.expand_typed_keys(rebuilt.original_keys, active, depth)?;
                 Value::bag_parts(crate::gc::Gc::new(rebuilt), is_mut)
             }
             ValueView::Mix(data, is_mut) => {
                 let mut rebuilt = crate::value::MixData::clone(&data);
                 rebuilt.original_keys =
-                    self.expand_typed_keys(rebuilt.original_keys, active, depth);
+                    self.expand_typed_keys(rebuilt.original_keys, active, depth)?;
                 Value::mix_parts(crate::gc::Gc::new(rebuilt), is_mut)
             }
             ValueView::Slip(_) => {
-                let items = self.expand_list_items(value, active, depth);
+                let items = self.expand_list_items(value, active, depth)?;
                 Value::slip_arc(std::sync::Arc::new(items))
             }
             ValueView::GenericRange {
@@ -368,12 +375,12 @@ impl Interpreter {
                 excl_end,
             } => {
                 let (start, end) = (start.as_ref().clone(), end.as_ref().clone());
-                let start = self.expand_raku_leaves(&start, active, depth + 1);
-                let end = self.expand_raku_leaves(&end, active, depth + 1);
+                let start = self.expand_raku_leaves(&start, active, depth + 1)?;
+                let end = self.expand_raku_leaves(&end, active, depth + 1)?;
                 Value::generic_range(start, end, excl_start, excl_end)
             }
             _ => value.clone(),
-        }
+        })
     }
 
     fn expand_typed_keys(
@@ -381,15 +388,17 @@ impl Interpreter {
         original_keys: Option<ValueMap>,
         active: &mut Vec<usize>,
         depth: usize,
-    ) -> Option<ValueMap> {
-        original_keys.map(|keys| {
-            keys.into_iter()
-                .map(|(k, v)| {
-                    let expanded = self.expand_raku_leaves(&v, active, depth + 1);
-                    (k, expanded)
-                })
-                .collect()
-        })
+    ) -> Result<Option<ValueMap>, RuntimeError> {
+        original_keys
+            .map(|keys| {
+                keys.into_iter()
+                    .map(|(k, v)| {
+                        let expanded = self.expand_raku_leaves(&v, active, depth + 1)?;
+                        Ok((k, expanded))
+                    })
+                    .collect()
+            })
+            .transpose()
     }
 
     fn expand_list_items(
@@ -397,7 +406,7 @@ impl Interpreter {
         value: &Value,
         active: &mut Vec<usize>,
         depth: usize,
-    ) -> Vec<Value> {
+    ) -> Result<Vec<Value>, RuntimeError> {
         let items: Vec<Value> = value
             .as_list_items()
             .map(|items| items.to_vec())
@@ -427,7 +436,7 @@ impl Interpreter {
         // A `$` holding an Array/Hash subclass instance: the instance inside
         // enters the guard, or it would read as a cycle of its own container.
         if raku_scalar_itemized(value)
-            && let Some(text) = self.raku_repr_with_dispatch(value)
+            && let Some(text) = self.raku_repr_with_dispatch(value)?
         {
             return Ok(Value::str(text));
         }
@@ -453,12 +462,11 @@ impl Interpreter {
 
     /// The `.raku`/`.perl` text of a container holding a dispatch-needing leaf,
     /// or `None` when the pure renderer already handles the value on its own.
-    pub(crate) fn raku_repr_with_dispatch(&mut self, target: &Value) -> Option<String> {
+    pub(crate) fn raku_repr_with_dispatch(&mut self, target: &Value) -> Result<Option<String>, RuntimeError> {
         if raku_scalar_itemized(target) {
             let dispatch_target = target.clone().with_instance_itemized(false);
             let rendered = self
-                .dispatch_raku_leaf(&dispatch_target)
-                .ok()?
+                .dispatch_raku_leaf(&dispatch_target)?
                 .to_string_value();
             // A user `method raku` is the whole answer: the `$(...)` itemization
             // marker comes from the core `.raku` seeing its container, which an
@@ -466,7 +474,7 @@ impl Interpreter {
             if let ValueView::Instance { class_name, .. } = target.view()
                 && self.has_user_method(class_name.as_str(), "raku")
             {
-                return Some(rendered);
+                return Ok(Some(rendered));
             }
             // A typed container (`Array[Int].new(1, 2)`) is not itemized by
             // its `Scalar`: rakudo prints no `$(...)` around it.
@@ -475,46 +483,44 @@ impl Interpreter {
             } else {
                 raku_raw(rendered)
             };
-            return Some(crate::builtins::methods_0arg::raku_repr::raku_value(
+            return Ok(Some(crate::builtins::methods_0arg::raku_repr::raku_value(
                 &Value::scalar(raw),
-            ));
+            )));
         }
         // A typed container holding another one renders with its own type;
         // its elements go through `raku_element_repr`.
-        if let Some(text) = self.typed_aggregate_raku(target) {
-            return Some(text);
+        if let Some(text) = self.typed_aggregate_raku(target)? {
+            return Ok(Some(text));
         }
         if !container_needs_raku_dispatch(target) {
-            return None;
+            return Ok(None);
         }
-        let expanded = self.expand_raku_leaves(target, &mut Vec::new(), 0);
-        Some(crate::builtins::methods_0arg::raku_repr::raku_value(
+        let expanded = self.expand_raku_leaves(target, &mut Vec::new(), 0)?;
+        Ok(Some(crate::builtins::methods_0arg::raku_repr::raku_value(
             &expanded,
-        ))
+        )))
     }
 
     /// Render one element for `.raku` with leaf dispatch applied (used by the
     /// typed-container `.raku` paths, which build their own outer text).
-    pub(crate) fn raku_element_repr(&mut self, value: &Value) -> String {
-        if let Some(text) = self.typed_aggregate_raku(value) {
-            return text;
+    pub(crate) fn raku_element_repr(&mut self, value: &Value) -> Result<String, RuntimeError> {
+        if let Some(text) = self.typed_aggregate_raku(value)? {
+            return Ok(text);
         }
-        let expanded = self.expand_raku_leaves(value, &mut Vec::new(), 0);
-        crate::builtins::methods_0arg::raku_repr::raku_value(&expanded)
+        let expanded = self.expand_raku_leaves(value, &mut Vec::new(), 0)?;
+        Ok(crate::builtins::methods_0arg::raku_repr::raku_value(&expanded))
     }
 
 
     /// The `.raku` of a typed `Array`/`Hash` ([`is_typed_aggregate`]), or
     /// `None` for any other value.
     // Cost: as `Interpreter::typed_container_raku`.
-    fn typed_aggregate_raku(&mut self, value: &Value) -> Option<String> {
+    fn typed_aggregate_raku(&mut self, value: &Value) -> Result<Option<String>, RuntimeError> {
         if !is_typed_aggregate(value) {
-            return None;
+            return Ok(None);
         }
-        match self.typed_container_raku(value)? {
-            Ok(text) => Some(text.to_string_value()),
-            Err(_) => None,
-        }
+        let text = self.typed_container_raku(value).transpose()?;
+        Ok(text.map(|text| text.to_string_value()))
     }
 }
 

@@ -275,7 +275,9 @@ pub(crate) fn build_native_iterationbuffer_value(class_name: Symbol, args: &[Val
     for arg in args {
         match arg.view() {
             ValueView::Array(vals, ..) => items.extend(vals.iter().cloned()),
-            ValueView::Seq(vals) => items.extend(vals.iter().cloned()),
+ValueView::Seq(vals) | ValueView::HyperSeq(vals) | ValueView::RaceSeq(vals) => {
+ items.extend(vals.iter().cloned())
+}
             ValueView::Slip(vals) => items.extend(vals.iter().cloned()),
             _ => items.push(arg.clone()),
         }

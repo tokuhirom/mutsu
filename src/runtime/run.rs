@@ -699,6 +699,7 @@ impl Interpreter {
         // Gated on the PROSE-FREE view of the source: a module named only in a
         // comment or a Pod block must not switch a prelude on (GH #7611).
         let code = crate::runtime::source_code_text::CodeText::from_source(&preprocessed);
+        self.declare_unit_data(&preprocessed, &mut stmts);
         crate::runtime::run_prelude::inject_unit_preludes(&code, &mut stmts);
         // Every pass below asks whether a type is lexical (#23539).
         crate::compiler::make_core_named_types_lexical(&mut stmts);

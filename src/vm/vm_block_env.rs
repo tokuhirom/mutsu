@@ -55,6 +55,16 @@ impl BlockWrites {
         }
     }
 
+    /// What the block bound `key` to; on the fallback path, what the whole
+    /// current env does.
+    // Cost: O(1) for a tier; a chain walk on the fallback path.
+    pub(crate) fn get(&self, key: Symbol) -> Option<&Value> {
+        match self {
+            BlockWrites::Tier(tier) => tier.get(&key),
+            BlockWrites::Whole(env) => env.get_sym(key),
+        }
+    }
+
     /// Whether the block wrote `key`; on the fallback path, whether the whole
     /// current env binds it.
     // Cost: O(1) for a tier; a chain walk on the fallback path.

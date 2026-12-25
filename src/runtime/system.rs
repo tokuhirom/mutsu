@@ -478,7 +478,7 @@ impl Interpreter {
                 // A refused conversion must not hide the source unit's typed
                 // CHECK-time diagnostic. Valid converted units are checked
                 // after lowering, when imported names have been resolved.
-                let stmts = match crate::rakuast::frontend::finish_eval_unit(
+                let mut stmts = match crate::rakuast::frontend::finish_eval_unit(
                     &stmts,
                     crate::rakuast::frontend::eval_scope(
                         world_names,
@@ -493,6 +493,7 @@ impl Interpreter {
                         return Err(refusal.into());
                     }
                 };
+                self.declare_unit_data(src, &mut stmts);
                 self.validate_and_run_eval_unit(stmts, false, Some(src))
             }
             Err(parse_err) => {
