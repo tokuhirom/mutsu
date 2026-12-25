@@ -30,6 +30,11 @@ fn compute_routine_frame_needs(cf: &CompiledFunction) -> FrameNeeds {
     let mut needs = cf
         .code
         .frame_needs()
+        // Refused by every short path (ADR-23784 D6).
+        .with_if(
+            crate::opcode::frame_needs::full_frames(),
+            FrameNeeds::CALLER_FRAME,
+        )
         .with_if(cf.is_rw, FrameNeeds::RW_RESULT)
         .with_if(cf.is_raw, FrameNeeds::RAW_RESULT)
         .with_if(cf.is_cached, FrameNeeds::CACHED)

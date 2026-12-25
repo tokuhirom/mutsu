@@ -701,8 +701,8 @@ impl Interpreter {
         atomic_names: &crate::local_read_names::NameMask,
     ) -> bool {
         // The `GetLocal` fast path's question, as its own arm asks it
-        // (`local_fast_read_name_ok`, #20949): an atomic variable or a
-        // twigil-less attribute is a fact of its name, so one elsewhere in the program (Cro's `cas`
+        // (`local_fast_read_name_ok`, #20949): an atomic variable
+        // is a fact of its name, so one elsewhere in the program (Cro's `cas`
         // counters) refuses only a frame whose own slots could be it. The
         // mask covers every local, attribute slots included, so it also
         // stands for the attribute read below.

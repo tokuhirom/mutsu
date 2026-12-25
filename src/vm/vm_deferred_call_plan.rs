@@ -92,7 +92,7 @@ impl Interpreter {
             return Err(args);
         };
         let mut args = args;
-        if !self.method_call_plan_admits(&plan, Some(&attributes), &mut args) {
+        if !self.method_call_plan_admits(&plan, &mut args) {
             return Err(args);
         }
         let mut lean_args = None;

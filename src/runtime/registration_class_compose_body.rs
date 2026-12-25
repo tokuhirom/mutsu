@@ -1434,7 +1434,6 @@ impl crate::runtime::type_state::TypeState {
                     native_methods: HashSet::new(),
                     mro: [].into(),
                     wildcard_handles: Vec::new(),
-                    alias_attributes: HashSet::new(),
                     class_level_attrs: ValueMap::default(),
                 };
                 self.registry_mut()
