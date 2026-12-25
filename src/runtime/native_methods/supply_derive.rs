@@ -616,7 +616,7 @@ impl Interpreter {
     }
 }
 
-pub(super) fn make_on_demand_derived_supply_named(source: Value, mode: &str, callable: Value) -> Value {
+pub(in crate::runtime) fn make_on_demand_derived_supply_named(source: Value, mode: &str, callable: Value) -> Value {
     let mut producer_attrs = HashMap::new();
     producer_attrs.insert("source".to_string(), source.clone());
     producer_attrs.insert("mode".to_string(), Value::str(mode.to_string()));

@@ -52,6 +52,10 @@ enum BufferState {
     PerValue(Option<Box<super::supply_derive_step::StepState>>),
 }
 
+/// Marks the values a `collect` stage hands to its combinator, which computes
+/// its answer at once.
+const COLLECTED_KEY: &str = "collected";
+
 fn states() -> &'static std::sync::Mutex<HashMap<u64, BufferState>> {
     static MAP: std::sync::OnceLock<std::sync::Mutex<HashMap<u64, BufferState>>> =
         std::sync::OnceLock::new();
@@ -348,6 +352,64 @@ impl Interpreter {
         Self::mark_live_recipe(crate::runtime::native_methods::supply_derive::make_on_demand_derived_supply_named(source, mode, params))
     }
 
+    /// The per-tap stage of a combinator over a source that ends on its own: a
+    /// `supply { }` block or producer, whose code runs once per tap, or a list
+    /// of values (`Supply.from-list`) when `args` hold a callback, which then
+    /// runs per tap (#24166). `None` when the combinator has no such stage, or
+    /// when nothing would tell it from one computed at once.
+    // Cost: O(a), a = the attributes and arguments.
+    pub(in crate::runtime) fn finite_source_stage(
+        &mut self,
+        source: &Value,
+        attributes: &AttrMap,
+        op: crate::runtime::methods_supply_rows::SupplyOp,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        use crate::runtime::methods_supply_rows::SupplyOp;
+        let is_code = |arg: &Value| {
+            matches!(
+                arg.view(),
+                ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. }
+            )
+        };
+        if attributes.contains_key("supplier_id")
+            || Self::stage_is_live_recipe(attributes)
+            || attributes.contains_key(COLLECTED_KEY)
+            || !(attributes.contains_key("on_demand_callback") || args.iter().any(is_code))
+        {
+            return None;
+        }
+        let name = op.name();
+        let params = match op {
+            SupplyOp::Min | SupplyOp::Max | SupplyOp::Minmax => {
+                match super::supply_derive_step::step_params(name, args.to_vec()) {
+                    Ok(params) if args.iter().all(is_code) => params,
+                    _ => return None,
+                }
+            }
+            SupplyOp::Produce | SupplyOp::Classify | SupplyOp::Categorize => {
+                args.first().filter(|arg| is_code(arg))?.clone()
+            }
+            SupplyOp::Tail => match args {
+                [] => Value::int(1),
+                [count] => Value::int(count.as_int()?),
+                _ => return None,
+            },
+            _ if op.collects_all() => {
+                let mut params = vec![Value::str(name.to_string())];
+                params.extend(args.iter().cloned());
+                Value::array(params)
+            }
+            _ => return None,
+        };
+        let mode = if op.collects_all() { "collect" } else { name };
+        Some(Ok(super::supply_derive::make_on_demand_derived_supply_named(
+            source.clone(),
+            mode,
+            params,
+        )))
+    }
+
     /// The source of a `collect` tap `id` is done: run the combinator named
     /// in `params` (`[name, args...]`) over everything it emitted, as over a
     /// finite supply, and return what that emits.
@@ -371,6 +433,7 @@ impl Interpreter {
         attrs.insert("values".to_string(), Value::array(values));
         attrs.insert("taps".to_string(), Value::array(Vec::new()));
         attrs.insert("live".to_string(), Value::FALSE);
+        attrs.insert(COLLECTED_KEY.to_string(), Value::TRUE);
         let finite = Value::make_instance(crate::sym!("Supply"), attrs);
         let result = self.call_method_with_values(finite, &name, args)?;
         let list = self.call_method_with_values(result, "list", Vec::new())?;

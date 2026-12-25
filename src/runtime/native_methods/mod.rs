@@ -33,7 +33,7 @@ mod state_supply_pull;
 mod stream_decoder;
 pub(crate) mod supply_channel;
 mod supply_collector;
-mod supply_derive;
+pub(in crate::runtime) mod supply_derive;
 mod supply_derive_dedup;
 mod supply_derive_eager;
 pub(crate) mod supply_derive_buffer;

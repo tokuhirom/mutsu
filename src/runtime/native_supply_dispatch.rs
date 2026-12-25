@@ -1621,18 +1621,12 @@ impl Interpreter {
                     return Ok(Value::make_instance(crate::sym!("Supply"), new_attrs));
                 }
 
-                // For non-live supplies, process all values eagerly
-                let source_values = self.supply_get_values(attributes)?;
-                let mut results = Vec::new();
-                for val in source_values {
-                    let result = self.call_supply_callback(block.clone(), vec![val])?;
-                    let mut inner_attrs = HashMap::new();
-                    inner_attrs.insert("values".to_string(), Value::array(vec![result]));
-                    inner_attrs.insert("taps".to_string(), Value::array(Vec::new()));
-                    inner_attrs.insert("live".to_string(), Value::FALSE);
-                    results.push(Value::make_instance(crate::sym!("Supply"), inner_attrs));
-                }
-                Ok(self.make_supply_from_values(results, attributes))
+                // Any other source is tapped, and the block run, per tap.
+                Ok(crate::runtime::native_methods::supply_derive::make_on_demand_derived_supply_named(
+                    Self::supply_from_attrs(attributes),
+                    "start",
+                    block,
+                ))
             }
             "wait" => {
                 // Supply.wait: block until the underlying live supplier is done

@@ -79,6 +79,9 @@ impl Interpreter {
         if attributes.contains_key("on_demand_callback")
             || Self::is_channel_backed_source(attributes)
             || attributes.contains_key("head_limit")
+            // A callback runs per tap over a finite source as well.
+            || as_fn.is_some()
+            || with_fn.is_some()
         {
             return Ok(Self::make_on_demand_dedup_supply(
                 Self::supply_from_attrs(attributes),
