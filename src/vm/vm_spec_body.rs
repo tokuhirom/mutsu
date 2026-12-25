@@ -112,6 +112,7 @@ impl SpecBody {
         let mut seeds: Vec<(u8, u16)> = Vec::new();
         let mut stored_seeds: u16 = 0;
         let mut givens: Vec<SpecGiven> = Vec::new();
+        let mut maps: Vec<super::vm_spec_map_decl::SpecMap> = Vec::new();
         // The last of `givens` is being compiled.
         let mut in_given = false;
         let mut i = 0usize;
@@ -300,6 +301,23 @@ impl SpecBody {
                     width = w;
                     s
                 }
+                OpCode::CallMethod { .. }
+                | OpCode::CallMethodMut { .. }
+                | OpCode::MakeAnonSubParams(..)
+                | OpCode::MakeLambda(..)
+                    if let Some((map, w)) = super::vm_spec_map_decl::map_decl_shape(
+                        body,
+                        i,
+                        (&declared, &arrays),
+                        (&plan, inv_offset),
+                    ) =>
+                {
+                    width = w;
+                    maps.push(map);
+                    SOp::MapDecl {
+                        m: u8::try_from(maps.len() - 1).ok()?,
+                    }
+                }
                 _ if let Some((s, w)) = typed_op(
                     body,
                     cc,
@@ -421,6 +439,18 @@ impl SpecBody {
                 OpCode::LoadFalse => SOp::Bool(false),
                 OpCode::GetUpvalue { index, .. } if target.closure => {
                     SOp::Upvalue(u16::try_from(*index).ok()?)
+                }
+                OpCode::KeyUpvalueAt { .. }
+                | OpCode::IndexUpvalue { .. }
+                | OpCode::KeyUpvalue { .. }
+                    if target.closure
+                        && let Some(s) = super::vm_spec_map_decl::upvalue_index_op(
+                            op,
+                            &declared,
+                            def.param_defs.len(),
+                        ) =>
+                {
+                    s
                 }
                 OpCode::GetLocal(idx) if declared.contains(idx) => {
                     SOp::LocalGet(local_index(&declared, *idx)?)
@@ -734,6 +764,13 @@ impl SpecBody {
                     continue;
                 }
                 OpCode::Return if depth == 1 => SOp::Ret,
+                _ if let Some((check, read)) =
+                    super::vm_spec_sub_call::sub_index_arg(body, i) =>
+                {
+                    ops.push(check);
+                    src_ip.push(at);
+                    read
+                }
                 _ if let Some(s) = guard_op(body, op, i) => s,
                 _ if let Some(s) = action_op(body, op, (i, match_param)) => s,
                 _ if let Some(s) = super::vm_spec_sub_call::sub_call_op(body, i) => s,
@@ -877,6 +914,7 @@ impl SpecBody {
             seeds: seeds.into_boxed_slice(),
             stored_seeds,
             givens: givens.into_boxed_slice(),
+            maps: maps.into_boxed_slice(),
         })
     }
 

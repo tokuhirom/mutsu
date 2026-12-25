@@ -69,6 +69,12 @@ impl SubEntry {
         }
     }
 
+    /// The compiled body, when one was compiled.
+    // Cost: O(1).
+    pub(super) fn compiled_body(&self) -> Option<&super::vm_spec_body::SpecBody> {
+        self.cell.get().flatten()
+    }
+
     /// The body of code `cc`, compiled now for `args` when it was not tried
     /// before; `None` when it is outside the tier.
     // Cost: O(1); O(n) the first time, n = body ops.
@@ -359,6 +365,15 @@ impl Interpreter {
         });
         self.caches.spec_subs.insert(generation, key, made.clone());
         made
+    }
+
+    /// The entry of closure code `cc`, when a call of such a closure has
+    /// made it (`closure_spec_entry`).
+    // Cost: O(1), a hash probe.
+    pub(super) fn known_closure_spec(&self, cc: &Arc<CompiledCode>) -> Option<Arc<SubSpec>> {
+        let generation = self.types.registry_write_generation();
+        let key = Arc::as_ptr(cc) as usize;
+        self.caches.spec_subs.get(generation, &key).cloned()
     }
 
     /// The process gates a method's body asks (`try_planned_method_spec`).

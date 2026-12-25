@@ -826,6 +826,10 @@ impl Interpreter {
                 stack.pop()?;
                 *local = v;
             }
+            SOp::MapDecl { m } => self.spec_map_decl(run, m, stack, locals)?,
+            SOp::KeyUpvalue { .. } | SOp::IndexUpvalue { .. } => {
+                self.spec_upvalue_index(run, op, stack, locals)?;
+            }
             SOp::Nip => {
                 let v = stack.pop()?;
                 stack.set_top(v)?;
@@ -884,7 +888,7 @@ impl Interpreter {
 /// for a variable the frame reads by name and for a value whose read runs
 /// code.
 // Cost: O(1), one cell read.
-fn spec_upvalue(run: &SpecRun<'_>, i: u16) -> Option<Value> {
+pub(super) fn spec_upvalue(run: &SpecRun<'_>, i: u16) -> Option<Value> {
     let held = run.upvalues.get(usize::from(i))?.as_ref()?;
     let v = if held.is_container_ref() {
         held.deref_clone()

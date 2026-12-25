@@ -260,7 +260,13 @@ impl Interpreter {
         };
         self.sync_world_wraps();
         self.sync_world_tokens();
-        if !self.name_reaches_light_caches(run.body, name_idx)
+        let name = run.body.const_sym(name_idx);
+        let reaches = self.name_reaches_light_caches(run.body, name_idx);
+        // The named call op asks its own cache for a qualified name too.
+        let qualified_named = spec.is_some()
+            && crate::qualified::is_qualified(name)
+            && !self.lexicals.amp_param_shadowed_names.contains(&name);
+        if !(reaches || qualified_named)
             || stack.top(n)?.iter().any(|a| {
                 a.is_any_pair_value()
                     || a.is_junction_value()
@@ -270,7 +276,6 @@ impl Interpreter {
         {
             return None;
         }
-        let name = run.body.const_sym(name_idx);
         let mut static_args = StaticCallSite::of(run.body, types);
         // The result is read from the body's own stack, where no later call
         // settles a Scalar it still owes.
@@ -292,7 +297,7 @@ impl Interpreter {
                 && self.named_light_admits(cf, stack.top(n)?, spec))
             .then_some((cf, spec))
         });
-        if only.is_none() && !self.has_multi_candidates_cached_sym(name) {
+        if only.is_none() && !(reaches && self.has_multi_candidates_cached_sym(name)) {
             return None;
         }
         if !*effected && !self.commit_spec_stores(run.body, run.receiver, stores) {

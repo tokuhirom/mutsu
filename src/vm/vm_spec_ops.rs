@@ -108,6 +108,8 @@ pub(crate) struct SpecBody {
     /// Bit `k`: the body stores into the scalar parameter held in its `my`
     /// `k` (`SOp::SeedSet`), so a frame that continues it needs the value.
     pub(super) stored_seeds: u16,
+    /// The body's `my @x = @a.map(-> $v { ... })` (`vm_spec_map_decl`).
+    pub(super) maps: Box<[super::vm_spec_map_decl::SpecMap]>,
     /// The body's `do given`s (`vm_spec_body_given`).
     pub(super) givens: Box<[super::vm_spec_body_given::SpecGiven]>,
 }
@@ -201,6 +203,17 @@ impl SpecBody {
 pub(super) enum IndexFrom {
     /// The body's `my` scalar.
     Local(u8),
+    /// The body's constant.
+    Const(u16),
+}
+
+/// Where a `KeyUpvalue` takes its key from.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum KeyFrom {
+    /// The body's `my` scalar.
+    Local(u8),
+    /// The closure's parameter.
+    Param(u8),
     /// The body's constant.
     Const(u16),
 }
@@ -413,6 +426,16 @@ pub(super) enum SOp {
     AttrHashAssign(u32),
     /// `my @x = e` into the body's `my` `k`: a fresh Array of the top value.
     ArrayDecl { k: u8, at: u16 },
+    /// `my @x = e.map(-> $v { ... })` or `e.kv.map(-> $k, $v { ... })`, entry
+    /// `m` of `SpecBody::maps`: the block's own compiled body run per element
+    /// of the top value, without making the block (`vm_spec_map_decl`).
+    MapDecl { m: u8 },
+    /// `%h<k>` / `%h{$k}` on captured variable `i` of the closure being run
+    /// (`KeyUpvalueAt`).
+    KeyUpvalue { i: u16, key: KeyFrom },
+    /// `@a[e]` (`positional`) or `%h{e}` of the top value on captured
+    /// variable `i` of the closure being run (`IndexUpvalue`, `KeyUpvalue`).
+    IndexUpvalue { i: u16, positional: bool },
     /// Drop the value below the top one: a `given`'s topic, once a clause
     /// has left its value (`vm_spec_body_given`).
     Nip,
