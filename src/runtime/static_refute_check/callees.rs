@@ -25,12 +25,19 @@ impl<'ast> Survey<'ast> {
     /// around it declares the name (rakudo's optimizer judges the call
     /// against that one): `Some(None)` when the call cannot be judged (a
     /// `multi` there joins the outer candidates; a declaration that cannot be
-    /// judged), `Some(Some(declared))` for an `only` sub it can judge, `None`
+    /// judged), `Some(Some(callee))` for one it can judge, `None`
     /// when the call reaches the unit's own declaration. A nested
-    /// declaration the call comes before is not the one rakudo's optimizer
-    /// sees: the call is judged against the next one out.
-    // Cost: O(d * i), d = nesting depth, i = nested `sub` declarations.
-    pub(super) fn inner_callee(&self, site: &Site<'ast>) -> Option<Option<Declared<'ast>>> {
+    /// declaration the call comes before is what the call means only when the
+    /// unit has no routine of the name in sight at the call: rakudo resolves
+    /// the name where it is written if it can, and at the end of the scope
+    /// otherwise, core routines and those around an EVAL aside (#24356).
+    // Cost: O(d * i + r), d = nesting depth, i = nested `sub` declarations,
+    // r = routines of the unit.
+    pub(super) fn inner_callee(
+        &self,
+        site: &Site<'ast>,
+    ) -> Option<Option<Callee<'ast>>> {
+        let mut later = None;
         for &scope in site.scopes.iter().rev() {
             let here: Vec<&InnerSub<'ast>> = self
                 .inner_subs
@@ -40,25 +47,43 @@ impl<'ast> Survey<'ast> {
             if here.is_empty() {
                 continue;
             }
-            // A nested `sub` with a user trait is not judged (ADR-18874
-            // judges the unit's own).
-            let judged: Vec<Option<(bool, Declared<'ast>, bool)>> =
-                here.iter().map(|sub| judgeable_sub(sub.stmt)).collect();
-            if judged
-                .iter()
-                .any(|j| j.is_none_or(|(multi, _, traited)| multi || traited))
-            {
-                return Some(None);
+            let judged = self.judged_family(scope, &here);
+            if here.iter().any(|sub| sub.order < site.order) {
+                return Some(judged);
             }
-            if !here.iter().any(|sub| sub.order < site.order) {
-                continue;
-            }
-            return Some(match judged.as_slice() {
-                [Some((false, declared, false))] => Some(*declared),
-                _ => None,
-            });
+            later = later.or(Some(judged));
         }
-        None
+        let later = later?;
+        if !self.imports && !self.declared_in_unit_scope_before(site) {
+            return Some(later);
+        }
+        // Such a `multi` adds candidates to the routine in sight.
+        later.is_none().then_some(None)
+    }
+
+    /// The callee the declarations `here` of one name in the nested scope
+    /// `scope` make up, if it can be judged: one `only` sub, or `multi`
+    /// candidates no other declaration of the name adds to. A nested `sub`
+    /// with a user trait is not judged (ADR-18874 judges the unit's own).
+    // Cost: O(r + c), r = routines of the unit, c = size of `here`.
+    fn judged_family(&self, scope: u32, here: &[&InnerSub<'ast>]) -> Option<Callee<'ast>> {
+        let judged: Vec<(bool, Declared<'ast>, bool)> = here
+            .iter()
+            .map(|sub| judgeable_sub(sub.stmt))
+            .collect::<Option<_>>()?;
+        if judged.iter().any(|(_, _, traited)| *traited) {
+            return None;
+        }
+        let rules = match judged.iter().filter(|(multi, _, _)| *multi).count() {
+            0 if judged.len() == 1 => Rules::Only,
+            multis if multis == judged.len() && self.whole_family(here[0].name, scope) => {
+                Rules::Multi
+            }
+            _ => return None,
+        };
+        let untraited = vec![false; judged.len()];
+        let declared = judged.into_iter().map(|(_, declared, _)| declared);
+        Some((rules, declared.collect(), untraited))
     }
 }
 
@@ -88,8 +113,13 @@ impl Interpreter {
     fn names_core_routine(&mut self, survey: &Survey<'_>, site: &Site<'_>) -> bool {
         !survey.imports
             && !survey.decls.contains_key(site.name)
-            && self.fn_keys_for_base(site.name).is_empty()
-            && !self.env.contains_key(&format!("&{}", site.name))
+            && self.nothing_outside_declares(site.name)
+    }
+
+    /// Whether what the unit runs under declares no routine `name`.
+    // Cost: O(1) lookups of the name.
+    pub(super) fn nothing_outside_declares(&mut self, name: &str) -> bool {
+        self.fn_keys_for_base(name).is_empty() && !self.env.contains_key(&format!("&{name}"))
     }
 }
 

@@ -514,9 +514,44 @@ impl<'ast> Visit<'ast> for Scan<'_> {
                 is_statement_modifier: true,
                 ..
             } => {
-                self.visit_expr(cond);
                 walk_stmts(self, then_branch);
                 walk_stmts(self, else_branch);
+                self.visit_expr(cond);
+            }
+            // The statement is written ahead of its modifier, so a term the
+            // modifier declares is not in sight in it (#24356).
+            Stmt::While {
+                cond: header,
+                body,
+                label: None,
+                is_statement_modifier: true,
+                ..
+            }
+            | Stmt::Given {
+                topic: header,
+                body,
+                is_statement_modifier: true,
+                ..
+            }
+            | Stmt::When {
+                cond: header,
+                body,
+                is_statement_modifier: true,
+            } => {
+                self.visit_stmts(body);
+                self.visit_expr(header);
+            }
+            Stmt::For {
+                iterable,
+                param: None,
+                params,
+                body,
+                label: None,
+                is_statement_modifier: true,
+                ..
+            } if params.is_empty() => {
+                self.visit_stmts(body);
+                self.visit_expr(iterable);
             }
             // The keys of an enum are terms from the declaration on.
             Stmt::EnumDecl {
