@@ -15,8 +15,28 @@
 # chars(*%)`) first gets a `Type<TAB>method<TAB>#<arity>-<count>` row (both
 # counting the invocant): a call with more positionals than that fails the
 # proto's own bind ("Too many positionals passed"), before any candidate.
+# Each method also gets one `Type<TAB>method<TAB>=<package> <signature>` row (`~` in
+# place of `=` for an only method): what `Type.^lookup("method")` answers for
+# `.package` and `.signature` (the proto's for a multi). An NQP routine has neither
+# and gets none. The nested types mutsu implements get these rows alone.
 my %seen;
 my %groups;
+my %objects;
+
+sub object-row(Mu $m) {
+    my $row = try "{$m.package.^name} {$m.signature.gist}";
+    return Nil if !$row || $row.contains("\n");
+    ($m.?is_dispatcher ?? '=' !! '~') ~ $row
+}
+
+for <Backtrace::Frame IO::CatHandle IO::Handle IO::Path IO::Path::Parts IO::Pipe
+    IO::Socket::Async IO::Socket::INET IO::Spec::Cygwin IO::Spec::QNX IO::Spec::Unix
+    IO::Spec::Win32 IO::Special Lock::Async Lock::ConditionVariable Proc::Async> -> $tn {
+    for ::($tn).^methods(:local) -> $m {
+        with object-row($m) { %objects{$tn}{$m.name} //= $_ }
+    }
+}
+
 for CORE::.keys.sort -> $name {
     # Bound, not assigned: assigning `Nil` would store `Any`, and Nil's own
     # candidates (`Nil.Str`, `Nil.uc`) would never be listed.
@@ -34,6 +54,8 @@ for CORE::.keys.sort -> $name {
         next if $!;
     }
     for $mt.^methods(:local) -> $m {
+        # A CORE sub mixed into (`Sub+{is-pure}`) is no type a program names.
+        with object-row($m) { %objects{$tn}{$m.name} //= $_ unless $tn.contains('+{') }
         unless $m.?is_dispatcher {
             %groups{$tn}{$m.name} = ['-'] unless %groups{$tn}{$m.name};
             next;
@@ -53,8 +75,9 @@ for CORE::.keys.sort -> $name {
 }
 # Sorted by type and method so a regeneration diffs cleanly; the candidates of
 # one method keep the dispatcher's order.
-for %groups.keys.sort -> $tn {
-    for %groups{$tn}.keys.sort -> $mn {
-        say "$tn\t$mn\t$_" for |%groups{$tn}{$mn};
+for (%groups.keys (|) %objects.keys).keys.sort -> $tn {
+    for (%groups{$tn}.keys (|) %objects{$tn}.keys).keys.sort -> $mn {
+        say "$tn\t$mn\t$_" with %objects{$tn}{$mn};
+        say "$tn\t$mn\t$_" for |(%groups{$tn}{$mn} // ());
     }
 }

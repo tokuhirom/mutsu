@@ -21,6 +21,19 @@ struct Entry {
     proto_positionals: Option<(usize, usize)>,
     /// The candidates' signatures, in dispatch order.
     sigs: Vec<&'static str>,
+    /// What the type's method object says of itself (an `=` or `~` row).
+    object: Option<MethodFacts>,
+}
+
+/// What rakudo's `Type.^lookup("method")` says about itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct MethodFacts {
+    /// The type that declares the method: `Cool` for `Str.uc`.
+    pub(crate) package: &'static str,
+    /// Its signature's gist: `(Cool $:: *%)`.
+    pub(crate) signature: &'static str,
+    /// Whether it is an `only` method, not the dispatcher of a multi.
+    pub(crate) only: bool,
 }
 
 type Table = FxHashMap<&'static str, FxHashMap<&'static str, Entry>>;
@@ -39,7 +52,13 @@ fn table() -> &'static Table {
                 continue;
             };
             let entry = table.entry(ty).or_default().entry(method).or_default();
-            if sig == "-" {
+            if let Some(object) = sig.strip_prefix(['=', '~']) {
+                entry.object = object.split_once(' ').map(|(package, signature)| MethodFacts {
+                    package,
+                    signature,
+                    only: sig.starts_with('~'),
+                });
+            } else if sig == "-" {
                 entry.only = true;
             } else if let Some(bounds) = sig.strip_prefix('#') {
                 entry.proto_positionals = bounds
@@ -57,6 +76,16 @@ fn table() -> &'static Table {
 /// `Any`/`Mu`) that declares `method`.
 // Cost: O(a) hash probes, a = the ancestry length of `type_name`.
 fn lookup(type_name: &str, method: &str) -> Option<&'static Entry> {
+    find(type_name, method, |entry| entry.only || !entry.sigs.is_empty())
+}
+
+/// The first entry of `method` in `type_name`'s ancestry that `holds` accepts.
+// Cost: O(a) hash probes, a = the ancestry length of `type_name`.
+fn find(
+    type_name: &str,
+    method: &str,
+    holds: impl Fn(&Entry) -> bool,
+) -> Option<&'static Entry> {
     let table = table();
     let own = [type_name];
     let chain = crate::builtin_types::ancestry::builtin_type_narrowness_chain(type_name)
@@ -64,7 +93,16 @@ fn lookup(type_name: &str, method: &str) -> Option<&'static Entry> {
     chain
         .iter()
         .chain(["Any", "Mu"].iter())
-        .find_map(|ty| table.get(*ty)?.get(method))
+        .find_map(|ty| table.get(*ty)?.get(method).filter(|entry| holds(entry)))
+}
+
+/// The facts of the method object of `method` that the core type `type_name`
+/// itself holds. `None` for a method the type inherits or rakudo lacks, for a
+/// type outside the core catalog, and for the methods rakudo writes in NQP,
+/// which have no signature.
+// Cost: O(1), two hash probes.
+pub(crate) fn method_facts(type_name: &str, method: &str) -> Option<MethodFacts> {
+    table().get(type_name)?.get(method)?.object
 }
 
 /// Whether `type_name` itself (no ancestor) declares `method` as a multi:
@@ -117,9 +155,25 @@ pub(crate) fn proto_positional_bounds(type_name: &str, method: &str) -> Option<(
         .and_then(|entry| entry.proto_positionals)
 }
 
+/// The parameters and the return type a signature gist of the table stands
+/// for. The gist writes the invocant (`$`, `\SELF`) with two colons; the parser
+/// wants one, and the closing parenthesis after a `*%_`.
+// Cost: the parse of the parameter list.
+pub(crate) fn signature_params(gist: &str) -> Option<(Vec<crate::ast::ParamDef>, Option<String>)> {
+    let list = gist.strip_prefix('(')?.strip_suffix(')')?;
+    // `Cool.subst-mutate`'s invocant has a trait, which follows the colon.
+    let list = list.replacen(": is rw:", " is rw:", 1);
+    let source = match list.split_once(":: ") {
+        Some((before, after)) if !before.contains(',') => format!("{before}: {after})"),
+        _ => format!("{list})"),
+    };
+    let (rest, params, returns) = crate::parser::parse_slang_signature(&source)?;
+    (rest.trim_start() == ")").then_some((params, returns))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::candidate_signatures;
+    use super::{MethodFacts, candidate_signatures};
 
     #[test]
     fn a_method_declared_on_any_is_found_from_a_subtype() {
@@ -161,6 +215,27 @@ mod tests {
         // `head` and `STORE` are `Any`'s, not `Mu`'s.
         assert!(!super::declares_multi_locally("Mu", "head"));
         assert!(!super::declares_multi_locally("Mu", "STORE"));
+    }
+
+    #[test]
+    fn a_method_object_names_its_declaring_type() {
+        let uc = super::method_facts("Str", "uc").expect("Str.uc");
+        assert_eq!((uc.package, uc.signature, uc.only), ("Cool", "(Cool $:: *%)", false));
+        let abs = super::method_facts("Int", "abs").expect("Int.abs");
+        assert_eq!((abs.package, abs.signature, abs.only), ("Int", "(Int:D $:: *%_ --> Int:D)", true));
+        assert!(super::method_facts("Str", "no-such-method").is_none());
+    }
+
+    #[test]
+    fn every_method_signature_is_read() {
+        let unread: Vec<&str> = super::table()
+            .values()
+            .flat_map(|methods| methods.values())
+            .filter_map(|entry| entry.object.as_ref())
+            .map(|MethodFacts { signature, .. }| *signature)
+            .filter(|signature| super::signature_params(signature).is_none())
+            .collect();
+        assert!(unread.is_empty(), "{unread:#?}");
     }
 
     #[test]

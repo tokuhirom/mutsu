@@ -247,6 +247,11 @@ pub(crate) struct TypeState {
     /// qualified name, so a `class Other::G` declared outside `module Other`
     /// does not shadow an outer `G` there, as on rakudo.
     pub(crate) package_block_types: std::sync::Arc<HashMap<crate::symbol::Symbol, crate::symbol::Symbol>>,
+    /// The short names of the types declared inside a lexical package
+    /// (`my class Shelf { class Iterable { } }`). In that package such a name
+    /// is the package's type, whatever type is registered under the plain
+    /// name (#23902). Nearly every program has none.
+    pub(crate) lexical_package_members: std::sync::Arc<HashSet<crate::symbol::Symbol>>,
     /// Keys of enums declared inside a class body whose body has exited with
     /// no outer binding of the same name (`class CC { enum E <bar> }`). A
     /// bareword `bar` that nothing else resolves is undeclared out there
@@ -407,6 +412,7 @@ impl TypeState {
             suppressed_names: Default::default(),
             class_scoped_short_names: Default::default(),
             package_block_types: Default::default(),
+            lexical_package_members: Default::default(),
             class_body_enum_keys: Default::default(),
             poisoned_enum_aliases: Default::default(),
             enum_shell_values: Default::default(),
@@ -515,6 +521,7 @@ impl TypeState {
             suppressed_names: self.suppressed_names.clone(),
             class_scoped_short_names: self.class_scoped_short_names.clone(),
             package_block_types: self.package_block_types.clone(),
+            lexical_package_members: self.lexical_package_members.clone(),
             class_body_enum_keys: self.class_body_enum_keys.clone(),
             poisoned_enum_aliases: self.poisoned_enum_aliases.clone(),
             enum_shell_values: self.enum_shell_values.clone(),

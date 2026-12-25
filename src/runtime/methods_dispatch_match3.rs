@@ -339,7 +339,7 @@ impl Interpreter {
         }) {
             return Some(threaded);
         }
-        let sep = match self.join_separator_text(args.first()) {
+        let sep = match self.join_separator_text(args.first(), target.is_seq_value()) {
             Ok(sep) => sep,
             Err(error) => return Some(Err(error)),
         };
