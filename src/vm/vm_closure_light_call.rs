@@ -349,19 +349,21 @@ impl Interpreter {
         // name once set, and the lvalue context a `GetLocal` serves a
         // container for.
         //
-        // The atomic-variable source of the slot-read latch is a per-NAME
-        // fact, so once an atomic exists somewhere only a closure whose own
-        // parameters could be one declines, as `GetLocal`'s fast path decides
+        // Whether a slot read has to look past the slot is a fact of the
+        // variable's NAME, so only a closure one of whose own variables could be
+        // such a variable declines, as `GetLocal`'s fast path decides
         // (#12120). Declining for the whole process sent every closure call in
         // a program that loaded a module with one `my atomicint` (Cro's
         // `$current-id`) through the general call, ~12x the cost (#9170).
-        let unspoiled = crate::vm::vm_jit::local_read_unspoiled();
-        if !(unspoiled || crate::vm::vm_jit::local_read_unspoiled_by_any_name())
-            || (!unspoiled
-                && cc
-                    .locals
+        if (crate::local_read_names::any()
+            && (cc
+                .locals
+                .iter()
+                .any(|name| crate::local_read_names::possible(name))
+                || cc
+                    .upvalue_syms
                     .iter()
-                    .any(|name| crate::runtime::atomic_names::atomic_name_possible(name)))
+                    .any(|name| name.with_str(crate::local_read_names::possible))))
             || (shape.lex_import_ops && self.light_body_has_live_operator_import(cc))
             || self.rw_return_context
             || !self.lexicals.escaping_our_lexical_names.is_empty()

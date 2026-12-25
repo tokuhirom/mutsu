@@ -409,6 +409,10 @@ impl Interpreter {
             let immutable_topic = plan.immutable_topic;
             let topic_per_element = plan.topic_per_element;
             let topic_unobservable = plan.topic_unobservable && arity == 1;
+            // Whether the body's `$_` is the element, under `topic_source_key`:
+            // only then is the element read back after the call. A pointy block
+            // leaves `$_` alone, and the key is then an enclosing grep's.
+            let topic_is_element = arity == 1 && !keeps_outer_topic && !topic_unobservable;
             let lean_readonly = topic_unobservable
                 && crate::runtime::resolution_map_grep::implicit_topic_block(&data);
             let topic_slot = plan.topic_slot.filter(|_| topic_unobservable);
@@ -599,12 +603,11 @@ impl Interpreter {
                         // element, so it must not write back to it.
                         // Set per element (the body may have changed it), but
                         // without a fresh `String` when it already names the key.
-                        let wants_source = arity == 1 && !keeps_outer_topic && !topic_unobservable;
                         if vm.topic_state.topic_source_var.as_deref()
-                            != wants_source.then(|| topic_source_key.as_str())
+                            != topic_is_element.then(|| topic_source_key.as_str())
                         {
                             vm.topic_state.set_topic_source_var(
-                                wants_source.then(|| topic_source_key.as_str().to_string()),
+                                topic_is_element.then(|| topic_source_key.as_str().to_string()),
                             );
                         }
                         let saved_when_matched = vm.topic_state.when_matched();
@@ -647,9 +650,7 @@ impl Interpreter {
                                         vm.env().get_sym(crate::symbol::wk::topic()).cloned()
                                     })
                                     .unwrap_or(Value::NIL);
-                                let updated_item = if topic_unobservable {
-                                    first.clone()
-                                } else if arity == 1 {
+                                let updated_item = if topic_is_element {
                                     let topic = vm
                                         .env()
                                         .get_sym(topic_source_key)
@@ -667,9 +668,7 @@ impl Interpreter {
                                 } else {
                                     first.clone()
                                 };
-                                // An unobservable topic was never written:
-                                // the source item is unchanged.
-                                if arity == 1 && !topic_unobservable {
+                                if topic_is_element {
                                     list_items[i] = updated_item.clone();
                                 }
                                 let keep = if arity == 1 {
@@ -701,9 +700,7 @@ impl Interpreter {
                             Err(e) if e.is_succeed() => {
                                 vm.topic_state.set_when_matched(saved_when_matched);
                                 let pred = e.return_value.unwrap_or(Value::NIL);
-                                let updated_item = if topic_unobservable {
-                                    first.clone()
-                                } else if arity == 1 {
+                                let updated_item = if topic_is_element {
                                     let topic = vm
                                         .env()
                                         .get_sym(topic_source_key)
@@ -721,9 +718,7 @@ impl Interpreter {
                                 } else {
                                     first.clone()
                                 };
-                                // An unobservable topic was never written:
-                                // the source item is unchanged.
-                                if arity == 1 && !topic_unobservable {
+                                if topic_is_element {
                                     list_items[i] = updated_item.clone();
                                 }
                                 let keep = if arity == 1 {

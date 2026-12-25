@@ -127,8 +127,10 @@ static ATOMIC_LANE_ENTRY_EXISTS: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
 /// Record that `key` is being inserted, arming the lane probe if it is one.
+// Cost: O(|key|).
 fn note_inserted_key(key: &str) {
-    if atomic_lane_base_name(key).is_some() {
+    if let Some(base) = atomic_lane_base_name(key) {
+        crate::local_read_names::mark(base);
         ATOMIC_LANE_ENTRY_EXISTS.store(true, std::sync::atomic::Ordering::Relaxed);
     }
 }
@@ -250,6 +252,7 @@ impl SharedStore {
         // insert the lane entry themselves, bypassing the `set`/`declare`
         // arming below — so arm here too. Arming on the read-only callers as
         // well is deliberate: `true` only restores the always-probe behaviour.
+        crate::local_read_names::mark(base_name);
         ATOMIC_LANE_ENTRY_EXISTS.store(true, std::sync::atomic::Ordering::Relaxed);
         let mut cur = Arc::clone(self);
         loop {

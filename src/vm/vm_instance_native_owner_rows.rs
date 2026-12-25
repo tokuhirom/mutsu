@@ -16,7 +16,7 @@ impl Interpreter {
             || !crate::vm::vm_native_dispatch::native_iterator_row_available(target, method, args)
             || self.accessor_ref().get()
             || self.types.wrap_chains_may_reach(target)
-            || crate::runtime::find_method_intercept::any_user_find_method()
+            || self.types.find_method_for(target)
         {
             return None;
         }
@@ -78,7 +78,7 @@ impl Interpreter {
         };
         if method.as_str().starts_with('!')
             || crate::qualified::is_qualified(method)
-            || crate::runtime::find_method_intercept::any_user_find_method()
+            || self.types.find_method_on(class_name)
             || self.types.has_any_wrap_chains()
             || args.iter().any(Value::is_junction_value)
             || self.has_user_method_of(class_name, method)

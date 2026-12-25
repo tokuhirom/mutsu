@@ -15,6 +15,23 @@
 use super::*;
 
 impl Interpreter {
+    /// Run one iteration's body. A call in it can park, unless the loop
+    /// collects its iterations' values (`collect`): the marker does not carry
+    /// what it has collected so far.
+    // Cost: as `run_range`.
+    pub(super) fn run_cond_loop_body(
+        &mut self,
+        code: &CompiledCode,
+        body: std::ops::Range<usize>,
+        collect: bool,
+        compiled_fns: &CompiledFns,
+    ) -> Result<(), RuntimeError> {
+        if collect {
+            return self.run_range(code, body.start, body.end, compiled_fns);
+        }
+        self.as_resumable_construct(|vm| vm.run_range(code, body.start, body.end, compiled_fns))
+    }
+
     /// A take-limit suspension `e` caught from this loop's body
     /// `[body_start, body_end)`: where the resumed body continues (right after
     /// the `take`) and the body's operand stack at that point, when the take
@@ -38,7 +55,13 @@ impl Interpreter {
         };
         let body_stack = self.suspended_body_stack(e, code, stack_base);
         e.set_take_suspend_site(None);
-        (Some(take_ip + 1), body_stack)
+        // A parked call runs again; a `take` continues after itself.
+        let resume_ip = if Self::is_await_park(e) {
+            take_ip
+        } else {
+            take_ip + 1
+        };
+        (Some(resume_ip), body_stack)
     }
 
     /// Re-entering the loop at `site` from a resume marker that recorded a
