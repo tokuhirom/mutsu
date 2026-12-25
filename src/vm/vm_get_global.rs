@@ -20,7 +20,7 @@ impl Interpreter {
         let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         // `GetGlobalDeferred` hands a pending `HashEntryRef` bind token
         // over whole; every other value reads exactly like `GetGlobal`.
-        if matches!(code.ops[*ip], OpCode::GetGlobalDeferred(_))
+        if matches!(code.ops[*ip], OpCode::GetGlobalDeferred(..))
             && let Some(held) = self.get_env_with_main_alias(name)
         {
             // The caller's binding may be a shared cell that holds the token.
@@ -257,7 +257,7 @@ impl Interpreter {
         // Auto-deref ContainerRef for stack use (ContainerRef axis of the
         // decont family; moves through for the common non-container case).
         let val = val.into_deref();
-        if matches!(code.ops[*ip], OpCode::GetGlobal(_)) {
+        if matches!(code.ops[*ip], OpCode::GetGlobal(..)) {
             self.lexsub_free_cache_fill(code, name, code.const_sym(name_idx), &val);
         }
         self.stack.push(val);

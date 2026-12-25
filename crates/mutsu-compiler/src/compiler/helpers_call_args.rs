@@ -1401,6 +1401,9 @@ impl Compiler {
         arg: &Expr,
         escaping: bool,
     ) {
+        if self.compile_late_cell(arg) {
+            return;
+        }
         let arg = Self::peel_assign_parens(arg);
         if callee.is_none_or(|name| !name.starts_with("__mutsu_")) {
             if let Some(source) = self.symbolic_container_source(arg) {
@@ -1820,14 +1823,12 @@ impl Compiler {
     // Cost: O(1).
     fn defer_undefined_captured_arg_root(&mut self, name: &str, last: usize) {
         let root = (last.saturating_sub(3)..last).rev().find(|&at| {
-            matches!(self.code.ops[at], OpCode::GetGlobal(idx)
+            matches!(self.code.ops[at], OpCode::GetGlobal(idx, _)
                 if self.code.constants[idx as usize].as_str() == Some(name))
         });
-        if let Some(at) = root
-            && let OpCode::GetGlobal(idx) = self.code.ops[at]
-        {
+        if let Some(at) = root {
             self.register_deferred_root_if_free(name);
-            self.code.ops[at] = OpCode::GetGlobalDeferred(idx);
+            self.defer_read_by_name(at);
         }
     }
 

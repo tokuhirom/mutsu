@@ -19,7 +19,7 @@ is-deeply &callable.signature.params[0].named_names.List, ('callback',),
 is &callable.signature.params[0].name, '&callback', 'callable parameter preserves its sigil';
 
 sub named-sub { $:begin }
-is &named-sub.signature.raku, ':(:$begin!)', 'implicit sub signature renders named placeholder';
+is &named-sub.signature.raku, ':(Mu :$begin!)', 'implicit sub signature renders named placeholder';
 is-deeply &named-sub.signature.params[0].named_names.List, ('begin',),
     'implicit sub signature exposes its argument key';
 is named-sub(|%selected), 7, 'signature-selected argument also binds in a sub';
