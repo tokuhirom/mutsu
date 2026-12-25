@@ -26,7 +26,6 @@
 //! store clear and no thread or carrier following env writes by name.
 
 use super::*;
-use crate::binding_desc::DeclaredConstraint;
 
 /// The twin spelling a dynamic scalar is also stored under (`*x` -> `$*x`),
 /// memoized per name symbol: the mapping never changes.
@@ -48,14 +47,20 @@ impl Interpreter {
     /// The common shape of the module documentation for the slot `idx`:
     /// its symbol when a lane may store the value on top of the stack.
     // Cost: O(1).
-    fn mirrored_decl_slot(&self, code: &CompiledCode, idx: usize) -> Option<Symbol> {
+    fn mirrored_decl_slot(&mut self, code: &CompiledCode, idx: usize) -> Option<Symbol> {
         if !self.mark_ctx.only_declaration_marks() || !(code.is_routine || code.declared_in_routine)
         {
             return None;
         }
         let sym = *code.locals_sym.get(idx)?;
         let desc = code.binding_descs.get(idx)?;
-        if desc.declared_constraint != DeclaredConstraint::Untyped
+        // The compiler records the type of plain scalars, `@` and `%` only, so
+        // an untyped one of these is known by having no type record.
+        let typed = crate::vm::vm_var_assign_set_local::slot_type_constraint_possible(code, idx)
+            && self
+                .slot_type_constraint_value(code, idx, &code.locals[idx], Some(sym))
+                .is_some();
+        if typed
             || code.self_capture_decl_locals.contains(&sym)
             || code.needs_cell_escaping_our_sub.contains(&sym)
             || self.threads.shared_vars_active
