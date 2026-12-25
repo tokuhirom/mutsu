@@ -198,7 +198,7 @@ impl Interpreter {
             && !crate::runtime::runtime_var_meta::atomic_var_seen_anywhere()
             && !self.lexicals.atomic_var_seen()
             && !self.threads.shared_vars_dirty_any()
-            && !self.dispatch.any_routine_rewrapped()
+            && !self.dispatch.compiled_bodies_miss_a_wrap()
             && self.dispatch.lexical_operator_scopes.is_empty()
     }
 
@@ -341,11 +341,12 @@ impl Interpreter {
         }
         {
             let registry = self.types.registry();
-            if registry.method_generation != entry.method_generation
-                || registry.method_name_ever_wrapped(arm.method.as_str())
-            {
+            if registry.method_generation != entry.method_generation {
                 return None;
             }
+        }
+        if self.types.method_wrapped_on(class_name, arm.method) {
+            return None;
         }
         if self.types.registry_write_generation() != entry.write_generation {
             return None;
@@ -406,6 +407,6 @@ impl crate::runtime::type_state::TypeState {
             && !plan.container_params
             && !plan.named_slurpy
             && site.arg_keys.len() == arity
-            && !self.registry().method_name_ever_wrapped(method.as_str())
+            && !self.method_wrapped_on(site.class, method)
     }
 }

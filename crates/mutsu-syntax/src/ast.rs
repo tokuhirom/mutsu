@@ -1585,6 +1585,22 @@ impl Expr {
         matches!(value.view(), LitView::Package(_))
     }
 
+    /// `target<>`. `Int<>` is the type itself, where `Int[]` gives the type
+    /// arguments, so a name is grouped: a tree without spellings tells the
+    /// two apart by that.
+    // Cost: O(1).
+    pub fn zen_angle(target: Expr) -> Expr {
+        let names_type = matches!(
+            target.peel_spelled(),
+            Expr::BareWord(_) | Expr::Literal(_) | Expr::ShadowableTermKeyword { .. }
+        );
+        Expr::ZenSlice(Box::new(if names_type {
+            Expr::Grouped(Box::new(target))
+        } else {
+            target
+        }))
+    }
+
     /// A priming-scope marker with no recorded source.
     pub fn curry(body: Expr) -> Expr {
         Expr::WhateverCurry(Box::new(body), None)
@@ -2891,6 +2907,9 @@ pub enum Stmt {
         /// The body's own package aliases, which shadow caller local slots
         /// without becoming entries in the private lexical store.
         our_names: Vec<String>,
+        /// The `our`-scoped sigilless `constant`s the declaration's body
+        /// declares, as spelled: a bare word here means the package's.
+        constants: Vec<String>,
         /// Which declaration the body belongs to, so the package name is
         /// qualified the way that declaration's own registration qualifies it.
         decl: PackageRuntimeDecl,
@@ -4176,6 +4195,7 @@ pub mod parsed;
 mod placeholder_kind;
 pub mod placeholders;
 pub mod prefix_phaser_decls;
+pub mod role_our_scope;
 pub mod routine_trait;
 pub mod shaped_decl;
 pub mod sigilless_decl;
@@ -4213,7 +4233,7 @@ pub use placeholder_kind::{ArgSupply, is_blockless_prefix, start_block_body};
 pub use placeholders::walk_stmt_placeholder_scope;
 pub use placeholders::{
     collect_placeholders, collect_placeholders_shallow, collect_unattached_placeholders,
-    collect_where_assign_placeholders, implicit_placeholder_signature,
+    collect_where_assign_placeholders, implicit_placeholder_signature, placeholder_params,
 };
 pub use replayable_default::default_is_replayable;
 pub use scope_members::{scope_members, scope_members_mut};
@@ -4578,59 +4598,7 @@ pub fn make_anon_sub(stmts: Vec<Stmt>) -> Expr {
             doc: Default::default(),
         }
     } else {
-        let mut params = placeholders.clone();
-        let mut param_defs: Vec<ParamDef> = placeholders
-            .iter()
-            .map(|name| {
-                // Named placeholders use `:` twigil: $:f, @:f, %:f
-                let is_named = name.contains(':');
-                ParamDef {
-                    implicit_invocant: Default::default(),
-                    does_target: Default::default(),
-                    elems_exposed: Default::default(),
-                    elems_slipped: Default::default(),
-                    target: Default::default(),
-                    spans: Default::default(),
-                    trait_host: Default::default(),
-                    type_capture: None,
-                    type_capture_smiley: None,
-                    name: name.clone(),
-                    default: None,
-                    multi_invocant: true,
-                    required: is_named,
-                    named: is_named,
-                    named_alias: false,
-                    slurpy: false,
-                    sigilless: false,
-                    type_constraint: None,
-                    literal_value: None,
-                    sub_signature: None,
-                    where_constraint: None,
-                    traits: Vec::new(),
-                    double_slurpy: false,
-                    onearg: false,
-                    optional_marker: false,
-                    outer_sub_signature: None,
-                    code_signature: None,
-                    is_invocant: false,
-                    shape_constraints: None,
-                    block_param: false,
-                    code: Default::default(),
-                    trait_args: Vec::new(),
-                }
-            })
-            .collect();
-        let read = [
-            body_reads_args_array(&stmts).then_some("@_"),
-            body_reads_args_hash(&stmts).then_some("%_"),
-        ];
-        for name in read.into_iter().flatten() {
-            params.push(name.to_string());
-            param_defs.push(legacy_slurpy_param(name));
-        }
-        if read.iter().any(Option::is_some) {
-            slurpy_elems::mark_exposed_slurpies(&mut param_defs, &stmts);
-        }
+        let (params, param_defs) = placeholders::placeholder_param_defs(placeholders, &stmts);
         Expr::AnonSubParams {
             params,
             param_defs,

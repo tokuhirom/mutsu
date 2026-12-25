@@ -1008,6 +1008,23 @@ impl Value {
         self.0.is_iterable_instance()
     }
 
+    /// The list an object of an `Array` or `List` subclass holds, in a `$`
+    /// container or not. `None` for any other value.
+    // Cost: O(1).
+    pub fn list_subclass_storage(&self) -> Option<Value> {
+        if !self.is_iterable_instance() {
+            return None;
+        }
+        let ValueView::Instance { attributes, .. } = self.view() else {
+            return None;
+        };
+        let storage = attributes
+            .as_map()
+            .get(crate::symbol::wk::array_storage())?
+            .deref_container();
+        Some(storage.deitemize_element())
+    }
+
     /// Return this value with its instance itemization flag set to `itemized`,
     /// over the same object. Any value but an iterable instance is unchanged.
     // Cost: O(1).
@@ -1082,6 +1099,12 @@ impl Value {
             // while a `Scalar` wrapper means exactly "stop flattening".
             ValueRepr::Slip(items, _) => Value::Slip(items, true),
             ValueRepr::SlipShared(data, _) => Value::from_repr(ValueRepr::SlipShared(data, true)),
+            // An object of a list or hash class records the container itself.
+            repr @ ValueRepr::Instance { .. }
+                if Value::from_repr(repr.clone()).is_iterable_instance() =>
+            {
+                Value::from_repr(repr).with_instance_itemized(true)
+            }
             // Any other aggregate (Range, LazyList, Set/Bag/Mix, ...) is wrapped
             // in a `Scalar` container so it becomes a single non-flattening
             // element in list context (mirrors the `.item` method form in
@@ -1653,7 +1676,7 @@ impl Value {
     // Cost: O(1) expected (one probe; an insert moves `key` in).
     pub fn hash_insert_through(map: &mut ValueMap, key: String, val: Value) {
         match map.get_mut(&key) {
-            Some(slot) => Value::hash_store_into_entry(slot, val),
+            Some(slot) => drop(Value::hash_store_into_entry(slot, val)),
             None => {
                 map.insert(key, val.itemize_for_hash_element());
             }
@@ -1664,11 +1687,17 @@ impl Value {
     /// present entry builds no `String`; only an insert copies the key (#19289).
     // Cost: O(1) expected, plus O(k) to copy a new key, k = key bytes.
     pub fn hash_insert_through_str(map: &mut ValueMap, key: &str, val: Value) {
+        drop(Value::hash_replace_through_str(map, key, val));
+    }
+
+    /// [`Self::hash_insert_through_str`], handing back the value the store
+    /// displaced, so that a caller under a container guard drops it after the
+    /// guard. `None` for a new key and for a write through a bound cell.
+    // Cost: as `hash_insert_through_str`.
+    pub fn hash_replace_through_str(map: &mut ValueMap, key: &str, val: Value) -> Option<Value> {
         match map.get_mut(key) {
             Some(slot) => Value::hash_store_into_entry(slot, val),
-            None => {
-                map.insert(key.to_owned(), val.itemize_for_hash_element());
-            }
+            None => map.insert(key.to_owned(), val.itemize_for_hash_element()),
         }
     }
 
@@ -1676,11 +1705,12 @@ impl Value {
     /// through a `ContainerRef` cell (keeping a `:=` binding), else a
     /// replacement of the entry as a Hash element container.
     // Cost: O(1).
-    fn hash_store_into_entry(slot: &mut Value, val: Value) {
+    fn hash_store_into_entry(slot: &mut Value, val: Value) -> Option<Value> {
         if slot.is_container_ref() {
             Value::assign_element_slot(slot, val);
+            None
         } else {
-            *slot = val.itemize_for_hash_element();
+            Some(std::mem::replace(slot, val.itemize_for_hash_element()))
         }
     }
 

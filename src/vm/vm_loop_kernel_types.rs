@@ -591,7 +591,7 @@ pub(super) fn carried_slots(code: &CompiledCode, shape: &LoopShape) -> Option<Ca
             }
             match op {
                 OpCode::ForLoop(spec) => loop_vars.push(spec.param_local?),
-                OpCode::GetBareWord(_)
+                OpCode::GetBareWord(..)
                 | OpCode::MakeRange
                 | OpCode::MakeRangeExcl
                 | OpCode::RestoreForParam
@@ -761,7 +761,7 @@ pub(super) fn carried_slots(code: &CompiledCode, shape: &LoopShape) -> Option<Ca
                 // and a lean term's mark writes nothing.
                 | OpCode::MarkConstantContext => {}
                 OpCode::SetTermMark { slot, .. } if code.lean_readonly_term_slot(*slot as usize) => {}
-                OpCode::GetGlobal(n)
+                OpCode::GetGlobal(n, _)
                     if is_topic(code, *n) && shape.loop_var() == Some(LoopVar::Topic) => {}
                 _ => return None,
             }

@@ -26,11 +26,63 @@ impl Interpreter {
         name: &str,
         args: &[Value],
     ) -> Result<Option<Vec<Value>>, RuntimeError> {
-        let Some(bound) = crate::builtins::parameters::bind_arguments(name, args) else {
-            return Ok(None);
+        let bound = crate::builtins::parameters::bind_arguments(name, args);
+        if bound.is_some() {
+            self.reify_map_grep_seq_args(args)?;
+        }
+        let now = bound.as_deref().unwrap_or(args);
+        let Some(at) = crate::builtins::parameters::consumed_seq(name, now) else {
+            return Ok(bound);
         };
-        self.reify_map_grep_seq_args(args)?;
-        Ok(Some(bound))
+        // An endless one is refused or streamed, not read.
+        if Self::is_lazy_for_coerce(&now[at]) {
+            return Ok(bound);
+        }
+        let list = self.consume_seq_as_list(now[at].clone())?;
+        let mut read = now.to_vec();
+        read[at] = list;
+        Ok(Some(read))
+    }
+
+    /// The core routines that are the method on their one list where that list
+    /// is lazy or native: a lazy list is refused or read as far as it is asked
+    /// for, and a native array's `sort` and `reverse` keep its type. `None`
+    /// leaves the call to the routine's own handler.
+    // Cost: O(1), or that of the method.
+    pub(crate) fn core_routine_as_method(
+        &mut self,
+        name: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let (list, method_args) = match (name, args) {
+            ("sum" | "reverse" | "list" | "sort", [list]) => (list, Vec::new()),
+            ("produce", [with, list]) => (list, vec![with.clone()]),
+            _ => return None,
+        };
+        if let ValueView::LazyList(lazy) = list.view()
+            && let Some(refused) =
+                crate::builtins::method_table::lazy_refusal::sum_reverse(list, &lazy, &[], name)
+        {
+            return Some(refused);
+        }
+        let is_native = matches!(name, "sort" | "reverse")
+            && crate::builtins::method_table::native_array_result::is_native_array(list);
+        // `sort` words its own refusal.
+        let is_lazy = name != "sort"
+            && (matches!(list.view(), ValueView::LazyList(_) | ValueView::Seq(_))
+                || (name == "sum" && list.is_range()))
+            && Self::is_lazy_for_coerce(list);
+        (is_native || is_lazy).then(|| self.call_method_with_values(list.clone(), name, method_args))
+    }
+
+    /// `answer` of a routine that lists its values: a native array argument
+    /// gives a `Seq`, where the method gives a native array.
+    // Cost: O(1), or O(n) for a native array of n elements.
+    pub(super) fn routine_seq(answer: Value) -> Value {
+        if !crate::builtins::method_table::native_array_result::is_native_array(&answer) {
+            return answer;
+        }
+        Value::seq(Self::value_to_list(&answer))
     }
 
     /// The list a `+values` slurpy of a core routine is: a lone argument that
@@ -418,7 +470,7 @@ impl Interpreter {
         Value::array(words)
     }
 
-    pub(super) fn builtin_cache(&self, args: &[Value]) -> Result<Value, RuntimeError> {
+    pub(super) fn builtin_cache(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         // `cache(gather {...})` is the gather's own `.cache`: a List over the
         // cached Seq that pulls the body only as far as it is read, so an
         // infinite gather works (ADR-11678). The Seq stays readable.
@@ -429,12 +481,29 @@ impl Interpreter {
             body.mark_cache_requested();
             return Ok(Value::seq_list_view(&body));
         }
-        // `cache` eagerly evaluates and caches the values into a List
-        let mut result = Vec::new();
-        for arg in args {
-            result.extend(Self::value_to_list(arg));
+        // `cache(+@l)` answers `@l`: the values as an Array, or a List over a
+        // lone Seq, which reads a lazy one as far as it is asked to.
+        if let [arg] = args
+            && matches!(arg.view(), ValueView::LazyList(list) if list.is_genuinely_lazy())
+        {
+            return self.call_method_with_values(arg.clone(), "cache", Vec::new());
         }
-        Ok(Value::array(result))
+        let from_seq = matches!(args, [arg] if match arg.view() {
+            ValueView::Seq(body) => body.view() == crate::value::SeqView::Seq,
+            ValueView::LazyList(list) => !list.in_list_context(),
+            _ => false,
+        });
+        let mut values = Vec::new();
+        for arg in args {
+            values.extend(Self::value_to_list(arg));
+        }
+        if from_seq {
+            return Ok(Value::array(values));
+        }
+        // An Array holds an element without the `$` it came in.
+        Ok(Value::real_array(
+            values.into_iter().map(Value::deitemize_element).collect(),
+        ))
     }
 
     /// Pull every still-deferred `Seq` that `flat` is about to descend into
@@ -643,22 +712,16 @@ impl Interpreter {
 
     /// The routine forms of `unique`/`repeated`/`squish` (`+values, :&as,
     /// :&with`): the `:as`/`:with` pairs go to the method, the rest is the
-    /// list under the single-argument rule, with a `Slip` argument slipping
-    /// into it (`unique((1, 2).Slip, (2, 3).Slip)` is `(1 2 3)`, #13506).
-    // Cost: O(n) to gather the arguments, n = arguments plus slipped items,
+    /// list. `bind_core_arguments` has made one list of all but plain values.
+    // Cost: O(n) to gather the arguments, n = arguments,
     // then the method's own cost.
     fn builtin_uniq_family(&mut self, args: &[Value], method: &str) -> Result<Value, RuntimeError> {
         let mut positional = Vec::new();
         let mut method_args = Vec::new();
-        let mut slipped = false;
         for arg in args {
             match arg.view() {
                 ValueView::Pair(key, _) if key == "as" || key == "with" => {
                     method_args.push(arg.clone());
-                }
-                ValueView::Slip(items) => {
-                    slipped = true;
-                    positional.extend(items.iter().cloned());
                 }
                 _ => positional.push(arg.clone()),
             }
@@ -666,7 +729,7 @@ impl Interpreter {
         if positional.is_empty() {
             return Ok(Value::array(Vec::new()));
         }
-        let target = if positional.len() == 1 && !slipped {
+        let target = if positional.len() == 1 {
             positional.pop().unwrap_or(Value::NIL)
         } else {
             Value::array(positional)
@@ -675,5 +738,6 @@ impl Interpreter {
             self.warm_which_identity(&target);
         }
         self.call_method_with_values(target, method, method_args)
+            .map(Self::routine_seq)
     }
 }

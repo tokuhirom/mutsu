@@ -443,7 +443,7 @@ impl Interpreter {
         });
         let mut cf = CompiledFunction {
             code: std::sync::Arc::new(cc),
-            light_call_memo: Default::default(),
+            frame_needs_memo: Default::default(),
             source_file: def.source_file.clone(),
             params: def.params.clone(),
             param_defs: def.param_defs.clone(),
@@ -490,8 +490,6 @@ impl Interpreter {
             package_sym_cache: std::sync::OnceLock::new(),
             source_file_sym_cache: std::sync::OnceLock::new(),
             package_routine_scoped_cache: std::sync::OnceLock::new(),
-            light_signature_cache: std::sync::OnceLock::new(),
-            light_verified_signature_memo: Default::default(),
             outer_var_reads_cache: std::sync::OnceLock::new(),
             names_self_or_closes_cache: std::sync::OnceLock::new(),
         };
@@ -624,8 +622,10 @@ impl Interpreter {
     /// package-qualified name (`RE::name`) is never cached as what its bare
     /// name means in the calling package (#13873); it is cached under the
     /// qualified name itself, which the call site looks up (#22850).
+    /// `WHERE_VERDICT_KNOWN`: a candidate match already ran `def`'s `where`
+    /// clauses on these arguments, so the bind does not run them again.
     // Cost: O(1) on top of the call.
-    pub(crate) fn compile_and_call_function_def_named(
+    pub(crate) fn compile_and_call_function_def_named<const WHERE_VERDICT_KNOWN: bool>(
         &mut self,
         def: &crate::ast::FunctionDef,
         args: Vec<Value>,
@@ -634,7 +634,7 @@ impl Interpreter {
         callsite_name: Symbol,
         site: &crate::runtime::call_site::CallSite,
     ) -> Result<Value, RuntimeError> {
-        self.compile_and_call_function_def_inner::<true>(
+        self.compile_and_call_function_def_inner::<WHERE_VERDICT_KNOWN>(
             def,
             args,
             compiled_fns,

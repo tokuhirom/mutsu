@@ -501,7 +501,7 @@ impl Interpreter {
             // Cost: O(1) on a type-object memo hit (ADR-0121 D3); otherwise O(p*|name|),
             // p = packages on the bare-name search path (each probe formats a qualified key);
             // independent of the registry size (measured).
-            OpCode::GetBareWord(name_idx) => {
+            OpCode::GetBareWord(name_idx, _) => {
                 // A bare word may resolve to a zero-arg routine call, whose
                 // frame records this line as its call-site. A callsite line
                 // left pending by an earlier call must not override it.
@@ -535,7 +535,7 @@ impl Interpreter {
             // Cost: O(p*|name|), p = packages on the bare-name search path (the
             // `GetBareWord` resolution without its type-object memo or its
             // `env[name]` read); independent of the registry size.
-            OpCode::GetBareWordOverScalar(name_idx) => {
+            OpCode::GetBareWordOverScalar(name_idx, _) => {
                 self.sync_source_line(code, *ip);
                 self.test_pending_callsite_line = None;
                 self.exec_get_bare_word_over_scalar_op(code, *name_idx, compiled_fns)?;
@@ -714,7 +714,7 @@ impl Interpreter {
             // when an `@`/`%` target copies its container. `SetUpvalue`'s
             // cell store is O(1).
             OpCode::SetGlobalRaw { name_idx, .. }
-            | OpCode::SetGlobal(name_idx)
+            | OpCode::SetGlobal(name_idx, _)
             | OpCode::SetUpvalue { name_idx, .. } => {
                 // A captured scalar's store through its cell (ADR-18244 stage
                 // B); anything that lane declines is the by-name store below.
@@ -726,7 +726,7 @@ impl Interpreter {
                 }
                 // `@!x = <list>` of an untyped attribute, see
                 // `vm_attr_array_store_lane`.
-                if matches!(code.ops[*ip], OpCode::SetGlobal(_))
+                if matches!(code.ops[*ip], OpCode::SetGlobal(..))
                     && self.exec_set_global_attr_array_fast(code, *name_idx)?
                 {
                     *ip += 1;
@@ -4504,6 +4504,16 @@ impl Interpreter {
                 }
                 *ip += 1;
             }
+
+            // Cost: O(1).
+            OpCode::DecontBelow(n) => {
+                if let Some(entry) = self.stack.iter_mut().nth_back(*n as usize)
+                    && entry.is_container_ref()
+                {
+                    *entry = std::mem::replace(entry, Value::NIL).into_deref();
+                }
+                *ip += 1;
+            }
             // Cost: see `Interpreter::list_assign_source`.
             OpCode::ListAssignRhs => {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
@@ -4794,6 +4804,16 @@ impl Interpreter {
                         .is_none()
                 {
                     self.die_of_unhandled_break(unhandled)?;
+                }
+                *ip += 1;
+            }
+            // Cost: O(m), m = the frame's match-variable slots.
+            OpCode::TakeMatchVar => {
+                if !self
+                    .lexicals
+                    .is_readonly_sym(crate::symbol::wk::match_var())
+                {
+                    self.writeback_match_locals(code, &std::collections::HashSet::new());
                 }
                 *ip += 1;
             }
@@ -5354,8 +5374,8 @@ impl Interpreter {
             }
             // Cost: O(1) unless the target is a type object, then as its
             // parameterization (memoized for type arguments).
-            OpCode::TypeNameSubscript { grouped } => {
-                self.exec_type_name_subscript_op(*grouped)?;
+            OpCode::TypeNameSubscript { grouped, name_idx } => {
+                self.exec_type_name_subscript_op(code, *grouped, *name_idx)?;
                 *ip += 1;
             }
             // Cost: O(1) for a single index/key; O(k) for a slice, k = indices (see
@@ -6925,6 +6945,20 @@ impl Interpreter {
                     compiled_fns,
                 )?;
             }
+            // Cost: O(s), s = slots listed.
+            OpCode::ShadowedBodySlots { slots_idx, publish } => {
+                self.exec_shadowed_body_slots_op(code, *slots_idx, *publish);
+                *ip += 1;
+            }
+            // Cost: O(s), s = slots listed.
+            OpCode::SeedPackageBodySlots { slots_idx } => {
+                for slot in code.const_int_list(*slots_idx) {
+                    if let Some(value) = self.env().get(&code.locals[slot]).cloned() {
+                        self.locals[slot] = value;
+                    }
+                }
+                *ip += 1;
+            }
             // Cost: O(m), m = package name bytes.
             OpCode::RegisterPackage { name_idx } => {
                 let name = crate::vm::vm_value_helpers::const_str(code, *name_idx).to_string();
@@ -8199,6 +8233,15 @@ impl Interpreter {
                 constraint_idx,
             } => {
                 self.exec_declare_our_scalar_op(code, *slot, *qualified_idx, *constraint_idx);
+                *ip += 1;
+            }
+            // Cost: O(1), or O(e) for the list assignment of an e-element initializer.
+            OpCode::RedeclareOurContainer {
+                slot,
+                qualified_idx,
+                assign,
+            } => {
+                self.exec_redeclare_our_container_op(code, *slot, *qualified_idx, *assign)?;
                 *ip += 1;
             }
             // Cost: O(1) amortized (name-index probes; see exec_set_var_dynamic_op), so a sub with

@@ -161,6 +161,9 @@ impl Encode for CompiledCode {
             needs_cell_regex,
             authoritative_free_vars,
             routine_scoped_free,
+            my_over_our,
+            our_over_my,
+            shadowed_body_lexicals,
             self_capture_decl_locals,
             captures_own_declaration,
             outer_code_var_names,
@@ -174,6 +177,8 @@ impl Encode for CompiledCode {
             has_once,
             // A run-time copy for a slot frame; never encoded.
             slot_frame_body: _,
+            // Computed on first use.
+            frame_needs_memo: _,
             uses_callframe,
             uses_capture,
             uses_samewith,
@@ -381,6 +386,9 @@ impl Encode for CompiledCode {
         needs_cell_regex.encode(encoder)?;
         authoritative_free_vars.encode(encoder)?;
         routine_scoped_free.encode(encoder)?;
+        my_over_our.encode(encoder)?;
+        our_over_my.encode(encoder)?;
+        shadowed_body_lexicals.encode(encoder)?;
         self_capture_decl_locals.encode(encoder)?;
         captures_own_declaration.encode(encoder)?;
         encode_string_set(outer_code_var_names, encoder)?;
@@ -575,6 +583,9 @@ impl Decode<DecodeCtx> for CompiledCode {
             needs_cell_regex: Decode::decode(decoder)?,
             authoritative_free_vars: Decode::decode(decoder)?,
             routine_scoped_free: Decode::decode(decoder)?,
+            my_over_our: Decode::decode(decoder)?,
+            our_over_my: Decode::decode(decoder)?,
+            shadowed_body_lexicals: Decode::decode(decoder)?,
             self_capture_decl_locals: Decode::decode(decoder)?,
             captures_own_declaration: Decode::decode(decoder)?,
             outer_code_var_names: decode_set(decoder)?,
@@ -587,6 +598,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             has_calls: Decode::decode(decoder)?,
             has_once: Decode::decode(decoder)?,
             slot_frame_body: false,
+            frame_needs_memo: Default::default(),
             uses_callframe: Decode::decode(decoder)?,
             uses_capture: Decode::decode(decoder)?,
             uses_samewith: Decode::decode(decoder)?,

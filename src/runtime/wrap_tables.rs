@@ -6,7 +6,7 @@
 use crate::value::{FunctionDefHostExt};
 use crate::compiled_lazy::RoutineBodySlot;
 use super::*;
-/// A process-wide filter over the names [`WrapTables::do_bound_names`] and
+/// A process-wide filter over the names [`WrapTables::wrapped_names`] and
 /// [`WrapTables::wrapped_family_names`] hold, for every interpreter: two bits
 /// per name, from the text after its last `:`, set when a name is added and
 /// never cleared. A by-name call whose bits are not both set reaches neither
@@ -42,7 +42,10 @@ fn colon_tail_word(name: &str) -> u64 {
 /// same eight bytes only share bits, which a filter allows.
 // Cost: O(1).
 fn wrap_probe_name_bits(name: &str) -> [(usize, u64); 2] {
-    let hash = colon_tail_word(name).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    // Both halves of the product: a one or two byte name fills only the top
+    // of the word, and the low half alone would keep little of it.
+    let product = u128::from(colon_tail_word(name)) * 0x9E37_79B9_7F4A_7C15_u128;
+    let hash = (product >> 64) as u64 ^ product as u64;
     let bit = |h: u64| ((h >> 58) as usize & 15, 1u64 << (h >> 52 & 63));
     [bit(hash), bit(hash << 12)]
 }
@@ -57,10 +60,40 @@ pub(crate) fn note_wrap_probe_name(name: &str) {
     }
 }
 
+/// Whether a routine compiled code runs without a call was ever wrapped: an
+/// operator, or [`INLINED_CORE_ROUTINES`]. A compiled `$a + $b` names no
+/// routine whose cell it could ask, so a wrap of one turns the compiled
+/// bodies off (ADR-23783 D1's exception); a wrap of any other routine does
+/// not touch them.
+static INLINED_ROUTINE_REWRAPPED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// The core routines, operators aside, that a kernel computes in place
+/// (`KOp::MaxMin`).
+const INLINED_CORE_ROUTINES: [&str; 2] = ["max", "min"];
+
+/// Whether a wrapper may stand on an operator or another routine compiled
+/// bodies compute in place.
+// Cost: O(1), one relaxed load.
+#[inline]
+pub(crate) fn inlined_routine_rewrapped() -> bool {
+    INLINED_ROUTINE_REWRAPPED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Whether the short routine name `name` is one compiled bodies compute in
+/// place.
+// Cost: O(|name|).
+fn is_inlined_routine_name(name: &str) -> bool {
+    INLINED_CORE_ROUTINES.contains(&name)
+        || ["infix:", "prefix:", "postfix:", "circumfix:", "postcircumfix:", "term:"]
+            .iter()
+            .any(|category| name.starts_with(category))
+}
+
 /// Whether `name`, or its `::` short name, may be in the wrap tables.
 /// `false` is exact: neither table holds it.
 // Cost: O(|name|).
-pub(crate) fn wrap_probe_name_may_match(name: &str) -> bool {
+pub(super) fn wrap_probe_name_may_match(name: &str) -> bool {
     wrap_probe_name_bits(name).iter().all(|&(word, mask)| {
         WRAP_PROBE_NAME_FILTER
             .get(word)
@@ -88,12 +121,11 @@ pub(crate) struct WrapTables {
     /// its cell (`wrapped_sub_for_call`). Only an index; the chain is on the
     /// family's cell.
     pub(crate) wrapped_family_names: HashSet<String>,
-    /// The short names of the routines a `$!do` rebind gave a bound body
-    /// (`code_do_bind`). While no other wrap exists
-    /// ([`crate::value::RoutineCell::any_rewrapped`]), a by-name call of any
+    /// The short names of the routines that ever had a wrap chain: a `.wrap`,
+    /// or a body a `$!do` rebind bound (`code_do_bind`). A by-name call of any
     /// other name has no chain to run, so `wrapped_sub_for_call` answers it
-    /// without resolving the name (#22598).
-    pub(crate) do_bound_names: rustc_hash::FxHashSet<crate::symbol::Symbol>,
+    /// without resolving the name (#22598, ADR-23783 D2).
+    pub(crate) wrapped_names: rustc_hash::FxHashSet<crate::symbol::Symbol>,
     /// The family cell of each multi declaration that anchored a family, by
     /// its compiled body (shared by every registration of the declaration):
     /// a family's proto is one object per declaration, not per scope entry,
@@ -232,6 +264,37 @@ impl WrapTables {
     }
 }
 
+impl crate::runtime::dispatch_state::DispatchState {
+    /// Whether a routine or a multi family called `name` ever had a wrap
+    /// chain. `true` only sends a call to the path that finds the routine it
+    /// reaches and asks that one's cell.
+    // Cost: O(1): a filter probe, and two set probes for a name it lets by.
+    #[inline]
+    pub(crate) fn routine_name_ever_wrapped(&self, name: Symbol) -> bool {
+        if !name.with_str(wrap_probe_name_may_match) {
+            return false;
+        }
+        let wraps = self.wraps.read();
+        wraps.wrapped_names.contains(&crate::qualified::last_segment(name))
+            || name.with_str(|name| wraps.wrapped_family(name))
+    }
+
+    /// Record that the routine called `name` has, or had, a wrap chain.
+    // Cost: O(|name|) expected.
+    pub(crate) fn note_wrapped_name(&self, name: Symbol) {
+        let short = crate::qualified::last_segment(name);
+        short.with_str(|short| {
+            note_wrap_probe_name(short);
+            if is_inlined_routine_name(short) {
+                INLINED_ROUTINE_REWRAPPED.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        });
+        if !self.wraps.read().wrapped_names.contains(&short) {
+            self.write_wraps(|wraps| wraps.wrapped_names.insert(short));
+        }
+    }
+}
+
 impl Interpreter {
     /// The cell routine `data`'s wrap chain lives in: its own registration
     /// cell, or, for a routine reached by name only, the cell of the
@@ -258,6 +321,10 @@ impl Interpreter {
         f: impl FnOnce(&mut Vec<(u64, Value)>) -> R,
     ) -> R {
         let handle_name = handle_routine_name(data);
+        self.dispatch.note_wrapped_name(match &handle_name {
+            Some(name) => Symbol::intern(name),
+            None => data.name,
+        });
         let cell = self.dispatch.write_wraps(|wraps| {
             let cell = match &handle_name {
                 Some(name) => {

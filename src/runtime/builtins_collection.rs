@@ -25,14 +25,42 @@ pub(crate) fn format_first_result(
 // Cost: O(d^2) for a d-digit integer string (num-bigint radix parse), O(n)
 // otherwise, n = chars of the argument.
 pub(crate) fn builtin_val(args: &[Value]) -> Value {
-    let arg = match args.first() {
-        Some(v) => v,
-        None => return Value::NIL,
-    };
-    // val() on non-Str types (List, Slip, Array) returns the value unchanged.
+    // `val(*@maybevals)`: the flattened arguments, each one read.
+    if args.len() > 1 {
+        let mut items = Vec::new();
+        crate::runtime::types::flatten_into_slurpy(args, &mut items);
+        return Value::array(items.iter().map(val_of).collect());
+    }
+    match args.first() {
+        Some(arg) => val_of(arg),
+        None => Value::NIL,
+    }
+}
+
+/// `val` of one value: a list with each element read, an allomorph for a
+/// string that is a number, and any other value itself.
+// Cost: O(c) for a string of c characters, O(e) for a list of e elements.
+fn val_of(arg: &Value) -> Value {
     match arg.view() {
-        ValueView::Array(..) | ValueView::Seq(_) | ValueView::Slip(_) => return arg.clone(),
-        _ => {}
+        ValueView::Slip(items) => return Value::slip(items.iter().map(val_of).collect()),
+        ValueView::Array(..) if crate::builtins::method_table::native_array_result::is_native_array(arg) => {
+            return arg.clone();
+        }
+        // The results are flat: a list among the elements gives its own.
+        ValueView::Array(items, _) => {
+            let mut read = Vec::with_capacity(items.len());
+            for item in items.iter() {
+                let value = val_of(item);
+                match value.view() {
+                    ValueView::Array(inner, _) => read.extend(inner.iter().cloned()),
+                    _ => read.push(value),
+                }
+            }
+            return Value::array(read);
+        }
+        ValueView::Str(_) | ValueView::Mixin(..) => {}
+        ValueView::Instance { .. } => return arg.clone().with_instance_itemized(false),
+        _ => return arg.clone(),
     }
     let original = arg.to_string_value();
     let word = original.trim();
@@ -458,7 +486,12 @@ impl Interpreter {
     pub(super) fn builtin_hash(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         let mut flat_values = Vec::new();
         for arg in args {
-            flat_values.extend(Self::value_to_list(arg));
+            // A list object in a `$` is one key, filed under its text.
+            let list = arg.list_subclass_storage().filter(|_| arg.instance_is_itemized());
+            flat_values.extend(match list {
+                Some(list) => vec![Self::itemize_value(list)],
+                None => Self::value_to_list(arg),
+            });
         }
         // `hash(+@list)` flattens the plain Lists among the elements
         // (`hash((1, 2) Z (3, 4))`); itemized lists and Arrays stay whole.

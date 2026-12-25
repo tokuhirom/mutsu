@@ -49,6 +49,9 @@ impl Compiler {
     }
 
     pub(super) fn compile_expr(&mut self, expr: &Expr) {
+        if self.compile_late_cell(expr) {
+            return;
+        }
         self.expr_depth += 1;
         if self.implicit_underscore || self.implicit_named_underscore {
             self.note_implicit_slurpy_read(expr);
@@ -71,6 +74,11 @@ impl Compiler {
             Some(call) => self.compile_expr_inner(&call),
             None => self.compile_expr_inner(expr),
         }
+        if self.sets_declared_match_var(expr)
+            && !matches!(self.code.ops.last(), Some(OpCode::TakeMatchVar))
+        {
+            self.code.emit(OpCode::TakeMatchVar);
+        }
         if let Some(slot) = slice {
             self.fatal_slice_indices.truncate(slice_mark);
             self.emit_slice_fatalize(slot);
@@ -84,6 +92,22 @@ impl Compiler {
         self.fatalize_exempt
             .truncate(exempt_mark.min(self.fatalize_exempt.len()));
         self.expr_depth -= 1;
+    }
+
+    /// Whether `expr` calls a string method that sets `$/`, in a scope whose
+    /// `$/` has a slot (a `my $/`; the methods write it by name).
+    // Cost: O(1).
+    fn sets_declared_match_var(&self, expr: &Expr) -> bool {
+        let may_match = match expr {
+            Expr::MethodCall { name, .. } => {
+                *name == crate::sym!("match")
+                    || *name == crate::sym!("subst")
+                    || *name == crate::sym!("subst-mutate")
+            }
+            Expr::DynamicMethodCall { .. } => true,
+            _ => false,
+        };
+        may_match && self.local_map.contains_key("/")
     }
 
     fn compile_expr_inner(&mut self, expr: &Expr) {
@@ -461,6 +485,22 @@ impl Compiler {
                     self.emit_outer_var_access(bare.to_string(), depth);
                     return;
                 }
+                // A constant of the class body around this code hides an outer
+                // one, whose binding a look-up of the bare name would find.
+                if let Some(constant) = self.type_body_constant(name) {
+                    if let Some(value) = &constant.value {
+                        let value = value.clone();
+                        let idx = self.code.add_constant(value);
+                        self.code.emit(OpCode::LoadConst(idx));
+                        return;
+                    }
+                    if let Some(qualified) = &constant.qualified {
+                        let qualified = Value::str(qualified.clone());
+                        let name_idx = self.code.add_constant(qualified);
+                        self.emit_bare_word(name_idx);
+                        return;
+                    }
+                }
                 // `nqp::const::*` names are compile-time integer constants
                 // (binary read/write size/endian flags — see nqp_forms.rs).
                 if let Some(n) = super::nqp_forms::nqp_const_value(name) {
@@ -508,7 +548,7 @@ impl Compiler {
                     !bare.contains("::") && self.lexical_types_in_scope.contains(*bare)
                 }) {
                     let name_idx = self.code.add_constant(Value::str(bare.to_string()));
-                    self.code.emit(OpCode::GetGlobal(name_idx));
+                    self.emit_lexical_type_read(name_idx);
                     return;
                 }
                 // A name this scope's `use X` declared as the package `X`
@@ -524,9 +564,16 @@ impl Compiler {
                 // scope's type rather than resolving the name wherever it
                 // runs, and a same-named scalar keeps the bare key.
                 if self.reads_enclosing_lexical_type(name) {
+                    if let Some(registered) = self.enclosing_declared_type_at_site(name) {
+                        let idx = self
+                            .code
+                            .add_constant(Value::package(Symbol::intern(&registered)));
+                        self.code.emit(OpCode::LoadConst(idx));
+                        return;
+                    }
                     let key = crate::term_names::lexical_type_key(name);
                     let name_idx = self.code.add_constant(Value::str(key));
-                    self.code.emit(OpCode::GetGlobal(name_idx));
+                    self.emit_read_by_name(name_idx);
                     return;
                 }
                 // A lexical type shadowing an enclosing constant (#11517): the
@@ -537,7 +584,7 @@ impl Compiler {
                     && !self.enclosing_sigilless.contains(name.as_str())
                 {
                     let name_idx = self.code.add_constant(Value::str(name.clone()));
-                    self.code.emit(OpCode::GetGlobal(name_idx));
+                    self.emit_lexical_type_read(name_idx);
                     return;
                 }
                 // An in-scope `constant` with a compile-time scalar value is read
@@ -560,7 +607,7 @@ impl Compiler {
                         self.code.emit(OpCode::GetLocal(slot));
                     } else {
                         let name_idx = self.code.add_constant(Value::str(key));
-                        self.code.emit(OpCode::GetGlobal(name_idx));
+                        self.emit_read_by_name(name_idx);
                     }
                 } else if let Some(slot) = self.term_constant_slot(name) {
                     // An in-scope sigil-less constant lives in its own
@@ -580,7 +627,7 @@ impl Compiler {
                     // as a free variable, so the closure captures the type its
                     // creating frame bound instead of the caller's `T`.
                     let name_idx = self.code.add_constant(Value::str(name.clone()));
-                    self.code.emit(OpCode::GetGlobal(name_idx));
+                    self.emit_enclosing_type_capture_read(name_idx);
                 } else if self.in_eval_unit
                     && self.runtime_current_package() == "GLOBAL"
                     && !self.in_unit_package
@@ -593,7 +640,7 @@ impl Compiler {
                     // lexical types instead use qualified keys.
                     let key = crate::term_names::lexical_type_key(name);
                     let name_idx = self.code.add_constant(Value::str(key));
-                    self.code.emit(OpCode::GetGlobal(name_idx));
+                    self.emit_read_by_name(name_idx);
                 } else if self.in_eval_unit
                     && self.eval_outer_term_names.contains(name.as_str())
                     && self.class_names_current_scope.contains(name.as_str())
@@ -618,7 +665,7 @@ impl Compiler {
                     // TYPE OBJECT (String::Rotate's `sub rotate`).
                     let key = crate::term_names::term_key(name);
                     let name_idx = self.code.add_constant(Value::str(key));
-                    self.code.emit(OpCode::GetGlobal(name_idx));
+                    self.emit_read_by_name(name_idx);
                 } else if self.reads_outer_term_constant(name) {
                     // A sigil-less constant of an ENCLOSING scope (a module's
                     // `my constant DAYS = (...)` read from its subs). It lives
@@ -651,14 +698,14 @@ impl Compiler {
                         self.code.emit(OpCode::GetLocal(slot));
                     } else if crate::compile_shared::is_builtin_type(name) {
                         let name_idx = self.code.add_constant(Value::str(name.clone()));
-                        self.code.emit(OpCode::GetBareWord(name_idx));
+                        self.emit_bare_word(name_idx);
                     } else {
                         // The local is a `$`-sigiled variable — a bare word with the
                         // same name should resolve as a type/package, not the variable.
                         // The op says so: the runtime cannot tell the scalar's `env`
                         // entry from a term's by the plain key (#11898).
                         let name_idx = self.code.add_constant(Value::str(name.clone()));
-                        self.code.emit(OpCode::GetBareWordOverScalar(name_idx));
+                        self.emit_bare_word_over_scalar(name_idx);
                     }
                 } else if self.enclosing_local_names.contains(name.as_str()) {
                     // No sigilless binding of the name is in scope (checked above),
@@ -666,7 +713,7 @@ impl Compiler {
                     // `$`-sigiled variable: the bare word is not that variable
                     // (`my $bar = 3; sub f { bar }`).
                     let name_idx = self.code.add_constant(Value::str(name.clone()));
-                    self.code.emit(OpCode::GetBareWordOverScalar(name_idx));
+                    self.emit_bare_word_over_scalar(name_idx);
                 } else {
                     let name_idx = self.code.add_constant(Value::str(name.clone()));
                     // A bare `g` naming a routine a block-scoped `use` bound is
@@ -675,7 +722,7 @@ impl Compiler {
                     if let Some(chain_idx) = self.lexical_import_chain_idx(Symbol::intern(name)) {
                         self.code.emit(OpCode::LexImportCall { chain_idx });
                     }
-                    self.code.emit(OpCode::GetBareWord(name_idx));
+                    self.emit_bare_word(name_idx);
                 }
             }
             Expr::PseudoStash(name) => {
@@ -1086,16 +1133,26 @@ impl Compiler {
             Expr::UserRoutineCall { name, args, .. } => {
                 self.compile_expr_user_routine_call(name, args);
             }
-            // `($k //= 3) = 4` runs the first assignment, then writes its target.
+            // `($k //= 3) = 4`, `(@a[$i++] = 3) = 4` run the first assignment,
+            // then write its target.
             Expr::LvalueCall { args, .. }
-                if matches!(
-                    args.first().map(Expr::peel_parens),
-                    Some(Expr::CompoundAssign { .. })
-                ) && let Some(source) = self.symbolic_container_source(expr) =>
+                if args.first().is_some_and(|target| {
+                    matches!(target.peel_parens(), Expr::CompoundAssign { .. })
+                        || Self::assigns_to_element(target)
+                }) && let Some(source) = self.symbolic_container_source(expr) =>
             {
                 self.compile_expr(&source);
             }
             Expr::LvalueCall { form, args } => {
+                if *form == crate::lvalue_call::LvalueCallForm::AssignMethod
+                    && let [invocant, method, rest @ ..] = args.as_slice()
+                    && let Some(cells) = super::list_item_cells::picked_from(invocant, method)
+                {
+                    let mut args = vec![cells, method.clone()];
+                    args.extend_from_slice(rest);
+                    self.compile_expr_call(&Symbol::intern(form.name()), &args);
+                    return;
+                }
                 self.compile_expr_call(&Symbol::intern(form.name()), args);
             }
             // A contextualizer is the `.item` / `.list` / `.hash` call rakudo
@@ -1124,6 +1181,25 @@ impl Compiler {
                     modifier: None,
                     quoted: false,
                     sugar: kind.method() == "list",
+                });
+            }
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier: None,
+                quoted: false,
+                sugar,
+            } if matches!(name.as_str(), "map" | "flatmap")
+                && let Some(cells) = super::list_item_cells::cut_lists_written_by(target, args) =>
+            {
+                self.compile_expr(&Expr::MethodCall {
+                    target: Box::new(cells),
+                    name: *name,
+                    args: args.clone(),
+                    modifier: None,
+                    quoted: false,
+                    sugar: *sugar,
                 });
             }
             // The Slip of an array holds the element containers (#23277).
@@ -1645,6 +1721,9 @@ impl Compiler {
                 expanded,
                 ..
             } => {
+                if self.compile_compound_on_assigned(target, op, rhs) {
+                    return;
+                }
                 if (op == ".=" && self.compile_pseudo_stash_method_assign(target, rhs))
                     || self.compile_pseudo_stash_logical_assign(target, op, rhs)
                 {
@@ -2072,7 +2151,11 @@ impl Compiler {
                 self.compile_expr(&Expr::IndexBindValue(else_expr.clone()));
                 self.code.patch_jump(jump_end);
             }
-            Expr::IndexBindValue(rhs) if let Some(source) = self.symbolic_container_source(rhs) => {
+            Expr::IndexBindValue(rhs)
+                if let Some(source) = self
+                    .symbolic_container_source(rhs)
+                    .or_else(|| self.assigned_element_source(rhs)) =>
+            {
                 self.compile_expr(&Expr::IndexBindValue(Box::new(source)));
             }
             Expr::IndexBindValue(rhs) => {

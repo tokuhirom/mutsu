@@ -506,7 +506,7 @@ impl Compiler {
             sub_compiler.code.patch_block_pre_end(idx);
             let mut body_main: Vec<Stmt> = Vec::new();
             // Collect all ENTER phaser bodies for potential value production
-            let mut enter_bodies: Vec<Vec<Stmt>> = Vec::new();
+            let mut enter_bodies: Vec<(Vec<Stmt>, bool)> = Vec::new();
             // The routine's plain declarations exist before its ENTER phasers
             // run, so a phaser may assign them (`is_enter_hoistable_decl`).
             let routine_has_enter = body.iter().any(|s| {
@@ -527,9 +527,10 @@ impl Compiler {
                     Stmt::Phaser {
                         kind: PhaserKind::Enter,
                         body: enter_body,
+                        bare,
                         ..
                     } => {
-                        enter_bodies.push(enter_body.clone());
+                        enter_bodies.push((enter_body.clone(), *bare));
                     }
                     Stmt::Phaser {
                         kind:
@@ -558,35 +559,13 @@ impl Compiler {
                     ..
                 })
             ) && !sink_last_expr;
-            for (i, enter_body) in enter_bodies.iter().enumerate() {
+            for (i, (enter_body, bare)) in enter_bodies.iter().enumerate() {
                 let is_last_enter = i == enter_bodies.len() - 1;
                 if is_last_enter && last_is_enter {
-                    if enter_body.is_empty() {
-                        sub_compiler.compile_expr(&Expr::Literal(crate::ast::Literal::NIL));
-                    } else {
-                        for (j, inner) in enter_body.iter().enumerate() {
-                            if j == enter_body.len() - 1 {
-                                match inner {
-                                    Stmt::Expr(expr) => {
-                                        sub_compiler.with_stmt_root(|c| c.compile_expr(expr))
-                                    }
-                                    _ => {
-                                        sub_compiler.compile_stmt(inner);
-                                        sub_compiler.compile_expr(&Expr::Literal(
-                                            crate::ast::Literal::TRUE,
-                                        ));
-                                    }
-                                }
-                            } else {
-                                sub_compiler.compile_stmt(inner);
-                            }
-                        }
-                    }
+                    sub_compiler.compile_phaser_body_value(enter_body, *bare);
                     sub_compiler.code.emit(OpCode::PushEnterResult);
                 } else {
-                    for inner in enter_body {
-                        sub_compiler.compile_stmt(inner);
-                    }
+                    sub_compiler.compile_sunk_phaser_body(enter_body, *bare);
                 }
             }
             sub_compiler.code.patch_block_enter_end(idx);
@@ -603,57 +582,9 @@ impl Compiler {
             }
             sub_compiler.code.patch_block_body_end(idx);
             sub_compiler.code.patch_block_keep_start(idx);
-            {
-                let mut prev_guard: Option<usize> = None;
-                for stmt in body.iter().rev() {
-                    if let Stmt::Phaser { kind, body, .. } = stmt
-                        && matches!(kind, PhaserKind::Leave | PhaserKind::Keep)
-                    {
-                        if let Some(pg) = prev_guard {
-                            sub_compiler.code.patch_leave_guard_next(pg);
-                        }
-                        let guard_idx = sub_compiler.code.emit(OpCode::LeaveGuard { next: 0 });
-                        for inner in body {
-                            sub_compiler.compile_stmt(inner);
-                            // A statement `given` nets a stack value; a phaser
-                            // body is sunk (#15613).
-                            if Compiler::stmt_nets_a_stack_value(inner) {
-                                sub_compiler.code.emit(OpCode::Pop);
-                            }
-                        }
-                        prev_guard = Some(guard_idx);
-                    }
-                }
-                if let Some(pg) = prev_guard {
-                    sub_compiler.code.patch_leave_guard_next(pg);
-                }
-            }
+            sub_compiler.compile_exit_phasers(body, PhaserKind::Keep);
             sub_compiler.code.patch_block_undo_start(idx);
-            {
-                let mut prev_guard: Option<usize> = None;
-                for stmt in body.iter().rev() {
-                    if let Stmt::Phaser { kind, body, .. } = stmt
-                        && matches!(kind, PhaserKind::Leave | PhaserKind::Undo)
-                    {
-                        if let Some(pg) = prev_guard {
-                            sub_compiler.code.patch_leave_guard_next(pg);
-                        }
-                        let guard_idx = sub_compiler.code.emit(OpCode::LeaveGuard { next: 0 });
-                        for inner in body {
-                            sub_compiler.compile_stmt(inner);
-                            // A statement `given` nets a stack value; a phaser
-                            // body is sunk (#15613).
-                            if Compiler::stmt_nets_a_stack_value(inner) {
-                                sub_compiler.code.emit(OpCode::Pop);
-                            }
-                        }
-                        prev_guard = Some(guard_idx);
-                    }
-                }
-                if let Some(pg) = prev_guard {
-                    sub_compiler.code.patch_leave_guard_next(pg);
-                }
-            }
+            sub_compiler.compile_exit_phasers(body, PhaserKind::Undo);
             // POST phasers (reverse order, after LEAVE)
             sub_compiler.code.patch_block_post_start(idx);
             Self::compile_post_phasers(&mut sub_compiler, body);
@@ -811,7 +742,7 @@ impl Compiler {
         });
         let mut cf = CompiledFunction {
             code: std::sync::Arc::new(std::mem::take(&mut sub_compiler.code)),
-            light_call_memo: Default::default(),
+            frame_needs_memo: Default::default(),
             source_file: None,
             params: params.to_vec().into(),
             param_defs: param_defs.to_vec().into(),
@@ -867,8 +798,6 @@ impl Compiler {
             package_sym_cache: std::sync::OnceLock::new(),
             source_file_sym_cache: std::sync::OnceLock::new(),
             package_routine_scoped_cache: std::sync::OnceLock::new(),
-            light_signature_cache: std::sync::OnceLock::new(),
-            light_verified_signature_memo: Default::default(),
             outer_var_reads_cache: std::sync::OnceLock::new(),
             names_self_or_closes_cache: std::sync::OnceLock::new(),
         };
@@ -1173,10 +1102,7 @@ impl Compiler {
             });
             return;
         }
-        let idx = self
-            .code
-            .add_constant(Value::str(self.qualify_variable_name(name)));
-        self.code.emit(OpCode::GetGlobal(idx));
+        self.emit_variable_read_by_name(name);
     }
 
     /// Leave the value of a tail `my $x = ...` / `$x = ...` statement on the
@@ -1839,7 +1765,11 @@ impl Compiler {
         // Hoist sub declarations within the closure body
         sub_compiler.mark_lexical_body(body);
         sub_compiler.hoist_sub_decls(body, true);
-        sub_compiler.note_block_lexsubs(body);
+        // A method body's own routines are frame lexicals, like a sub body's:
+        // a closure that captured one as a binding would disqualify it.
+        if !(is_routine && frame_lexicals) {
+            sub_compiler.note_block_lexsubs(body);
+        }
         // ...and the body's typed `my` declarations (see `hoist_typed_var_decls`).
         sub_compiler.hoist_typed_var_decls(body);
         // A sigilless pointy parameter, and the sigilless names a destructured
@@ -1917,40 +1847,15 @@ impl Compiler {
                 if let Stmt::Phaser {
                     kind: PhaserKind::Enter,
                     body: ph_body,
+                    bare,
                     ..
                 } = stmt
                 {
                     if last_is_enter && i == enter_last_idx {
-                        if ph_body.is_empty() {
-                            sub_compiler.emit_nil_value();
-                        } else {
-                            for (j, inner) in ph_body.iter().enumerate() {
-                                if j == ph_body.len() - 1 {
-                                    match inner {
-                                        Stmt::Expr(expr) => sub_compiler.with_escape(true, |c| {
-                                            c.with_stmt_root(|c| c.compile_expr(expr))
-                                        }),
-                                        _ => {
-                                            sub_compiler.compile_stmt(inner);
-                                            sub_compiler.compile_expr(&Expr::Literal(
-                                                crate::ast::Literal::TRUE,
-                                            ));
-                                        }
-                                    }
-                                } else {
-                                    sub_compiler.compile_stmt(inner);
-                                }
-                            }
-                        }
+                        sub_compiler.compile_phaser_body_value(ph_body, *bare);
                         sub_compiler.code.emit(OpCode::PushEnterResult);
                     } else {
-                        for inner in ph_body {
-                            sub_compiler.compile_stmt(inner);
-                            // A phaser body is sunk (#15613).
-                            if Compiler::stmt_nets_a_stack_value(inner) {
-                                sub_compiler.code.emit(OpCode::Pop);
-                            }
-                        }
+                        sub_compiler.compile_sunk_phaser_body(ph_body, *bare);
                     }
                 }
             }
@@ -2094,63 +1999,9 @@ impl Compiler {
             }
             sub_compiler.code.patch_block_body_end(idx);
             sub_compiler.code.patch_block_keep_start(idx);
-            {
-                let mut prev_guard: Option<usize> = None;
-                for s in body.iter().rev() {
-                    if let Stmt::Phaser {
-                        kind,
-                        body: ph_body,
-                        ..
-                    } = s
-                        && matches!(kind, PhaserKind::Leave | PhaserKind::Keep)
-                    {
-                        if let Some(pg) = prev_guard {
-                            sub_compiler.code.patch_leave_guard_next(pg);
-                        }
-                        let guard_idx = sub_compiler.code.emit(OpCode::LeaveGuard { next: 0 });
-                        for inner in ph_body {
-                            sub_compiler.compile_stmt(inner);
-                            // A phaser body is sunk (#15613).
-                            if Compiler::stmt_nets_a_stack_value(inner) {
-                                sub_compiler.code.emit(OpCode::Pop);
-                            }
-                        }
-                        prev_guard = Some(guard_idx);
-                    }
-                }
-                if let Some(pg) = prev_guard {
-                    sub_compiler.code.patch_leave_guard_next(pg);
-                }
-            }
+            sub_compiler.compile_exit_phasers(body, PhaserKind::Keep);
             sub_compiler.code.patch_block_undo_start(idx);
-            {
-                let mut prev_guard: Option<usize> = None;
-                for s in body.iter().rev() {
-                    if let Stmt::Phaser {
-                        kind,
-                        body: ph_body,
-                        ..
-                    } = s
-                        && matches!(kind, PhaserKind::Leave | PhaserKind::Undo)
-                    {
-                        if let Some(pg) = prev_guard {
-                            sub_compiler.code.patch_leave_guard_next(pg);
-                        }
-                        let guard_idx = sub_compiler.code.emit(OpCode::LeaveGuard { next: 0 });
-                        for inner in ph_body {
-                            sub_compiler.compile_stmt(inner);
-                            // A phaser body is sunk (#15613).
-                            if Compiler::stmt_nets_a_stack_value(inner) {
-                                sub_compiler.code.emit(OpCode::Pop);
-                            }
-                        }
-                        prev_guard = Some(guard_idx);
-                    }
-                }
-                if let Some(pg) = prev_guard {
-                    sub_compiler.code.patch_leave_guard_next(pg);
-                }
-            }
+            sub_compiler.compile_exit_phasers(body, PhaserKind::Undo);
             sub_compiler.code.patch_block_post_start(idx);
             Self::compile_post_phasers(&mut sub_compiler, body);
             sub_compiler.code.patch_loop_end(idx);

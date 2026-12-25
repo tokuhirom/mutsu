@@ -1,18 +1,20 @@
 pub mod arg_descriptor;
 mod attribute_decl;
 mod borrow_call_sites;
+mod by_name_reason;
 mod capture_free_closure;
 pub mod compound_store_sites;
 pub mod default_prologue_scan;
 pub mod fast_param_check;
+pub mod frame_needs;
 pub mod inline_param_admission;
 pub mod named_fast;
 mod owed_arg_sites;
 mod param_type_cache;
 pub mod subscript_target_sites;
 mod topic_param_code;
-pub mod verdict_memo;
 pub use borrow_call_sites::{BorrowCallShape, MAX_BORROWED_OPERANDS};
+pub use by_name_reason::ByNameReason;
 pub use compile_latches::{CompileLatchSet, record_compile_latches, replay_compile_latches};
 pub use param_type_cache::{ParamTypeCache, ParamTypeKey, ParamTypeKeys};
 mod class_body_free_vars;
@@ -1519,7 +1521,7 @@ pub enum OpCode {
     /// [`Self::GetLocalDeferred`]: `$*p := $*p<k>` in a routine that did not
     /// declare `$*p` walks the caller's binding one key at a time.
     // Cost: O(d) on a hit, d = env tiers walked, like `GetGlobal`.
-    GetGlobalDeferred(u32),
+    GetGlobalDeferred(u32, ByNameReason),
     /// Load a scalar variable's container for `take-rw`.  A plain scalar is
     /// promoted to a shared cell in its authoritative store; an already-bound
     /// scalar keeps its existing cell.  Ordinary reads must continue to
@@ -1583,6 +1585,18 @@ pub enum OpCode {
         qualified_idx: u32,
         constraint_idx: Option<u32>,
     },
+    /// Ahead of the stores of a plain `our @x` / `our %x` declaration: when an
+    /// earlier declaration of the package variable `qualified_idx` left its
+    /// container, the slot takes that one and, with `assign`, the initializer
+    /// is assigned to it, so every name of the variable keeps naming one
+    /// container. Pushes whether the stores are still to run, for the
+    /// `JumpIfFalse` over them.
+    /// Stack: `[value] → [False]`, or `[value] → [value, True]`.
+    RedeclareOurContainer {
+        slot: u32,
+        qualified_idx: u32,
+        assign: bool,
+    },
     /// The bind-source tag of a package-qualified scalar (`my $x := $Pkg::y`,
     /// #13941), in place of [`Self::WrapVarRef`]. Pops the value the read
     /// pushed; when the package variable lives in a shared `ContainerRef`
@@ -1606,7 +1620,7 @@ pub enum OpCode {
     /// sigilless-attribute cells, anonymous `state` storage, package-block
     /// lexicals and escaping-`our` captures, and finally the default for an
     /// undeclared name. A plain `env` hit is served by a fast path.
-    GetGlobal(u32),
+    GetGlobal(u32, ByNameReason),
     /// Read a captured read-only scalar free variable by index from this frame's
     /// upvalue array (`self.upvalues`). Emitted in place of `GetGlobal` for a
     /// closure's read-only plain-scalar free variables (see
@@ -1667,7 +1681,7 @@ pub enum OpCode {
     /// A bare free variable that the compiler auto-qualified with the current
     /// package (`$x` inside `grammar G` compiles to `G::x`) is redirected to
     /// the captured outer lexical when no such package variable exists.
-    SetGlobal(u32),
+    SetGlobal(u32, ByNameReason),
     /// Like SetGlobal but skips @/% coercion (used for `constant @x` / `constant %x`,
     /// and for an `our` aggregate that already holds its coerced container).
     ///
@@ -1676,7 +1690,11 @@ pub enum OpCode {
     /// publishes a package-qualified constant it goes to the package-symbol
     /// table only, never to the frame env or the cross-thread shared store
     /// (ADR-0084, ADR-12529 phase 1).
-    SetGlobalRaw { name_idx: u32, constant: bool },
+    SetGlobalRaw {
+        name_idx: u32,
+        constant: bool,
+        reason: ByNameReason,
+    },
     /// Store a compiler-internal call-site temporary into the frame env under
     /// its pre-interned name. Stack: `[value] -> []`.
     ///
@@ -1887,7 +1905,7 @@ pub enum OpCode {
     /// first use. The short name of a type private to some class body raises
     /// `X::Undeclared::Symbols`; any other name nothing claims degrades to
     /// the name itself as a `Str` (the old bareword-string fallback).
-    GetBareWord(u32),
+    GetBareWord(u32, ByNameReason),
     /// Read a type capture in scope by its bare name: `T` inside a routine
     /// with a `::T` parameter, or inside a method of `role R[::T]`. Stack:
     /// `[] → [type]`.
@@ -1917,7 +1935,7 @@ pub enum OpCode {
     /// scalar, not a term — and a name nothing else claims is an undeclared
     /// routine (`X::Undeclared::Symbols`, rakudo's "Undeclared routine") rather
     /// than the bareword-string fallback.
-    GetBareWordOverScalar(u32),
+    GetBareWordOverScalar(u32, ByNameReason),
     /// Push a CORE term keyword's value (`True`, `False`, `Nil`, `Empty`,
     /// `Any`), preferring a binding of the same name that a module's run-time
     /// `sub EXPORT` hook installed into the importing scope (#9047).
@@ -3137,6 +3155,13 @@ pub enum OpCode {
     /// Emitted after the operands of a call or operator whose later operand
     /// writes the variable an earlier one read (#23322).
     ReplaceBelow(u32),
+    /// Replace the entry `n` below the top of the stack by the value its
+    /// container holds: `DecontBelow(1)` is `[c, v] → [value of c, v]`. An
+    /// entry that is no container stays.
+    ///
+    /// Emitted after the elements of `[...]` when one of them handed out its
+    /// container to show a later one's write (#23342).
+    DecontBelow(u32),
     /// Discard the top of the stack. Stack: `[v] → []`.
     ///
     /// A lazy list popped here is forced first, since discarding it is sink
@@ -3198,6 +3223,11 @@ pub enum OpCode {
     /// under `use fatal`, where it still explodes. Unlike `SinkPop` this arm
     /// must not force lazy values or run user `sink` methods either.
     SinkPopAssign,
+    /// After a method call that sets `$/` (`.match`, `.subst`,
+    /// `.subst-mutate`) in a scope with a `my $/` of its own: the method
+    /// wrote the routine's `$/` by name, and this takes it over into the
+    /// slot. A `$/` parameter, which is read-only, keeps its value.
+    TakeMatchVar,
     /// Statement-prefix `quietly`: push a warning-suppression frame so any
     /// warning raised while evaluating the following expression is silenced
     /// (the warn still resumes in place with its resume value, matching Raku's
@@ -3819,7 +3849,14 @@ pub enum OpCode {
     /// `grouped`: the bracket holds one item, a parenthesized list
     /// (`R[(1, 2)]`) or a scalar variable (`R[$list]`), which is ONE type
     /// argument of a role, as a call's `f((1, 2))` is one argument.
-    TypeNameSubscript { grouped: bool },
+    ///
+    /// `name_idx`: the constant that holds the bareword, which may turn out to
+    /// name a sub (`sub f { Int }; f[0]`): its result is subscripted as any
+    /// other value. `None` for a type the parser read as a literal.
+    TypeNameSubscript {
+        grouped: bool,
+        name_idx: Option<u32>,
+    },
     /// [`OpCode::Index`] emitted as the *receiver* of a method call
     /// (`@a[0].mut`, `%h<a>.mut`) — ADR-0067's subscript-receiver producer.
     ///
@@ -5021,6 +5058,18 @@ pub enum OpCode {
         own_slots_idx: u32,
         slots_idx: u32,
     },
+    /// First op of the run-time part of a split package body (`PackageScope`
+    /// with `lexicals_idx`) of which a nested scope declares some of the body's
+    /// own variables again: load each slot listed in the constant `slots_idx`
+    /// (an Array of Int) from the env by its name, so that the body's variable
+    /// has a slot beside the nested one's (#23622). Stack: `[] → []`.
+    SeedPackageBodySlots { slots_idx: u32 },
+    /// Before (`publish`) and after a statement of a package body that declares
+    /// variables of the body again in a scope of its own: put the body's, held
+    /// in the slots listed in the constant `slots_idx` (an Array of Int), in
+    /// the package's lexical store for the time being, where the body's
+    /// routines find them (#23667). Stack: `[] → []`.
+    ShadowedBodySlots { slots_idx: u32, publish: bool },
     /// Register a package name so it's accessible as a Package value.
     RegisterPackage { name_idx: u32 },
     /// Apply an `is` trait to an already registered type object.
@@ -6300,7 +6349,7 @@ impl CompiledDeclExpr {
     // Cost: O(1).
     pub fn bare_word(&self) -> Option<crate::symbol::Symbol> {
         match self.code.ops.as_slice() {
-            [OpCode::GetBareWord(idx)] | [OpCode::GetBareWord(idx), OpCode::SetTopic] => {
+            [OpCode::GetBareWord(idx, _)] | [OpCode::GetBareWord(idx, _), OpCode::SetTopic] => {
                 Some(self.code.const_sym(*idx))
             }
             _ => None,
@@ -6830,7 +6879,11 @@ fn body_term_decl_names(body: &[Stmt]) -> Vec<&str> {
 /// whole scope of its `my`s: nothing outside it (no method) can read them, so
 /// their last-iteration copy in the env is stale, not a static. A bare block
 /// is left alone: its methods close over its lexicals.
-// Cost: O(n), n = size of the body's subtree outside nested routines and closures.
+///
+/// A static the body declares with `my` is listed too when a nested scope
+/// declares the package's variable of the name (`my $q; { our $q = 5 }`): the
+/// value under the qualified name is then not the static's (#23622).
+// Cost: O(n), n = size of the body's subtree.
 fn class_nested_decl_names(body: &[Stmt]) -> Vec<Symbol> {
     use crate::ast_visit::{Visit, walk_stmt};
     struct LoopDecls(std::collections::HashSet<String>);
@@ -6854,6 +6907,28 @@ fn class_nested_decl_names(body: &[Stmt]) -> Vec<Symbol> {
         if let Stmt::VarDecl { name, .. } = stmt {
             v.0.remove(name.as_str());
         }
+    }
+    struct OurDecls(std::collections::HashSet<String>);
+    impl<'ast> Visit<'ast> for OurDecls {
+        fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+            if let Stmt::VarDecl {
+                name, is_our: true, ..
+            } = stmt
+            {
+                self.0.insert(name.clone());
+            }
+            walk_stmt(self, stmt);
+        }
+    }
+    let mut ours = OurDecls(std::collections::HashSet::new());
+    crate::ast_visit::walk_stmts(&mut ours, body);
+    if !ours.0.is_empty() {
+        v.0.extend(
+            class_declared_static_names(body)
+                .into_iter()
+                .map(|sym| sym.resolve())
+                .filter(|name| ours.0.contains(name)),
+        );
     }
     // Sorted: `HashSet` iteration order differs per process, and this plan is
     // compared byte-for-byte between a cached and a fresh compile
@@ -6929,67 +7004,6 @@ fn role_body_is_stub(body: &[Stmt]) -> bool {
         matches!(s, Stmt::Expr(Expr::Call { name, .. })
             if crate::ast::stub::is_marker(name.as_str()))
     })
-}
-
-/// The first our-scoped declaration kind found in a role body (ADR-0019
-/// D7-1/D9-1), mirroring `Interpreter::check_role_body_our_scoped_decls`'s
-/// scan: an implicitly our-scoped `class`/`subset`/`enum`/`role`, or an
-/// explicit `our sub`/`our variable`/`our method`/`constant`, is forbidden
-/// inside a role body. `None` when the body has no violation. Precomputed
-/// at plan lowering instead of re-walked on every registration;
-/// `register_role_decl` raises `X::Declaration::OurScopeInRole` from this
-/// fact instead of constructing it inline.
-fn role_body_our_scope_violation(body: &[Stmt]) -> Option<&'static str> {
-    for stmt in crate::ast::scope_members(body) {
-        let declaration = match stmt {
-            // A `my class`/`my subset`/`my enum`/`my role` inside a role is
-            // lexically scoped and private to the role body, which is
-            // allowed; only an implicitly our-scoped declaration is
-            // forbidden.
-            Stmt::ClassDecl {
-                is_lexical: false, ..
-            } => Some("class"),
-            Stmt::ClassDecl { .. } => None,
-            Stmt::SubsetDecl { is_my: true, .. } => None,
-            Stmt::SubsetDecl { .. } => Some("subset"),
-            Stmt::EnumDecl { is_my: true, .. } => None,
-            // An anonymous `enum <A B>` installs no package symbol, so there is
-            // nothing ambiguous to complain about (rakudo accepts it).
-            Stmt::EnumDecl { name, .. } if name.as_str().is_empty() => None,
-            Stmt::EnumDecl { .. } => Some("enum"),
-            Stmt::RoleDecl {
-                is_lexical: true, ..
-            } => None,
-            Stmt::RoleDecl { .. } => Some("role"),
-            Stmt::VarDecl {
-                is_our: true,
-                constant,
-                ..
-            } => {
-                if constant.is_some() {
-                    Some("constant")
-                } else {
-                    Some("variable")
-                }
-            }
-            Stmt::SubDecl {
-                scope: crate::ast::SubScope::Our,
-                ..
-            } => Some("sub"),
-            Stmt::MethodDecl { is_our: true, .. } => Some("method"),
-            // `our $.attr` / `our @.attr` / `our %.attr` — an our-scoped
-            // class attribute — is rejected exactly like `our $x`, with the
-            // same generic "variable" message (verified against raku: both
-            // report "Cannot declare our-scoped variable inside of a role").
-            // `my $.attr` (`is_my`) and a plain `has $.attr` are unaffected.
-            Stmt::HasDecl { is_our: true, .. } => Some("variable"),
-            _ => None,
-        };
-        if declaration.is_some() {
-            return declaration;
-        }
-    }
-    None
 }
 
 /// Precompute a typed `CompiledMethodDecl` for each top-level `method`/
@@ -8046,6 +8060,8 @@ const LOCAL_READ_PLAIN_SCALAR_PARAM_SHADOW: u8 = 5;
 #[derive(Debug, Clone)]
 pub struct CompiledCode {
     pub ops: Vec<OpCode>,
+    /// Memoized [`Self::frame_needs`].
+    pub frame_needs_memo: frame_needs::FrameNeedsMemo,
     /// Static ip -> source line table, parallel to `ops` (0 = unknown). Replaces
     /// the former per-statement `SetSourceLine` opcode: the line an instruction
     /// belongs to is compile-time data, so it does not need a dispatched
@@ -8604,7 +8620,9 @@ pub struct CompiledCode {
     /// left untouched (`my $x = 1; { my $x = 2; { my $x = 3 }; say $OUTER::x }`
     /// must keep the outermost slot at `1`, #10856). Recorded only under shadow
     /// slots, and only for blocks that shadow a name declared two or more
-    /// scopes out.
+    /// scopes out. The slots of the chunk's `our` variables whose name means a
+    /// `my` after the block are listed too: the exit does not refresh that name
+    /// from the package variable (#23622).
     pub block_scope_protected_slots: rustc_hash::FxHashMap<u32, Box<[(Symbol, u32)]>>,
     /// Names `my`-declared (or `constant`-declared) in THIS code's body — the
     /// block's own fresh lexical bindings. The closure-exit caller-writeback
@@ -9136,6 +9154,17 @@ pub struct CompiledCode {
     /// a read must not resolve to the package store (`package_scope_lexical`)
     /// ahead of the enclosing routine's own binding (#15986).
     pub routine_scoped_free: Vec<Symbol>,
+    /// The names that mean an enclosing `my` in this code although its unit
+    /// declares a package variable of the name too: a by-name access must not
+    /// resolve to that one (#23622).
+    pub my_over_our: Vec<Symbol>,
+    /// The reverse: the names that mean the package variable in this code
+    /// although a `my` further out has the name too (#23622).
+    pub our_over_my: Vec<Symbol>,
+    /// For the chunk of one class- or role-body statement: the body's own
+    /// variables a nested scope of the statement declares again. The routines
+    /// of the body, called from that scope, mean the body's (#23622).
+    pub shadowed_body_lexicals: Vec<Symbol>,
     /// Locals whose own `my $x = ...` *initializer* creates a closure that
     /// captures `$x` itself — the self-recursive closure (`my $f = -> $n { ...
     /// $f($n-1) ... }`). The capture op runs BEFORE the declaration's store, so
@@ -10118,7 +10147,7 @@ impl CompiledCode {
                 continue;
             }
             let name_idx = match op {
-                OpCode::GetGlobal(idx)
+                OpCode::GetGlobal(idx, _)
                 | OpCode::GetLexFree { name_idx: idx, .. }
                 | OpCode::GetLexFreeDeferred { name_idx: idx, .. }
                 | OpCode::BindLocalScalar {
@@ -10126,8 +10155,8 @@ impl CompiledCode {
                     name_idx: idx,
                     ..
                 }
-                | OpCode::GetGlobalDeferred(idx)
-                | OpCode::SetGlobal(idx)
+                | OpCode::GetGlobalDeferred(idx, _)
+                | OpCode::SetGlobal(idx, _)
                 | OpCode::SetUpvalue { name_idx: idx, .. }
                 | OpCode::SetGlobalRaw { name_idx: idx, .. }
                 | OpCode::PostIncrement(idx, _)
@@ -10456,6 +10485,7 @@ impl CompiledCode {
             mentions_native_scalar_type_name: false,
             has_once: false,
             slot_frame_body: false,
+            frame_needs_memo: Default::default(),
             uses_callframe: false,
             uses_capture: false,
             uses_samewith: false,
@@ -10555,6 +10585,9 @@ impl CompiledCode {
             needs_cell_regex: Vec::new(),
             authoritative_free_vars: Vec::new(),
             routine_scoped_free: Vec::new(),
+            my_over_our: Vec::new(),
+            our_over_my: Vec::new(),
+            shadowed_body_lexicals: Vec::new(),
             self_capture_decl_locals: Vec::new(),
             captures_own_declaration: Vec::new(),
             outer_code_var_names: std::collections::HashSet::new(),
@@ -11092,8 +11125,8 @@ impl CompiledCode {
 
     fn collect_bareword_names(&self, names: &mut std::collections::HashSet<Symbol>) {
         for op in &self.ops {
-            if let OpCode::GetBareWord(idx)
-            | OpCode::GetBareWordOverScalar(idx)
+            if let OpCode::GetBareWord(idx, _)
+            | OpCode::GetBareWordOverScalar(idx, _)
             | OpCode::GetTypeCapture(idx) = op
                 && let Some(ValueView::Str(name)) =
                     self.constants.get(*idx as usize).map(Value::view)
@@ -11258,8 +11291,8 @@ impl CompiledCode {
             | OpCode::CallFuncNamed { .. }
             | OpCode::InfixFunc { .. }
             | OpCode::GetCodeVar(_)
-            | OpCode::GetBareWord(_)
-            | OpCode::GetBareWordOverScalar(_) => true,
+            | OpCode::GetBareWord(..)
+            | OpCode::GetBareWordOverScalar(..) => true,
             OpCode::CallFunc { name_idx, .. } | OpCode::CallOnCodeVar { name_idx, .. } => {
                 by_name(*name_idx)
             }
@@ -11275,7 +11308,7 @@ impl CompiledCode {
             self.locals.iter().map(|s| s.as_str()).collect();
         for op in &self.ops {
             let name_idx = match op {
-                OpCode::GetGlobal(idx)
+                OpCode::GetGlobal(idx, _)
                 | OpCode::GetLexFree { name_idx: idx, .. }
                 | OpCode::GetLexFreeDeferred { name_idx: idx, .. }
                 | OpCode::BindLocalScalar {
@@ -11283,8 +11316,8 @@ impl CompiledCode {
                     name_idx: idx,
                     ..
                 }
-                | OpCode::GetGlobalDeferred(idx)
-                | OpCode::SetGlobal(idx)
+                | OpCode::GetGlobalDeferred(idx, _)
+                | OpCode::SetGlobal(idx, _)
                 | OpCode::SetUpvalue { name_idx: idx, .. }
                 | OpCode::SetGlobalRaw { name_idx: idx, .. }
                 | OpCode::PostIncrement(idx, _)
@@ -11945,6 +11978,24 @@ impl CompiledCode {
     /// in this code. Locals only accessed via GetLocal don't need env sync,
     /// which reduces env size and makes method call env clones cheaper.
     /// The per-slot `state` flags that depend on the result follow it.
+    /// The slots a constant Array of Int lists.
+    // Cost: O(n), n = the array's length.
+    pub fn const_int_list(&self, idx: u32) -> Vec<usize> {
+        self.constants
+            .get(idx as usize)
+            .and_then(Value::as_list_items)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|item| match item.view() {
+                        ValueView::Int(slot) => usize::try_from(slot).ok(),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     pub fn compute_needs_env_sync(&mut self) {
         self.compute_needs_env_sync_body();
         self.compute_state_slot_flags();
@@ -12293,7 +12344,7 @@ impl CompiledCode {
         // this frame (below) still needs the slot mirrored into env.
         for (op_idx, op) in self.ops.iter().enumerate() {
             let name_idx = match op {
-                OpCode::GetGlobal(idx)
+                OpCode::GetGlobal(idx, _)
                 | OpCode::GetLexFree { name_idx: idx, .. }
                 | OpCode::GetLexFreeDeferred { name_idx: idx, .. }
                 | OpCode::BindLocalScalar {
@@ -12301,8 +12352,8 @@ impl CompiledCode {
                     name_idx: idx,
                     ..
                 }
-                | OpCode::GetGlobalDeferred(idx)
-                | OpCode::SetGlobal(idx)
+                | OpCode::GetGlobalDeferred(idx, _)
+                | OpCode::SetGlobal(idx, _)
                 | OpCode::SetUpvalue { name_idx: idx, .. }
                 | OpCode::SetGlobalRaw { name_idx: idx, .. }
                 // A `++`/`--` that carries its slot reads and writes that
@@ -12425,18 +12476,35 @@ impl CompiledCode {
                 self.needs_env_sync[slot] = true;
             }
         }
+        // A split package body writes its variables back to the package's store
+        // from the env. Another package of the unit may declare the name too:
+        // the lookups by name above found the last slot of it only (#23622).
+        let mut seeded = vec![false; n];
+        for op in &self.ops {
+            if let OpCode::SeedPackageBodySlots { slots_idx } = op {
+                for slot in self.const_int_list(*slots_idx) {
+                    seeded[slot] = true;
+                }
+            }
+        }
+        if seeded.contains(&true) {
+            self.mark_same_named_slot_peers(&mut seeded);
+            for (slot, _) in seeded.iter().enumerate().filter(|(_, seeded)| **seeded) {
+                self.needs_env_sync[slot] = true;
+            }
+        }
         // `our $x` binds the bare name in the env to the package variable's
         // cell, and the exit of its scope gives the name back to the variable
         // it shadowed from there: an enclosing `my $x` needs its mirror
-        // (#23620).
-        for op in &self.ops {
-            if let OpCode::DeclareOurScalar { slot, .. } = op
-                && let Some(name) = self.locals.get(*slot as usize)
-            {
-                for (peer, other) in self.locals.iter().enumerate() {
-                    if other == name && peer != *slot as usize {
-                        self.needs_env_sync[peer] = true;
-                    }
+        // (#23620). Not another `our` slot of the name (two packages with an
+        // `our $x` each): it would overwrite that mirror with its own value.
+        for (slot, _) in &self.our_locals {
+            let Some(name) = self.locals.get(*slot) else {
+                continue;
+            };
+            for (peer, other) in self.locals.iter().enumerate() {
+                if other == name && !self.our_locals.iter().any(|(s, _)| *s == peer) {
+                    self.needs_env_sync[peer] = true;
                 }
             }
         }
@@ -13282,7 +13350,7 @@ impl CompiledCode {
             | OpCode::IndexUpvalue { name_idx: idx, .. }
             | OpCode::KeyUpvalue { name_idx: idx, .. }
             | OpCode::KeyUpvalueAt { name_idx: idx, .. }
-            | OpCode::GetGlobal(idx)
+            | OpCode::GetGlobal(idx, _)
             | OpCode::GetLexFree { name_idx: idx, .. }
                 | OpCode::GetLexFreeDeferred { name_idx: idx, .. }
             | OpCode::BindLocalScalar {
@@ -13290,9 +13358,9 @@ impl CompiledCode {
                 name_idx: idx,
                 ..
             }
-            | OpCode::GetGlobalDeferred(idx)
+            | OpCode::GetGlobalDeferred(idx, _)
             | OpCode::GetScalarContainer { name_idx: idx, .. }
-            | OpCode::SetGlobal(idx)
+            | OpCode::SetGlobal(idx, _)
             | OpCode::SetUpvalue { name_idx: idx, .. }
             | OpCode::SetGlobalRaw { name_idx: idx, .. }
             | OpCode::PostIncrement(idx, _)
@@ -13403,7 +13471,7 @@ impl CompiledCode {
     fn op_name_write_const_idx(&self, op: &OpCode) -> Option<u32> {
         match op {
             OpCode::GetScalarContainer { name_idx: idx, .. }
-            | OpCode::SetGlobal(idx)
+            | OpCode::SetGlobal(idx, _)
             | OpCode::SetUpvalue { name_idx: idx, .. }
             | OpCode::SetGlobalRaw { name_idx: idx, .. }
             | OpCode::PostIncrement(idx, _)
@@ -13724,7 +13792,10 @@ impl CompiledCode {
     pub fn op_code_var_read_const_idx(op: &OpCode) -> Option<u32> {
         match op {
             OpCode::GetCodeVar(idx) | OpCode::GetCodeVarLocal { name_idx: idx, .. } => Some(*idx),
-            OpCode::CallOnCodeVar { name_idx, .. } => Some(*name_idx),
+            // `@a >>[&f]>> @b` calls the lexical `&f`.
+            OpCode::CallOnCodeVar { name_idx, .. } | OpCode::HyperFuncOp { name_idx, .. } => {
+                Some(*name_idx)
+            }
             _ => None,
         }
     }
@@ -15070,8 +15141,8 @@ impl CompiledCode {
     /// closure never mutates is ever a candidate.
     fn op_upvalue_read_const_idx(op: &OpCode) -> Option<u32> {
         match op {
-            OpCode::GetGlobal(idx)
-            | OpCode::GetGlobalDeferred(idx)
+            OpCode::GetGlobal(idx, _)
+            | OpCode::GetGlobalDeferred(idx, _)
             | OpCode::GetArrayVar(idx)
             | OpCode::GetHashVar(idx) => Some(*idx),
             _ => None,
@@ -15158,7 +15229,9 @@ impl CompiledCode {
                     // could capture it runs: a plain read-only outer lexical,
                     // though its internal name is not a user's.
                     (crate::env::is_user_lexical_or_term_key(s)
-                        || crate::anon_names::is_begin_value_slot(s))
+                        || crate::anon_names::is_begin_value_slot(s)
+                        // The binding of an enclosing scope's `my class A`.
+                        || crate::term_names::is_lexical_type_key(s))
                         && !s.starts_with('&')
                         && !own.contains(s)
                         // `%$h` / `@$a` read through `GetHashVar("%h")`, which
@@ -15240,7 +15313,7 @@ impl CompiledCode {
         let mut code_var_reads: Vec<(u32, u32)> = Vec::new();
         for (op_pos, op) in self.ops.iter().enumerate() {
             if !store_eligible.is_empty()
-                && let OpCode::SetGlobal(idx) = op
+                && let OpCode::SetGlobal(idx, _) = op
                 && let Some(ValueView::Str(name)) =
                     self.constants.get(*idx as usize).map(Value::view)
             {
@@ -15261,7 +15334,7 @@ impl CompiledCode {
                 let sym = Symbol::intern(&name);
                 if eligible.contains(&sym)
                     || (store_eligible.contains(&sym)
-                        && matches!(op, OpCode::GetGlobal(_) | OpCode::GetGlobalDeferred(_)))
+                        && matches!(op, OpCode::GetGlobal(..) | OpCode::GetGlobalDeferred(..)))
                 {
                     let uv = *index_of.entry(sym).or_insert_with(|| {
                         let n = syms.len() as u32;
@@ -15328,7 +15401,16 @@ impl CompiledCode {
                 }
             }
         }
-        let mut handed_on: Vec<Symbol> = eligible_code.iter().copied().collect();
+        // So does a lexical type of an enclosing scope.
+        let mut handed_on: Vec<Symbol> = eligible_code
+            .iter()
+            .chain(
+                eligible
+                    .iter()
+                    .filter(|sym| sym.with_str(crate::term_names::is_lexical_type_key)),
+            )
+            .copied()
+            .collect();
         handed_on.sort_by_cached_key(|sym| sym.with_str(str::to_owned));
         for sym in &handed_on {
             if !index_of.contains_key(sym)
@@ -15346,7 +15428,7 @@ impl CompiledCode {
         }
         let any_rewrite = !rewrites.is_empty();
         for (op_pos, uv, name_idx) in rewrites {
-            self.ops[op_pos] = if matches!(self.ops[op_pos], OpCode::GetGlobalDeferred(_)) {
+            self.ops[op_pos] = if matches!(self.ops[op_pos], OpCode::GetGlobalDeferred(..)) {
                 OpCode::GetUpvalueDeferred {
                     index: uv,
                     name_idx,
@@ -15509,7 +15591,7 @@ impl CompiledCode {
             self.may_observe_named_slurpy = match &op {
                 OpCode::CallFunc { name_idx, .. }
                 | OpCode::CallFuncNamed { name_idx, .. }
-                | OpCode::GetBareWord(name_idx) => self
+                | OpCode::GetBareWord(name_idx, _) => self
                     .constants
                     .get(*name_idx as usize)
                     .is_some_and(|v| match v.view() {
@@ -15532,7 +15614,7 @@ impl CompiledCode {
             // parens/args (the common case) compile as a bareword term read
             // (`GetBareWord`), not a call opcode — `exec_get_bare_word_op`
             // dispatches those four names specially at runtime.
-            | OpCode::GetBareWord(name_idx) = &op
+            | OpCode::GetBareWord(name_idx, _) = &op
             && let Some(v) = self.constants.get(*name_idx as usize)
             && let ValueView::Str(s) = v.view()
             && matches!(
@@ -15593,7 +15675,7 @@ impl CompiledCode {
             | OpCode::IndexAssignLocal { name_idx: idx, .. }
             | OpCode::IndexAssignExprNested { name_idx: idx, .. }
             | OpCode::IndexAssignDeepNested { name_idx: idx, .. }
-            | OpCode::SetGlobal(idx) = &op
+            | OpCode::SetGlobal(idx, _) = &op
             && let Some(ValueView::Str(name)) = self.constants.get(*idx as usize).map(Value::view)
         {
             self.reads_args_array |= name.as_str() == "@_";
@@ -15626,7 +15708,7 @@ impl CompiledCode {
                     // must execute in a scoped overlay rather than removing a
                     // caller's named-capture key directly.
                     | OpCode::SmartMatchExpr { .. }
-                    | OpCode::SetGlobal(_)
+                    | OpCode::SetGlobal(..)
                     | OpCode::SetUpvalue { .. }
                     | OpCode::SetGlobalRaw { .. }
                     | OpCode::SetCallTemp(_)
@@ -16622,8 +16704,8 @@ impl CompiledCode {
             decl.compiled_routine_key = key;
         }
         let is_stub = role_body_is_stub(body);
-        let our_scope_violation =
-            role_body_our_scope_violation(body).map(crate::static_str::StaticStr);
+        let our_scope_violation = crate::ast::role_our_scope::first_our_scoped_in_role(body)
+            .map(crate::static_str::StaticStr);
         let body_plan = role_body_plan(body);
         let deferred_raw = || {
             body_plan.iter().filter_map(|op| match op {
@@ -17675,9 +17757,10 @@ impl ReturnSpecCache {
 #[derive(Debug, Clone)]
 pub struct CompiledFunction {
     pub code: Arc<CompiledCode>,
-    /// Whether the light named-call plan may bind this routine
-    /// (`is_light_call_eligible`), a function of its compiled shape alone.
-    pub light_call_memo: crate::opcode::verdict_memo::VerdictMemo,
+    /// What a call of this routine needs from its frame (ADR-23784 D1), a
+    /// function of its compiled shape alone. Read through the VM's
+    /// `routine_frame_needs`. Not serialized.
+    pub frame_needs_memo: frame_needs::FrameNeedsMemo,
     /// Source file the routine was declared in (None = main script); flows
     /// from `FunctionDef::source_file` for backtrace frame attribution.
     pub source_file: Option<String>,
@@ -17921,14 +18004,6 @@ pub struct CompiledFunction {
     pub source_file_sym_cache: std::sync::OnceLock<Option<Symbol>>,
     /// Memoized [`Self::package_is_routine_scoped`].
     pub package_routine_scoped_cache: std::sync::OnceLock<bool>,
-    /// Memoized signature-level half of the positional-light eligibility
-    /// (`Interpreter::light_signature_static_ok` with no `where` verified): it
-    /// reads only this routine's own fields, so it cannot change after the
-    /// routine is built.
-    pub light_signature_cache: std::sync::OnceLock<bool>,
-    /// The same signature test for a multi winner whose constraints the
-    /// dispatch has already checked. Not serialized.
-    pub light_verified_signature_memo: crate::opcode::verdict_memo::VerdictMemo,
     /// Memoized [`CompiledCode::reads_outer_vars`] of [`Self::code`].
     pub outer_var_reads_cache: std::sync::OnceLock<bool>,
     /// Memoized [`CompiledCode::makes_closure_or_names`] of [`Self::code`]
@@ -18656,7 +18731,7 @@ mod compiled_fns_identity {
     fn dummy() -> CompiledFunction {
         CompiledFunction {
             code: Arc::new(CompiledCode::new()),
-            light_call_memo: Default::default(),
+            frame_needs_memo: Default::default(),
             source_file: None,
             params: Default::default(),
             param_defs: Default::default(),
@@ -18701,8 +18776,6 @@ mod compiled_fns_identity {
             package_sym_cache: std::sync::OnceLock::new(),
             source_file_sym_cache: std::sync::OnceLock::new(),
             package_routine_scoped_cache: std::sync::OnceLock::new(),
-            light_signature_cache: std::sync::OnceLock::new(),
-            light_verified_signature_memo: Default::default(),
             outer_var_reads_cache: std::sync::OnceLock::new(),
             names_self_or_closes_cache: std::sync::OnceLock::new(),
         }

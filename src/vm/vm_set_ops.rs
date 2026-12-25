@@ -67,6 +67,9 @@ impl Interpreter {
         } else {
             container
         };
+        // An object of a list class is the list it holds.
+        let container = container.list_subclass_storage().unwrap_or(container);
+        let container = quant_hash_held_by(&container).unwrap_or(container);
         // Set/Bag/Mix stores are `.WHICH`-keyed: membership is element
         // identity (`===`), so `<1> ∈ (1,).Set` is False (IntStr vs Int)
         // and `"1" ∈ (1,).Set` is False (Str vs Int) — matching Rakudo.
@@ -113,6 +116,8 @@ impl Interpreter {
                 return Ok(result);
             }
         }
+        let right = self.walk_set_operand(right)?;
+        let left = crate::value::container_read::read_operand(left);
         refuse_lazy_collection(&right)?;
         let result = self.set_contains(&right, &left);
         Ok(Value::truth(result))
@@ -132,18 +137,11 @@ impl Interpreter {
                 return Ok(result);
             }
         }
+        let left = self.walk_set_operand(left)?;
+        let right = crate::value::container_read::read_operand(right);
         refuse_lazy_collection(&left)?;
         let result = self.set_contains(&left, &right);
         Ok(Value::truth(result))
-    }
-
-    /// Pop the two operands of a set operator, reifying a not-yet-read `Seq`
-    /// source (`.map` / `.grep` run lazily) so the set coercion sees its
-    /// elements instead of the empty prefix. Non-consuming, like `.cache`.
-    // Cost: O(e) once per pending Seq operand, e = its elements; O(1) otherwise.
-    pub(super) fn pop_set_operands(&mut self) -> Result<(Value, Value), RuntimeError> {
-        let (left, right) = self.pop_set_operands_unwalked()?;
-        self.walk_set_operands(left, right)
     }
 
     /// The two operands of a set operator as the program wrote them: popped,
@@ -164,7 +162,7 @@ impl Interpreter {
         Ok((left, right))
     }
 
-    /// [`Self::pop_set_operands`] after the operands are popped: the operands
+    /// [`Self::pop_set_operands_unwalked`]'s operands
     /// read as the element lists the built-in operator walks.
     // Cost: O(e) for a list or a user `Iterable` instance, e = its elements; O(1) otherwise.
     pub(super) fn walk_set_operands(
@@ -172,34 +170,68 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<(Value, Value), RuntimeError> {
-        // A user `Iterable` instance is a set operand through its elements.
-        let left = self.iterable_instance_elements(left)?;
-        let right = self.iterable_instance_elements(right)?;
-        // A multi-dimensional shaped array is one through its leaves (#14308).
-        let shaped =
-            |v: Value| crate::value::shaped_array::shaped_array_leaves_list(&v).unwrap_or(v);
-        let (left, right) = (shaped(left), shaped(right));
-        // The members are the values of the `Proxy`s among the elements.
-        let left = match self.list_with_proxies_fetched(&left) {
-            Some(fetched) => fetched?,
-            None => left,
+        Ok((self.walk_set_operand(left)?, self.walk_set_operand(right)?))
+    }
+
+    /// One operand of [`Self::walk_set_operands`]; `(elem)` and `(cont)` read
+    /// only their collection this way, their other operand is the element.
+    // Cost: O(e) for a list or a user `Iterable` instance, e = its elements; O(1) otherwise.
+    fn walk_set_operand(&mut self, operand: Value) -> Result<Value, RuntimeError> {
+        // An instance of a subclass of a built-in container is the container
+        // it holds, unless its class iterates itself. One of a QuantHash stays
+        // as it is: a folding operator's result is of its class.
+        let operand = match self.subclass_container(&operand) {
+            Some(container) => container,
+            // A user `Iterable` instance is a set operand through its elements.
+            None => self.iterable_instance_elements(operand)?,
         };
-        let right = match self.list_with_proxies_fetched(&right) {
+        // A multi-dimensional shaped array is one through its leaves (#14308).
+        let operand =
+            crate::value::shaped_array::shaped_array_leaves_list(&operand).unwrap_or(operand);
+        // The members are the values of the `Proxy`s among the elements.
+        let operand = match self.list_with_proxies_fetched(&operand) {
             Some(fetched) => fetched?,
-            None => right,
+            None => operand,
         };
         // Every set operator walks its operands, and may run user code over
         // them (an element's `.WHICH`), so a shared Array/Hash operand is read
         // as a snapshot (ADR-0068 §20).
-        Ok((
-            crate::value::container_read::read_operand(left),
-            crate::value::container_read::read_operand(right),
-        ))
+        Ok(crate::value::container_read::read_operand(operand))
+    }
+
+    /// The built-in container an instance of a subclass of `Hash`, `Map`,
+    /// `Array` or `List` holds. `None` for any other value, and for a
+    /// class with its own `iterator`.
+    // Cost: O(1).
+    fn subclass_container(&mut self, value: &Value) -> Option<Value> {
+        let value = value.descalarize();
+        let value = if value.is_container_ref() {
+            value.deref_container()
+        } else {
+            value.clone()
+        };
+        let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = value.descalarize().view()
+        else {
+            return None;
+        };
+        let container = {
+            let attrs = attributes.as_map();
+            attrs
+                .get(crate::symbol::wk::hash_storage())
+                .or_else(|| attrs.get(crate::symbol::wk::array_storage()))?
+                .deref_container()
+        };
+        (!self.has_user_method(class_name.as_str(), "iterator"))
+            .then(|| container.descalarize().clone())
     }
 
     /// Cost: see `set_contains` -- O(e) on a list RHS, O(1) on a Set/Bag/Mix/Hash.
     pub(super) fn exec_set_elem_op(&mut self) -> Result<(), RuntimeError> {
-        let (left, right) = self.pop_set_operands()?;
+        let (left, right) = self.pop_set_operands_unwalked()?;
         let result = self.eval_binary_with_junctions(left, right, Self::eval_set_elem_values)?;
         self.stack.push(result);
         Ok(())
@@ -207,7 +239,7 @@ impl Interpreter {
 
     /// Cost: see `set_contains` -- O(e) on a list LHS, O(1) on a Set/Bag/Mix/Hash.
     pub(super) fn exec_set_cont_op(&mut self) -> Result<(), RuntimeError> {
-        let (left, right) = self.pop_set_operands()?;
+        let (left, right) = self.pop_set_operands_unwalked()?;
         let result = self.eval_binary_with_junctions(left, right, Self::eval_set_cont_values)?;
         self.stack.push(result);
         Ok(())
@@ -324,8 +356,17 @@ fn range_contains(range: &Value, needle: &Value) -> bool {
         .any(|element| crate::runtime::utils::values_identical(element, needle))
 }
 
+/// The QuantHash an instance of a subclass of one holds.
+// Cost: O(1).
+fn quant_hash_held_by(value: &Value) -> Option<Value> {
+    matches!(value.descalarize().view(), ValueView::Instance { attributes, .. }
+        if runtime::instance_backing::InstanceBacking::Baggy.is_in(&attributes))
+    .then(|| runtime::utils::set_operand(value))
+}
+
 fn quant_hash_weights(value: &Value) -> HashMap<String, f64> {
-    let coerced = runtime::coerce_value_to_quanthash(value);
+    let held = quant_hash_held_by(value);
+    let coerced = runtime::coerce_value_to_quanthash(held.as_ref().unwrap_or(value));
     match coerced.view() {
         ValueView::Set(items, _) => items.iter().map(|k| (k.clone(), 1.0)).collect(),
         ValueView::Bag(items, _) => items

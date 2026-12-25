@@ -728,6 +728,13 @@ impl Interpreter {
         {
             return None;
         }
+        // The running code means the package's `our` of the name, declared
+        // nearer than the body's `my` (#23622).
+        if self.running_code().is_some_and(|code| {
+            !code.our_over_my.is_empty() && code.our_over_my.contains(&Symbol::intern(name))
+        }) {
+            return None;
+        }
         // A closure's authoritative capture -- a `my` its creating routine
         // declared and never writes -- is lexically nearer than the package
         // body: a method's `my $enc` read by a block it hands to `.map` must
@@ -1446,8 +1453,10 @@ impl Interpreter {
         // and clones the `String` on every free-variable read.
         let cur_sym = self.current_package_sym();
         let cur: &str = cur_sym.as_str();
-        if let Some(candidate) = package_qualified_candidate(Symbol::intern(name), cur_sym)
+        let name_sym = Symbol::intern(name);
+        if let Some(candidate) = package_qualified_candidate(name_sym, cur_sym)
             && self.has_our_var(candidate.as_str())
+            && !self.running_code_means_enclosing_my(name_sym)
         {
             // A plain `our $x` keeps its value in ONE shared cell that the
             // declaring slot, both env keys and this store all point at
@@ -2001,7 +2010,8 @@ impl Interpreter {
         // No thread publishes this write: it is the one-Symbol env insert
         // `set_shared_var_sym` ends in, without its `value` clone and key probes.
         if let Some(sym) = sym
-            && !self.threads.shared_vars_active
+            && (!self.threads.shared_vars_active
+                || crate::runtime::shared_store::is_user_lexical_key_with(name, Some(sym)))
         {
             crate::env::note_env_key(name);
             self.env_mut().insert_sym(sym, value);

@@ -65,8 +65,8 @@ impl CompiledCode {
             let (idx, kind) = match op {
                 // A fused `$t := $w` (ADR-9291 D11) reads `$w` like the
                 // `GetGlobal` it replaced: it takes the slot too.
-                OpCode::GetGlobal(idx)
-                | OpCode::GetGlobalDeferred(idx)
+                OpCode::GetGlobal(idx, _)
+                | OpCode::GetGlobalDeferred(idx, _)
                 | OpCode::BindLocalScalar {
                     lex_free: true,
                     source: u32::MAX,
@@ -111,7 +111,7 @@ impl CompiledCode {
                     name_idx,
                     lex_free: true,
                 },
-                OpCode::GetGlobalDeferred(_) => OpCode::GetLexFreeDeferred { slot, name_idx },
+                OpCode::GetGlobalDeferred(..) => OpCode::GetLexFreeDeferred { slot, name_idx },
                 _ => OpCode::GetLexFree {
                     slot,
                     name_idx,

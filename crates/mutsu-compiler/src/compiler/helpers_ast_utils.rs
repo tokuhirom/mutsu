@@ -28,6 +28,14 @@ impl<'a> Visit<'a> for SigillessPredecls<'a> {
 }
 
 impl Compiler {
+    /// The sigilless variables (`my \v`) `stmts` declares at its own top level.
+    // Cost: O(n), n = the statements.
+    pub(super) fn sigilless_predecls(stmts: &[Stmt]) -> Vec<String> {
+        let mut sigilless = SigillessPredecls::default();
+        sigilless.visit_stmts(stmts);
+        sigilless.names.into_iter().map(str::to_string).collect()
+    }
+
     /// Whether a `VarDecl`'s RHS is the *parser-synthesized* default for its
     /// sigil rather than a user-written initializer: `Literal(Nil)` for
     /// `$`/`&`, an empty `Literal(Array)` for `@`, and an empty `Expr::Hash`
@@ -723,12 +731,11 @@ impl Compiler {
                         .note_type_ahead(&name, registered),
                 }
             }
-            if let Stmt::VarDecl { name, .. } = stmt {
+            if let Stmt::VarDecl { name, is_our, .. } = stmt {
                 match self.pending_scope_frame.as_mut() {
-                    Some(frame) => frame.note_predeclared(name),
-                    None => {
-                        std::rc::Rc::make_mut(&mut self.local_scopes[scope]).note_predeclared(name)
-                    }
+                    Some(frame) => frame.note_predeclared(name, *is_our),
+                    None => std::rc::Rc::make_mut(&mut self.local_scopes[scope])
+                        .note_predeclared(name, *is_our),
                 }
             }
         }

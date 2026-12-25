@@ -7,6 +7,8 @@
 use super::vm_spec_exec::{SpecRun, SpecStack};
 use super::vm_spec_run::SpecStores;
 use super::*;
+use crate::value::container_lane::LaneGuard;
+use crate::value::container_lock::container_node_addr;
 
 impl Interpreter {
     /// The value parameter `idx` (`spec_seed_ok`) binds, as the frame's own fast binder
@@ -65,17 +67,13 @@ impl Interpreter {
     /// List or Array, none of which the slip or the store would change.
     // Cost: O(n), n = elements.
     pub(super) fn spec_slip_refill(&self, target: &Value, src: &Value) -> Option<()> {
-        if self.threads.shared_vars_active
-            || self.io.is_thread_clone()
-            || crate::value::container_lock::multi_mutator_threads_live()
-        {
-            return None;
-        }
         let old = super::vm_array_reassign_lane::plain_array_node(target)?;
         let src = src.deref_container();
         let ValueView::Array(new, _) = src.view() else {
             return None;
         };
+        let same = crate::gc::Gc::ptr_eq(&new, &old);
+        let new = super::vm_list_assign_contents::private_source(&new);
         if new.is_lazy()
             || new.composition.is_composed()
             || !new
@@ -85,7 +83,7 @@ impl Interpreter {
         {
             return None;
         }
-        if !crate::gc::Gc::ptr_eq(&new, &old) {
+        if !same {
             drop(crate::vm::vm_var_assign_ops::array_inplace_reassign(
                 &old,
                 &new,
@@ -203,10 +201,7 @@ impl Interpreter {
     /// program-wide conditions (`lean_store_preamble`).
     // Cost: O(1).
     fn spec_element_store_ok(&self, is_positional: bool) -> bool {
-        !(self.io.is_thread_clone()
-            || crate::runtime::shared_store::atomic_lane_entries_exist()
-            || crate::value::container_lock::multi_mutator_threads_live()
-            || self.threads.shared_vars_active
+        !(self.attr_container_may_be_shared()
             || self.user_subscript_routine_may_answer(false)
             || (is_positional && self.user_subscript_routine_may_answer(true)))
     }
@@ -221,6 +216,7 @@ impl Interpreter {
         if !self.spec_element_store_ok(false) || !storable(val) {
             return None;
         }
+        let guard = LaneGuard::node(container_node_addr(hash)?)?;
         let map = plain_hash_node(hash)?;
         let result = {
             let key = key.view();
@@ -233,6 +229,7 @@ impl Interpreter {
                 e => e.is_some(),
             };
             super::vm_var_assign_element_lean::lean_hash_commit(
+                guard,
                 &map,
                 present,
                 key,
@@ -264,6 +261,7 @@ impl Interpreter {
         }
         let i = usize::try_from(index.as_int()?).ok()?;
         let val = Self::itemize_value(val.clone());
+        let guard = LaneGuard::node(container_node_addr(hash)?)?;
         let map = plain_hash_node(hash)?;
         let row = {
             let key = key.view();
@@ -272,6 +270,7 @@ impl Interpreter {
             };
             map.map.get(key.as_str())?.clone()
         };
+        drop(guard);
         self.spec_store_elem(run, &row, (i, val.clone()), (stores, effected))?;
         stack.pop()?;
         stack.pop()?;
@@ -314,6 +313,10 @@ impl Interpreter {
         (i, val): (usize, Value),
         (stores, effected): (&mut SpecStores, &mut bool),
     ) -> Option<()> {
+        // Other threads stay out of the node while it is looked at, and again
+        // for the write: committing the stores in between takes other locks.
+        let node = container_node_addr(row)?;
+        let look = LaneGuard::node(node)?;
         let items = match row.view() {
             ValueView::Array(items, ArrayKind::Array | ArrayKind::ItemArray)
                 if !items.composition.is_composed()
@@ -332,21 +335,29 @@ impl Interpreter {
         if items.items().get(i).is_none_or(is_cell) {
             return None;
         }
+        drop(look);
         if !*effected && !self.commit_spec_stores(run.body, run.receiver, stores) {
             return None;
         }
         *effected = true;
+        // Available as it was above: this thread took no other guard since.
+        let guard = LaneGuard::node(node);
+        debug_assert!(guard.is_some(), "the node's guard was available above");
         // SAFETY: audited aliased in-place container write (see
         // `value::aliased_mut`), as `try_fast_nested_element_assign` makes
         // it. No borrow into this node is live across the write: `items` is a
-        // `Gc` handle, the views it came from are dropped, and no second
-        // mutator thread exists (`multi_mutator_threads_live` was false), so
-        // this thread is the only writer of the node.
+        // `Gc` handle, the views it came from are dropped, and `guard`
+        // excludes every other thread from the node.
         let data: &mut crate::value::ArrayData = unsafe { crate::value::gc_contents_mut(&items) };
+        // The value the store replaces is released after the guard.
+        let displaced = data.items().get(i).cloned();
         // In range, so nothing is resized (`autoviv_resize_tracking` then
-        // only settles a tracked hole).
+        // only settles a tracked hole), unless another thread has shortened
+        // the array since the look: the store then grows it back.
         Self::autoviv_resize_tracking(data, i, Self::native_fill_for_constraint(None)).ok()?;
         data.assign_elem_through_raw(i, val);
+        drop(guard);
+        drop(displaced);
         Some(())
     }
 }

@@ -192,6 +192,7 @@ impl Interpreter {
                         let handle_id = crate::runtime::dispatch_state::next_wrap_handle_id();
                         let (cls, meth) = (cls.to_string(), meth.to_string());
                         let own = super::dispatcher_wrap::method_object_cell(&am);
+                        self.dispatch.note_wrapped_name(Symbol::intern(&meth));
                         self.types.registry_mut()
                             .push_method_wrap(own.as_ref(), &cls, &meth, idx, handle_id, wrapper);
                         let wh = super::methods_sub::method_wrap_handle_attrs(

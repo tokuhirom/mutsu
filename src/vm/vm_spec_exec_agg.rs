@@ -15,6 +15,7 @@ use super::vm_spec_body::SOp;
 use super::vm_spec_exec::{SpecRun, SpecStack};
 use super::vm_spec_run::SpecStores;
 use super::*;
+use crate::value::container_lane::LaneGuard;
 
 /// Whether the argument sources at constant `idx` of `code` spread nothing
 /// (no `|EXPR`) and name no attribute or other twigilled variable: a callee
@@ -51,11 +52,7 @@ impl Interpreter {
             SOp::AttrClear(idx) => (idx, false, false),
             _ => return None,
         };
-        if self.io.is_thread_clone()
-            || crate::runtime::shared_store::atomic_lane_entries_exist()
-            || crate::value::container_lock::multi_mutator_threads_live()
-            || self.threads.shared_vars_active
-        {
+        if self.attr_container_may_be_shared() {
             return None;
         }
         if push {
@@ -67,6 +64,10 @@ impl Interpreter {
             }
         }
         let array = self.spec_attr_read(run, idx as usize)?;
+        // Other threads stay out of the node while it is looked at, and again
+        // for the write: committing the stores in between takes other locks.
+        let node = crate::value::container_lock::container_node_addr(&array)?;
+        let look = LaneGuard::node(node)?;
         let items = match array.view() {
             ValueView::Array(items, crate::value::ArrayKind::Array)
                 if !items.composition.is_composed()
@@ -87,6 +88,7 @@ impl Interpreter {
         {
             return None;
         }
+        drop(look);
         if push && self.native_lever_a_user_override_sym(&array, crate::sym!("push")) {
             return None;
         }
@@ -94,12 +96,14 @@ impl Interpreter {
             return None;
         }
         *effected = true;
+        // Available as it was above: this thread took no other guard since.
+        let guard = LaneGuard::node(node);
+        debug_assert!(guard.is_some(), "the node's guard was available above");
         // SAFETY: audited aliased in-place container write (see
         // `value::aliased_mut`), as `try_lean_local_array_push` makes it. No
         // borrow into this node is live across the write: `items` is a `Gc`
-        // handle, the view it came from is dropped, and no second mutator
-        // thread exists (`multi_mutator_threads_live` was false), so this
-        // thread is the only writer of the node.
+        // handle, the view it came from is dropped, and `guard` excludes
+        // every other thread from the node.
         let data: &mut crate::value::ArrayData = unsafe { crate::value::gc_contents_mut(&items) };
         if push {
             let v = stack.pop()?;

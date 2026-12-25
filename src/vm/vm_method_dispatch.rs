@@ -35,6 +35,8 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
         skip_constraint_recheck: bool,
     ) -> Result<(Value, Option<AttrMap>), RuntimeError> {
+        // `self` is the object, not the `$` container the call was made on.
+        let invocant = invocant.map(|value| value.with_instance_itemized(false));
         let unit = self.io.unit_of_source_sym(cc.source_file);
         let saved_unit = std::mem::replace(&mut self.current_unit, unit);
         // A method has no surrounding block-scope opcode. Its own `my class`
@@ -60,15 +62,8 @@ impl Interpreter {
             self.types.pop_lexical_class_scope();
         }
         self.current_unit = saved_unit;
-        result.map_err(|mut err| {
-            // An error the body raised carries its backtrace already; one
-            // without is the binder's, raised before the method's frame was
-            // pushed. Rakudo reports it inside the method (`in method m`).
-            if !err.has_backtrace() && err.control.is_none() && !err.is_leave {
-                self.attach_method_frame_backtrace(&mut err, owner_sym, method_sym, method_def, cc);
-            }
-            err
-        })
+        result
+            .map_err(|err| self.binder_error_in_method(err, owner_sym, method_sym, method_def, cc))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1498,6 +1493,8 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
         hints: MethodFastHints,
     ) -> Result<(Value, Option<AttrMap>), RuntimeError> {
+        // As in `call_compiled_method`.
+        let base = base.with_instance_itemized(false);
         let unit = self.io.unit_of_source_sym(cc.source_file);
         let saved_unit = std::mem::replace(&mut self.current_unit, unit);
         let scopes_lexical_types = !cc.class_decl_plans.is_empty();
@@ -1520,6 +1517,7 @@ impl Interpreter {
         }
         self.current_unit = saved_unit;
         result
+            .map_err(|err| self.binder_error_in_method(err, owner_sym, method_sym, method_def, cc))
     }
 
     /// Fast path for read-only compiled methods. Bypasses all env_mut() calls

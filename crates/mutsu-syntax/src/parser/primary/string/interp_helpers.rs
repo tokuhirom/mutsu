@@ -348,48 +348,55 @@ fn interp_method_chain<'a>(input: &'a str, target: Expr, hyper: &mut bool) -> (E
             break;
         }
         // Check for quoted method name: .'method'() or ."method"()
-        let (method_name, after_name, is_quoted) =
-            if let Some(after_q) = after_dot.strip_prefix('\'') {
-                if let Some(end) = after_q.find('\'') {
-                    let name = &after_q[..end];
-                    let rest = &after_q[end + 1..];
-                    refuse_uncalled_quoted_name(rest);
-                    (name, rest, true)
-                } else {
-                    break;
-                }
-            } else if let Some(after_q) = after_dot.strip_prefix('\u{201C}') {
-                // Unicode left double quote
-                if let Some(end) = after_q.find('\u{201D}') {
-                    let name = &after_q[..end];
-                    let rest = &after_q[end + '\u{201D}'.len_utf8()..];
-                    (name, rest, true)
-                } else {
-                    break;
-                }
-            } else if let Some(after_q) = after_dot.strip_prefix('"') {
-                if let Some(end) = after_q.find('"') {
-                    let name = &after_q[..end];
-                    // `$x."some text"`: rakudo reads no method name here.
-                    if name.contains(char::is_whitespace) {
-                        break;
-                    }
-                    let rest = &after_q[end + 1..];
-                    refuse_uncalled_quoted_name(rest);
-                    (name, rest, true)
-                } else {
-                    break;
-                }
+        let (method_name, after_name, is_quoted) = if let Some(after_q) =
+            after_dot.strip_prefix('\'')
+        {
+            if let Some(end) = after_q.find('\'') {
+                let name = &after_q[..end];
+                let rest = &after_q[end + 1..];
+                refuse_uncalled_quoted_name(rest);
+                (name, rest, true)
             } else {
-                let first = after_dot.as_bytes()[0];
-                if !(first.is_ascii_alphabetic() || first == b'_') {
+                // rakudo reads a quoted method name here whatever follows.
+                super::interp_error::refuse(crate::parser::primary::container::fail_goal_error_at(
+                    "single quotes",
+                    "\"'\"",
+                    Some(after_dot),
+                ));
+                break;
+            }
+        } else if let Some(after_q) = after_dot.strip_prefix('\u{201C}') {
+            // Unicode left double quote
+            if let Some(end) = after_q.find('\u{201D}') {
+                let name = &after_q[..end];
+                let rest = &after_q[end + '\u{201D}'.len_utf8()..];
+                (name, rest, true)
+            } else {
+                break;
+            }
+        } else if let Some(after_q) = after_dot.strip_prefix('"') {
+            if let Some(end) = after_q.find('"') {
+                let name = &after_q[..end];
+                // `$x."some text"`: rakudo reads no method name here.
+                if name.contains(char::is_whitespace) {
                     break;
                 }
-                let end = after_dot
-                    .find(|c: char| !c.is_alphanumeric() && c != '_' && c != '-')
-                    .unwrap_or(after_dot.len());
-                (&after_dot[..end], &after_dot[end..], false)
-            };
+                let rest = &after_q[end + 1..];
+                refuse_uncalled_quoted_name(rest);
+                (name, rest, true)
+            } else {
+                break;
+            }
+        } else {
+            let first = after_dot.as_bytes()[0];
+            if !(first.is_ascii_alphabetic() || first == b'_') {
+                break;
+            }
+            let end = after_dot
+                .find(|c: char| !c.is_alphanumeric() && c != '_' && c != '-')
+                .unwrap_or(after_dot.len());
+            (&after_dot[..end], &after_dot[end..], false)
+        };
         chain.push((method_name.to_string(), is_quoted, method_prefix));
         // Check if followed by (...) — parse args
         if after_name.starts_with('(') {

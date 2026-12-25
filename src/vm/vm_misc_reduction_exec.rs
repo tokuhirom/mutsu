@@ -162,6 +162,19 @@ impl Interpreter {
                 list = items;
             }
         }
+        // `[~]` slurps its one operand flat, so it joins the elements of a
+        // Range or a list object in a `$` container, as `[~] $list` does.
+        if !scan
+            && base_op == "~"
+            && op_callable.is_none()
+            && let [only] = list.as_slice()
+        {
+            if only.descalarize().is_range() {
+                list = runtime::value_to_list(only.descalarize());
+            } else if let Some(storage) = only.list_subclass_storage() {
+                list = runtime::value_to_list(&storage);
+            }
+        }
         // The `R` (reverse) metaop on a reduction reverses the entire fold:
         // `[R op] @list` == `[op] @list.reverse` (and likewise for the scan form
         // `[\R op]`). Reversing the operand list and stripping the `R` yields the
@@ -364,6 +377,7 @@ impl Interpreter {
             _ => None,
         };
         if let Some(kind) = junction_kind {
+            let list: Vec<Value> = list.iter().map(|v| v.clone().deitemize_element()).collect();
             if scan && !list.is_empty() {
                 let prefixes = (1..=list.len())
                     .map(|n| Value::junction(kind, list[..n].to_vec()))

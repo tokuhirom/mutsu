@@ -221,9 +221,7 @@ impl Interpreter {
                             // `!a` is another method than the required `a`.
                             !candidate.is_private
                                 // A required `multi` wants a `multi`.
-                                && (!required.is_multi
-                                || candidate.is_multi
-                                || candidate.delegation.is_some())
+                                && (!required.is_multi || candidate.is_multi)
                                 && method_signatures_match(required, candidate)
                         })
                         .collect();
@@ -248,6 +246,15 @@ impl Interpreter {
                         // conflict check, unchanged.
                         if !required.is_multi && concrete.iter().any(|def| !def.is_private) {
                             continue;
+                        }
+                        // A required `multi` is not satisfied by an inherited
+                        // method or an accessor.
+                        if required.is_multi {
+                            return Err(crate::runtime::types::unimplemented_multi_error(
+                                &method_name,
+                                class_name,
+                                required,
+                            ));
                         }
                         let inherited_matches = self.inherited_matching_method_count(
                             class_name,
@@ -328,17 +335,6 @@ impl Interpreter {
                                 .iter()
                                 .map(|r| crate::value::user_facing_type_name(r).into_owned())
                                 .collect();
-                            if required.is_multi {
-                                return Err(RuntimeError::typed_msg(
-                                    "X::Role::Unimplemented::Multi",
-                                    format!(
-                                        "Multi method '{}' must be implemented by {} because it is required by roles: {}.",
-                                        method_name,
-                                        class_display,
-                                        role_names.join(", ")
-                                    ),
-                                ));
-                            }
                             return Err(RuntimeError::typed_msg(
                                 "X::Comp::AdHoc",
                                 format!(
@@ -721,6 +717,13 @@ impl Interpreter {
         // operators -- on each call of a user sub that shadows a builtin.
         if self.has_multi_function_cached_sym(name, name_sym) {
             self.args_match_multi_candidate_in_scope(args, &def, site)
+        } else if !self.has_proto_cached_sym(name, name_sym) {
+            // An `only` sub hides the builtin whatever the arguments are (see
+            // `user_only_sub_hides_builtin`), so there is nothing to choose:
+            // the call binds, or fails to bind, against this signature.
+            // Matching here as well would run its `where` clauses and defaults
+            // once more than the program wrote (#23873).
+            Ok(true)
         } else {
             // In the sub's declaring package and compunit, as a multi
             // candidate is matched: a `where` clause (or the default it checks)
