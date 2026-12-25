@@ -23,6 +23,8 @@ pub(super) struct Emit {
     pub(super) ctx_args: i32,
     /// Offset of the receiver pointer.
     pub(super) ctx_receiver: i32,
+    /// Offset of the constants pointer.
+    pub(super) ctx_constants: i32,
     pub(super) reads: super::vm_spec_native_reads::Reads,
 }
 
@@ -390,7 +392,7 @@ impl Emit {
 /// An argument of this kind is positional for certain: a number, a Bool, a
 /// string, an array, a hash, an object or a type object, never a Pair.
 // Cost: O(1).
-fn param_kind_is_positional(k: u32) -> bool {
+pub(super) fn param_kind_is_positional(k: u32) -> bool {
     use crate::opcode::spec_profile as sp;
     matches!(
         k,
