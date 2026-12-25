@@ -315,7 +315,7 @@ impl Interpreter {
     ) -> Result<bool, RuntimeError> {
         let mut err = None;
         let matched = self.smart_match_into(left, right, &mut err);
-        match err {
+        match err.or_else(|| crate::runtime::runtime_init::regex_match_error(right)) {
             Some(e) => Err(e),
             None => Ok(matched),
         }

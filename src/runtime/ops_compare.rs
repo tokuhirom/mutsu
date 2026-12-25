@@ -13,7 +13,7 @@ impl Interpreter {
                     ValueView::Array(_, kind) if !kind.is_itemized()
                 ) || matches!(
                     inner.view(),
-                    ValueView::Seq(_)
+                    ValueView::Seq(_) | ValueView::HyperSeq(_) | ValueView::RaceSeq(_)
                         | ValueView::Slip(_)
                         | ValueView::LazyList(_)
                         | ValueView::Range(..)
@@ -35,7 +35,7 @@ impl Interpreter {
                     crate::value::container_lock::ContainerStructGuard::acquire_for(None, val);
                 items.items_with_default(kind).into_owned()
             }
-            ValueView::Seq(items) => items.to_vec(),
+            ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => items.to_vec(),
             ValueView::LazyList(ll) => ll.cache.lock().unwrap().clone().unwrap_or_default(),
             // An itemized hash (`$(%h)`, `%h.item`) is ONE list element, like the
             // itemized-Array arm above (mirrors `utils::value_to_list`).

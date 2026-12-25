@@ -219,6 +219,27 @@ pub(crate) fn take_pending_regex_error() -> Option<RuntimeError> {
     regex_parse::PENDING_REGEX_ERROR.with(|e| e.borrow_mut().take())
 }
 
+/// What a match against `matcher` died with: a regex names a rule that does not
+/// exist, or its code threw. `None` when `matcher` is no regex, nor a junction
+/// that may hold one.
+// Cost: O(1).
+pub(crate) fn regex_match_error(matcher: &Value) -> Option<RuntimeError> {
+    (matcher.is_regex_shape() || matches!(matcher.view(), ValueView::Junction { .. }))
+        .then(take_pending_regex_error)
+        .flatten()
+}
+
+/// `result`, or the error a match died with on the way to it: the matcher
+/// answers "no match" and parks the error, for the method that ran it to raise.
+// Cost: O(1).
+pub(crate) fn surface_regex_error<T>(result: Result<T, RuntimeError>) -> Result<T, RuntimeError> {
+    let value = result?;
+    match take_pending_regex_error() {
+        Some(error) => Err(error),
+        None => Ok(value),
+    }
+}
+
 /// [`take_pending_regex_error`], or else the error a grammar action
 /// raised at its subrule's reduction. Only the grammar-parse entry points
 /// read the latter: a match that went on afterwards runs more code (later

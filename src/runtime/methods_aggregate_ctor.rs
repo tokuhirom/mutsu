@@ -104,7 +104,7 @@ impl Interpreter {
                 // Populate the shaped array with data
                 let data_items = match data_val.view() {
                     ValueView::Array(items, ..) => items.to_vec(),
-                    ValueView::Seq(items) => items.to_vec(),
+ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => items.to_vec(),
                     ValueView::Slip(items) => items.to_vec(),
                     ValueView::Range(..)
                     | ValueView::RangeExcl(..)
@@ -128,6 +128,8 @@ impl Interpreter {
                             ValueView::Slip(inner) => flat.extend(inner.iter().cloned()),
                             ValueView::Array(..)
                             | ValueView::Seq(_)
+                            | ValueView::HyperSeq(_)
+                            | ValueView::RaceSeq(_)
                             | ValueView::Range(..)
                             | ValueView::RangeExcl(..)
                             | ValueView::RangeExclStart(..)
@@ -152,7 +154,7 @@ impl Interpreter {
                         .map(|item| match item.view() {
                             ValueView::Scalar(inner)
                                 if inner.is_range()
-                                    || matches!(inner.view(), ValueView::Seq(_)) =>
+                                    || inner.holds_seq_body() =>
                             {
                                 inner.clone()
                             }
@@ -160,6 +162,8 @@ impl Interpreter {
                         })
                         .map(|item| match item.view() {
                             ValueView::Seq(_)
+                            | ValueView::HyperSeq(_)
+                            | ValueView::RaceSeq(_)
                             | ValueView::Range(..)
                             | ValueView::RangeExcl(..)
                             | ValueView::RangeExclStart(..)
@@ -320,6 +324,8 @@ impl Interpreter {
                 | ValueView::RangeExclBoth(..)
                 | ValueView::GenericRange { .. }
                 | ValueView::Seq(_)
+                | ValueView::HyperSeq(_)
+                | ValueView::RaceSeq(_)
                 | ValueView::LazyList(_)
                     if base_class_name != "List" && !arg.is_item_seq() =>
                 {

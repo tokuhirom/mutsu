@@ -47,8 +47,25 @@ pub(super) static ROWS: &[MethodRow] = &[
     row!("Blob", Handler::Interp(blob_accepts)),
     row!("Buf", Handler::Interp(blob_accepts)),
     row!("Match", Handler::Narrow(match_accepts)),
+    // `Whatever` has no shape: `shapeless_row` finds the row by its owner.
+    MethodRow {
+        owner: "Whatever",
+        name: "ACCEPTS",
+        arity: 1,
+        handler: Handler::Narrow(whatever_accepts),
+        flags: RowFlags::ANY_ARGS
+            .or(RowFlags::OBJECT_ARGS)
+            .or(RowFlags::OWNER_ONLY),
+        named: &[],
+    },
     row!("Any", Handler::Narrow(any_accepts)),
 ];
+
+/// `Whatever.ACCEPTS`: `*` matches anything.
+// Cost: O(1).
+fn whatever_accepts(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    matches!(target.view(), ValueView::Whatever).then(|| Ok(Value::TRUE))
+}
 
 /// `Numeric.ACCEPTS`, `Str.ACCEPTS`, `List.ACCEPTS`, `Map.ACCEPTS`,
 /// `Date.ACCEPTS`, `DateTime.ACCEPTS`, `Seq.ACCEPTS` and `IO::Path.ACCEPTS`:

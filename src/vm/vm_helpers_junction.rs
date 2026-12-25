@@ -178,7 +178,7 @@ impl Interpreter {
         // precedence parser, which can tell a bare `*` from a parenthesized `(*)`
         // / a variable holding a Whatever — those reach here as a Whatever value
         // and must be True, not re-primed. So do NOT autoprime here; fall through
-        // to `vm_smart_match`, whose `pure_smart_match((_, Whatever)) => true`
+        // to `vm_try_smart_match`, whose `pure_smart_match((_, Whatever)) => true`
         // arm returns True.
         let is_regex = right.is_regex_shape();
         let closure_scope = self.install_regex_closure_scope(&right);

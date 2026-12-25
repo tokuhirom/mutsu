@@ -729,7 +729,7 @@ impl Interpreter {
         }
         crate::vm::vm_render_guards::metarole_render_failure(method, &target)?;
         if super::vm_render_guards::renders_itemized_raku(method, &target)
-            && let Some(rendered) = self.raku_repr_with_dispatch(&target)
+            && let Some(rendered) = self.raku_repr_with_dispatch(&target)?
         {
             self.stack.push(Value::str(rendered));
             return Ok(());
@@ -1123,27 +1123,11 @@ impl Interpreter {
             return Ok(());
         }
         // Convert HyperSeq/RaceSeq to List for method dispatch
-        if !crate::builtins::method_table::hyper_seq_answers_as_itself(method)
-            && target
-                .seq_body_of()
-                .is_some_and(|body| body.is_hyper_stage())
-        {
-            self.reify_map_grep_seq(&target)?;
-        }
+        self.run_hyper_stage_for(&target, method)?;
         let target = if target.is_lazy_match_value() {
             target
         } else {
-            match target.view() {
-                ValueView::HyperSeq(items) | ValueView::RaceSeq(items)
-                    if !crate::builtins::method_table::hyper_seq_answers_as_itself(method) =>
-                {
-                    Value::array_with_kind(
-                        crate::value::Value::array_arc(items.to_vec()),
-                        crate::value::ArrayKind::List,
-                    )
-                }
-                _ => target,
-            }
+            crate::builtins::method_table::hyper_seq_invocant(target, method)
         };
         // `.+WHAT` / `.*WHAT` on a MOP macro is refused by the parser
         // (ADR-22082 D3); a quoted or dynamic name is an ordinary method.

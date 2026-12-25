@@ -347,7 +347,9 @@ impl Interpreter {
             start,
             replacement_thunk,
         )?;
-        let outcome = self.run_subst_with_qq_thunks(&op, qq_thunks)?;
+        let outcome = crate::runtime::runtime_init::surface_regex_error(
+            self.run_subst_with_qq_thunks(&op, qq_thunks),
+        )?;
         if outcome.matched {
             self.write_subst_topic_checked(code, Value::str(outcome.text))?;
         }
@@ -411,13 +413,15 @@ impl Interpreter {
             let mut last_slash = Value::NIL;
             let result = self.subst_autothread(&op, qq_thunks, &topic, &mut last_slash);
             self.env_mut().insert("_".to_string(), topic.clone());
-            let result = result?;
+            let result = crate::runtime::runtime_init::surface_regex_error(result)?;
             self.env_mut().assign_match_var(last_slash.clone());
             self.publish_subst_capture_env(&last_slash);
             self.stack.push(result);
             return Ok(());
         }
-        let outcome = self.run_subst_with_qq_thunks(&op, qq_thunks)?;
+        let outcome = crate::runtime::runtime_init::surface_regex_error(
+            self.run_subst_with_qq_thunks(&op, qq_thunks),
+        )?;
         // S/// sets $/ to the match (without mutating $_) and yields the string.
         let slash = outcome.slash.clone();
         self.env_mut().assign_match_var(slash.clone());

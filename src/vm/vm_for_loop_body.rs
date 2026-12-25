@@ -1303,7 +1303,10 @@ impl Interpreter {
                 // the source-element writeback stays a no-op for read-only loops.
                 let item = match param_name.as_deref() {
                     Some(name)
-                        if !name.starts_with(['@', '%', '&', '\\']) && !spec.do_writeback =>
+                        if !name.starts_with(['@', '%', '&', '\\'])
+                            && !spec.do_writeback
+                            && !spec.param_sigilless
+                            && !spec.param_raw =>
                     {
                         Self::itemize_loop_param(name, item)
                     }

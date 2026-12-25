@@ -5737,6 +5737,14 @@ pub enum OpCode {
     /// `proto_decl_plans` or `token_decl_plans` (or a proto token). A class or
     /// role plan carrying the hoisted trait swallows its registration errors.
     RegisterDecl(u32),
+    /// Before the declaration of a type: push the env entry of the scalar
+    /// (`constants[i]`) the same package body declared under the type's name.
+    /// Stack: `[] → [entry]`.
+    PushScalarBesideType(u32),
+    /// After that declaration: put the entry back, which the type's short name
+    /// took over. Stack: `[entry] → []`, or `[entry, value] → [value]` for a
+    /// declaration that leaves a value (`enum`).
+    PopScalarBesideType { name_idx: u32, under_value: bool },
     /// Record the lexical capture of a `method` declared in a nested block of
     /// a package body (`Stmt::NestedMethodCapture`). Stack: `[closure] → []`.
     ///
@@ -6574,7 +6582,12 @@ impl CompiledDeclExpr {
     /// it). Whether the word names a type is the caller's question.
     // Cost: O(1).
     pub fn bare_word(&self) -> Option<crate::symbol::Symbol> {
-        match self.code.ops.as_slice() {
+        let ops = match self.code.ops.as_slice() {
+            // In a unit that imports, a note of what is imported comes first.
+            [OpCode::LexImportCall { .. }, rest @ ..] => rest,
+            ops => ops,
+        };
+        match ops {
             [OpCode::GetBareWord(idx, _)] | [OpCode::GetBareWord(idx, _), OpCode::SetTopic] => {
                 Some(self.code.const_sym(*idx))
             }

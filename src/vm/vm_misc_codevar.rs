@@ -830,10 +830,7 @@ impl Interpreter {
         // `$::('x') = 1, 2` is already parsed item-assignment (RHS is `1`), so a
         // list value here is a genuine `$::('x') = (1, 2)` and must be kept whole.
         let value = if sigil == "$" {
-            Self::itemize_scalar_store(
-                &name,
-                crate::vm::vm_var_assign_typed::normalize_scalar_assignment_value(raw_value),
-            )
+            Self::itemize_scalar_store(&name, raw_value)
         } else if matches!(sigil.as_str(), "@" | "%") {
             // A list assignment: into the container there is, else a new one.
             if let Some(existing) = self.get_env_with_main_alias(&store_name)

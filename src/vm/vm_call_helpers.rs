@@ -305,7 +305,7 @@ impl Interpreter {
     /// Data-driven from the per-type method tables (`builtin_type_method_names`,
     /// the same lists `.^methods`/`.^can` use) intersected with the type's MRO —
     /// NOT a hard-coded per-method count. Returns 1 for a user `Instance` (its
-    /// candidates come from `resolve_all_methods_with_owner`) or when only one
+    /// candidates come from the former per-level MRO walk) or when only one
     /// level (or none — caller keeps the single native result) defines it.
     pub(crate) fn builtin_mro_method_candidate_count(
         &mut self,

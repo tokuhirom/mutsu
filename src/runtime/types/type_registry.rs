@@ -734,7 +734,13 @@ impl Interpreter {
         // whole-map walks. See `Registry::has_lexical_type_key_for`: this is
         // the miss path, and it was 4.2% of a `JSON::Fast.from-json` parse for
         // 7,236 calls.
-        if !reg.has_lexical_type_key_for(qualified) {
+        let keys = reg.lexical_type_keys_for(qualified);
+        if keys.is_empty() {
+            return None;
+        }
+        // Outside the scope of a `my subset UInt`, whose binding the env
+        // probe above follows, the name is the core type's (#24157).
+        if Self::is_builtin_type(qualified) && keys.iter().all(|key| reg.subsets.contains_key(&**key)) {
             return None;
         }
         // The scan below reads the four type maps only, so its answer holds

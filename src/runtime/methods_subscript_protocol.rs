@@ -85,6 +85,42 @@ impl crate::runtime::Interpreter {
         }
         Some(removal_refused_failure(what, target))
     }
+
+    /// `Any`'s list methods on a built-in object that no row answers: they are
+    /// `self.list.METHOD`, and the `list` of an object that is no list is the
+    /// one item it is (`$*KERNEL.head`, `:($x).pairs`). `None` for any other
+    /// method, a value that is no object, and an invocant that is no `Any`.
+    // Cost: O(m) to decline, m = classes in the invocant's MRO, for those
+    // methods only; else the method's cost on a list of one element.
+    pub(crate) fn one_item_list_method(
+        &mut self,
+        target: &Value,
+        method: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        if !matches!(
+            method,
+            "list" | "head" | "tail" | "pairs" | "keys" | "kv" | "antipairs" | "Array" | "Slip"
+                | "flat" | "pick" | "roll" | "batch" | "combinations" | "permutations" | "cache"
+                | "end" | "minpairs" | "maxpairs" | "invert" | "pairup" | "reverse"
+        ) || !matches!(
+            target.view(),
+            ValueView::Instance { .. } | ValueView::Whatever | ValueView::HyperWhatever
+        )
+            || !crate::runtime::types::value_is_defined(target)
+            || !self
+                .classhow_mro_unhidden_names(target)
+                .iter()
+                .any(|class| class == "Any")
+        {
+            return None;
+        }
+        let list = Value::array(vec![target.clone()]);
+        if method == "list" {
+            return Some(Ok(list));
+        }
+        Some(self.call_method_with_values(list, method, args.to_vec()))
+    }
 }
 
 /// The `Failure` rakudo's `Any` answers for a removal from `target`.

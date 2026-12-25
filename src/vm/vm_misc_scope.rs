@@ -1308,7 +1308,11 @@ impl Interpreter {
             // package name. Restrict this to keys that look like a real
             // package identifier (uppercase ASCII start, not internal/
             // special variables like `_` or `__mutsu_*`).
-            if matches!(v.view(), ValueView::Package(_))
+            // A `my subset` under the name of a type that stays visible (a
+            // core or package type) is bound to its own storage name, and goes
+            // with the block (#24157).
+            if matches!(v.view(), ValueView::Package(target)
+                if !(block_declared.contains(&k) && target.with_str(|t| t.contains('\u{0}'))))
                 && !in_saved
                 && k.with_str(|s| s.chars().next().is_some_and(|c| c.is_ascii_uppercase()))
                 && !k.with_str(|s| lexical_class_names.iter().any(|n| n == s))
