@@ -213,11 +213,17 @@ impl Interpreter {
     /// `Routine.package`: the package the routine was declared in. A `&Pkg::name`
     /// handle's package is the one its name spells. A `Method` object built by
     /// `.^methods` for a multi's dispatcher records no package (Rakudo reports
-    /// a stub one).
-    // Cost: O(n), n = the handle's name length.
+    /// a stub one). A `sub` of a role body belongs to the role, also in the
+    /// scope one composition runs it in.
+    // Cost: O(n), n = the length of the package's or the handle's name.
     pub(crate) fn routine_package(&self, target: &Value) -> Option<Value> {
         match target.view() {
-            ValueView::Sub(data) => Some(Value::package(data.package)),
+            ValueView::Sub(data) => Some(Value::package(
+                crate::runtime::registration_role_composition_scope::role_of_composition_scope(
+                    data.package,
+                )
+                .unwrap_or(data.package),
+            )),
             ValueView::Routine { package, name, .. } => Some(Value::package(
                 crate::qualified::package_parent(name)
                     .filter(|_| crate::qualified::is_qualified(name))

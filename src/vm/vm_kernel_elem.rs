@@ -99,13 +99,18 @@ pub(super) fn local_read_unspoiled_for(code: &CompiledCode, idx: usize) -> bool 
 }
 
 /// Whether the core subscript answers a kernel's accesses: no user
-/// `postcircumfix:<[ ]>` (`positional`) or `postcircumfix:<{ }>`, no `rw`
+/// `postcircumfix:<[ ]>` that takes a plain array (`positional`; a kernel
+/// serves no other, `array_node_served`) or `postcircumfix:<{ }>`, no `rw`
 /// return context, no core-subscript re-entry.
 // Cost: O(1) (latch loads).
 pub(super) fn core_subscript_answers(interp: &Interpreter, positional: bool) -> bool {
     !(interp.dispatch.skip_postcircumfix_overload
         || interp.rw_return_context
-        || interp.user_subscript_routine_may_answer(positional))
+        || if positional {
+            !interp.core_subscripts_plain_arrays()
+        } else {
+            interp.user_subscript_routine_may_answer(false)
+        })
 }
 
 pub(super) use super::vm_kernel_elem_node::{array_node_served, with_plain_array_node};

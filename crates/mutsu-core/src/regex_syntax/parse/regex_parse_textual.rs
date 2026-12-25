@@ -247,7 +247,7 @@ impl RegexParser<'_> {
             }
         }
         // Check for named rule with parens containing code: <alpha(...)>
-        if crate::regex_syntax::ltm_split::contains_named_rule_call_with_args(s) {
+        if crate::regex_syntax::named_rule_call::contains_named_rule_call_with_args(s) {
             return true;
         }
         // Check for :my variable declaration

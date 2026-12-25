@@ -201,9 +201,29 @@ impl Interpreter {
     /// `None` for any other value, or when the lane's dynamic checks fail.
     // Cost: O(n), n = elements.
     pub(super) fn spec_array_decl(&self, run: &SpecRun<'_>, k: u8, v: &Value) -> Option<Value> {
+        let name = self.spec_array_decl_name(run, k)?;
+        let plain = |e: &Value| e.is_inert_scalar_store_payload() && !e.is_nil();
+        let items = match v.view() {
+            ValueView::Array(
+                gc,
+                crate::value::ArrayKind::Array | crate::value::ArrayKind::List,
+            ) if gc.iter().all(plain) => gc.iter().cloned().collect(),
+            _ if plain(v) => vec![v.clone()],
+            _ => return None,
+        };
+        let mut array = Value::real_array(items);
+        array.stamp_descriptor_name(name);
+        Some(array)
+    }
+
+    /// The name of the body's `my @` `k`, when its declaration's dynamic
+    /// checks (the declaration lane's) pass.
+    // Cost: O(1).
+    pub(super) fn spec_array_decl_name<'c>(&self, run: &SpecRun<'c>, k: u8) -> Option<&'c str> {
         let slot = *run.spec.local_slots.get(usize::from(k))? as usize;
-        let name = run.body.locals.get(slot)?;
-        let sym = run.body.locals_sym.get(slot).copied()?;
+        let body = run.body;
+        let name = body.locals.get(slot)?;
+        let sym = body.locals_sym.get(slot).copied()?;
         // `env_free_array_decl_slot`'s checks but the frame's own: this
         // declaration has no frame.
         let bits = run.body.env_free_decl_static(slot);
@@ -218,17 +238,6 @@ impl Interpreter {
         {
             return None;
         }
-        let plain = |e: &Value| e.is_inert_scalar_store_payload() && !e.is_nil();
-        let items = match v.view() {
-            ValueView::Array(
-                gc,
-                crate::value::ArrayKind::Array | crate::value::ArrayKind::List,
-            ) if gc.iter().all(plain) => gc.iter().cloned().collect(),
-            _ if plain(v) => vec![v.clone()],
-            _ => return None,
-        };
-        let mut array = Value::real_array(items);
-        array.stamp_descriptor_name(name);
-        Some(array)
+        Some(name)
     }
 }
