@@ -82,6 +82,12 @@ impl Interpreter {
     // Cost: a keyed stash read (`package_stash_symbol`; a whole build for a key
     // it does not answer) plus O(|name|) table writes.
     fn delete_stash_symbol(&mut self, package: &str, key: &str) -> Value {
+        if let Some(value) = self
+            .lexicals
+            .our_table_take_literal_member(&Self::normalize_stash_package(package), key)
+        {
+            return value.into_deref();
+        }
         self.materialize_all_pending();
         let found = match self.package_stash_symbol(package, key) {
             Some(found) => found,

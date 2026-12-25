@@ -962,6 +962,11 @@ impl Interpreter {
         // A hyper or race sequence is subscripted through its elements.
         if is_positional && self.stack.len() >= 2 {
             let at = self.stack.len() - 2;
+            let target = self.stack[at].descalarize();
+            if target.holds_seq_body() && !target.is_seq_value() {
+                let target = target.clone();
+                self.reify_hyper_stage(&target)?;
+            }
             if let Some(list) = crate::runtime::methods_hyper_seq_rows::hyper_seq_as_list(
                 self.stack[at].descalarize(),
             ) {

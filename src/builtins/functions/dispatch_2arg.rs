@@ -293,25 +293,10 @@ pub(crate) fn native_function_2arg(
             let result_i = ea * prod_i.sin();
             Some(Ok(Value::complex(result_r, result_i)))
         }
-        "round" => {
-            // Keep integer/rational rounding exact (e.g. `round(1000, 23.01)`
-            // == 989.43, not 989.4300000000001).
-            if let Some(exact) = crate::builtins::arith::exact_round_scaled(arg1, arg2) {
-                return Some(Ok(exact));
-            }
-            let x = runtime::to_float_value(arg1)?;
-            let scale = runtime::to_float_value(arg2)?;
-            // Raku-style rounding: (x + 0.5).floor()
-            fn raku_round_f64(x: f64) -> f64 {
-                (x + 0.5).floor()
-            }
-            if scale == 0.0 {
-                Some(Ok(Value::int(raku_round_f64(x) as i64)))
-            } else {
-                let factor = (1.0 / scale).abs();
-                Some(Ok(Value::num(raku_round_f64(x * factor) / factor)))
-            }
-        }
+        "round" => crate::builtins::method_table::scalars::cool_real::round_to(
+            arg1,
+            std::slice::from_ref(arg2),
+        ),
         "min" | "max" => {
             if is_extrema_named_pair(arg1) || is_extrema_named_pair(arg2) {
                 return None;

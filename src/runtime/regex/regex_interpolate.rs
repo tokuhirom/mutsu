@@ -635,19 +635,6 @@ impl Interpreter {
         out
     }
 
-    pub(super) fn restore_env_entries(&mut self, restore: HashMap<String, Option<Value>>) {
-        for (key, value) in restore {
-            match value {
-                Some(v) => {
-                    self.env.insert(key, v);
-                }
-                None => {
-                    self.env.remove(&key);
-                }
-            }
-        }
-    }
-
 
 
 }

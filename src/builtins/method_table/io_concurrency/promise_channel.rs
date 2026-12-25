@@ -323,6 +323,10 @@ fn channel_fail(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) ->
         .first()
         .cloned()
         .unwrap_or_else(|| Value::str_from("Died"));
+    // A closed channel stays as it is.
+    if !ch.can_send() {
+        return Some(Ok(Value::NIL));
+    }
     Some(i.channel_close(&ch, Some(reason)))
 }
 

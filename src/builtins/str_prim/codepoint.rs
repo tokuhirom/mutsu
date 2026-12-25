@@ -12,11 +12,19 @@ use crate::value::RuntimeError;
 /// The largest Unicode scalar value.
 const MAX_CODEPOINT: i64 = 0x10FFFF;
 
-/// The `X::InvalidCodepoint` error for a surrogate, in the typed-message
-/// convention (`code` is derived from the text).
+/// An `X::InvalidCodepoint` for `code`.
+// Cost: O(1).
+fn invalid_codepoint(code: i64, message: String) -> RuntimeError {
+    let mut attrs = crate::value::ValueMap::default();
+    attrs.insert("code".to_string(), crate::value::Value::int(code));
+    attrs.insert("message".to_string(), crate::value::Value::str(message));
+    RuntimeError::typed("X::InvalidCodepoint", attrs)
+}
+
+/// The `X::InvalidCodepoint` error for a surrogate.
 // Cost: O(1).
 pub(crate) fn surrogate_error(code: i64) -> RuntimeError {
-    RuntimeError::new(format!("X::InvalidCodepoint: {}", surrogate_message(code)))
+    invalid_codepoint(code, surrogate_message(code))
 }
 
 /// The scalar value `Uni.new` accepts for `code`: a surrogate or a value
@@ -26,10 +34,14 @@ pub(crate) fn uni_char(code: i64) -> Result<char, RuntimeError> {
     if is_surrogate(code) {
         return Err(surrogate_error(code));
     }
-    if !(0..=MAX_CODEPOINT).contains(&code) {
-        return Err(RuntimeError::new(format!(
-            "X::InvalidCodepoint: Invalid codepoint {code}; must not exceed 0x10ffff (1114111)"
-        )));
+    if code < 0 {
+        return Err(surrogate_error(code));
+    }
+    if code > MAX_CODEPOINT {
+        return Err(invalid_codepoint(
+            code,
+            format!("Invalid codepoint {code}; must not exceed 0x10ffff (1114111)"),
+        ));
     }
     char::from_u32(code as u32).ok_or_else(|| surrogate_error(code))
 }

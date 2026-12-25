@@ -196,6 +196,10 @@ impl Interpreter {
         {
             return Err(err);
         }
+        // A bare `Supply` is walked through its iterator, the values it emits.
+        if crate::builtins::method_table::receiver_step::is_supply(&iterable) {
+            iterable = self.try_compiled_method_or_interpret(iterable, "list", vec![])?;
+        }
         // A `$`-held `Seq` (an `ItemSeq`/`ItemList` handle: `$s.item`, a
         // routine handing back its `$s`, an element) is one item, as an
         // itemized `List` is (ADR-21448 D4).
@@ -544,6 +548,7 @@ impl Interpreter {
         } else if let Some(cells) = array_subclass_element_cells(&iterable) {
             cells
         } else {
+            self.reify_hyper_stage(&iterable)?;
             runtime::value_to_list(&iterable)
         };
         // When autothread_junctions is set (parameter typed as Any or more

@@ -113,6 +113,8 @@ impl Interpreter {
         arg_sources_idx: Option<u32>,
     ) -> Result<(), RuntimeError> {
         crate::vm::vm_stats::record_method_dispatch();
+        // Read before anything below can make another call.
+        let bare_slurpy = self.dispatch.call_site_bare_args;
         let start = self.stack.len() - arity;
         let raw_args: Vec<Value> = self.stack.drain(start..).collect();
         // ADR-0054 S3: spread only the `|EXPR` positions.
@@ -130,8 +132,10 @@ impl Interpreter {
         call_args.extend(args);
         let site = super::vm_closure_dispatch::TopicArgSite {
             written_call: true,
+            bare_slurpy,
             ..Default::default()
         };
+        self.dispatch.call_site_bare_args = bare_slurpy;
         let result = self.vm_call_on_value_at(callable, call_args, None, site)?;
         match modifier_idx.map(|idx| crate::vm::vm_value_helpers::const_str(code, idx)) {
             Some("+") | Some("*") => self.stack.push(Value::array(vec![result])),
@@ -1359,6 +1363,13 @@ impl Interpreter {
             return Ok(());
         }
         // Convert HyperSeq/RaceSeq to List for remaining method dispatch
+        if !crate::builtins::method_table::hyper_seq_answers_as_itself(method)
+            && target
+                .seq_body_of()
+                .is_some_and(|body| body.is_hyper_stage())
+        {
+            self.reify_map_grep_seq(&target)?;
+        }
         let target = match target.view() {
             ValueView::HyperSeq(items) | ValueView::RaceSeq(items)
                 if !crate::builtins::method_table::hyper_seq_answers_as_itself(method) =>

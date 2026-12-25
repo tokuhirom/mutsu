@@ -180,6 +180,16 @@ pub(crate) fn round_to(target: &Value, args: &[Value]) -> Option<Result<Value, R
         _ => return None,
     };
     let scale = real_part(scale_val)?;
+    if scale == 0.0 {
+        let exact =
+            |value: &Value| !matches!(value.view(), ValueView::Num(_) | ValueView::Complex(..));
+        let numerator = match exact_target.view() {
+            ValueView::Complex(re, _) => Some(Value::num(re)),
+            _ if exact(exact_target) && exact(scale_val) => None,
+            _ => Some(exact_target.clone()),
+        };
+        return Some(Err(RuntimeError::round_by_zero(numerator)));
+    }
     // A `Complex` receiver always answers a `Complex`.
     if let ValueView::Complex(re, im) = exact_target.view() {
         return Some(Ok(Value::complex(
@@ -241,9 +251,6 @@ fn raku_round(v: f64) -> f64 {
 /// yields `k / 10` (the nearest double) instead of `k * 0.1`, which carries
 /// float noise (`-39 * 0.1` is `-3.9000000000000004`).
 fn round_real(x: f64, scale: f64, scale_val: &Value) -> f64 {
-    if scale == 0.0 {
-        return raku_round(x);
-    }
     let k = raku_round(x / scale);
     match scale_val.view() {
         ValueView::Rat(n, d) | ValueView::FatRat(n, d) if d != 0 => k * n as f64 / d as f64,

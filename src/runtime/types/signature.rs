@@ -1090,6 +1090,9 @@ fn bind_sub_param_name(interpreter: &mut Interpreter, name: &str, value: Value) 
         } else {
             value
         }
+    } else if name == "_" {
+        // A `$_` written here is a parameter as any other (#24172).
+        Interpreter::itemize_scalar_store_value(value)
     } else {
         value
     };

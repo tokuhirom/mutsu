@@ -71,6 +71,9 @@ impl Interpreter {
         target_val: &Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        if let Some(failure) = Self::unknown_open_mode(args) {
+            return Ok(failure);
+        }
         let target = crate::runtime::native_io::io_handle::io_handle_attrs(target_val);
         // A handle already bound to a standard stream has no filesystem
         // path to reopen: its `path` attribute is the sentinel name

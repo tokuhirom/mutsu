@@ -111,6 +111,7 @@ pub(crate) use ctors_mop::attribute::attribute_package;
 pub(crate) use ctors_mop::identity_where;
 pub(crate) use instances::archetypes::shared_how as shared_how_archetypes;
 pub(crate) use instances::hyper_seq::answers_as_itself as hyper_seq_answers_as_itself;
+pub(crate) use instances::hyper_seq::declares as hyper_seq_declares;
 pub(crate) use instances::hyper_seq::owners_of as hyper_seq_owners_of;
 #[cfg(test)]
 pub(crate) use instances::instant::sample as instances_sample;
@@ -140,6 +141,7 @@ pub(crate) use scalars::{
 };
 pub(crate) use table::mixin_role_owners_of;
 
+pub(crate) use collections::accepts::pair_matcher_hint;
 pub(crate) use collections::accepts_open::accepts_by_smartmatch;
 pub(crate) use collections::map::hash_element_pairs;
 pub(crate) use ctors_mop::{ENUM_HOW_OWNERS, MOP_OWNERS, is_constructor_name, mop_declares};

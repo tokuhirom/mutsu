@@ -86,6 +86,7 @@ mod readonly_set;
 mod refused_parents;
 pub(crate) mod role_ancestor_rules;
 pub(crate) mod role_body_direct_decls;
+mod role_concretizations;
 mod rw_writeback_slots;
 pub(crate) mod setting_subs;
 mod shadowed_body_lexicals;
@@ -2957,7 +2958,7 @@ mod tests {
         let program = format!("use lib '{}'; use Bad;", dir.to_string_lossy());
         let err = interp.run(&program).unwrap_err();
         assert!(err.message.contains("Failed to parse module 'Bad'"));
-        assert!(err.message.contains("parse error"));
+        assert!(err.message.contains("Missing block"));
 
         let _ = fs::remove_file(mod_path);
         let _ = fs::remove_dir(dir);

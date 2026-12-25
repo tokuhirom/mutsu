@@ -847,7 +847,10 @@ impl Interpreter {
         // to the head, ahead of the lexicals they use. Its verdict is
         // reported with the other CHECK-time ones below.
         let forward_vars = Self::check_scope_variables(&body_main, false)
-            .and_then(|()| self.check_routine_forward_vars(&body_main));
+            .and_then(|()| self.check_routine_forward_vars(&body_main))
+            .map_err(|err| {
+                super::system_eval_vars::place_undeclared_variable(err, Some(&preprocessed))
+            });
         let prologue_len = crate::runtime::phasers::reorder_phasers(&mut body_main);
         // The plain declarations an ENTER may assign go ahead of it, but stay
         // behind the types of the prologue, which may type them.
@@ -1897,6 +1900,25 @@ fn stmt_tail_is_fresh_rvalue(stmt: &Stmt) -> bool {
         // A bare block's value is its own last statement's value.
         Stmt::Block(body) | crate::ast::sequence!(body) => {
             tail_stmt_sinks_fresh_rvalue(body)
+        }
+        Stmt::Given { body, .. } => tail_stmt_sinks_fresh_rvalue(body),
+        // The value is that of the branch that ran, whichever it was.
+        Stmt::If {
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            let branches = [then_branch, else_branch];
+            branches
+                .iter()
+                .any(|branch| tail_stmt_sinks_fresh_rvalue(branch))
+                && branches.iter().all(|branch| {
+                    crate::ast::last_value_stmt(branch, crate::ast::TailSkip::MarkersAndPhasers)
+                        .is_none_or(|tail| {
+                            stmt_tail_is_fresh_rvalue(tail)
+                                || matches!(tail, Stmt::Expr(crate::ast::Expr::Literal(_)))
+                        })
+                })
         }
         _ => false,
     }

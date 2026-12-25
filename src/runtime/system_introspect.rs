@@ -80,7 +80,7 @@ impl Interpreter {
         let code = entry
             .code
             .as_ref()
-            .filter(|frame| !self.frame_code_is_other_multi_body(frame, entry))
+            .filter(|frame| !self.frame_code_is_another_routines(frame, entry))
             .map(|frame| self.code_frame_value(frame))
             .unwrap_or_else(|| self.routine_frame_code(entry));
         let env = self.caller_entry_env(entry);
@@ -153,20 +153,43 @@ impl Interpreter {
         std::borrow::Cow::Owned(out)
     }
 
-    /// Whether `frame` is a lazy frame of a multi whose compiled body is not
+    /// The definition of the frame-lexical routine (ADR-0113) `entry` stands
+    /// for: one a block declares, which no name in the registry answers.
+    // Cost: O(l), l = frame-lexical routines this interpreter has derived.
+    fn frame_lexical_code(
+        &self,
+        entry: &CallFrameEntry,
+    ) -> Option<&std::sync::Arc<crate::ast::FunctionDef>> {
+        let frame = entry.routine.filter(|f| f.code != 0 && !f.is_block)?;
+        self.lexicals
+            .frame_lexical_routines
+            .values()
+            .find(|target| {
+                target.name == frame.name
+                    && std::sync::Arc::as_ptr(&target.cf.code) as usize == frame.code
+            })?
+            .def
+            .as_ref()
+    }
+
+    /// Whether `frame` is not the code of the entry's routine: that routine ran
+    /// without a code frame of its own and `frame` belongs to one around it, or
+    /// `frame` is a lazy frame of a multi whose compiled body is not
     /// the one the entry's routine ran: a candidate dispatched from a proto
     /// with a block body runs inside the proto's code frame, so that frame
     /// names the proto while the routine record names the candidate. The
     /// routine record wins (#21662).
     // Cost: O(1) unless the frame is a lazy routine frame of a multi.
-    fn frame_code_is_other_multi_body(&self, frame: &CodeFrame, entry: &CallFrameEntry) -> bool {
+    fn frame_code_is_another_routines(&self, frame: &CodeFrame, entry: &CallFrameEntry) -> bool {
         let (CodeFrame::Lazy(l), Some(f)) = (frame, entry.routine) else {
             return false;
         };
+        // Not every call path pushes a code frame, so the innermost one can
+        // belong to a routine further out.
         f.code != 0
-            && f.name == l.name
+            && !f.is_block
             && std::sync::Arc::as_ptr(&l.cf.code) as usize != f.code
-            && self.has_multi_candidates_unindexed(l.name.as_str())
+            && (l.name != f.name || self.has_multi_candidates_unindexed(l.name.as_str()))
     }
 
     /// `callframe_stack` with each light-call stub (ADR-7565) rebuilt into the
@@ -246,6 +269,17 @@ impl Interpreter {
                 );
             }
         };
+        if let Some(def) = self.frame_lexical_code(entry) {
+            let value = self.sub_value_from_function_def((**def).clone());
+            if let ValueView::Sub(data) = value.view() {
+                // It closes over the scopes around the frame, not over those
+                // of the code that asks.
+                let mut data = (**data).clone();
+                data.env = self.caller_entry_env(entry).flattened();
+                return Value::sub_value(crate::gc::Gc::new(data));
+            }
+            return value;
+        }
         // The registered routine of that name, when it is one with a body: a
         // frame reached through a frameless call path still names a routine
         // its caller can call (`callframe(1).code()(...)`, Self::Recursion).

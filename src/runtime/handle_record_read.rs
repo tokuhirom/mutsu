@@ -48,7 +48,7 @@ pub(super) fn read_file_record(
     if !regular || separators.iter().any(Vec::is_empty) {
         return read_record_bytes(file, separators, chomp, unit);
     }
-    let failed = |err| super::exit_aware_read::read_error(err, "Failed to read");
+    let failed = |err| super::exit_aware_read::read_error(err, "Reading from filehandle failed");
     let mut buffer = Vec::new();
     loop {
         let have = buffer.len();

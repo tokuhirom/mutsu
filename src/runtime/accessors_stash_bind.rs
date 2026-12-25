@@ -12,6 +12,14 @@ impl Interpreter {
     // copy-on-write.
     pub(crate) fn bind_package_stash_entry(&mut self, package: &str, raw_key: &str, binding: &Value) {
         let binding = binding.clone();
+        if crate::qualified::is_literal_stash_key(raw_key) {
+            self.lexicals.our_table_set_literal_member(
+                &Self::normalize_stash_package(package),
+                raw_key,
+                binding,
+            );
+            return;
+        }
         {
             let package = Self::normalize_stash_package(package);
             let (sigil, bare) = match raw_key.chars().next() {

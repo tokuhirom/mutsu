@@ -1123,6 +1123,13 @@ impl Interpreter {
             return Ok(());
         }
         // Convert HyperSeq/RaceSeq to List for method dispatch
+        if !crate::builtins::method_table::hyper_seq_answers_as_itself(method)
+            && target
+                .seq_body_of()
+                .is_some_and(|body| body.is_hyper_stage())
+        {
+            self.reify_map_grep_seq(&target)?;
+        }
         let target = if target.is_lazy_match_value() {
             target
         } else {
