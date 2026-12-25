@@ -237,6 +237,7 @@ impl Interpreter {
                 // A cell minted for a caller variable that never had one tells
                 // an integer atomic that the variable was untyped (#12007).
                 self.mark_fresh_cell_declared_untyped(&cell, source);
+                self.carry_caller_default(&cell, source);
                 *self.locals.absolute_slot_mut(index) = cell.clone();
                 // A mirrored local's env copy becomes the same cell, so the
                 // caller's by-name readers (a bare block's exit, a closure
@@ -249,6 +250,17 @@ impl Interpreter {
                 }
                 Some(cell)
             }
+        }
+    }
+
+    /// Put the `is default(...)` of the caller's scalar `source` on the cell
+    /// just made for it, so a `Nil` the callee stores decays to it.
+    // Cost: O(1) expected.
+    pub(crate) fn carry_caller_default(&self, cell: &Value, source: &str) {
+        if let ValueView::ContainerRef(held) = cell.view()
+            && let Some(default) = self.caller_var_default(source)
+        {
+            held.set_default(default);
         }
     }
 

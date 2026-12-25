@@ -56,8 +56,7 @@ pub(super) fn kernels_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     crate::jit_flag::jit_enabled()
         && *ENABLED.get_or_init(|| {
-            !crate::opcode::frame_needs::full_frames()
-                && !matches!(std::env::var("MUTSU_KERNEL").ok().as_deref(), Some(v)
+            !matches!(std::env::var("MUTSU_KERNEL").ok().as_deref(), Some(v)
                 if v == "0" || v.eq_ignore_ascii_case("off"))
         })
         && !crate::vm::vm_poll::profiler_armed()
@@ -167,7 +166,7 @@ impl Interpreter {
         eager: bool,
     ) -> Option<crate::opcode::kernel_slot::KernelInfo> {
         use std::sync::atomic::Ordering::Relaxed;
-        if !kernels_enabled() {
+        if !kernels_enabled() || crate::opcode::frame_needs::full_frames() {
             return None;
         }
         let slot = &cf.code.jit.kernel;

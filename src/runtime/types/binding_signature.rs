@@ -3203,6 +3203,7 @@ impl Interpreter {
                                         if fresh {
                                             let root = self.resolve_alias_root(&src);
                                             self.mark_fresh_cell_declared_untyped(&cell, &root);
+self.carry_caller_default(&cell, &root);
                                         }
                                         self.env.insert(src, cell.clone());
                                         cell
@@ -3656,9 +3657,18 @@ impl Interpreter {
                     // A coercion-typed parameter (`Num() \y`) binds the coerced
                     // value, a fresh one rather than the caller's container, so
                     // there is no variable to alias.
+                    // So is a read-only `for` topic over plain values, handed
+                    // over bare by its `WrapVarRef` site (see the `is rw`
+                    // refusal below).
+                    let arg_is_readonly_topic = caller_topic_readonly
+                        && !arg_is_container_ref
+                        && arg_source_name.as_deref() == Some("_")
+                        && !args[positional_idx].is_varref()
+                        && !args[positional_idx].is_proxy_value();
                     let implicit_raw_veto = is_raw
                         && !pd.traits.iter().any(|t| t == "raw")
-                        && ((!arg_is_container_ref
+                        && (arg_is_readonly_topic
+                            || (!arg_is_container_ref
                             && !arg_is_multidim_slice
                             && !args[positional_idx].is_proxy_value()
                             && arg_source_name.is_none())
@@ -4498,6 +4508,11 @@ impl Interpreter {
                     }
                     // Wrap native integer values for sub parameter binding (overflow wrapping)
                     if let Some(constraint) = &pd.type_constraint {
+                        if let Some(refused) =
+                            self.types.native_store_unbox_refusal(constraint, &value)
+                        {
+                            return Err(refused);
+                        }
                         value = wrap_native_int_for_binding(self, constraint, value)?;
                     }
                     // Untyped routine $ parameters default to Any, which
@@ -4810,6 +4825,7 @@ impl Interpreter {
                                         if fresh {
                                             let root = self.resolve_alias_root(&cell_key);
                                             self.mark_fresh_cell_declared_untyped(&cell, &root);
+self.carry_caller_default(&cell, &root);
                                         }
                                         self.env.insert(cell_key, cell.clone());
                                         cell

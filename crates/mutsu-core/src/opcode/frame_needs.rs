@@ -179,7 +179,7 @@ impl FrameNeedsMemo {
 
 /// `MUTSU_CALL_FRAME=full` (ADR-23784 D6): every call of a routine binds and
 /// runs with all the steps of the general frame, so `t/` run with it and
-/// without it compares the short paths with the general one. Kernels, the
+/// without it compares the short paths with the general one. Routine kernels, the
 /// specializing tier and TRIR bodies, which run a call without that frame, are
 /// off with it. Methods and closures have call paths of their own and are not
 /// covered.
