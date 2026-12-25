@@ -44,6 +44,7 @@ mod run_prelude_repository_role;
 mod run_prelude_array_typed;
 mod run_prelude_iterator;
 mod run_prelude_precomp;
+mod run_prelude_scheduler;
 mod run_prelude_tappable;
 mod run_prelude_awaitable_handle;
 mod run_prelude_deparse;

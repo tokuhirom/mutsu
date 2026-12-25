@@ -22,6 +22,7 @@ pub(crate) const REPO_SUBCLASS: &str = "__mutsu_repo_subclass";
 const INSTALLATION: &[&str] = &["CompUnit::Repository::Installation"];
 const FILE_SYSTEM: &[&str] = &["CompUnit::Repository::FileSystem"];
 
+const DATAGRAM: &[&str] = &["IO::Socket::Async::Datagram"];
 const PROC_ASYNC: &[&str] = &["Proc::Async"];
 const SUPPLIER: &[&str] = &["Supplier"];
 /// `IterationBuffer`'s owners, also answered for an instance of a P6opaque
@@ -52,6 +53,7 @@ pub(crate) fn owners_of(target: &Value) -> Option<&'static [&'static str]> {
         "Proc::Async" => return Some(PROC_ASYNC),
         "Supplier" | "Supplier::Preserving" => return Some(SUPPLIER),
         "IterationBuffer" => return Some(ITERATION_BUFFER),
+        "IO::Socket::Async::Datagram" => return Some(DATAGRAM),
         _ => {}
     }
     let attributes = attributes.as_map();

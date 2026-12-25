@@ -96,6 +96,9 @@ impl Interpreter {
         // `Sub`/`Block`/`Method`/... has no `.Numeric` candidate at all
         // (#9791).
         crate::runtime::require_numeric_candidate(&val)?;
+        if let Some(err) = self.failure_to_runtime_error_if_unhandled(&val) {
+            return Err(err);
+        }
         let is_range_instance = if let ValueView::Instance { class_name, .. } = val.view() {
             self.types
                 .class_mro(class_name.as_str())
@@ -133,6 +136,10 @@ impl Interpreter {
                         && !self.type_matches_value("Cool", &val)
                         && !self.type_matches_value("Numeric", &val) =>
                 {
+                    return Err(err);
+                }
+                // A `Failure` throws when it is numified.
+                Err(err) if crate::value::failure_class::is_failure_value(&val) => {
                     return Err(err);
                 }
                 // A `Range` subclass has `Range.Numeric` (its element count),
@@ -314,6 +321,10 @@ impl Interpreter {
         // Stringifying an unhandled Failure throws
         if let Some(err) = self.failure_to_runtime_error_if_unhandled(&val) {
             return Err(err);
+        }
+        if let Some(text) = crate::builtins::method_table::failure::handled_text(&val) {
+            self.stack.push(text);
+            return Ok(());
         }
         // A `Seq` whose source has not been pulled yet (`IO::Handle.lines`,
         // `Seq.new($iterator)`) reaches prefix `~` without going through method
@@ -599,11 +610,15 @@ impl Interpreter {
     /// A Range endpoint that is a user subclass or role mixin of a
     /// Positional or Associative (`class A is Array`, `[1, 2] but R`) numifies
     /// to its element count, as the built-in containers do (`^$a`, `0..$a`).
+    /// An unhandled Failure throws.
     // Cost: O(1) for any other value; a type check for an Instance/Mixin.
     pub(super) fn numify_container_endpoint(
         &mut self,
         value: Value,
     ) -> Result<Value, RuntimeError> {
+        if let Some(err) = self.failure_to_runtime_error_if_unhandled(&value) {
+            return Err(err);
+        }
         // A List that has not run yet counts; a `Seq` is no endpoint.
         if value.is_seq_value()
             && matches!(value.view(), ValueView::Seq(body) if matches!(
@@ -643,8 +658,11 @@ impl Interpreter {
         // The bound is read by value: a `Proxy` (an element of a native
         // `CArray`) is FETCHed first, as `prefix:<+>` does.
         let bound = loan_env!(self, auto_fetch_proxy(&bound))?;
+        Self::unhandled_failure_error(&bound)?;
         let bound = self.seq_operand_count(bound)?;
         let bound = self.numify_container_endpoint(bound)?;
+        // `(^<3>).max` is the `IntStr`, as that of `0 ..^ <3>` is.
+        let written = bound.as_allomorph();
         let value = crate::vm::vm_misc_typed_range::scalarize_range_endpoint(bound);
         // An object doing `Real` stays the endpoint (`(^$l).raku` is
         // `0..^EC.new(...)`); iteration reads its `.Bridge` (#20783).
@@ -669,7 +687,14 @@ impl Interpreter {
             return Err(err);
         }
         let result = if let Some(i) = numeric.as_int() {
-            crate::builtins::arith::range::int_range(0, i, false, true)
+            match written {
+                Some(written) => Value::range_with_written_ends(
+                    (Value::int(0), numeric),
+                    (false, true),
+                    (Value::int(0), written),
+                ),
+                None => crate::builtins::arith::range::int_range(0, i, false, true),
+            }
         } else if matches!(
             numeric.view(),
             ValueView::Num(_)

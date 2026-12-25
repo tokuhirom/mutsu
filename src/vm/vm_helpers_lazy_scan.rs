@@ -156,7 +156,7 @@ impl Interpreter {
         };
 
         // Read current state under lock, then release before calling reduction methods
-        let (base_op, negate, source, mut acc, already, cached_len) = {
+        let (base_op, callable, negate, source, mut acc, already, cached_len) = {
             let spec = scan_mutex.lock().unwrap();
             let cache_guard = list.cache.lock().unwrap();
             let cached_len = cache_guard.as_ref().map_or(0, |v| v.len());
@@ -165,6 +165,7 @@ impl Interpreter {
             }
             (
                 spec.op.clone(),
+                spec.callable.clone(),
                 spec.negate,
                 spec.source.clone(),
                 spec.accumulator.clone(),
@@ -173,7 +174,7 @@ impl Interpreter {
             )
         };
 
-        let callable = self.reduction_callable_for_op(&base_op, None);
+        let callable = callable.or_else(|| self.reduction_callable_for_op(&base_op, None));
         let remaining = needed - cached_len;
         // The source position runs ahead of the cache by however many elements
         // a front mutation of a lazy `@`-array removed (or behind by however

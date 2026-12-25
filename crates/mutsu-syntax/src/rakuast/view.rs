@@ -988,6 +988,7 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
             is_my,
             base_type,
             roles,
+            custom_traits,
             complaint,
             spans,
             ..
@@ -1019,11 +1020,8 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
                 *is_export || !export_tags.is_empty(),
                 export_tags,
             );
-            let mut traits =
-                super::trait_order::enum_traits(names, roles, export, spans.as_deref())?;
-            if let Some(block) = complaint {
-                traits.push(super::will_trait::complain_node(names, block)?);
-            }
+            let written = super::trait_order::EnumClauses(roles, custom_traits, complaint);
+            let traits = super::trait_order::enum_traits(names, written, export, spans)?;
             if !traits.is_empty() {
                 fields.push(RakuAstField {
                     name: Some("traits"),
@@ -2259,9 +2257,8 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
                 })
             }
             Spelling::LabelTerm(name) => {
-                let Some(value) = written_literal(&spelled.expr) else {
-                    return Err(unsupported("label spelling without a label value"));
-                };
+                let value = written_literal(&spelled.expr)
+                    .ok_or_else(|| unsupported("label spelling without a label value"))?;
                 Ok(RakuAstNode {
                     origin: Default::default(),
                     class: RakuAstClass::TermName,
@@ -2279,6 +2276,7 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
             Spelling::BracketTraitArgument
             | Spelling::AttributeCallAssign
             | Spelling::ParenSections(_)
+            | Spelling::OnlyEmptyStatements(_)
             | Spelling::WrittenNil => view_expr(names, &spelled.expr),
             Spelling::Heredoc { stop, body } => heredoc_node(names, &spelled.expr, stop, *body),
             Spelling::EmptyStatement => Ok(super::spelled_nodes::statement_empty()),

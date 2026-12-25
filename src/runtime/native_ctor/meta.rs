@@ -92,7 +92,8 @@ impl Interpreter {
                     let head = crate::vm::setting_frame(
                         "new",
                         Value::str("SETTING::src/core.c/Backtrace.rakumod".to_string()),
-                        Value::int(96),
+                        // The candidate without an argument, or the one with an offset.
+                        Value::int(if args.is_empty() { 95 } else { 98 }),
                     );
                     // It is `Backtrace`'s own method: a caller-package walk
                     // (`$frame.code.package`) skips it rather than reading

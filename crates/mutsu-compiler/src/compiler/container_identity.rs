@@ -27,26 +27,100 @@ fn setting_routine(operand: &Expr) -> Option<Expr> {
 }
 
 /// The scalar that `operand` binds or assigns: `e` for `(my $e := X)`,
-/// `(my $e = X)`, `($e := X)` and `($e = X)`. Not the term `(my \\e := X)`,
-/// which has no container of its own: the value it is bound to is compared.
-// Cost: O(1).
-fn stored_scalar(operand: &Expr) -> Option<&str> {
+/// `(my $e = X)`, `($e := X)` and `($e = X)`, and the term of
+/// `(my \\e := X)`.
+// Cost: O(l), l = the length of the name.
+fn stored_scalar(operand: &Expr) -> Option<Expr> {
     let name = match operand.peel_parens() {
         Expr::AssignExpr { name, .. } => name,
         Expr::DoStmt(stmt) => match stmt.as_ref() {
-            Stmt::VarDecl { name, marks, .. } if marks.term == TermMark::No => name,
+            Stmt::VarDecl { name, marks, .. } => return declared(name, marks.term),
             Stmt::BindGroup(group) => match &group[..] {
-                [Stmt::VarDecl { name, marks, .. }] if marks.term == TermMark::No => name,
+                [Stmt::VarDecl { name, marks, .. }] => return declared(name, marks.term),
                 _ => return None,
             },
             _ => return None,
         },
         _ => return None,
     };
-    (!name.starts_with(['@', '%', '&', '\\'])).then_some(name)
+    declared(name, TermMark::No)
+}
+
+/// The read of the scalar or term that a declaration of `name` makes.
+// Cost: O(l), l = the length of the name.
+fn declared(name: &str, term: TermMark) -> Option<Expr> {
+    if term != TermMark::No {
+        let bare = crate::term_names::term_spelling(name).unwrap_or(name);
+        return Some(Expr::BareWord(bare.to_string()));
+    }
+    (!name.starts_with(['@', '%', '&', '\\'])).then(|| Expr::Var(name.to_string()))
+}
+
+/// `X.AT-POS(i)` / `X.AT-KEY(k)` spelled as the subscript that calls it.
+// Cost: O(n), n = AST nodes of the operand.
+fn called_subscript(operand: &Expr) -> Option<Expr> {
+    let Expr::MethodCall {
+        target,
+        name,
+        args,
+        modifier: None,
+        quoted: false,
+        ..
+    } = operand.peel_parens()
+    else {
+        return None;
+    };
+    let is_positional = *name == crate::sym!("AT-POS");
+    let [index] = &args[..] else { return None };
+    (is_positional || *name == crate::sym!("AT-KEY")).then(|| Expr::Index {
+        target: target.clone(),
+        index: Box::new(index.clone()),
+        is_positional,
+        spelling: Default::default(),
+    })
 }
 
 impl Compiler {
+    /// Whether `operand` is a subscript, whose container is an element's.
+    // Cost: O(1).
+    fn is_element(operand: &Expr) -> bool {
+        matches!(
+            operand.peel_parens(),
+            Expr::Index { .. } | Expr::MultiDimIndex { .. }
+        )
+    }
+
+    /// Whether [`Self::compile_identity_variable`] can compile `operand`.
+    // Cost: O(l), l = the length of the name.
+    fn is_identity_variable(&self, operand: &Expr) -> bool {
+        match operand.peel_parens() {
+            Expr::Var(_) => self.container_eq_decont_name(operand).is_some(),
+            Expr::BareWord(name) => self.names_sigilless_binding(name),
+            _ => self.container_eq_var_slot(operand).is_some(),
+        }
+    }
+
+    /// Push what the variable `operand` holds or is bound to, with its
+    /// container kept.
+    // Cost: O(l), l = the length of the name.
+    fn compile_identity_variable(&mut self, operand: &Expr) {
+        // A term may denote a bare value, which `WrapVarRef` tells apart.
+        if !matches!(operand.peel_parens(), Expr::BareWord(_))
+            && let Some(slot) = self.container_eq_var_slot(operand)
+        {
+            self.code.emit(OpCode::GetLocalRaw(slot));
+            return;
+        }
+        self.compile_expr(operand);
+        // A variable of an enclosing scope: its cell.
+        if !self.emit_outer_entry_cell()
+            && let Some(name) = self.container_eq_decont_name(operand)
+        {
+            self.emit_wrap_var_ref(&name);
+            self.code.emit(OpCode::CaptureRwArgCell);
+        }
+    }
+
     /// Push whether `left` and `right` are the same container or object, as
     /// a Bool.
     // Cost: O(1) at compile time per operand shape; the emitted opcode's cost
@@ -54,12 +128,22 @@ impl Compiler {
     pub(super) fn compile_container_identity(&mut self, left: &Expr, right: &Expr) {
         // `(my $e := @b[1]) =:= @b[1]`: store first, then ask about the variable,
         // which knows its container; the value of the expression does not.
-        let stored = stored_scalar(left).map(|name| Expr::Var(name.to_string()));
-        if stored.is_some() {
-            self.compile_expr(left);
-            self.code.emit(OpCode::Pop);
+        // The right one is stored first only if nothing on the left can tell.
+        let (stored_left, stored_right) = (stored_scalar(left), stored_scalar(right));
+        let stored_right = stored_right.filter(|_| {
+            stored_left.is_some()
+                || Self::xx_lhs_is_pure_value(left)
+                || matches!(left.peel_parens(), Expr::Index { target, index, .. }
+                    if Self::xx_lhs_is_pure_value(target) && Self::xx_lhs_is_pure_value(index))
+        });
+        for (operand, stored) in [(left, &stored_left), (right, &stored_right)] {
+            if stored.is_some() {
+                self.compile_expr(operand);
+                self.code.emit(OpCode::Pop);
+            }
         }
-        let left = stored.as_ref().unwrap_or(left);
+        let left = stored_left.as_ref().unwrap_or(left);
+        let right = stored_right.as_ref().unwrap_or(right);
         // `CORE::<&uc>` is the routine `&CORE::uc` is.
         let (left_routine, right_routine) = (setting_routine(left), setting_routine(right));
         let left = left_routine.as_ref().unwrap_or(left);
@@ -69,6 +153,14 @@ impl Compiler {
         let right_element = self.assigned_element_source(right);
         let left = left_element.as_ref().unwrap_or(left);
         let right = right_element.as_ref().unwrap_or(right);
+        // Against a bare value the call answers what it answers: a user's or a
+        // buffer's `AT-POS` may hand back the value itself.
+        let call_of = |operand: &Expr, other: &Expr| {
+            called_subscript(operand).filter(|_| !self.expr_is_decontainerized_value(other))
+        };
+        let (left_call, right_call) = (call_of(left, right), call_of(right, left));
+        let left = left_call.as_ref().unwrap_or(left);
+        let right = right_call.as_ref().unwrap_or(right);
         // A literal `Nil` operand (`$x =:= Nil`, `@list[$i] =:= Nil`):
         // Nil is a singleton, never a container, so this is a pure value
         // identity check — a read that yields literal Nil (e.g. a `.List`
@@ -111,12 +203,17 @@ impl Compiler {
         // against a `$` variable it decides the same way: `$x =:= @a` only
         // when `$x` is `:=`-bound to it (`my $w = @a` owns a Scalar).
         let is_aggregate_var = |e: &Expr| matches!(e, Expr::ArrayVar(_) | Expr::HashVar(_));
+        let names_scalar = |e: &Expr| match e.peel_parens() {
+            Expr::Var(_) => true,
+            Expr::BareWord(name) => self.names_sigilless_binding(name),
+            _ => false,
+        };
         let self_decont_name = if self.expr_is_decontainerized_value(left)
-            || (is_aggregate_var(left) && matches!(right.peel_parens(), Expr::Var(_)))
+            || (is_aggregate_var(left) && names_scalar(right))
         {
             self.container_eq_decont_name(right)
         } else if self.expr_is_decontainerized_value(right)
-            || (is_aggregate_var(right) && matches!(left.peel_parens(), Expr::Var(_)))
+            || (is_aggregate_var(right) && names_scalar(left))
         {
             self.container_eq_decont_name(left)
         } else {
@@ -181,24 +278,8 @@ impl Compiler {
             });
             return;
         }
-        // When both sides are index expressions, use ContainerEqIndexed
-        // to check binding metadata on array/hash elements.
-        if let (Some(left_encoded), Some(right_encoded)) =
-            (left.element_source_key(), right.element_source_key())
-        {
-            self.compile_expr(left);
-            self.compile_expr(right);
-            let left_idx = self.code.add_constant(Value::str(left_encoded));
-            let right_idx = self.code.add_constant(Value::str(right_encoded));
-            self.code.emit(OpCode::ContainerEqIndexed {
-                left_name_idx: left_idx,
-                right_name_idx: right_idx,
-            });
-            return;
-        }
-        // Mixed case: one side is a named variable (with a local slot holding
-        // a HashEntryRef from `:=` binding), the other is an Index expression.
-        // Use GetLocalRaw + IndexAutovivifyLazy + ContainerEqRaw.
+        // Mixed case: one side is a variable, the other an element: the raw
+        // variable against the element's container.
         // An element of an `@`/`%` variable is a Scalar container, so
         // against an `@`/`%` variable only a shared bound cell makes the
         // two identical. An element of a List (`$cap[1]` for
@@ -216,69 +297,37 @@ impl Compiler {
                 OpCode::ContainerEqRaw
             }
         };
-        if let Some(slot) = self.container_eq_var_slot(left)
-            && matches!(right, Expr::Index { .. })
+        let decidable = |e: &Expr| Self::is_element(e) || self.is_identity_variable(e);
+        if (Self::is_element(left) || Self::is_element(right))
+            && decidable(left)
+            && decidable(right)
         {
-            self.code.emit(OpCode::GetLocalRaw(slot));
-            self.scalar_bind_autovivify = true;
-            self.compile_expr(right);
-            self.scalar_bind_autovivify = false;
-            self.code.emit(raw_eq_op(left, right));
+            let op = if Self::is_element(left) {
+                raw_eq_op(right, left)
+            } else {
+                raw_eq_op(left, right)
+            };
+            for operand in [left, right] {
+                if Self::is_element(operand) {
+                    self.compile_index_element(operand.peel_parens());
+                } else {
+                    self.compile_identity_variable(operand);
+                }
+            }
+            self.code.emit(op);
             return;
         }
-        if let Some(slot) = self.container_eq_var_slot(right)
-            && matches!(left, Expr::Index { .. })
-        {
-            self.scalar_bind_autovivify = true;
-            self.compile_expr(left);
-            self.scalar_bind_autovivify = false;
-            self.code.emit(OpCode::GetLocalRaw(slot));
-            self.code.emit(raw_eq_op(right, left));
-            return;
-        }
-        // Both sides are Index expressions that `Expr::element_source_key` could
-        // not encode (nested `@a[i][j]`, or a non-literal subscript). Promote
-        // each leaf to its shared `ContainerRef` cell via scalar_bind_autovivify
-        // (+ bind_terminal so a scalar leaf is boxed) and compare cell identity
-        // directly. Without this, nested-element `=:=` falls through to the
-        // generic value compare below and reports False even for the same cell
-        // (e.g. take-rw: `@neighbors[1][1][0] =:= @spot[0][0]`).
-        if matches!(left, Expr::Index { .. }) && matches!(right, Expr::Index { .. }) {
-            let saved_av = self.scalar_bind_autovivify;
-            let saved_term = self.bind_terminal;
-            self.scalar_bind_autovivify = true;
-            self.bind_terminal = true;
-            self.compile_expr(left);
-            self.compile_expr(right);
-            self.scalar_bind_autovivify = saved_av;
-            self.bind_terminal = saved_term;
-            self.code.emit(OpCode::ContainerEqRaw);
-            return;
-        }
-        let left_fresh = Self::expr_is_fresh_container(left.peel_parens());
-        let right_fresh = Self::expr_is_fresh_container(right.peel_parens());
+        let left_fresh = Self::is_element(left);
+        let right_fresh = Self::is_element(right);
         let mut flags =
             (if left_fresh { 1u8 } else { 0u8 }) | (if right_fresh { 2u8 } else { 0u8 });
-        // A subscript can denote either a Scalar or a value bound directly
-        // to a slot. Keep the raw operand until the comparison can tell them
-        // apart. The variable cases above already compare their raw slots.
-        if left_fresh != right_fresh
-            && self
-                .container_eq_decont_name(if left_fresh { right } else { left })
-                .is_none()
-        {
+        // Any other operand against an element: a subscript can denote either a
+        // Scalar or a value bound directly to a slot, which the comparison
+        // tells apart.
+        if left_fresh != right_fresh {
             for (operand, indexed) in [(left, left_fresh), (right, right_fresh)] {
                 if indexed {
-                    let saved_av = self.scalar_bind_autovivify;
-                    let saved_term = self.bind_terminal;
-                    let saved_list = self.raw_list_elem_terminal;
-                    self.scalar_bind_autovivify = true;
-                    self.bind_terminal = true;
-                    self.raw_list_elem_terminal = true;
-                    self.compile_expr(operand);
-                    self.scalar_bind_autovivify = saved_av;
-                    self.bind_terminal = saved_term;
-                    self.raw_list_elem_terminal = saved_list;
+                    self.compile_index_element(operand.peel_parens());
                 } else {
                     self.compile_expr(operand);
                 }

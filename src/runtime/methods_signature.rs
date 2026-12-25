@@ -107,6 +107,7 @@ pub(crate) fn coerce_provided_attr_value_by_sigil(val: Value, sigil: char) -> Va
     if matches!(sigil, '@' | '%')
         && let Some(owned) = coerced.detached_container_copy()
     {
+        owned.note_vivified();
         return owned;
     }
     coerced

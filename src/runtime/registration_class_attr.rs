@@ -25,7 +25,7 @@ pub(crate) fn undeclared_attr_error(
 
 /// [`undeclared_attr_error`] for an attribute spelled `symbol`
 /// (`$!x`, `@!a`, `%!h`).
-fn undeclared_attr_symbol_error(ctx: &AttrValidationCtx<'_>, symbol: String) -> RuntimeError {
+pub(super) fn undeclared_attr_symbol_error(ctx: &AttrValidationCtx<'_>, symbol: String) -> RuntimeError {
     // `ctx.pkg_name` is the class's REGISTRY storage name, which for a
     // `my`-scoped declaration is mangled (ADR-0047 P1: `Foo\u{0}<id>`).
     // The exception's `.package-name` and message must show the

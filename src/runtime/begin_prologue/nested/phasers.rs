@@ -191,15 +191,17 @@ impl Walker<'_> {
         let Some((enclosing, _)) = super::super::package_phasers::Enclosing::of_decl(stmt) else {
             return;
         };
-        let (Stmt::ClassDecl { body, .. } | Stmt::Package { body, .. }) = stmt else {
+        let (Stmt::ClassDecl { name, body, .. } | Stmt::Package { name, body, .. }) = stmt else {
             return;
         };
+        let member_names = super::super::package_phasers::member_names(name.as_str(), body);
         let bindings = declared_bindings(body, enclosing.lexicals());
         self.walk_members(
             body,
             Frame {
                 bindings,
                 package: Some(enclosing),
+                member_names,
                 ..Frame::default()
             },
         );
@@ -270,12 +272,15 @@ impl Walker<'_> {
         }
     }
 
-    /// Walk the routines and imports among the members of a package or role
+    /// Walk the routines, attributes and imports among the members of a package or role
     /// body, in the scope `frame` stands for. A class nested in it is walked for
     /// its own phasers.
     fn walk_members(&mut self, body: &mut Vec<Stmt>, frame: Frame) {
         let in_package = frame.package.is_some();
         let in_role = frame.role.is_some() && !in_package;
+        if in_package {
+            super::walk::state_replays_of_package(body, &frame.bindings);
+        }
         self.frames.push(frame);
         // A BEGIN written directly in a package body already runs while the
         // package is declared (it may change the package: `^add_role`), so it
@@ -286,7 +291,11 @@ impl Walker<'_> {
                 Stmt::SubDecl { .. }
                 | Stmt::MethodDecl { .. }
                 | Stmt::TokenDecl { .. }
-                | Stmt::RuleDecl { .. } => true,
+                | Stmt::RuleDecl { .. }
+                | Stmt::HasDecl { .. } => true,
+                crate::ast::sequence!(inner) if matches!(inner.first(), Some(Stmt::HasDecl { .. })) => {
+                    true
+                }
                 // A class is walked in any body; a package only in a package.
                 Stmt::ClassDecl { .. } => true,
                 Stmt::Package { .. } => in_package,
@@ -402,6 +411,12 @@ impl<'ast> Visit<'ast> for HasBeginValue {
 
 struct HasPhaser(bool);
 
+/// Whether the argument of an `is default(...)` is lifted as a `BEGIN` is.
+// Cost: O(n), n = size of `argument`.
+fn runs_at_begin(argument: &Expr) -> bool {
+    crate::ast::default_trait::begin_argument(argument).is_some()
+}
+
 impl<'ast> Visit<'ast> for HasPhaser {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
         match stmt {
@@ -415,6 +430,18 @@ impl<'ast> Visit<'ast> for HasPhaser {
             {
                 self.0 = true
             }
+            // So is an `is default(...)`.
+            Stmt::VarDecl { custom_traits, .. }
+                if custom_traits.iter().any(|(name, argument)| {
+                    name == "default" && argument.as_ref().is_some_and(runs_at_begin)
+                }) =>
+            {
+                self.0 = true
+            }
+            Stmt::HasDecl {
+                is_default: Some(argument),
+                ..
+            } if runs_at_begin(argument) => self.0 = true,
             _ => walk_stmt(self, stmt),
         }
     }

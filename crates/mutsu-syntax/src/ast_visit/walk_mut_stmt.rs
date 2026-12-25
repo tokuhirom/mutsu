@@ -322,10 +322,14 @@ pub fn walk_stmt_mut<V: VisitMut + ?Sized>(v: &mut V, s: &mut Stmt) {
             is_my: _,
             base_type: _,
             roles: _,
+            custom_traits,
             complaint,
             language_version: _,
             decl_id: _,
         } => {
+            for arg in custom_traits.iter_mut().filter_map(|(_, arg)| arg.as_mut()) {
+                v.visit_expr_mut(arg);
+            }
             if let Some(block) = complaint {
                 v.visit_expr_mut(block);
             }

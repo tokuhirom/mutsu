@@ -60,7 +60,7 @@ impl Interpreter {
                             "message".to_string(),
                             Value::str(format!("Failed to resolve '{}'", host)),
                         );
-                        let ex = Value::make_instance(crate::sym!("Exception"), attrs);
+                        let ex = Value::make_instance(crate::sym!("X::AdHoc"), attrs);
                         let _ = self.call_sub_value(q, vec![ex]);
                     } else {
                         return Err(RuntimeError::new(format!("Failed to resolve '{}'", host)));
@@ -95,7 +95,7 @@ impl Interpreter {
                         };
                         let mut attrs = HashMap::new();
                         attrs.insert("message".to_string(), Value::str(message.clone()));
-                        let ex = Value::make_instance(crate::sym!("Exception"), attrs);
+                        let ex = Value::make_instance(crate::sym!("X::AdHoc"), attrs);
                         let _ = self.call_sub_value(q, vec![ex]);
                         return Ok(failed_listen_socket(message));
                     }
@@ -275,7 +275,7 @@ impl Interpreter {
         }
     }
 
-    /// `Supply(:bin, :enc)` on a UDP socket: a live supply of the datagrams
+    /// `Supply(:bin, :datagram, :enc)` on a UDP socket: a live supply of the datagrams
     /// it receives, one value per datagram.
     // Cost: O(1) to set up; the receives run on a worker.
     pub(super) fn udp_socket_supply(
@@ -285,8 +285,11 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let id = udp_socket_id(attributes)
             .ok_or_else(|| RuntimeError::new("Missing UDP socket id for Supply"))?;
-        let is_bin = crate::runtime::call_helpers::named_bool(args, "bin");
-        let enc = super::socket_async_conn::socket_encoding(args, attributes);
+        let delivery = super::udp_socket::Delivery::new(
+            crate::runtime::call_helpers::named_bool(args, "bin"),
+            crate::runtime::call_helpers::named_bool(args, "datagram"),
+            &super::socket_async_conn::socket_encoding(args, attributes),
+        );
         let supply_id = next_supply_id();
         let (tx, rx) = super::supply_channel::supply_event_channel();
         // Like a TCP connection's read Supply, each datagram goes to one tap.
@@ -294,7 +297,7 @@ impl Interpreter {
         if let Ok(mut map) = supply_channel_map().lock() {
             map.insert(supply_id, rx);
         }
-        if let Err(e) = super::udp_socket::start_receiver(id, tx, is_bin, &enc) {
+        if let Err(e) = super::udp_socket::start_receiver(id, tx, delivery) {
             discard_supply_channel(supply_id);
             return Err(e);
         }
@@ -308,7 +311,7 @@ impl Interpreter {
 
     /// `IO::Socket::Async.print-to($host, $port, $str)` /
     /// `.write-to($host, $port, $buf)` on a UDP socket: a `Promise` kept once
-    /// the datagram is sent.
+    /// the datagram is sent, broken when the system refuses it.
     // Cost: O(n), n = bytes sent.
     pub(crate) fn async_socket_send_to(
         &mut self,
@@ -355,9 +358,13 @@ impl Interpreter {
 
         let id = udp_socket_id(attributes)
             .ok_or_else(|| RuntimeError::new("Missing UDP socket id"))?;
-        super::udp_socket::send_to(id, &host, port, &bytes)?;
+        let sent = super::udp_socket::send_to(id, &host, port, &bytes)?;
 
         let promise = SharedPromise::new();
+        if let Err(refused) = sent {
+            promise.break_with(refused.exception_value(), String::new(), String::new());
+            return Ok(Value::promise(promise));
+        }
         promise.keep(
             async_socket_kept(Value::int(bytes.len() as i64)),
             String::new(),

@@ -124,6 +124,10 @@ pub(crate) fn positional_numeric_smart_match(left: &Value, right: &Value) -> Opt
         {
             Value::int(crate::value::value_buf::buf_len_or_zero(&attributes) as i64)
         }
+        // A `Date` is its day count, a `DateTime` the seconds of its Instant.
+        ValueView::Instance { attributes, .. } => {
+            crate::value::temporal_core::temporal_number(&attributes.as_map())?
+        }
         _ => return None,
     };
     pure_smart_match(&numeric, right)

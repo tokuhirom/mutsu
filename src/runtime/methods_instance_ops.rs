@@ -573,6 +573,36 @@ impl Interpreter {
         Some(Ok(Value::str(body)))
     }
 
+    /// The error of `method` (`default`, `name`), which reads the container
+    /// descriptor of an `Array` or `Hash`, on a type object of either: it has
+    /// no descriptor. `None` for any other receiver.
+    // Cost: O(m), m = the class's MRO.
+    fn container_type_object_refusal(&mut self, target: &Value, method: &str) -> Option<RuntimeError> {
+        let ValueView::Package(name) = target.view() else {
+            return None;
+        };
+        if self.types.has_public_accessor(name.as_str(), method) {
+            return None;
+        }
+        let base = name.as_str().split('[').next().unwrap_or_default();
+        let is = |container: &str| {
+            base == container || self.types.class_mro(base).iter().any(|c| c.as_str() == container)
+        };
+        let shown = crate::value::user_facing_type_name(name.as_str());
+        if is("Hash") {
+            Some(RuntimeError::new(format!(
+                "Invocant of method '{method}' must be an object instance of type 'Hash',\n\
+                 not a type object of type '{shown}'. Did you forget a '.new'?"
+            )))
+        } else if is("Array") {
+            Some(RuntimeError::new(format!(
+                "Cannot look up attributes in a {shown} type object. Did you forget a '.new'?"
+            )))
+        } else {
+            None
+        }
+    }
+
     /// Read a public auto-generated attribute accessor without entering method
     /// dispatch again. This terminal is used by a wrapped accessor's
     /// `callsame` frame; the normal instance fallback below has additional
@@ -1232,6 +1262,7 @@ impl Interpreter {
                             // UNLESS the accessor is `is rw`, which hands back
                             // the writable Scalar itself, item-ness included.
                             let val = if attr.is_rw {
+                                val.note_read_empty();
                                 val
                             } else {
                                 Self::accessor_read_value(attr.sigil, val)
@@ -1741,6 +1772,12 @@ impl Interpreter {
             }
         }
 
+        if matches!(method, "default" | "name")
+            && args.is_empty()
+            && let Some(refusal) = self.container_type_object_refusal(&target, method)
+        {
+            return Err(refusal);
+        }
         // Fallback methods
         match method {
             "name"
@@ -1775,13 +1812,19 @@ impl Interpreter {
                             name.resolve()
                         )))
                     }
-                    // `Nil` swallows every method call. `Array`/`Hash` answer
-                    // with their container descriptor's name in rakudo
-                    // (`[1].name` is "element", `(my %h).name` is "%h"),
-                    // which mutsu does not model yet.
-                    ValueView::Nil | ValueView::Hash(_) => Ok(Value::NIL),
-                    ValueView::Array(..) if crate::runtime::value_type_name(&target) == "Array" => {
-                        Ok(Value::NIL)
+                    // `Nil` swallows every method call.
+                    ValueView::Nil => Ok(Value::NIL),
+                    // `Array`/`Hash` answer with their container descriptor's
+                    // name: the variable they were declared as, else "element".
+                    ValueView::Hash(data) => Ok(Value::str(
+                        data.descriptor_name.as_deref().unwrap_or("element").to_string(),
+                    )),
+                    ValueView::Array(data, _)
+                        if crate::runtime::value_type_name(&target) == "Array" =>
+                    {
+                        Ok(Value::str(
+                            data.descriptor_name.as_deref().unwrap_or("element").to_string(),
+                        ))
                     }
                     // `Code`'s `name` reads an attribute, which a `Code` type
                     // object does not have.
@@ -1797,7 +1840,6 @@ impl Interpreter {
                                 | "Submethod"
                                 | "Regex"
                                 | "Macro"
-                                | "Array"
                         ) =>
                     {
                         Err(RuntimeError::new(format!(
@@ -2095,6 +2137,12 @@ impl Interpreter {
                         &target, method, &args,
                     )
                 {
+                    return Err(err);
+                }
+                if let Some(answer) = self.any_element_method(&target, method, &args) {
+                    return Ok(answer);
+                }
+                if let Some(err) = self.array_mutator_refusal(&target, method, &args) {
                     return Err(err);
                 }
                 // Rakudo words a `Str` invocant's miss `for string 'abc'`.

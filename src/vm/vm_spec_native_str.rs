@@ -67,7 +67,9 @@ pub(super) fn native_str_cmps(spec: &SpecBody, body: &CompiledCode) -> Vec<Optio
     let mut entered = vec![false; ops.len()];
     for op in ops.iter() {
         let to = match *op {
-            SOp::Jump(t) | SOp::JumpIfFalse(t) | SOp::JumpIfTrue(t) => usize::from(t),
+            SOp::Jump(t) | SOp::JumpIfFalse(t) | SOp::JumpIfTrue(t) | SOp::JumpIfDefined(t) => {
+                usize::from(t)
+            }
             SOp::ForStart { end, .. } => usize::from(end),
             SOp::ForNext { body, .. } => usize::from(body),
             _ => continue,

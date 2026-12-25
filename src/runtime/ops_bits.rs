@@ -1,12 +1,31 @@
 use super::*;
 
 impl Interpreter {
+    /// Throws an unhandled `Failure` operand of an operator that has no opcode
+    /// of its own and reads its operands' values. The generic infix paths ask
+    /// before [`Self::apply_reduction_op`], whose errors they take for "no such
+    /// operator".
+    // Cost: O(1).
+    pub(crate) fn refuse_failure_operands(
+        op: &str,
+        left: &Value,
+        right: &Value,
+    ) -> Result<(), RuntimeError> {
+        if matches!(op, "~&" | "~|" | "~^" | "minmax" | "(==)" | "≡" | "≢") {
+            Self::unhandled_failure_error(left)?;
+            Self::unhandled_failure_error(right)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn str_bitwise_op(
         left: &Value,
         right: &Value,
         op: fn(u32, u32) -> u32,
         pad_to_max: bool,
     ) -> Result<Value, RuntimeError> {
+        Self::unhandled_failure_error(left)?;
+        Self::unhandled_failure_error(right)?;
         let left_is_buf = Self::is_buf_value(left);
         let right_is_buf = Self::is_buf_value(right);
         let any_buf = left_is_buf || right_is_buf;

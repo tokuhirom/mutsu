@@ -193,6 +193,7 @@ impl Interpreter {
                 // and $.a, since the latter will itemize" for the DEFAULT,
                 // read-only accessor).
                 let out = if attr.as_ref().is_some_and(|a| a.is_rw) {
+                    out.note_read_empty();
                     out
                 } else {
                     Self::accessor_read_value('$', out)
@@ -1089,7 +1090,7 @@ impl Interpreter {
             // not-yet-run `.map` Seqs (`(gather {...}).map({ (1, 2).map(...) })`),
             // which a renderer or `.flat` would read as empty (#21996).
             if crate::builtins::method_table::seq_touch_call::reads_nested(&reified, method) {
-                self.reify_nested_map_grep_for_read(&reified)?;
+                self.reify_nested_for_method(&reified, method)?;
             }
             reified
         } else {

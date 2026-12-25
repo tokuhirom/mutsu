@@ -40,6 +40,9 @@ pub(in crate::value) struct EnumBox {
 pub(in crate::value) struct GenericRangeBox {
     pub(in crate::value) start: Arc<Value>,
     pub(in crate::value) end: Arc<Value>,
+    /// The ends as the program wrote them when one is an allomorph
+    /// (`<1> .. <10>`); `start` and `end` are then the numbers of them.
+    pub(in crate::value) written: Option<Box<(Value, Value)>>,
     pub(in crate::value) excl_start: bool,
     pub(in crate::value) excl_end: bool,
 }

@@ -873,16 +873,27 @@ impl Interpreter {
                         finalize_return_with_spec(base_result, cf.return_type.as_deref())
                     );
                     self.set_env(caller_env);
-                    return checked;
+                    return self.with_returning_frame(checked, || {
+                        super::vm_return_check_frame::ReturningRoutine::of_function(
+                            cf,
+                            routine_push_name,
+                        )
+                    });
                 }
-                loan_env!(
+                let finished = loan_env!(
                     self,
                     finalize_return_with_spec_memo(
                         base_result,
                         effective_return_spec.as_deref(),
                         return_memo
                     )
-                )
+                );
+                self.with_returning_frame(finished, || {
+                    super::vm_return_check_frame::ReturningRoutine::of_function(
+                        cf,
+                        routine_push_name,
+                    )
+                })
             }
             Err(e) => Err(e),
         }

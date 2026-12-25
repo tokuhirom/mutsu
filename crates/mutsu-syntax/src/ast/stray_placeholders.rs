@@ -10,7 +10,8 @@
 //! too. The walk follows the source order and
 //! carries which of the two are declared at each point.
 
-use super::parsed::{OuterArgs, RoutineSite};
+use super::block_slurpies::{BlockSlurpies, key};
+use super::parsed::{BlockParams, OuterArgs, ParsedBlock, ParsedStmt, RoutineSite};
 use super::placeholder_kind::{is_blockless_prefix, start_block_body};
 use super::placeholders::is_implicit_placeholder_block;
 use super::scope_scan::{is_code_object, is_scope_declaration};
@@ -118,6 +119,9 @@ struct StrayFinder {
     /// The routines without parameters declared where `@_` or `%_` is a
     /// variable.
     routines: Vec<(RoutineSite, OuterArgs)>,
+    /// With `Some`, only look for the blocks that take `@_` / `%_` themselves:
+    /// no placeholder is refused, and the walk goes to the end.
+    blocks: Option<BlockSlurpies>,
 }
 
 impl StrayFinder {
@@ -127,6 +131,50 @@ impl StrayFinder {
         super::collect_unattached_placeholders(body)
             .into_iter()
             .find(|ph| !self.declared.has(ph))
+    }
+
+    /// Whether a stray placeholder ends the walk.
+    // Cost: O(1).
+    fn stopped(&mut self) -> bool {
+        if self.blocks.is_some() {
+            self.found = None;
+        }
+        self.found.is_some()
+    }
+
+    /// Record the slurpies the block `at`, without a written signature, takes
+    /// itself.
+    // Cost: O(n), n = size of the body's own placeholder scope.
+    fn note_block(&mut self, at: usize, body: &[Stmt]) {
+        let Some(blocks) = &mut self.blocks else {
+            return;
+        };
+        let reads = super::collect_unattached_placeholders(body);
+        let own = OuterArgs {
+            array: !self.declared.array && reads.iter().any(|ph| ph == "@_"),
+            hash: !self.declared.hash && reads.iter().any(|ph| ph == "%_"),
+        };
+        if own.array || own.hash {
+            blocks.insert(at, own);
+        }
+    }
+
+    /// The blocks of a statement the parser keeps in its source shape, each in a
+    /// scope of its own.
+    // Cost: O(n), n = size of the statement.
+    fn visit_parsed_blocks(&mut self, node: &ParsedStmt) {
+        super::scope_scan::walk_parsed_header(self, node);
+        for block in node.blocks() {
+            let mut inner = self.declared;
+            match &block.params {
+                BlockParams::None => self.note_block(key::<ParsedBlock>(block), &block.body),
+                BlockParams::List(defs) => inner.add_params(defs),
+                BlockParams::Topic { def, .. } => {
+                    inner.add_params(def.as_deref().map_or(&[], std::slice::from_ref));
+                }
+            }
+            self.nested(inner, |v| crate::ast_visit::walk_stmts(v, &block.body));
+        }
     }
 
     /// Walk a nested scope: what it declares ends with it.
@@ -141,7 +189,7 @@ impl StrayFinder {
 
 impl<'ast> Visit<'ast> for StrayFinder {
     fn visit_expr(&mut self, expr: &'ast Expr) {
-        if self.found.is_some() {
+        if self.stopped() {
             return;
         }
         let start = match expr {
@@ -159,7 +207,7 @@ impl<'ast> Visit<'ast> for StrayFinder {
             None => {}
         }
         match expr {
-            _ if self.found.is_some() => {}
+            _ if self.stopped() => {}
             _ if is_blockless_prefix(expr) => walk_expr(self, expr),
             Expr::DoBlock {
                 body,
@@ -209,7 +257,7 @@ impl<'ast> Visit<'ast> for StrayFinder {
     }
 
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
-        if self.found.is_some() {
+        if self.stopped() {
             return;
         }
         match stmt {
@@ -304,10 +352,11 @@ impl<'ast> Visit<'ast> for StrayFinder {
     }
 
     fn visit_name(&mut self, name: &str, kind: NameKind) {
-        match kind {
-            _ if name != "_" => {}
-            NameKind::ArrayVar => self.declared.array = true,
-            NameKind::HashVar => {
+        match (name, kind) {
+            ("_", NameKind::ArrayVar) | ("@_", NameKind::AssignTarget | NameKind::TempTarget) => {
+                self.declared.array = true;
+            }
+            ("_", NameKind::HashVar) | ("%_", NameKind::AssignTarget | NameKind::TempTarget) => {
                 self.declared.hash = true;
                 self.method_hash_unread = false;
             }
@@ -319,14 +368,20 @@ impl<'ast> Visit<'ast> for StrayFinder {
 impl StrayFinder {
     // Cost: O(n), n = size of the body's own placeholder scope.
     fn pointy(&self, body: &[Stmt]) -> Option<StrayPlaceholder> {
+        // `with X -> @_` and `block_slurpies` declare the variable in the body.
+        let declares = |name: &str| super::implicit_args::declares_args(body, name);
         // The parser refuses `$^a` in a pointy block itself.
-        self.first_in(body)
+        super::collect_unattached_placeholders(body)
+            .into_iter()
+            .find(|ph| !self.declared.has(ph) && !declares(ph))
             .filter(|ph| matches!(ph.as_str(), "@_" | "%_"))
             .map(StrayPlaceholder::Signature)
     }
 
     /// A statement with a block body: its header is read in this scope, its
     /// body in one of its own.
+    // ast-walkers: allow -- it goes on through the visitor, and calls itself
+    // only for the statement a parsed `for` wraps.
     // Cost: O(n), n = size of the statement.
     fn visit_body_stmt(&mut self, stmt: &Stmt) {
         if !super::placeholders::has_block_body(stmt)
@@ -336,7 +391,32 @@ impl StrayFinder {
             walk_stmt(self, stmt);
             return;
         }
+        if self.blocks.is_some()
+            && let Stmt::Ast(node) = stmt
+        {
+            if let ParsedStmt::For { stmt, .. } = node.as_ref() {
+                return self.visit_body_stmt(stmt);
+            }
+            if !node.blocks().is_empty() {
+                return self.visit_parsed_blocks(node);
+            }
+        }
         super::scope_scan::walk_control_header(self, stmt);
+        match stmt {
+            Stmt::For {
+                param,
+                params,
+                explicit_zero_params: false,
+                body,
+                ..
+            } if params.is_empty() && param.as_ref().is_none_or(|p| p.starts_with('^')) => {
+                self.note_block(key(stmt), body);
+            }
+            Stmt::Whenever { params, body, .. } if params.is_empty() => {
+                self.note_block(key(stmt), body);
+            }
+            _ => {}
+        }
         let mut inner = self.declared;
         let pointy = pointy_control_body(stmt);
         if pointy.is_some() {
@@ -380,6 +460,18 @@ pub fn find_stray_placeholder(stmts: &[Stmt]) -> Option<StrayPlaceholder> {
         finder.visit_stmt(stmt);
     }
     finder.found
+}
+
+/// The blocks of `stmts`' control statements that take the `@_` / `%_` they
+/// read themselves.
+// Cost: O(n·d), as `find_stray_placeholder`.
+pub(super) fn block_slurpies(stmts: &[Stmt]) -> BlockSlurpies {
+    let mut finder = StrayFinder {
+        blocks: Some(BlockSlurpies::default()),
+        ..Default::default()
+    };
+    crate::ast_visit::walk_stmts(&mut finder, stmts);
+    finder.blocks.unwrap_or_default()
 }
 
 /// Record on each routine declared without parameters the `@_` / `%_` of the

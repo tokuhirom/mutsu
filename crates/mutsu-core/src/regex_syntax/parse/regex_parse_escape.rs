@@ -65,7 +65,7 @@ pub fn take_escape_atom(
 /// run does not start.
 // Cost: O(n), n = length of the run.
 fn negated_run(run: String) -> super::RegexAtom {
-    use super::{RegexAtom, RegexPattern, RegexPatternSyntax};
+    use super::{RegexAtom, RegexPattern};
     let not_the_run = RegexAtom::Lookaround {
         pattern: RegexPattern::single_token(super::regex_parse::regex_single_quote_atom(
             run, false,
@@ -73,17 +73,23 @@ fn negated_run(run: String) -> super::RegexAtom {
         negated: true,
         is_behind: false,
     };
-    RegexAtom::Group(RegexPattern::from_syntax(RegexPatternSyntax {
-        tokens: [not_the_run, RegexAtom::Any]
+    RegexAtom::Group(sequence_of([not_the_run, RegexAtom::Any]))
+}
+
+/// The pattern that matches `atoms` one after the other.
+// Cost: O(n), n = number of atoms.
+pub fn sequence_of(atoms: impl IntoIterator<Item = super::RegexAtom>) -> super::RegexPattern {
+    super::RegexPattern::from_syntax(super::RegexPatternSyntax {
+        tokens: atoms
             .into_iter()
-            .flat_map(|atom| RegexPattern::single_token(atom).tokens.clone())
+            .flat_map(|atom| super::RegexPattern::single_token(atom).tokens.clone())
             .collect(),
         anchor_start: false,
         anchor_end: false,
         ignore_case: false,
         ignore_mark: false,
         exact_mark: false,
-    }))
+    })
 }
 
 /// Leave the error of a malformed escape for the parse's caller.

@@ -393,12 +393,19 @@ impl Interpreter {
             {
                 target_is_coerced_list = true;
                 Value::real_array(items)
+            } else if let ValueView::Uni(codes) = t.view()
+                && subscript_is_positional == Some(true)
+            {
+                target_is_coerced_list = true;
+                Value::real_array(
+                    codes.text().chars().map(|c| Value::int(c as i64)).collect(),
+                )
             } else if subscript_is_positional == Some(true) && t.package_symbol().is_some() {
                 // A type object has no elements: `$t[0]:p` is `()`. A missing
                 // one reads as `Any`, as an empty Array's does.
                 Value::real_array(Vec::new())
             } else if subscript_is_positional == Some(true)
-                && t.is_one_element_under_positional_subscript()
+                && (t.is_one_element_under_positional_subscript() || self.instance_is_one_item(&t))
             {
                 // Everything that is not Positional is a one-element list
                 // holding itself under `[...]` — raku's `Any.AT-POS`. So
@@ -413,6 +420,19 @@ impl Interpreter {
                 // `{:a(1)}`, not the itemized `${:a(1)}` the `$` variable holds.
                 target_is_coerced_list = true;
                 target_is_coerced_scalar = true;
+                // A slice reads every place it names, unlike a lone index.
+                let mode = args[2].to_string_value();
+                if !mode.contains("exists")
+                    && !mode.contains("delete")
+                    && let ValueView::Array(places, kind) = index.view()
+                    && !kind.is_itemized()
+                    && let Some(at) = places.iter().find_map(|place| match place.view() {
+                        ValueView::Int(at) if at != 0 => Some(at),
+                        _ => None,
+                    })
+                {
+                    return Err(RuntimeError::out_of_range("Index", Value::int(at), "0..0"));
+                }
                 Value::real_array(vec![t.with_hash_itemized(false)])
             } else if let Some(view) = match_subscript_view(&t, subscript_is_positional)
                 && !args[2].to_string_value().contains("delete")

@@ -384,6 +384,9 @@ pub struct TrReturnCheck {
     /// The type `spec` names where the routine is declared
     /// (`CompiledCode::return_written_type`).
     pub written: Option<String>,
+    /// The line of the body's last statement, where a failed check is
+    /// reported; `0` when unknown.
+    pub line: u32,
 }
 
 /// The next chunk identity. Wrapping is unreachable in practice (a program

@@ -3,10 +3,20 @@ use crate::ast::CallArg;
 use std::sync::Arc;
 
 impl Compiler {
-    /// Whether `body` has a sigiled `@_` / `%_` assignment, `temp` or
-    /// declaration target.
-    pub(super) fn body_writes_legacy_args(body: &[Stmt]) -> bool {
-        crate::ast_visit::legacy_arg_writes(body)
+    /// Whether a routine without a signature and with the body `body` takes an
+    /// implicit `*@_` or `*%_`: it reads or writes one itself that is not a
+    /// variable around it, or redeclares it (`sub f { my @_ }`, which rakudo
+    /// calls a redeclaration of the parameter).
+    // Cost: O(n), n = size of the body outside nested blocks.
+    pub(super) fn takes_implicit_slurpy(
+        body: &[Stmt],
+        outer_args: crate::ast::parsed::OuterArgs,
+    ) -> bool {
+        let (positional, named) = crate::ast::implicit_args::auto_signature_uses(body);
+        (positional && !outer_args.array)
+            || (named && !outer_args.hash)
+            || crate::ast::implicit_args::declares_args(body, "@_")
+            || crate::ast::implicit_args::declares_args(body, "%_")
     }
 
     /// Bind the duplicated `if` condition on the stack as the branch's own
@@ -437,7 +447,7 @@ impl Compiler {
         // A `&` parameter takes only a Callable, so it is bound there too.
         if var_name.starts_with(['@', '%', '&']) {
             let tmp = format!("__mutsu_tmp_if_cond_{}", self.code.constants.len());
-            self.compile_stmt(&Self::plain_var_decl(tmp.clone(), cond.clone()));
+            self.compile_condition_decl(&Self::plain_var_decl(tmp.clone(), cond.clone()));
             return (
                 Expr::Var(tmp.clone()),
                 Some((var_name.to_string(), Expr::Var(tmp))),
@@ -472,7 +482,7 @@ impl Compiler {
                 bind: Some(crate::ast::bind_decl::BindKind::Scalar),
                 where_constraint: None,
             });
-            self.compile_stmt(&bind_decl);
+            self.compile_condition_decl(&bind_decl);
             return (read_expr, None);
         }
         let var_decl = Stmt::VarDecl {
@@ -504,8 +514,18 @@ impl Compiler {
             bind: None,
             where_constraint: None,
         };
-        self.compile_stmt(&var_decl);
+        self.compile_condition_decl(&var_decl);
         (read_expr, None)
+    }
+
+    /// Declare the variable that takes a pointy `if`'s condition. The
+    /// condition stays the operand of the truth test (`compiler::fatalize`).
+    // Cost: O(1) beyond the declaration's own compile.
+    fn compile_condition_decl(&mut self, decl: &Stmt) {
+        if let Stmt::VarDecl { expr, .. } = decl {
+            self.exempt_condition(expr);
+        }
+        self.compile_stmt(decl);
     }
 
     /// Emit the deferred `@`/`%` pointy-parameter binding returned by
@@ -1568,10 +1588,14 @@ impl Compiler {
         let is_block = std::mem::take(&mut self.next_try_is_block) || traps;
         let binds_value = !super::require_stubs::is_prefix_try_body(body)
             && super::body_scans::marks_readonly(body);
+        // A `my $*x` is found by name, by whatever the program calls next.
+        let declares_dynamic = !super::require_stubs::is_prefix_try_body(body)
+            && super::body_scans::declares_dynamic_local(body);
         // So does one that hides an enclosing variable: a loop around the
         // block would take it for a declaration of its own body (#23440).
         let own_scope = (is_block
             && (binds_value
+                || declares_dynamic
                 || Self::try_body_binds_lexical_types(body)
                 || self.body_hides_enclosing_variable(body)))
         .then(|| {

@@ -473,15 +473,10 @@ impl Interpreter {
                                 );
                                 if !keeps_outer_topic && rw_param.is_none() {
                                     bound_topic = Some(item.clone());
-                                    vm.topic_state.topic_element = elements
-                                        .as_ref()
-                                        .map(|(array, first)| crate::value::TopicElement {
-                                            array: array.clone(),
-                                            index: first + i,
-                                            code: std::ptr::from_ref::<
-                                                crate::opcode::CompiledCode,
-                                            >(code) as usize,
-                                        });
+                                    vm.topic_state.set_topic_element(
+                                        elements.as_ref().map(|(array, first)| (array, first + i)),
+                                        code,
+                                    );
                                 }
                             }
                         } else {

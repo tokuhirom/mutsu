@@ -1051,7 +1051,16 @@ impl Interpreter {
                 }
                 Vec::new()
             } else {
-                self.register_class_decl(&storage_name, &mapped_parents, modifiers)
+                // The registration rebuilds the method table; what the traits
+                // added to it in the shell stays the type's.
+                let class_sym = Symbol::intern(&storage_name);
+                let shell_methods = if traits_ran_in_shell {
+                    self.types.registry().user_method_rows_for_owner(class_sym)
+                } else {
+                    Vec::new()
+                };
+                let deferred = self
+                    .register_class_decl(&storage_name, &mapped_parents, modifiers)
                     .inspect_err(|_| {
                         if declare_how_installed {
                             self.types
@@ -1060,7 +1069,13 @@ impl Interpreter {
                                 .remove(&storage_name);
                         }
                     })
-                    .map_err(|err| self.composition_error_at_compile_time(err))?
+                    .map_err(|err| self.composition_error_at_compile_time(err))?;
+                if !shell_methods.is_empty() {
+                    self.types
+                        .registry_mut()
+                        .restore_missing_methods(class_sym, shell_methods);
+                }
+                deferred
             };
             // The real declaration composes the class here, in source order. An
             // `augment` that ran earlier only saw its hoisted shell and froze the
@@ -1829,9 +1844,9 @@ impl Interpreter {
             // `once` store (see `OpCode::BeginOnceExpr`, the same recipe) and
             // skip re-applying an already-claimed one instead of running
             // `augment_class` again.
-            let cache_key = format!("AugmentClass#{site_id}");
+            let cache_key = crate::runtime::once_store::OnceKey::Augment(site_id);
             let store = std::sync::Arc::clone(self.control.once_store());
-            match store.claim(&cache_key) {
+            match store.claim(cache_key) {
                 crate::runtime::once_store::OnceClaim::Cached(_) => return Ok(()),
                 crate::runtime::once_store::OnceClaim::Claimed => {}
             }
@@ -1841,10 +1856,10 @@ impl Interpreter {
                 augment_class(&name_str, body, &does_role_names, lexical_import_chain)
             );
             if let Err(e) = result {
-                store.abandon(&cache_key);
+                store.abandon(cache_key);
                 return Err(e);
             }
-            store.fulfill(&cache_key, Value::NIL);
+            store.fulfill(cache_key, Value::NIL);
             // Recompile augmented class methods for the fast path
             self.compile_class_methods(&name_str);
             // Augment can add methods/attributes — drop cached construction plans.

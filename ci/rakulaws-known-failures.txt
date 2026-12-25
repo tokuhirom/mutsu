@@ -74,7 +74,6 @@ both	S02-types/subset	a Capture is both Positional and Associative
 #23522	S02-types/type-cases	a deprecated sub and method are run, and the report names them
 both	S02-types/types-more	a Capture does Associative
 both	S02-types/types-more	a Capture does Positional
-#23529	S02-types/types-more	an attribute that is an Array or a Hash of the types a role was given
 #23505	S02-types/whatever-more	a starred block inside use fatal throws
 #23516	S02-types/which	a package's Stash holds what is our, by name with sigil
 both	S03-binding/binding	a list of names is bound to a list of containers: a swap, one container twice, and they stay writable
@@ -137,13 +136,7 @@ both	S04-blocks-and-statements/temp-phaser	temp sub() gives what the sub gives, 
 both	S04-declarations/cases	COMPILING:: finds the constants of the code being compiled
 both	S04-declarations/cases	a constant can be a type: only its value fits
 both	S04-declarations/cases	use variables :D leaves a variable without a type alone
-#23529	S04-declarations/constant	a constant with @ made from a list is a List; one made from a Map is that Map; neither can be changed
 both	S04-declarations/will	the block has the variable as its topic, and sees it by its name too
-#23524	S04-exceptions/cases	a typed variable that cannot hold a Failure throws its exception
-#23524	S04-exceptions/cases	all the tests of a Failure under use fatal, and the one use that throws
-#23524	S04-exceptions/fail	an unhandled Failure used as a value throws the very exception it holds
-#23524	S04-exceptions/fail	under use fatal a Failure that is only tested does not throw
-#23524	S04-exceptions/fail	using an unhandled Failure as a value throws its exception
 both	S04-exceptions/pending	at the end of a block those that are left are thrown together
 both	S04-exceptions/pending	whatever is no failure is handled
 both	S04-phasers/cases	$! in a LEAVE is that of the block, not of a try inside it that is over
@@ -166,7 +159,6 @@ both	S04-statements/leave-in-full	so they do by its label
 both	S04-statements/leave-in-full	the LEAVE phasers run
 #23527	S04-statements/loops-in-full	the value of while, until and loop is the list of the values of the body, undefined ones too, and UNDO fires for those
 #23521	S04-statements/programs	loops that are refused, with the type of the exception
-#23524	S04-statements/return	return outside a routine is an error
 #23520	S04-statements/takes-and-returns	the neighbours of a cell, gathered with take-rw, are the cells themselves
 both	S05-capture/alias	@x= puts the matches into a variable, declared with my or our, and captures nothing
 both	S05-capture/captures	a block that writes to another name leaves an alias as it is
@@ -325,7 +317,6 @@ both	S12-class/one-engine	supersede class puts a class in the place of one: the 
 both	S12-class/one-engine	use class :open opens the classes after it, and use class :open<Qux> that one
 both	S12-class/one-engine	use oo :closed :final closes them, even with the pragma for augment
 #23534	S12-class/six-e	.^mro(:concretizations) has the same, each the concrete role of the class before it
-#23529	S12-coercion/more	a coercive parameter of a sub, a method, a multi method, a block and a name makes its type of a list and of one value
 #23534	S12-construction/one-engine	DESTROY runs for what nobody has any more, once for each object, the class before its parent, and not for what is kept
 both	S12-construction/one-engine	a class declared inside class C with the name C::D is C::C::D, and there is no C::D
 both	S12-construction/one-engine	a method BUILD, which should be a submethod, makes the compiler say so
@@ -360,7 +351,6 @@ both	S13-overloading/one-engine	there is one body: its state variable counts the
 #23534	S14-roles/composition	a lexical of a role is seen by its methods
 both	S14-roles/one-engine	what stands behind ;; in the parameters of a role is no part of its type
 both	S14-roles/parameterized	a role that names itself with its parameter
-#23529	S14-traits/traits	a trait that wraps a routine changes every call
 #23512	S15-literals/numbers	a vulgar fraction after a whole number is added to it
 #23512	S15-literals/numbers	it cannot be used as a digit, not even beside another
 both	S15-nfg/graphemes	and with a combining mark between the two
@@ -390,24 +380,13 @@ both	S16-filehandles/one-engine	one that was there before has the age that its t
 both	S16-unfiled/rebindstdhandles	once $*OUT is bound back, a lexical one is seen by what is called, as before
 both	S16-unfiled/rebindstdhandles	what is noted or warned goes where $*ERR is bound
 both	S16-unfiled/rebindstdhandles	what is printed goes where $*OUT is bound, and to the old place once it is bound back
-#23525	S17-supply/head-tail	head and tail of * and Inf are everything
-#23525	S17-supply/head-tail	head(*-n) leaves out the last n
 both	S17-supply/head-tail	tail is tail(1)
-#23525	S17-supply/head-tail	tail(*-n) leaves out the first n
 both	S17-supply/head-tail	tail(n) is the list tail
 both	S17-supply/limits	throttle with a limit of 0 holds everything until the control supply gives a limit
 both	S17-supply/live	rotor wants to be told a size
 both	S17-supply/map	first(:end) is the last value
 both	S17-supply/map	first(test, :end) is the last that passes
-#23525	S17-supply/start	each tap of an interval counts from 0
-#23525	S17-supply/start	interval counts from 0
-#23525	S17-supply/start	start(f) does not wait for the values before
-#23525	S17-supply/start	start(f).migrate follows the newest
 both	S17-supply/start	throttle of nothing is done
-#23525	S17-supply/start	throttle(1, f) keeps the order
-#23525	S17-supply/start	throttle(n, f) runs at most n at once
-#23525	S17-supply/start	throttle(n, f) runs f once for every value
-#23525	S17-supply/start	throttle(n, seconds) loses nothing and keeps the order
 #23530	S22-package-format/local	a repository of the directory . has the path of $*CWD
 #23530	S22-package-format/local	need of a module that is not there is an error that names it
 #23530	S22-package-format/local	there is one repository for a directory
@@ -424,8 +403,6 @@ both	S26-documentation/variables	a comment before the declaration is what .VAR.W
 both	S26-documentation/variables	and both together, one line each
 both	S26-documentation/variables	so is one behind it
 both	S26-documentation/why-more	a comment after the parameters, on their line, is of the last parameter and not of the sub
-#23524	S29-context/eval	$?FILE and a backtrace name the file
-#23524	S29-context/eval	the file in a backtrace is named exactly as it was given
 #23527	S32-array/edges	a typed array refuses to splice in what is not of its type, and stays as it was
 #23527	S32-array/edges	pop, shift, push, unshift, :delete and assigning past the end keep the holes and the length right
 #23510	S32-array/elems	Array.new, [ ] and assignment make the same array
@@ -455,12 +432,6 @@ both	S32-io/io-path-win	succ and pred change the basename only
 both	S32-io/io-spec-unix	abs2rel of a path from itself is "."
 #23513	S32-io/open-modes	chomp, nl-in, nl-out and encoding given to open are what the handle says, whatever it was made with
 #23514	S32-io/path-tables	volume, dirname, basename, and the string itself
-#23533	S32-io/sockets	what was accepted in one thread is received and answered in another, for one client and for many at once
-#23533	S32-io/sockets-async	a datagram tells where it is from, and can be answered
-#23533	S32-io/sockets-async	a port that is bound cannot be bound again, and once closed it can
-#23533	S32-io/sockets-async	a port that is held cannot be listened on: the supply quits with an exception
-#23533	S32-io/sockets-async	one supply of listen tapped more than once is a server each time, with a port and clients of its own
-#23533	S32-io/sockets-async	the supply of a closed socket is done with nothing, as text and as bytes
 #23516	S32-list/by-hand	flat takes lists apart to any depth and leaves what an item or an Array holds, as method and as sub
 #23482	S32-list/by-hand-in-order	&& through all orders of a list is true with nothing false among them; a routine is asked for its answer
 both	S32-list/by-hand-in-order	a List that is sorted stays as it was

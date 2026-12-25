@@ -105,6 +105,7 @@ impl Interpreter {
             }
             return Err(Self::buf_as_str_error(v, "Stringy"));
         }
+        Self::unhandled_failure_error(v)?;
         Ok(std::borrow::Cow::Owned(v.to_string_value()))
     }
 
@@ -188,6 +189,7 @@ impl Interpreter {
             // Complex <=> Real: check $*TOLERANCE for imaginary part
             let l = vm.coerce_complex_to_real_if_tolerant(&l)?;
             let r = vm.coerce_complex_to_real_if_tolerant(&r)?;
+            let (l, r) = moments_as_numbers(l, r);
             let ord = crate::vm::vm_comparison_ops::numeric_spaceship_ordering(&l, &r)?;
             Ok(runtime::make_order(ord))
         })
@@ -217,9 +219,7 @@ impl Interpreter {
             if re_abs != 0.0 && im.abs() / re_abs <= tolerance {
                 Ok(Value::num(re))
             } else {
-                Err(RuntimeError::new(
-                    "Cannot convert Complex to Real: Complex is not numerically orderable",
-                ))
+                Err(crate::builtins::methods_0arg::complex_not_orderable_error())
             }
         } else {
             Ok(val.clone())
@@ -320,6 +320,8 @@ impl Interpreter {
         {
             return self.cmp_undefined(left, right);
         }
+        Self::unhandled_failure_error(&left)?;
+        Self::unhandled_failure_error(&right)?;
         // A `Match` compares by the string it matched.
         if left.is_match_instance() || right.is_match_instance() {
             let matched = |v: Value| {
@@ -412,6 +414,14 @@ impl Interpreter {
         // with its own `Str`/`Stringy` compares by that string, not its gist
         // (`S.new cmp "a"` with `method Str { "b" }` is More).
         if self.has_user_stringifier_operand(&left) || self.has_user_stringifier_operand(&right) {
+            let (left, right) = self.coerce_str_compare_operands(left, right)?;
+            let ord = Self::stringify_compare_operand(&left)?
+                .cmp(&Self::stringify_compare_operand(&right)?);
+            return Ok(runtime::make_order(ord));
+        }
+        // `cmp` has a candidate for two `Date`s and one for two `DateTime`s;
+        // beside anything else one is no `Real`, so its string is compared.
+        if temporal_beside_another(&left, &right) {
             let (left, right) = self.coerce_str_compare_operands(left, right)?;
             let ord = Self::stringify_compare_operand(&left)?
                 .cmp(&Self::stringify_compare_operand(&right)?);
@@ -855,6 +865,36 @@ fn buf_cmp_bytes(l: &Value, r: &Value) -> std::cmp::Ordering {
     lb.cmp(&rb)
 }
 
+/// Whether an object's reserved attributes make it a `Date` or a `DateTime`.
+// Cost: O(1).
+fn has_mark(v: &Value, is_kind: fn(&crate::value::AttrMap) -> bool) -> bool {
+    matches!(v.descalarize().view(), ValueView::Instance { attributes, .. }
+        if is_kind(&attributes.as_map()))
+}
+
+/// Whether one operand is a `Date` or a `DateTime` and the other is not of the
+/// same kind.
+// Cost: O(1).
+fn temporal_beside_another(left: &Value, right: &Value) -> bool {
+    use crate::value::temporal_core::{is_date, is_datetime};
+    has_mark(left, is_date) != has_mark(right, is_date)
+        || has_mark(left, is_datetime) != has_mark(right, is_datetime)
+}
+
+/// The operands of a numeric comparison with a lone `DateTime` read as the
+/// seconds of its `Instant`. Two `DateTime`s are compared as they are.
+// Cost: O(l), l = leap seconds (a table of 28).
+pub(super) fn moments_as_numbers(left: Value, right: Value) -> (Value, Value) {
+    use crate::value::temporal_core::is_datetime;
+    if has_mark(&left, is_datetime) == has_mark(&right, is_datetime) {
+        return (left, right);
+    }
+    (
+        runtime::coerce_to_numeric(left),
+        runtime::coerce_to_numeric(right),
+    )
+}
+
 pub(super) fn spaceship_ordering(left: &Value, right: &Value) -> std::cmp::Ordering {
     // Unwrap Mixin for comparison
     // The Mixin and Bool probes read the tag only (ADR-22594).
@@ -925,20 +965,8 @@ pub(super) fn spaceship_ordering(left: &Value, right: &Value) -> std::cmp::Order
                 attributes: right_attrs,
                 ..
             },
-        ) if left_attrs.contains_key("year")
-            && left_attrs.contains_key("month")
-            && left_attrs.contains_key("day")
-            && left_attrs.contains_key("hour")
-            && left_attrs.contains_key("minute")
-            && left_attrs.contains_key("second")
-            && left_attrs.contains_key("timezone")
-            && right_attrs.contains_key("year")
-            && right_attrs.contains_key("month")
-            && right_attrs.contains_key("day")
-            && right_attrs.contains_key("hour")
-            && right_attrs.contains_key("minute")
-            && right_attrs.contains_key("second")
-            && right_attrs.contains_key("timezone") =>
+        ) if crate::value::temporal_core::is_datetime(&left_attrs.as_map())
+            && crate::value::temporal_core::is_datetime(&right_attrs.as_map()) =>
         {
             let nanos = |attributes: &crate::gc::Gc<crate::value::InstanceAttrs>| {
                 crate::builtins::methods_0arg::temporal::datetime_to_tai_nanos(

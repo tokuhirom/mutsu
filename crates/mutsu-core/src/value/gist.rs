@@ -309,6 +309,17 @@ fn gist_elements_into<'a>(items: impl Iterator<Item = &'a Value>, sep: &str, out
     }
 }
 
+/// The gist of a pair's key: one that is a pair itself stands in parentheses,
+/// so that the outer arrow is unambiguous (`(red => 2) => apples`).
+// Cost: the cost of `gist`.
+pub fn pair_key_gist(key: &Value, mut gist: impl FnMut(&Value) -> String) -> String {
+    let text = gist(key);
+    match key.view() {
+        ValueView::Pair(..) | ValueView::ValuePair(..) => format!("({text})"),
+        _ => text,
+    }
+}
+
 pub fn gist_value(value: &Value) -> String {
     let mut out = String::new();
     gist_into(value, &mut out);
@@ -458,7 +469,7 @@ fn gist_value_node(value: &Value) -> String {
                 .iter()
                 .map(|k| {
                     let key_gist = if typed {
-                        gist_value(&items.typed_key(k))
+                        pair_key_gist(&items.typed_key(k), gist_value)
                     } else {
                         (*k).clone()
                     };
@@ -504,14 +515,7 @@ fn gist_value_node(value: &Value) -> String {
             if SEEN_PTRS.with(|seen| check_and_push(seen, ptr)) {
                 return format!("Pair_{}", ptr);
             }
-            // A Pair-valued key is parenthesized so the outer arrow is
-            // unambiguous: `(red => 2) => apples`, matching raku's gist.
-            let key_gist = match k.view() {
-                ValueView::Pair(..) | ValueView::ValuePair(..) => {
-                    format!("({})", gist_value(k))
-                }
-                _ => gist_value(k),
-            };
+            let key_gist = pair_key_gist(k, gist_value);
             let rendered = format!("{} => {}", key_gist, gist_value(v));
             if SEEN_PTRS.with(|seen| pop_ptr(seen, ptr)) {
                 cycle_binding("Pair", ptr, &rendered)
