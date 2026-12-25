@@ -90,10 +90,13 @@ pub fn is_seq_consumed_error(err: &RuntimeError) -> bool {
 /// Build a structured X::Seq::Consumed error naming the consumed type
 /// (e.g. "Seq", "HyperSeq", "RaceSeq").
 pub fn seq_consumed_error_for(type_name: &str) -> RuntimeError {
-    let msg = format!(
-        "The iterator of this {type_name} is already in use/consumed by another {type_name} (you\n\
-         might solve this by adding .cache on usages of the {type_name}, or by assigning\n\
-         the {type_name} into an array)"
+    let msg = crate::word_wrap::naive_word_wrap(
+        &format!(
+            "The iterator of this {type_name} is already in use/consumed by another {type_name} \
+             (you might solve this by adding .cache on usages of the {type_name}, or by \
+             assigning the {type_name} into an array)"
+        ),
+        72,
     );
     let mut attrs = HashMap::new();
     attrs.insert("message".to_string(), Value::str(msg.clone()));
@@ -852,8 +855,8 @@ pub(in crate::value) use nanbox::NanBox;
 use native_backing::NativeBacking;
 pub use seq_body::live_lists;
 pub use seq_body::{
-    HyperStage, MapGrepMode, PrefixSource, PullOut, SeqBody, SeqSource, SeqTaken, SeqView,
-    is_regex_comb_iterator,
+    HyperRead, HyperStage, MapGrepMode, PrefixSource, PullOut, SeqBody, SeqSource, SeqTaken,
+    SeqView, is_regex_comb_iterator,
 };
 pub use sub_decl_index::SubDeclNameIndex;
 pub use type_decl_site::TypeDeclSiteCaches;

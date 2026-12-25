@@ -367,7 +367,8 @@ pub fn parse_shell_words_index(content: &str) -> Expr {
     Expr::Literal(literal_str(trimmed.to_string()))
 }
 
-/// Handle double-sigil interpolation patterns like `@$name[]`, `%$name{}`, `$$name[]`, etc.
+/// Handle double-sigil interpolation patterns like `@$name[]`, `%$name{}`, etc. (an outer
+/// `$` is read by `interp_item_context`).
 /// The outer sigil determines the context and expected postcircumfix, the inner sigil+name
 /// identifies the variable. Returns `Some(remaining_input)` on success.
 pub fn try_double_sigil_interp<'a, F>(
@@ -385,7 +386,7 @@ where
     }
     let outer_sigil = bytes[0] as char;
     let inner_sigil = bytes[1] as char;
-    if !matches!(outer_sigil, '$' | '@' | '%' | '&') {
+    if !matches!(outer_sigil, '@' | '%' | '&') {
         return None;
     }
     if !matches!(inner_sigil, '$' | '@' | '%' | '&') {
@@ -418,7 +419,7 @@ where
     let mut remainder = after_name;
     let mut consumed = false;
     match outer_sigil {
-        '$' | '@' => {
+        '@' => {
             // Expect [] for zen-slice or [expr]
             if let Some(r) = remainder.strip_prefix("[]") {
                 remainder = r;
@@ -478,8 +479,8 @@ where
         _ => {}
     }
 
-    // For @/$ context without postcircumfix, also check for {} and method calls
-    if !consumed && matches!(outer_sigil, '$' | '@') {
+    // For @ context without postcircumfix, also check for {} and method calls
+    if !consumed && outer_sigil == '@' {
         let (expr, r) = parse_postcircumfix_index(remainder, inner_expr);
         if r.len() < remainder.len() {
             if !current.is_empty() {
