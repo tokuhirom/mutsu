@@ -140,6 +140,7 @@ pub(crate) use scalars::{
 };
 pub(crate) use table::mixin_role_owners_of;
 
+pub(crate) use collections::accepts::pair_matcher_hint;
 pub(crate) use collections::accepts_open::accepts_by_smartmatch;
 pub(crate) use collections::map::hash_element_pairs;
 pub(crate) use ctors_mop::{ENUM_HOW_OWNERS, MOP_OWNERS, is_constructor_name, mop_declares};

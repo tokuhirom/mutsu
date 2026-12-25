@@ -3755,17 +3755,9 @@ impl Interpreter {
                 Value::array(slice)
             }
             // Uni/NFC/NFD/NFKC/NFKD indexing: returns integer codepoint values
-            (ValueView::Uni(u), ValueView::Int(i)) => {
-                let chars: Vec<char> = u.text().chars().collect();
-                if i < 0 || (i as usize) >= chars.len() {
-                    Value::NIL
-                } else {
-                    Value::int(chars[i as usize] as i64)
-                }
-            }
+            (ValueView::Uni(u), ValueView::Int(i)) => uni_element(u, i),
             (ValueView::Uni(u), ValueView::Sub(data)) => {
-                let chars: Vec<char> = u.text().chars().collect();
-                let len = chars.len() as i64;
+                let len = u.len() as i64;
                 let idx = self.call_subscript_code_checked(&data, len)?;
                 crate::vm::vm_var_ops::throw_if_failure(&idx)?;
                 // `$uni[*-2..*]` is the slice the code's value names.
@@ -3780,10 +3772,8 @@ impl Interpreter {
                     _ => None,
                 };
                 match i {
-                    Some(i) if i >= 0 && (i as usize) < chars.len() => {
-                        Value::int(chars[i as usize] as i64)
-                    }
-                    _ => Value::NIL,
+                    Some(i) => uni_element(u, i),
+                    None => Value::NIL,
                 }
             }
             (ValueView::Uni(u), ValueView::Whatever) => {
@@ -3804,11 +3794,7 @@ impl Interpreter {
                         .iter()
                         .map(|idx| {
                             if let ValueView::Int(i) = idx.view() {
-                                if i >= 0 && (i as usize) < chars.len() {
-                                    Value::int(chars[i as usize] as i64)
-                                } else {
-                                    Value::NIL
-                                }
+                                uni_element(u, i)
                             } else {
                                 Value::NIL
                             }
@@ -4690,4 +4676,18 @@ fn hash_slice_cells(hash: &Value, index: &Value) -> Option<Vec<Value>> {
             hash.hash_slot_ref(&Value::hash_key_encode(&key), true)
         })
         .collect()
+}
+
+/// `$uni[$index]`: the codepoint, or the `X::OutOfRange` Failure of an index
+/// outside the `Uni` (`Uni.AT-POS`).
+// Cost: O(1).
+fn uni_element(uni: &crate::value::UniData, index: i64) -> Value {
+    match usize::try_from(index).ok().filter(|&i| i < uni.len()) {
+        Some(i) => Value::int(i64::from(uni.codepoints()[i])),
+        None => RuntimeError::out_of_range_failure(
+            "Index",
+            Value::int(index),
+            &format!("0..{}", uni.len() as i64 - 1),
+        ),
+    }
 }

@@ -1193,7 +1193,10 @@ impl Interpreter {
                 {
                     Ok(result) => result.truthy() == val.truthy(),
                     Err(e) => {
-                        err.get_or_insert(e);
+                        err.get_or_insert(crate::builtins::method_table::pair_matcher_hint(
+                            e,
+                            &method_name,
+                        ));
                         false
                     }
                 }
@@ -1846,10 +1849,6 @@ impl Interpreter {
                     .unwrap_or(Value::num(0.0));
                 self.smart_match_inner(left, &n, err)
             }
-            // `Str ~~ Complex`: the numeric string is compared as a number.
-            (ValueView::Str(a), ValueView::Complex(br, bi)) => {
-                bi == 0.0 && a.trim().parse::<f64>().is_ok_and(|v| v == br)
-            }
             // `Numeric.ACCEPTS` compares numerically, so an object topic
             // matches a number (or an enum value) through its own `.Numeric`
             // (`$message ~~ Error` with `method Numeric { $!level }`,
@@ -1894,26 +1893,12 @@ impl Interpreter {
             (ValueView::Rat(n, d), ValueView::Int(b)) => n == b * d,
             // Cost: `Str ~~ Str`: O(n), n = bytes of the shorter operand.
             (ValueView::Str(a), ValueView::Str(b)) => *a == *b,
-            // Str ~~ Numeric: numify LHS and compare
-            (ValueView::Str(a), ValueView::Int(b)) => a.trim().parse::<f64>() == Ok(b as f64),
-            (ValueView::Str(a), ValueView::Num(b)) => {
-                let trimmed = a.trim().replace('\u{2212}', "-");
-                trimmed.parse::<f64>().is_ok_and(|v| {
-                    if v.is_nan() && b.is_nan() {
-                        true
-                    } else {
-                        v == b
-                    }
-                })
-            }
-            (ValueView::Str(a), ValueView::Rat(n, d)) => {
-                if d != 0 {
-                    a.trim()
-                        .parse::<f64>()
-                        .is_ok_and(|v| v == crate::value::rat_to_f64(n, d))
-                } else {
-                    false
-                }
+            // Str ~~ Numeric: the number the string stands for.
+            (ValueView::Str(a), _)
+                if crate::vm::vm_smart_match::is_numericish_matcher(right)
+                    && !matches!(right.view(), ValueView::Mixin(..)) =>
+            {
+                crate::vm::vm_smart_match::text_number_match(&a, right)
             }
             (ValueView::Int(a), ValueView::Str(b)) => b.trim().parse::<f64>() == Ok(a as f64),
             (ValueView::Nil, ValueView::Str(s)) => s.is_empty(),

@@ -131,6 +131,109 @@ pub(crate) fn step(target: &Value, method: &str, argc: usize) -> Option<Step> {
     }
 }
 
+/// Whether `value` is a `Supply` instance.
+// Cost: O(1).
+pub(crate) fn is_supply(value: &Value) -> bool {
+    matches!(value.view(), ValueView::Instance { class_name, .. }
+        if crate::value::supply_class::is_supply_class(class_name))
+}
+
+/// `Any`'s methods that read `self.list` or `self.iterator` and that `Supply`
+/// does not declare itself.
+// Cost: O(1), one string match.
+fn is_supply_list_method(method: &str) -> bool {
+    matches!(
+        method,
+        "join"
+            | "end"
+            | "keys"
+            | "values"
+            | "kv"
+            | "pairs"
+            | "antipairs"
+            | "invert"
+            | "minpairs"
+            | "maxpairs"
+            | "sum"
+            | "deepmap"
+            | "duckmap"
+            | "nodemap"
+            | "toggle"
+            | "hash"
+            | "Hash"
+            | "Map"
+            | "Slip"
+            | "cache"
+            | "eager"
+            | "are"
+            | "any"
+            | "all"
+            | "one"
+            | "none"
+            | "Set"
+            | "SetHash"
+            | "Bag"
+            | "BagHash"
+            | "Mix"
+            | "MixHash"
+            | "combinations"
+            | "permutations"
+            | "pairup"
+            | "pick"
+            | "roll"
+    )
+}
+
+/// The same for `Channel`, which declares none of the combinators either.
+/// `reduce` and `produce` read the channel as one item.
+// Cost: O(1), two string matches.
+fn is_channel_list_method(method: &str) -> bool {
+    is_supply_list_method(method)
+        || matches!(
+            method,
+            "sort"
+                | "reverse"
+                | "min"
+                | "max"
+                | "minmax"
+                | "unique"
+                | "repeated"
+                | "squish"
+                | "head"
+                | "tail"
+                | "skip"
+                | "first"
+                | "grep"
+                | "map"
+                | "flat"
+                | "rotor"
+                | "batch"
+                | "classify"
+                | "categorize"
+                | "rotate"
+        )
+}
+
+/// The methods of a channel's list that receive only as far as they need.
+// Cost: O(1), one string match.
+fn reads_on_demand(method: &str) -> bool {
+    matches!(
+        method,
+        "first" | "map" | "grep" | "skip" | "flat" | "cache" | "rotor" | "batch" | "pairup"
+    )
+}
+
+/// Whether `target` is a `Supply` or a `Channel` that answers `method` on the
+/// list of what it emits or receives.
+// Cost: O(1).
+fn reads_own_list(target: &Value, method: &str) -> bool {
+    match target.view() {
+        ValueView::Channel(_) => is_channel_list_method(method),
+        ValueView::Instance { .. } if is_supply_list_method(method) => is_supply(target),
+        _ => false,
+    }
+}
+
 /// The steps of a receiver that is no container.
 // Cost: as [`step`].
 fn list_step(target: &Value, method: &str, argc: usize) -> Option<Step> {
@@ -182,8 +285,10 @@ pub(crate) fn claims(target: &Value, method: &str) -> bool {
             method == "Hash" || crate::value::match_view::is_capture_list_method(method)
         }
         ValueView::Enum { .. } => Interpreter::enum_aggregate_base(target, method).is_some(),
+        ValueView::Channel(_) => reads_own_list(target, method),
         ValueView::Instance { .. } => {
-            target.match_list_receiver(method).is_some()
+            reads_own_list(target, method)
+                || target.match_list_receiver(method).is_some()
                 || (crate::builtins::method_table::CHANNEL_LIST_COERCIONS.contains(&method)
                     && crate::builtins::method_table::promise_channel_receiver_of(target)
                         .is_some_and(|r| matches!(r.view(), ValueView::Channel(_))))
@@ -220,6 +325,32 @@ pub(crate) fn step_in(
                 .eval_truthy_result(target)
                 .map(|truth| Value::truth(truth != negate)),
         ));
+    }
+    if reads_own_list(target, method)
+        && !interp.has_user_method(crate::runtime::utils::value_type_name(target), method)
+    {
+        return Some(
+            match interp.call_method_with_values(target.clone(), "list", Vec::new()) {
+                // A supply ends before its values are a list; a channel's
+                // list receives on demand.
+                Ok(list) => match list.view() {
+                    ValueView::LazyList(lazy) if is_supply(target) || !reads_on_demand(method) => {
+                        // `head` receives the one value it answers.
+                        let items = if method == "head" && argc == 0 {
+                            interp.force_lazy_list_vm_n(&lazy, 1)
+                        } else {
+                            interp.force_lazy_list_bridge(&lazy)
+                        };
+                        match items {
+                            Ok(items) => Step::Redirect(Value::array(items), Why::SelfList),
+                            Err(err) => Step::Answer(Err(err)),
+                        }
+                    }
+                    _ => Step::Redirect(list, Why::SelfList),
+                },
+                Err(err) => Step::Answer(Err(err)),
+            },
+        );
     }
     match step(target, method, argc)? {
         Step::Redirect(_, Why::SelfList) | Step::Answer(_)
