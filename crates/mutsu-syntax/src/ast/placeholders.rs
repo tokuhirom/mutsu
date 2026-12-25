@@ -500,6 +500,11 @@ impl<'ast> Visit<'ast> for UnattachedCollector {
             NameKind::CodeVar => '&',
             NameKind::ArrayVar => '@',
             NameKind::HashVar => '%',
+            // A write names the variable with its sigil.
+            NameKind::AssignTarget | NameKind::TempTarget if matches!(name, "@_" | "%_") => {
+                push_unique(name.to_string(), &mut self.out);
+                return;
+            }
             _ => return,
         };
         let implicit_slurpy = name == "_" && matches!(sigil, '@' | '%');

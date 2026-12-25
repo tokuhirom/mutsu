@@ -6776,7 +6776,7 @@ pub fn compiled_routine_metadata(
     // `RoutineBodyFacts::uses_return_rw`).
     let _ = (is_rw, is_raw);
     let (uses_positional, uses_named) = if params.is_empty() && param_defs.is_empty() {
-        let (positional, named) = crate::ast_visit::legacy_arg_reads(body);
+        let (positional, named) = crate::ast::implicit_args::auto_signature_uses(body);
         (positional && !outer_args.array, named && !outer_args.hash)
     } else {
         (false, false)

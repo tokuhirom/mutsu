@@ -1602,6 +1602,13 @@ impl Compiler {
             Stmt::When { .. } | Stmt::Default(_) => {
                 self.compile_stmt(stmt);
             }
+            // `(while COND -> $x { ... })`: the lowering declares the parameter
+            // around the loop. A written list has a `SetLine` in between.
+            Stmt::Block(inner)
+                if matches!(inner.as_slice(), [Stmt::VarDecl { .. }, Stmt::While { .. }]) =>
+            {
+                self.compile_do_pointy_while_expr(&inner[0], &inner[1]);
+            }
             Stmt::Block(inner) => {
                 // Not a `let`/`temp` save frame, measured against Rakudo. The
                 // shape that reaches here is a contextualizer wrapping a

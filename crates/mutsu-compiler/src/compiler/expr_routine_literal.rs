@@ -154,7 +154,8 @@ impl Compiler {
     // Cost: O(n), n = size of the condition and the branch.
     pub(super) fn branch_takes_own_args(&mut self, cond: &Expr, branch: &[Stmt]) -> bool {
         self.note_implicit_slurpy_read(cond);
-        Self::body_uses_legacy_args(branch) && !self.implicit_slurpy_is_declared_outside("@_")
+        crate::ast::implicit_args::auto_signature_uses(branch).0
+            && !self.implicit_slurpy_is_declared_outside("@_")
     }
 
     /// Compile AnonSubParams expression.
@@ -294,6 +295,7 @@ impl Compiler {
                 .into_iter()
                 .filter(|ph| !declared.contains(ph.as_str()))
                 .filter(|ph| !self.implicit_slurpy_is_outer_lexical(ph))
+                .filter(|ph| !crate::ast::implicit_args::declares_args(body, ph))
                 .collect();
             if has_explicit_sig && !body_placeholders.is_empty() {
                 // `collect_unattached_placeholders` already returns display names

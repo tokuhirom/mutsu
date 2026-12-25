@@ -19,7 +19,6 @@
 //!   `tr///` tables, version strings, messages) is not a name and is never
 //!   reported, so a string literal `"return"` cannot look like a `return`.
 
-mod legacy_args;
 pub mod require_targets;
 mod visit_mut;
 mod walk_decl;
@@ -32,7 +31,6 @@ mod walk_source;
 mod walk_stmt;
 pub use walk_source::{walk_routine_traits, walk_signature_decl, walk_signature_var};
 
-pub use legacy_args::{legacy_arg_reads, legacy_arg_uses, legacy_arg_writes};
 pub use visit_mut::{VisitMut, walk_param_mut, walk_regex_node_mut, walk_regex_tree_mut};
 use visit_mut::{exprs_mut, params_mut, traits_mut};
 use visit_mut::{walk_call_arg_mut, walk_handle_spec_mut};
