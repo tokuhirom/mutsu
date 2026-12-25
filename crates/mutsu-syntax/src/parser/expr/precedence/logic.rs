@@ -34,15 +34,18 @@ pub(super) fn word_logical_chain<'a>(
                 "expected expression after 'or'/'xor'/'orelse'",
                 |r| word_and_chain(r, mode, operand),
             )?;
-            left = crate::parser::expr::operators::negate_word_logical(
-                negated,
-                Expr::Binary {
-                    left: Box::new(left),
-                    op: op.token_kind(),
-                    right: Box::new(right),
-                    form,
-                },
-            );
+            // `1 or 2 ==> f()` feeds the whole `1 or 2`.
+            left = super::feed::under_feed(right, |right| {
+                crate::parser::expr::operators::negate_word_logical(
+                    negated,
+                    Expr::Binary {
+                        left: Box::new(left),
+                        op: op.token_kind(),
+                        right: Box::new(right),
+                        form,
+                    },
+                )
+            });
             rest = r;
             continue;
         }
@@ -134,15 +137,18 @@ fn and_chain_seeded(
             let r = &r[len..];
             let (r, _) = ws(r)?;
             let (r, right) = operand(r)?;
-            left = crate::parser::expr::operators::negate_word_logical(
-                negated,
-                Expr::Binary {
-                    left: Box::new(left),
-                    op: op.token_kind(),
-                    right: Box::new(right),
-                    form,
-                },
-            );
+            // `1 or 2 ==> f()` feeds the whole `1 or 2`.
+            left = super::feed::under_feed(right, |right| {
+                crate::parser::expr::operators::negate_word_logical(
+                    negated,
+                    Expr::Binary {
+                        left: Box::new(left),
+                        op: op.token_kind(),
+                        right: Box::new(right),
+                        form,
+                    },
+                )
+            });
             rest = r;
             continue;
         }
@@ -176,15 +182,18 @@ fn or_chain_continue(
             let (r, _) = ws(r)?;
             let (r, first) = operand(r)?;
             let (r, right) = and_chain_seeded(r, first, operand)?;
-            left = crate::parser::expr::operators::negate_word_logical(
-                negated,
-                Expr::Binary {
-                    left: Box::new(left),
-                    op: op.token_kind(),
-                    right: Box::new(right),
-                    form,
-                },
-            );
+            // `1 or 2 ==> f()` feeds the whole `1 or 2`.
+            left = super::feed::under_feed(right, |right| {
+                crate::parser::expr::operators::negate_word_logical(
+                    negated,
+                    Expr::Binary {
+                        left: Box::new(left),
+                        op: op.token_kind(),
+                        right: Box::new(right),
+                        form,
+                    },
+                )
+            });
             rest = r;
             continue;
         }
@@ -243,15 +252,18 @@ fn word_and_chain<'a>(
                 "expected expression after 'and'/'andthen'/'notandthen'",
                 |r| operand(r, mode),
             )?;
-            left = crate::parser::expr::operators::negate_word_logical(
-                negated,
-                Expr::Binary {
-                    left: Box::new(left),
-                    op: op.token_kind(),
-                    right: Box::new(right),
-                    form,
-                },
-            );
+            // `1 or 2 ==> f()` feeds the whole `1 or 2`.
+            left = super::feed::under_feed(right, |right| {
+                crate::parser::expr::operators::negate_word_logical(
+                    negated,
+                    Expr::Binary {
+                        left: Box::new(left),
+                        op: op.token_kind(),
+                        right: Box::new(right),
+                        form,
+                    },
+                )
+            });
             rest = r;
             continue;
         }

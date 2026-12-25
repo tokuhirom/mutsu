@@ -411,8 +411,7 @@ pub fn parse_param_list_with_return_inner(
             }
             return Ok((r, (params, return_type)));
         }
-        let (r, _) = parse_char(r, ',')?;
-        let (r, _) = ws(r)?;
+        let r = super::param_list::after_param_comma(r)?;
         if r.starts_with(')') {
             return Ok((r, (params, return_type)));
         }

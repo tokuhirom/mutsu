@@ -23,6 +23,7 @@ impl super::Compiler {
         element_tagged: bool,
     ) -> bool {
         if !topic_unused(body)
+            || self.given_binds_args
             || Self::inlined_body_binds_supplied_value(body)
             || Self::has_let_deep(body)
             || Self::has_block_leave_worthy_phasers(body)

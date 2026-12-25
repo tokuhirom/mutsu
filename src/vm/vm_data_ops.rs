@@ -626,7 +626,7 @@ impl Interpreter {
     /// closures share (`Self::binding_cell_of`), which a `:=` through the
     /// other name would reseat.
     // Cost: O(c), c = binding cells chained in front of the value cell.
-    pub(super) fn bound_container(cell: Value) -> Value {
+    pub(crate) fn bound_container(cell: Value) -> Value {
         match cell.view() {
             ValueView::ContainerRef(arc) if Self::binding_cell_of(&cell).is_some() => {
                 Value::container_ref(Self::value_cell_of(&arc))

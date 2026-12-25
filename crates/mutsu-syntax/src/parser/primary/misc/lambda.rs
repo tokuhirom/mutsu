@@ -40,13 +40,10 @@ pub fn capture_literal(input: &str) -> PResult<'_, Expr> {
     Ok((r, Expr::CaptureLiteral(items, true)))
 }
 
-/// Parse `-> $param { body }` or `-> $a, $b { body }` arrow lambda.
-/// Also handles `<-> $a, $b { body }` (rw pointy block) where all params get `is rw`.
-///
 /// `-> $x 5 { }`: what follows the parameters is neither the block nor a
 /// return type.
 // Cost: O(1).
-fn refuse_after_parameter(rest: &str) -> Result<(), PError> {
+pub(in crate::parser) fn refuse_after_parameter(rest: &str) -> Result<(), PError> {
     if rest.is_empty() || rest.starts_with('{') || rest.starts_with("-->") {
         return Ok(());
     }
@@ -56,6 +53,9 @@ fn refuse_after_parameter(rest: &str) -> Result<(), PError> {
     ))
 }
 
+/// Parse `-> $param { body }` or `-> $a, $b { body }` arrow lambda.
+/// Also handles `<-> $a, $b { body }` (rw pointy block) where all params get `is rw`.
+///
 /// A pointy block ALWAYS has an explicit signature — even `-> { … }`, which
 /// declares zero parameters — so a placeholder written directly in its body
 /// cannot become its parameter the way it would in a bare `{ … }` block.
@@ -250,8 +250,7 @@ fn arrow_lambda_written(input: &str) -> PResult<'_, Expr> {
         let mut param_defs = vec![first];
         let mut r = r;
         loop {
-            let (r2, _) = parse_char(r, ',')?;
-            let (r2, _) = ws(r2)?;
+            let r2 = crate::parser::stmt::sub::after_param_comma(r)?;
             // Trailing comma before the block / return type: `-> $a, { ... }`,
             // `-> IO() :$file, { ... }`. Raku allows a trailing comma in a
             // signature; stop the param loop instead of trying to parse `{` /
@@ -502,14 +501,15 @@ pub fn block_or_hash_expr(input: &str) -> PResult<'_, Expr> {
         let semilist = crate::parser::stmt::trace::semilist_open(r);
         let result = super::hash::parse_hash_literal_body(r);
         match (&result, semilist) {
-            (Ok((rest, _)), Some(list)) => list.close_after(rest),
-            (Err(_), Some(list)) => list.abandon(),
+            (Ok((rest, Some(_))), Some(list)) => list.close_after(rest),
+            (Ok((_, None)) | Err(_), Some(list)) => list.abandon(),
             _ => {}
         }
-        let (rest, hash) = result?;
-        crate::parser::stmt_ending_brace::mark_stmt_ending_brace(rest);
-        crate::parser::stmt_ending_brace::mark_block_term(rest);
-        return Ok((rest, hash));
+        if let (rest, Some(hash)) = result? {
+            crate::parser::stmt_ending_brace::mark_stmt_ending_brace(rest);
+            crate::parser::stmt_ending_brace::mark_block_term(rest);
+            return Ok((rest, hash));
+        }
     }
 
     // Otherwise parse as a block (anonymous sub)

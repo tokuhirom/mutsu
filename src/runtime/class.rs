@@ -627,7 +627,10 @@ pub(crate) fn format_method_def_signature(
             crate::runtime::methods_classhow_lookup::make_invocant_param(receiver_class_name),
         ),
     }
-    if !defs.iter().any(|pd| pd.slurpy && pd.name.starts_with('%')) {
+    if !defs.iter().any(|pd| {
+        pd.slurpy
+            && (pd.name.starts_with('%') || crate::value::signature::is_capture_param(pd))
+    }) {
         defs.push(crate::runtime::methods_classhow_lookup::implicit_named_slurpy_param());
     }
     let info = param_defs_to_sig_info(&defs, def.return_type.clone(), SigHome::Routine);

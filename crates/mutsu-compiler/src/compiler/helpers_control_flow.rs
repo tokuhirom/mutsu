@@ -3,19 +3,8 @@ use crate::ast::CallArg;
 use std::sync::Arc;
 
 impl Compiler {
-    /// Check if the body uses @_ or %_ legacy argument variables.
-    ///
-    /// A read is an `ArrayVar("_")` / `HashVar("_")` node; a write or `temp`
-    /// carries the sigiled name in a `name: "@_"` field. A string literal that
-    /// merely spells `@_` or `%_` (`Str("%_")`, e.g. `<$_ @_ %_>`) is data,
-    /// not a use: counting it made an `if` block bind its condition as `@_`
-    /// (LLM::Graph's `when $name ∈ <$_ @_ %_>`), while a real read was missed.
-    pub(super) fn body_uses_legacy_args(body: &[Stmt]) -> bool {
-        crate::ast_visit::legacy_arg_uses(body)
-    }
-
-    /// The write-only half of [`Compiler::body_uses_legacy_args`]: a sigiled
-    /// `@_` / `%_` assignment, `temp` or declaration target.
+    /// Whether `body` has a sigiled `@_` / `%_` assignment, `temp` or
+    /// declaration target.
     pub(super) fn body_writes_legacy_args(body: &[Stmt]) -> bool {
         crate::ast_visit::legacy_arg_writes(body)
     }
@@ -26,7 +15,33 @@ impl Compiler {
     /// put back with [`Compiler::emit_if_args_restore`] when the branch ends:
     /// `sub f { if 1 { say @_ }; say @_ }; f(5, 6)` prints `[1]` then `[5 6]`.
     /// Stack: `[cond] → []`; returns the slot holding the saved `@_`.
-    pub(super) fn emit_if_args_bind(&mut self) -> u32 {
+    pub(super) fn emit_if_args_bind(&mut self, cond: &Expr) -> u32 {
+        let saved = self.emit_args_save();
+        self.emit_block_args_bind(cond);
+        saved
+    }
+
+    /// `@_ := *@_` of the value on the stack, which `source` computed: the
+    /// arguments of a block that gets this one value. What a scalar or an
+    /// element holds is one argument, as in a call.
+    // Cost: O(1) to emit.
+    pub(super) fn emit_block_args_bind(&mut self, source: &Expr) {
+        let item = match source.peel_parens() {
+            // The hidden scalar of a `with` holds whatever its condition gave.
+            Expr::Var(name) => !crate::with_desugar::is_tmp_name(name),
+            Expr::Index { index, .. } => super::assigned_element::is_single_subscript(index),
+            _ => false,
+        };
+        if item {
+            self.code.emit(OpCode::Itemize);
+        }
+        self.code.emit(OpCode::FlattenSlurpy);
+        self.emit_rebind_args();
+    }
+
+    /// Keep the enclosing `@_` for [`Self::emit_if_args_restore`].
+    // Cost: O(1) to emit.
+    pub(super) fn emit_args_save(&mut self) -> u32 {
         let saved = self.alloc_fresh_local(&format!("__mutsu_if_outer_args_{}", self.tmp_counter));
         self.tmp_counter += 1;
         // A scope with no `@_` of its own (`sub f() { if 1 { @_ = 7 } }`, the
@@ -43,8 +58,6 @@ impl Compiler {
             else_expr: Box::new(Expr::BracketArray(Vec::new(), false)),
         });
         self.code.emit(OpCode::SetLocal(saved));
-        self.code.emit(OpCode::FlattenSlurpy);
-        self.emit_rebind_args();
         saved
     }
 
@@ -54,6 +67,34 @@ impl Compiler {
         self.code.emit(OpCode::MarkBindContext);
         self.code.emit(OpCode::MarkRebindContext);
         self.emit_set_named_var("@_");
+    }
+
+    /// The condition value on the stack, copied to a slot when the block of the
+    /// `else` takes it as its `@_`. An `elsif` has a condition of its own.
+    // Cost: O(n), n = size of the branch's own placeholder scope.
+    pub(super) fn keep_condition_for_else(
+        &mut self,
+        else_branch: &[Stmt],
+        is_statement_modifier: bool,
+    ) -> Option<u32> {
+        if is_statement_modifier
+            || matches!(else_branch, [Stmt::If { .. }])
+            || !self.block_takes_own_args(else_branch)
+        {
+            return None;
+        }
+        let value = self.alloc_fresh_local(&format!("__mutsu_else_arg_{}", self.tmp_counter));
+        self.tmp_counter += 1;
+        self.code.emit(OpCode::Dup);
+        self.code.emit(OpCode::SetLocal(value));
+        Some(value)
+    }
+
+    /// Bind the `@_` of an `else` block to the condition value kept in `value`.
+    // Cost: O(1) to emit.
+    pub(super) fn emit_else_args_bind(&mut self, value: u32, cond: &Expr) -> u32 {
+        self.code.emit(OpCode::GetLocal(value));
+        self.emit_if_args_bind(cond)
     }
 
     /// Restore the enclosing `@_` saved by [`Compiler::emit_if_args_bind`].
@@ -583,12 +624,13 @@ impl Compiler {
             // receive the condition value).
             self.code.emit(OpCode::Dup);
         }
+        let else_args = self.keep_condition_for_else(else_branch, is_statement_modifier);
         let jump_else = self.code.emit(OpCode::JumpIfFalse(0));
         self.compile_if_binding_container_decl(&deferred_container_decl);
         let mut saved_args = None;
         if needs_at_underscore {
             // Flatten the duplicated condition into the branch's own `@_`.
-            saved_args = Some(self.emit_if_args_bind());
+            saved_args = Some(self.emit_if_args_bind(cond));
         } else if bind_cond_placeholders {
             // Bind the branch's placeholders to the (unflattened) condition value
             // -- ADR-0048 D3.
@@ -641,6 +683,7 @@ impl Compiler {
             let empty_idx = self.code.add_constant(Value::slip(vec![]));
             self.code.emit(OpCode::LoadConst(empty_idx));
         } else {
+            let saved_args = else_args.map(|value| self.emit_else_args_bind(value, cond));
             let else_state_reset = self.emit_branch_state_reset(else_branch, is_statement_modifier);
             self.with_element_tag_pending = has_element_source_capture && else_topicalizes;
             self.compile_if_value_branch(else_branch, |c| {
@@ -653,6 +696,9 @@ impl Compiler {
             });
             self.with_element_tag_pending = false;
             self.patch_nested_block_state_reset(else_state_reset);
+            if let Some(saved) = saved_args {
+                self.emit_if_args_restore(saved);
+            }
         }
         self.code.patch_jump(jump_end);
         if let Some(scope) = binding_scope {

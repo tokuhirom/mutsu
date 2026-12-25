@@ -1,7 +1,6 @@
 //! Replaying a method-call plan (`vm_method_call_plan`) for a lane hit.
 
 use super::*;
-use crate::vm::vm_method_call_attrs::CallAttrs;
 use crate::vm::vm_method_call_plan::{MethodCallPlan, MethodFastHints};
 
 impl Interpreter {
@@ -77,7 +76,7 @@ impl Interpreter {
             },
         };
         let mut args = args;
-        if !self.method_call_plan_admits(plan, attrs_cell.as_ref(), &mut args) {
+        if !self.method_call_plan_admits(plan, &mut args) {
             return PlanReplay::Declined(target, args);
         }
         // The callee's own `use fatal` state for everything the replay runs
@@ -221,15 +220,11 @@ impl Interpreter {
     pub(crate) fn method_call_plan_admits(
         &mut self,
         plan: &MethodCallPlan,
-        attrs_cell: Option<&crate::gc::Gc<crate::value::InstanceAttrs>>,
         args: &mut [Value],
     ) -> bool {
-        // The one per-instance input of the gate (see the module docs), and
-        // a private method's per-call permission check: a caller the private
+        // A private method's per-call permission check: a caller the private
         // dispatch arm would refuse takes the whole path, as it did unplanned.
-        if attrs_cell.is_some_and(|cell| CallAttrs::Cell(cell).has_alias_meta())
-            || (plan.private && !self.can_fast_dispatch_private_method_vm(plan.owner.as_str()))
-        {
+        if plan.private && !self.can_fast_dispatch_private_method_vm(plan.owner.as_str()) {
             return false;
         }
         // The per-call half of the gate for a container parameter: an
