@@ -214,6 +214,10 @@ struct Frame {
     /// The package this scope is the body of, when a lifted `INIT` or `CHECK`
     /// has to re-enter it ([`phasers`]).
     package: Option<Enclosing>,
+    /// What that package's body declares, and the package's own name: a
+    /// `BEGIN` that mentions none of it can run ahead of the declaration.
+    /// `None` when that cannot be told (the body imports names).
+    member_names: Option<HashSet<String>>,
     /// The scope is the body of a role, with the names of its type parameters.
     role: Option<Vec<String>>,
     /// The type of the code object whose body the scope is (`Sub`, `Method`,

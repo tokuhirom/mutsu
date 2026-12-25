@@ -253,8 +253,12 @@ impl Walker<'_> {
                         marks.bound = true;
                     }
                 }
-                for e in custom_traits.iter_mut().filter_map(|(_, a)| a.as_mut()) {
-                    self.visit_expr_mut(e);
+                for (name, argument) in custom_traits.iter_mut() {
+                    let Some(argument) = argument else { continue };
+                    if name == "default" {
+                        self.lift_default_argument(argument);
+                    }
+                    self.visit_expr_mut(argument);
                 }
                 if let Some(e) = where_constraint {
                     self.visit_expr_mut(e);
@@ -271,7 +275,22 @@ impl Walker<'_> {
             crate::ast::sequence!(inner) => {
                 for member in crate::ast::scope_members_mut(inner) {
                     match member {
-                        Stmt::VarDecl { name, .. } => self.bind_opaque(name.clone()),
+                        Stmt::VarDecl {
+                            name,
+                            custom_traits,
+                            ..
+                        } => {
+                            self.bind_opaque(name.clone());
+                            for (name, argument) in custom_traits.iter_mut() {
+                                if let Some(argument) = argument
+                                    && name == "default"
+                                {
+                                    self.lift_default_argument(argument);
+                                }
+                            }
+                        }
+                        // `has ($.x, $.y) is default($t)`.
+                        Stmt::HasDecl { .. } => self.walk_stmt(member, None),
                         // An exported type is its declaration plus a marker.
                         Stmt::ClassDecl { .. } | Stmt::Package { .. } if self.frames.is_empty() => {
                             self.walk_package(member)
@@ -443,11 +462,28 @@ impl Walker<'_> {
             Stmt::ProtoDecl { .. }
             | Stmt::MethodDecl { .. }
             | Stmt::ProtoToken { .. } => self.block_current_frame(),
+            // An attribute's default runs in each `.new`, but a `BEGIN` in it
+            // runs once, and so does the argument of `is default(...)`.
+            Stmt::HasDecl {
+                default,
+                is_default,
+                default_is_trait,
+                ..
+            } => {
+                if let Some(value) = is_default {
+                    self.lift_default_argument(value);
+                    AttributeBegins(self).visit_expr_mut(value);
+                }
+                if *default_is_trait && is_default.is_some() {
+                    default.clone_from(is_default);
+                } else if let Some(value) = default {
+                    AttributeBegins(self).visit_expr_mut(value);
+                }
+            }
             // Package bodies and the body copy of a nested method (whose
             // declaration is hoisted into its package) are package code too.
             Stmt::PackageRuntimeBody { .. }
             | Stmt::NestedMethodCapture { .. }
-            | Stmt::HasDecl { .. }
             | Stmt::DoesDecl { .. }
             | Stmt::TrustsDecl { .. } => {}
             _ => walk_stmt_mut(self, stmt),
@@ -473,19 +509,7 @@ impl Walker<'_> {
                 // bindings lift as a statement-form `BEGIN`, and the site
                 // keeps the container itself, which a value slot would
                 // decontainerize.
-                if let Some((Stmt::Expr(tail @ (Expr::Literal(_) | Expr::Host(_))), binds)) = body.split_last()
-                    && !binds.is_empty()
-                    && binds.iter().all(|stmt| {
-                        matches!(
-                            stmt,
-                            Stmt::Assign {
-                                expr: Expr::Literal(_) | Expr::Host(_),
-                                op: crate::ast::AssignOp::Bind,
-                                ..
-                            }
-                        )
-                    })
-                {
+                if let Some((tail, binds)) = replayed_bindings(body) {
                     let tail = tail.clone();
                     let binds = binds.to_vec();
                     if self.lift(&binds, None, &PhaserKind::Begin) {
@@ -576,4 +600,212 @@ fn unlabel(mut stmt: &mut Stmt) -> &mut Stmt {
         stmt = inner;
     }
     stmt
+}
+
+/// The value and the bindings of a value-form `BEGIN` that ran at parse time
+/// and bound the variables it reached to their static containers
+/// (`run_unit_begin_value`).
+// Cost: O(s), s = statements of `body`.
+fn replayed_bindings(body: &[Stmt]) -> Option<(&Expr, &[Stmt])> {
+    let (Stmt::Expr(tail @ (Expr::Literal(_) | Expr::Host(_))), binds) = body.split_last()? else {
+        return None;
+    };
+    let bind = |stmt: &Stmt| {
+        matches!(
+            stmt,
+            Stmt::Assign {
+                expr: Expr::Literal(_) | Expr::Host(_),
+                op: crate::ast::AssignOp::Bind,
+                ..
+            }
+        )
+    };
+    (!binds.is_empty() && binds.iter().all(bind)).then_some((tail, binds))
+}
+
+impl Walker<'_> {
+    /// Lift the argument of an `is default(...)` the parse did not evaluate,
+    /// as a `BEGIN` in its place would be (`ast::default_trait`). One that
+    /// cannot be lifted stays, evaluated by the declaration.
+    // Cost: O(n), n = size of `argument`, besides the lift.
+    fn lift_default_argument(&mut self, argument: &mut Expr) {
+        let Some(value) = crate::ast::default_trait::begin_argument(argument) else {
+            return;
+        };
+        let mut begin = Expr::PhaserExpr {
+            kind: PhaserKind::Begin,
+            body: vec![Stmt::Expr(value)],
+        };
+        let halted = self.lifted.halted;
+        self.lift_attribute_begin(&mut begin);
+        if matches!(begin, Expr::PhaserExpr { .. }) {
+            self.lifted.halted = halted;
+        } else {
+            *argument = begin;
+        }
+    }
+}
+
+impl Walker<'_> {
+    /// Lift `expr`, a value-form `BEGIN` a declaration holds. In a package
+    /// that the unit's level declares, the declaration takes the value, so the
+    /// `BEGIN` runs ahead of the package. One that needs something of the
+    /// package stays in its place, where it runs at its first use.
+    // Cost: O(n), n = size of `expr`, besides the lift.
+    fn lift_attribute_begin(&mut self, expr: &mut Expr) {
+        if !self.directly_in_real_package() {
+            return self.walk_expr(expr);
+        }
+        let Expr::PhaserExpr { body, .. } = expr else {
+            return;
+        };
+        let outside = self.frames.iter().all(|frame| {
+            frame.member_names.as_ref().is_some_and(|names| {
+                super::super::package_phasers::movable(body, names, true)
+            })
+        });
+        if !outside || self.lifted.halted {
+            return;
+        }
+        let slot = next_slot(crate::anon_names::BEGIN_VALUE_SLOT_PREFIX);
+        self.lifted.decls.push(super::cell_ast::static_scalar(&slot));
+        self.lifted.effects.push(Stmt::Phaser {
+            spans: Default::default(),
+            kind: PhaserKind::Begin,
+            body: vec![Stmt::Assign {
+                name: slot.clone(),
+                expr: Expr::DoBlock {
+                    body: std::mem::take(body),
+                    label: None,
+                    origin: crate::ast::DoBlockOrigin::Desugar,
+                },
+                op: crate::ast::AssignOp::Assign,
+                target_is_sigilless: false,
+            }],
+            condition: None,
+            end_index: None,
+            bare: false,
+            scope: self.begin_scope,
+        });
+        *expr = slot_read(slot);
+    }
+}
+
+/// Lifts the `BEGIN`s in an attribute's default, and nothing else of it. What
+/// one that ran at parse time left behind is lifted too: run with the default,
+/// the bindings would replace a variable (or fail on a parameter) in every
+/// `.new`.
+struct AttributeBegins<'a, 'w>(&'a mut Walker<'w>);
+
+impl VisitMut for AttributeBegins<'_, '_> {
+    // Cost: O(n), n = size of `expr`, besides the lifts.
+    fn visit_expr_mut(&mut self, expr: &mut Expr) {
+        let Expr::PhaserExpr {
+            kind: PhaserKind::Begin,
+            body,
+        } = expr
+        else {
+            return walk_expr_mut(self, expr);
+        };
+        let Some((tail, binds)) = replayed_bindings(body) else {
+            return self.0.lift_attribute_begin(expr);
+        };
+        // The unit's own variables are bound in the unit, ahead of the
+        // declaration.
+        let of_unit = self.0.frames.iter().all(|frame| {
+            let declares = |stmt: &Stmt| {
+                matches!(stmt, Stmt::Assign { name, .. }
+                    if frame.bindings.iter().any(|binding| binding.name == *name))
+            };
+            !frame.blocked && !binds.iter().any(declares)
+        });
+        if !of_unit {
+            // Those of a package's own variables are statements of its body
+            // by now ([`state_replays_of_package`]).
+            if self.0.innermost_package_frame().is_none() {
+                self.0.walk_expr(expr);
+            }
+            return;
+        }
+        self.0.lifted.effects.push(Stmt::Phaser {
+            spans: Default::default(),
+            kind: PhaserKind::Begin,
+            body: binds.to_vec(),
+            condition: None,
+            end_index: None,
+            bare: false,
+            scope: self.0.begin_scope,
+        });
+        *expr = tail.clone();
+    }
+}
+
+/// Makes a statement `BEGIN` of the bindings a value-form one that ran at parse
+/// time left in a member of a package body, when they are of the package's own
+/// variables (`bindings`): `my $t; has $.x = BEGIN { $t = 7; 1 }` becomes
+/// `my $t; BEGIN $t := CELL; has $.x = 1`. The body runs a statement `BEGIN`
+/// ahead of its initializers; in the member's place the bindings would undo
+/// them, or wait for the first `.new`.
+// Cost: O(n), n = size of the members, besides the nested scopes.
+pub(super) fn state_replays_of_package(body: &mut Vec<Stmt>, bindings: &[super::Binding]) {
+    struct Replays<'a> {
+        bindings: &'a [super::Binding],
+        found: Vec<Stmt>,
+    }
+    impl VisitMut for Replays<'_> {
+        fn visit_stmts_mut(&mut self, _: &mut Vec<Stmt>) {}
+        fn visit_expr_mut(&mut self, expr: &mut Expr) {
+            let Expr::PhaserExpr {
+                kind: PhaserKind::Begin,
+                body,
+            } = expr
+            else {
+                return walk_expr_mut(self, expr);
+            };
+            let Some((tail, binds)) = replayed_bindings(body) else {
+                return;
+            };
+            let of_package = |stmt: &Stmt| {
+                matches!(stmt, Stmt::Assign { name, .. }
+                    if self.bindings.iter().any(|binding| binding.name == *name))
+            };
+            if !binds.iter().any(of_package) {
+                return;
+            }
+            self.found.push(Stmt::Phaser {
+                spans: Default::default(),
+                kind: PhaserKind::Begin,
+                body: binds.to_vec(),
+                condition: None,
+                end_index: None,
+                bare: false,
+                scope: 0,
+            });
+            *expr = tail.clone();
+        }
+    }
+    let mut index = 0;
+    while index < body.len() {
+        let mut replays = Replays {
+            bindings,
+            found: Vec::new(),
+        };
+        match &mut body[index] {
+            Stmt::HasDecl {
+                default,
+                is_default,
+                ..
+            } => {
+                for value in [default, is_default].into_iter().flatten() {
+                    replays.visit_expr_mut(value);
+                }
+            }
+            Stmt::VarDecl { expr, .. } => replays.visit_expr_mut(expr),
+            _ => {}
+        }
+        let found = replays.found;
+        let count = found.len();
+        body.splice(index..index, found);
+        index += count + 1;
+    }
 }

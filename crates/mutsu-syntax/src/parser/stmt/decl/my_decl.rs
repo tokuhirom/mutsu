@@ -883,7 +883,12 @@ fn parse_variable_traits<'a>(
             } else if let Some(r3) = r2.strip_prefix('(') {
                 let (r3, _) = ws(r3)?;
                 // The argument is a whole list: `is env(:sep<:>, :kvsep<=>)`.
+                let argument = r3;
                 let (r3, trait_arg) = crate::parser::stmt::assign::parse_comma_or_expr(r3)?;
+                let trait_arg = match trait_name.as_str() {
+                    "default" => super::default_trait::value_at_parse(argument, trait_arg)?,
+                    _ => trait_arg,
+                };
                 let (r3, _) = ws(r3)?;
                 let (r3, _) = parse_char(r3, ')')?;
                 let (r3, _) = ws(r3)?;
@@ -1031,7 +1036,12 @@ fn parse_variable_traits<'a>(
             if let Some(r3) = r2.strip_prefix('(') {
                 let (r3, _) = ws(r3)?;
                 // The argument is a whole list: `is env(:sep<:>, :kvsep<=>)`.
+                let argument = r3;
                 let (r3, trait_arg) = crate::parser::stmt::assign::parse_comma_or_expr(r3)?;
+                let trait_arg = match trait_name.as_str() {
+                    "default" => super::default_trait::value_at_parse(argument, trait_arg)?,
+                    _ => trait_arg,
+                };
                 let (r3, _) = ws(r3)?;
                 let (r3, _) = parse_char(r3, ')')?;
                 let (r3, _) = ws(r3)?;

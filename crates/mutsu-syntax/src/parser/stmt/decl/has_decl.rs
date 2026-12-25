@@ -87,8 +87,11 @@ fn has_decl_list<'a>(
                 let (r, _) = ws(r)?;
                 if let Some(inner) = r.strip_prefix('(') {
                     let (inner, _) = ws(inner)?;
+                    let argument = inner;
                     let (inner, default_expr) =
                         crate::parser::stmt::assign::parse_comma_or_expr(inner)?;
+                    let default_expr =
+                        super::default_trait::value_at_parse(argument, default_expr)?;
                     let (inner, _) = ws(inner)?;
                     let inner = inner
                         .strip_prefix(')')
@@ -629,8 +632,11 @@ fn attribute<'a>(
                 let (r_ws, _) = ws(r)?;
                 if let Some(inner) = r_ws.strip_prefix('(') {
                     let (inner, _) = ws(inner)?;
+                    let argument = inner;
                     let (inner, default_expr) =
                         crate::parser::stmt::assign::parse_comma_or_expr(inner)?;
+                    let default_expr =
+                        super::default_trait::value_at_parse(argument, default_expr)?;
                     let (inner, _) = ws(inner)?;
                     let inner = inner
                         .strip_prefix(')')

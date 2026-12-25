@@ -2,6 +2,7 @@ mod attr_paren_suffix;
 mod call_assign_target;
 pub use call_assign_target::call_assign_invocant;
 mod constant_subset;
+mod default_trait;
 pub mod destructure;
 mod duplicate_trait;
 mod enum_decl;

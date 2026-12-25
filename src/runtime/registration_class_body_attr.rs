@@ -527,40 +527,15 @@ impl Interpreter {
                         self.type_matches_value(tc, &val)
                     };
                     if !type_ok {
-                        let mut attrs = std::collections::HashMap::new();
-                        attrs.insert(
-                            "message".to_string(),
-                            Value::str(format!(
-                                "Type check failed in assignment to attribute; expected {} but got {}",
-                                tc, super::utils::value_type_name(&val)
-                            )),
-                        );
-                        attrs.insert(
-                            "expected".to_string(),
-                            Value::package(crate::symbol::Symbol::intern(tc)),
-                        );
-                        attrs.insert(
-                            "got".to_string(),
-                            if val.is_nil() {
-                                Value::NIL
-                            } else {
-                                val.clone()
-                            },
-                        );
-                        let err = Value::make_instance(
-                            crate::sym!("X::TypeCheck::Attribute::Default"),
-                            attrs,
-                        );
-                        let mut runtime_err = RuntimeError::new(format!(
-                            "X::TypeCheck::Attribute::Default: Type check failed for default value of attribute '{}'; expected {}, got {}",
-                            attr_name_str,
+                        let err = crate::runtime::utils::attribute_default_never_assign_error(
+                            &attr_name_str,
                             tc,
-                            super::utils::value_type_name(&val)
-                        ));
-                        runtime_err.exception = Some(Box::new(err));
+                            &val,
+                            true,
+                        );
                         self.set_current_package(cx.saved_package.clone());
                         self.env = cx.saved_env.clone();
-                        return Err(runtime_err);
+                        return Err(err);
                     }
                 }
                 // `is default(X)` without `= value` also gives each instance

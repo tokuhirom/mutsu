@@ -221,6 +221,14 @@ impl Compiler {
             Expr::Literal(value) => {
                 crate::opcode::DeclTraitArg::Literal(crate::value::Value::from(value.clone()))
             }
+            // What the parse evaluated `is default($t)` to.
+            Expr::Host(_)
+                if let Some(value) = expr.constant_literal()
+                    && let value = crate::value::Value::from(value)
+                    && matches!(value.view(), crate::value::ValueView::Package(_)) =>
+            {
+                crate::opcode::DeclTraitArg::Literal(value)
+            }
             _ => crate::opcode::DeclTraitArg::Compiled(self.compile_decl_expr_inner(expr, true)),
         }
     }
