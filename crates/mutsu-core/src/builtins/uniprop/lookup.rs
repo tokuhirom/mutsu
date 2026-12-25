@@ -456,7 +456,7 @@ fn is_unassigned(ch: char) -> bool {
 // Cost: O(1).
 fn in_gc_group(ch: char, members: &[&str]) -> bool {
     members.contains(&crate::builtins::unicode::unicode_general_category(ch))
-        || members.contains(&"Cc") && super::binary_props::is_assigned_noncharacter(ch)
+        || members.contains(&"Cc") && crate::builtins::unicode::is_noncharacter(ch as u32)
 }
 
 /// Match against a specific named property.
@@ -533,7 +533,7 @@ fn unimatch_general_category(ch: char, cat: &str) -> bool {
     // the assigned codepoints of its own only.
     if let [letter] = cat.as_bytes() {
         return gc.major() == *letter
-            && (gc != GeneralCategory::Cn || super::binary_props::is_assigned_noncharacter(ch));
+            && (gc != GeneralCategory::Cn || crate::builtins::unicode::is_noncharacter(ch as u32));
     }
 
     // Exact match.

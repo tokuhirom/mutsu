@@ -1,14 +1,4 @@
 use crate::value::{Value, ValueView};
-use num_bigint::BigInt as NumBigInt;
-
-/// Compute n! as a BigInt.
-pub(crate) fn factorial_bigint(n: u64) -> std::sync::Arc<NumBigInt> {
-    let mut result = NumBigInt::from(1u64);
-    for i in 2..=n {
-        result *= NumBigInt::from(i);
-    }
-    std::sync::Arc::new(result)
-}
 
 /// Check if a value is a named pair relevant to min/max/minmax dispatch
 /// (i.e. :by, :k, :v, :kv, :p) -- these need interpreter handling.

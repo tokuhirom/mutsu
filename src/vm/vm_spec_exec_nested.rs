@@ -11,7 +11,7 @@ use crate::value::container_lane::LaneGuard;
 /// a Slip to flatten, and nothing the frame reads first. The type objects are
 /// the built-in ones a scalar holds.
 // Cost: O(1).
-fn plain_element(v: &Value) -> bool {
+pub(super) fn plain_element(v: &Value) -> bool {
     !v.is_nil()
         && (v.is_inert_scalar_store_payload()
             && !matches!(v.view(), ValueView::Slip(_) | ValueView::Uni(..))

@@ -100,6 +100,9 @@ impl Interpreter {
                         _ => unreachable!(),
                     }
                     return Ok(());
+                } else if let Some(name @ ("min" | "max")) = op_shape.as_ref().as_plain() {
+                    let (left, right) = (left.deref_container(), right.deref_container());
+                    self.min_max_values(name == "min", false, right, left)?
                 } else {
                     self.eval_infix_shape(op_shape.as_ref(), &right, &left)?
                 }

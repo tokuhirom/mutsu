@@ -26,6 +26,7 @@ mod env_free_decl_slots;
 pub use env_free_decl_slots::{
     ENV_FREE_DECL_ARRAY, ENV_FREE_DECL_ARRAY_SYNCED, ENV_FREE_DECL_CELLED, ENV_FREE_DECL_HASH,
     ENV_FREE_DECL_HASH_SYNCED, ENV_FREE_DECL_LEAN_BOUND, ENV_FREE_DECL_LEAN_TERM, ENV_FREE_DECL_OK,
+    ENV_FREE_DECL_STAGING,
 };
 mod fixed_container_locals;
 #[cfg(feature = "jit")]
@@ -388,8 +389,8 @@ impl CompoundBaseOp {
             OpCode::IntMod => CompoundBaseOp::IntMod,
             OpCode::Gcd => CompoundBaseOp::Gcd,
             OpCode::Lcm => CompoundBaseOp::Lcm,
-            OpCode::InfixMin => CompoundBaseOp::InfixMin,
-            OpCode::InfixMax => CompoundBaseOp::InfixMax,
+            OpCode::InfixMin { .. } => CompoundBaseOp::InfixMin,
+            OpCode::InfixMax { .. } => CompoundBaseOp::InfixMax,
             OpCode::StringRepeat => CompoundBaseOp::StringRepeat,
             _ => return None,
         })
@@ -2857,14 +2858,16 @@ pub enum OpCode {
     /// Shares `min_max_values` with the `[min]` reduction and the routine
     /// form: a user `infix:<min>` candidate first (ADR-0071), an `Any` type
     /// object yields the other operand, a `Failure` operand is passed
-    /// through, and otherwise the `cmp` order decides, the left operand
-    /// winning a tie.
-    InfixMin,
+    /// through, and otherwise the `cmp` order decides. The right operand wins
+    /// a tie, unless both are `Int`s or both `Num`s. `chained` is an operator
+    /// of a chain of three or more operands (`a min b min c`), which rakudo
+    /// answers as the list's `.min`: there the first one wins every tie.
+    InfixMin { chained: bool },
     /// Infix `max`. Stack: `[left, right] → [result]` (right on top).
     ///
     /// The twin of [`Self::InfixMin`] (same `min_max_values` body, the
-    /// larger operand by `cmp`, the left one on a tie).
-    InfixMax,
+    /// larger operand by `cmp`).
+    InfixMax { chained: bool },
 
     // -- Repetition --
     /// Infix `x` (string repetition). Stack: `[string, count] → [Str]`.
@@ -9738,7 +9741,7 @@ pub struct CompiledCode {
     pub native_int_step_slots: std::sync::OnceLock<Box<[bool]>>,
     /// Lazily-built static half of the env-free declaration predicate per
     /// local slot (see [`CompiledCode::env_free_decl_static`]).
-    pub env_free_decl_slots: std::sync::OnceLock<Box<[u8]>>,
+    pub env_free_decl_slots: std::sync::OnceLock<Box<[u16]>>,
     /// Lazily-built: the name constants of the `SetVarDynamic` ops that
     /// declare a lean anonymous `state` scalar (see
     /// [`CompiledCode::lean_anon_state_decl`]).
@@ -12478,10 +12481,12 @@ impl CompiledCode {
                 }
                 OpCode::BlockLocalScope { body_end, .. } => {
                     has_block_local_scope = true;
-                    self.mark_name_access_slots(
+                    // (An `++` with a slot works on the slot, not the name.)
+                    self.mark_name_access_slots_with(
                         op_idx + 1,
                         *body_end as usize,
                         &mut block_local_scope_slots,
+                        false,
                     );
                     // Only the branch's own declarations (and, below, their
                     // same-named peers) meet the exit restore by name; an
@@ -12557,7 +12562,10 @@ impl CompiledCode {
                 *slots_per_name.entry(name.as_str()).or_insert(0) += 1;
             }
             for (slot, declared) in block_local_declared.iter().copied().enumerate() {
-                if declared && slots_per_name.get(self.locals[slot].as_str()).copied() > Some(1) {
+                if declared
+                    && slots_per_name.get(self.locals[slot].as_str()).copied() > Some(1)
+                    && !self.is_staging_name(slot)
+                {
                     block_local_scope_slots[slot] = true;
                 }
             }
@@ -12629,7 +12637,7 @@ impl CompiledCode {
         // source/body bitmap above.
         if has_for_loop {
             for (slot, is_duplicate) in self.dup_named_locals.iter().copied().enumerate() {
-                if is_duplicate {
+                if is_duplicate && !self.is_staging_name(slot) {
                     self.env_consumer_slots.for_loop[slot] = true;
                 }
             }

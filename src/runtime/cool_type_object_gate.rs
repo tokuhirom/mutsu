@@ -37,6 +37,7 @@ const DEFINITE_ONLY: &[&str] = &[
     "ends-with",
     "fc",
     "flip",
+    "indent",
     "index",
     "indices",
     "lc",
@@ -48,6 +49,8 @@ const DEFINITE_ONLY: &[&str] = &[
     "ord",
     "ords",
     "rindex",
+    "samecase",
+    "samemark",
     "starts-with",
     "subst",
     "substr",
@@ -156,7 +159,7 @@ impl Interpreter {
             return Some(Err(err));
         }
         let subject = subject.clone();
-        self.cool_type_object_string_method(&subject, name)
+        self.cool_type_object_string_method(&subject, name, &[])
     }
 
     /// `Cool`'s text and search methods are `self.Str.METHOD`: a `Cool`
@@ -258,6 +261,7 @@ impl Interpreter {
         &mut self,
         target: &Value,
         method: &str,
+        args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
         if !DEFINITE_ONLY.contains(&method) {
             return None;
@@ -280,12 +284,13 @@ impl Interpreter {
                 }
             }));
         }
+        let profile = self.format_call_arg_profile(args);
         Some(Err(
             super::methods_signature_errors::make_multi_no_match_error_detailed(
                 method,
                 &type_name,
                 false,
-                "",
+                &profile,
                 &[],
             ),
         ))

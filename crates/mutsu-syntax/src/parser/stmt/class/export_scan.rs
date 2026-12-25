@@ -13,8 +13,9 @@ use crate::ast_visit::{Visit, walk_stmt, walk_stmts};
 use crate::parser::stmt::simple::InlineModuleExportSpec;
 use std::collections::HashSet;
 
-/// The exported `sub`s, `token`s and `rule`s of a package body, so `import`
-/// can register them at parse time.
+/// The exported `sub`s, methods, `token`s and `rule`s of a package body, so `import`
+/// can register them at parse time: an operator among them (`method
+/// infix:<as> is export`) is a new symbol to the parser.
 // Cost: O(n), n = size of the AST of `stmts`.
 pub fn extract_exported_subs(stmts: &[Stmt]) -> Vec<InlineModuleExportSpec> {
     let mut scan = ExportedSubs(Vec::new());
@@ -51,55 +52,18 @@ impl<'ast> Visit<'ast> for ExportedSubs {
                 name,
                 is_export: true,
                 ..
+            }
+            // A method is exported as a sub that takes the invocant first, out
+            // of every package around its class.
+            | Stmt::MethodDecl {
+                name,
+                is_export: true,
+                ..
             } => self.0.push((name.to_string(), None, None)),
             _ => {}
         }
         walk_stmt(self, stmt);
     }
-}
-
-/// The `is export` *operator methods* (`method prefix:<~> is export`,
-/// `method infix:<as> is export`, ...) of a class/role body. `import
-/// ClassName` exposes them as operator subs, so the parser must learn the new
-/// operator symbols (e.g. `as` becomes a known infix) when the `import`
-/// statement is parsed.
-// Cost: O(n), n = size of the AST of `stmts`.
-pub fn extract_exported_operator_methods(stmts: &[Stmt]) -> Vec<InlineModuleExportSpec> {
-    let mut scan = ExportedOperatorMethods(Vec::new());
-    walk_stmts(&mut scan, stmts);
-    scan.0
-}
-
-struct ExportedOperatorMethods(Vec<InlineModuleExportSpec>);
-
-impl<'ast> Visit<'ast> for ExportedOperatorMethods {
-    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
-        if let Stmt::MethodDecl {
-            name,
-            is_export: true,
-            ..
-        } = stmt
-        {
-            let resolved = name.resolve();
-            if is_operator_categorical_name(&resolved) {
-                self.0.push((resolved.to_string(), None, None));
-            }
-        }
-        walk_stmt(self, stmt);
-    }
-}
-
-/// True for a categorical operator declaration name (`prefix:<...>`,
-/// `infix:<...>`, `postfix:<...>`, `circumfix:<...>`, `postcircumfix:<...>`).
-fn is_operator_categorical_name(name: &str) -> bool {
-    const CATEGORIES: &[&str] = &[
-        "prefix:",
-        "postfix:",
-        "infix:",
-        "circumfix:",
-        "postcircumfix:",
-    ];
-    CATEGORIES.iter().any(|c| name.starts_with(c)) && name.ends_with('>')
 }
 
 /// The first symbol exported more than once from a package body. In Raku two
@@ -126,8 +90,15 @@ impl<'ast> Visit<'ast> for ExportNameClash {
             return;
         }
         // `multi` candidates legitimately share a name, so only a non-multi
-        // (`only`) exported sub can clash.
+        // (`only`) exported routine can clash. A method is exported under the
+        // name of a sub.
         if let Stmt::SubDecl {
+            name,
+            is_export: true,
+            multi: false,
+            ..
+        }
+        | Stmt::MethodDecl {
             name,
             is_export: true,
             multi: false,

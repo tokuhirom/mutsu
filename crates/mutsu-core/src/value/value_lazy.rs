@@ -176,6 +176,23 @@ impl LazyList {
             .store(true, std::sync::atomic::Ordering::Relaxed);
     }
 
+    /// The elements `.gist` shows of this list as an element of another one:
+    /// the first `limit` pulled ones. `None` for a list that shows a
+    /// placeholder, and for one nothing was pulled of.
+    // Cost: O(limit).
+    pub fn pulled_for_gist(&self, limit: usize) -> Option<Vec<Value>> {
+        if self.is_genuinely_lazy() {
+            return None;
+        }
+        let cache = self
+            .cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        cache
+            .as_deref()
+            .map(|items| items.iter().take(limit).cloned().collect())
+    }
+
     /// Whether gist/Str/raku should render a `...` placeholder rather than
     /// materializing this list. True for genuinely-lazy lists EXCEPT a
     /// `cat_pull` (`IO::CatHandle.lines`/`.handles`), which is finite — it reads

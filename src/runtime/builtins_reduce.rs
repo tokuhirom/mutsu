@@ -275,20 +275,39 @@ impl Interpreter {
                     bare_op,
                     "+" | "-" | "*" | "/" | "%" | "**" | "+|" | "+&" | "+^"
                 ) {
-                    // Validate non-numeric strings (raku throws on `[+] "x"`).
+                    // The one-argument candidate is `.Numeric`: a string that
+                    // is no number is its Failure, which `+` throws.
                     if let ValueView::Str(s) = elem.view()
                         && crate::runtime::str_numeric::parse_raku_str_to_numeric(&s).is_none()
                     {
-                        return Err(RuntimeError::str_numeric(
-                            &s,
-                            "base-10 number must begin with valid digits or '.'",
-                        ));
+                        return if bare_op == "+" {
+                            Err(crate::builtins::methods_0arg::str_numeric_error(&s))
+                        } else {
+                            Ok(crate::builtins::methods_0arg::str_numeric_failure(&s))
+                        };
+                    }
+                    crate::runtime::require_numeric_candidate(&elem)?;
+                    if crate::builtins::method_table::list_aggregate::is_dispatched_addend(&elem) {
+                        return self.call_method_with_values(elem, "Numeric", Vec::new());
                     }
                     return Ok(crate::runtime::utils::coerce_to_numeric(elem));
                 }
-                if matches!(bare_op, "~" | "x") {
+                // `~` of one Blob is that Blob.
+                if matches!(bare_op, "~" | "x") && !Interpreter::is_buf_value(&elem) {
                     return Ok(Value::str(elem.to_str_context()));
                 }
+            }
+            // A chain of one operand holds.
+            if let Some(ref op) = op_name
+                && let bare_op = op
+                    .strip_prefix("infix:<")
+                    .and_then(|s| s.strip_suffix('>'))
+                    .unwrap_or(op.as_str())
+                && crate::runtime::reduction_identity_opt(bare_op)
+                    .is_some_and(|identity| matches!(identity.view(), ValueView::Bool(true)))
+                && matches!(self.callable_reduce_assoc(&callable), OpAssoc::Chain)
+            {
+                return Ok(Value::TRUE);
             }
             return Ok(elem);
         }
