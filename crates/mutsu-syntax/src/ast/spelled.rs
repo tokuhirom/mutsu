@@ -246,6 +246,17 @@ pub struct Spelled {
     pub spelling: Spelling,
 }
 
+impl Spelled {
+    /// The expression as a parse that keeps no spellings builds it.
+    // Cost: O(1).
+    pub fn into_plain(self) -> Expr {
+        match (self.expr, self.spelling) {
+            (Expr::ZenSlice(target), Spelling::ZenBrackets(_)) => Expr::zen_angle(*target),
+            (expr, _) => expr,
+        }
+    }
+}
+
 impl Expr {
     /// Preserve a source identifier that otherwise resembles a generated name.
     /// The input check excludes anonymous variables minted while parsing a
@@ -411,7 +422,7 @@ pub fn strip_parse_marks(expr: &mut Expr) {
         fn visit_expr_mut(&mut self, expr: &mut Expr) {
             loop {
                 match std::mem::replace(expr, Expr::Whatever) {
-                    Expr::Spelled(spelled) => *expr = spelled.expr,
+                    Expr::Spelled(spelled) => *expr = spelled.into_plain(),
                     Expr::Ast(node) => match *node {
                         super::parsed::ParsedExpr::ImportedTerm(word) => {
                             *expr = Expr::BareWord(word);

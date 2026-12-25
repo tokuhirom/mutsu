@@ -104,6 +104,9 @@ pub(super) fn nested_meta(op: &str) -> Option<(&'static str, &str)> {
 /// The infix node of `op`, a metaoperator application inside another included.
 // Cost: O(k), k = length of `op`.
 pub(super) fn spelled_infix(op: &str) -> RakuAstNode {
+    if let Some(routine) = super::function_meta::routine_infix(op) {
+        return spelled_routine_infix(routine);
+    }
     match nested_meta(op).and_then(|(meta, base)| Some((meta_class(meta)?, base))) {
         Some((class, base)) => RakuAstNode {
             origin: Default::default(),
@@ -112,6 +115,22 @@ pub(super) fn spelled_infix(op: &str) -> RakuAstNode {
         },
         None => plain_infix(op),
     }
+}
+
+/// The infix node of a routine under metaoperators: `R[&op]`, or `R[&op]=` as
+/// `Reverse(Assign(FunctionInfix))`.
+// Cost: O(k), k = length of the operator.
+fn spelled_routine_infix(routine: super::function_meta::RoutineInfix<'_>) -> RakuAstNode {
+    let mut infix = super::function_meta::infix_node(routine.name);
+    if routine.assigns {
+        infix = wrapped(RakuAstClass::MetaInfixAssign, infix);
+    }
+    routine
+        .metas
+        .chars()
+        .rev()
+        .filter_map(|meta| meta_class(meta.encode_utf8(&mut [0; 4])))
+        .fold(infix, |infix, class| wrapped(class, infix))
 }
 
 /// The infix node of a link of a comparison chain: `<`, or the `R<` that
@@ -175,6 +194,11 @@ fn assign_base(op: &str) -> Option<&str> {
 /// `BracketedInfix`.
 // Cost: O(k), k = length of `base`.
 fn spelled_base(base: &str) -> RakuAstNode {
+    if let Some(name) = base.strip_prefix('&')
+        && super::function_meta::routine_infix(base).is_some()
+    {
+        return super::function_meta::infix_node(name);
+    }
     match base.strip_prefix('[').and_then(|b| b.strip_suffix(']')) {
         Some(inner) if !inner.is_empty() => {
             wrapped(RakuAstClass::BracketedInfix, spelled_base(inner.trim()))
@@ -286,6 +310,7 @@ pub(super) fn view_node(
     let reversed_list = meta == "R" && matches!(op, "X=" | "Z=");
     if reversed_assign.is_none()
         && !reversed_list
+        && !(meta == "R" && super::function_meta::routine_infix(op).is_some())
         && let Some(base) = assign_base(op)
     {
         return view_assign(names, meta, base, left, right, whole);
@@ -415,8 +440,10 @@ pub(super) fn view_bracketed_assignment(
 /// The operator the `infix` node under a metaoperator spells: `+`, `R-`,
 /// `[+]`, `R-=`.
 // Cost: O(k), k = nested infix nodes.
-fn base_spelling(infix: &RakuAstNode) -> Result<String, ParseFailure> {
-    let child = || super::lower::named_child_or_positional(infix).and_then(base_spelling);
+fn base_spelling(names: &NameScope, infix: &RakuAstNode) -> Result<String, ParseFailure> {
+    let child = || {
+        super::lower::named_child_or_positional(infix).and_then(|inner| base_spelling(names, inner))
+    };
     if let Some(meta) = meta_of(infix.class) {
         return Ok(format!("{meta}{}", child()?));
     }
@@ -430,6 +457,16 @@ fn base_spelling(infix: &RakuAstNode) -> Result<String, ParseFailure> {
         }
         RakuAstClass::BracketedInfix => Ok(format!("[{}]", child()?)),
         RakuAstClass::MetaInfixAssign => Ok(format!("{}=", child()?)),
+        RakuAstClass::FunctionInfix => {
+            let leaf = positional_leaf(infix)?;
+            let ItemView::RakuAst(routine) = leaf.view() else {
+                return Err(unsupported(infix));
+            };
+            match lower_expr(names, routine)? {
+                Expr::CodeVar(name) => Ok(format!("&{name}")),
+                _ => Err(unsupported(infix)),
+            }
+        }
         RakuAstClass::Assignment => Ok("=".to_string()),
         _ => Err(unsupported(infix)),
     }
@@ -438,10 +475,13 @@ fn base_spelling(infix: &RakuAstNode) -> Result<String, ParseFailure> {
 /// The `(meta, op)` an `infix` node of a metaoperator application spells, or
 /// `None` for an ordinary infix.
 // Cost: O(1).
-fn spelling(infix: &RakuAstNode) -> Result<Option<(&'static str, String)>, ParseFailure> {
+fn spelling(
+    names: &NameScope,
+    infix: &RakuAstNode,
+) -> Result<Option<(&'static str, String)>, ParseFailure> {
     if let Some(meta) = meta_of(infix.class) {
         let base = super::lower::named_child_or_positional(infix)?;
-        return Ok(Some((meta, base_spelling(base)?)));
+        return Ok(Some((meta, base_spelling(names, base)?)));
     }
     if infix.class == RakuAstClass::Infix {
         let leaf = positional_leaf(infix)?;
@@ -519,7 +559,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Option<Result<Expr
     if infix.class == RakuAstClass::MetaInfixAssign && node.class == RakuAstClass::ApplyInfix {
         return lower_assign(names, node, infix);
     }
-    let (meta, op) = match spelling(infix) {
+    let (meta, op) = match spelling(names, infix) {
         Ok(Some(found)) => found,
         Ok(None) => return None,
         Err(e) => return Some(Err(e)),
@@ -538,7 +578,7 @@ fn lower_assign(
     let inner = super::lower::named_child_or_positional(assign).ok()?;
     let meta = meta_of(inner.class).filter(|m| *m != "R")?;
     Some((|| {
-        let (_, base) = spelling(inner)?.ok_or_else(|| unsupported(node))?;
+        let (_, base) = spelling(names, inner)?.ok_or_else(|| unsupported(node))?;
         Ok(Expr::MetaOp {
             meta: meta.to_string(),
             op: format!("{base}="),
