@@ -1,33 +1,31 @@
 #!/usr/bin/env python3
-"""Ratchet on the slow-path / tree-walk-era fallbacks (#11510).
+"""Ban on slow-path / tree-walk fallbacks (#11510).
 
-AGENTS.md bans *new* slow-path fallbacks and calls the existing ones debt. This
-script makes the debt measurable: three kinds of site are counted per file and
-may only go down.
+A feature is implemented in the compiler and the VM; nothing falls back to
+walking the AST or to the runtime's by-name method dispatcher (AGENTS.md, Hard
+rules). One site of any of these kinds fails the check:
 
-  todo   `TODO: compile to bytecode` comments -- the sanctioned label for a
-         temporary slow path that cannot be avoided yet. A new marker is a new
-         slow path; add the bytecode instead.
-  vm     `call_method_with_values(` call sites under src/vm/ -- the VM bridging
+  todo   a `TODO: compile to bytecode` comment -- the label the fallbacks used
+         to carry. There is no sanctioned temporary slow path any more: add the
+         bytecode instead.
+  vm     a `call_method_with_values(` call under src/vm/ -- the VM bridging
          back into the runtime's by-name dispatcher instead of dispatching
          through a compiled row, shape or call-site lane.
-  vmw    `vm_call_method_with_values(` call sites under src/vm/ -- the same
-         bridge through the VM's wrapper (which only routes a callable
-         receiver first); counted apart so each kind's rows stay readable.
+  vmw    a `vm_call_method_with_values(` call under src/vm/ -- the same bridge
+         through the VM's wrapper (which only routes a callable receiver
+         first).
 
-Counts live in scripts/slow-path-baseline.txt (`<kind> <path> <count>`). A site
-above its file's count, or in a file not listed, fails. A count that falls does
-NOT fail and needs no edit: a shrinking PR never conflicts with another on the
-shared list. Re-cut the list when convenient (it only shrinks):
+The only exceptions are the two sites in CARRIERS below, both recorded in
+docs/vm-interpreter-fallback-ledger.md section C. Do not add to that list to make a change pass.
 
-    scripts/check-slow-path.py --update
+    scripts/check-slow-path.py
     scripts/check-slow-path.py --self-test
 
 The dynamic counterpart is scripts/slow-path-survey.sh: the number of distinct
 `Class.method` shapes that still reach `run_instance_method` over `t/` and the
 roast whitelist.
 
-Comments and string literals are masked for the call-site kind (the `todo`
+Comments and string literals are masked for the call-site kinds (the `todo`
 kind reads comments on purpose), and `#[cfg(test)]` items are blanked, the way
 scripts/check-interp-construction.py does it.
 """
@@ -42,7 +40,20 @@ ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src"
 # The parser crate (ADR-21905) is checked with the interpreter.
 SRCS = [SRC, ROOT / "crates" / "mutsu-syntax" / "src", ROOT / "crates" / "mutsu-core" / "src", ROOT / "crates" / "mutsu-compiler" / "src"]
-BASELINE = ROOT / "scripts" / "slow-path-baseline.txt"
+
+# Reflection, which has no bytecode form.
+CARRIERS = {
+    # Pseudo-methods (`.WHY`, `.WHICH`).
+    ("vm", "src/vm/vm_call_method_compiled_interpret.rs"): 1,
+    # The compiled resolver's generic tail (maintainer decision, #20195).
+    ("vmw", "src/vm/vm_call_method_compiled_interpret.rs"): 1,
+}
+
+KINDS = {
+    "todo": "`TODO: compile to bytecode` marker(s)",
+    "vm": "`call_method_with_values(` call(s) in src/vm/",
+    "vmw": "`vm_call_method_with_values(` call(s) in src/vm/",
+}
 
 _spec = importlib.util.spec_from_file_location(
     "panic_surface", ROOT / "scripts" / "check-panic-surface.py"
@@ -58,13 +69,6 @@ TODO_RE = re.compile(r"TODO:\s*compile to bytecode")
 CALL_RE = re.compile(r"(?<![A-Za-z0-9_])call_method_with_values\s*\(")
 # The VM's wrapper around it; its own `fn` definition is not a call site.
 WRAPPER_RE = re.compile(r"(?<![A-Za-z0-9_])(?<!fn )vm_call_method_with_values\s*\(")
-
-HEADER = """\
-# Slow-path ratchet baseline (see scripts/check-slow-path.py, #11510).
-# Format: <kind> <path> <count>, kind = todo | vm | vmw. Counts may only go down; a
-# fall needs no edit here. Re-cut with scripts/check-slow-path.py --update.
-"""
-
 
 def count_todo(src: str) -> int:
     return len(TODO_RE.findall(_ps.blank_test_regions(src)))
@@ -99,23 +103,16 @@ def current_counts() -> dict[tuple[str, str], int]:
     return counts
 
 
-def read_baseline() -> dict[tuple[str, str], int]:
-    counts: dict[tuple[str, str], int] = {}
-    for line in BASELINE.read_text(encoding="utf-8").splitlines():
-        body = line.split("#", 1)[0].strip()
-        if not body:
-            continue
-        kind, path, n = body.split()[:3]
-        counts[(kind, path)] = int(n)
-    return counts
-
-
-def write_baseline(counts: dict[tuple[str, str], int]) -> None:
-    lines = [HEADER]
-    width = max((len(p) for _, p in counts), default=0)
-    for kind, path in sorted(counts):
-        lines.append(f"{kind:<4} {path.ljust(width)} {counts[(kind, path)]:>3}")
-    BASELINE.write_text("\n".join(lines) + "\n", encoding="utf-8")
+def violations(counts: dict[tuple[str, str], int]) -> list[str]:
+    out = []
+    for kind, path in sorted(counts.keys() | CARRIERS.keys()):
+        n, allowed = counts.get((kind, path), 0), CARRIERS.get((kind, path), 0)
+        if n > allowed:
+            except_for = f", {allowed} of them the recorded carrier" if allowed else ""
+            out.append(f"{path}: {n} {KINDS[kind]}{except_for}")
+        elif n < allowed:
+            out.append(f"{path}: the carrier `{kind}` is gone; delete its row from CARRIERS")
+    return out
 
 
 def self_test() -> int:
@@ -156,6 +153,20 @@ fn g(&mut self) { self.my_vm_call_method_with_values(t, "w", args); }
     if got != 1:
         print(f"check-slow-path: self-test (vmw) expected 1, got {got}", file=sys.stderr)
         return 1
+    row = ("vmw", "src/vm/vm_call_method_compiled_interpret.rs")
+    cases = [
+        (dict(CARRIERS), 0),
+        ({**CARRIERS, ("todo", "src/a.rs"): 1}, 1),
+        ({**CARRIERS, ("vm", "src/vm/a.rs"): 1}, 1),
+        ({**CARRIERS, row: 2}, 1),
+        ({k: n for k, n in CARRIERS.items() if k != row}, 1),
+    ]
+    for counts, expected in cases:
+        got = len(violations(counts))
+        if got != expected:
+            print(f"check-slow-path: self-test (ban) expected {expected}, got {got}: {counts}",
+                  file=sys.stderr)
+            return 1
     print("check-slow-path: self-test ok")
     return 0
 
@@ -163,38 +174,14 @@ fn g(&mut self) { self.my_vm_call_method_with_values(t, "w", args); }
 def main(argv: list[str]) -> int:
     if "--self-test" in argv:
         return self_test()
-    current = current_counts()
-    allowed = read_baseline()
-    if "--update" in argv:
-        grown = {k: n for k, n in current.items() if n > allowed.get(k, 0)}
-        if grown:
-            for (kind, path), n in sorted(grown.items()):
-                print(f"check-slow-path: {kind} {path} has {n} (allowed {allowed.get((kind, path), 0)});"
-                      " --update only shrinks the list", file=sys.stderr)
-            return 1
-        write_baseline(current)
-        print(f"slow-path baseline re-cut: {sum(current.values())} sites in {len(current)} rows")
-        return 0
-
-    failed = False
-    for key in sorted(current):
-        n, a = current[key], allowed.get(key, 0)
-        if n > a:
-            failed = True
-            kind, path = key
-            what = {
-                "todo": "`TODO: compile to bytecode` marker(s)",
-                "vm": "`call_method_with_values(` call site(s) in src/vm/",
-                "vmw": "`vm_call_method_with_values(` call site(s) in src/vm/",
-            }[kind]
-            print(f"check-slow-path: {path}: {n} {what}, allowed {a}", file=sys.stderr)
-    if failed:
-        print(__doc__.split("\n\n", 2)[1], file=sys.stderr)
+    found = violations(current_counts())
+    for line in found:
+        print(f"check-slow-path: {line}", file=sys.stderr)
+    if found:
         print("\n  Implement the feature in the compiler and the VM instead of adding a slow path"
               " (AGENTS.md, Hard rules).", file=sys.stderr)
         return 1
-    print(f"check-slow-path: {sum(current.values())} sites in {len(current)} rows "
-          f"(baseline {sum(allowed.values())})")
+    print(f"check-slow-path: no slow path beyond the {len(CARRIERS)} recorded carriers")
     return 0
 
 
