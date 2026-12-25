@@ -52,7 +52,9 @@ impl Interpreter {
         if self.caches.ctor_lane.is_empty()
             || self.accessor_ref().get()
             || crate::runtime::find_method_intercept::any_user_find_method()
-            || self.types.registry().method_name_ever_wrapped("new")
+            || self
+                .types
+                .method_wrapped_on(class, crate::symbol::wk::new_method())
             || !self.coherence.pending_rw_writeback_sources.is_empty()
             || !self.coherence.pending_local_updates.is_empty()
         {

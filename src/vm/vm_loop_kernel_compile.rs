@@ -62,11 +62,13 @@ pub(super) struct LoopCtx {
     /// (`vm_kernel_elem::kernel_elem_view`); the array read helpers index them
     /// instead of resolving the slot per access.
     pub(super) elem_views: [super::vm_kernel_elem::ElemView; super::vm_kernel_elem::ELEM_VIEWS],
-    /// The arrays the region stores into, resolved at entry
-    /// (`vm_kernel_elem_store::StoreNodes`); the array store helpers write
-    /// through them instead of resolving the slot per store.
-    pub(super) elem_store_nodes:
-        [super::vm_kernel_elem_store::StoreNode; super::vm_kernel_elem::ELEM_VIEWS],
+    /// The arrays the region stores into, and those it reads while other
+    /// threads exist, resolved at entry
+    /// (`vm_kernel_elem_store::StoreTable`); the array helpers go through it
+    /// instead of resolving the slot per access.
+    pub(super) elem_stores: super::vm_kernel_elem_store::StoreTable,
+    /// The back-edges between two polls.
+    pub(super) poll_every: u32,
     /// The buffer of the append-only `Str` slot the run is appending to,
     /// moved out of the slot for the run (`vm_kernel_str`, ADR-19681 D6).
     /// Every exit, poll and general-path append puts it back.
@@ -84,7 +86,7 @@ pub(super) struct LoopCtx {
     pub(super) binds_done: u64,
 }
 
-const CTX_POLL: i32 = 0;
+pub(super) const CTX_POLL: i32 = 0;
 const CTX_INCLUSIVE: i32 = 4;
 const CTX_END: i32 = 8;
 const CTX_LIST: i32 = std::mem::offset_of!(LoopCtx, list) as i32;
@@ -96,7 +98,9 @@ extern "C" fn loop_poll(ctx: *mut LoopCtx) {
     // so a `Str` buffer the run holds goes back into its slot first
     // (ADR-19681 D6); the next append takes it out again.
     unsafe {
-        (*ctx).poll = LOOP_POLL_EVERY;
+        (*ctx).poll = (*ctx).poll_every;
+        // No thread stops at a safepoint with a container guard held.
+        (*ctx).elem_stores.release();
         (*ctx).str_held.put_back(&mut *(*ctx).interp);
     }
     crate::vm::vm_poll::poll(crate::gc::SafepointKind::Backedge, 0);
@@ -306,7 +310,7 @@ fn build(
         interp_offset: std::mem::offset_of!(LoopCtx, interp) as i32,
         code_offset: std::mem::offset_of!(LoopCtx, code) as i32,
         views_offset: std::mem::offset_of!(LoopCtx, elem_views) as i32,
-        store_nodes_offset: std::mem::offset_of!(LoopCtx, elem_store_nodes) as i32,
+        store_table_offset: std::mem::offset_of!(LoopCtx, elem_stores) as i32,
     };
     let rat_sig = {
         let mut sig = cranelift_codegen::ir::Signature::new(module.isa().default_call_conv());
