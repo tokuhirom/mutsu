@@ -414,6 +414,8 @@ impl Interpreter {
                     Value::TRUE
                 } else if is_set_op && callable.is_none() {
                     self.set_reduction_one_arg(base_op, list[0].clone())?
+                } else if base_op == "minmax" && callable.is_none() {
+                    crate::runtime::minmax_bounds::minmax_of(std::iter::once(&list[0]))?
                 } else {
                     list[0].clone()
                 };

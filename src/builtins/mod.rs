@@ -41,7 +41,6 @@ pub(crate) mod str_prim;
 pub(crate) mod stream_decoder;
 pub(crate) mod string_pos;
 pub(crate) mod substr;
-pub(crate) mod transliterate;
 // The Unicode properties need no interpreter and live in `mutsu-core`; these
 // keep the old paths.
 use crate::value::{RuntimeError, Value, ValueView};
