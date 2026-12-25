@@ -277,15 +277,11 @@ impl Interpreter {
             // `how[$idx]:exists` with a Seq filler).
             let target = match target.view() {
                 ValueView::Seq(body) if kind == SubscriptKind::Positional && !body.is_lazy() => {
-                    // A List that reifies as it is read pulls up to the index.
-                    if target.is_unread_list() {
-                        match idx.view() {
-                            ValueView::Int(i) if i >= 0 => {
-                                self.reify_seq_body_prefix(&body, i as usize + 1)?;
-                            }
-                            _ => {
-                                self.pull_seq_body(&body)?;
-                            }
+                    // An unread Seq pulls up to the index, as the read does.
+                    if target.is_unread_list() || body.awaits_vm_reify() {
+                        match super::vm_var_index_ops::seq_subscript_needed_count(&idx) {
+                            Some(needed) => self.reify_seq_body_prefix(&body, needed)?,
+                            None => self.pull_seq_body(&body)?,
                         }
                     }
                     Value::array_with_kind(

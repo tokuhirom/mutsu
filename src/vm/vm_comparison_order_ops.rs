@@ -105,6 +105,7 @@ impl Interpreter {
             }
             return Err(Self::buf_as_str_error(v, "Stringy"));
         }
+        Self::unhandled_failure_error(v)?;
         Ok(std::borrow::Cow::Owned(v.to_string_value()))
     }
 
@@ -319,6 +320,8 @@ impl Interpreter {
         {
             return self.cmp_undefined(left, right);
         }
+        Self::unhandled_failure_error(&left)?;
+        Self::unhandled_failure_error(&right)?;
         // A `Match` compares by the string it matched.
         if left.is_match_instance() || right.is_match_instance() {
             let matched = |v: Value| {

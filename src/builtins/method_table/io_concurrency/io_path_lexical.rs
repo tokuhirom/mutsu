@@ -175,13 +175,13 @@ fn io_row(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>
     if ctx.attributes.contains_key("pathless") {
         return Some(Ok(Value::slip(Vec::new())));
     }
-    // A `Distribution::Resource` answers the plain `IO::Path` it stands for.
-    let class = if ctx.class == crate::sym!("Distribution::Resource") {
-        crate::sym!("IO::Path")
+    // A path is its own `.IO`. A `Distribution::Resource` answers the plain
+    // `IO::Path` it stands for.
+    Some(Ok(if ctx.class == crate::sym!("Distribution::Resource") {
+        Value::make_instance(crate::sym!("IO::Path"), ctx.attributes)
     } else {
-        ctx.class
-    };
-    Some(Ok(Value::make_instance(class, ctx.attributes)))
+        target.deref_container()
+    }))
 }
 
 /// `Distribution::Resource.platform-library-name`: the IO::Path of the resource's

@@ -153,7 +153,7 @@ pub(crate) fn lazy_iterator_stream(
 /// iterator is lazy. A touch that would read every element declines on it,
 /// leaving the receiver to [`lazy_iterator_stream`].
 // Cost: one `is-lazy` call on a user iterator, at most.
-pub(super) fn lazy_unpulled_iterator(
+pub(crate) fn lazy_unpulled_iterator(
     interp: &mut Interpreter,
     body: &SeqBody,
 ) -> Result<bool, RuntimeError> {

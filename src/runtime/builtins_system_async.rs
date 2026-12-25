@@ -46,6 +46,9 @@ impl Interpreter {
     }
 
     pub(super) fn builtin_sleep(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+        if let Some(seconds) = args.first() {
+            Self::unhandled_failure_error(seconds)?;
+        }
         let secs = crate::runtime::system_introspect::seconds_from_value(args.first().cloned());
         match secs {
             None | Some(f64::INFINITY) => {

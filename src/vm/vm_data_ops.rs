@@ -191,6 +191,9 @@ impl Interpreter {
             let val = if let ValueView::Seq(body) = val.view()
                 && body.needs_touch()
                 && (is_real_array || !(body.is_gather_source() || body.is_map_grep_source()))
+                // A `Seq.new($iterator)` over a lazy iterator may never end:
+                // the element stays unread, as in Rakudo.
+                && !crate::builtins::method_table::seq_touch::lazy_unpulled_iterator(self, &body)?
             {
                 let body = std::sync::Arc::clone(&body);
                 self.pull_seq_body(&body)?;

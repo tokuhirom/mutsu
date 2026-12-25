@@ -88,6 +88,7 @@ fn widen(
         }
     };
     let Some(range) = range else {
+        crate::runtime::Interpreter::unhandled_failure_error(value)?;
         if is_undefined_operand(value) {
             return Ok(());
         }
