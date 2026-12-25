@@ -145,7 +145,7 @@ impl Interpreter {
         let mut into_target: Option<Value> = None;
         let mut into_varname: Option<String> = None;
         let mut positional: Vec<Value> = Vec::new();
-        for (i, arg) in args.iter().enumerate() {
+        for arg in args {
             let fetched_arg = self.auto_fetch_proxy(arg)?;
             match fetched_arg.view() {
                 ValueView::Pair(key, value) if key == "as" => {
@@ -155,8 +155,10 @@ impl Interpreter {
                     // Look up the variable name from arg_sources metadata
                     // The compiler encodes FatArrow args as "key=varname"
                     if let Some(ref sources) = arg_sources
-                        && let Some(Some(source)) = sources.get(i)
-                        && let Some(varname) = source.strip_prefix("into=")
+                        && let Some(varname) = sources
+                            .iter()
+                            .flatten()
+                            .find_map(|source| source.strip_prefix("into="))
                     {
                         into_varname = Some(varname.to_string());
                     }
