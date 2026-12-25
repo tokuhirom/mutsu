@@ -27,10 +27,26 @@ impl Interpreter {
             .unwrap_or(Value::NIL)
     }
 
+    /// [`Self::call_subscript_code_checked`] for an index that is known to be
+    /// a code object; any other index is answered as it is.
+    // Cost: as [`Self::call_subscript_code`].
+    pub(crate) fn call_index_code(
+        &mut self,
+        index: &Value,
+        len: i64,
+    ) -> Result<Value, RuntimeError> {
+        match index.view() {
+            ValueView::Sub(data) => self.call_subscript_code_checked(&data, len),
+            _ => Ok(index.clone()),
+        }
+    }
+
     /// [`Self::call_subscript_code`] that lets the closure's exception through,
     /// for the read-subscript sites where rakudo dies (`@a[-> $n { die }]`,
-    /// `@a[$i % *]` over an empty array).
-    // Cost: as [`Self::call_subscript_code`].
+    /// `@a[$i % *]` over an empty array). An endless range it answers is
+    /// returned as the indices below `len`.
+    // Cost: as [`Self::call_subscript_code`], plus O(k) for an endless range,
+    // k = indices from its start to `len`.
     pub(crate) fn call_subscript_code_checked(
         &mut self,
         data: &crate::gc::Gc<crate::value::SubData>,
@@ -61,7 +77,12 @@ impl Interpreter {
         };
         // A block that ends in a variable answers its container
         // (`@a[{ $i }]`).
-        Ok(position.deref_container())
+        let position = position.deref_container();
+        // `*-2 .. *` answers an endless range: it stops at the last element.
+        let indices = usize::try_from(len)
+            .ok()
+            .and_then(|len| crate::runtime::utils::expand_unbounded_range_dim(&position, len));
+        Ok(indices.map_or(position, Value::array))
     }
 
     /// `$buf.subbuf($from, $len)` / `.subbuf-rw(...)` with a `Callable` offset

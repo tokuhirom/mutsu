@@ -418,7 +418,7 @@ impl Interpreter {
         Value::array(words)
     }
 
-    pub(super) fn builtin_cache(&self, args: &[Value]) -> Result<Value, RuntimeError> {
+    pub(super) fn builtin_cache(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         // `cache(gather {...})` is the gather's own `.cache`: a List over the
         // cached Seq that pulls the body only as far as it is read, so an
         // infinite gather works (ADR-11678). The Seq stays readable.
@@ -429,12 +429,29 @@ impl Interpreter {
             body.mark_cache_requested();
             return Ok(Value::seq_list_view(&body));
         }
-        // `cache` eagerly evaluates and caches the values into a List
-        let mut result = Vec::new();
-        for arg in args {
-            result.extend(Self::value_to_list(arg));
+        // `cache(+@l)` answers `@l`: the values as an Array, or a List over a
+        // lone Seq, which reads a lazy one as far as it is asked to.
+        if let [arg] = args
+            && matches!(arg.view(), ValueView::LazyList(list) if list.is_genuinely_lazy())
+        {
+            return self.call_method_with_values(arg.clone(), "cache", Vec::new());
         }
-        Ok(Value::array(result))
+        let from_seq = matches!(args, [arg] if match arg.view() {
+            ValueView::Seq(body) => body.view() == crate::value::SeqView::Seq,
+            ValueView::LazyList(list) => !list.in_list_context(),
+            _ => false,
+        });
+        let mut values = Vec::new();
+        for arg in args {
+            values.extend(Self::value_to_list(arg));
+        }
+        if from_seq {
+            return Ok(Value::array(values));
+        }
+        // An Array holds an element without the `$` it came in.
+        Ok(Value::real_array(
+            values.into_iter().map(Value::deitemize_element).collect(),
+        ))
     }
 
     /// Pull every still-deferred `Seq` that `flat` is about to descend into
