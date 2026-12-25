@@ -30,6 +30,7 @@ impl Compiler {
     /// slot exists, so the identical two-op tail boxes that slot. The cell
     /// outlives the callee frame because it is a GC'd `Gc<crate::value::ContainerCell>`, not a
     /// frame reference.
+    // ast-walkers: allow -- code generation: emits ops while it descends, it asks no question
     pub(super) fn compile_return_rw_arg(&mut self, arg: &Expr) {
         if !self.rw_tail_shape_is_container(arg) {
             self.compile_expr(arg);
@@ -717,6 +718,7 @@ impl Compiler {
 
     /// Check if an expression produces an array value that needs decontainerization
     /// for slurpy flattening at call sites.
+    // ast-walkers: allow -- a spine: follows the operand or the last statement that makes the value
     fn needs_decont(expr: &Expr) -> bool {
         match expr {
             Expr::ArrayVar(_) => true,
@@ -738,6 +740,7 @@ impl Compiler {
     /// `f(do { @a })` passes one item, while the marker's first argument is
     /// consumed as the value to install in an element and must retain the
     /// aggregate itself (`%h<k> := do { @a }`).
+    // ast-walkers: allow -- a spine: follows the operand or the last statement that makes the value
     fn bind_target_returns_aggregate(expr: &Expr) -> bool {
         match expr {
             Expr::ArrayVar(_) | Expr::HashVar(_) => true,
@@ -762,6 +765,7 @@ impl Compiler {
             .is_some_and(Self::bind_target_returns_aggregate_stmt)
     }
 
+    // ast-walkers: allow -- a spine: follows the operand or the last statement that makes the value
     fn bind_target_returns_aggregate_stmt(stmt: &Stmt) -> bool {
         match stmt {
             Stmt::Expr(expr) => Self::bind_target_returns_aggregate(expr),
@@ -802,6 +806,7 @@ impl Compiler {
     /// block argument genuinely outlives the call frame (it is stored in a
     /// Promise and run later on another thread), so the locals it captures and
     /// mutates must be promoted to shared `ContainerRef` cells (escape analysis).
+    // ast-walkers: allow -- code generation: emits ops while it descends, it asks no question
     pub(super) fn compile_call_arg_with_escape(&mut self, arg: &Expr, escaping: bool) {
         let arg = Self::peel_assign_parens(arg);
         if let Some(source) = self.symbolic_container_source(arg) {
@@ -1229,7 +1234,7 @@ impl Compiler {
         arg: &Expr,
     ) {
         let arg = Self::peel_assign_parens(arg);
-        if !Self::is_accessor_shaped_arg(arg) {
+        if !Self::may_hand_out_container(arg) {
             return;
         }
         // A `__mutsu_*` helper is not a user routine and has no registered
@@ -1263,7 +1268,7 @@ impl Compiler {
         let Some(positional) = positional else {
             return;
         };
-        if !Self::is_accessor_shaped_arg(arg) {
+        if !Self::may_hand_out_container(arg) {
             return;
         }
         self.insert_accessor_ref_marker(OpCode::MarkRwArgRefContextCallee(Box::new(
@@ -1592,6 +1597,22 @@ impl Compiler {
     /// for the second). Keeping the test here (rather than leaving it to the
     /// runtime) is what stops the marker being emitted, and its callee lookup
     /// executed, for the overwhelming majority of call arguments.
+    ///
+    /// `$(...)` is one more: the item is in a container of its own.
+    // Cost: O(1), nested parentheses aside.
+    pub(super) fn may_hand_out_container(arg: &Expr) -> bool {
+        matches!(
+            arg.peel_parens(),
+            Expr::Contextualizer {
+                kind: crate::ast::ContextKind::Item,
+                ..
+            }
+        ) || Self::is_accessor_shaped_arg(arg)
+    }
+
+    /// The shape half of [`Self::may_hand_out_container`]: an argument-less
+    /// method call or an attribute.
+    // Cost: O(1), nested parentheses aside.
     pub(super) fn is_accessor_shaped_arg(arg: &Expr) -> bool {
         matches!(
             arg.peel_parens(),
@@ -1681,13 +1702,17 @@ impl Compiler {
                     // Keep the ip -> line table (`op_lines`) aligned with `ops`:
                     // the marker inherits the call's line.
                     let line = self.code.op_lines[i - 1];
-                    // An argument's container passes the itemization of `$.attr`.
                     if matches!(
                         marker,
                         OpCode::MarkRwArgRefContext { .. } | OpCode::MarkRwArgRefContextCallee(..)
-                    ) && let Some(op @ OpCode::Itemize) = self.code.ops.get_mut(i)
-                    {
-                        *op = OpCode::ItemizeArg;
+                    ) {
+                        // An argument's container passes the itemization of `$.attr`.
+                        if let Some(op @ OpCode::Itemize) = self.code.ops.get_mut(i) {
+                            *op = OpCode::ItemizeArg;
+                        } else if let Some(source) = self.item_call_source(i - 1) {
+                            self.code.ops.insert(i, OpCode::ItemArgContainer(source));
+                            self.code.op_lines.insert(i, line);
+                        }
                     }
                     self.code.ops.insert(i - 1, marker);
                     self.code.op_lines.insert(i - 1, line);
@@ -1696,6 +1721,50 @@ impl Compiler {
                 _ => return,
             }
         }
+    }
+
+    /// For the `.item` call at op `at` (`$(5)`, `$x.item`): the name of the
+    /// variable it is called on, or `Some(None)` for a value. `None` for any
+    /// other call, and for an element (`@a[0].item`), whose container the
+    /// receiver's subscript did not keep.
+    // Cost: O(1).
+    fn item_call_source(&self, at: usize) -> Option<Option<(u32, u32)>> {
+        let (name_idx, source) = match &self.code.ops[at] {
+            OpCode::CallMethod {
+                name_idx,
+                arity: 0,
+                modifier_idx: None,
+                quoted: false,
+                ..
+            } => (*name_idx, None),
+            OpCode::CallMethodMut {
+                name_idx,
+                arity: 0,
+                modifier_idx: None,
+                quoted: false,
+                target_name_idx,
+                target_slot,
+                ..
+            } => (
+                *name_idx,
+                Some((*target_name_idx, target_slot.unwrap_or(u32::MAX))),
+            ),
+            _ => return None,
+        };
+        let is_item = self
+            .code
+            .constants
+            .get(name_idx as usize)
+            .is_some_and(|name| name.as_str() == Some("item"));
+        let of_element = at.checked_sub(1).is_some_and(|before| {
+            matches!(
+                self.code.ops[before],
+                OpCode::Index { .. }
+                    | OpCode::IndexInvocantRef { .. }
+                    | OpCode::MultiDimIndex { .. }
+            )
+        });
+        (is_item && !of_element).then_some(source)
     }
 
     /// Read the root of the subscript argument `arg` (`f($x<a>)`), whose
@@ -1879,19 +1948,27 @@ impl Compiler {
         )
     }
 
-    /// True when `arg` is a subscript selecting by a bare `*` / `**`
-    /// (`@a[*]`, `%h{*}`): a whole-container selection the argument producer
-    /// does not hand out as element locations, so the named-call emitter
-    /// leaves it a plain `Index`. A literal index list or a range (`@a[0, 2]`,
-    /// `%h<a c>`, `@a[0..1]`) does reach the producer, which hands a callee
-    /// that binds its argument's location the selected elements' locations
-    /// (#13786) and declines every other shape at run time.
+    /// True when `arg` is a whole-container selection the argument producer
+    /// does not hand out as element locations (`%h{*}`, `@a[**]`), so the
+    /// named-call emitter leaves it a plain `Index`. A literal index list, a
+    /// range or `@a[*]` does reach the producer, which hands a callee that
+    /// binds its argument's location the selected elements' locations (#13786)
+    /// and declines every other shape at run time.
     // Cost: O(1).
     pub(super) fn index_arg_is_whatever_slice(arg: &Expr) -> bool {
-        let Expr::Index { index, .. } = arg else {
+        let Expr::Index {
+            index,
+            is_positional,
+            ..
+        } = arg
+        else {
             return false;
         };
-        matches!(index.as_ref(), Expr::Whatever | Expr::HyperWhatever)
+        match index.as_ref() {
+            Expr::Whatever => !*is_positional,
+            Expr::HyperWhatever => true,
+            _ => false,
+        }
     }
 
     /// Check for placeholder variable conflicts in a block/sub body.

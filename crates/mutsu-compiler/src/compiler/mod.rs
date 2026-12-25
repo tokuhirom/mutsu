@@ -2150,7 +2150,7 @@ pub struct Compiler {
     /// The variables the unit's routines and closures write without declaring
     /// them ([`late_writes`]), scanned once per unit and shared with every
     /// nested compiler.
-    captured_writes: std::sync::Arc<std::collections::HashSet<String>>,
+    unit_writes: std::sync::Arc<late_writes::UnitWrites>,
     /// The enclosing routines' [`Self::readonly_scalar_params`], seen by a nested
     /// closure body: a captured readonly parameter stays one there (#14209).
     enclosing_readonly_scalar_params: std::collections::HashSet<String>,
@@ -2782,7 +2782,7 @@ impl Compiler {
             readonly_env_topic: false,
             with_tmp_sources: std::collections::HashMap::new(),
             rebound_scalars: Default::default(),
-            captured_writes: Default::default(),
+            unit_writes: Default::default(),
             enclosing_readonly_scalar_params: std::collections::HashSet::new(),
             constant_vars_in_scope: std::collections::HashSet::new(),
             lexical_type_shadows: std::collections::HashSet::new(),
@@ -3915,7 +3915,7 @@ impl Compiler {
         sub.caller_scope_names = std::sync::Arc::clone(&self.caller_scope_names);
         sub.keep_caller_scope_names();
         sub.rebound_scalars = std::sync::Arc::clone(&self.rebound_scalars);
-        sub.captured_writes = std::sync::Arc::clone(&self.captured_writes);
+        sub.unit_writes = std::sync::Arc::clone(&self.unit_writes);
         // Hand down every sigilless binding visible here (this frame's own plus
         // the ones it inherited) so a nested closure recognizes a bare reference
         // to an enclosing `\thing` / `my \x` as a lexical capture, not a bareword.
@@ -5919,6 +5919,7 @@ impl Compiler {
     /// value with no container of its own — see
     /// [`crate::opcode::ForLoopSpec::source_items_are_bare`]. Conservative: it
     /// answers `true` only for shapes that can never produce a container.
+    // ast-walkers: allow -- follows the operand that makes the value; an unknown shape answers no
     pub fn for_iterable_yields_bare_items(iterable: &Expr) -> bool {
         match iterable {
             Expr::Grouped(inner) => Self::for_iterable_yields_bare_items(inner),
@@ -6036,6 +6037,7 @@ impl Compiler {
     /// collection shape — a list literal, a `Range`, `.Seq`/`.List`/... —
     /// makes the STORED value itself bare, and those still go through
     /// [`Compiler::for_iterable_yields_bare_items`]'s other arms unchanged.
+    // ast-walkers: allow -- follows the operand that makes the value; an unknown shape answers no
     fn value_expr_denotes_bare_receiver(expr: &Expr) -> bool {
         match expr {
             Expr::Literal(_) => false,
@@ -6044,6 +6046,7 @@ impl Compiler {
         }
     }
 
+    // ast-walkers: allow -- follows the operand that makes the value; an unknown shape answers no
     pub fn receiver_provably_yields_bare_items(&self, iterable: &Expr) -> bool {
         match iterable {
             Expr::Grouped(inner) => self.receiver_provably_yields_bare_items(inner),
@@ -6059,6 +6062,7 @@ impl Compiler {
 
     /// A parenthesised list literal or `Range`, i.e. a receiver that is an
     /// expression rather than a variable.
+    // ast-walkers: allow -- a spine: looks through grouping for a list literal
     fn is_literal_list_receiver(e: &Expr) -> bool {
         match e {
             Expr::Grouped(inner) => Self::is_literal_list_receiver(inner),
@@ -6100,6 +6104,7 @@ impl Compiler {
     /// [`Compiler::for_iterable_yields_bare_items`]. Conservative: an
     /// unrecognised shape answers `false`, which only leaves today's writable
     /// topic in place instead of inventing a throw raku does not have.
+    // ast-walkers: allow -- follows the operand that makes the value; an unknown shape answers no
     fn list_literal_item_is_bare(item: &Expr) -> bool {
         match item {
             Expr::Grouped(inner) => Self::list_literal_item_is_bare(inner),
@@ -6149,6 +6154,7 @@ impl Compiler {
     /// shape only leaves today's behaviour in place instead of inventing a
     /// throw raku does not have.
     // Cost: O(d), d = nesting of parentheses and prefix operators.
+    // ast-walkers: allow -- follows the operand that makes the value; an unknown shape answers no
     pub fn expr_yields_container_less_value(expr: &Expr) -> bool {
         use crate::token_kind::TokenKind;
         const ANSWERS_A_VALUE: &[&str] = &[
@@ -6194,6 +6200,7 @@ impl Compiler {
         }
     }
 
+    // ast-walkers: allow -- a spine: follows the iterable down to the variable it reads
     fn for_iterable_source_name(iterable: &Expr) -> Option<String> {
         match iterable {
             Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_) => iterable.container_var_key(),
@@ -6548,7 +6555,7 @@ impl Compiler {
         self.seed_outer_write_names(stmts);
         self.rebound_scalars = std::sync::Arc::new(rebound_scalars::rebound_scalars(stmts));
         self.note_unit_our_names(stmts);
-        self.captured_writes = std::sync::Arc::new(late_writes::captured_writes(stmts));
+        self.unit_writes = std::sync::Arc::new(late_writes::unit_writes(stmts));
         if !self.fold_root {
             return self.compile_unit(stmts);
         }
@@ -6921,7 +6928,9 @@ impl Compiler {
                             self.emit_unit_tail_result();
                             continue;
                         }
-                        Stmt::ClassDecl { .. } | Stmt::RoleDecl { .. } => {
+                        Stmt::ClassDecl { .. }
+                        | Stmt::RoleDecl { .. }
+                        | Stmt::SubsetDecl { .. } => {
                             self.compile_type_decl_value(stmt);
                             self.emit_unit_tail_result();
                             continue;
@@ -7021,32 +7030,9 @@ impl Compiler {
     /// which a slang's `statement` action merges into the scope: rakudo binds
     /// it before the block runs, so its `ENTER` phaser can call it (ADR-21813
     /// §2.3). Declaring it first runs nothing.
+    // Cost: O(1).
     pub fn is_enter_hoistable_decl(stmt: &Stmt) -> bool {
-        match stmt {
-            Stmt::VarDecl {
-                has_initializer: false,
-                is_state: false,
-                is_our: false,
-                constant: None,
-                bind: None,
-                where_constraint: None,
-                custom_traits,
-                ..
-            } => custom_traits.is_empty(),
-            Stmt::VarDecl {
-                constant: Some(crate::ast::ConstantSigil::Code),
-                expr: Expr::Literal(_) | Expr::Host(_),
-                type_constraint: None,
-                is_state: false,
-                is_our: false,
-                is_export: false,
-                bind: None,
-                where_constraint: None,
-                custom_traits,
-                ..
-            } => custom_traits.is_empty(),
-            _ => false,
-        }
+        crate::ast::prefix_phaser_decls::is_enter_hoistable_decl(stmt)
     }
 
     pub(super) fn compile_phaser_block_scope(&mut self, stmts: &[Stmt], mode: PhaserBlockResult) {

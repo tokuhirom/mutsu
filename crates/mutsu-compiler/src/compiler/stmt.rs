@@ -240,12 +240,15 @@ impl Compiler {
         // range, never a single index, which stays a plain element read.
         if !name.starts_with(['@', '%', '&', '\\'])
             && let Expr::Index {
-                is_positional: true,
+                is_positional,
                 target,
                 index,
                 ..
             } = expr
-            && crate::ast::subscript_adverb::subscript_what(target, index) == "slice"
+            && match crate::ast::subscript_adverb::subscript_what(target, index) {
+                "slice" => *is_positional,
+                what => matches!(what, "whatever slice" | "{} slice"),
+            }
         {
             self.mark_trailing_index_as_invocant_ref(expr, false, true, false);
         }
@@ -526,6 +529,7 @@ impl Compiler {
     /// (`frob();`) are excluded here: whether their value is a container
     /// depends on the callee, which `OpCode::SinkPopCall` asks at run time
     /// ([`Compiler::emit_sink_pop_call`], #11537).
+    // ast-walkers: allow -- a spine: follows the statement that makes the value
     pub(super) fn stmt_value_may_user_sink(expr: &Expr) -> bool {
         match expr {
             Expr::MethodCall { .. } => true,
@@ -582,6 +586,7 @@ impl Compiler {
     /// sigil-prefixed `Var` name is a synthetic bind-desugaring artifact (see
     /// `describe_useless`'s identical exclusion), not a user-written bare
     /// scalar — treated conservatively as forcing.
+    // ast-walkers: allow -- a spine: follows the statement that makes the value
     pub(super) fn stmt_value_is_bare_container_read(expr: &Expr) -> bool {
         match expr {
             // A bare `X does R;` statement mixes into its target and leaves
@@ -643,7 +648,9 @@ impl Compiler {
     /// assignment's value and DO throw a stored unhandled Failure
     /// (`%h{$k} = .UInt with "-1";` explodes in rakudo; the `if` form and the
     /// bare form do not — verified against raku 2026-08-09).
+    // ast-walkers: allow -- a spine: follows the statement that makes the value
     fn stmt_value_is_assignment(expr: &Expr) -> bool {
+        // ast-walkers: allow -- a spine: follows the statement that makes the value
         fn tail_is_assignment(stmts: &[Stmt]) -> bool {
             crate::ast::last_value_stmt(stmts, crate::ast::TailSkip::Markers).is_some_and(|s| {
                 match s {
@@ -1226,7 +1233,7 @@ impl Compiler {
                             // The generated name is already unique per site.
                             decl_id: 0,
                         };
-                        self.emit_register_subset(subset_stmt);
+                        self.emit_register_subset(subset_stmt, false);
                         Some(anon)
                     }
                     _ => type_constraint.clone(),
@@ -2873,6 +2880,11 @@ impl Compiler {
                         self.code.emit(OpCode::Pop);
                         return;
                     }
+                    if modifies && self.unit_writes.bound.contains(effective_name) {
+                        self.compile_expr(expr);
+                        self.code.emit(OpCode::Pop);
+                        return;
+                    }
                     // Fuse `$local ~= rhs` into one instruction that reads the
                     // slot AFTER the RHS and appends in place (#8695). It
                     // performs its own store, so nothing is left to emit.
@@ -3118,27 +3130,6 @@ impl Compiler {
                 is_statement_modifier,
                 uses_block_magic,
             } => {
-                // `for @a[*] { ... }` — a whole-array Whatever slice iterates the
-                // same elements as `for @a`, including aliasing for write-back
-                // (`$_ = 9 for @a[*]` mutates @a). Normalize it to the plain array
-                // source so it reuses the per-element write-back path. Restricted to
-                // a var-rooted array target with the exact `[*]` index.
-                if let Expr::Index {
-                    target,
-                    index,
-                    is_positional: true,
-                    ..
-                } = iterable
-                    && matches!(index.as_ref(), Expr::Whatever)
-                    && Self::for_single_array_source(target).is_some()
-                {
-                    let mut rewritten = stmt.clone();
-                    if let Stmt::For { iterable: it, .. } = &mut rewritten {
-                        *it = (**target).clone();
-                    }
-                    self.compile_stmt(&rewritten);
-                    return;
-                }
                 // `for values %h { ... }` is the routine form of `for %h.values`
                 // and aliases the same value containers (`clip-to 0, $_, 255 for
                 // values %r` writes through). Normalize it to the method form so
@@ -5626,25 +5617,7 @@ impl Compiler {
                 // #11078: the role twin of the class arm's env-sync bound.
                 self.note_role_decl_env_sync(idx);
             }
-            Stmt::SubsetDecl { name, decl_id, .. }
-                if !self.claim_type_name(&name.resolve(), TypeDeclKind::Subset(*decl_id)) => {}
-            Stmt::SubsetDecl {
-                name,
-                is_my: true,
-                decl_id,
-                ..
-            } if *decl_id != 0 => {
-                // A `my subset` binds its spelling in the declaring block's
-                // env like a `my $x`, so a body run in its consumer's frame
-                // (an inlined `.map` callback) takes the binding back on exit
-                // (#18217), as for a `my enum`.
-                self.code.my_declared_sym.insert(*name);
-                self.note_block_lexical_subset(*name);
-                self.shadow_constant_with_enum_or_subset(&name.resolve());
-                self.record_block_lexical_type_decl(*name);
-                self.emit_register_subset(stmt.clone())
-            }
-            Stmt::SubsetDecl { .. } => self.emit_register_subset(stmt.clone()),
+            Stmt::SubsetDecl { .. } => self.compile_subset_decl(stmt, false),
             Stmt::Whenever {
                 supply,
                 params,

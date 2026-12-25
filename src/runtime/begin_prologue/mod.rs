@@ -437,6 +437,7 @@ pub(crate) fn split_package_bodies(stmts: &mut Vec<Stmt>) {
     package_body::split_unit_bodies(stmts);
 }
 
+// ast-walkers: allow -- a transform: moves statements into the prologue
 fn partition_stmt(stmt: Stmt, prologue: &mut Vec<Stmt>, rest: &mut Vec<Stmt>) {
     let stmt = match stmt {
         Stmt::Use {
@@ -827,6 +828,7 @@ pub(crate) use crate::compile_shared::is_known_pragma_name;
 /// Split a `will begin` group: the declaration's static half and each `begin`
 /// phaser go to the prologue, in source order, with `$_` bound to the declared
 /// container. The initializer and the other trait phasers stay at run time.
+// ast-walkers: allow -- a transform: moves statements into the prologue
 fn partition_will_begin(inner: Vec<Stmt>, prologue: &mut Vec<Stmt>, rest: &mut Vec<Stmt>) {
     let mut members = inner.into_iter();
     let Some(decl) = members.next() else {
@@ -872,6 +874,7 @@ fn partition_will_begin(inner: Vec<Stmt>, prologue: &mut Vec<Stmt>, rest: &mut V
 
 /// A statement whose whole effect happens at BEGIN time in Rakudo: the `BEGIN`
 /// phaser itself, a module load, and every declarator a BEGIN can observe.
+// ast-walkers: allow -- classifies one statement, looking through its grouping only
 fn is_begin_time_stmt(stmt: &Stmt) -> bool {
     match stmt {
         Stmt::Phaser { kind, .. } => *kind == PhaserKind::Begin,

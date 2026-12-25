@@ -175,6 +175,18 @@ pub(super) fn unpacks_positional(p: &ParamDef) -> bool {
     p.sub_signature.is_some() && !p.named && !p.is_variadic()
 }
 
+/// Drop the `where` clause of `pd`, a copy of a declared parameter. The copy
+/// keeps the original's compiled expressions; a parameter not compiled yet
+/// gets a cell of its own, so that compiling the copy does not leave the
+/// original without its clause.
+// Cost: O(1).
+pub(crate) fn drop_where_clause(pd: &mut ParamDef) {
+    use crate::param_code::ParamCode;
+    if pd.where_constraint.take().is_some() && !pd.code.has_chunks() {
+        pd.code = Default::default();
+    }
+}
+
 impl crate::runtime::resolution_caches::ResolutionCaches {
     /// `def`'s parameter list with every `where` clause, literal and positional
     /// sub-signature dropped, memoized by the list's address (the cache entry keeps the original alive, so the
@@ -194,7 +206,7 @@ impl crate::runtime::resolution_caches::ResolutionCaches {
                     // bind, in parameter order, so it is left to the full
                     // match as well.
                     let mut p = p.clone();
-                    p.where_constraint = None;
+                    drop_where_clause(&mut p);
                     p.literal_value = None;
                     if unpacks_positional(&p) {
                         p.sub_signature = None;

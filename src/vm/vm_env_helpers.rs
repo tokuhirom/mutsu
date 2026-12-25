@@ -2044,14 +2044,13 @@ impl Interpreter {
     ) {
         // The frame record owns `self`, `?CLASS` and `?ROLE`: a by-name store
         // of one reaches the record, never an env key (ADR-14843). A `self`
-        // with no record to take it is a non-method routine's own `$self`
-        // parameter, which keeps its env binding.
+        // with no record to take it is a local of the running code.
         match name {
             "self" => {
                 if let Some(slot) = self.frame_invocant_mut() {
                     *slot = value;
-                    return;
                 }
+                return;
             }
             "?CLASS" | "?ROLE" => return,
             _ => {}

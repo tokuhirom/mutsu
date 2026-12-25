@@ -85,6 +85,7 @@ pub(super) fn declared_names(decl: &Stmt) -> Option<Vec<String>> {
 
 /// Whether running `decl` once more, in the prologue, is unobservable: it only
 /// declares, and runs no code of its own while doing so.
+// ast-walkers: allow -- classifies the members of a type body; must not enter method bodies
 fn is_pure_declaration(decl: &Stmt) -> bool {
     match decl {
         Stmt::ClassDecl {
@@ -192,6 +193,7 @@ fn has_user_trait(traits: &[(String, Option<Expr>)]) -> bool {
 }
 
 /// A member of a type or package body that only declares.
+// ast-walkers: allow -- classifies the members of a type body; must not enter method bodies
 fn is_pure_member(stmt: &Stmt) -> bool {
     match stmt {
         // A `use trace` hook prints; it declares nothing and runs no user code.
