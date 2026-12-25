@@ -372,7 +372,8 @@ pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         {
             match expr.clone() {
                 // A signature literal is a target (`:($a, $b) := (1, 2)`).
-                call if crate::ast::signature_bind::run_time_signature_literal(&call).is_some() => {}
+                call if crate::ast::signature_bind::run_time_signature_literal(&call).is_some() => {
+                }
                 Expr::Grouped(_) | Expr::MethodCall { .. } => {
                     return Err(PError::no_bind_target(input));
                 }
