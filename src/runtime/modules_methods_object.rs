@@ -55,7 +55,7 @@ mod methods_code_render;
 mod declared_traits;
 mod methods_sub_prec;
 mod methods_sub_rw_proxy;
-mod methods_subscript_protocol;
+pub(crate) mod methods_subscript_protocol;
 mod methods_supply_dispatch;
 pub(crate) mod methods_supply_rows;
 mod methods_temporal;

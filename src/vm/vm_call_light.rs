@@ -1,4 +1,5 @@
 use super::vm_call_eligibility::LightBindTrust;
+use super::vm_return_check_frame::ReturningRoutine;
 use super::*;
 
 /// The value a positional argument's type constraint applies to: through the
@@ -1597,14 +1598,14 @@ impl Interpreter {
         // correct once such a call does arrive.
         self.current_unit = saved_unit;
 
-        let definite_value = match &cached_return {
+        let finished = match &cached_return {
             Some(spec) => self.light_finish_cached_return(
                 cf,
                 spec,
                 fail_bypass,
                 (&explicit_return, explicit_origin),
                 &ret_val,
-            )?,
+            ),
             None => self.light_finish_return(
                 cf,
                 result.is_ok(),
@@ -1612,8 +1613,11 @@ impl Interpreter {
                 &ret_val,
                 fail_bypass,
                 explicit_origin,
-            )?,
+            ),
         };
+        let definite_value = self.with_returning_frame(finished, || {
+            ReturningRoutine::of_function(cf, func_name_sym)
+        })?;
 
         // ADR-20111: the body returned a parameter bare under an owed site;
         // its result lands at `args_base` of the caller's operand stack, where

@@ -49,8 +49,11 @@ const MAX_DATAGRAM: usize = 65_536;
 /// one the OS picked for port 0).
 // Cost: O(a), a = addresses `host` resolves to.
 pub(crate) fn bind(id: u64, host: &str, port: u16) -> Result<u16, RuntimeError> {
-    let socket = UdpSocket::bind((host, port))
-        .map_err(|e| RuntimeError::new(format!("Could not bind UDP socket: {e}")))?;
+    let socket = UdpSocket::bind((host, port)).map_err(|e| {
+        RuntimeError::new(crate::runtime::tcp_core::TcpBindError::async_listen_message(
+            &e, host, port,
+        ))
+    })?;
     let local_port = socket.local_addr().map(|a| a.port()).unwrap_or(port);
     lock_map().insert(
         id,
@@ -78,9 +81,16 @@ pub(crate) fn register_unbound(id: u64) {
     );
 }
 
-/// Send `bytes` as one datagram from socket `id` to `host:port`.
+/// Send `bytes` as one datagram from socket `id` to `host:port`. A host with
+/// no address is the outer error; the inner one is what the system said to
+/// the datagram.
 // Cost: O(n + a), n = bytes, a = addresses `host` resolves to.
-pub(crate) fn send_to(id: u64, host: &str, port: u16, bytes: &[u8]) -> Result<(), RuntimeError> {
+pub(crate) fn send_to(
+    id: u64,
+    host: &str,
+    port: u16,
+    bytes: &[u8],
+) -> Result<Result<(), RuntimeError>, RuntimeError> {
     let addrs: Vec<SocketAddr> = (host, port)
         .to_socket_addrs()
         .map_err(|e| RuntimeError::new(format!("Could not resolve {host}: {e}")))?
@@ -131,10 +141,10 @@ pub(crate) fn send_to(id: u64, host: &str, port: u16, bytes: &[u8]) -> Result<()
         }
     };
     let (socket, target) = socket;
-    socket
+    Ok(socket
         .send_to(bytes, target)
         .map(|_| ())
-        .map_err(|e| RuntimeError::new(format!("Could not send UDP datagram: {e}")))
+        .map_err(|e| RuntimeError::new(crate::runtime::native_io::fs_errors::libuv_text(&e))))
 }
 
 /// `close`: stop the socket's receivers and release it. Waits briefly for
@@ -157,14 +167,33 @@ pub(crate) fn close(id: u64) {
     });
 }
 
+/// What a receiver makes of each datagram.
+#[derive(Clone, Copy)]
+pub(crate) struct Delivery {
+    /// The encoding its bytes are text in; `None` hands on the bytes.
+    pub(crate) codec: Option<Codec>,
+    /// Whether it comes with its sender's address (`:datagram`).
+    pub(crate) with_sender: bool,
+}
+
+impl Delivery {
+    /// The delivery of `.Supply(:bin, :datagram, :enc)`.
+    // Cost: O(1).
+    pub(crate) fn new(is_bin: bool, with_sender: bool, enc: &str) -> Self {
+        Self {
+            codec: (!is_bin).then(|| Codec::from_label(enc).unwrap_or(Codec::Utf8)),
+            with_sender,
+        }
+    }
+}
+
 /// Start a receiver thread feeding socket `id`'s datagrams into `tx`.
 /// `false` when the socket is not bound (a `udp` sender receives nothing).
 // Cost: O(1) to start; the receives run on the thread.
 pub(crate) fn start_receiver(
     id: u64,
     tx: SupplySender,
-    is_bin: bool,
-    enc: &str,
+    delivery: Delivery,
 ) -> Result<bool, RuntimeError> {
     let (socket, closed, done) = {
         let mut map = lock_map();
@@ -181,13 +210,12 @@ pub(crate) fn start_receiver(
     socket
         .set_read_timeout(Some(RECV_POLL))
         .map_err(|e| RuntimeError::new(format!("Could not read UDP socket: {e}")))?;
-    let codec = (!is_bin).then(|| Codec::from_label(enc).unwrap_or(Codec::Utf8));
     // Registered spawn: emits freshly built `Gc` values (Buf instances); the
     // blocking receive is a quiescent safe region.
     let spawned = crate::runtime::builtins_system::try_spawn_gc_helper_thread("sock-udp", {
         let done = done.clone();
         move || {
-            receive_loop(&socket, &closed, &tx, codec);
+            receive_loop(&socket, &closed, &tx, delivery);
             drop(socket);
             done.store(true, Ordering::SeqCst);
         }
@@ -201,7 +229,7 @@ pub(crate) fn start_receiver(
 
 /// Receive datagrams until the socket closes or nobody listens.
 // Cost: O(n) per datagram, n = its bytes, plus one poll per `RECV_POLL`.
-fn receive_loop(socket: &UdpSocket, closed: &AtomicBool, tx: &SupplySender, codec: Option<Codec>) {
+fn receive_loop(socket: &UdpSocket, closed: &AtomicBool, tx: &SupplySender, delivery: Delivery) {
     let mut buf = vec![0u8; MAX_DATAGRAM];
     loop {
         if closed.load(Ordering::SeqCst) {
@@ -211,8 +239,8 @@ fn receive_loop(socket: &UdpSocket, closed: &AtomicBool, tx: &SupplySender, code
         if tx.is_retired() {
             return;
         }
-        let n = match crate::gc::block_quiescent(|| socket.recv_from(&mut buf)) {
-            Ok((n, _peer)) => n,
+        let (n, peer) = match crate::gc::block_quiescent(|| socket.recv_from(&mut buf)) {
+            Ok(received) => received,
             Err(e) if super::socket_reader::is_would_block(&e) => continue,
             Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => continue,
             Err(e) => {
@@ -221,7 +249,7 @@ fn receive_loop(socket: &UdpSocket, closed: &AtomicBool, tx: &SupplySender, code
                 return;
             }
         };
-        let value = match codec {
+        let data = match delivery.codec {
             None => Interpreter::make_buf(buf[..n].to_vec()),
             Some(codec) => {
                 // Each datagram is a whole message: decode it on its own.
@@ -238,6 +266,11 @@ fn receive_loop(socket: &UdpSocket, closed: &AtomicBool, tx: &SupplySender, code
                     }
                 }
             }
+        };
+        let value = if delivery.with_sender {
+            super::socket_datagram::make_datagram(data, peer)
+        } else {
+            data
         };
         if tx.send(SupplyEvent::Emit(value)).is_err() {
             return;

@@ -1,10 +1,37 @@
 //! The names an undeclared-variable error in `EVAL` may suggest (#18747).
 
 use super::UndeclaredVars;
+use crate::runtime::Interpreter;
 use crate::value::ValueView;
 use std::collections::HashSet;
 
 impl UndeclaredVars<'_> {
+    /// The names offered for the undeclared variable `sigiled`: the variables
+    /// and types in scope, then the setting's names.
+    // Cost: O(d + e + c log c) plus the scoring of `rakudo_suggest::suggest`,
+    // d + e as [`Self::all_declared`], c = registered classes.
+    pub(super) fn variable_suggestions(&self, sigiled: &str) -> Vec<String> {
+        let declared = self.all_declared();
+        let suggestions =
+            Interpreter::suggest_declared_vars(sigiled, &declared, &self.declared_types);
+        if !suggestions.is_empty() {
+            return suggestions;
+        }
+        // The classes around the code come last: the registry does not say
+        // which of them the code sees.
+        let mut types: Vec<String> = self
+            .interp
+            .types
+            .registry()
+            .classes
+            .keys()
+            .filter(|name| is_offerable(name) && self.interp.env().get(name).is_some())
+            .cloned()
+            .collect();
+        types.sort();
+        Interpreter::suggest_declared_vars(sigiled, &declared, &types)
+    }
+
     /// The names a suggestion may offer: the EVAL'd code's own declarations
     /// and the variables of the scope the code is compiled in -- the caller's,
     /// or the `context =>` frame's -- which it sees too (#18747). Only

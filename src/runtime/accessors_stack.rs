@@ -227,7 +227,9 @@ impl Interpreter {
             // called through it) is a closure too: no by-name dispatch pushed
             // a `method_class_stack` entry for it, so the class below would be
             // whichever method happens to be calling it.
-            if (frame.is_block || frame.name.with_str(str::is_empty)) && is_type(&frame.package) {
+            let anonymous =
+                frame.name.is_empty() || frame.name == crate::symbol::wk::anon_routine();
+            if (frame.is_block || anonymous) && is_type(&frame.package) {
                 return Some(frame.package.resolve());
             }
         }

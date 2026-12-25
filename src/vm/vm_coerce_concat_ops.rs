@@ -781,6 +781,9 @@ impl Interpreter {
         if let Some(err) = self.failure_to_runtime_error_if_unhandled(&v) {
             return Err(err);
         }
+        if let Some(text) = crate::builtins::method_table::failure::handled_text(&v) {
+            return Ok(text);
+        }
         // So does a zero-denominator Rational: `"a" ~ 1/0` and `1/0 eq "x"`
         // die like `(1/0).Str` (GH #9621).
         crate::runtime::utils::check_str_coercion_zero_denominator(&v)?;

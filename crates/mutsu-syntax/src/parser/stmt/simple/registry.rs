@@ -138,6 +138,31 @@ pub fn resolve_op_precedence(ref_op: &str) -> Option<i32> {
     resolve_infix_symbol_precedence(op)
 }
 
+/// The level of an operator declared `is RELATION(...)` of one at `level`:
+/// `tighter` lands between it and the next tighter built-in level, `looser`
+/// between it and the next looser one.
+// Cost: O(1).
+pub fn relative_precedence(relation: &str, level: i32) -> i32 {
+    // `~`, `x` and `+` are only five apart, so each side of a gap needs its
+    // own place in it, looser than what the other side of the gap declares.
+    let (tighter, looser) = match level {
+        PREC_STRUCTURAL => (3, 5),
+        PREC_CONCAT => (2, 3),
+        PREC_REPLICATION => (2, 2),
+        PREC_ADDITIVE => (5, 2),
+        _ if level > PREC_STRUCTURAL && level < PREC_ADDITIVE => (1, 1),
+        // Looser than `**` is still tighter than a symbolic prefix, which is
+        // tighter than an infix just above `*`.
+        PREC_POWER => (5, 1),
+        _ => (5, 5),
+    };
+    match relation {
+        "tighter" => level + tighter,
+        "looser" => level - looser,
+        _ => level,
+    }
+}
+
 fn resolve_infix_symbol_precedence(symbol: &str) -> Option<i32> {
     match symbol {
         "+" | "-" => Some(PREC_ADDITIVE),
@@ -149,6 +174,8 @@ fn resolve_infix_symbol_precedence(symbol: &str) -> Option<i32> {
         "but" | "does" => Some(PREC_STRUCTURAL),
         "&&" => Some(PREC_AND_AND),
         "||" | "^^" | "//" => Some(PREC_OR_OR),
+        "or" | "xor" | "orelse" => Some(PREC_WORD_OR),
+        "and" | "andthen" | "notandthen" => Some(PREC_WORD_AND),
         // The list-infix level: looser than the comma operator, so an operator
         // declared `is equiv<Z>` takes a whole comma list as its operand
         // (#9405).
@@ -167,6 +194,25 @@ fn resolve_infix_symbol_precedence(symbol: &str) -> Option<i32> {
     }
 }
 
+thread_local! {
+    /// Whether an operator as loose as `and` was ever declared. The
+    /// word-logical chain looks for one only then.
+    static WORD_LEVEL_INFIX: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The declared infix at the start of `input` that is as loose as `and` or
+/// `or`: its level and length.
+// Cost: O(1) until such an operator is declared; then O(s), s = enclosing
+// parser scopes, when `input` opens with an infix.
+pub fn declared_word_level_infix(input: &str) -> Option<(i32, usize)> {
+    if !WORD_LEVEL_INFIX.with(std::cell::Cell::get) {
+        return None;
+    }
+    let (name, len) = crate::parser::expr::parse_custom_infix_word_pub(input)?;
+    let level = lookup_custom_infix_precedence(&name)?;
+    (level <= PREC_LOOSEST_WORD).then_some((level, len))
+}
+
 /// Register a numeric precedence level for an operator.
 pub fn register_op_precedence(name: &str, level: i32) {
     SCOPES.with(|s| {
@@ -176,6 +222,9 @@ pub fn register_op_precedence(name: &str, level: i32) {
             .expect("scope stack should never be empty");
         current.op_precedence.insert(name.to_string(), level);
     });
+    if level <= PREC_LOOSEST_WORD {
+        WORD_LEVEL_INFIX.with(|seen| seen.set(true));
+    }
 }
 
 /// Record a user operator's `Routine.prec` hash for the rest of the scope.

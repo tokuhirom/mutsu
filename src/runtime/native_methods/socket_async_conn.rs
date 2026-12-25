@@ -24,7 +24,7 @@ impl Interpreter {
         Value::int(-1)
     }
 
-    /// `IO::Socket::Async.close`.
+    /// `IO::Socket::Async.close`: `True`, also when it was closed before.
     // Cost: O(1), plus O(s) for a UDP socket, s = its supplies.
     pub(crate) fn async_socket_close(&mut self, attributes: &AttrMap) -> Value {
         if async_socket_is_udp(attributes) {
@@ -37,7 +37,7 @@ impl Interpreter {
             }
             remove_tcp_stream(id);
         }
-        Value::NIL
+        Value::TRUE
     }
 
     /// `IO::Socket::Async.Supply(:bin, :enc)`: what the socket receives.

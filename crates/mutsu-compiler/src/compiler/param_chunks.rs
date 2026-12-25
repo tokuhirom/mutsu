@@ -346,6 +346,31 @@ impl Compiler {
             .collect()
     }
 
+    /// Mark `child` -- the compiler of the routine that owns `param_defs` --
+    /// as naming lexicals by string when an expression of the signature does
+    /// (`$x = EVAL q[$t]`): the binder runs it over the routine's captures,
+    /// which must hold what the string may name.
+    // Cost: O(c), c = chunks in the signature.
+    pub(super) fn note_param_chunks_naming_lexicals(
+        child: &mut Compiler,
+        param_defs: &[crate::ast::ParamDef],
+    ) {
+        Self::visit_param_chunks(param_defs, &mut |chunk| {
+            child.code.static_name_lookup |= chunk.code.static_name_lookup;
+        });
+    }
+
+    /// The names an `EVAL` in the signature `param_defs` may use
+    /// ([`crate::opcode::CompiledCode::eval_reachable_syms`]).
+    // Cost: O(c + n), c = chunks in the signature, n = those names.
+    pub fn param_chunk_eval_syms(param_defs: &[crate::ast::ParamDef]) -> Vec<Symbol> {
+        let mut syms = Vec::new();
+        Self::visit_param_chunks(param_defs, &mut |chunk| {
+            syms.extend(chunk.code.eval_reachable_syms());
+        });
+        syms
+    }
+
     /// Make `child` -- the compiler of the routine or closure that owns
     /// `param_defs` -- capture every outer name the signature's precompiled
     /// chunks read (a `where &ok`, a default `= $fallback`). The chunks run in

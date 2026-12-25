@@ -39,6 +39,7 @@ pub(in crate::runtime) fn first_var_used_before_unit_declares(
         placeholder_names,
         package_exports: super::eval_package_exports::package_exported_vars(stmts),
         scopes: vec![HashSet::new()],
+        declared_types: Vec::new(),
         strict: true,
         judged_stmt: true,
         forward: Some(ForwardUses {
