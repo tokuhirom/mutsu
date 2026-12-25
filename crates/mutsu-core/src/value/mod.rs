@@ -4063,10 +4063,13 @@ pub struct MapGrepSpec {
 pub enum PipeAdaptor {
     /// `.skip(n)`: drop the first `remaining` source elements.
     Skip { remaining: usize },
-    /// `.map` with a callback taking `arity` (> 1) positionals per call.
-    /// The callback is the owning spec's `func`.
+    /// `.map` or `.grep` with a callback taking `arity` (> 1) positionals per
+    /// call. The callback is the owning spec's `func`.
     MultiMap {
         arity: usize,
+        /// A `.grep`: the elements themselves, as one list, when the callback
+        /// says so.
+        grep: bool,
         /// How many of the `arity` positionals are required: a final chunk
         /// shorter than `arity` still calls the callback when it covers them
         /// (`-> $a, $b? { }` over an odd number of elements).

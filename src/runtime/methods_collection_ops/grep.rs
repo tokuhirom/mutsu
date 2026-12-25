@@ -124,7 +124,9 @@ impl Interpreter {
         if matches!(grep_adverb, GrepAdverb::V)
             && Self::is_lazy_pipe_source(&target)
             && let Some(func) = args.first().cloned()
-            && let Some(pipe) = crate::runtime::methods_collection::make_lazy_pipe(target.clone(), func, true)
+            && let group = self.routine_group(&func)
+            && let Some(pipe) =
+                crate::runtime::methods_collection::make_lazy_pipe(target.clone(), func, true, group)
         {
             return Ok(pipe);
         }
@@ -396,10 +398,10 @@ impl Interpreter {
         adverb: &GrepAdverb,
     ) -> Result<Value, RuntimeError> {
         let original_items = items.clone();
-        let (filtered, matched_indices) = self.eval_grep_over_items_indexed(func, items)?;
         if matches!(adverb, GrepAdverb::V) {
-            return Ok(filtered);
+            return self.eval_grep_over_items(func, items);
         }
+        let (filtered, matched_indices) = self.eval_grep_one_by_one(func, items)?;
         // Prefer the indices the grep loop reported: re-deriving them by
         // scanning the source for a value `===` to each result element cannot
         // find a `Proxy` slot, which shifts every key after it. The scan remains

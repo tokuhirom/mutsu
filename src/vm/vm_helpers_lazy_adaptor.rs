@@ -352,6 +352,7 @@ impl Interpreter {
             }
             PipeAdaptor::MultiMap {
                 arity,
+                grep,
                 required,
                 pending,
             } => {
@@ -374,14 +375,21 @@ impl Interpreter {
                         // when the elements left cover its required
                         // positionals, as for `(1, 2, 3).map(-> $a, $b? { })`.
                         None if i >= *required => break,
-                        None => {
-                            return Err(RuntimeError::new(
-                                "Not enough elements for map block arity",
-                            ));
-                        }
+                        None => return Err(RuntimeError::too_few_elements(*required, i)),
                     }
                 }
                 let next = idx + args.len();
+                if *grep {
+                    let verdict = self.vm_call_on_value(func.clone(), args.clone(), None);
+                    return match verdict {
+                        Ok(verdict) if self.eval_predicate_truthy(&verdict) => {
+                            Ok(one(vec![Value::array(args)], next))
+                        }
+                        Ok(_) => Ok(one(Vec::new(), next)),
+                        Err(e) if e.is_next() => Ok(one(Vec::new(), next)),
+                        Err(e) => Err(e),
+                    };
+                }
                 match self
                     .vm_call_on_value(func.clone(), args, None)
                     .and_then(|v| self.reify_lazy_slip_tail(v))

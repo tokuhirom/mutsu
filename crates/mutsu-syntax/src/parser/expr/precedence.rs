@@ -33,6 +33,7 @@ mod list_infix_top;
 mod logic;
 mod logic2;
 mod logic_worry;
+mod loose_list;
 mod operands;
 mod sequential_comma;
 mod ternary;
@@ -54,13 +55,15 @@ pub(super) use ternary::{
 // These take `pub(super)` types (ComparisonOp/FeedOp), so re-export at the same
 // visibility to avoid leaking a more-private type (private_interfaces).
 pub(super) use chain_cmp::{parse_comparison_op, parse_negated_meta_comparison_op};
-pub(super) use feed::make_feed_node;
+pub(in crate::parser) use feed::{feed_tail, starts_with_feed};
 pub(super) use ternary::is_structural_comparison_op;
 pub(super) use ternary::reject_diffy_assign_meta;
 
 pub(in crate::parser) use ternary::call_arg_expr;
 
-pub use feed::{feed_leftmost_operand_mut, lift_feed_in_list};
+pub use feed::{feed_leftmost_operand_mut, lift_feed_in_list, list_or_feed};
+pub use loose_list::lift_loose_infixes;
+pub(in crate::parser) use loose_list::{end_with_comma, first_loose_operand, join_inside_loose};
 
 // ---- Internal cross-submodule helper re-exports (so `use super::*` reaches them) ----
 pub use crate::rakuast::{assign_to_target_expr, unwrap_grouped_lvalue};
@@ -77,11 +80,9 @@ pub use errors::{
     conditional_second_part_invalid_error, non_associative_error, non_associative_pair_error,
     non_list_associative_error, syntax_exception,
 };
-pub use list_infix::{attach_trailing_adverbs, sequence_expr, sequence_only_expr};
-pub use list_infix_loop::{
-    parse_list_infix_loop, parse_list_infix_loop_no_feed, parse_list_infix_loop_with_operand,
-};
-pub use list_infix_top::{item_expr, list_infix_after, list_infix_top, list_infix_top_no_feed};
+pub use list_infix::{attach_trailing_adverbs, sequence_only_expr};
+pub use list_infix_loop::{parse_list_infix_loop, parse_list_infix_loop_with_operand};
+pub use list_infix_top::{item_expr, list_infix_after, list_infix_top};
 pub use logic::{assign_not_expr_mode, word_logical_after_pair, word_logical_tail};
 pub use logic2::{is_loose_not_or_so_prefix, junctive_expr_mode, not_expr_mode, or_or_expr_mode};
 pub use ternary::{comparison_nonassoc_key, structural_comparison_expr_mode};

@@ -96,6 +96,44 @@ pub fn parse_bracket_indices_inner(input: &str) -> PResult<'_, ParsedBracketInde
     result
 }
 
+/// Whether `expr` is a sequence (`a ... b`, `a ...^ b`) without parentheses.
+// Cost: O(1).
+fn is_sequence(expr: &Expr) -> bool {
+    use crate::token_kind::TokenKind;
+    matches!(
+        expr,
+        Expr::Binary {
+            op: TokenKind::DotDotDot | TokenKind::DotDotDotCaret,
+            ..
+        }
+    )
+}
+
+/// The sequence `sequence` holds, seeded with the items of `seed` before its own.
+// Cost: O(n), n = items.
+fn seed_sequence(mut seed: Vec<Expr>, mut sequence: Vec<Expr>) -> Expr {
+    match sequence.pop() {
+        Some(Expr::Binary {
+            left,
+            op,
+            right,
+            form,
+        }) => {
+            seed.push(*left);
+            Expr::Binary {
+                left: Box::new(Expr::ArrayLiteral(seed)),
+                op,
+                right,
+                form,
+            }
+        }
+        other => {
+            seed.extend(other);
+            Expr::ArrayLiteral(seed)
+        }
+    }
+}
+
 fn parse_bracket_indices_body(input: &str) -> PResult<'_, ParsedBracketIndex> {
     // Allow phaser-only blocks (e.g. `%h{ CATCH { } }`) inside subscripts.
     // In Raku this evaluates the block which returns Nil and then indexes
@@ -139,24 +177,13 @@ fn parse_bracket_indices_body(input: &str) -> PResult<'_, ParsedBracketIndex> {
             }
         }
     }
-    let (r, first) = crate::parser::expr::expression_no_word_logical(input)?;
+    let (r, first) = crate::parser::expr::expression_no_feed(input)?;
     // A bracket subscript is a semilist, so its first expression can carry an
     // inline statement modifier just like an array or parenthesized composer:
     // `%h{S/b/c/ with $key}`. The ordinary expression parser deliberately
     // leaves statement modifiers to statement/composer callers; without this
     // handoff the modifier's keyword is reported as an unexpected second term.
     let (r, first) = {
-        let (after_ws, _) = ws(r)?;
-        let mut value = vec![first];
-        let r = match crate::parser::stmt::word_logical_split::list_before_word_logical(
-            after_ws,
-            &mut value,
-            Expr::ArrayLiteral,
-        ) {
-            Some(chain) => chain?.0,
-            None => r,
-        };
-        let first = value.remove(0);
         let (after_ws, _) = ws(r)?;
         match crate::parser::primary::container::try_inline_modifier(after_ws, || first.clone()) {
             Some(result) => result?,
@@ -170,48 +197,44 @@ fn parse_bracket_indices_body(input: &str) -> PResult<'_, ParsedBracketIndex> {
     let mut r = r;
     loop {
         let (r2, _) = ws(r)?;
-        if let Some(chain) = crate::parser::stmt::word_logical_split::list_before_word_logical(
-            r2,
-            &mut current_dim,
-            Expr::ArrayLiteral,
-        ) {
-            r = chain?.0;
-            continue;
-        }
         if r2.starts_with(',') {
             let (r3, _) = parse_char(r2, ',')?;
             let (r3, _) = ws(r3)?;
             // Handle trailing comma before ']', '}' (`%h{"a",}`) or ';'
             if r3.starts_with([']', '}', ';']) {
                 has_trailing_comma = true;
+                crate::parser::expr::precedence::end_with_comma(&mut current_dim);
                 r = r3;
                 continue;
             }
-            let (r3, next) = crate::parser::expr::expression_no_word_logical(r3)?;
+            let (r3, next) = crate::parser::expr::expression_no_feed(r3)?;
             // `@a[0, 2 ... *]` — the sequence operator's seed is the WHOLE
             // preceding comma list, not just its immediate left operand
             // (raku parses this as `(0, 2) ... *`). When a comma item turns out
             // to be a sequence, fold the items gathered so far into its seed.
-            if let Expr::Binary {
-                left,
-                op:
-                    op @ (crate::token_kind::TokenKind::DotDotDot
-                    | crate::token_kind::TokenKind::DotDotDotCaret),
-                right,
-                ..
-            } = next
-            {
-                let mut seed = std::mem::take(&mut current_dim);
-                seed.push(*left);
-                current_dim = vec![Expr::Binary {
-                    left: Box::new(Expr::ArrayLiteral(seed)),
-                    op,
-                    right,
-                    form: Default::default(),
-                }];
+            if is_sequence(crate::parser::expr::precedence::first_loose_operand(&next)) {
+                let seed = std::mem::take(&mut current_dim);
+                current_dim = vec![crate::parser::expr::precedence::join_inside_loose(
+                    seed,
+                    vec![next],
+                    seed_sequence,
+                )];
             } else {
                 current_dim.push(next);
             }
+            r = r3;
+            continue;
+        }
+        if crate::parser::expr::starts_with_feed(r2) {
+            // `@a[0, 1 ==> f()]`: the dimension so far is the feed's source.
+            let source = if current_dim.len() == 1 && !has_trailing_comma {
+                current_dim.remove(0)
+            } else {
+                crate::parser::list_or_feed(std::mem::take(&mut current_dim))
+            };
+            let (r3, feed) = crate::parser::expr::feed_tail(r2, source)?;
+            current_dim = vec![feed];
+            has_trailing_comma = false;
             r = r3;
             continue;
         }
@@ -221,7 +244,7 @@ fn parse_bracket_indices_body(input: &str) -> PResult<'_, ParsedBracketIndex> {
             let dim_expr = if current_dim.len() == 1 {
                 current_dim.remove(0)
             } else {
-                Expr::ArrayLiteral(std::mem::take(&mut current_dim))
+                crate::parser::list_or_feed(std::mem::take(&mut current_dim))
             };
             dimensions.push(dim_expr);
             current_dim = Vec::new();
@@ -247,7 +270,7 @@ fn parse_bracket_indices_body(input: &str) -> PResult<'_, ParsedBracketIndex> {
                     },
                 ));
             }
-            let (r3, next) = crate::parser::expr::expression_no_word_logical(r3)?;
+            let (r3, next) = crate::parser::expr::expression_no_feed(r3)?;
             current_dim.push(next);
             r = r3;
             continue;
@@ -257,7 +280,7 @@ fn parse_bracket_indices_body(input: &str) -> PResult<'_, ParsedBracketIndex> {
             let dim_expr = if current_dim.len() == 1 {
                 current_dim.remove(0)
             } else {
-                Expr::ArrayLiteral(current_dim)
+                crate::parser::list_or_feed(current_dim)
             };
             dimensions.push(dim_expr);
             return Ok((r2, ParsedBracketIndex::MultiDim(dimensions)));
@@ -267,7 +290,7 @@ fn parse_bracket_indices_body(input: &str) -> PResult<'_, ParsedBracketIndex> {
             ParsedBracketIndex::Single(if current_dim.len() == 1 && !has_trailing_comma {
                 current_dim.remove(0)
             } else {
-                Expr::ArrayLiteral(current_dim)
+                crate::parser::list_or_feed(current_dim)
             }),
         ));
     }

@@ -5,7 +5,7 @@ use Test;
 # splices in (`% $*S`). Either is one atom, however long its value
 # (#17891). Expectations were measured against rakudo 2026.09.
 
-plan 7;
+plan 21;
 
 {
     my $sep = ",";
@@ -25,4 +25,33 @@ plan 7;
 {
     my $long = "::";
     is ~("x::y::z" ~~ /\w+ % $long/), 'x::y::z', 'a multi-character lexical separator';
+}
+
+# --- a quantified atom of one character (#23872)
+{
+    my $x = "x";
+    is ~("axaxa" ~~ /a+ % $x/), 'axaxa', 'after a+';
+    is ~("axaxa" ~~ /a* % $x/), 'axaxa', 'after a*';
+    ok "axaxa" ~~ /^ a+ % $x $/, 'followed by the end anchor';
+    is ~("axaxa" ~~ /a ** 2..3 % $x/), 'axaxa', 'after a counted quantifier';
+}
+
+# --- an array: any of its elements
+{
+    my @s = <x y>;
+    is ~("axaya" ~~ /a+ % @s/), 'axaya', 'an array separator';
+    is ~("axaya" ~~ /a+ %% @s/), 'axaya', 'with %%';
+    is ~("axayay" ~~ /a+ %% @s/), 'axayay', 'with %% and a trailing separator';
+    is ~("axaya" ~~ /a ** 2 % @s/), 'axa', 'after a counted quantifier';
+    is ~("axaya" ~~ /a+ % @(<x y>)/), 'axaya', '@(...)';
+    is ~("axaya" ~~ /a+ % [@s]/), 'axaya', 'in a group';
+}
+
+# --- an expression, a back-reference
+{
+    my @s = <x y>;
+    is ~("axaya" ~~ /a+ % $(@s[0])/), 'axa', '$(...)';
+    is ~("axaya" ~~ /a+ % $(@s[(1 - 1)])/), 'axa', '$(...) with parentheses inside';
+    is ~("xaxaxa" ~~ /(x) a+ % $0/), 'xaxaxa', 'a numbered back-reference';
+    is ~("xaxaxa" ~~ /$<sep>=x a+ % $<sep>/), 'xaxaxa', 'a named back-reference';
 }

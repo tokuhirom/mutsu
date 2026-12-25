@@ -1,7 +1,9 @@
 use crate::ast::{Expr, Stmt};
-use crate::parser::expr::precedence::{declared_sequence_call, declared_sequence_op};
-use crate::parser::expr::precedence::{non_list_associative_error, top_list_infix};
-use crate::parser::expr::{contains_whatever, expression, expression_no_sequence};
+use crate::parser::expr::precedence::{
+    declared_sequence_call, declared_sequence_op, join_inside_loose, non_list_associative_error,
+    top_list_infix,
+};
+use crate::parser::expr::{contains_whatever, expression_no_feed, expression_no_sequence_or_feed};
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult, parse_char};
 use crate::token_kind::TokenKind;
@@ -45,22 +47,21 @@ pub fn try_parse_sequence_in_paren<'a>(
                 r = r2;
                 break;
             }
-            let (r2, item) = expression(r2)?;
+            let (r2, item) = expression_no_feed(r2)?;
             // A nested `a ... b` stays a sequence term: the chain is lowered
             // as a whole (`sequence_chain_call`), which needs the operator.
             extra_items.push(item);
             let (r2, _) = ws(r2)?;
             r = r2;
         }
-        let (r, _) = parse_char(r, ')')?;
         if let Some(name) = declared_sequence_op(written) {
             let operands = std::iter::once(endpoint).chain(waypoints).collect();
             let call = declared_sequence_call(name, seeds.to_vec(), operands, extra_items);
-            return Ok((r, call));
+            return feed_then_paren(r, call);
         }
         if !waypoints.is_empty() {
             let chain = waypoint_chain(seeds.to_vec(), endpoint, waypoints, extra_items);
-            return Ok((r, chain));
+            return feed_then_paren(r, chain);
         }
 
         let op = if is_excl {
@@ -68,53 +69,68 @@ pub fn try_parse_sequence_in_paren<'a>(
         } else {
             crate::token_kind::TokenKind::DotDotDot
         };
-        let left = if seeds.len() == 1 {
-            seeds[0].clone()
-        } else {
-            Expr::ArrayLiteral(seeds.to_vec())
-        };
-        // If there are extra items after the endpoint, pack endpoint + extras as Array right
-        let right_expr = if extra_items.is_empty() {
-            endpoint
-        } else {
-            let mut items = vec![endpoint];
-            items.extend(extra_items);
-            Expr::ArrayLiteral(items)
-        };
-        let seq = crate::rakuast::list_infix::normalize_sequence_waypoints(Expr::Binary {
-            left: Box::new(left),
-            op,
-            right: Box::new(right_expr),
-            form: Default::default(),
+        let mut ends = vec![endpoint];
+        ends.extend(extra_items);
+        let seq = join_inside_loose(seeds.to_vec(), ends, |seeds, ends| {
+            sequence_of(seeds, op, ends, is_left_excl.then_some(written))
         });
-        // Left-exclusive sequence: drop the first generated element (stays lazy).
-        let seq = if is_left_excl {
-            // Keep the written operator: `.AST` renders `(1, 2 ^... 10)`, not
-            // a `.skip(1)` call the program never wrote.
-            Expr::spelled(
-                Expr::MethodCall {
-                    target: Box::new(seq),
-                    name: crate::symbol::Symbol::intern("skip"),
-                    args: vec![Expr::Literal(crate::ast::Literal::int(1))],
-                    modifier: None,
-                    quoted: false,
-                    sugar: false,
-                },
-                || crate::ast::spelled::Spelling::LeftExclusiveSequence(written.into()),
-            )
-        } else {
-            seq
-        };
-        Ok((r, seq))
+        feed_then_paren(r, seq)
     })();
     Some(result)
+}
+
+/// The sequence `seeds op ends`. `left_exclusive` is the operator as written
+/// when it (`^...`, `^...^`) drops the first generated element.
+// Cost: O(n), n = items.
+fn sequence_of(
+    seeds: Vec<Expr>,
+    op: TokenKind,
+    ends: Vec<Expr>,
+    left_exclusive: Option<&str>,
+) -> Expr {
+    let operand = |mut items: Vec<Expr>| match items.len() {
+        1 => items.remove(0),
+        _ => Expr::ArrayLiteral(items),
+    };
+    let seq = crate::rakuast::list_infix::normalize_sequence_waypoints(Expr::Binary {
+        left: Box::new(operand(seeds)),
+        op,
+        right: Box::new(operand(ends)),
+        form: Default::default(),
+    });
+    let Some(written) = left_exclusive else {
+        return seq;
+    };
+    // Drop the first generated element (stays lazy), keeping the written
+    // operator: `.AST` renders `(1, 2 ^... 10)`, not a `.skip(1)` call the
+    // program never wrote.
+    Expr::spelled(
+        Expr::MethodCall {
+            target: Box::new(seq),
+            name: crate::symbol::Symbol::intern("skip"),
+            args: vec![Expr::Literal(crate::ast::Literal::int(1))],
+            modifier: None,
+            quoted: false,
+            sugar: false,
+        },
+        || crate::ast::spelled::Spelling::LeftExclusiveSequence(written.into()),
+    )
+}
+
+/// `sequence` with the feed operators and the closing paren after it.
+// Cost: O(n), n = length of the feed's operands.
+fn feed_then_paren(input: &str, sequence: Expr) -> PResult<'_, Expr> {
+    let (rest, sequence) = crate::parser::expr::feed_tail(input, sequence)?;
+    let (rest, _) = ws(rest)?;
+    let (rest, _) = parse_char(rest, ')')?;
+    Ok((rest, sequence))
 }
 
 /// The endpoint after the sequence operator `op`. Another list infix there
 /// (`1 ... 3 X 4`) has the same precedence and does not mix with it.
 // Cost: O(n), n = length of the endpoint.
 fn sequence_endpoint<'a>(input: &'a str, op: &str) -> PResult<'a, Expr> {
-    let (rest, endpoint) = expression_no_sequence(input)?;
+    let (rest, endpoint) = expression_no_sequence_or_feed(input)?;
     match top_list_infix(input, &endpoint) {
         Some(other) => Err(non_list_associative_error(op, &other)),
         None => Ok((rest, endpoint)),
@@ -178,7 +194,7 @@ pub fn try_parse_sequence_arg_list(input: &str) -> Option<PResult<'_, Expr>> {
     if starts_with_sequence_op(input) {
         return None;
     }
-    let (rest, first) = expression_no_sequence(input).ok()?;
+    let (rest, first) = expression_no_sequence_or_feed(input).ok()?;
     // `f(@a = 1, 2 ... 9)`: a list assignment takes the whole sequence.
     if crate::parser::stmt::assign::list_assign_source(&first).is_some() {
         return crate::parser::stmt::assign::with_assigned_sequence(rest, first);
@@ -231,7 +247,7 @@ pub(in crate::parser) fn sequence_from_first_seed(
         {
             return None;
         }
-        let (r2, item) = expression_no_sequence(after).ok()?;
+        let (r2, item) = expression_no_sequence_or_feed(after).ok()?;
         // `f(0, @a = 1, 2 ... 9)`: the sequence belongs to that argument.
         if crate::parser::stmt::assign::list_assign_source(&item).is_some() {
             return None;
@@ -309,7 +325,7 @@ pub(super) fn build_sequence_from_seeds(input: &str, seeds: Vec<Expr>) -> PResul
             rest = rws; // leave the trailing comma for the caller
             break;
         }
-        let (r2, item) = expression(after_ws)?;
+        let (r2, item) = expression_no_feed(after_ws)?;
         // A nested `a ... b` stays a sequence term: the chain is lowered as a
         // whole (`sequence_chain_call`), which needs to see the operator.
         extra_items.push(item);
@@ -331,40 +347,12 @@ pub(super) fn build_sequence_from_seeds(input: &str, seeds: Vec<Expr>) -> PResul
     } else {
         TokenKind::DotDotDot
     };
-    let left = if seeds.len() == 1 {
-        maybe_wrap_whatever(seeds.into_iter().next().unwrap())
-    } else {
-        Expr::ArrayLiteral(seeds.into_iter().map(maybe_wrap_whatever).collect())
-    };
-    let right = if extra_items.is_empty() {
-        maybe_wrap_whatever(endpoint)
-    } else {
-        let mut v = vec![maybe_wrap_whatever(endpoint)];
-        v.extend(extra_items.into_iter().map(maybe_wrap_whatever));
-        Expr::ArrayLiteral(v)
-    };
-    let seq = crate::rakuast::list_infix::normalize_sequence_waypoints(Expr::Binary {
-        left: Box::new(left),
-        op,
-        right: Box::new(right),
-        form: Default::default(),
+    let mut ends = vec![endpoint];
+    ends.extend(extra_items);
+    let seq = join_inside_loose(seeds, ends, |seeds, ends| {
+        let wrap = |items: Vec<Expr>| items.into_iter().map(maybe_wrap_whatever).collect();
+        sequence_of(wrap(seeds), op, wrap(ends), is_left_excl.then_some(written))
     });
-    // `^...` / `^...^` drop the seed element from the generated series.
-    let seq = if is_left_excl {
-        Expr::spelled(
-            Expr::MethodCall {
-                target: Box::new(seq),
-                name: crate::symbol::Symbol::intern("skip"),
-                args: vec![Expr::Literal(crate::ast::Literal::int(1))],
-                modifier: None,
-                quoted: false,
-                sugar: false,
-            },
-            || crate::ast::spelled::Spelling::LeftExclusiveSequence(written.into()),
-        )
-    } else {
-        seq
-    };
     Ok((rest, seq))
 }
 
@@ -384,7 +372,7 @@ fn sequence_waypoints(mut input: &str, excludes: bool) -> PResult<'_, Vec<Expr>>
         });
         let (r, operand) = match star_end {
             Some(r) => (r, Expr::Whatever),
-            None => expression_no_sequence(after)?,
+            None => expression_no_sequence_or_feed(after)?,
         };
         waypoints.push(operand);
         input = r;

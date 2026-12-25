@@ -816,6 +816,15 @@ impl RuntimeError {
         failure_attrs.insert("exception".to_string(), ex);
         Value::make_instance(crate::sym!("Failure"), failure_attrs)
     }
+
+    /// A `.map`/`.grep` callback of `arity` parameters for which only `got`
+    /// elements are left.
+    // Cost: O(1).
+    pub fn too_few_elements(arity: usize, got: usize) -> Self {
+        Self::new(format!(
+            "Too few positionals passed; expected {arity} arguments but got {got}"
+        ))
+    }
 }
 
 /// The `message` an exception of `class_name` carries for the error text

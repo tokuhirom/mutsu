@@ -87,7 +87,7 @@ impl WordChain<'_> {
                 rest = new_rest;
                 continue;
             }
-            let form = crate::parser::expr::operators::sequential_form(r);
+            let form = crate::parser::expr::operators::word_logical_form(r, op);
             let negated = r.starts_with('!');
             super::logic_worry::warn_uncurried_whatever(&left, &r[..len], start);
             let (r, _) = ws(&r[len..])?;
@@ -102,15 +102,18 @@ impl WordChain<'_> {
                 }
                 None => self.right_operand(r, level)?,
             };
-            left = crate::parser::expr::operators::negate_word_logical(
-                negated,
-                Expr::Binary {
-                    left: Box::new(left),
-                    op: op.token_kind(),
-                    right: Box::new(right),
-                    form,
-                },
-            );
+            // `1 or 2 ==> f()` feeds the whole `1 or 2`.
+            left = super::feed::under_feed(right, |right| {
+                crate::parser::expr::operators::negate_word_logical(
+                    negated,
+                    Expr::Binary {
+                        left: Box::new(left),
+                        op: op.token_kind(),
+                        right: Box::new(right),
+                        form,
+                    },
+                )
+            });
             rest = r;
         }
         Ok((rest, left))

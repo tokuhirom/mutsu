@@ -1059,6 +1059,17 @@ pub(in crate::parser) fn sequential_meta<T>(
     parse_op(inner).map(|(op, len)| (op, len + 1))
 }
 
+/// The [`crate::ast::BinaryForm`] of the word logical `op` spelled at `r`.
+// Cost: O(1).
+pub(in crate::parser) fn word_logical_form(r: &str, op: LogicalOp) -> crate::ast::BinaryForm {
+    match sequential_form(r) {
+        crate::ast::BinaryForm::Infix if op == LogicalOp::XorXor => {
+            crate::ast::BinaryForm::LooseXor
+        }
+        form => form,
+    }
+}
+
 /// The [`crate::ast::BinaryForm`] of a word-logical infix spelled at `r`:
 /// `Sequential` under the `S` metaoperator (`Sorelse`), whose operands are not
 /// thunks of their own when a `*` primes (`(Any Sorelse *.succ)(41)` is 42).

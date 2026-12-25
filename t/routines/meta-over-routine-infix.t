@@ -3,7 +3,7 @@ use Test;
 # A routine written as an infix (`[&op]`) takes the metaoperators `R`, `X`,
 # `Z`, `>>` and `=` as an operator does (#23821).
 
-plan 38;
+plan 47;
 
 sub g($a, $b) { "<$a|$b>" }
 my &op = &infix:<+>;
@@ -121,4 +121,32 @@ throws-like '1, 2 X[&g] 3 Z[&g] 4', X::Syntax::NonListAssociative, 'different li
     is $s.gist, '(7 8)', '$s = @m X+= 3';
     my $t = @m X[&op]= 1;
     is $t.gist, '(8 9)', 'my $t = @m X[&op]= 1';
+}
+
+# --- a routine that is no plain name (#23871)
+{
+    my @i = 1, 2;
+    @i X[&($code)]= 3;
+    is-deeply @i, ['<1|3>', '<2|3>'], 'X[&(...)]=';
+    my @z = 1, 2;
+    is (@z Z[&($code)] 3, 4).gist, '(<1|3> <2|4>)', 'Z[&(...)] over comma lists';
+    my @h = 1, 2;
+    @h >>[&($code)]=>> 3;
+    is-deeply @h, ['<1|3>', '<2|3>'], '>>[&(...)]=>>';
+    my @u = 1, 2;
+    is-deeply (@u »[&g]=» 3).List, ('<1|3>', '<2|3>'), '»[&op]=» yields the new elements';
+    is-deeply @u, ['<1|3>', '<2|3>'], '... and stores them';
+    my $s = 1;
+    $s [&($code)]= 3;
+    is $s, '<1|3>', '[&(...)]=';
+    my @e = 1, 2;
+    my $i = 0;
+    @e[$i++] [&g]= 3;
+    is-deeply (@e, $i), (['<1|3>', 2], 1), 'the target of [&op]= is evaluated once';
+    my @c = 1, 2;
+    @c X[&g]= 3 if 1;
+    is-deeply @c, ['<1|3>', '<2|3>'], 'X[&op]= before a statement modifier';
+    my %h;
+    %h<x> [&infix:<+>]= 3;
+    is-deeply %h, { x => 3 }, '[&op]= on a new hash element';
 }

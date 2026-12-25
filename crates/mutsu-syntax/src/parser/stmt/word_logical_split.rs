@@ -43,31 +43,6 @@ pub fn wrap_trailing_word_logical_expr(rest: &str, assigned: Expr) -> PResult<'_
     word_logical_tail_pub(r, assigned)
 }
 
-/// The comma list `items` of a semilist, as the left operand of the loose
-/// word-logical at `rest`: `1, 2 and 3, 4` is `(1, 2) and (3, 4)`. `items` then
-/// holds the one value of the chain, whose operands took the commas after it.
-/// `None` when no word-logical stands there.
-// Cost: O(n), n = length of the chain and size of the list.
-pub fn list_before_word_logical<'a>(
-    rest: &'a str,
-    items: &mut Vec<Expr>,
-    finalize: impl FnOnce(Vec<Expr>) -> Expr,
-) -> Option<PResult<'a, ()>> {
-    if items.is_empty() || !starts_with_loose_word_logical(rest) {
-        return None;
-    }
-    let mut left = std::mem::take(items);
-    let left = if left.len() == 1 {
-        left.remove(0)
-    } else {
-        finalize(left)
-    };
-    Some(word_logical_tail_pub(rest, left).map(|(rest, value)| {
-        items.push(value);
-        (rest, ())
-    }))
-}
-
 /// The read expression for an assignment target's variable, used to re-read the
 /// just-assigned value as the left operand of the hoisted word-logical.
 /// `$x` is stored as `Var("x")`, `@a` as `ArrayVar("a")`, `%h` as `HashVar("h")`,

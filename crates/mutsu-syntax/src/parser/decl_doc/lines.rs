@@ -72,6 +72,12 @@ impl SiteLines {
         }
     }
 
+    /// Whether offset `at`, after the declaration's start, is in its own text.
+    // Cost: O(1).
+    pub(super) fn hold(&self, at: usize) -> bool {
+        self.bound && at < self.body_end
+    }
+
     /// The line a `#=` at offset `at` may follow by at most one line, before
     /// any earlier `#=` of the same declaration extends it; `None` when the
     /// line rule does not apply.

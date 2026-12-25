@@ -275,7 +275,7 @@ impl Interpreter {
                     // semantics); run inline, a `return False` escaped the
                     // enclosing routine (Test::Fuzz's type generator).
                     || super::resolution_map_grep::callback_is_routine(&data));
-            let arity = crate::runtime::map_grep_plan::inline_loop_arity(&data);
+            let arity = self.sub_group(&data);
             if needs_full_binding {
                 if let Some(feed) = feed.take() {
                     list_items = feed.window(arity);
@@ -345,10 +345,7 @@ impl Interpreter {
                 while i < list_items.len() {
                     if arity > 1 && i + arity > list_items.len() {
                         *consumed = consumed_base + list_items.len();
-                        return Err(RuntimeError::new(format!(
-                            "Too few positionals passed; expected {arity} arguments but got {}",
-                            list_items.len() - i
-                        )));
+                        return Err(RuntimeError::too_few_elements(arity, list_items.len() - i));
                     }
                     let chunk: Vec<Value> = if arity == 1 {
                         vec![list_items[i].clone()]
@@ -481,10 +478,7 @@ impl Interpreter {
                     }
                     if arity > 1 && i + arity > list_items.len() {
                         *consumed = consumed_base + list_items.len();
-                        return Err(RuntimeError::new(format!(
-                            "Too few positionals passed; expected {arity} arguments but got {}",
-                            list_items.len() - i
-                        )));
+                        return Err(RuntimeError::too_few_elements(arity, list_items.len() - i));
                     }
                     // The topic element, and (arity > 1 only) the whole chunk: an
                     // arity-1 callback takes no per-element `Vec` (#19323).
@@ -765,6 +759,39 @@ impl Interpreter {
         if let Some(pattern) = func {
             if matches!(pattern.view(), ValueView::Bool(_)) {
                 return Err(RuntimeError::match_bool(".grep"));
+            }
+            // `.grep(&infix:<==>)` tests two elements at a time.
+            let arity = self.routine_group(&pattern);
+            if arity > 1 {
+                let mut i = 0usize;
+                loop {
+                    if let Some(feed) = &feed {
+                        if result.len() - produced_base >= feed.limit {
+                            break;
+                        }
+                        while list_items.len() < i + arity {
+                            match feed.fetch(list_items.len()) {
+                                Some(item) => list_items.push(item),
+                                None => break,
+                            }
+                        }
+                    }
+                    if i >= list_items.len() {
+                        break;
+                    }
+                    let end = (i + arity).min(list_items.len());
+                    let chunk = list_items[i..end].to_vec();
+                    i = end;
+                    *consumed = consumed_base + i;
+                    if chunk.len() < arity {
+                        return Err(RuntimeError::too_few_elements(arity, chunk.len()));
+                    }
+                    let verdict = self.vm_call_on_value(pattern.clone(), chunk.clone(), None)?;
+                    if self.eval_predicate_truthy(&verdict) {
+                        result.push(Value::array(chunk));
+                    }
+                }
+                return Ok((list_items, None));
             }
             let mut matched = Vec::new();
             if let Some(feed) = feed {

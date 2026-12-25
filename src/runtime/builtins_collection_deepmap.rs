@@ -366,7 +366,18 @@ impl Interpreter {
         }
         let block = args[0].clone();
         let obj = args[1].clone();
-        self.duckmap_iterate(&block, &obj)
+        self.duckmap_checked(&block, &obj)
+    }
+
+    /// `duckmap` with [`Self::check_single_parameter`].
+    // Cost: O(p), p = the callable's parameters, then [`Self::duckmap_iterate`].
+    pub(crate) fn duckmap_checked(
+        &mut self,
+        block: &Value,
+        target: &Value,
+    ) -> Result<Value, RuntimeError> {
+        self.check_single_parameter(".duckmap", block)?;
+        self.duckmap_iterate(block, target)
     }
 
     /// `deepmap(&block, \obj)` — apply block to every leaf element, preserving structure.
@@ -388,25 +399,31 @@ impl Interpreter {
         self.nodemap_checked(&block, &obj)
     }
 
-    /// `nodemap` with Rakudo's check that the callable takes one argument: a
-    /// `count` above 1 (`-> $a, $b? {}`, `&postcircumfix:<{ }>`) dies before
-    /// any element is visited. A slurpy callable (count `Inf`) is fine.
-    // Cost: O(p) for the count, p = the callable's parameters, then
-    // [`Self::nodemap_iterate`].
+    /// `nodemap` with [`Self::check_single_parameter`].
+    // Cost: O(p), p = the callable's parameters, then [`Self::nodemap_iterate`].
     pub(crate) fn nodemap_checked(
         &mut self,
         block: &Value,
         target: &Value,
     ) -> Result<Value, RuntimeError> {
+        self.check_single_parameter(".nodemap", block)?;
+        self.nodemap_iterate(block, target)
+    }
+
+    /// Rakudo's check that the callable `method` applies to each element takes
+    /// one argument: a `count` above 1 (`-> $a, $b? {}`, `&atan2`) dies before
+    /// any element is visited. A slurpy callable (count `Inf`) is fine.
+    // Cost: O(p), p = the callable's parameters.
+    fn check_single_parameter(&mut self, method: &str, block: &Value) -> Result<(), RuntimeError> {
         if let Some(Ok(count)) = self.code_arity_count(block, crate::runtime::ArityCount::Count)
             && let Some(count) = count.as_int()
             && count > 1
         {
             return Err(RuntimeError::new(format!(
-                ".nodemap only supports Callables with a single parameter, got {count}"
+                "{method} only supports Callables with a single parameter, got {count}"
             )));
         }
-        self.nodemap_iterate(block, target)
+        Ok(())
     }
 
     /// A gather / lazy pipeline (`gather {..}.grep(..)`) is an iterable
@@ -511,6 +528,7 @@ impl Interpreter {
         block: &Value,
         target: &Value,
     ) -> Result<Value, RuntimeError> {
+        self.check_single_parameter(".deepmap", block)?;
         // A `Buf`/`Blob` is mapped over its elements and rebuilt with its own
         // type (rakudo: `Buf.new(1,2).deepmap(*+1)` is `Buf.new(2,3)`, #21538).
         if let Some((class, elems)) = crate::value::value_buf::buf_hyper_operand(target) {

@@ -8,7 +8,7 @@ use crate::parser::parse_result::PResult;
 use crate::parser::stmt::simple::PREC_REPLICATION;
 
 use super::arith::{OpPrecedence, additive_expr, classify_base_op, try_custom_infix_at_level};
-use super::hyper_spelling::{parse_hyper_func_op, parse_hyper_op};
+use super::hyper_spelling::{parse_hyper_op, parse_hyper_routine_op};
 use super::meta_bracket::block_newline_terminates;
 use super::reverse_assoc::{ReverseLevel, Shifted, reversed_infix};
 
@@ -164,23 +164,40 @@ pub fn concat_expr(input: &str) -> PResult<'_, Expr> {
         if block_newline_terminates(input, rest, r, &left) {
             break;
         }
-        // Hyper operators with function reference: >>[&func]<<, <<[&func]>>, etc.
-        if let Some((func_name, dwim_left, dwim_right, len)) = parse_hyper_func_op(r) {
-            let r = &r[len..];
-            let (r, _) = ws(r)?;
-            let (r, right) = replication_expr(r).map_err(|err| {
+        // A hyper operator over a routine: `>>[&func]<<`, `>>[&($code)]=>>`.
+        if let Some(op) = parse_hyper_routine_op(r) {
+            let (r, _) = ws(&r[op.len..])?;
+            let (r, right) = if op.assigns {
+                parse_hyper_source(r, "[&]=", true)
+            } else {
+                replication_expr(r)
+            }
+            .map_err(|err| {
                 enrich_expected_error(
                     err,
                     "expected expression after hyper function operator",
                     r.len(),
                 )
             })?;
-            left = Expr::HyperFuncOp {
-                func_name,
-                left: Box::new(left),
-                right: Box::new(right),
-                dwim_left,
-                dwim_right,
+            let (func_name, right) =
+                crate::rakuast::function_meta::named_routine(op.callable, right);
+            let (left_operand, right) = (Box::new(left), Box::new(right));
+            left = if op.assigns {
+                Expr::HyperOp {
+                    op: format!("[&{func_name}]="),
+                    left: left_operand,
+                    right,
+                    dwim_left: op.dwim_left,
+                    dwim_right: op.dwim_right,
+                }
+            } else {
+                Expr::HyperFuncOp {
+                    func_name,
+                    left: left_operand,
+                    right,
+                    dwim_left: op.dwim_left,
+                    dwim_right: op.dwim_right,
+                }
             };
             rest = r;
             continue;

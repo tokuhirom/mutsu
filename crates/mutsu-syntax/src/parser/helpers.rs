@@ -260,7 +260,11 @@ fn pod_begin_without_identifier_error(construct: &str) -> PError {
 
 /// `=begin finish` / `=for end` ...: `X::Syntax::Pod::BeginWithDirective`.
 // Cost: O(1).
-fn pod_begin_with_directive_error(construct: &str, keyword: &str, directive: &str) -> PError {
+pub(super) fn pod_begin_with_directive_error(
+    construct: &str,
+    keyword: &str,
+    directive: &str,
+) -> PError {
     let msg = format!("={keyword} may not be followed by directive '{directive}'");
     let mut attrs = crate::ast::compile_error::ErrAttrs::new();
     attrs.insert(
@@ -321,11 +325,12 @@ fn pod_block<'a>(input: &'a str, margin: &str) -> PResult<'a, &'a str> {
             .find(|c: char| c.is_whitespace())
             .unwrap_or(named.len());
         let word = &named[..word_end];
-        if matches!(
-            word,
-            "begin" | "end" | "for" | "config" | "alias" | "finish"
-        ) {
+        if names_a_directive(word) {
             return Err(pod_begin_with_directive_error(input, keyword, word));
+        }
+        if !word.is_empty() && crate::rakuast::pod_unit::header_end(keyword, rest, margin).is_none()
+        {
+            return Err(super::pod_delimited::header_error(input, keyword, named));
         }
     }
 
@@ -351,6 +356,13 @@ fn pod_block<'a>(input: &'a str, margin: &str) -> PResult<'a, &'a str> {
         let body = rest.get(begin_line_end + 1..).unwrap_or_default();
         super::pod_delimited::skip_body(input, body, target, margin)
     } else {
+        // These hold no text: the code goes on after their header.
+        if matches!(keyword, "alias" | "config" | "counter" | "place") {
+            return match crate::rakuast::pod_unit::header_end(keyword, rest, margin) {
+                Some(end) => Ok((&rest[end..], "")),
+                None => Err(PError::infix_in_term_position("=", input)),
+            };
+        }
         // An abbreviated `=formula` holds one line only (the rest of its own
         // line, else the next non-blank line); what follows is code.
         if keyword == "formula" {
@@ -400,6 +412,16 @@ fn pod_block<'a>(input: &'a str, margin: &str) -> PResult<'a, &'a str> {
         }
         Ok((rest, ""))
     }
+}
+
+/// Whether a `=begin` or `=for` refuses `word` as the name of its block: it
+/// is a directive.
+// Cost: O(1).
+pub(super) fn names_a_directive(word: &str) -> bool {
+    matches!(
+        word,
+        "begin" | "end" | "for" | "config" | "alias" | "finish"
+    )
 }
 
 pub(super) fn parse_pod_directive_line(line: &str) -> Option<(&str, &str)> {

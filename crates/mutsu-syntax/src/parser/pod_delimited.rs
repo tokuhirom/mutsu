@@ -14,7 +14,7 @@
 //!   `=end` at another indentation is the RakuDoc syntax error rakudo raises
 //!   (`X::Syntax::InfixInTermPosition`), as is a block that is never closed.
 
-use super::helpers::parse_pod_directive_line;
+use super::helpers::{names_a_directive, parse_pod_directive_line, pod_begin_with_directive_error};
 use super::parse_result::{PError, PResult};
 use std::cell::Cell;
 
@@ -53,6 +53,13 @@ pub(super) fn skip_body<'a>(
                 return Err(wrong_end_error(construct, innermost, block_indent, kind));
             }
             Some(("end", _)) => return Err(misplaced_end_error(remaining, innermost)),
+            Some((directive @ ("begin" | "for"), kind)) if names_a_directive(kind) => {
+                let at = &remaining[indent.len()..];
+                return Err(pod_begin_with_directive_error(at, directive, kind));
+            }
+            Some((directive, kind)) if !header_is_whole(remaining, directive, kind, indent) => {
+                return Err(misplaced_end_error(construct, target));
+            }
             Some(("begin", kind)) if !kind.is_empty() => open.push((kind, indent)),
             _ => {}
         }
@@ -62,6 +69,41 @@ pub(super) fn skip_body<'a>(
         return Ok(("", ""));
     }
     Err(misplaced_end_error(construct, target))
+}
+
+/// Whether the header of the `directive` that opens `lines`, its block named
+/// `kind`, holds nothing but its own parts. A block with such a header is not
+/// closed for rakudo, nor are the blocks around it.
+// Cost: O(n), n = length of the header.
+fn header_is_whole(lines: &str, directive: &str, kind: &str, margin: &str) -> bool {
+    let checked = match directive {
+        "begin" | "for" => !kind.is_empty(),
+        "alias" | "config" | "counter" | "place" => true,
+        _ => false,
+    };
+    !checked
+        || crate::rakuast::pod_unit::header_end(
+            directive,
+            &lines[margin.len() + 1 + directive.len()..],
+            margin,
+        )
+        .is_some()
+}
+
+/// The error of a `=begin` or `=for` whose header `named` (the text after the
+/// directive) holds more than a name and its configuration.
+// Cost: O(l), l = length of the line.
+pub(super) fn header_error(construct: &str, directive: &str, named: &str) -> PError {
+    if directive == "begin" {
+        let header = named.lines().next().unwrap_or_default();
+        return misplaced_end_error(construct, header.trim_end());
+    }
+    syntax_error(
+        construct,
+        "An error in RakuDoc syntax is suspected. Perhaps the name on a '=for' marker was \
+         forgotten? Alternately, an infix '=' was seen where a term was expected."
+            .to_string(),
+    )
 }
 
 thread_local! {
