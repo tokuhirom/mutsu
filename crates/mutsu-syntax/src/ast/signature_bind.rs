@@ -187,7 +187,40 @@ fn param_infos(expr: &Expr) -> Option<Vec<ParamInfo>> {
             _ => return None,
         },
     };
-    crate::parse_hooks::signature_params(source)
+    crate::parse_hooks::signature_params(source).or_else(|| declared_param_infos(expr))
+}
+
+/// [`param_infos`] of a tool that only parses, which has no `Signature` object
+/// to read: what the declared parameters say.
+// Cost: O(p), p = signature parameters.
+fn declared_param_infos(expr: &Expr) -> Option<Vec<ParamInfo>> {
+    if crate::parse_hooks::installed() {
+        return None;
+    }
+    let (params, _) = run_time_signature_literal(expr)?;
+    let info = |param: &crate::ast::ParamDef| {
+        // `:foo($f)` binds `$f`.
+        let variable = match param.sub_signature.as_deref() {
+            Some([inner]) if param.named => inner,
+            _ => param,
+        };
+        let anonymous = crate::ast::is_anonymous_param_name(&variable.name);
+        ParamInfo {
+            sigiled_name: match variable.name.starts_with(['@', '%', '&']) {
+                _ if anonymous => String::new(),
+                true => variable.name.clone(),
+                false => format!("${}", variable.name),
+            },
+            is_named: param.named,
+            named_keys: vec![
+                param
+                    .name
+                    .trim_start_matches(['$', '@', '%', '&'])
+                    .to_string(),
+            ],
+        }
+    };
+    Some(params.iter().map(info).collect())
 }
 
 /// Extract a static key-to-value map from literal named arguments, if present.

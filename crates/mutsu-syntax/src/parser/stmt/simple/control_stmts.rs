@@ -832,7 +832,7 @@ pub(in crate::parser::stmt) fn block_is_operand(rest: &str) -> bool {
     {
         return true;
     }
-    let r = rest.trim_start_matches([' ', '\t']);
+    let r = glued.trim_start_matches([' ', '\t']);
     starts_with_infix_operand_marker(r)
         || r.starts_with("??")
         || keyword("X", r).is_some()
@@ -906,9 +906,13 @@ pub fn block_stmt(input: &str) -> PResult<'_, Stmt> {
     // A `}` at the end of its line ends the statement, so a `.method` on the
     // next line is a new statement calling the method on `$_`
     // (`{ ... }\n.return with $no`), not a call on the block.
-    let has_postfix_dot = r_ws.starts_with('.')
-        && !r_ws.starts_with("..")
-        && !rest[..rest.len() - r_ws.len()].contains('\n');
+    // Unspace glues a method call to the block, across a line break too.
+    let glued = crate::parser::helpers::consume_unspace(rest);
+    let unspaced = glued.len() < rest.len();
+    let after_block = if unspaced { glued } else { r_ws };
+    let has_postfix_dot = after_block.starts_with('.')
+        && !after_block.starts_with("..")
+        && (unspaced || !rest[..rest.len() - r_ws.len()].contains('\n'));
     let has_immediate_call = rest.starts_with('(')
         || (rest.starts_with([' ', '\t'])
             && rest.trim_start_matches([' ', '\t']).starts_with('(')

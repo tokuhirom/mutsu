@@ -303,7 +303,39 @@ impl VisitMut for Ctx {
             Stmt::HasDecl { .. } => {
                 self.check_attribute_literal(stmt);
                 self.imply_bare_attribute(stmt);
+                // The argument of `is default(EXPR)` is evaluated in the
+                // class's own scope. It also stands in for an initializer that
+                // was not written: the program has one `EXPR`.
+                let Stmt::HasDecl {
+                    default,
+                    is_default,
+                    ..
+                } = &mut *stmt
+                else {
+                    return;
+                };
+                let mut trait_arg = is_default.take();
+                let stands_in = trait_arg.as_ref().is_some_and(|arg| {
+                    default
+                        .as_ref()
+                        .is_some_and(|init| format!("{init:?}") == format!("{arg:?}"))
+                });
+                let copy = if stands_in { default.take() } else { None };
+                if let Some(arg) = &mut trait_arg {
+                    self.visit_expr_mut(arg);
+                }
                 self.topic_scoped(|c| walk_stmt_mut(c, stmt));
+                if let Stmt::HasDecl {
+                    default,
+                    is_default,
+                    ..
+                } = stmt
+                {
+                    *is_default = trait_arg;
+                    if stands_in {
+                        *default = copy;
+                    }
+                }
             }
             // Bodies that open a new lexical scope but preserve outer
             // visibility.
