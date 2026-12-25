@@ -130,6 +130,21 @@ impl Interpreter {
         }
     }
 
+    /// The items of the finite operand `v` of `X`. When the tuples are Lists
+    /// (`cells`) they hold an Array's elements themselves, as those of `Z` do:
+    /// `for @a X 5 -> ($x is rw, $y) { $x++ }`.
+    // Cost: O(e), e = elements of the operand.
+    pub(super) fn cross_items(
+        &mut self,
+        v: &Value,
+        cells: bool,
+    ) -> Result<Vec<Value>, RuntimeError> {
+        match cells.then(|| Self::zip_column_element_cells(v)).flatten() {
+            Some(cells) => Ok(cells),
+            None => self.cross_operand_list(v),
+        }
+    }
+
     /// Pull element `idx` of one adaptor operand (`None` once exhausted).
     // Cost: O(1) for a Range or reified list; a lazy list pulls up to `idx`.
     pub(super) fn pull_operand(

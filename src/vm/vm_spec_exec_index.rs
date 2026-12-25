@@ -5,6 +5,8 @@
 use super::vm_spec_exec::{SpecRun, SpecStack, Step};
 use super::vm_spec_run::SpecStores;
 use super::*;
+use crate::value::container_lane::LaneGuard;
+use crate::value::container_lock::{container_node_addr, multi_mutator_threads_live};
 
 impl Interpreter {
     /// `target[index]` when the frame's `Index` would take its plain-array
@@ -39,15 +41,14 @@ impl Interpreter {
 
     /// Element `i` of the array in the receiver's attribute behind local slot
     /// `idx`, read where the array is: neither the array nor its handle is
-    /// copied. `None` when [`Self::spec_attr_read`] and [`Self::spec_index`]
-    /// must answer: another mutator thread is live (the array could be
-    /// replaced or restructured under the read), the attribute site is cold,
+    /// copied (a handle is taken once a second mutator thread exists, which
+    /// could replace the array under the read). `None` when
+    /// [`Self::spec_attr_read`] and [`Self::spec_index`] must answer: the
+    /// attribute site is cold,
     /// the array sits in a container, or a user subscript may take it.
     // Cost: O(1).
     pub(super) fn spec_attr_index(&self, run: &SpecRun<'_>, idx: usize, i: i64) -> Option<Value> {
-        if self.dispatch.skip_postcircumfix_overload
-            || crate::value::container_lock::multi_mutator_threads_live()
-        {
+        if self.dispatch.skip_postcircumfix_overload {
             return None;
         }
         let ValueView::Instance { attributes, .. } = run.receiver.view() else {
@@ -56,6 +57,20 @@ impl Interpreter {
         let body = run.body;
         let (layout_id, slot) = body.attr_sites.cached(body.attr_site_words(), idx)?;
         let user_subscript = self.user_subscript_routine_may_answer(true);
+        if multi_mutator_threads_live() {
+            // The array is read under its own stripe, never while the
+            // instance's lock is held.
+            let held = attributes.peek(|map| {
+                (map.layout()?.id() == layout_id && !map.has_undeclared())
+                    .then(|| map.slot_vivify(slot).cloned())?
+            })?;
+            let _guard = LaneGuard::node(container_node_addr(&held)?)?;
+            let (items, kind) = held.as_array()?;
+            if user_subscript && self.plain_list_skips_user_subscript(&held) != Some(true) {
+                return None;
+            }
+            return items.plain_positional_read(kind, i);
+        }
         attributes.peek(|map| {
             if map.layout()?.id() != layout_id || map.has_undeclared() {
                 return None;
@@ -134,10 +149,10 @@ impl Interpreter {
             || map.key_type.is_some()
             || map.has_typed_keys()
             || crate::value::shaped_hash::shaped_hash_dims(target).is_some()
-            || crate::value::container_lock::multi_mutator_threads_live()
         {
             return None;
         }
+        let _guard = LaneGuard::node(container_node_addr(target)?)?;
         super::vm_decimal_key::with_plain_key_text(index, |key| {
             let e = map.get(key)?;
             if !e.is_container_ref() {
