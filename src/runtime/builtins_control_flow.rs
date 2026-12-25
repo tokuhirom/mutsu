@@ -128,7 +128,10 @@ impl Interpreter {
     /// driven one (or a CONTROL handler) further out.
     // Cost: O(1) amortized (one push onto the gather's buffer).
     pub(super) fn builtin_take_value(&mut self, value: Value) -> Result<Value, RuntimeError> {
-        if self.async_state.gather_items_len() > 0 {
+        if self.offer_take(&value)? {
+            return Ok(value);
+        }
+        if self.async_state.taking_gather().is_some() {
             if let Err(e) = self.take_value(value.clone()) {
                 // A bounded lazy pull suspends here: the resumed expression
                 // continues with what this call returns (#19830).

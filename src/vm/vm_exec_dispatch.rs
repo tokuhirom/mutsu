@@ -6541,7 +6541,7 @@ impl Interpreter {
                 explicit_catch,
                 catch_value,
                 resume_safe,
-                control_handles_take,
+                control_offers,
                 is_bare_block,
                 traps,
                 decay_failure,
@@ -6556,7 +6556,7 @@ impl Interpreter {
                     *explicit_catch,
                     *catch_value,
                     *resume_safe,
-                    *control_handles_take,
+                    *control_offers,
                     *is_bare_block,
                     *traps,
                     *decay_failure,
@@ -6948,9 +6948,14 @@ impl Interpreter {
 
             // -- Take --
             // Cost: O(1) amortized (see exec_take_op).
-            OpCode::Take => {
+            OpCode::Take | OpCode::TakeLoopValue => {
                 self.sync_source_line(code, *ip);
-                if let Err(mut e) = self.exec_take_op() {
+                let taken = if matches!(code.ops[*ip], OpCode::Take) {
+                    self.exec_take_op()
+                } else {
+                    self.exec_take_loop_value_op()
+                };
+                if let Err(mut e) = taken {
                     // Stamp the take-limit suspension with this op's exact
                     // location so the innermost enclosing for-loop can resume
                     // the SAME iteration right after this take (statements
@@ -7692,9 +7697,12 @@ impl Interpreter {
                 self.exec_protect_region_op(code, region, ip, compiled_fns)?;
             }
             // Cost: O(1) plus the body.
-            OpCode::SucceedBarrier { body_end } => {
+            OpCode::SucceedBarrier {
+                body_end,
+                has_value,
+            } => {
                 self.sync_source_line(code, *ip);
-                self.exec_succeed_barrier_op(code, *body_end, ip, compiled_fns)?;
+                self.exec_succeed_barrier_op(code, *body_end, *has_value, ip, compiled_fns)?;
             }
             // Cost: O(t), t = state locals of the chunk (indexed StateVarInit lookup per state).
             OpCode::ResetStateLocals { body_end } => {
