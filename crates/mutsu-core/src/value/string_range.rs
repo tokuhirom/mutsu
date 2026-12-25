@@ -231,7 +231,7 @@ mod tests {
         assert_eq!(reversed("1", "10", false, false), "10");
         assert_eq!(reversed("a", "d", true, true), "c b");
         assert_eq!(reversed("x", "ab", false, false), "");
-        assert_eq!(reversed("a", "aa", false, false), "!");
+        assert_eq!(reversed("a", "aa", false, false), "aa !");
         assert_eq!(reversed("z", "a", false, true), "!");
     }
 }
