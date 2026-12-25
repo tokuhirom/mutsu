@@ -463,7 +463,7 @@ impl Interpreter {
     }
 
     /// `index` as the one index or key it names when it is an itemized list
-    /// (`%h<a>{$list}`): its element count under `[ ]`, itself under `{ }`,
+    /// or Range (`%h<a>{$list}`): its element count under `[ ]`, itself under `{ }`,
     /// wrapped so that the slice arms, which match every `Array`, leave it
     /// alone. A list that is a slice passes through.
     // Cost: as `itemized_seq_subscript`.
@@ -474,6 +474,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let mut index = self.itemized_seq_subscript(index)?;
         index = self.seq_subscript_as_list(index)?;
+        index = crate::vm::vm_positional_index_key::slip_subscript(index);
         if is_positional {
             index = self.positional_index_to_store(index)?;
         }
@@ -484,6 +485,9 @@ impl Interpreter {
                 } else {
                     Value::scalar(index.clone())
                 }
+            }
+            ValueView::Scalar(inner) if is_positional && inner.is_range() => {
+                Self::itemized_range_index(inner)?
             }
             _ => index,
         })
@@ -1214,6 +1218,11 @@ impl Interpreter {
                 target
             });
         }
+        if method == "gist"
+            && let Some(head) = self.gist_prefix(&target)?
+        {
+            return Ok(head);
+        }
         if pull_one {
             body.reify(|source, out| self.pull_seq_source(source, out))?;
         } else {
@@ -1668,8 +1677,8 @@ impl Interpreter {
 
         // Push gather items collector
         let saved_gather_len = self.async_state.gather_items_len();
-        self.async_state.push_gather_items(Vec::new());
-        self.async_state.push_gather_take_limit(None);
+        self.async_state
+            .open_gather(list, Vec::new(), None, self.control.control_handlers.len());
         crate::vm::vm_helpers_lazy_reentrant::set_gather_running_collector(
             list,
             Some(saved_gather_len),
@@ -1725,15 +1734,8 @@ impl Interpreter {
         drop(gather_last_guard);
         self.leave_gather_defining_unit(gather_scope);
         // Collect gather items
-        let items = self.async_state.pop_gather_items().unwrap_or_default();
-        self.async_state.pop_gather_take_limit();
+        let items = self.async_state.close_gather(saved_gather_len);
         crate::vm::vm_helpers_lazy_reentrant::set_gather_running_collector(list, None);
-
-        // Clean up extra gather items if needed
-        while self.async_state.gather_items_len() > saved_gather_len {
-            self.async_state.pop_gather_items();
-            self.async_state.pop_gather_take_limit();
-        }
 
         // Sync locals back to env before reading the result environment.
         // During Interpreter execution, variable assignments go to self.locals, not
@@ -2005,10 +2007,13 @@ pub(super) fn lazy_lane_reification(
     .then_some(policy)
 }
 
-/// The count a `.head` call reads (`seq_prefix::prefix_call`), for the
-/// lazy lanes that force only that prefix of a lazy list.
+/// The count a `.head` call reads (`seq_prefix::prefix_call`) or a `.gist`
+/// shows, for the lazy lanes that force only that prefix of a lazy list.
 // Cost: O(1).
 pub(super) fn gather_head_bound(method: &str, args: &[Value]) -> Option<usize> {
+    if method == "gist" && args.is_empty() {
+        return Some(crate::vm::vm_gist_prefix::GIST_PULL);
+    }
     match crate::builtins::method_table::seq_prefix::prefix_call(method, args)? {
         crate::builtins::method_table::seq_prefix::PrefixCall::Head { n, .. } => Some(n),
         _ => None,

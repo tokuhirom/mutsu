@@ -150,7 +150,6 @@ impl Interpreter {
         if !crate::sym_in!(name, "key" | "value")
             || !is_plain_pair_receiver(target)
             || self.types.registry().method_sym_ever_wrapped(name)
-            || crate::runtime::find_method_intercept::any_user_find_method()
             || self.pair_accessor_overridden(name)
         {
             return None;
@@ -183,7 +182,10 @@ impl Interpreter {
             || !crate::sym_in!(name, "key" | "value")
             || (self.accessor_ref().get() && name != crate::sym!("value"))
             || self.types.registry().method_sym_ever_wrapped(name)
-            || crate::runtime::find_method_intercept::any_user_find_method()
+            || self
+                .stack
+                .last()
+                .is_some_and(|target| self.types.find_method_for(target))
         {
             return None;
         }

@@ -65,7 +65,7 @@ impl Compiler {
             // declaration runs before the markers its own store would consume,
             // to be bound as the variable it declares (#23236).
             let expr = if scalar_target {
-                expr.peel_parens()
+                Self::container_behind_item(expr).unwrap_or_else(|| expr.peel_parens())
             } else {
                 expr
             };

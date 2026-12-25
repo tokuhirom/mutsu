@@ -56,7 +56,6 @@ impl Interpreter {
         }
         if !self.coherence.pending_rw_writeback_sources.is_empty()
             || !self.coherence.pending_local_updates.is_empty()
-            || crate::runtime::find_method_intercept::any_user_find_method()
             || !crate::vm::vm_method_site_static::method_site_static_ok(code, ip)
             || self.types.wrap_chains_may_reach(receiver)
         {
@@ -102,7 +101,6 @@ impl Interpreter {
         if !is_inert_scalar_receiver(target)
             || !self.coherence.pending_rw_writeback_sources.is_empty()
             || !self.coherence.pending_local_updates.is_empty()
-            || crate::runtime::find_method_intercept::any_user_find_method()
             || self.types.wrap_chains_may_reach(target)
         {
             return None;

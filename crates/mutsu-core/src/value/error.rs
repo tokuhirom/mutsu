@@ -138,6 +138,8 @@ pub struct RuntimeErrorCold {
     /// source order: rakudo's `X::Comp::Group` of several sorrows, each
     /// rendered with its own position (`error_render::format_parse_error`).
     pub grouped: Vec<RuntimeError>,
+    /// The worries of the compile this error ended, as its report lists them.
+    pub other_worries: Vec<String>,
     /// Parse-error classification (set only for parse failures).
     pub code: Option<RuntimeErrorCode>,
     /// 1-based source line of a parse failure.
@@ -345,6 +347,12 @@ impl RuntimeError {
     pub fn grouped(&self) -> &[RuntimeError] {
         self.cold.as_ref().map_or(&[], |c| c.grouped.as_slice())
     }
+    /// The worries of the compile this error ended, as its report lists them.
+    pub fn other_worries(&self) -> &[String] {
+        self.cold
+            .as_ref()
+            .map_or(&[], |c| c.other_worries.as_slice())
+    }
     pub fn leave_callable_id(&self) -> Option<u64> {
         self.cold.as_ref().and_then(|c| c.leave_callable_id)
     }
@@ -443,6 +451,9 @@ impl RuntimeError {
     }
     pub fn set_hint(&mut self, v: Option<String>) {
         self.cold_mut().hint = v;
+    }
+    pub fn set_other_worries(&mut self, v: Vec<String>) {
+        self.cold_mut().other_worries = v;
     }
     pub fn set_grouped(&mut self, v: Vec<RuntimeError>) {
         self.cold_mut().grouped = v;

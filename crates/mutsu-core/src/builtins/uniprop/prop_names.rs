@@ -220,7 +220,7 @@ pub fn name_matches(input: &str, name: &str) -> bool {
 /// The spelling of `prop` the lookup tables know, by [`name_matches`]; a name
 /// that is already exact, or matches nothing, is returned unchanged.
 // Cost: O(1) for an exact name, O(P) otherwise, P = known property names.
-pub(super) fn canonical_property_name(prop: &str) -> &str {
+pub(crate) fn canonical_property_name(prop: &str) -> &str {
     if PROPERTY_NAMES.contains(&prop) {
         return prop;
     }

@@ -100,6 +100,23 @@ impl Interpreter {
         Some((value.clone(), candidates))
     }
 
+    /// The plain (not `multi`) routine a `sub EXPORT` hook handed the running
+    /// unit as `&{op_name}`; `None` when the unit has none.
+    // Cost: as `unit_visible_captured_family`.
+    fn exported_plain_operator(&self, op_name: &str) -> Option<Value> {
+        let op_sym = Symbol::lookup(op_name)?;
+        if !self.module.export_amp_override_names.contains(&op_sym) {
+            return None;
+        }
+        let value = self.unit_visible_captured_family(op_sym)?;
+        let ValueView::Sub(data) = value.view() else {
+            return None;
+        };
+        Self::captured_dispatch_candidates(&data)
+            .is_none()
+            .then(|| value.clone())
+    }
+
     /// [`Self::try_captured_candidates`] over the family a `sub EXPORT` hook
     /// handed the running unit as `&{op_name}`: `None` when the unit has no
     /// such family or none of its candidates accepts `args`, so the built-in
@@ -215,6 +232,11 @@ impl Interpreter {
             // operand (Red's `infix:<==>`). A call none accepts declines to the
             // core operator.
             return self.try_captured_candidates(&dispatcher, &candidates, op_name, args);
+        }
+        // A plain `sub` handed out as `&infix:<op>` is a lexical declaration of
+        // the operator: it hides the core candidates and takes every call.
+        if let Some(sub) = self.exported_plain_operator(op_name) {
+            return self.vm_call_on_value(sub, args, None).map(Some);
         }
         // A proto body is the operator's entry point, even when a multi
         // candidate matches. Its body may answer directly or dispatch through

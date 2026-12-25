@@ -311,6 +311,7 @@ impl Interpreter {
         // with its own `ASSIGN-POS`/`BIND-POS` is handed that `Int`
         // (`@o[2.9] = v` calls `ASSIGN-POS(2, v)`, #15996).
         if is_positional {
+            idx = self.aggregate_index_to_int(idx)?;
             idx = crate::vm::vm_positional_index_key::positional_index_as_int(idx);
         }
         idx = self.itemized_seq_subscript(idx)?;
@@ -951,9 +952,11 @@ impl Interpreter {
             ValueView::Array(items, crate::value::ArrayKind::ItemList) if is_positional => {
                 Value::int(items.len() as i64)
             }
+            ValueView::Scalar(inner) if is_positional && inner.is_range() => {
+                Self::itemized_range_index(inner)?
+            }
             ValueView::Scalar(inner)
-                if is_positional
-                    && (inner.is_range() || matches!(inner.view(), ValueView::Array(..))) =>
+                if is_positional && matches!(inner.view(), ValueView::Array(..)) =>
             {
                 Value::int(crate::runtime::utils::value_to_list(inner).len() as i64)
             }
@@ -4538,7 +4541,9 @@ impl Interpreter {
         // The inner subscript addresses the Pair's value, and the outer one
         // then indexes THAT — neither arm below recognizes a Pair as a root, so
         // the whole store used to be dropped while reporting success.
+        // A captured or aliased `$p` holds it in a cell.
         if let Some(root) = self.place_env_get_sym(place, var_sym).cloned() {
+            let root = root.into_deref();
             let inner_key_for_pair = (!inner_positional).then_some(inner_key.as_str());
             if let Some(mut aggregate) = Self::pair_subscript_aggregate(&root, inner_key_for_pair) {
                 assign_into_nested_container(&mut aggregate, &outer_key, val.clone())?;

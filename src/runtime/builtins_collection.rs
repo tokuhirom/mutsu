@@ -21,47 +21,15 @@ pub(crate) fn format_first_result(
     }
 }
 
-/// Raku `val()` builtin: convert a string into an allomorphic type.
+/// `val` of one string: an allomorph when it spells a number, else the string.
+/// The routine a program calls is [`Interpreter::builtin_val_routine`].
 // Cost: O(d^2) for a d-digit integer string (num-bigint radix parse), O(n)
 // otherwise, n = chars of the argument.
 pub(crate) fn builtin_val(args: &[Value]) -> Value {
-    // `val(*@maybevals)`: the flattened arguments, each one read.
-    if args.len() > 1 {
-        let mut items = Vec::new();
-        crate::runtime::types::flatten_into_slurpy(args, &mut items);
-        return Value::array(items.iter().map(val_of).collect());
-    }
-    match args.first() {
-        Some(arg) => val_of(arg),
-        None => Value::NIL,
-    }
-}
-
-/// `val` of one value: a list with each element read, an allomorph for a
-/// string that is a number, and any other value itself.
-// Cost: O(c) for a string of c characters, O(e) for a list of e elements.
-fn val_of(arg: &Value) -> Value {
-    match arg.view() {
-        ValueView::Slip(items) => return Value::slip(items.iter().map(val_of).collect()),
-        ValueView::Array(..) if crate::builtins::method_table::native_array_result::is_native_array(arg) => {
-            return arg.clone();
-        }
-        // The results are flat: a list among the elements gives its own.
-        ValueView::Array(items, _) => {
-            let mut read = Vec::with_capacity(items.len());
-            for item in items.iter() {
-                let value = val_of(item);
-                match value.view() {
-                    ValueView::Array(inner, _) => read.extend(inner.iter().cloned()),
-                    _ => read.push(value),
-                }
-            }
-            return Value::array(read);
-        }
-        ValueView::Str(_) | ValueView::Mixin(..) => {}
-        ValueView::Instance { .. } => return arg.clone().with_instance_itemized(false),
-        _ => return arg.clone(),
-    }
+    let arg = match args.first() {
+        Some(v) => v,
+        None => return Value::NIL,
+    };
     let original = arg.to_string_value();
     let word = original.trim();
     // Whitespace *around* a number is fine (`val(" 42 ")` is `IntStr.new(42, " 42 ")`),
@@ -465,7 +433,7 @@ impl Interpreter {
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
         let r = match name {
-            "val" => Ok(builtin_val(args)),
+            "val" => self.builtin_val_routine(args),
             // `__mutsu_word_list` is the word-quoting literal's reserved
             // spelling (see `make_list_expr`): identical behaviour, but a name
             // a user's own `sub list` cannot shadow.
@@ -490,6 +458,7 @@ impl Interpreter {
             let list = arg.list_subclass_storage().filter(|_| arg.instance_is_itemized());
             flat_values.extend(match list {
                 Some(list) => vec![Self::itemize_value(list)],
+                None if arg.is_quanthash() => vec![arg.clone()],
                 None => Self::value_to_list(arg),
             });
         }

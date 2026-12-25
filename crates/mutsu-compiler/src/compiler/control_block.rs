@@ -239,9 +239,12 @@ impl Compiler {
         // does a `when` with no topicalizer at all reached through a nested
         // expression (`{ $a = do when .so { "x" } }`). Emitted after the
         // placeholder bail-out above so the barrier is never left unpatched.
-        let succeed_barrier_idx = plan
-            .succeed_barrier
-            .then(|| self.code.emit(OpCode::SucceedBarrier { body_end: 0 }));
+        let succeed_barrier_idx = plan.succeed_barrier.then(|| {
+            self.code.emit(OpCode::SucceedBarrier {
+                body_end: 0,
+                has_value: false,
+            })
+        });
         // A lexical scope frame is what `OUTER::` counts, so exactly one may be
         // pushed per block. The statement position pushes it here; the value
         // position's is pushed by the body emitter it delegates to
@@ -283,7 +286,8 @@ impl Compiler {
         // compile sites set `suppress_loop_block_state_reset` so its `state`
         // persists across iterations.
         let suppress_loop_reset = std::mem::take(&mut self.suppress_loop_block_state_reset);
-        let state_reset = (is_bare && !suppress_loop_reset)
+        // Nor is a desugar's statement list a block: `(state @t)[0] //= 1`.
+        let state_reset = (is_bare && !suppress_loop_reset && position.scopes_routines())
             .then(|| self.emit_nested_block_state_reset(stmts))
             .flatten();
         // #9521: mirror the runtime save/restore this opcode pair performs on

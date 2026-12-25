@@ -1,3 +1,4 @@
+use super::vm_range_subscript::{check_computed_positions, position_error, slice_position};
 use super::*;
 use crate::value::ValueMap;
 use crate::value::container_lock::ContainerStructGuard;
@@ -976,6 +977,14 @@ impl Interpreter {
         // A bound `Proxy` index is read by value (#12782).
         index = self.fetch_proxy_operand(index)?;
         index = self.itemized_seq_subscript(index)?;
+        // A type takes its arguments as they are (`R[%h]`).
+        if !self.stack.last().is_some_and(Value::is_package_value) {
+            index = if is_positional {
+                self.aggregate_index_to_int(index)?
+            } else {
+                crate::vm::vm_positional_index_key::hash_key_slice(index)
+            };
+        }
         // A Failure used as the index (`@a[1 div 0]`) sinks here like any
         // other read of it; a handled one keys by its `.Str`
         // (`my $k = @a.shift; $k ?? ... !! ...; %h{$k}`).
@@ -1066,7 +1075,11 @@ impl Interpreter {
         // found what the matching write had stored.
         if is_positional {
             if let ValueView::Scalar(inner) = index.view()
-                && (inner.is_range() || matches!(inner.view(), ValueView::Array(..)))
+                && inner.is_range()
+            {
+                index = Self::itemized_range_index(inner)?;
+            } else if let ValueView::Scalar(inner) = index.view()
+                && matches!(inner.view(), ValueView::Array(..))
             {
                 let n = crate::runtime::utils::value_to_list(inner).len() as i64;
                 index = Value::int(n);
@@ -2073,6 +2086,8 @@ impl Interpreter {
                             resolve_range_index_slice(effective_idx, &items, kind, len, self)
                         {
                             out.push(Value::array(range_items));
+                        } else if let Some(i) = slice_position(effective_idx).filter(|i| *i < 0) {
+                            return Err(position_error(i));
                         } else if let Some(i) =
                             crate::vm::vm_var_multidim_helpers::index_to_usize(effective_idx)
                         {
@@ -2197,7 +2212,8 @@ impl Interpreter {
                 let mut out = Vec::with_capacity(positions.len());
                 for position in positions.iter() {
                     let element = match position.view() {
-                        ValueView::Int(i) if i >= 0 => match items.get(i as usize) {
+                        ValueView::Int(i) if i < 0 => return Err(position_error(i)),
+                        ValueView::Int(i) => match items.get(i as usize) {
                             Some(v) if v.is_container_ref() => v.deref_container(),
                             Some(v) if v.is_hash_entry_ref_value() => v.hash_entry_read(),
                             Some(v) => v.clone(),
@@ -2243,6 +2259,12 @@ impl Interpreter {
                 let len = items.len() as i64;
                 let idx = self.call_subscript_code_checked(&data, len)?;
                 crate::vm::vm_var_ops::throw_if_failure(&idx)?;
+                if idx.is_range() || idx.as_list_items().is_some() {
+                    check_computed_positions(&idx)?;
+                    self.stack.push(Value::array(items.to_vec()));
+                    self.stack.push(idx);
+                    return self.exec_index_op_with_positional(is_positional);
+                }
                 let i = match idx.view() {
                     ValueView::Int(i) => Some(i),
                     ValueView::Num(n) => Some(n as i64),
@@ -3556,20 +3578,8 @@ impl Interpreter {
                 // A block returning a Range or a list of indices (e.g. `{0,1}`)
                 // slices the range's materialized elements.
                 if idx.is_range() || idx.as_list_items().is_some() {
-                    let elems = crate::runtime::utils::value_to_list(range);
-                    let indices = crate::runtime::utils::value_to_list(&idx);
-                    let result: Vec<Value> = indices
-                        .iter()
-                        .map(|v| {
-                            let i = crate::runtime::utils::to_int(v);
-                            if i >= 0 && (i as usize) < elems.len() {
-                                elems[i as usize].clone()
-                            } else {
-                                Value::NIL
-                            }
-                        })
-                        .collect();
-                    Value::array(result)
+                    check_computed_positions(&idx)?;
+                    self.slice_of_range(range, &idx, is_positional)?
                 } else {
                     let i = match idx.view() {
                         ValueView::Int(i) => Some(i),
@@ -3595,110 +3605,15 @@ impl Interpreter {
                     }
                 }
             }
-            (_, ValueView::RangeExcl(a, b)) if target.is_range() => {
-                let range = &target;
-                if let Some((start, end, _excl_start, excl_end)) = range_params(range) {
-                    let last = int_range_last(range, end, excl_end);
-                    Value::array(
-                        (a..b)
-                            .map(|i| int_range_element(range, start, last, i))
-                            .collect(),
-                    )
-                } else {
-                    // value_to_list fallback (string/degenerate ranges). An
-                    // out-of-bounds index yields Nil, matching raku:
-                    // `("a".."c")[1..^6]` is `("b", "c", Nil, Nil, Nil)` and
-                    // `(Inf..Inf)[^5]` (empty backing list) is all Nil.
-                    let items = crate::runtime::utils::value_to_list(range);
-                    let mut result = Vec::new();
-                    for i in a..b {
-                        if i < 0 {
-                            result.push(Value::NIL);
-                        } else {
-                            result.push(items.get(i as usize).cloned().unwrap_or(Value::NIL));
-                        }
-                    }
-                    Value::array(result)
-                }
+            // Every element of a Range: a List for `*`, a Seq for `**`.
+            (_, ValueView::Whatever) if target.is_range() => {
+                self.try_compiled_method_or_interpret(target.clone(), "List", Vec::new())?
             }
-            (_, ValueView::Range(a, b)) if target.is_range() => {
-                let range = &target;
-                if let Some((start, end, _excl_start, excl_end)) = range_params(range) {
-                    let last = int_range_last(range, end, excl_end);
-                    let len = last.map_or(usize::MAX, |last| {
-                        usize::try_from((last - i128::from(start) + 1).max(0)).unwrap_or(usize::MAX)
-                    });
-                    let mut result = Vec::new();
-                    if let Some((first, end_excl)) = inclusive_range_window(a, b, len)? {
-                        for i in first..end_excl {
-                            let val = int_range_element(range, start, last, i as i64);
-                            if val.is_nil() {
-                                break;
-                            }
-                            result.push(val);
-                        }
-                    }
-                    Value::array(result)
-                } else {
-                    let items = crate::runtime::utils::value_to_list(range);
-                    match inclusive_range_window(a, b, items.len())? {
-                        Some((start, end_excl)) if start < items.len() => {
-                            Value::array(items[start..end_excl.min(items.len())].to_vec())
-                        }
-                        _ => Value::array(Vec::new()),
-                    }
-                }
+            (_, ValueView::HyperWhatever) if target.is_range() => {
+                self.try_compiled_method_or_interpret(target.clone(), "Seq", Vec::new())?
             }
-            (_, ValueView::Array(indices, ..)) if target.is_range() => {
-                let range = &target;
-                if let Some((start, end, _excl_start, excl_end)) = range_params(range) {
-                    let last = int_range_last(range, end, excl_end);
-                    let mut result: Vec<Value> = Vec::with_capacity(indices.len());
-                    for idx in indices.iter() {
-                        match idx.view() {
-                            ValueView::Int(i) if i >= 0 => {
-                                result.push(int_range_element(range, start, last, i));
-                            }
-                            ValueView::Array(..) | ValueView::Seq(..) | ValueView::Slip(..) => {
-                                // Nested list index: recurse
-                                self.stack.push(range.clone());
-                                self.stack.push(idx.clone());
-                                self.exec_index_op_with_positional(is_positional)?;
-                                result.push(self.stack.pop().unwrap_or(Value::NIL));
-                            }
-                            _ => result.push(Value::NIL),
-                        }
-                    }
-                    Value::array(result)
-                } else {
-                    let items = crate::runtime::utils::value_to_list(range);
-                    let mut result: Vec<Value> = Vec::with_capacity(indices.len());
-                    for idx in indices.iter() {
-                        match idx.view() {
-                            ValueView::Int(i) if i >= 0 => {
-                                result.push(items.get(i as usize).cloned().unwrap_or(Value::NIL));
-                            }
-                            ValueView::Array(..) | ValueView::Seq(..) | ValueView::Slip(..) => {
-                                // Nested list index: recurse
-                                self.stack.push(range.clone());
-                                self.stack.push(idx.clone());
-                                self.exec_index_op_with_positional(is_positional)?;
-                                result.push(self.stack.pop().unwrap_or(Value::NIL));
-                            }
-                            _ => result.push(Value::NIL),
-                        }
-                    }
-                    Value::array(result)
-                }
-            }
-            // GenericRange index on Range target: ("a".."z")[0..^Inf], (^3)[0..*]
-            (_, ValueView::GenericRange { .. }) if target.is_range() => {
-                // Convert range target to array, then re-index
-                let items = crate::runtime::utils::value_to_list(&target);
-                let target_arr = Value::array(items);
-                self.stack.push(target_arr);
-                self.stack.push(index.clone());
-                return self.exec_index_op_with_positional(is_positional);
+            _ if target.is_range() && (index.is_range() || index.as_list_items().is_some()) => {
+                self.slice_of_range(&target, &index, is_positional)?
             }
             // WhateverCode index: @a[*-1] → evaluate the lambda with array length
             (ValueView::Array(items, is_arr), ValueView::Sub(data)) => {
@@ -3711,19 +3626,10 @@ impl Interpreter {
                 // If the block returned a Range or a list of indices (e.g. `{0,1}`
                 // returns the List `(0,1)`), use every element as a slice index.
                 if idx.is_range() || idx.as_list_items().is_some() {
-                    let indices = crate::runtime::utils::value_to_list(&idx);
-                    let result: Vec<Value> = indices
-                        .iter()
-                        .filter_map(|v| {
-                            let i = crate::runtime::utils::to_int(v);
-                            if i >= 0 && (i as usize) < items.len() {
-                                Some(items[i as usize].clone())
-                            } else {
-                                None
-                            }
-                        })
-                        .collect();
-                    Value::array(result)
+                    check_computed_positions(&idx)?;
+                    self.stack.push(target.clone());
+                    self.stack.push(idx);
+                    return self.exec_index_op_with_positional(is_positional);
                 } else {
                     let i = match idx.view() {
                         ValueView::Int(i) => Some(i),
@@ -3780,6 +3686,7 @@ impl Interpreter {
                 // `$buf[*-3..*-1]`) is the slice its value names: index
                 // again with that Range or list.
                 if idx.is_range() || idx.as_list_items().is_some() {
+                    check_computed_positions(&idx)?;
                     self.stack.push(target.clone());
                     self.stack.push(idx);
                     return self.exec_index_op_with_positional(is_positional);
@@ -4586,7 +4493,7 @@ fn generic_range_window(start: f64, end: f64, excl_start: bool, excl_end: bool) 
 /// The last element an integer `range` ending at `end` may reach, `None` for
 /// an open end: its elements go on past `i64` as big integers.
 // Cost: O(1).
-fn int_range_last(range: &Value, end: i64, excl_end: bool) -> Option<i128> {
+pub(super) fn int_range_last(range: &Value, end: i64, excl_end: bool) -> Option<i128> {
     let open = end == i64::MAX && crate::builtins::is_infinite_range(range);
     (!open).then(|| i128::from(end) - i128::from(excl_end))
 }
@@ -4595,7 +4502,7 @@ fn int_range_last(range: &Value, end: i64, excl_end: bool) -> Option<i128> {
 /// `last` ([`int_range_last`]), `Nil` when it has none. The elements have the
 /// type of the range's start: `(1e0..3e0)[0]` is a Num.
 // Cost: O(1).
-fn int_range_element(range: &Value, start: i64, last: Option<i128>, i: i64) -> Value {
+pub(super) fn int_range_element(range: &Value, start: i64, last: Option<i128>, i: i64) -> Value {
     let val = i128::from(start) + i128::from(i);
     if i < 0 || last.is_some_and(|last| val > last) {
         return Value::NIL;
@@ -4628,7 +4535,7 @@ fn range_first_position(range: &Value) -> Option<i64> {
 }
 
 /// Extract (start, end, excl_start, excl_end) from a Range value.
-fn range_params(v: &Value) -> Option<(i64, i64, bool, bool)> {
+pub(super) fn range_params(v: &Value) -> Option<(i64, i64, bool, bool)> {
     match v.view() {
         ValueView::Range(a, b) => Some((a, b, false, false)),
         ValueView::RangeExcl(a, b) => Some((a, b, false, true)),

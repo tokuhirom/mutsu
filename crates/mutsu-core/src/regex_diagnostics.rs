@@ -42,6 +42,24 @@ pub fn make_null_regex_error() -> RuntimeError {
     err
 }
 
+/// `X::Comp::FailGoal`: a group of a regex, `( ... )` or `[ ... ]`, is not
+/// closed. The regex parser does not know the line of the unit it is on, so
+/// the message leaves out rakudo's "(corresponding starter was at line N)".
+// Cost: O(1).
+pub fn make_unclosed_group_error(open: char, close: char) -> RuntimeError {
+    let dba = format!("metachar:sym<{open} {close}>");
+    let goal = format!("'{close}'");
+    let msg = format!("Unable to parse expression in {dba}; couldn't find final {goal}");
+    let mut attrs = HashMap::new();
+    attrs.insert("message".to_string(), Value::str(msg.clone()));
+    attrs.insert("dba".to_string(), Value::str(dba));
+    attrs.insert("goal".to_string(), Value::str(goal));
+    let ex = Value::make_instance(crate::sym!("X::Comp::FailGoal"), attrs);
+    let mut err = RuntimeError::new(msg);
+    err.exception = Some(Box::new(ex));
+    err
+}
+
 pub fn make_unrecognized_metachar_error(metachar: char) -> RuntimeError {
     let msg =
         format!("Unrecognized regex metacharacter {metachar} (must be quoted to match literally)");
@@ -87,10 +105,23 @@ pub fn regex_unparseable_panic_value() -> Value {
     Value::make_instance(crate::sym!("X::AdHoc"), attrs)
 }
 
+/// The `::` and `:::` backtrack controls, which rakudo reserves.
+// Cost: O(1).
+pub fn make_backtrack_control_nyi_error(control: &str) -> RuntimeError {
+    make_comp_adhoc_error(format!("{control} not yet implemented"))
+}
+
 /// `a % ','`: a separator goes between the matches of a quantifier.
 // Cost: O(1).
 pub fn make_missing_quantifier_error(separator: &str) -> RuntimeError {
-    let msg = format!("Missing quantifier on the left argument of {separator}");
+    make_comp_adhoc_error(format!(
+        "Missing quantifier on the left argument of {separator}"
+    ))
+}
+
+/// An `X::Comp::AdHoc` that says `msg`.
+// Cost: O(l), l = length of the message.
+fn make_comp_adhoc_error(msg: String) -> RuntimeError {
     let attrs = HashMap::from([
         ("payload".to_string(), Value::str(msg.clone())),
         ("message".to_string(), Value::str(msg.clone())),
@@ -106,17 +137,7 @@ pub fn make_missing_quantifier_error(separator: &str) -> RuntimeError {
 /// `<sym>` in a regex that is no `:sym<...>` candidate of a proto.
 // Cost: O(1).
 pub fn make_sym_outside_proto_error() -> RuntimeError {
-    let msg = "Can only use <sym> token in a proto regex";
-    let attrs = HashMap::from([
-        ("payload".to_string(), Value::str(msg.to_string())),
-        ("message".to_string(), Value::str(msg.to_string())),
-    ]);
-    let mut err = RuntimeError::new(msg);
-    err.exception = Some(Box::new(Value::make_instance(
-        crate::sym!("X::Comp::AdHoc"),
-        attrs,
-    )));
-    err
+    make_comp_adhoc_error("Can only use <sym> token in a proto regex".to_string())
 }
 
 /// `a ** 9..8`: no count satisfies the range.
