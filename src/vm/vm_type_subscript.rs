@@ -272,22 +272,6 @@ impl Interpreter {
         self.nominal_element_type_object(&item)
     }
 
-    /// The value of a key a container that holds the type object `ty` lacks:
-    /// `Any`, or what a typed hash starts its values as.
-    // Cost: O(n), n = length of the type's name.
-    pub(super) fn missing_value_of_type(&self, ty: &Value) -> Value {
-        if let Some(name) = ty.package_symbol()
-            && let Some(params) = name
-                .as_str()
-                .strip_prefix("Hash[")
-                .and_then(|rest| rest.strip_suffix(']'))
-            && let Some(value) = crate::runtime::split_balanced_comma_list(params).first()
-        {
-            return self.nominal_element_type_object(value.trim());
-        }
-        Value::package(crate::symbol::wk::any())
-    }
-
     // Cost: O(k), k = indices, plus one call for a WhateverCode index.
     fn type_object_element(
         &mut self,

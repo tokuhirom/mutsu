@@ -367,17 +367,15 @@ impl Interpreter {
                 args.first()
                     .is_some_and(|target| target.with_deref(crate::value::shaped_hash::shaped_hash_dims).is_some()),
             )),
-            "__mutsu_multidim_adverb" => self.builtin_multidim_adverb(&args),
             "__mutsu_multidim_subscript_adverb" => self.builtin_multidim_subscript_adverb(&args),
             "__mutsu_multidim_exists_adverb" => self.builtin_multidim_exists_adverb(&args),
-            "__mutsu_multidim_delete" => self.builtin_multidim_delete(&mut args),
+            "__mutsu_multidim_delete" => self.builtin_multidim_delete(&args),
             "__mutsu_multidim_delete_assoc" => self.builtin_multidim_delete_assoc(&args),
-            "__mutsu_multidim_dynamic_adverb" => self.builtin_multidim_dynamic_adverb(&mut args),
             "__mutsu_multidim_subscript_adverb_dyn" => {
-                self.builtin_multidim_subscript_adverb_dyn(&mut args)
+                self.builtin_multidim_subscript_adverb_dyn(&args)
             }
             "__mutsu_multidim_exists_adverb_dyn" => {
-                self.builtin_multidim_exists_adverb_dyn(&mut args)
+                self.builtin_multidim_exists_adverb_dyn(&args)
             }
             "__mutsu_stub_die" => self.builtin_stub_die(&args),
             "__mutsu_stub_fatal" => self.builtin_stub_fatal(&args),
