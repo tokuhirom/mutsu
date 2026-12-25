@@ -464,6 +464,7 @@ impl Interpreter {
     /// [`Self::type_decl_constraint_is_plain_builtin`] for a type name with no
     /// constant of its own (a loop parameter's), unmemoized.
     // Cost: O(|name|) plus three registry probes.
+    #[cfg(feature = "jit")]
     pub(super) fn type_name_is_plain_builtin(&self, name: &str) -> bool {
         !self.has_type_capture_binding(name)
             && !self.types.package_type_aliases.contains_name(name)

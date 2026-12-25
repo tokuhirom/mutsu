@@ -107,6 +107,12 @@ extern "C" fn loop_poll(ctx: *mut LoopCtx) {
         (*ctx).str_held.put_back(&mut *(*ctx).interp);
     }
     crate::vm::vm_poll::poll(crate::gc::SafepointKind::Backedge, 0);
+    // SAFETY: as above.
+    unsafe {
+        if (*(*ctx).interp).control.is_halted() {
+            (*ctx).poll = 0;
+        }
+    }
 }
 
 /// The buffer words a slot of kind `k` takes: a `Rat` two (ADR-22521 D1).

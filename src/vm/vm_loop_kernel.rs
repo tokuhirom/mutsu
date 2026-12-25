@@ -159,6 +159,8 @@ impl Interpreter {
             || super::vm_jit::LOCAL_READ_SPOILERS.load(Relaxed) != 0
             // `state` variables are synced per iteration by the drivers.
             || !code.state_locals.is_empty()
+            // The program is exiting, which the drivers unwind.
+            || self.control.is_halted()
         {
             return Ok(LoopOutcome::Declined);
         }
