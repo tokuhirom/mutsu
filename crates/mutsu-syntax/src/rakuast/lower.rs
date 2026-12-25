@@ -1963,6 +1963,7 @@ fn lower_regex_declaration(names: &NameScope, node: &RakuAstNode) -> Result<Stmt
             is_our,
             is_export,
             export_tags,
+            custom_traits: Vec::new(),
         }),
         RakuAstClass::RuleDeclaration => Ok(Stmt::RuleDecl {
             name: crate::symbol::Symbol::intern(&name),
@@ -1973,6 +1974,7 @@ fn lower_regex_declaration(names: &NameScope, node: &RakuAstNode) -> Result<Stmt
             multi,
             is_export,
             export_tags,
+            custom_traits: Vec::new(),
             is_my,
             is_our,
         }),

@@ -225,6 +225,7 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
             export_tags,
             is_my,
             is_our,
+            ..
         } => {
             if params.len() != param_defs.len() {
                 return Err(unsupported(
