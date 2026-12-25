@@ -226,8 +226,13 @@ impl Interpreter {
             .caches
             .otf_call_cache
             .get(self.caches.fn_resolve_gen, &(key.0, key.1, None))?;
-        super::vm_call_eligibility::is_light_call_eligible(&entry.cf, name.as_str())
-            .then(|| Arc::clone(&entry.cf))
+        // A `multi` was refused above, as at the call op's own admission.
+        super::vm_call_eligibility::is_light_call_eligible(
+            &entry.cf,
+            name.as_str(),
+            super::vm_call_eligibility::LightBindTrust::OnlyRoutine,
+        )
+        .then(|| Arc::clone(&entry.cf))
     }
 
     /// `CallSub` of a call with named arguments, or of a `multi`: the call at
