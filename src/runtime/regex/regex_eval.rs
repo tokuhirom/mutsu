@@ -149,6 +149,13 @@ impl Interpreter {
         match val.view() {
             ValueView::Regex(pat) => Some(pat.to_string()),
             ValueView::RegexWithAdverbs(a) => Some(a.pattern.to_string()),
+            // A reference that holds its declaration's regex stands for it: a
+            // lexical rule has no name that is reachable from here.
+            ValueView::Routine {
+                is_regex: true,
+                captured_regex: Some(regex),
+                ..
+            } => Self::regex_pattern_of_value(regex),
             ValueView::Routine {
                 is_regex: true,
                 name,
