@@ -26,6 +26,8 @@ pub(super) struct BlockSuspension {
     body_stack: Vec<Value>,
     /// The values of its own slots, which its exit empties.
     slots: Vec<(usize, Value)>,
+    /// The dynamic variables it declared, which callees read by name.
+    dynamics: Vec<(Symbol, Value)>,
 }
 
 impl Interpreter {
@@ -144,6 +146,7 @@ impl Interpreter {
                 .iter()
                 .map(|&slot| (slot, self.locals[slot].clone()))
                 .collect(),
+            dynamics: self.declared_block_dynamics(),
         })
     }
 
@@ -161,7 +164,11 @@ impl Interpreter {
         suspension: BlockSuspension,
         names: &crate::runtime::NameSet,
     ) -> RuntimeError {
-        let BlockSuspension { body_stack, slots } = suspension;
+        let BlockSuspension {
+            body_stack,
+            slots,
+            dynamics,
+        } = suspension;
         for (slot, value) in slots {
             self.locals[slot] = value;
         }
@@ -171,12 +178,14 @@ impl Interpreter {
             code_id,
             loop_ip,
             declared,
+            kept,
             ..
         }) = &mut self.async_state.gather_for_loop_resume
             && *code_id == code.ops.as_ptr() as usize
             && *loop_ip == block_ip
         {
             declared.extend(names.iter().copied());
+            kept.env = dynamics;
         }
         e
     }
@@ -207,6 +216,10 @@ impl Interpreter {
             if let Some(scope) = self.lexicals.block_declared_vars.last_mut() {
                 scope.insert(name);
             }
+        }
+        // A slot of the name may be a nested block's own variable.
+        for (name, value) in std::mem::take(&mut self.async_state.gather_resume_kept).env {
+            self.env_mut().insert_sym(name, value);
         }
         self.resume_body_stack();
     }

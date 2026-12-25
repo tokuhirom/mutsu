@@ -64,6 +64,8 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::Decont
         | SOp::Not
         | SOp::Truthy
+        | SOp::ReduceSlip { .. }
+        | SOp::HyperScalar(_)
         | SOp::PosArg
         | SOp::RoCell(_)
         | SOp::Defined

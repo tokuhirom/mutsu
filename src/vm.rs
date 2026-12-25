@@ -324,6 +324,7 @@ mod vm_multi_light_note;
 mod vm_multi_trir_call;
 pub(crate) use vm_multi_trir_call::multi_trir_enabled;
 mod vm_gather_chain;
+mod vm_loop_scope_suspend;
 pub(crate) mod vm_named_param_bind;
 mod vm_nqp_hash_key_ops;
 mod vm_nqp_istype_site;
@@ -895,6 +896,7 @@ mod vm_spec_exec_nested;
 mod vm_spec_exec_new;
 mod vm_spec_exec_typed;
 mod vm_spec_free;
+mod vm_spec_hyper;
 mod vm_spec_leaf_call;
 #[cfg(feature = "jit")]
 mod vm_spec_leaf_closure;
@@ -914,6 +916,7 @@ mod vm_spec_native_str;
 #[cfg(feature = "jit")]
 mod vm_spec_native_words;
 mod vm_spec_ops;
+mod vm_spec_reduce;
 mod vm_spec_run;
 mod vm_spec_stack;
 mod vm_spec_str_cmp;

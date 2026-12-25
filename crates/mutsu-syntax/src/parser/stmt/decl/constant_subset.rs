@@ -465,18 +465,7 @@ pub(super) fn subset_decl_scoped(input: &str, is_my: bool) -> PResult<'_, Stmt> 
             } else {
                 // Any other trait is a user `trait_mod:<is>` candidate,
                 // optionally with an argument: `is foo`, `is foo(1)`.
-                let mut r = r;
-                let mut argument = None;
-                if r.starts_with('(') {
-                    let (after, parsed) = super::super::class::trait_argument(r);
-                    if let Ok(Some(crate::ast::routine_trait::TraitArgument::Parentheses(expr))) =
-                        parsed
-                        && !matches!(&expr, Expr::ArrayLiteral(items) if items.is_empty())
-                    {
-                        argument = Some(expr);
-                    }
-                    r = after;
-                }
+                let (r, argument) = user_trait_argument(r);
                 custom_traits.push((trait_name, argument));
                 clauses = clauses.saturating_add(1);
                 let (r, _) = ws(r)?;
@@ -519,6 +508,28 @@ pub(super) fn subset_decl_scoped(input: &str, is_my: bool) -> PResult<'_, Stmt> 
     }
     let (rest, _) = opt_char(rest, ';');
     Ok((rest, declaration))
+}
+
+/// The argument written after `is NAME` of a subset or an enum, if any, and
+/// the input after it. An argument that does not parse is dropped.
+// Cost: O(n), n = length of the argument.
+pub(super) fn user_trait_argument(input: &str) -> (&str, Option<Expr>) {
+    if input.starts_with('<')
+        && let Ok((after, words)) = crate::parser::helpers::parse_trait_angle_arg(input)
+    {
+        return (
+            after,
+            Some(crate::parser::helpers::trait_angle_arg_expr(&words)),
+        );
+    }
+    let (after, parsed) = super::super::class::trait_argument(input);
+    let argument = match parsed {
+        Ok(Some(crate::ast::routine_trait::TraitArgument::Parentheses(expr))) if !matches!(&expr, Expr::ArrayLiteral(items) if items.is_empty()) => {
+            Some(expr)
+        }
+        _ => None,
+    };
+    (after, argument)
 }
 
 /// Monotonic counter naming each anonymous inline subset uniquely.

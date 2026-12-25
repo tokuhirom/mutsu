@@ -660,7 +660,19 @@ impl Compiler {
             body_end: 0,
             candidate: 0,
         });
+        // A `my $*x` is found by name, so the block has to take it away.
+        let scope = (!super::require_stubs::is_prefix_try_body(body)
+            && super::body_scans::declares_dynamic_local(body))
+        .then(|| {
+            self.code.emit(OpCode::BlockLocalScope {
+                body_end: 0,
+                succeed_boundary: false,
+            })
+        });
         self.compile_block_inline(body);
+        if let Some(scope) = scope {
+            self.code.patch_block_local_body_end(scope);
+        }
         self.code.patch_body_end(once_idx);
     }
 
@@ -818,7 +830,7 @@ impl Compiler {
         // element's index. Reuse that evaluation's value and record the
         // source for the following topicalizing `given`; compiling the normal
         // target/index/read sequence here would run an effectful index twice.
-        if let Some((container, positionals)) = self.with_element_source_capture.take() {
+        if let Some((container, positionals, observed)) = self.with_element_source_capture.take() {
             let mut path = Vec::new();
             let root = target.index_path(&mut path);
             path.push((index, is_positional));
@@ -842,6 +854,7 @@ impl Compiler {
                 self.code.emit(OpCode::TagElementSourcePath {
                     container_idx,
                     positionals,
+                    observed,
                 });
                 self.bind_terminal = saved_terminal;
                 self.raw_list_elem_terminal = saved_raw_list_elem_terminal;
@@ -854,12 +867,13 @@ impl Compiler {
                 self.code.emit(OpCode::TagElementSource {
                     container_idx,
                     positional: is_positional,
+                    observed,
                 });
                 self.bind_terminal = saved_terminal;
                 self.raw_list_elem_terminal = saved_raw_list_elem_terminal;
                 return;
             }
-            self.with_element_source_capture = Some((container, positionals));
+            self.with_element_source_capture = Some((container, positionals, observed));
         }
 
         // Special case: CALLERS::<$*x> stash-subscript access — the "any caller

@@ -75,7 +75,12 @@ impl Interpreter {
                 }
             }
             SOp::TypeMatch { at, negate, memo } => {
-                let left = stack.peek(0)?.clone();
+                // An element read may hand out its container.
+                let left = stack.peek(0)?.deref_container();
+                let left = match left.view() {
+                    ValueView::Scalar(inner) => inner.clone(),
+                    _ => left.clone(),
+                };
                 let kind = crate::opcode::spec_profile::observed_kind(&left);
                 if !kind_fixes_type_check(kind) {
                     // `%h.values.any ~~ T`: each element's own test.
@@ -214,8 +219,9 @@ impl Interpreter {
 
     /// `left ~~ T` for the `SmartMatchExpr` at body op `at`, whose right
     /// side is a bare type name, as the frame's type lane answers it
-    /// (`try_smart_match_type_lane`): only for a built-in scalar on the
-    /// left and a type with no `ACCEPTS` of a user's, so no code runs.
+    /// (`try_smart_match_type_lane`): only for a built-in scalar or an
+    /// object of a program's class on the left and a type with no `ACCEPTS`
+    /// of a user's, so no code runs.
     // Cost: the type lane's bare-word probe and one type test.
     fn spec_scalar_type_match(
         &mut self,
@@ -223,11 +229,11 @@ impl Interpreter {
         at: usize,
         left: Value,
     ) -> Option<bool> {
-        if !left.is_builtin_scalar() {
-            return None;
-        }
         let right = self.spec_match_type(body, at)?;
         let ty = right.package_symbol()?;
+        if !left.is_builtin_scalar() && !self.spec_class_answers_match(&left, ty) {
+            return None;
+        }
         if self.has_user_method_sym(ty.as_str(), crate::sym!("ACCEPTS")) {
             return None;
         }
@@ -243,6 +249,26 @@ impl Interpreter {
         };
         self.remember_scalar_type_match(&left, ty, m);
         Some(m)
+    }
+
+    /// Whether `left ~~ ty` asks nothing but the class of `left`: an object
+    /// or type object of a class the program declared, no `Failure` (which
+    /// a match handles), against another such class.
+    // Cost: O(m) plus hash probes, m = the ancestors of `left`'s class.
+    fn spec_class_answers_match(&self, left: &Value, ty: Symbol) -> bool {
+        let class_name = match left.view() {
+            ValueView::Instance { class_name, .. } => class_name,
+            ValueView::Package(class_name) => class_name,
+            _ => return false,
+        };
+        self.types.class_type_checks.is_empty()
+            && self.types.has_class(class_name.as_str())
+            && self.spec_plain_class_constraint(ty.as_str())
+            && self
+                .types
+                .registry()
+                .class_mro_readonly(class_name.as_str())
+                .is_some_and(|mro| !mro.contains(&crate::sym!("Failure")))
     }
 
     /// The test of a junction of plain scalars against the bare type name on

@@ -118,6 +118,9 @@ pub(super) struct Lifted {
     pub(super) decls: Vec<Stmt>,
     /// One statement-form `BEGIN` per lifted effect, in source order.
     pub(super) effects: Vec<Stmt>,
+    /// The types with user traits declared in code: how many `effects` precede
+    /// each, and its `decl_id`.
+    pub(super) traited_types: Vec<(usize, u64)>,
     /// The `BEGIN`s lifted out of the routines of a package body, in source
     /// order. Each re-enters its package, so it follows the statement's own
     /// declaration in the prologue ([`phasers`]).

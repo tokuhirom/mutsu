@@ -3323,6 +3323,10 @@ pub enum Stmt {
         /// Roles composed by a `does Role` clause on the declaration
         /// (`enum Flags does Weird (A => 1)`), in declaration order.
         roles: Vec<String>,
+        /// The `is` traits but `is export` (`enum E is foo <a b>`), each
+        /// handed to a user `trait_mod:<is>` with the enum's type object.
+        #[serde(default)]
+        custom_traits: Vec<(String, Option<Expr>)>,
         /// The block of a `will complain BLOCK` clause ([`will_complain`]).
         #[serde(default)]
         complaint: Option<Box<Expr>>,
