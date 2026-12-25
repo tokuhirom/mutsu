@@ -85,6 +85,36 @@ pub(super) fn assign_pos(
             idx.to_string_value()
         ))));
     };
+    // An element that a variable is bound to (`my $r := @a[0]`) IS that
+    // variable's container: the store goes into it, and its own `is default`
+    // and `of` decide the value.
+    let bound = match items.get(index).map(Value::view) {
+        Some(ValueView::ContainerRef(cell))
+            if !cell.is_readonly()
+                && !matches!(
+                    items
+                        .get(index)
+                        .map(Value::deref_container)
+                        .as_ref()
+                        .map(Value::view),
+                    Some(ValueView::Proxy { .. })
+                ) =>
+        {
+            Some(cell.clone())
+        }
+        _ => None,
+    };
+    if let Some(cell) = &bound
+        && (crate::value::lookup_cell_constraint(cell).is_some() || cell.default_value().is_some())
+    {
+        let stored = match interp.element_store_through_cell(cell, value.into_owned()) {
+            Ok(value) => Interpreter::itemize_value_for_element_store(value),
+            Err(error) => return Some(Err(error)),
+        };
+        cell.store(stored.clone());
+        place.reseat(interp);
+        return Some(Ok(stored));
+    }
     if !value.is_nil()
         && let Some(constraint) = items.value_type.as_deref()
     {
@@ -132,6 +162,14 @@ pub(super) fn assign_pos(
             return Some(Err(RuntimeError::immutable_value()));
         }
         _ => {}
+    }
+    if let Some(cell) = &bound
+        && !value.is_nil()
+    {
+        let stored = Interpreter::itemize_value_for_element_store(value.into_owned());
+        cell.store(stored.clone());
+        place.reseat(interp);
+        return Some(Ok(stored));
     }
     // In place through the shared node, with the same store the `[]=` opcode
     // uses: every holder of the array sees the write (container identity), and
