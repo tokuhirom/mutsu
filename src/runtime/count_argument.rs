@@ -1,0 +1,261 @@
+//! The arguments a built-in reads as a count or a position (`$n` of
+//! `.head($n)`, `$from` of `.substr($from)`), when they are no `Real`.
+//!
+//! Rakudo coerces such an argument with `.Int`: a `Complex` without an
+//! imaginary part and a string that spells a number stand for that number, and
+//! any other `Complex` or string is refused (#23961).
+
+use super::Interpreter;
+use crate::symbol::Symbol;
+use crate::value::{RuntimeError, Value, ValueView};
+
+/// What an imaginary part may be off zero by where no `$*TOLERANCE` is at hand.
+const TOLERANCE: f64 = 1e-15;
+
+/// The `Complex` parts of `value` (a `Complex` or a `ComplexStr`).
+// Cost: O(1).
+fn complex_parts(value: &Value) -> Option<(f64, f64)> {
+    match value.view() {
+        ValueView::Complex(re, im) => Some((re, im)),
+        // A slice holds the variables it was written with as their cells.
+        ValueView::ContainerRef(_) => complex_parts(&value.deref_container()),
+        ValueView::Mixin(inner, mixins)
+            if crate::value::types::allomorph_type_name(inner, mixins).is_some() =>
+        {
+            complex_parts(inner)
+        }
+        _ => None,
+    }
+}
+
+/// The real number a `Complex` count or position stands for; `None` for every
+/// other value. One with an imaginary part is refused as no `target`.
+// Cost: O(1).
+pub(crate) fn complex_as_real(value: &Value, target: &str) -> Result<Option<Value>, RuntimeError> {
+    real_part(value, target, |im| im.abs() <= TOLERANCE)
+}
+
+/// [`complex_as_real`], where `negligible` says which imaginary part is none.
+// Cost: O(1) plus `negligible`.
+fn real_part(
+    value: &Value,
+    target: &str,
+    negligible: impl FnOnce(f64) -> bool,
+) -> Result<Option<Value>, RuntimeError> {
+    let Some((re, im)) = complex_parts(value) else {
+        return Ok(None);
+    };
+    if negligible(im) {
+        return Ok(Some(Value::num(re)));
+    }
+    Err(crate::builtins::methods_0arg::complex_not_real_error(
+        re, im, target, value,
+    ))
+}
+
+/// The number a count that is a `Complex`, a string or a `Bool` stands for;
+/// `None` for every other value.
+// Cost: O(n), n = length of a string; O(1) otherwise.
+pub(crate) fn count_as_real(value: &Value) -> Result<Option<Value>, RuntimeError> {
+    match value.view() {
+        ValueView::Bool(b) => Ok(Some(Value::int(i64::from(b)))),
+        ValueView::Str(s) => {
+            crate::runtime::utils::check_str_numeric(value)?;
+            let Some(number) = crate::runtime::str_numeric::parse_raku_str_to_numeric(&s) else {
+                return Ok(None);
+            };
+            Ok(Some(complex_as_real(&number, "Int")?.unwrap_or(number)))
+        }
+        // The gap of `.rotor("2" => "1")`.
+        ValueView::ValuePair(count, gap) => {
+            let (new_count, new_gap) = (count_as_real(count)?, count_as_real(gap)?);
+            if new_count.is_none() && new_gap.is_none() {
+                return Ok(None);
+            }
+            Ok(Some(Value::value_pair(
+                new_count.unwrap_or_else(|| count.clone()),
+                new_gap.unwrap_or_else(|| gap.clone()),
+            )))
+        }
+        _ => complex_as_real(value, "Int"),
+    }
+}
+
+/// Whether some argument is one a count has to be read from.
+// Cost: O(a) tag probes, a = arguments.
+#[inline]
+pub(crate) fn may_need_reading(args: &[Value]) -> bool {
+    args.iter().any(|arg| {
+        matches!(
+            arg.view(),
+            ValueView::Complex(..)
+                | ValueView::Str(_)
+                | ValueView::Bool(_)
+                | ValueView::Mixin(..)
+                | ValueView::ValuePair(..)
+        )
+    })
+}
+
+/// Whether an argument is a named one.
+// Cost: O(1).
+fn is_named(arg: &Value) -> bool {
+    matches!(arg.view(), ValueView::Pair(..))
+}
+
+/// How a built-in method reads its positional arguments.
+#[derive(Clone, Copy)]
+enum Reads {
+    /// All of them are counts, when there are no more than `n`.
+    Counts(usize),
+    /// The only one is a position or a scale, for which only a `Complex` is read
+    /// here, as this type.
+    Real(&'static str),
+}
+
+/// What [`Interpreter::method_counts`] reads for `method`.
+// Cost: O(1).
+fn method_reads(method: Symbol) -> Option<Reads> {
+    if crate::sym_in!(method, "substr") {
+        Some(Reads::Counts(2))
+    } else if crate::sym_in!(method, "rotor") {
+        Some(Reads::Counts(usize::MAX))
+    } else if crate::sym_in!(
+        method,
+        "head"
+            | "tail"
+            | "skip"
+            | "pick"
+            | "roll"
+            | "rotate"
+            | "combinations"
+            | "indent"
+            | "chop"
+            | "roots"
+    ) {
+        Some(Reads::Counts(1))
+    } else if crate::sym_in!(method, "AT-POS" | "EXISTS-POS" | "DELETE-POS" | "base") {
+        Some(Reads::Real("Int"))
+    } else if crate::sym_in!(method, "round") {
+        Some(Reads::Real("Real"))
+    } else {
+        None
+    }
+}
+
+/// Whether the built-in method `method` has arguments that
+/// [`Interpreter::method_counts`] reads.
+// Cost: O(1).
+pub(crate) fn reads_counts(method: Symbol) -> bool {
+    method_reads(method).is_some()
+}
+
+impl Interpreter {
+    /// The real number a `Complex` stands for under `$*TOLERANCE`; see
+    /// [`complex_as_real`].
+    // Cost: O(1); O(d) for a `Complex`, d = caller-stack depth.
+    fn complex_count(&self, value: &Value, target: &str) -> Result<Option<Value>, RuntimeError> {
+        real_part(value, target, |im| self.complex_im_is_negligible(im))
+    }
+
+    /// `args` with the positional ones at `positions` read as numbers; `None` when
+    /// none of them needs it.
+    // Cost: O(a), a = arguments, plus the length of the strings read.
+    fn read_counts(
+        &self,
+        args: &[Value],
+        positions: std::ops::Range<usize>,
+    ) -> Result<Option<Vec<Value>>, RuntimeError> {
+        let mut read: Option<Vec<Value>> = None;
+        let positional = (0..args.len()).filter(|&at| !is_named(&args[at]));
+        for at in positional.skip(positions.start).take(positions.len()) {
+            let number = match self.complex_count(&args[at], "Int")? {
+                Some(real) => Some(real),
+                None => count_as_real(&args[at])?,
+            };
+            if let Some(number) = number {
+                read.get_or_insert_with(|| args.to_vec())[at] = number;
+            }
+        }
+        Ok(read)
+    }
+
+    /// The arguments of the built-in method `method` with its counts read as
+    /// numbers; `None` when they can stay as they are.
+    // Cost: O(a), a = arguments, plus the length of the strings read.
+    pub(crate) fn method_counts(
+        &self,
+        target: &Value,
+        method: Symbol,
+        args: &[Value],
+    ) -> Result<Option<Vec<Value>>, RuntimeError> {
+        if args.is_empty() || !may_need_reading(args) {
+            return Ok(None);
+        }
+        let Some(reads) = method_reads(method) else {
+            return Ok(None);
+        };
+        if matches!(
+            target.view(),
+            ValueView::Instance { .. } | ValueView::Package(_) | ValueView::Mixin(..)
+        ) {
+            return Ok(None);
+        }
+        // Only `Int.base` has a candidate for a `Cool`.
+        if method == crate::sym!("base") && !matches!(target.view(), ValueView::Int(_) | ValueView::BigInt(_)) {
+            return Ok(None);
+        }
+        let positional = args.iter().filter(|arg| !is_named(arg)).count();
+        match reads {
+            Reads::Counts(n) if positional <= n => self.read_counts(args, 0..n),
+            Reads::Real(wanted) if args.len() == 1 => {
+                Ok(self.complex_count(&args[0], wanted)?.map(|real| vec![real]))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// The arguments of the built-in function `name` with its counts read as
+    /// numbers; `None` when they can stay as they are.
+    // Cost: O(a), a = arguments, plus the length of the strings read.
+    pub(crate) fn function_counts(
+        &self,
+        name: Symbol,
+        args: &[Value],
+    ) -> Result<Option<Vec<Value>>, RuntimeError> {
+        if args.len() < 2 || !may_need_reading(args) {
+            return Ok(None);
+        }
+        let positions = if crate::sym_in!(name, "substr") {
+            1..3
+        } else if crate::sym_in!(name, "chop" | "combinations" | "indent") {
+            1..2
+        } else if crate::sym_in!(name, "head" | "tail" | "skip" | "pick" | "roll") {
+            0..1
+        } else {
+            return Ok(None);
+        };
+        self.read_counts(args, positions)
+    }
+
+    /// A `[ ]` subscript with each `Complex`, alone or in a slice, read as the
+    /// position it stands for.
+    // Cost: O(k), k = elements of a list subscript.
+    pub(crate) fn complex_subscript(&self, index: Value) -> Result<Value, RuntimeError> {
+        let position = |value: &Value| {
+            self.complex_count(value, "Int")
+                .map(|real| real.map(|number| Value::int(super::to_int(&number))))
+        };
+        if let ValueView::Array(items, kind) = index.view() {
+            if kind.is_itemized() || !items.iter().any(|item| complex_parts(item).is_some()) {
+                return Ok(index);
+            }
+            let read: Result<Vec<Value>, RuntimeError> = items
+                .iter()
+                .map(|item| Ok(position(item)?.unwrap_or_else(|| item.clone())))
+                .collect();
+            return Ok(Value::array(read?));
+        }
+        Ok(position(&index)?.unwrap_or(index))
+    }
+}

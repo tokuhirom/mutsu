@@ -93,6 +93,9 @@ pub(crate) fn later_earlier(
     else {
         return None;
     };
+    if args.is_empty() && (has_date_attrs(&attributes) || has_datetime_attrs(&attributes)) {
+        return Some(Err(RuntimeError::new("No time unit supplied")));
+    }
     // Several named units have no defined order of application; Rakudo
     // refuses them and asks for a positional list of pairs instead.
     let named_units = args
@@ -299,8 +302,8 @@ fn date_later_earlier(
             }
             _ => {
                 return Err(RuntimeError::new(format!(
-                    "Unknown unit '{}' for Date.{}",
-                    key, method
+                    "Cannot use '{} {key}' as a unit on a Date",
+                    value.to_string_value()
                 )));
             }
         }

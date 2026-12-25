@@ -808,6 +808,23 @@ say sprintf("%G", 1e-5), " ", sprintf("%G", 1e30), " ", sprintf("%g", 1000000);
 - Refs: [#23571](https://github.com/tokuhirom/mutsu/issues/23571),
   `t/types/string/sprintf-g-follows-c.t`.
 
+### C25. `.batch` and `.skip` of a `Slip` answer
+
+```raku
+say (slip(3, 1, 2)).batch(2);
+say (slip(3, 1, 2)).skip(2);
+```
+
+- raku: both die with `X::Multi::Ambiguous` (`Ambiguous call to 'batch(Slip: Int)'`).
+- mutsu: `((3 1) (2))` and `(2)`, as for a `List`.
+
+- Reason: rakudo artefact. `Slip` declares a one-argument candidate of its own
+  that ties with the one from `Any`. `.head`, `.rotor` and `.tail` of the same
+  `Slip` answer.
+- Decision: keep mutsu's behaviour, per the maintainer decision of 2026-12-25.
+- Refs: [#23782](https://github.com/tokuhirom/mutsu/issues/23782),
+  `tests/fixtures/builtin-binding/accepted.tsv`.
+
 ## D. Implementation identity
 
 ### D1. mutsu identifies as itself
