@@ -270,7 +270,7 @@ pub(crate) fn apply_scalar_param_bind(mode: ScalarParamBind, val: Value) -> Valu
             crate::runtime::Interpreter::itemize_scalar_store_value(bound_argument_value(val))
         }
         // An unresolved user nominal type keeps the wrap.
-        ScalarParamBind::Itemize | ScalarParamBind::Nominal => {
+        ScalarParamBind::Itemize | ScalarParamBind::ItemizeInPlace | ScalarParamBind::Nominal => {
             crate::runtime::Interpreter::itemize_scalar_store_value(val)
         }
         ScalarParamBind::Keep => val,
@@ -297,9 +297,10 @@ pub(crate) fn apply_scalar_param_bind(mode: ScalarParamBind, val: Value) -> Valu
 pub(crate) fn readonly_kind_for_bind(mode: ScalarParamBind) -> crate::ast::ReadonlyKind {
     match mode {
         ScalarParamBind::Decont => crate::ast::ReadonlyKind::Immutable,
-        ScalarParamBind::Itemize | ScalarParamBind::Keep | ScalarParamBind::Nominal => {
-            crate::ast::ReadonlyKind::Alias
-        }
+        ScalarParamBind::Itemize
+        | ScalarParamBind::ItemizeInPlace
+        | ScalarParamBind::Keep
+        | ScalarParamBind::Nominal => crate::ast::ReadonlyKind::Alias,
     }
 }
 
