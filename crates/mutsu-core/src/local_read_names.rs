@@ -192,7 +192,7 @@ mod tests {
     fn an_alias_of_a_marked_name_is_marked_whichever_came_first() {
         let alias = |var: &str, target: &str| {
             crate::sigilless_alias_index::note_alias_entry(
-                crate::symbol::Symbol::intern(&format!("__mutsu_sigilless_alias::{var}")),
+                crate::meta_ns::MetaNs::SigillessAlias.key(crate::symbol::Symbol::intern(var)),
                 &Value::str(target.to_string()),
             );
         };
@@ -212,7 +212,7 @@ mod tests {
         let target = clear_name("local-read-names-shared");
         let alias = clear_name("local-read-names-shared-alias");
         crate::sigilless_alias_index::note_alias_entry(
-            crate::symbol::Symbol::intern(&format!("__mutsu_sigilless_alias::{alias}")),
+            crate::meta_ns::MetaNs::SigillessAlias.key(crate::symbol::Symbol::intern(&alias)),
             &Value::str(target.clone()),
         );
         let twin = (0..)
