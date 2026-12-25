@@ -542,7 +542,10 @@ pub fn validate_signature_params(params: &[ParamDef]) -> Result<(), PError> {
             saw_named = true;
             continue;
         }
-        if pd.slurpy || pd.double_slurpy || pd.onearg {
+        // A quantifier its sigil refuses makes no variadic parameter of it.
+        if (pd.slurpy || pd.double_slurpy || pd.onearg)
+            && crate::ast::param_display::refused_quantifier(pd).is_none()
+        {
             saw_variadic = true;
             continue;
         }

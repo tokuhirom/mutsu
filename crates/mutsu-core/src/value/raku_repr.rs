@@ -1183,7 +1183,9 @@ fn raku_value_node(v: &Value) -> String {
                         raku_hash_value_repr(k, v, &raku_value(v))
                     } else {
                         // Non-identifier keys: use "key" => value format
-                        format!("{} => {}", object_hash_key_repr(&typed), raku_value(v))
+                        // A hash held by an element is one item.
+                        let item = v.deref_container().with_hash_itemized(true);
+                        format!("{} => {}", object_hash_key_repr(&typed), raku_value(&item))
                     }
                 })
                 .collect();

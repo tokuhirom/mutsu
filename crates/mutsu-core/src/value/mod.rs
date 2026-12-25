@@ -4063,10 +4063,11 @@ pub enum PipeAdaptor {
     },
     /// `.rotor` / `.batch`: a cycle of `(count, gap)` chunk specs.
     Chunk {
-        specs: Vec<(usize, i64)>,
-        next_spec: usize,
+        cycle: RotorCycle,
+        /// How many specs were used, across all rounds of the cycle.
+        turn: usize,
         partial: bool,
-        emitted: bool,
+        window: list_gen_rotor::RotorWindow,
     },
     /// `.unique` / `.repeated` / `.squish`.
     Distinct(Box<DistinctState>),
@@ -4116,6 +4117,17 @@ pub enum PipeAdaptor {
     /// Placeholder left in the spec while a step runs (the real state is
     /// moved out for the step), so a re-entrant pull is detected.
     Busy,
+}
+
+/// The specs of a [`PipeAdaptor::Chunk`], used again from the first one after
+/// the last.
+#[derive(Debug, Clone)]
+pub enum RotorCycle {
+    /// Specs known beforehand (at least one).
+    Fixed(Vec<list_gen_rotor::RotorSpec>),
+    /// A list read one spec at a time, because it may not end
+    /// (`(1..*).map(* + 1)`). `len` is its length once its end was seen.
+    Pulled { list: Value, len: Option<usize> },
 }
 
 /// Which `unique`-family method a [`PipeAdaptor::Distinct`] implements.
