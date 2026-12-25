@@ -11,3 +11,5 @@
   "Required named parameter 'a' not passed". It used to get the condition.
 - A variable a regex interpolates (`/$a/`) counts as a use of the outer
   variable, so a later `my $a` in the block is refused.
+- `split(&g, "aDb")`, the sub with a named regex, splits by the regex as
+  `"aDb".split(&g)` does. It used to take the regex for a string.
