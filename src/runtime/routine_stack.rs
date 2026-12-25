@@ -428,13 +428,21 @@ impl RoutineStack {
     /// Only the frames pushed since the last snapshot get a node: the prefix
     /// already built is shared, so each frame is copied at most once per
     /// lifetime and the cost is charged to its push.
+    ///
+    /// `callable_id` answers the id that the copy of a frame records.
     // Cost: O(1) amortized (O(k), k = frames pushed since the last snapshot
     // that are still live).
-    pub(crate) fn snapshot(&self) -> Option<Arc<FrameNode>> {
+    pub(crate) fn snapshot(
+        &self,
+        callable_id: impl Fn(&RoutineFrame) -> u64,
+    ) -> Option<Arc<FrameNode>> {
         let mut nodes = self.nodes.borrow_mut();
         for frame in &self.frames[nodes.len()..] {
             let node = Arc::new(FrameNode {
-                frame: *frame,
+                frame: RoutineFrame {
+                    callable_id: callable_id(frame),
+                    ..*frame
+                },
                 parent: nodes.last().cloned(),
             });
             nodes.push(node);
@@ -482,6 +490,8 @@ mod tests {
             def_file: None,
             invocation_id: 0,
             callable_id: 0,
+            outer_id: 0,
+            outer_id: 0,
             code: 0,
             fixtures: 0,
             unit_scoped: false,
@@ -526,16 +536,16 @@ mod tests {
     #[test]
     fn a_snapshot_is_the_stack_it_was_taken_from() {
         let mut stack = RoutineStack::default();
-        assert!(stack.snapshot().is_none());
+        assert!(stack.snapshot(|f| f.callable_id).is_none());
         stack.push(named("a"));
         stack.push(named("b"));
-        let first = stack.snapshot();
+        let first = stack.snapshot(|f| f.callable_id);
         assert_eq!(names(first.as_ref()), ["a", "b"]);
         // Popping and pushing a different frame must not leak the old node.
         stack.pop();
         stack.push(named("c"));
         stack.push(named("d"));
-        let second = stack.snapshot();
+        let second = stack.snapshot(|f| f.callable_id);
         assert_eq!(names(second.as_ref()), ["a", "c", "d"]);
         // The earlier snapshot is immutable.
         assert_eq!(names(first.as_ref()), ["a", "b"]);
@@ -550,9 +560,9 @@ mod tests {
         assert!(Arc::ptr_eq(&a_of(&first), &a_of(&second)));
         stack.truncate(1);
         stack.push(named("e"));
-        assert_eq!(names(stack.snapshot().as_ref()), ["a", "e"]);
+        assert_eq!(names(stack.snapshot(|f| f.callable_id).as_ref()), ["a", "e"]);
         stack.truncate(0);
-        assert!(stack.snapshot().is_none());
+        assert!(stack.snapshot(|f| f.callable_id).is_none());
     }
 
     #[test]
@@ -561,7 +571,7 @@ mod tests {
         for _ in 0..200_000 {
             stack.push(frame(false));
         }
-        let snap = stack.snapshot();
+        let snap = stack.snapshot(|f| f.callable_id);
         stack.truncate(0);
         drop(snap);
     }
