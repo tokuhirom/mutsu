@@ -124,6 +124,24 @@ impl Interpreter {
         *KEY.get_or_init(|| crate::meta_ns::MetaNs::Pragma.key_for_str("regex-routine-context"))
     }
 
+    /// The routines and code variables a stored regex literal holds bindings
+    /// of, by name, separated by spaces: its code is compiled to call those
+    /// bindings (`carrier_regex_routines`).
+    // Cost: O(1).
+    pub(crate) fn regex_routines_key() -> Symbol {
+        static KEY: std::sync::OnceLock<Symbol> = std::sync::OnceLock::new();
+        *KEY.get_or_init(|| crate::meta_ns::MetaNs::Pragma.key_for_str("regex-routines"))
+    }
+
+    /// Add the routine bound as `amp` (`&name`) to a `regex_routines_key` list.
+    // Cost: O(n), n = `amp`'s length.
+    pub(super) fn add_regex_routine(routines: &mut String, amp: &str) {
+        if !routines.is_empty() {
+            routines.push(' ');
+        }
+        routines.push_str(amp.trim_start_matches('&'));
+    }
+
     /// The invocation that owns a stored regex literal's non-local returns.
     // Cost: O(1).
     pub(crate) fn regex_return_target_key() -> Symbol {
@@ -140,8 +158,16 @@ impl Interpreter {
         facts: crate::opcode::RegexLiteralFacts,
     ) -> Value {
         let mut scope: ValueMap = ValueMap::default();
+        let mut routines = String::new();
         for (sym, slot) in captures {
             let name = sym.resolve();
+            if *slot == crate::opcode::LEXSUB_BINDING {
+                if let Some(v) = self.regex_lexsub_binding(code, *sym) {
+                    Self::add_regex_routine(&mut routines, &name);
+                    scope.insert(name.to_string(), v);
+                }
+                continue;
+            }
             let store_only = *slot == crate::opcode::OUTER_STORE_ONLY;
             let is_local = *slot != crate::opcode::NOT_A_LOCAL && !store_only;
             if is_local && code.needs_cell_regex.contains(sym) {
@@ -194,6 +220,9 @@ impl Interpreter {
             };
             if v.is_nil() {
                 continue;
+            }
+            if name.starts_with('&') {
+                Self::add_regex_routine(&mut routines, &name);
             }
             scope.insert(name.to_string(), v);
         }
@@ -248,6 +277,9 @@ impl Interpreter {
                     .resolve_package_distribution(package.as_str())
                     .unwrap_or(Value::NIL),
             );
+            // Always present, so that a regex matched by another's code does
+            // not read the routines of that one.
+            scope.insert(Self::regex_routines_key().resolve(), Value::str(routines));
             scope.insert(
                 Self::regex_routine_context_key().resolve(),
                 Value::truth(code.lexically_in_routine || code.is_routine),
@@ -917,7 +949,8 @@ impl Interpreter {
                     || captured_lexical_types.iter().any(|(ty, _)| ty == sym)
                     || outer_lexical_slots.iter().any(|(outer, _)| outer == sym)
             });
-            if capture_syms.is_empty() {
+            let lexsubs = self.bind_lexsub_upvalues(code, &method_code, &mut []);
+            if capture_syms.is_empty() && lexsubs.is_empty() {
                 continue;
             }
             // A class may be used before its declaring routine returns, so this
@@ -995,6 +1028,9 @@ impl Interpreter {
                             })
                     })
             });
+            for (amp, routine) in lexsubs {
+                env.insert_sym(amp, routine);
+            }
             if !env.is_empty() {
                 captures
                     .entry(std::sync::Arc::as_ptr(&method_code) as usize)

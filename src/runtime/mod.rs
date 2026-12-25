@@ -680,6 +680,8 @@ struct CarrierCompileCtxKey {
     /// The import sets a regex code block compiles under (empty for every
     /// other body): they change which routines its calls reach.
     import_chain: Vec<Symbol>,
+    /// The routines a regex literal's code reads as bindings of its scope.
+    regex_routines: Vec<Symbol>,
     distribution: Option<Value>,
     /// ADR-0037 §2.3's classification (only ever set when `is_eval_unit`),
     /// which affects the compiled bytecode beyond what `in_routine` alone

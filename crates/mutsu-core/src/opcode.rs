@@ -926,6 +926,11 @@ pub const NOT_A_LOCAL: u32 = u32::MAX;
 /// `CompiledCode::regex_interpolated_var_names` exists for that reason).
 pub const OUTER_STORE_ONLY: u32 = u32::MAX - 1;
 
+/// Slot marker in [`OpCode::LoadRegexClosure`]'s capture list: `&name` is a
+/// routine declared in the scopes around the literal, whose binding the regex's
+/// code calls (`Compiler::regex_code_routine_captures`).
+pub const LEXSUB_BINDING: u32 = u32::MAX - 2;
+
 /// How a `when` clause's matcher was *written* at the call site.
 ///
 /// A non-matching `when` evaluates to its failed comparison's falsy result
@@ -14500,6 +14505,22 @@ impl CompiledCode {
                 }
             }
         }
+        // The code variables a regex literal's code calls (`{ v() }` under a
+        // `my &v`) are named by the capture list only.
+        for op in &self.ops {
+            if let OpCode::LoadRegexClosure { captures, .. } = op {
+                for (sym, slot) in captures.iter() {
+                    if *slot == LEXSUB_BINDING || !sym.with_str(|s| s.starts_with('&')) {
+                        continue;
+                    }
+                    if sym.with_str(|s| own.contains(s)) {
+                        regex_captured_own.insert(*sym);
+                    } else {
+                        free.insert(*sym);
+                    }
+                }
+            }
+        }
         // Rebinds of a free variable (#9307): our own by-name `:=` targets that
         // are not ours, plus every nested closure's, bubble up to the chunk
         // that declares the name, which records the name's slots as rebound
@@ -15495,8 +15516,8 @@ impl CompiledCode {
     /// the routine itself: it then creates those closures with its own
     /// activation's binding, while an enclosing closure hands the binding on
     /// through its upvalue array.
-    // Cost: O(c * r * p), c = nested closures, r = their refs, p = this
-    // body's routine declarations.
+    // Cost: O(o + c * r * p), o = this body's ops, c = nested closures and
+    // regex literals, r = their refs, p = this body's routine declarations.
     fn inherit_child_lexsub_refs(&mut self) {
         let mut inherited: Vec<Symbol> = Vec::new();
         for child in &self.closure_compiled_codes {
@@ -15506,6 +15527,25 @@ impl CompiledCode {
                     && !self.sub_decl_plans.iter().any(|p| p.name == *name)
                 {
                     inherited.push(*name);
+                }
+            }
+        }
+        // A regex literal holds the bindings its code calls: a routine of a
+        // scope around this body is handed on to it like to a closure.
+        for op in &self.ops {
+            let OpCode::LoadRegexClosure { captures, .. } = op else {
+                continue;
+            };
+            for (amp, slot) in captures.iter() {
+                if *slot != LEXSUB_BINDING {
+                    continue;
+                }
+                let name = amp.with_str(|n| Symbol::intern(n.trim_start_matches('&')));
+                if !self.lexsub_refs.contains(&name)
+                    && !inherited.contains(&name)
+                    && !self.sub_decl_plans.iter().any(|p| p.name == name)
+                {
+                    inherited.push(name);
                 }
             }
         }

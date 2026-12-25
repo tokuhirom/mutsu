@@ -74,22 +74,13 @@ impl Interpreter {
             {
                 let val = self.sub_value_from_function_def((*def).clone());
                 *entry = Some(self.capture_lexsub_activation(code, val));
-            } else if let Some(plan) = code.sub_decl_plans_named(name).next() {
-                let val = match self.activation_routine_value(plan) {
-                    Some(val) => val,
-                    None => self.resolve_code_var_unshadowed(name.as_str()),
-                };
-                if !matches!(val.view(), ValueView::Sub(_)) {
-                    continue;
+            } else if code.sub_decl_plans_named(name).next().is_some() {
+                match self.declared_lexsub_binding(code, name) {
+                    Some(val) => *entry = Some(val),
+                    None => continue,
                 }
-                *entry = Some(self.capture_lexsub_activation(code, val));
-            } else if code.token_decl_plans.iter().any(|p| p.name == name) {
-                // A block's `my token` (#21762): its Regex, which the block
-                // exit removes from the token registry.
-                let val = self.resolve_code_var_unshadowed(name.as_str());
-                if !val.is_nil() {
-                    *entry = Some(val);
-                }
+            } else if let Some(val) = self.declared_lexsub_binding(code, name) {
+                *entry = Some(val);
             }
             // A body compiled at run time (the inline `map` path) runs without
             // the upvalue array it would hand on from; the binding then lives
@@ -105,6 +96,139 @@ impl Interpreter {
             }
         }
         bound
+    }
+
+    /// The binding of the routine or token `name` that the running `code`
+    /// declares itself, closing over this activation; `None` when it declares
+    /// none, or none that resolves here.
+    // Cost: O(p + capture), p = `code`'s routine declarations.
+    fn declared_lexsub_binding(&mut self, code: &CompiledCode, name: Symbol) -> Option<Value> {
+        if let Some(plan) = code.sub_decl_plans_named(name).next() {
+            let val = match self.activation_routine_value(plan) {
+                Some(val) => val,
+                None => self.resolve_code_var_unshadowed(name.as_str()),
+            };
+            return matches!(val.view(), ValueView::Sub(_))
+                .then(|| self.capture_lexsub_activation(code, val));
+        }
+        if code.token_decl_plans.iter().any(|p| p.name == name) {
+            // A block's `my token` (#21762): its Regex, which the block
+            // exit removes from the token registry.
+            let val = self.resolve_code_var_unshadowed(name.as_str());
+            return (!val.is_nil()).then_some(val);
+        }
+        None
+    }
+
+    /// The binding a regex literal evaluated by `code` holds for the routine
+    /// `&name` of the scopes around it (`LEXSUB_BINDING`): this frame's own
+    /// declaration, else the binding the frame holds itself.
+    // Cost: as `declared_lexsub_binding`, plus O(u + d), u = `code`'s
+    // upvalues, d = env depth.
+    pub(super) fn regex_lexsub_binding(
+        &mut self,
+        code: &CompiledCode,
+        amp: Symbol,
+    ) -> Option<Value> {
+        let name = amp.with_str(|n| Symbol::intern(n.trim_start_matches('&')));
+        if let Some(val) = self.declared_lexsub_binding(code, name) {
+            return Some(val);
+        }
+        let upvalue = code
+            .upvalue_syms
+            .iter()
+            .position(|s| *s == amp)
+            .and_then(|i| self.upvalues.get(i).cloned().flatten());
+        upvalue
+            .or_else(|| self.env().get_sym(amp).cloned())
+            .map(|val| val.deref_container())
+            .filter(|val| !val.is_nil())
+    }
+
+    /// Bind `&name` in the env for each routine of the running `code` that a
+    /// default of the attributes `decls` calls, for the registration of their
+    /// type to capture (`capture_attr_decl_lexicals`).
+    // Cost: O(a * r) and a binding each, a = `decls`, r = routines they call.
+    pub(super) fn bind_attr_default_lexsubs(
+        &mut self,
+        code: &CompiledCode,
+        decls: &[(Symbol, crate::opcode::CompiledAttrDecl)],
+    ) {
+        for (_, decl) in decls {
+            let Some(crate::opcode::DeclTraitArg::Compiled(chunk)) = &decl.default else {
+                continue;
+            };
+            for name in &chunk.code.lexsub_refs {
+                if let Some(val) = self.declared_lexsub_binding(code, *name) {
+                    self.env_mut().insert(format!("&{name}"), val);
+                }
+            }
+        }
+    }
+
+    /// The bindings of the running `code`'s routines, and of the code
+    /// variables among its `slots`, that the rule `patterns` mention, with the list that says so (`regex_routines_key`), for the
+    /// rule's captured scope. A routine of the program scope needs none.
+    // Cost: O((r + s) * p) and a binding per routine mentioned, r = the
+    // routines `code` declares or holds, s = `slots`, p = the patterns' length.
+    pub(crate) fn token_lexsub_bindings(
+        &mut self,
+        code: &CompiledCode,
+        patterns: &[String],
+        slots: &[(Symbol, u32)],
+    ) -> Vec<(String, Value)> {
+        let mentions = |name: &str| {
+            patterns
+                .iter()
+                .any(|p| p.contains(['{', '(']) && crate::ast_visit::contains_word(p, name))
+        };
+        let mut names: Vec<Symbol> = Vec::new();
+        for name in code
+            .sub_decl_plans
+            .iter()
+            .map(|p| p.name)
+            .chain(code.lexsub_refs.iter().copied())
+        {
+            if !names.contains(&name) && name.with_str(mentions) {
+                names.push(name);
+            }
+        }
+        let mut entries = Vec::new();
+        let mut list = String::new();
+        for &(amp, slot) in slots {
+            let called = amp.with_str(|n| {
+                n.strip_prefix('&').is_some_and(|n| {
+                    n.starts_with(|c: char| c.is_alphabetic() || c == '_') && mentions(n)
+                })
+            });
+            if !called {
+                continue;
+            }
+            self.box_decl_local_cell_any_sigil(code, slot as usize);
+            if let Some(val) = self.locals.get(slot as usize).filter(|val| !val.is_nil()) {
+                Self::add_regex_routine(&mut list, amp.as_str());
+                entries.push((amp.as_str().to_string(), val.clone()));
+            }
+        }
+        for name in names {
+            let amp = crate::runtime::dispatch_key::amp_sym(name);
+            if entries.iter().any(|(bound, _)| bound == amp.as_str()) {
+                continue;
+            }
+            if let Some(val) = self.regex_lexsub_binding(code, amp)
+                && !routine_is_program_scoped(&val)
+            {
+                Self::add_regex_routine(&mut list, amp.as_str());
+                entries.push((amp.as_str().to_string(), val));
+            }
+        }
+        if !entries.is_empty() {
+            entries.push((
+                Self::regex_routines_key().resolve().to_string(),
+                Value::str(list),
+            ));
+        }
+        entries
     }
 
     /// Bind `&name` in the env for each routine the running `code` declares in
@@ -144,7 +268,11 @@ impl Interpreter {
             .env()
             .get_sym(crate::runtime::dispatch_key::amp_sym(name))?
             .deref_container();
-        matches!(val.view(), ValueView::Sub(_)).then(|| val.clone())
+        matches!(
+            val.view(),
+            ValueView::Sub(_) | ValueView::Routine { .. } | ValueView::Mixin(..)
+        )
+        .then(|| val.clone())
     }
 
     /// The code object of the plain `sub` that `plan` registered in the

@@ -222,16 +222,10 @@ impl Interpreter {
             per_entry,
             traits_ran_in_shell,
         };
-        // Snapshotted BEFORE the hoist pre-pass below, so the per-op
-        // `class_subs` tail-probe (search "Check if any new functions were
-        // registered" further down) still sees a hoisted sub as newly
-        // registered when the walk reaches its normal position.
-        // A per-entry run publishes nothing (`publish_class_body_op` is not
-        // called), so it skips this snapshot, whose size is every routine of
-        // the program (#17639). So does a body without a `sub` or a
-        // `use`/`import`, the only ops `publish_class_body_op` diffs the
-        // snapshot for: a parametric role pun (`$r does Native[$r, $lib]`,
-        // once per `is native` routine) has an empty body (#18003).
+        // The keys `publish_class_body_op` diffs after a `use`/`import` op, to
+        // tell the routines the statement installed. A per-entry run publishes
+        // nothing, so it skips this snapshot, whose size is every routine of
+        // the program (#17639), as does a body without such an op (#18003).
         let saved_functions_keys: HashSet<String> = if per_entry
             || !body_plan.iter().any(crate::runtime::registration_class_body_tail::class_body_op_publishes_routines)
         {

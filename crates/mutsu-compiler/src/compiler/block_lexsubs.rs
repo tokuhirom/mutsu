@@ -35,7 +35,7 @@
 use super::Compiler;
 use super::frame_lexical_ast_scan::NamedApart;
 use crate::ast::Stmt;
-use crate::ast_visit::Visit;
+use crate::ast_visit::{Visit, contains_word};
 use crate::symbol::Symbol;
 
 impl Compiler {
@@ -78,10 +78,7 @@ impl Compiler {
         if names.is_empty() {
             return;
         }
-        let mut apart = NamedApart {
-            names: &names,
-            found: Default::default(),
-        };
+        let mut apart = NamedApart::of(&names);
         for stmt in body {
             apart.visit_stmt(stmt);
         }
@@ -197,6 +194,60 @@ impl Compiler {
             }
         }
         names
+    }
+
+    /// The block-declared routines a method of the type being compiled reaches:
+    /// those visible at the type, minus what its body or a `my &name` hides.
+    // Cost: O(n * (t + s)), n = the visible routines, t = the routines of the
+    // type body, s = the code variables in scope.
+    pub(super) fn lexsubs_for_methods(&self) -> Vec<Symbol> {
+        let mut names = self.lexsubs_in_scope();
+        if names.is_empty() {
+            return names;
+        }
+        let vars = self.visible_code_var_names();
+        names.retain(|name| {
+            !self.type_body_routine_names.contains(name)
+                && !name.with_str(|n| vars.contains(format!("&{n}").as_str()))
+        });
+        names
+    }
+
+    /// The routines and code variables of the scopes around a regex literal
+    /// that its code may call, by `&name`: the code is compiled when it first
+    /// runs, wherever the regex is matched, so the literal holds their
+    /// bindings as a closure would. A name the pattern merely mentions is
+    /// captured too, which costs an entry and changes nothing.
+    // Cost: O(1) for a pattern without a block or an interpolation, else
+    // O(n * p), n = the routines and code variables in scope, p = `pattern`.
+    pub(super) fn regex_code_routine_captures(&self, pattern: &str) -> Vec<(Symbol, u32)> {
+        if !pattern.contains(['{', '(']) {
+            return Vec::new();
+        }
+        let vars = self.visible_code_var_names();
+        let mut captures: Vec<(Symbol, u32)> = vars
+            .iter()
+            .filter(|amp| {
+                contains_word(pattern, &amp[1..])
+                    && Self::plain_lexsub_ident(Symbol::intern(&amp[1..]))
+            })
+            .map(|amp| {
+                let slot = self.local_map.get(amp.as_str()).copied();
+                (
+                    Symbol::intern(amp),
+                    slot.unwrap_or(crate::opcode::NOT_A_LOCAL),
+                )
+            })
+            .collect();
+        for name in self.lexsubs_in_scope() {
+            let amp = format!("&{name}");
+            if !vars.contains(&amp) && contains_word(pattern, name.as_str()) {
+                captures.push((Symbol::intern(&amp), crate::opcode::LEXSUB_BINDING));
+            }
+        }
+        // A set's order must not reach the compiled code.
+        captures.sort_by_key(|(amp, _)| amp.as_str());
+        captures
     }
 
     /// Whether a bare `name` read here names a routine an enclosing block

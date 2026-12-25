@@ -3,7 +3,10 @@
 //! the typed visitor (ADR-0137). See `frame_lexical_routines.rs`.
 
 use crate::ast::{Expr, ParamDef, Stmt};
-use crate::ast_visit::{NameKind, Visit, contains_word, walk_expr, walk_param, walk_stmt};
+use crate::ast_visit::{
+    NameKind, Visit, contains_word, walk_expr, walk_param, walk_regex_node, walk_stmt,
+};
+use crate::regex_tree::RegexNode;
 use crate::symbol::Symbol;
 use std::collections::{HashMap, HashSet};
 
@@ -80,6 +83,12 @@ impl<'ast> Visit<'ast> for AstScan {
         if matches!(stmt, Stmt::Package { .. } | Stmt::AugmentClass { .. }) {
             self.reject_all = true;
             return;
+        }
+        // A method outlives the call with its class; it reads the routine's
+        // `&name` binding (`Compiler::lexsubs_for_methods`).
+        if matches!(stmt, Stmt::ClassDecl { .. } | Stmt::RoleDecl { .. }) {
+            let named = self.names.iter().filter(|name| stmt_names(stmt, name));
+            self.rejected.extend(named.cloned());
         }
         // A lexical type declaration makes a parameter's type constraint
         // resolve differently per call, which the once-per-interpreter
@@ -305,21 +314,37 @@ mod tests {
     }
 }
 
-/// The routines of a body that code other than its closures names: a type's
-/// methods and a regex's code blocks are compiled apart and look a routine up
-/// by name whenever they run, so a `&name` binding does not serve them.
+/// The routines of a body that code other than its closures, methods and
+/// regexes names: a `subset`'s `where` or an `s///` replacement is compiled
+/// apart and looks a routine up by name whenever it runs, so a `&name` binding
+/// does not serve it.
 pub(super) struct NamedApart<'a> {
-    pub(super) names: &'a [Symbol],
+    names: &'a [Symbol],
     pub(super) found: HashSet<Symbol>,
+    /// Inside a regex, whose literal holds the bindings its code calls
+    /// (`Compiler::regex_code_routine_captures`).
+    in_regex: bool,
+    /// Inside a named routine, which calls the routines around it by name: a
+    /// regex there holds no binding of them.
+    in_routine: bool,
 }
 
-impl NamedApart<'_> {
+impl<'a> NamedApart<'a> {
+    pub(super) fn of(names: &'a [Symbol]) -> Self {
+        NamedApart {
+            names,
+            found: HashSet::new(),
+            in_regex: false,
+            in_routine: false,
+        }
+    }
+
     fn note(&mut self, mentions: impl Fn(&str) -> bool) {
         let all = REJECT_ALL_NAMES.iter().any(|word| mentions(word));
         let named = self
             .names
             .iter()
-            .filter(|name| all || mentions(name.as_str()));
+            .filter(|name| all || (!self.in_regex && mentions(name.as_str())));
         self.found.extend(named.copied());
     }
 }
@@ -329,9 +354,7 @@ impl<'ast> Visit<'ast> for NamedApart<'_> {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
         if matches!(
             stmt,
-            Stmt::ClassDecl { .. }
-                | Stmt::RoleDecl { .. }
-                | Stmt::SubsetDecl { .. }
+            Stmt::SubsetDecl { .. }
                 | Stmt::AugmentClass { .. }
                 | Stmt::Package { .. }
                 | Stmt::TokenDecl { .. }
@@ -340,7 +363,32 @@ impl<'ast> Visit<'ast> for NamedApart<'_> {
             self.note(|word| stmt_names(stmt, word));
             return;
         }
+        // The methods, attribute defaults and rules of a class or role hold
+        // the bindings.
+        if let Stmt::ClassDecl { body, .. } | Stmt::RoleDecl { body, .. } = stmt {
+            for member in crate::ast::scope_members(body) {
+                if !matches!(
+                    member,
+                    Stmt::MethodDecl { .. }
+                        | Stmt::HasDecl { .. }
+                        | Stmt::TokenDecl { .. }
+                        | Stmt::RuleDecl { .. }
+                ) {
+                    self.note(|word| stmt_names(member, word));
+                }
+            }
+            return;
+        }
+        let outside = self.in_routine;
+        self.in_routine |= matches!(stmt, Stmt::SubDecl { .. });
         walk_stmt(self, stmt);
+        self.in_routine = outside;
+    }
+
+    fn visit_regex_node(&mut self, node: &'ast RegexNode) {
+        let outside = std::mem::replace(&mut self.in_regex, !self.in_routine);
+        walk_regex_node(self, node);
+        self.in_regex = outside;
     }
 
     fn visit_name(&mut self, s: &str, kind: NameKind) {

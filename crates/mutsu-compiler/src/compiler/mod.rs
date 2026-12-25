@@ -1406,6 +1406,9 @@ pub struct Compiler {
     /// The routines of this routine body its closures read as bindings
     /// though they are registered (`note_registered_lexsubs`).
     registered_lexsubs: Vec<Symbol>,
+    /// The routines the type body whose methods are being compiled declares
+    /// (`body_routine_names`).
+    type_body_routine_names: Vec<Symbol>,
     /// The lexical types (`my class`/`my role`) each active block scope of
     /// this compilation declares, as `(local_scopes depth, name)`; see
     /// `block_lexical_types.rs` (#17711).
@@ -2656,6 +2659,7 @@ impl Compiler {
             static_view_pending: Vec::new(),
             enclosing_lexsubs: Vec::new(),
             registered_lexsubs: Vec::new(),
+            type_body_routine_names: Vec::new(),
             block_lexical_type_decls: Vec::new(),
             block_lexical_subset_decls: Vec::new(),
             enclosing_lexical_types: Vec::new(),

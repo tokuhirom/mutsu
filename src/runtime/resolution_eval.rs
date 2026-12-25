@@ -95,6 +95,20 @@ impl Interpreter {
         }
     }
 
+    /// The routines of the scopes around a regex literal that the literal holds
+    /// bindings of (`regex_routines_key`): its code calls those.
+    // Cost: O(d + n), d = env depth, n = the length of the name list.
+    pub(super) fn carrier_regex_routines(&self, is_eval_unit: bool) -> Vec<Symbol> {
+        if is_eval_unit {
+            return Vec::new();
+        }
+        self.env()
+            .get_sym(Self::regex_routines_key())
+            .and_then(Value::as_str)
+            .map(|names| names.split(' ').filter(|n| !n.is_empty()).map(Symbol::intern).collect())
+            .unwrap_or_default()
+    }
+
     /// Regex code belongs to its literal's package even when matched in a
     /// different caller. Other unowned bodies retain their dynamic package;
     /// EVAL uses its explicit context rule.
@@ -308,6 +322,7 @@ impl Interpreter {
             // imported. A built-in operator's fallback evaluation sees no
             // operator candidates (`builtin_op_fallback_depth`).
             compiler.seed_lexical_import_chain(self.eval_lexical_import_chain());
+            compiler.seed_enclosing_lexsubs(self.carrier_regex_routines(is_eval_unit));
         }
         // ADR-0037 §2.3: only meaningful together with `is_routine == false`
         // — see the field's doc comment on `Compiler`.
@@ -557,6 +572,7 @@ impl Interpreter {
             } else {
                 Vec::new()
             },
+            regex_routines: self.carrier_regex_routines(is_eval_unit),
             distribution: package.distribution,
             eval_context_routine: if is_eval_unit {
                 self.eval.context_routine
@@ -902,12 +918,21 @@ impl Interpreter {
                 // `restore_routine_registry` does (#13877): a module first
                 // `require`d inside this block keeps them (#22935).
                 let module_protos = self.module_protos_missing_from(&saved_proto_functions);
+                // And the `sub`s of the class bodies the block ran.
+                let added = self.routine_keys_missing_from(&saved_functions);
+                let class_body =
+                    self.class_body_routines_to_keep(&added, &saved_functions, &saved_proto_functions);
+                if !class_body.functions.is_empty() {
+                    crate::runtime::cow_table_mut(&mut saved_functions)
+                        .map_mut()
+                        .extend(class_body.functions);
+                }
                 {
                     let mut reg = self.types.routines_mut();
                     reg.functions = saved_functions;
                     reg.proto_subs_restore(saved_proto_subs);
                     reg.proto_functions = saved_proto_functions;
-                    for (key, def) in module_protos {
+                    for (key, def) in module_protos.into_iter().chain(class_body.protos) {
                         reg.proto_subs_insert(key.resolve());
                         reg.proto_functions_mut().insert(key, def);
                     }

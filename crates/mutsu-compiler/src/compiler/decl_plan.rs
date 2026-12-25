@@ -79,6 +79,9 @@ impl Compiler {
         mint_named_pair: bool,
     ) -> crate::opcode::CompiledDeclExpr {
         let mut chunk_compiler = self.new_decl_chunk_compiler();
+        // An attribute's default calls the routines of the scopes around the
+        // type through their bindings (`bind_attr_default_lexsubs` in the VM).
+        chunk_compiler.enclosing_lexsubs = self.lexsubs_for_methods();
         // ADR-0021 I2/I3: a bareword-keyed fat-arrow (or colonpair, same AST
         // shape) written directly as a declaration-time trait/role argument
         // (`is foo(:bar(1))`, `role B does A[:a(1)]`) mints the named
@@ -744,6 +747,10 @@ impl Compiler {
                 } if name.starts_with('&') => Some(name.clone()),
                 _ => None,
             }));
+        let saved_routine_names = std::mem::replace(
+            &mut self.type_body_routine_names,
+            Self::body_routine_names(body),
+        );
         // The type body's own `Stmt::SetLine` markers are what tell each method
         // which line its `method` keyword sits on. The nested `method_compiler`
         // `compile_method_body` spins up is a bare `Compiler::new()` with no
@@ -871,7 +878,32 @@ impl Compiler {
         }
         self.class_body_static_code_vars = saved_static_code_vars;
         self.class_body_our_code_vars = saved_method_our_code_vars;
+        self.type_body_routine_names = saved_routine_names;
         keys
+    }
+
+    /// The names a type body binds a routine under (`sub f`, `my &f`,
+    /// `my method f`), which hide a routine of the scopes around the type.
+    // Cost: O(s), s = the body's top-level statements.
+    fn body_routine_names(body: &[Stmt]) -> Vec<Symbol> {
+        crate::ast::scope_members(body)
+            .filter_map(|s| match s {
+                Stmt::SubDecl { name, .. }
+                | Stmt::ProtoDecl {
+                    name,
+                    is_method: false,
+                    ..
+                }
+                | Stmt::MethodDecl {
+                    name, is_my: true, ..
+                }
+                | Stmt::MethodDecl {
+                    name, is_our: true, ..
+                } => Some(*name),
+                Stmt::VarDecl { name, .. } => name.strip_prefix('&').map(Symbol::intern),
+                _ => None,
+            })
+            .collect()
     }
 
     /// The code variables a type body declares `our` (`our &t`), by their
