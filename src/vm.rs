@@ -286,6 +286,7 @@ pub(crate) mod vm_call_state_guard;
 mod vm_caret_can_lane;
 mod vm_catch_dispatch;
 mod vm_clone_lane;
+mod vm_closure_capture_cell;
 mod vm_closure_dispatch;
 pub(crate) use vm_closure_dispatch::TopicArgSite;
 mod vm_closure_entry_bind;
