@@ -236,7 +236,9 @@ impl Interpreter {
     }
 
     /// A `[ ]` subscript with each object, alone or in a slice, read as its
-    /// `Int`, and an `Iterable` one as the list it iterates.
+    /// `Int`. That also holds for an `Iterable` one kept in a `$`, and whether
+    /// the subscript itself was written with a `$` is not known here: it is the
+    /// list it iterates only when it has no `Int`.
     // Cost: O(n), n = elements of a list subscript, plus the methods called;
     // else O(1).
     pub(crate) fn object_subscript(&mut self, index: Value) -> Result<Value, RuntimeError> {
@@ -247,7 +249,16 @@ impl Interpreter {
                 }
                 let read: Result<Vec<Value>, RuntimeError> = items
                     .iter()
-                    .map(|item| self.object_subscript(item.deref_container()))
+                    .map(|item| {
+                        let kept = item.is_container_ref();
+                        let item = item.deref_container();
+                        let item = if kept {
+                            item
+                        } else {
+                            self.elements_of_object(item)?
+                        };
+                        self.object_subscript(item)
+                    })
                     .collect();
                 Ok(Value::array(read?))
             }
@@ -255,17 +266,37 @@ impl Interpreter {
                 self.object_subscript(Value::array(items.to_vec()))
             }
             ValueView::Instance { .. } | ValueView::Mixin(..) if is_object(&index) => {
-                if let ValueView::Instance { attributes, .. } = index.view()
-                    && let Some(elements) =
-                        attributes.as_map().get(crate::symbol::wk::array_storage())
-                {
-                    let elements = crate::runtime::utils::value_to_list(elements);
-                    return self.object_subscript(Value::array(elements));
+                if !self.type_matches_value("Iterable", &index) {
+                    return self.number_of_object(&index, &["Int"]);
                 }
-                let index = self.iterable_instance_elements(index)?;
-                self.number_of_object(&index, &["Int"])
+                let has_int = match index.view() {
+                    ValueView::Instance { class_name, .. } => {
+                        self.has_user_method_memo(class_name, crate::sym!("Int"))
+                    }
+                    _ => false,
+                };
+                if has_int || self.type_matches_value("Cool", &index) {
+                    return self.call_reader(&index, "Int");
+                }
+                let elements = self.elements_of_object(index)?;
+                if is_object(&elements) {
+                    return Ok(elements);
+                }
+                self.object_subscript(elements)
             }
             _ => Ok(index),
         }
+    }
+
+    /// The list that an `Iterable` object, or one of a class made from `List`
+    /// or `Array`, iterates; any other value as it is.
+    // Cost: O(n), n = its elements.
+    fn elements_of_object(&mut self, value: Value) -> Result<Value, RuntimeError> {
+        if let ValueView::Instance { attributes, .. } = value.view()
+            && let Some(elements) = attributes.as_map().get(crate::symbol::wk::array_storage())
+        {
+            return Ok(Value::array(crate::runtime::utils::value_to_list(elements)));
+        }
+        self.iterable_instance_elements(value)
     }
 }
