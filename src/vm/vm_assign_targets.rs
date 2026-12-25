@@ -230,7 +230,7 @@ impl Interpreter {
 
 /// Whether both are the one Scalar container.
 // Cost: O(1).
-fn is_same_cell(a: &Value, b: &Value) -> bool {
+pub(super) fn is_same_cell(a: &Value, b: &Value) -> bool {
     match (a.view(), b.view()) {
         (ValueView::ContainerRef(a), ValueView::ContainerRef(b)) => crate::gc::Gc::ptr_eq(&a, &b),
         _ => false,
