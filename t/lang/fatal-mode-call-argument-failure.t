@@ -38,7 +38,7 @@ dies-ok { named_arg_failure() },
 # 3. Method-call variant.
 sub method_call_arg_failure() {
     use fatal;
-    class C { method f($a, $b) { "unreached" } }
+    my class C { method f($a, $b) { "unreached" } }
     C.new.f(1, "a".Int);
     return "unreached";
 }
@@ -48,7 +48,7 @@ dies-ok { method_call_arg_failure() },
 # 4. Dynamic method-call variant (`.$name(...)`).
 sub dynamic_method_call_arg_failure() {
     use fatal;
-    class C { method f($a, $b) { "unreached" } }
+    my class C { method f($a, $b) { "unreached" } }
     my $name = 'f';
     C.new."$name"(1, "a".Int);
     return "unreached";

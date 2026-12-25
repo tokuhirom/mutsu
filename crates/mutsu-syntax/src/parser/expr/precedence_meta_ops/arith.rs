@@ -249,6 +249,12 @@ pub fn additive_expr(input: &str) -> PResult<'_, Expr> {
             rest = new_rest;
             continue;
         }
+        if let Some(new_rest) =
+            super::infix_term::call_infix_run(r, &mut left, multiplicative_expr)?
+        {
+            rest = new_rest;
+            continue;
+        }
         // Try bracket infix at this level: [+], [*], etc.
         if let Some((meta, op, len)) = try_bracket_op_at_level(r, &OpPrecedence::Additive) {
             let r = &r[len..];

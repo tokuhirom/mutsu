@@ -28,9 +28,26 @@ impl Interpreter {
         f: impl FnOnce(&mut crate::value::ArrayData) -> R,
     ) -> Option<(R, Value)> {
         let cell = match self.env.get(name)?.view() {
-            ValueView::ContainerRef(cell) => Self::value_cell_of(&cell),
+            ValueView::ContainerRef(cell) => cell.clone(),
             _ => return None,
         };
+        Self::cell_array_mutate(&cell, |data, kind| {
+            if *kind == crate::value::ArrayKind::List {
+                *kind = crate::value::ArrayKind::Array;
+            }
+            f(data)
+        })
+    }
+
+    /// Apply `f` to the array at the end of `cell`'s alias chain, under the
+    /// stripes and the mutex of the cell that holds it. Returns `f`'s result
+    /// and the updated array, or `None` (nothing touched) when it is no array.
+    // Cost: O(c) plus the cost of `f`, c = cells chained in front of the array.
+    pub(crate) fn cell_array_mutate<R>(
+        cell: &crate::gc::Gc<crate::value::ContainerCell>,
+        f: impl FnOnce(&mut crate::value::ArrayData, &mut crate::value::ArrayKind) -> R,
+    ) -> Option<(R, Value)> {
+        let cell = Self::value_cell_of(cell);
         // The stripe lock excludes the other celled-container funnels, which
         // mutate through a pointer derived under the cell's mutex but no longer
         // hold it; the cell's own mutex excludes a reader cloning the array out.
@@ -40,11 +57,13 @@ impl Interpreter {
         let mut inner = cell
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let result = inner.with_array_mut(|arc, kind| {
-            if *kind == crate::value::ArrayKind::List {
-                *kind = crate::value::ArrayKind::Array;
-            }
-            // In place, not `Gc::make_mut`: the node is this variable's own
+        // An `@` name rebound to an itemized Array (`@b := $z`) shares the
+        // scalar's cell. The item stays: only the node inside it is written.
+        let mut unitemized = (!std::ptr::eq(inner.descalarize(), &*inner))
+            .then(|| inner.descalarize().clone());
+        let array = unitemized.as_mut().unwrap_or(&mut *inner);
+        let result = array.with_array_mut(|arc, kind| {
+            // In place, not `Gc::make_mut`: the node is the variable's own
             // container, and every holder of it (a worker's slot, a parameter
             // bound to it, a `for` source) must see the write. `make_mut`
             // copied a node another holder still referenced, so the write
@@ -56,9 +75,10 @@ impl Interpreter {
             // (`acquire_for_celled`) and so is the cell's mutex, so no other
             // thread mutates the node or walks it through a guarded reader,
             // and no `&`/`&mut` into it is live on this thread while `f` runs.
-            f(unsafe { crate::value::gc_contents_mut(arc) })
+            f(unsafe { crate::value::gc_contents_mut(arc) }, kind)
         })?;
-        Some((result, inner.clone()))
+        let updated = array.clone();
+        Some((result, updated))
     }
 
     /// Append `items` to (or, with `prepend`, insert them at the front of) the

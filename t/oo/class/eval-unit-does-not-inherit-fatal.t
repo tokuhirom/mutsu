@@ -61,7 +61,7 @@ is (try EVAL 'my $z is default(Failure.new); 1'), 1,
     use fatal;
     EVAL '1';
     my $threw = False;
-    { my $x = Failure.new; 1; CATCH { default { $threw = True } } }
+    { my $x = Failure.new; CATCH { default { $threw = True } } }
     ok $threw, 'the caller keeps its own `use fatal` after an EVAL returns';
 }
 {

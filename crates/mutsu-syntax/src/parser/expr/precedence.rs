@@ -43,9 +43,12 @@ pub(super) use custom_infix::{
     is_declared_custom_infix_word, parse_custom_infix_word, redeclared_core_infix,
     try_custom_infix_word,
 };
+pub(in crate::parser) use list_infix::top_list_infix;
 pub(in crate::parser) use operands::power_operand;
 pub(super) use operands::{loose_prefix_operand, multiplicative_operand};
-pub(super) use ternary::{conditional_mode, ternary, ternary_mode, ternary_no_assign};
+pub(super) use ternary::{
+    conditional_mode, conditional_no_assign, ternary, ternary_mode, ternary_no_assign,
+};
 // These take `pub(super)` types (ComparisonOp/FeedOp), so re-export at the same
 // visibility to avoid leaking a more-private type (private_interfaces).
 pub(super) use chain_cmp::{parse_comparison_op, parse_negated_meta_comparison_op};

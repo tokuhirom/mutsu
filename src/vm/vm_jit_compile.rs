@@ -200,15 +200,15 @@ pub(super) fn build(
     arms: &SiteArms,
     driver: Option<Driver>,
 ) -> Option<*const u8> {
-    build_tier(
-        code,
-        start,
-        end,
-        targets,
-        arms,
-        driver,
-        tier_for(end - start),
-    )
+    // Around a statement that a shim runs (`vm_jit_compound_step`) the code is
+    // mostly calls of shims, which the speed tier's optimizer cannot improve;
+    // the statement's own body compiles in its own right once it is hot.
+    let tier = if super::vm_jit_heat::runs_statements(code, start, end) {
+        super::vm_jit_engine::Tier::Fast
+    } else {
+        tier_for(end - start)
+    };
+    build_tier(code, start, end, targets, arms, driver, tier)
 }
 
 /// [`build`] in an explicit tier.
@@ -911,38 +911,32 @@ fn build_in(
                 b.ins().jump(block_at[&(*body_end as usize)], &[]);
                 open = false;
             }
-            OpCode::BlockLocalScope { body_end, .. } => {
+            op if let Some((body_end, shim)) = super::vm_jit_compound_step::compound_shim(op) => {
                 // The shim runs the body itself (SKIP: continue at
                 // `body_end`, a target registered by the scan); the body's
                 // own ops are unreachable here.
                 let opidx = b.ins().iconst(types::I32, i as i64);
-                let status = call_helper(
-                    &mut b,
-                    sigs.s_call,
-                    super::vm_jit_block_local_step::block_local_scope_step as *const () as usize,
-                    &[interp, codep, opidx, fnsp],
-                )?;
+                let status = call_helper(&mut b, sigs.s_call, shim, &[interp, codep, opidx, fnsp])?;
                 let skip = b.ins().icmp_imm_u(
                     cranelift_codegen::ir::condcodes::IntCC::Equal,
                     status,
                     super::vm_jit::JIT_STATUS_SKIP as i64,
                 );
                 let next = b.create_block();
-                let after = block_at[&(*body_end as usize)];
+                let after = block_at[&body_end];
                 b.ins().brif(skip, after, &[], next, &[]);
                 b.switch_to_block(next);
                 check_status(&mut b, status);
                 b.ins().jump(after, &[]);
                 open = false;
             }
-            OpCode::LexImportCall { .. } => {
+            OpCode::LexImportCall { .. } | OpCode::LexImportInfix { .. } => {
+                let shim = match op {
+                    OpCode::LexImportCall { .. } => helpers::lex_import_call as *const () as usize,
+                    _ => super::vm_jit_compound_step::lex_import_infix_step as *const () as usize,
+                };
                 let opidx = b.ins().iconst(types::I32, i as i64);
-                let status = call_helper(
-                    &mut b,
-                    sigs.s_call,
-                    helpers::lex_import_call as *const () as usize,
-                    &[interp, codep, opidx, fnsp],
-                )?;
+                let status = call_helper(&mut b, sigs.s_call, shim, &[interp, codep, opidx, fnsp])?;
                 // SKIP: the shim ran the op at i + 1 itself; continue at i + 2
                 // (a target registered by the pre-pass).
                 let skip = b.ins().icmp_imm_u(

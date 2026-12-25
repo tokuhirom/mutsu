@@ -142,8 +142,7 @@ fn spliced(args: &[Value], columns: bool) -> Option<Vec<Value>> {
             && matches!(arg.view(), ValueView::Hash(_))
             && !arg.hash_is_itemized()
     };
-    let is_slip =
-        |arg: &Value| !arg.is_lazy_match_value() && matches!(arg.view(), ValueView::Slip(_));
+    let is_slip = |arg: &Value| !arg.is_lazy_match_value() && names_slip(arg);
     if !args
         .iter()
         .any(|arg| is_slip(arg) || is_item(arg) || is_pairs(arg))
@@ -164,14 +163,24 @@ fn spliced(args: &[Value], columns: bool) -> Option<Vec<Value>> {
     Some(items)
 }
 
-/// One of several values: itself, and only a slip gives its own.
+/// Whether `arg` is a slip, or the container of a variable that holds one.
+// Cost: O(1).
+fn names_slip(arg: &Value) -> bool {
+    matches!(
+        arg.deref_container().descalarize().view(),
+        ValueView::Slip(_)
+    )
+}
+
+/// One of several values: itself, and only a slip gives its own, also one held
+/// in the container of the variable an argument names.
 // Cost: O(1), or O(s) for a slip of s items.
-fn push_value(arg: &Value, items: &mut Vec<Value>) {
+pub(crate) fn push_value(arg: &Value, items: &mut Vec<Value>) {
     if arg.is_lazy_match_value() {
         items.push(arg.clone());
         return;
     }
-    match arg.view() {
+    match arg.deref_container().descalarize().view() {
         ValueView::Slip(elems) => items.extend(elems.iter().cloned()),
         _ => items.push(arg.clone()),
     }

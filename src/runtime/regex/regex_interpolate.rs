@@ -319,14 +319,8 @@ impl Interpreter {
                 if let Some(declarator) = mutsu_syntax::regex_source_scan::regex_declarator(&rest)
                 {
                     let decl_start = i;
-                    while i < chars.len() {
-                        let c = chars[i];
-                        out.push(c);
-                        i += 1;
-                        if c == ';' {
-                            break;
-                        }
-                    }
+                    i = crate::regex_code_nested::decl_clause_end(&chars, i);
+                    out.extend(&chars[decl_start..i]);
                     if matches!(declarator, "my" | "let" | "our")
                     {
                         let decl: String = chars[decl_start..i].iter().collect();
@@ -833,40 +827,12 @@ fn value_to_raku_literal(value: &Value) -> Option<String> {
     }
 }
 
+/// The byte index of the `;` ending the declaration `text` starts in.
+// Cost: O(n), n = chars of `text`.
 pub(super) fn find_top_level_semicolon(text: &str) -> Option<usize> {
-    let mut paren = 0usize;
-    let mut bracket = 0usize;
-    let mut brace = 0usize;
-    let mut quote: Option<char> = None;
-    let mut escaped = false;
-    for (idx, ch) in text.char_indices() {
-        if let Some(q) = quote {
-            if escaped {
-                escaped = false;
-                continue;
-            }
-            if ch == '\\' {
-                escaped = true;
-                continue;
-            }
-            if ch == q {
-                quote = None;
-            }
-            continue;
-        }
-        match ch {
-            '\'' | '"' => quote = Some(ch),
-            '(' => paren += 1,
-            ')' => paren = paren.saturating_sub(1),
-            '[' => bracket += 1,
-            ']' => bracket = bracket.saturating_sub(1),
-            '{' => brace += 1,
-            '}' => brace = brace.saturating_sub(1),
-            ';' if paren == 0 && bracket == 0 && brace == 0 => return Some(idx),
-            _ => {}
-        }
-    }
-    None
+    let chars: Vec<char> = text.chars().collect();
+    let len = crate::regex_code_nested::decl_clause_len(&chars)?;
+    (chars[len - 1] == ';').then(|| chars[..len - 1].iter().map(|c| c.len_utf8()).sum())
 }
 
 /// The byte index of the `}` closing the code block whose `{` is at byte

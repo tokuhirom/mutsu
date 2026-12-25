@@ -11,8 +11,7 @@ pub(super) fn check_unicode_property(name: &str, c: char) -> bool {
         let args = &name[open + 1..name.len() - 1];
         return check_unicode_property_with_args(prop, args, c);
     }
-    // Handle Unicode block properties (InXxx) separately: `\p{..}` has no
-    // Block classes.
+    // Handle Unicode block properties (InXxx) separately.
     if let Some(block_name) = name.strip_prefix("In")
         && let Some((start, end)) = unicode_block_range(block_name)
     {
@@ -25,22 +24,9 @@ pub(super) fn check_unicode_property(name: &str, c: char) -> bool {
     {
         let prop = &name[..open];
         let value = &name[open + 1..close];
-        let full_prop = match prop {
-            "sc" => format!("Script={}", value),
-            "gc" => format!("General_Category={}", value),
-            _ => format!("{}={}", prop, value),
-        };
-        let via_class = in_property_class(&full_prop, c);
-        // `\p{..}` only knows a handful of value-typed properties
-        // (General_Category, Script, Script_Extensions). For everything else
-        // (Line_Break, Word_Break, Bidi_Class, East_Asian_Width, Joining_Type,
-        // ...) the class does not resolve; fall back to the uniprop matcher.
-        return match via_class {
-            Some(matched) => matched,
-            None => crate::builtins::uniprop::unimatch(c, value, Some(prop)),
-        };
+        return crate::builtins::uniprop::unimatch(c, value, Some(prop));
     }
-    in_property_class(name, c).unwrap_or(false)
+    in_property_class(name, c)
 }
 
 /// Check a Unicode property with arguments, e.g. NumericValue(0 ^..^ 1) or name(/:s LATIN SMALL/).

@@ -84,7 +84,7 @@ impl Interpreter {
                 }
             }
             RegexAtom::ClosureInterpolation { code, body } => {
-                self.regex_closure_interp_atom(code, body.as_ref(), chars, pos, caps)
+                self.regex_closure_interp_atom(code, body.as_ref(), chars, pos, caps, ignore_case)
             }
             RegexAtom::RecurseSelf(source) => self
                 .regex_match_recurse_self(source, chars, pos, pkg)

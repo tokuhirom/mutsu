@@ -46,7 +46,7 @@ impl LoopBodyEntry {
             state: if interpreted {
                 EntryState::Interpreted
             } else {
-                EntryState::Unknown(crate::vm::vm_jit::jit_threshold().saturating_add(8))
+                EntryState::Unknown(crate::vm::vm_jit_heat::statement_threshold().saturating_add(8))
             },
         }
     }
