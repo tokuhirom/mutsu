@@ -17296,7 +17296,7 @@ pub struct IndexArgRefMark {
 impl OpCode {
     /// The callee of an op that asks a callee's signature about one argument.
     // Cost: O(1).
-    fn rw_arg_callee_mut(&mut self) -> Option<&mut RwArgCallee> {
+    pub fn rw_arg_callee_mut(&mut self) -> Option<&mut RwArgCallee> {
         match self {
             OpCode::MarkRwArgRefContextCallee(mark) | OpCode::RwArgCalleeBindsContainer(mark) => {
                 Some(&mut mark.callee)
