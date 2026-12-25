@@ -158,10 +158,7 @@ impl Interpreter {
         {
             return None;
         }
-        let peek = target.as_instance()?;
-        if super::vm_method_call_attrs::CallAttrs::Cell(&peek.attributes).has_alias_meta() {
-            return None;
-        }
+        target.as_instance()?;
         // The callee's own `use fatal` state, as the replay sets it.
         let fatal = plan
             .def

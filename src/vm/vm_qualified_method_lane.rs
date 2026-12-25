@@ -239,7 +239,7 @@ impl Interpreter {
             return Err((target, args));
         };
         let (class_sym, attrs) = (peek.class_name, peek.attributes.clone());
-        if !self.method_call_plan_admits(plan, Some(&attrs), &mut args) {
+        if !self.method_call_plan_admits(plan, &mut args) {
             return Err((target, args));
         }
         let mut lean_args = None;

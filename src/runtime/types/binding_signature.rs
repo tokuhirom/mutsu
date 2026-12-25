@@ -5214,6 +5214,7 @@ fn parameter_binding_error(
     let mut err = RuntimeError::new(message);
     let mut ex_attrs = std::collections::HashMap::new();
     ex_attrs.insert("message".to_string(), Value::str(err.message.to_string()));
+    ex_attrs.insert("symbol".to_string(), Value::str(param_display_name(pd)));
     let exception =
         Value::make_instance(crate::sym!("X::TypeCheck::Binding::Parameter"), ex_attrs);
     err.exception = Some(Box::new(exception));

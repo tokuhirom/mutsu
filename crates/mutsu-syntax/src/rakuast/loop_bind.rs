@@ -18,6 +18,11 @@ pub fn loop_pointy_clause(
     is_until: bool,
     label: Option<String>,
 ) -> Result<Stmt, ParseFailure> {
+    // The compiler binds a placeholder that is only read to the condition.
+    let defs = defs.filter(|defs| match defs.as_slice() {
+        [def] => !def.name.starts_with('^') || writes_readonly_param(def, &body),
+        _ => true,
+    });
     // `while COND -> $a, $b? { }`: the block is called with the condition
     // value alone, and its own signature binds it.
     // So is a block that writes its read-only parameter: the binder refuses that.
