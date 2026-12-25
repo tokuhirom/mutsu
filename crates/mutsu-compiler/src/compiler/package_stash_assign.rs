@@ -30,6 +30,7 @@ impl Compiler {
         if let Expr::Literal(lit) = index
             && let Some(key) = lit.as_str()
             && !key.starts_with('&')
+            && !crate::qualified::is_literal_stash_key(key)
         {
             // A literal bare-symbol bind (`Pkg::<a> := v`) installs the stash
             // entry `a` itself, a term, exactly as the runtime-key form

@@ -59,6 +59,10 @@ impl Compiler {
         if is_bind && self.compile_stash_var_bind(name, expr) {
             return;
         }
+        if let Some(store) = super::pseudo_stash_store::dynamic_name_store(name, expr, is_bind) {
+            self.compile_expr(&store);
+            return;
+        }
         if is_bind {
             let scalar_target = !name.starts_with(['@', '%', '&']);
             // As in the statement form: parentheses change nothing, and a

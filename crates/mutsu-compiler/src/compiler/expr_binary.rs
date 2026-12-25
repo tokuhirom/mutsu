@@ -833,6 +833,12 @@ impl Compiler {
         // through the container-producing primitive while it still grew the
         // array eagerly would have extended the array at pair-construction
         // time for every out-of-range index.
+        if takes_container && Self::is_outer_entry(right) {
+            self.compile_expr(left);
+            self.compile_outer_entry_cell(right);
+            self.emit_make_pair(mint_named_pair, false);
+            return;
+        }
         if takes_container && matches!(right, Expr::Index { .. }) {
             self.compile_expr(left);
             let saved_av = self.scalar_bind_autovivify;
@@ -860,7 +866,7 @@ impl Compiler {
                 let is_bareword = matches!(left, Expr::BareWord(_));
                 if let Some(name) = var_name {
                     self.compile_expr(left);
-                    let tuple = self.compile_mixin_rhs(right);
+                    let tuple = self.compile_mixin_rhs(right, true);
                     let slot = self.local_map.get(&name).copied();
                     let name_idx = self.code.add_constant(Value::str(name));
                     self.code.emit(OpCode::DoesVar {
@@ -896,10 +902,10 @@ impl Compiler {
             // R(v)`); the `does`+variable path above does the same.
             let opcode = match opcode {
                 OpCode::ButMixin { .. } => OpCode::ButMixin {
-                    tuple: self.compile_mixin_rhs(right),
+                    tuple: self.compile_mixin_rhs(right, false),
                 },
                 OpCode::Does { .. } => OpCode::Does {
-                    tuple: self.compile_mixin_rhs(right),
+                    tuple: self.compile_mixin_rhs(right, true),
                 },
                 other => {
                     self.compile_expr(right);

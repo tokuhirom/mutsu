@@ -4204,8 +4204,17 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(p*|n|), p = packages on the bare-name search path, n = the name.
-            OpCode::JumpIfNotRole(name_idx, target) => {
-                match self.mixin_role_or_enum(code.const_sym(*name_idx))? {
+            OpCode::JumpIfNotRole(name_idx, target, enums) => {
+                let name = code.const_sym(*name_idx);
+                let role = if *enums {
+                    self.mixin_role_or_enum(name)?
+                } else if self.resolve_enum_type_key(name.as_str()).is_some() {
+                    // An enum composed before is registered as a role too.
+                    None
+                } else {
+                    self.mixin_role_sym(name)
+                };
+                match role {
                     Some(role) => {
                         self.stack.push(Value::package(role));
                         *ip += 1;
@@ -8474,6 +8483,30 @@ impl Interpreter {
                 self.stack.push(val.into_deref());
                 *ip += 1;
             }
+            // Cost: O(s + c), s = caller frames searched, c = live call frames.
+            OpCode::CallerVarCell {
+                name_idx,
+                depth,
+                outward,
+            } => {
+                let name = crate::vm::vm_value_helpers::const_str(code, *name_idx);
+                let depth = if *depth == crate::opcode::CLIENT_CALLER_DEPTH {
+                    self.client_frame_depth()
+                } else {
+                    *depth as usize
+                };
+                // `Nil` and the Failure of a variable that is not dynamic are
+                // no variable's value.
+                let read = self.stack.last().is_some_and(|value| {
+                    !value.is_nil() && crate::vm::vm_var_ops::throw_if_failure(value).is_ok()
+                });
+                if read && let Some(cell) = loan_env!(self, caller_var_cell(name, depth, *outward))
+                {
+                    self.stack.pop();
+                    self.stack.push(cell);
+                }
+                *ip += 1;
+            }
             // Cost: O(1).
             OpCode::SetCallerVar {
                 name_idx,
@@ -8837,7 +8870,7 @@ impl Interpreter {
                 is_temp,
                 slot,
             } => {
-                self.exec_let_save_op(code, *name_idx, *is_temp, *slot);
+                self.exec_let_save_op(code, *name_idx, *is_temp, *slot)?;
                 *ip += 1;
             }
             // Cost: O(1) for one key; O(k) for a slice, k = its keys.

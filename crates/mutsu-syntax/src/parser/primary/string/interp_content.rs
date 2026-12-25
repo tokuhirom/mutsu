@@ -67,8 +67,8 @@ pub fn interpolate_string_content_with_modes(
         if interpolate_closures
             && rest.starts_with('{')
             && let Some((after, inner)) = parse_braced_interpolation(rest)
-            && let Some(expr) = parse_closure_part(inner.trim())
         {
+            let expr = parse_closure_part(inner.trim())?;
             if !current.is_empty() {
                 parts.push(Expr::Literal(literal_str(std::mem::take(&mut current))));
             }
@@ -91,10 +91,14 @@ pub fn interpolate_string_content_with_modes(
 /// A `{ … }` closure part of a `qq`-interpolated body (a heredoc, `qq{…}`, a
 /// `qq:to`, an `s///` replacement): the same scope-isolated `DoStmt(Block(…))`
 /// the `"…"` parser builds, so it is its own Raku call frame (`callframe(0)`
-/// in it is the `Block`) and its placeholders belong to it. `None` when the
-/// body does not parse, in which case the caller keeps the `{` literal.
-pub(in crate::parser::primary) fn parse_closure_part(inner: &str) -> Option<Expr> {
-    parse_interpolation_block(inner).ok().flatten()
+/// in it is the `Block`) and its placeholders belong to it. A body that does
+/// not parse is the compile error of the quote. It has no position: `inner` may
+/// be a copy (an unescaped or dedented body).
+pub(in crate::parser::primary) fn parse_closure_part(inner: &str) -> Result<Expr, PError> {
+    parse_interpolation_block(inner).map_err(|mut error| {
+        error.remaining_len = None;
+        error
+    })
 }
 
 /// Parse the body of a `"…{ … }…"` interpolation block into the scope-isolated
@@ -105,30 +109,33 @@ pub(in crate::parser::primary) fn parse_closure_part(inner: &str) -> Option<Expr
 /// into the enclosing routine.
 pub(in crate::parser::primary) fn parse_interpolation_block(
     block_src: &str,
-) -> Result<Option<Expr>, PError> {
+) -> Result<Expr, PError> {
     crate::parser::stmt::simple::push_scope();
     let stmts = parse_interpolation_block_stmts(block_src);
     crate::parser::stmt::simple::pop_scope();
-    stmts.map(|stmts| stmts.map(|stmts| Expr::DoStmt(Box::new(crate::ast::Stmt::Block(stmts)))))
+    stmts.map(|stmts| Expr::DoStmt(Box::new(crate::ast::Stmt::Block(stmts))))
 }
 
 /// [`parse_interpolation_block`]'s body, with the block's scope already pushed.
-fn parse_interpolation_block_stmts(
-    block_src: &str,
-) -> Result<Option<Vec<crate::ast::Stmt>>, PError> {
-    let mut stmts = match crate::parser::stmt::stmt_list_pub(block_src) {
-        Ok((sr, stmts)) if sr.trim().is_empty() => stmts,
+fn parse_interpolation_block_stmts(block_src: &str) -> Result<Vec<crate::ast::Stmt>, PError> {
+    let listed = match crate::parser::stmt::stmt_list_pub(block_src) {
+        Ok((sr, stmts)) if sr.trim().is_empty() => Ok(stmts),
+        Ok((sr, _)) => Err(PError::expected_at("statement", sr)),
         Err(error) if error.is_fatal() => return Err(error),
-        _ => match expression(block_src) {
+        Err(error) => Err(error),
+    };
+    let mut stmts = match listed {
+        Ok(stmts) => stmts,
+        Err(failure) => match expression(block_src) {
             Ok((expr_rest, expr)) if expr_rest.trim().is_empty() => {
                 vec![crate::ast::Stmt::Expr(expr)]
             }
             Err(error) if error.is_fatal() => return Err(error),
-            _ => return Ok(None),
+            _ => return Err(crate::parser::refused_part(block_src, failure)),
         },
     };
     crate::parser::stmt::simple::prepend_anon_state_decls(&mut stmts);
-    Ok(Some(stmts))
+    Ok(stmts)
 }
 
 /// The byte offset in `rest` (which starts at the `{` of a `"…{ … }…"`

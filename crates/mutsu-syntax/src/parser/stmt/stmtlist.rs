@@ -334,6 +334,18 @@ pub fn stmt_list_with_mode(
     stmt_list_inner(input, allow_mainline_capture, emit_setline, suppressed)
 }
 
+/// The error of a statement list that meets a closing bracket it did not open:
+/// at the unit's top level nothing did, and a block ends without its `}`.
+// Cost: O(1).
+fn stray_closer(at: &str, mainline: bool) -> PError {
+    let message = if mainline {
+        crate::parser::parse_result::UNEXPECTED_CLOSER
+    } else {
+        MISSING_BLOCK
+    };
+    PError::expected_at(message, at)
+}
+
 fn stmt_list_inner(
     input: &str,
     allow_mainline_capture: bool,
@@ -402,6 +414,10 @@ fn stmt_list_inner(
                 trace::end_of_list(r);
             }
             return Ok((r, with_merged(merged_lexicals, stmts)));
+        }
+        // No statement starts with another bracket's closer.
+        if r.starts_with([')', ']']) {
+            return Err(stray_closer(r, allow_mainline_capture));
         }
         // VCS conflict markers (`<<<<<<<` ... `=======` ... `>>>>>>>`): record the
         // opening-marker line and skip the whole block, so the surrounding code
@@ -896,6 +912,9 @@ fn stmt_list_inner(
                         .contains(super::statement_boundary::LINE_ENDS)
                     && !has_statement_separator(r)
                 {
+                    if r_ws.starts_with([')', ']']) {
+                        return Err(stray_closer(r_ws, allow_mainline_capture));
+                    }
                     stmt_list_inner(r_ws, false, false, true)?;
                     return Err(PError::fatal_at(
                         "Confused. Two terms in a row".to_string(),

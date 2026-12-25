@@ -907,7 +907,7 @@ impl Interpreter {
                 .map(|(_, a)| deref_arg(a).clone())
                 .collect();
             self.env_mut()
-                .insert("@_".to_string(), Value::array(plain_args));
+                .insert("@_".to_string(), Value::real_array(plain_args));
         }
 
         // Seed the remaining (non-param) locals by reading through to the
