@@ -17,7 +17,7 @@ pub(super) fn view_node(
     tree: &RegexTree,
     placement: (Option<&str>, Option<&str>),
     param_defs: &[ParamDef],
-    export_trait: Option<Item>,
+    traits: Vec<Item>,
 ) -> Result<RakuAstNode, ParseFailure> {
     let _underscore_scope = super::underscore_bindings::Scope::parameters(param_defs);
     with_body(
@@ -27,8 +27,68 @@ pub(super) fn view_node(
         placement,
         param_defs,
         regex_node(names, &tree.body)?,
-        export_trait.into_iter().collect(),
+        traits,
     )
+}
+
+/// The `is` traits of a named regex. The parser keeps its own traits apart from
+/// `is export`, and an argument by its value, so an `is export` renders last and
+/// `is foo<x>` renders as `is foo("x")`.
+// Cost: O(t + a), t = traits and tags, a = size of the arguments.
+pub(super) fn traits(
+    names: &NameScope,
+    custom: &[(String, Option<Expr>)],
+    is_export: bool,
+    export_tags: &[String],
+) -> Result<Vec<Item>, ParseFailure> {
+    use crate::ast::routine_trait::{RoutineTrait, TraitArgument};
+    let mut traits = Vec::with_capacity(custom.len() + 1);
+    for (name, argument) in custom.iter().filter(|(name, _)| !name.starts_with("__")) {
+        let (name, argument) = match super::routine_traits::deprecated_message(name) {
+            Some(message) if !message.is_empty() => (
+                "DEPRECATED",
+                Some(Expr::Literal(crate::ast::Literal::str(message.to_string()))),
+            ),
+            Some(_) => ("DEPRECATED", argument.clone()),
+            None => (name.as_str(), argument.clone()),
+        };
+        let written = RoutineTrait::Is {
+            name: name.to_string(),
+            argument: argument.map(TraitArgument::Parentheses),
+        };
+        let node = super::routine_source::trait_node(names, &written)?;
+        traits.push(Item::rakuast(Box::new(node)));
+    }
+    traits.extend(super::package_header::export_trait_value(
+        is_export || !export_tags.is_empty(),
+        export_tags,
+    ));
+    Ok(traits)
+}
+
+/// The traits of a declaration node whose `is export` is already taken off, as
+/// the parser keeps them.
+// Cost: O(t + a), t = traits, a = size of the arguments.
+pub(super) fn lower_traits(
+    names: &NameScope,
+    node: &RakuAstNode,
+) -> Result<Vec<(String, Option<Expr>)>, ParseFailure> {
+    let unsupported = || super::lower::unsupported(node);
+    let Some(field) = node.fields.iter().find(|f| f.name == Some("traits")) else {
+        return Ok(Vec::new());
+    };
+    let RakuAstFieldValue::List(items) = &field.value else {
+        return Err(unsupported());
+    };
+    items
+        .iter()
+        .map(|item| match item.view() {
+            crate::rakuast::ItemView::RakuAst(t) if t.class == RakuAstClass::TraitIs => {
+                super::routine_traits::lower_custom(names, node, t)?.ok_or_else(unsupported)
+            }
+            _ => Err(unsupported()),
+        })
+        .collect()
 }
 
 /// [`view_node`] over an already converted body (the `{*}` of a proto).

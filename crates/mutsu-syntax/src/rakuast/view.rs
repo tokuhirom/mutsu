@@ -147,7 +147,7 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
             is_our,
             is_export,
             export_tags,
-            ..
+            custom_traits,
         } => {
             super::regex_declaration::check_params(params, param_defs)?;
             let scope = super::regex_declaration::scope(*is_my, *is_our)?;
@@ -168,10 +168,7 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
                 tree,
                 (scope, multi.then_some("multi")),
                 param_defs,
-                super::package_header::export_trait_value(
-                    *is_export || !export_tags.is_empty(),
-                    export_tags,
-                ),
+                super::regex_declaration::traits(names, custom_traits, *is_export, export_tags)?,
             )?;
             super::regex_declaration::retain_source(&mut declaration, body);
             Ok(Some(statement_expression(declaration)))
@@ -221,7 +218,7 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
             export_tags,
             is_my,
             is_our,
-            ..
+            custom_traits,
         } => {
             super::regex_declaration::check_params(params, param_defs)?;
             let scope = super::regex_declaration::scope(*is_my, *is_our)?;
@@ -235,10 +232,7 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
                 tree,
                 (scope, multi.then_some("multi")),
                 param_defs,
-                super::package_header::export_trait_value(
-                    *is_export || !export_tags.is_empty(),
-                    export_tags,
-                ),
+                super::regex_declaration::traits(names, custom_traits, *is_export, export_tags)?,
             )?;
             super::regex_declaration::retain_source(&mut declaration, body);
             Ok(Some(statement_expression(declaration)))
