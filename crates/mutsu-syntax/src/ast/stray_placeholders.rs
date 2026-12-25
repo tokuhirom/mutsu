@@ -541,6 +541,22 @@ mod tests {
         assert_eq!(stray("if [1] -> @_ { @_ }; -> { @_ }"), pointy);
     }
 
+    /// The first stray placeholder of the unit as it was written.
+    fn written(src: &str) -> Option<StrayPlaceholder> {
+        let unit = crate::parser::parse_program_unfinalized(src).expect("parse");
+        find_stray_placeholder(&unit.0)
+    }
+
+    #[test]
+    fn every_written_block_with_a_signature_is_looked_at() {
+        let pointy = Some(StrayPlaceholder::Signature("@_".to_string()));
+        assert_eq!(written("given 1 -> $x { @_ }"), pointy);
+        assert_eq!(written("without 1 -> $x { @_ }"), pointy);
+        assert_eq!(written("if 1 { } else -> $x { @_ }"), pointy);
+        assert_eq!(written("while [1] -> @_ { do { @_ } }"), None);
+        assert_eq!(written("sub f { while @_ -> $x { @_ } }"), None);
+    }
+
     #[test]
     fn a_method_takes_no_placeholder() {
         let method = |ph: &str| {
