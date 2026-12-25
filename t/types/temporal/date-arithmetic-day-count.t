@@ -4,7 +4,7 @@ use Test;
 # except beside a plain Int, and an object that merely had a `year`, a `month`
 # and a `day` was taken for a `Date`.
 
-plan 73;
+plan 82;
 
 my $d = Date.new("2026-01-31");
 my $t = DateTime.new("2026-01-31T00:00:00Z");
@@ -123,3 +123,22 @@ class NotedTime is DateTime { has $.note = "a" }
 is Noted.new("2026-01-31").clone(:note<b>).note, "b", 'Date.clone overrides one';
 is NotedTime.new("2026-01-31T00:00:00Z").clone(:note<b>).note, "b", 'and DateTime.clone';
 is Noted.new("2026-01-31", :note<c>).succ.note, "c", 'succ keeps them';
+
+# An operand a closure returned (Cro::HTTP's session store).
+{
+    my $moment = Instant.from-posix(10);
+    my $length = Duration.new(3);
+    my $day = Date.new(2024, 1, 1);
+    my &moment = { $moment };
+    my &length = { $length };
+    my &day = { $day };
+    isa-ok moment() + $length, Instant, 'an Instant out of a closure plus a Duration';
+    isa-ok $length + moment(), Instant, 'on the right';
+    isa-ok moment() - length(), Instant, 'minus';
+    isa-ok moment() - moment(), Duration, 'two of them';
+    isa-ok length() + length(), Duration, 'two Durations';
+    isa-ok length() % 2, Duration, '% of one';
+    isa-ok -length(), Duration, 'prefix -';
+    is day() + 1, '2024-01-02', 'a Date';
+    is day() - day(), 0, 'two Dates';
+}
