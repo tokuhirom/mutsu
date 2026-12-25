@@ -4219,7 +4219,7 @@ pub mod outer_topic;
 pub mod package_header;
 pub mod parsed;
 mod placeholder_kind;
-pub(crate) mod placeholder_names;
+pub mod placeholder_names;
 pub mod placeholders;
 pub mod prefix_phaser_decls;
 pub mod react_close;

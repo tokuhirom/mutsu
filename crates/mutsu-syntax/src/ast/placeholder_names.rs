@@ -52,6 +52,34 @@ fn bind(plain: String, sigil: &str, spelled: &str) -> Stmt {
     bind_decl::expand(var_decl(plain, placeholder, marks, bind))
 }
 
+/// The statement of `body` that declares `plain`, the plain name of the
+/// placeholder `param`, other than the one [`bind_plain_names`] adds.
+// Cost: O(n), n = statements of `body`'s own scope.
+pub fn plain_name_declaration(body: &[Stmt], param: &str, plain: &str) -> Option<usize> {
+    let spelled = param.trim_start_matches(['@', '%', '&']);
+    // `$^a` gets no declaration of its own.
+    let bound = !param.starts_with('^');
+    let is_added = |stmt: &Stmt| {
+        let decl = match stmt {
+            super::sequence!(group) => group.first(),
+            _ => Some(stmt),
+        };
+        matches!(
+            decl,
+            Some(Stmt::VarDecl {
+                expr: Expr::ArrayVar(source)
+                    | Expr::HashVar(source)
+                    | Expr::CodeVar(source)
+                    | Expr::Var(source),
+                ..
+            }) if source == spelled
+        )
+    };
+    body.iter().position(|stmt| {
+        super::has_var_decl(std::slice::from_ref(stmt), plain) && !(bound && is_added(stmt))
+    })
+}
+
 /// [`bind_plain_names`] for the block or routine `expr` is.
 // Cost: O(p * n), n = size of the body, p = its placeholders.
 pub(super) fn bind_in_expr(expr: &mut Expr) {

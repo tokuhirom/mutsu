@@ -184,10 +184,10 @@ impl Interpreter {
             let inner = value.clone();
             return self.call_method_with_values_unviewed(inner, method, args);
         }
-        // A count that is no `Real` (`.head("2")`, `.head(1i)`).
+        // A count that is no `Real` (`.head("2")`, `.head(1i)`, `.head($object)`).
         if !args.is_empty()
             && let method_sym = Symbol::intern(method)
-            && !matches!(self.method_counts(&target, method_sym, &args), Ok(None))
+            && super::count_argument::call_must_read(method_sym, &args)
             && !self.native_lever_a_user_override_sym(&target, method_sym)
             && let Some(read) =
                 self.method_counts(&target, method_sym, &args)?
@@ -1938,7 +1938,7 @@ impl Interpreter {
         let mut positional = Vec::new();
         let mut named = ValueMap::default();
         for item in items {
-            match item.view() {
+            match crate::builtins::methods_0arg::coercion::capture_element(&item).view() {
                 ValueView::Pair(k, v) => {
                     named.insert(k.clone(), v.clone());
                 }

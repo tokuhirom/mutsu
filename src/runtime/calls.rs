@@ -18,11 +18,14 @@ impl Interpreter {
                 .unwrap_or_default();
             let line = callsite_line.unwrap_or(self.cur_source_line);
             let kind = def.declarator.callable_type().unwrap_or("Sub");
+            // A sub declared in a routine or closure is of the package around
+            // that body, not of the body's own scope key (`P::&f/1`).
             let pkg = def.package.resolve();
+            let pkg = pkg.split("::&").next().unwrap_or(&pkg);
             super::deprecation::record_deprecation(
                 kind,
                 def.name.as_str(),
-                &pkg,
+                pkg,
                 msg,
                 &file,
                 line,
