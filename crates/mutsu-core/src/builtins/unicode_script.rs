@@ -37,7 +37,7 @@ use super::unicode_script_data as data;
 /// script the way `is_cclass` branches on a category, so the name is the whole
 /// interface.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, PartialOrd, Ord, Hash)]
-pub(crate) struct Script(u8);
+pub struct Script(u8);
 
 impl Script {
     /// The script's name, as `.uniprop('Script')` reports it.
@@ -45,7 +45,7 @@ impl Script {
     /// The last entry of [`data::SCRIPT_NAMES`] is `Unknown`, the fallthrough
     /// for a codepoint in no script -- which is what the ordered-regex probe
     /// returned when nothing matched.
-    pub(crate) fn as_str(self) -> &'static str {
+    pub fn as_str(self) -> &'static str {
         data::SCRIPT_NAMES
             .get(self.0 as usize)
             .copied()
@@ -54,7 +54,7 @@ impl Script {
 }
 
 /// The Script of `ch`.
-pub(crate) fn script(ch: char) -> Script {
+pub fn script(ch: char) -> Script {
     let cp = ch as u32;
     let code = if cp < 0x80 {
         data::ASCII_CATS[cp as usize]
@@ -72,7 +72,7 @@ pub(crate) fn script(ch: char) -> Script {
 }
 
 /// The Script name of `ch`.
-pub(crate) fn script_name(ch: char) -> &'static str {
+pub fn script_name(ch: char) -> &'static str {
     script(ch).as_str()
 }
 

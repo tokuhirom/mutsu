@@ -88,15 +88,11 @@ pub fn signature_smartmatch_with(
         if let (Some(sub1), Some(sub2)) = (&p1.sub_signature, &p2.sub_signature) {
             let sub_info1 = SigInfo {
                 params: sub1.clone(),
-                return_type: None,
-                param_defs: None,
-                binder: None,
+                ..SigInfo::default()
             };
             let sub_info2 = SigInfo {
                 params: sub2.clone(),
-                return_type: None,
-                param_defs: None,
-                binder: None,
+                ..SigInfo::default()
             };
             if !signature_smartmatch_with(&sub_info1, &sub_info2, user_type) {
                 return false;
@@ -186,15 +182,11 @@ pub fn signature_smartmatch_with(
             if let (Some(os1), Some(os2)) = (&p1.outer_sub_signature, &p2.outer_sub_signature) {
                 let sub_info1 = SigInfo {
                     params: os1.clone(),
-                    return_type: None,
-                    param_defs: None,
-                    binder: None,
+                    ..SigInfo::default()
                 };
                 let sub_info2 = SigInfo {
                     params: os2.clone(),
-                    return_type: None,
-                    param_defs: None,
-                    binder: None,
+                    ..SigInfo::default()
                 };
                 if !signature_smartmatch_with(&sub_info1, &sub_info2, user_type) {
                     return false;

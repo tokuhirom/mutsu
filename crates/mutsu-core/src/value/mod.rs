@@ -752,6 +752,7 @@ pub mod sig_elem_flags;
 pub mod signature;
 mod signature_eqv;
 mod signature_param_raku;
+mod signature_render;
 mod signature_smartmatch;
 pub mod split_lines;
 pub mod state_scope_reaper;
@@ -2464,6 +2465,17 @@ impl SubData {
         *self
             .source_file_sym_cache
             .get_or_init(|| self.source_file.as_deref().map(Symbol::intern))
+    }
+
+    /// Whether this is a routine or a block, as its signature's untyped
+    /// parameters tell (`Any` or `Mu`).
+    // Cost: O(1).
+    pub fn signature_home(&self) -> signature::SigHome {
+        if self.is_bare_block || self.compiled_code.as_ref().is_some_and(|cc| !cc.is_routine) {
+            signature::SigHome::Block
+        } else {
+            signature::SigHome::Routine
+        }
     }
 
     /// Whether calling this code object hands its return value back as a

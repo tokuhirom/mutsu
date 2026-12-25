@@ -1564,9 +1564,7 @@ pub(super) fn core_message(class_name: &str, attrs: &AttrMap) -> Option<String> 
                 .iter()
                 .map(
                     |signature| match crate::value::signature::extract_sig_info(signature) {
-                        Some(info) => {
-                            format!(":{}", crate::value::signature::signature_gist(&info))
-                        }
+                        Some(info) => crate::value::signature::signature_raku(&info, None),
                         None => crate::value::raku_repr::raku_value(signature),
                     },
                 )

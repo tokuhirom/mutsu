@@ -232,7 +232,8 @@ pub enum HandleSpec {
     Expr(Box<Expr>),
     /// Rename: expose `exposed` on the class, forwarding to `target` on the delegate.
     Rename { exposed: String, target: String },
-    /// Forward all methods defined in the given type (class or role name).
+    /// Forward every method the given type can do and the class itself does
+    /// not have (rakudo's `handles TypeObject`).
     Type(String),
     /// Forward all methods whose name matches the regex pattern.
     Regex(String),

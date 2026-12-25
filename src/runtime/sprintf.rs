@@ -108,7 +108,7 @@ fn format_sprintf_impl(fmt: &str, args: &[Value], z_mode: bool) -> String {
             }
             if pos > start && pos < len && bytes[pos] == b'$' {
                 let n: usize = fmt[start..pos].parse().unwrap_or(1);
-                positional_arg = Some(n - 1); // convert 1-based to 0-based
+                positional_arg = Some(n.wrapping_sub(1)); // convert 1-based to 0-based
                 pos += 1; // skip '$'
             } else {
                 pos = start; // reset, not a positional specifier

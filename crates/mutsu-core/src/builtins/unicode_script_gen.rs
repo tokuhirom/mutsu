@@ -8,12 +8,12 @@
 //! ```
 
 use super::unicode_script_data as data;
-#[path = "../../crates/mutsu-syntax/src/ucd/table_gen.rs"]
+#[path = "../../../mutsu-syntax/src/ucd/table_gen.rs"]
 mod tbl;
 use std::fmt::Write as _;
 
 /// Script names in the pinned UCD, sorted for stable compact codes.
-const UCD: &str = include_str!("../../crates/mutsu-syntax/src/ucd/data/Scripts-18.0.0.txt");
+const UCD: &str = include_str!("../../../mutsu-syntax/src/ucd/data/Scripts-18.0.0.txt");
 
 fn scripts() -> Vec<&'static str> {
     let mut names: Vec<_> = tbl::property_ranges(UCD)

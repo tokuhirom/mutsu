@@ -56,6 +56,8 @@ fn method_lvalue_assign_expr_with_intent(
     // `$obj.rw-accessor = * + 1` stores a WhateverCode rather than evaluating
     // `Whatever + 1` immediately.
     let value = force_positional_pairs(wrap_finished_expr(value));
+    // The receiver `(a => $x)` is an argument of the helper call, not a named one.
+    let target = force_positional_pairs(target);
     // `$(EXPR) = value` lowers `$(EXPR)` to `EXPR.item`, but the item
     // contextualizer is transparent as an lvalue: it names the same container as
     // `EXPR`. Assign straight through to `EXPR` (`$(@a[0]) = ...` writes `@a[0]`)
@@ -200,6 +202,7 @@ pub fn dynamic_method_lvalue_assign_expr(
     method_args: Vec<Expr>,
     value: Expr,
 ) -> Expr {
+    let target = force_positional_pairs(target);
     let value = match value {
         Expr::Unary {
             op: crate::token_kind::TokenKind::Pipe,

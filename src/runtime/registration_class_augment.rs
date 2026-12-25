@@ -3,7 +3,6 @@ use super::registration_class::{
 };
 use super::registration_class_body_method_forms::method_sub_form_params;
 use super::*;
-use crate::ast::HandleSpec;
 use crate::symbol::Symbol;
 use crate::value::ValueMap;
 
@@ -506,45 +505,23 @@ impl Interpreter {
                     if !decl.handles.is_empty() && self.types.registry().classes.contains_key(name) {
                         let owner = Symbol::intern(name);
                         let source_attr_marker = format!("&{}", resolved_method_name);
-                        let handles = self.expand_handle_specs(&decl.handles);
-                        for spec in &handles {
-                            match spec {
-                                HandleSpec::Name(target) => {
-                                    self.types.registry_mut().push_user_method(
-                                        owner,
-                                        Symbol::intern(target),
-                                        make_delegation_method(&source_attr_marker, target),
-                                    );
-                                }
-                                HandleSpec::Rename { exposed, target } => {
-                                    self.types.registry_mut().push_user_method(
-                                        owner,
-                                        Symbol::intern(exposed),
-                                        make_delegation_method(&source_attr_marker, target),
-                                    );
-                                }
-                                HandleSpec::Wildcard => {
-                                    if let Some(class_def) =
-                                        self.types.registry_mut().classes.get_mut(name)
-                                    {
-                                        class_def.wildcard_handles.push(source_attr_marker.clone());
-                                    }
-                                }
-                                HandleSpec::Regex(pattern) => {
-                                    if let Some(class_def) =
-                                        self.types.registry_mut().classes.get_mut(name)
-                                    {
-                                        class_def.wildcard_handles.push(format!(
-                                            "{}:regex:{}",
-                                            source_attr_marker, pattern
-                                        ));
-                                    }
-                                }
-                                HandleSpec::Type(_) => {}
-                                // Expression-backed specs are expanded before
-                                // this branch; ignore one left by a partial
-                                // declaration rather than panicking.
-                                HandleSpec::Expr(_) => {}
+                        let resolved =
+                            self.resolve_handle_specs_to_names(&decl.handles, &source_attr_marker);
+                        let mut registry = self.types.registry_mut();
+                        for handle in &resolved {
+                            if let ResolvedHandle::Method {
+                                exposed,
+                                target,
+                                attr_var,
+                            } = handle
+                            {
+                                registry.push_user_method(
+                                    owner,
+                                    Symbol::intern(exposed),
+                                    make_delegation_method(attr_var, target),
+                                );
+                            } else if let Some(class_def) = registry.classes.get_mut(name) {
+                                class_def.wildcard_handles.extend(handle.wildcard_entry());
                             }
                         }
                     }
@@ -602,17 +579,7 @@ impl Interpreter {
                         // registry below, there is no `ClassDef::methods`
                         // left for the shared helper to target.
                         for handle in &resolved {
-                            match handle {
-                                ResolvedHandle::Regex { attr_var, pattern } => {
-                                    class_def
-                                        .wildcard_handles
-                                        .push(format!("{}:regex:{}", attr_var, pattern));
-                                }
-                                ResolvedHandle::WildcardHandle(attr_var) => {
-                                    class_def.wildcard_handles.push(attr_var.clone());
-                                }
-                                ResolvedHandle::Method { .. } => {}
-                            }
+                            class_def.wildcard_handles.extend(handle.wildcard_entry());
                         }
                     }
                     if self.types.registry().classes.contains_key(name) {
