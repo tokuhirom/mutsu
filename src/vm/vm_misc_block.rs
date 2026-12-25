@@ -197,7 +197,7 @@ impl Interpreter {
         name_idx: u32,
         is_temp: bool,
         slot: Option<u32>,
-    ) {
+    ) -> Result<(), RuntimeError> {
         let name = crate::vm::vm_value_helpers::const_str(code, name_idx).to_string();
         // `temp $M::s` of a `my module M` saves the variable of that module,
         // which has a key of its own.
@@ -255,6 +255,15 @@ impl Interpreter {
                     .unwrap_or(Value::NIL),
             },
         };
+        if !name.starts_with(['@', '%', '&', '!', '.', '*', '$'])
+            && self.holds_no_container(&name, &old_val)
+        {
+            return Err(RuntimeError::localizer_no_container(if is_temp {
+                "temp"
+            } else {
+                "let"
+            }));
+        }
         // A boxed (shared-cell) scalar saves its INNER value, decoupled from the
         // cell: otherwise the snapshot would be the same Arc that the dynamic-scope
         // write mutates, so the restore would see the modified value, not the
@@ -277,12 +286,45 @@ impl Interpreter {
         // the element write after the restore, exactly as in raku. Only the
         // `@`/`%` container itself is snapshot as a fresh node. An element temp
         // saves just that element (`exec_let_save_elem_op`).
-        let save_val = if name.starts_with(['@', '%']) {
-            snapshot_container_for_temp(&old_val)
+        let (save_val, aggregate) = if name.starts_with(['@', '%']) {
+            (snapshot_container_for_temp(&old_val), Some(old_val))
         } else {
-            old_val
+            (old_val, None)
         };
-        self.control.let_saves_push(name, save_val, is_temp, slot);
+        self.control
+            .let_saves_push(name, save_val, is_temp, slot, aggregate);
+        Ok(())
+    }
+
+    /// Whether the scalar `name`, which holds `held`, is bound to a value, so
+    /// that `temp` / `let` has nothing to save. A read-only parameter is not:
+    /// the assignment refuses it.
+    // Cost: O(1).
+    fn holds_no_container(&self, name: &str, held: &Value) -> bool {
+        use crate::ast::ReadonlyKind;
+        if held.is_proxy_value() {
+            return false;
+        }
+        if let ValueView::ContainerRef(cell) = held.view() {
+            return matches!(
+                Self::binding_chain_readonly_kind(held),
+                Some(Some(kind)) if kind != ReadonlyKind::Alias
+            ) && !matches!(
+                cell.load().into_deref().view(),
+                ValueView::Array(..) | ValueView::Hash(_)
+            );
+        }
+        if matches!(held.view(), ValueView::Array(..) | ValueView::Hash(_)) {
+            return false;
+        }
+        if crate::ast::call_result::is_call_result_name(name) {
+            return true;
+        }
+        let name_sym = crate::symbol::Symbol::intern(name);
+        !matches!(
+            self.lexicals.readonly_kind_sym(name_sym),
+            None | Some(ReadonlyKind::Alias)
+        ) && !self.readonly_mark_is_a_callers(name, name_sym)
     }
 
     pub(super) fn exec_let_block_op(

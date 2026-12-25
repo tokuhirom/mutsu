@@ -2129,6 +2129,8 @@ impl Compiler {
                             Expr::Var(rhs) => self.scalar_var_is_bound_item(rhs),
                             _ => false,
                         },
+                        // A pointy parameter holds the topic as one item.
+                        Expr::Itemize(_) => true,
                         _ => false,
                     };
                     if !rhs_is_itemized_scalar {
@@ -2281,6 +2283,11 @@ impl Compiler {
                         if sigilless_bind_vardecl {
                             self.code.emit(OpCode::MarkSigillessBindSource);
                             self.sigilless_bind_verdicts += 1;
+                        }
+                        // `my $_` is a variable as any other: it holds a list
+                        // as one item, where the topic aliases its source.
+                        if name == "_" && !bind_vardecl && !is_constant {
+                            self.code.emit(OpCode::Itemize);
                         }
                         if our_dup {
                             self.code.emit(OpCode::Dup);
@@ -2603,6 +2610,14 @@ impl Compiler {
                     }
                 }
                 if matches!(op, AssignOp::Bind) && self.compile_stash_var_bind(name, expr) {
+                    self.code.emit(OpCode::Pop);
+                    return;
+                }
+                if matches!(op, AssignOp::Assign)
+                    && let Some(store) =
+                        super::pseudo_stash_store::dynamic_name_store(name, expr, false)
+                {
+                    self.compile_expr(&store);
                     self.code.emit(OpCode::Pop);
                     return;
                 }
@@ -3002,7 +3017,7 @@ impl Compiler {
                 is_bare_term: _,
             } => {
                 let (pre_stmts, loop_body, post_stmts) =
-                    self.expand_loop_phasers(body, label.as_deref(), false, &[]);
+                    self.expand_loop_phasers(body, label.as_deref(), false, &[], false);
                 for s in &pre_stmts {
                     self.compile_stmt(s);
                 }
@@ -3204,7 +3219,7 @@ impl Compiler {
                 ..
             } if !*repeat => {
                 let (pre_stmts, loop_body, post_stmts) =
-                    self.expand_loop_phasers(body, label.as_deref(), false, &[]);
+                    self.expand_loop_phasers(body, label.as_deref(), false, &[], false);
                 // Compile init statement (if any) before the loop opcode
                 if let Some(init_stmt) = init {
                     self.compile_stmt(init_stmt);
@@ -5654,11 +5669,6 @@ impl Compiler {
                 // that is already in scope. Emit the guard before the save (a no-op
                 // for non-dynamic names and for an already-declared dynamic).
                 self.maybe_emit_dynamic_var_check(name);
-                // A read-only variable refuses the new value (`temp $x = 3`).
-                if value.is_some() && name.starts_with(|c: char| c.is_alphabetic() || c == '_') {
-                    let name_idx = self.code.add_constant(Value::str(name.clone()));
-                    self.code.emit(OpCode::CheckReadOnly(name_idx));
-                }
                 // If undefine_first is set, assign Nil to the variable before saving.
                 // This makes LetSave capture the undefined state, so on scope exit
                 // the variable is restored to undefined (and its default value applies).
@@ -5686,6 +5696,10 @@ impl Compiler {
                     is_temp: *is_temp,
                     slot,
                 });
+                // A read-only variable refuses the new value (`temp $x = 3`).
+                if value.is_some() && name.starts_with(|c: char| c.is_alphabetic() || c == '_') {
+                    self.code.emit(OpCode::CheckReadOnly(name_idx));
+                }
                 // Compile the assignment if value is provided
                 if let Some(val_expr) = value {
                     self.compile_expr(val_expr);

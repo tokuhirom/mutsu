@@ -773,6 +773,16 @@ impl Interpreter {
             self.stack.push(name_val);
             return self.exec_index_assign_pseudo_stash_keyed_op(code, sigil_idx);
         }
+        // `DYNAMIC::{'$x'} = v`: a variable of whichever caller has it.
+        if sigil == "DYNAMIC::"
+            && name.starts_with(['$', '@', '%'])
+            && name.as_bytes().get(1) != Some(&b'*')
+        {
+            let value = self.stack.pop().unwrap_or(Value::NIL);
+            let stored = self.store_dynamic_stash_entry(code, &name, value)?;
+            self.stack.push(stored);
+            return Ok(());
+        }
         // `OUR::{$key} = v` and `DYNAMIC::{$key} = v`: the key carries the sigil.
         let by_symbol = !matches!(sigil.as_str(), "OUR::" | "DYNAMIC::");
         let (sigil, name) = match sigil.as_str() {

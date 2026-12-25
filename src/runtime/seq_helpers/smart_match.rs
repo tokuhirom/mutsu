@@ -1852,7 +1852,8 @@ impl Interpreter {
                 self.smart_match_inner(left, &n, err)
             }
             // `Numeric.ACCEPTS` compares numerically, so an object topic
-            // matches a number (or an enum value) through its own `.Numeric`
+            // matches a number (or an enum value) through its own `.Numeric`,
+            // a method or the accessor of an attribute
             // (`$message ~~ Error` with `method Numeric { $!level }`,
             // Lumberjack's Message).
             (
@@ -1863,7 +1864,9 @@ impl Interpreter {
                 | ValueView::FatRat(..)
                 | ValueView::Complex(..)
                 | ValueView::Enum { .. },
-            ) if self.has_user_method(class_name.as_str(), "Numeric") => {
+            ) if self.has_user_method(class_name.as_str(), "Numeric")
+                || self.types.has_public_accessor(class_name.as_str(), "Numeric") =>
+            {
                 match self.try_compiled_method_or_interpret(left.clone(), "Numeric", Vec::new()) {
                     Ok(n) if !matches!(n.view(), ValueView::Instance { .. }) => {
                         // `.Numeric` may hand back an enum value (Lumberjack's
@@ -2132,7 +2135,8 @@ impl Interpreter {
             // (`method Str { self }`, Red's symbolic columns), dies the
             // smartmatch, as `nqp::unbox_s` does in Rakudo.
             (ValueView::Instance { class_name, .. }, ValueView::Str(s))
-                if self.has_user_method(class_name.as_str(), "Str") =>
+                if self.has_user_method(class_name.as_str(), "Str")
+                    || self.types.has_public_accessor(class_name.as_str(), "Str") =>
             {
                 let s = s.clone();
                 match self

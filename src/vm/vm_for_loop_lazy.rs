@@ -164,7 +164,7 @@ impl Interpreter {
             // itemization in `vm_for_loop_body.rs` (the eager loop).
             let item = match param_name {
                 Some(name) if !name.starts_with(['@', '%', '&', '\\']) && !spec.do_writeback => {
-                    Self::itemize_scalar_store(name, item)
+                    Self::itemize_loop_param(name, item)
                 }
                 _ => item,
             };
@@ -372,7 +372,12 @@ impl Interpreter {
                             }
                             self.lexicals.restore_topic_readonly(saved_topic_readonly);
                             self.topic_state.restore_topic_source(saved_topic_source);
-                            self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
+                            self.restore_loop_topic(
+                                spec,
+                                saved_topic,
+                                saved_topic_local,
+                                chunk_mode,
+                            );
                             if let Some(entry) = saved_param {
                                 self.restore_saved_for_param(entry);
                             }
@@ -385,7 +390,12 @@ impl Interpreter {
                                 self.lexicals.unmark_readonly_sym(sym);
                             }
                             self.lexicals.restore_topic_readonly(saved_topic_readonly);
-                            self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
+                            self.restore_loop_topic(
+                                spec,
+                                saved_topic,
+                                saved_topic_local,
+                                chunk_mode,
+                            );
                             if let Some(entry) = saved_param {
                                 self.restore_saved_for_param(entry);
                             }
@@ -406,7 +416,7 @@ impl Interpreter {
         }
         self.lexicals.restore_topic_readonly(saved_topic_readonly);
         self.topic_state.restore_topic_source(saved_topic_source);
-        self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
+        self.restore_loop_topic(spec, saved_topic, saved_topic_local, chunk_mode);
         if let Some(entry) = saved_param {
             self.topic_state.for_param_restore_stack.push(entry);
         }
@@ -501,7 +511,7 @@ impl Interpreter {
             // itemization in `vm_for_loop_body.rs` (the eager loop).
             let item = match param_name.as_deref() {
                 Some(name) if !name.starts_with(['@', '%', '&', '\\']) && !spec.do_writeback => {
-                    Self::itemize_scalar_store(name, item)
+                    Self::itemize_loop_param(name, item)
                 }
                 _ => item,
             };
@@ -609,7 +619,7 @@ impl Interpreter {
                         {
                             self.lexicals.unmark_readonly(name);
                         }
-                        self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
+                        self.restore_loop_topic(spec, saved_topic, saved_topic_local, chunk_mode);
                         return Err(e);
                     }
                 }
@@ -626,7 +636,7 @@ impl Interpreter {
             self.lexicals.unmark_readonly(name);
         }
         self.topic_state.restore_topic_source(saved_topic_source);
-        self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
+        self.restore_loop_topic(spec, saved_topic, saved_topic_local, chunk_mode);
         if let Some(coll) = collected {
             self.stack.push(Value::array(coll));
         }

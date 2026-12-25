@@ -2,6 +2,14 @@ use super::*;
 use crate::opcode::compound_store_sites::CompoundStore;
 use crate::symbol::Symbol;
 
+/// Whether `expr`, the operand of `++` or `--`, selects several elements
+/// (`@a[*]`, `%h<a b>`): a List, which has no container to step.
+// Cost: O(1).
+pub(super) fn is_slice_step(expr: &Expr) -> bool {
+    matches!(expr, Expr::Index { index, .. }
+        if Compiler::index_expr_is_slice(index) || Compiler::for_index_is_slice(index))
+}
+
 impl Compiler {
     /// Compile postfix ++ on variable/index/method target.
     pub(super) fn compile_expr_postfix_inc(&mut self, expr: &Expr) {
@@ -60,6 +68,8 @@ impl Compiler {
             let slot = self.local_map.get(&var_name).copied();
             let name_idx = self.code.add_constant(Value::str(var_name));
             self.code.emit(OpCode::PostIncrement(name_idx, slot));
+        } else if is_slice_step(expr) {
+            self.compile_incdec_nomatch("postfix:<++>", expr);
         } else if let Expr::Index {
             target,
             index,
@@ -177,6 +187,8 @@ impl Compiler {
             let slot = self.local_map.get(&var_name).copied();
             let name_idx = self.code.add_constant(Value::str(var_name));
             self.code.emit(OpCode::PostDecrement(name_idx, slot));
+        } else if is_slice_step(expr) {
+            self.compile_incdec_nomatch("postfix:<-->", expr);
         } else if let Expr::Index {
             target,
             index,

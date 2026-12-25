@@ -112,6 +112,15 @@ pub fn parse_custom_compound_assign_op(input: &str) -> Option<(&str, String)> {
         ) {
             let rest = &input[end..];
             if let Some(rest) = rest.strip_prefix('=') {
+                // `$a leg= 1`: a comparison has no assignment form. The
+                // expression parser says so.
+                let comparison = matches!(
+                    name,
+                    "eq" | "ne" | "lt" | "le" | "gt" | "ge" | "eqv" | "before" | "after"
+                ) || matches!(name, "cmp" | "leg" | "coll" | "unicmp");
+                if comparison && !crate::parser::stmt::simple::is_user_defined_infix(name) {
+                    return None;
+                }
                 // `@a.values Zmax= 9`, `Xdiv=`: a metaoperator over an
                 // assignment, unless the whole word is a declared infix.
                 if !crate::parser::stmt::simple::is_user_defined_infix(name)

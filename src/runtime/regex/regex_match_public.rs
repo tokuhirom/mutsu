@@ -1,5 +1,4 @@
 use super::super::*;
-use super::regex_casefold::needs_casefold_expansion;
 use super::regex_prefilter::regex_scan_positions;
 use crate::core_ext::RegexCapturesRegexSpanFinishExt;
 
@@ -130,20 +129,6 @@ impl Interpreter {
         // stripped space so captured text derives from the original subject.
         if super::rx::ignoremark_strips_subject(parsed) {
             return self.regex_match_ignoremark_captures(parsed, &target, pkg);
-        }
-
-        // When :i (ignorecase) is set and there are characters with multi-char
-        // case folds (e.g., 'ß' -> 'ss', 'ﬁ' -> 'fi'), pre-process both text
-        // and pattern into case-folded form, match on folded forms, then map
-        // positions back to the original text.
-        //
-        // Important: matches must start and end at "fold boundaries" — positions
-        // in folded space that correspond to the start of an original character's
-        // fold expansion. This prevents false matches in the middle of a fold
-        // (e.g., matching 't' from the expansion of 'ﬆ' -> 'st').
-        let var_may_fold = |name: &str| self.interp_var_may_fold(name);
-        if parsed.ignore_case && needs_casefold_expansion(orig_chars, parsed, &var_may_fold) {
-            return self.regex_match_casefold_captures(parsed, &target, pkg);
         }
 
         let chars = orig_chars;

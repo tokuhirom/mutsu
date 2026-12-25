@@ -62,6 +62,15 @@ fn check_io_func_followed_by_loop<'a>(name: &str, rest_after_ws: &'a str) -> PRe
     Ok((rest_after_ws, ()))
 }
 
+/// `say , 1`: a list operator's arguments do not start with a comma.
+// Cost: O(1).
+fn refuse_leading_comma(args: &str) -> Result<(), PError> {
+    match args.strip_prefix(',') {
+        Some(after) => Err(PError::fatal_infix_in_term_position(",", after)),
+        None => Ok(()),
+    }
+}
+
 /// A `sub` named like an IO builtin (`say`/`print`/`put`/`note`) shadows the
 /// builtin listop form in its lexical scope: `sub say(...) {...}; say $x` must
 /// call the sub, not the builtin. Bail out of the builtin-statement parse so
@@ -100,6 +109,7 @@ pub fn say_stmt(input: &str) -> PResult<'_, Stmt> {
     check_bare_io_func("say", rest)?;
     let (rest, _) = ws1(rest)?;
     check_io_func_followed_by_loop("say", rest)?;
+    refuse_leading_comma(rest)?;
     if let Ok((rest, stmt)) = parse_io_colon_invocant_stmt(rest, "say") {
         return parse_statement_modifier(rest, stmt);
     }
@@ -116,6 +126,7 @@ pub fn print_stmt(input: &str) -> PResult<'_, Stmt> {
     check_bare_io_func("print", rest)?;
     let (rest, _) = ws1(rest)?;
     check_io_func_followed_by_loop("print", rest)?;
+    refuse_leading_comma(rest)?;
     if let Ok((rest, stmt)) = parse_io_colon_invocant_stmt(rest, "print") {
         return parse_statement_modifier(rest, stmt);
     }
@@ -132,6 +143,7 @@ pub fn put_stmt(input: &str) -> PResult<'_, Stmt> {
     check_bare_io_func("put", rest)?;
     let (rest, _) = ws1(rest)?;
     check_io_func_followed_by_loop("put", rest)?;
+    refuse_leading_comma(rest)?;
     if let Ok((rest, stmt)) = parse_io_colon_invocant_stmt(rest, "put") {
         return parse_statement_modifier(rest, stmt);
     }

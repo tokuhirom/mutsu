@@ -111,7 +111,7 @@ impl Spellings<'_> {
 
 /// Whether a type argument spelling names one of `bound` (as a whole word).
 // Cost: O(n * b), n = chars of the argument, b = bound names.
-fn mentions_bound(arg: &str, bound: &HashSet<String>) -> bool {
+pub(in crate::runtime) fn mentions_bound(arg: &str, bound: &HashSet<String>) -> bool {
     arg.split(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '-' | ':')))
         .any(|word| bound.contains(word))
 }

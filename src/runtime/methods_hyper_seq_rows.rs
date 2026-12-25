@@ -68,16 +68,27 @@ impl Interpreter {
         // `:k`, `:kv`, `:p` need the index within the whole sequence, which a
         // batch does not know.
         let adverbs = method == "grep" && args.len() > 1;
+        if let Some(source) = items.hyper_source()
+            && matches!(source.view(), ValueView::Array(_, kind) if kind.is_real_array())
+            && (items.len() >= 1000 || adverbs)
+        {
+            if !crate::runtime::utils::is_shaped_array(&source) {
+                // The list path writes an Array's elements itself.
+                return self.hyper_list_map_grep(source, method, args, is_hyper);
+            }
+            if let Some((lent, loans)) = super::element_loans::ElementLoans::lend(&source) {
+                let list = Value::array_with_kind(
+                    Value::array_arc(lent),
+                    crate::value::ArrayKind::List,
+                );
+                let result = self.hyper_list_map_grep(list, method, args, is_hyper);
+                self.settle_element_loans(loans)?;
+                return result;
+            }
+        }
         if items.len() < 1000 && !adverbs {
             let block = args.first().cloned().unwrap_or(Value::NIL);
-            let result =
-                self.exec_hyper_race_map_grep(
-                    &items,
-                    block,
-                    method == "map",
-                    is_hyper,
-                    items.hyper_config(),
-                )?;
+            let result = self.hyper_source_map_grep(&items, block, method == "map", is_hyper)?;
             return Ok(if is_hyper {
                 Value::hyper_seq(result)
             } else {
@@ -85,6 +96,72 @@ impl Interpreter {
             });
         }
         let list = hyper_seq_as_list(target).unwrap_or(Value::NIL);
+        self.hyper_list_map_grep(list, method, args, is_hyper)
+    }
+
+    /// The callback over the elements of a small sequence, on the workers. An
+    /// Array's elements are lent to it in containers, so what it writes gets
+    /// back to the array.
+    // Cost: O(n), n = elements of the sequence (one callback call each).
+    fn hyper_source_map_grep(
+        &mut self,
+        items: &crate::value::SeqBody,
+        block: Value,
+        is_map: bool,
+        is_hyper: bool,
+    ) -> Result<Vec<Value>, RuntimeError> {
+        let config = items.hyper_config();
+        let Some(source) = items.hyper_source() else {
+            return self.exec_hyper_race_map_grep(items, block, is_map, is_hyper, config);
+        };
+        let keeps_cells = matches!(block.view(), ValueView::Sub(data)
+                if super::callback_containers::callback_needs_element_cells(&data))
+            || super::callback_containers::callback_writes_typed_elements(&source, &block);
+        let cells = if keeps_cells {
+            let _structure =
+                crate::value::container_lock::ContainerStructGuard::acquire_for(None, &source);
+            Self::array_element_cells(&source)
+        } else {
+            None
+        };
+        let (mut result, loans) = if let Some(cells) = cells {
+            (
+                self.exec_hyper_race_map_grep(&cells, block, is_map, is_hyper, config),
+                None,
+            )
+        } else if let Some((lent, loans)) = super::element_loans::ElementLoans::lend(&source) {
+            (
+                self.exec_hyper_race_map_grep(&lent, block, is_map, is_hyper, config),
+                Some(loans),
+            )
+        } else {
+            let bare = super::element_loans::container_less_items(items.to_vec());
+            (
+                self.exec_hyper_race_map_grep(&bare, block, is_map, is_hyper, config),
+                None,
+            )
+        };
+        // What a dying callback wrote before stays written, as in `.map`.
+        if let Some(loans) = loans {
+            self.settle_element_loans(loans)?;
+        }
+        if let Ok(values) = &mut result {
+            for value in values {
+                *value = value.deref_container();
+            }
+        }
+        result
+    }
+
+    /// `.map` / `.grep` of `list` on this thread, as a hyper or race sequence.
+    // Cost: O(n), n = elements of `list` (one callback call each).
+    fn hyper_list_map_grep(
+        &mut self,
+        list: Value,
+        method: &str,
+        args: Vec<Value>,
+        is_hyper: bool,
+    ) -> Result<Value, RuntimeError> {
         let result = if method == "map" {
             self.dispatch_map_method(list, args)?
         } else {
@@ -157,8 +234,18 @@ impl Interpreter {
         // The invocant of a method call is its value: `$r.hyper(:4degree)`
         // over `my $r = ^3` batches the range's elements, not one item.
         let source = target.deref_container().deitemize_for_sigil_bind();
-        let body = crate::value::SeqBody::reified(crate::runtime::utils::value_to_list(&source));
-        body.set_hyper_config(batch, degree);
+        let items = {
+            let _structure =
+                crate::value::container_lock::ContainerStructGuard::acquire_for(None, &source);
+            crate::runtime::utils::value_to_list(&source)
+        };
+        let body = crate::value::SeqBody::reified(items);
+        if !args.is_empty() {
+            body.set_hyper_config(batch, degree);
+        }
+        if matches!(source.view(), ValueView::Array(..)) || source.is_range() {
+            body.set_hyper_source(source);
+        }
         Ok(if method == "hyper" {
             Value::hyper_seq_body(body)
         } else {

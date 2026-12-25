@@ -278,7 +278,7 @@ pub(super) fn cmp_values(left: &Value, right: &Value) -> std::cmp::Ordering {
 pub(super) fn get_list_elements(v: &Value) -> Option<&[Value]> {
     // Delegates to the value-wall accessor: the slice borrows from `v`
     // directly, which a `view()` guard cannot provide.
-    v.as_list_items_with_hyper()
+    v.as_list_items()
 }
 
 /// Check if a value is any range variant.

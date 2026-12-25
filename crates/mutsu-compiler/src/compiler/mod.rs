@@ -1125,6 +1125,7 @@ mod destructure_lane;
 mod elsif_condition_decls;
 mod enclosing_names;
 mod enter_phaser_exprs;
+mod eval_caller_vars;
 mod expr;
 mod expr_andthen;
 mod expr_binary;
@@ -1482,6 +1483,8 @@ pub struct Compiler {
     /// `my &h` compiled as a registry call and reached the unit's `sub h`
     /// whenever the by-name view of `&h` was stale (#22041).
     param_chunk_visible_amps: std::collections::HashSet<String>,
+    /// What an `EVAL`'d unit sees of the call around it (`eval_caller_vars.rs`).
+    eval_caller_vars: eval_caller_vars::EvalCallerVars,
     /// Names the compilation unit writes through `OUTER::` (`$OUTER::x = 1`,
     /// `$OUTER::x := $y`, `$OUTER::x++`, any mention of `@OUTER::a` /
     /// `%OUTER::h`), each with whether one of those
@@ -2041,6 +2044,11 @@ pub struct Compiler {
     /// as a call's own argument list would. Read and cleared at entry, like
     /// `pending_rw_arg_list_callee`.
     pending_named_arg_list: bool,
+    /// When true, the next `Expr::ArrayLiteral` compiled is the argument list
+    /// of `$code(...) = v`: a `$` variable in it is its Scalar whatever it
+    /// holds, as for a named routine. Read and cleared at entry, like
+    /// `pending_rw_arg_list_callee`.
+    pending_code_arg_list: bool,
     /// When true, the *immediate* upcoming `compile_call_arg` call compiles a
     /// `:=` bind/rebind target (`my $x := @a[$i]`), not a genuine function-call
     /// argument. `compile_call_arg` reads this once at entry and clears it
@@ -2710,6 +2718,7 @@ impl Compiler {
             enclosing_scopes: Vec::new(),
             declaring_scopes: Vec::new(),
             param_chunk_visible_amps: std::collections::HashSet::new(),
+            eval_caller_vars: Default::default(),
             outer_write_names: Default::default(),
             keys_shared_ahead: Default::default(),
             caller_scope_names: Default::default(),
@@ -2818,6 +2827,7 @@ impl Compiler {
             readonly_return_param_types: std::collections::HashMap::new(),
             rw_tail_branch: false,
             pending_rw_arg_list_callee: None,
+            pending_code_arg_list: false,
             pending_named_arg_list: false,
             bind_target_direct: false,
             call_arg_direct: false,
@@ -3651,6 +3661,9 @@ impl Compiler {
             if self.param_chunk_visible_amps.contains(&key) {
                 return AmpBinding::Visible;
             }
+            if let Some(state) = self.eval_caller_binding(sym) {
+                return state;
+            }
             // An `EVAL`'s caller's `&name` (`seed_eval_caller_code_vars`) is
             // not a scope frame here, but the unit's own `sub name` shadows it
             // all the same (#13855).
@@ -4012,6 +4025,7 @@ impl Compiler {
             sub.enclosing_scopes.clone(),
         );
         sub.detached_from_scopes = self.detached_from_scopes;
+        sub.eval_caller_vars = self.eval_caller_vars.clone();
         sub.enclosing_underscore_implicit = if self.local_map.contains_key("@_") {
             self.implicit_underscore
         } else {

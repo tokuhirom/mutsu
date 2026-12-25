@@ -634,16 +634,6 @@ impl Interpreter {
         value: Value,
         target_var_hint: Option<String>,
     ) -> Result<Value, RuntimeError> {
-        // Perl-style slurp idiom used in roast/t/fudge.t:
-        //   local(@ARGV, $/) = $path; <>
-        // Preserve support when `local(...) = ...` is lowered as named-sub lvalue assignment.
-        if name == "local" {
-            self.env
-                .insert("ARGV".to_string(), Value::array(vec![value.clone()]));
-            self.env.insert("/".to_string(), Value::NIL);
-            return Ok(value);
-        }
-
         // undefine($var) = value: undefine the variable, then assign value to it.
         // `undefine` is rw — it returns the container after clearing it.
         if name == "undefine" && call_args.len() == 1 {
@@ -884,7 +874,9 @@ impl Interpreter {
                 ..
             } if crate::sym_in!(class_name, "Method" | "Submethod") && !call_args.is_empty() => {
                 let mut call_args = call_args;
-                let invocant = call_args.remove(0);
+                // The candidate is chosen by the invocant's value, also when
+                // the call hands over the variable's container.
+                let invocant = call_args.remove(0).into_deref();
                 let method = match self.types.bound_method_object_name(&callable, &invocant) {
                     Some(qualified) => qualified.as_str().to_string(),
                     None => attributes

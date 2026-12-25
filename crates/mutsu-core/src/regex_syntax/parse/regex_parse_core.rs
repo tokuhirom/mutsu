@@ -3273,6 +3273,9 @@ impl RegexParser<'_> {
                                     chars.next();
                                 }
                                 let mut name = scanned.name;
+                                if name.contains("#`") && name.starts_with(['[', '+', '-']) {
+                                    name = without_class_comments(&name);
+                                }
                                 // `<::alpha>`: a name with an empty leading part
                                 // calls `alpha` (#22962).
                                 if let Some(rest) = name.strip_prefix("::")
@@ -3565,9 +3568,15 @@ impl RegexParser<'_> {
                                         if negated_name.is_empty() {
                                             // <!> — always-fail (handled as Named("!") downstream)
                                             RegexAtom::Named(name.into())
-                                        } else if let Some(pos) = at_position(negated_name) {
+                                        } else if let Some(pos) = at_position(negated_name)
+                                            .filter(|_| !self.regex_name_is_grammar_token("at"))
+                                        {
                                             // <!at(N)> — not at position N
                                             RegexAtom::AtPosition(pos, true)
+                                        } else if let Some(at) = at_code(negated_name)
+                                            .filter(|_| !self.regex_name_is_grammar_token("at"))
+                                        {
+                                            position_assertion(at, true)
                                         } else if (negated_name == "same"
                                             || negated_name == ".same")
                                             && !self.regex_name_is_grammar_token("same")
@@ -4339,7 +4348,9 @@ impl RegexParser<'_> {
                                         // grapheme) boundary, which every match
                                         // position is (Badger's `<.qualified-name> <|b>`).
                                         RegexAtom::ZeroWidth
-                                    } else if let Some(pos) = at_position(trimmed) {
+                                    } else if let Some(pos) = at_position(trimmed)
+                                        .filter(|_| !self.regex_name_is_grammar_token("at"))
+                                    {
                                         // <at(N)> / <.at(N)> / <?at(N)> — zero-width
                                         // assertion: match at position N. Bare, it
                                         // captures as every subrule call does.
@@ -4347,6 +4358,13 @@ impl RegexParser<'_> {
                                             pending_builtin_named_capture = Some("at".to_string());
                                         }
                                         RegexAtom::AtPosition(pos, false)
+                                    } else if let Some(at) = at_code(trimmed)
+                                        .filter(|_| !self.regex_name_is_grammar_token("at"))
+                                    {
+                                        if trimmed.starts_with("at(") {
+                                            pending_builtin_named_capture = Some("at".to_string());
+                                        }
+                                        position_assertion(at, false)
                                     } else if let Some(sub) = trimmed
                                         .strip_prefix('?')
                                         .filter(|s| is_subrule_lookahead_name(s))
@@ -5487,6 +5505,62 @@ fn at_position(body: &str) -> Option<usize> {
         .trim()
         .parse::<usize>()
         .ok()
+}
+
+/// The argument of an `<at(EXPR)>` assertion body, spelled as in
+/// [`at_position`], when it is worked out at match time.
+// Cost: O(n), n = length of the assertion body.
+fn at_code(body: &str) -> Option<&str> {
+    let body = body.strip_prefix('?').unwrap_or(body);
+    let body = body.strip_prefix('.').unwrap_or(body);
+    let code = body.strip_prefix("at(")?.strip_suffix(')')?.trim();
+    (!code.is_empty()).then_some(code)
+}
+
+/// `<at(EXPR)>` as the code assertion that compares the position.
+// Cost: O(n), n = length of `position`.
+fn position_assertion(position: &str, negated: bool) -> RegexAtom {
+    crate::regex_syntax::parse_state::note_regex_code_lowered();
+    RegexAtom::CodeAssertion {
+        code: format!("$\u{a2}.pos == ({position})"),
+        negated,
+        is_assertion: true,
+        body: None,
+        code_cache_id: 0,
+    }
+}
+
+/// A character class body without the embedded comments between its parts:
+/// `[ab] #`(and) + [c]`.
+// Cost: O(n * k), n = length of `body`, k = its comments.
+fn without_class_comments(body: &str) -> String {
+    let mut out = String::with_capacity(body.len());
+    let mut rest = body;
+    let mut in_brackets = false;
+    while let Some(c) = rest.chars().next() {
+        if !in_brackets
+            && rest.starts_with("#`")
+            && let Some(after) = crate::source_comments::skip_bracketed_comment(rest)
+        {
+            rest = after;
+            continue;
+        }
+        out.push(c);
+        rest = &rest[c.len_utf8()..];
+        match c {
+            // An escaped character neither opens nor closes the brackets.
+            '\\' => {
+                if let Some(escaped) = rest.chars().next() {
+                    out.push(escaped);
+                    rest = &rest[escaped.len_utf8()..];
+                }
+            }
+            '[' => in_brackets = true,
+            ']' => in_brackets = false,
+            _ => {}
+        }
+    }
+    out
 }
 
 /// The length of `IDENT` when the angle assertion at `chars` (just past its

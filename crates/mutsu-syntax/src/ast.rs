@@ -4234,6 +4234,7 @@ pub mod type_arg_decl;
 pub mod var_does;
 pub mod var_marks;
 pub mod var_will;
+mod whatever_decls;
 mod where_match;
 pub mod will_complain;
 pub use signature_decl::{
@@ -4252,7 +4253,7 @@ mod virtual_call;
 
 pub use body_local_names::collect_all_my_decl_names;
 pub use lvalue::{LvaluePeel, LvalueRoot, decl_target_var_name};
-pub use placeholder_kind::{ArgSupply, is_blockless_prefix, start_block_body};
+pub use placeholder_kind::{ArgSupply, is_blockless_prefix, is_loop_param_scope, start_block_body};
 #[doc(hidden)]
 pub use placeholders::walk_stmt_placeholder_scope;
 pub use placeholders::{

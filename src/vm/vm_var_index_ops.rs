@@ -959,6 +959,15 @@ impl Interpreter {
             self.stack.push(result);
             return Ok(());
         }
+        // A hyper or race sequence is subscripted through its elements.
+        if is_positional && self.stack.len() >= 2 {
+            let at = self.stack.len() - 2;
+            if let Some(list) = crate::runtime::methods_hyper_seq_rows::hyper_seq_as_list(
+                self.stack[at].descalarize(),
+            ) {
+                self.stack[at] = list;
+            }
+        }
         // `skip_postcircumfix_overload` is set by the CORE subscript routine
         // (what `&postcircumfix:<[ ]>` resolves to) so that a user candidate
         // delegating back to it does not re-enter itself. Take it here, before

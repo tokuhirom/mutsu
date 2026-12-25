@@ -61,6 +61,13 @@ pub(super) fn flip_pattern(pattern: &RegexPattern) -> Option<RegexPattern> {
 
 fn flip_atom(atom: &RegexAtom) -> Option<RegexAtom> {
     Some(match atom {
+        // The text of several characters that a `:i` literal can be is written
+        // forwards only (`fi` for `ﬁ`).
+        RegexAtom::LiteralGrapheme(text)
+            if grapheme_end(&text.chars().collect::<Vec<_>>(), 0) < text.chars().count() =>
+        {
+            return None;
+        }
         RegexAtom::Literal(_)
         | RegexAtom::LiteralGrapheme(_)
         | RegexAtom::Any

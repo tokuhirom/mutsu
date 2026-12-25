@@ -251,11 +251,21 @@ pub fn parse_param_list_with_return(input: &str) -> PResult<'_, (Vec<ParamDef>, 
 }
 
 /// [`parse_param_list_with_return`] for a declarator that has seen its `(`:
-/// anything but the `)` after the parameters is a malformed one (`sub f($x 5)`).
+/// anything but the `)` after the parameters is a malformed one (`sub f($x 5)`),
+/// and a `{` there is a body the declarator does not see (`sub f($x { }`).
 // Cost: as `parse_param_list_with_return`.
 pub fn parse_routine_params(input: &str) -> PResult<'_, (Vec<ParamDef>, Option<String>)> {
+    let no_block =
+        |at| PError::fatal_at(crate::parser::parse_result::MISSING_BLOCK.to_string(), at);
+    let (start, _) = ws(input)?;
+    if start.starts_with('{') {
+        return Err(no_block(start));
+    }
     let (rest, signature) = parse_param_list_with_return(input)?;
     let (at, _) = ws(rest)?;
+    if at.starts_with('{') {
+        return Err(no_block(at));
+    }
     if at.is_empty() || at.starts_with(')') {
         return Ok((rest, signature));
     }
@@ -376,7 +386,7 @@ pub fn parse_param_list_with_return_inner(
         }
         if let Some(r) = r.strip_prefix(';') {
             let (r, _) = ws(r)?;
-            if r.starts_with(')') {
+            if r.starts_with([')', '{']) {
                 return Ok((r, (params, return_type)));
             }
             if let Some(stripped) = r.strip_prefix("-->") {
@@ -410,7 +420,7 @@ pub fn parse_param_list_with_return_inner(
             return Ok((r, (params, return_type)));
         }
         let r = super::param_list::after_param_comma(r)?;
-        if r.starts_with(')') {
+        if r.starts_with([')', '{']) {
             return Ok((r, (params, return_type)));
         }
         if let Some(stripped) = r.strip_prefix("-->") {
