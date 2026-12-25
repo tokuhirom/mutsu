@@ -381,6 +381,27 @@ fn unsupported_statement() -> ParseFailure {
     super::view::unsupported("a declaration with a loose tail")
 }
 
+/// Whether `node` is a rightward feed out of a declaration with a `will` trait
+/// (`my $x will leave { ... } = 5 ==> f()`), whose phasers belong to the scope
+/// the statement is in: an operand of the feed has a scope of its own.
+// Cost: O(d + t), d = depth of the chain, t = traits of the declaration.
+pub(super) fn feeds_will_declaration(node: &RakuAstNode) -> bool {
+    let rightward = named_child(node, "infix").is_ok_and(|infix| {
+        infix.class == RakuAstClass::Feed
+            && super::infix_origins::leaf_text(infix).is_some_and(|op| op == "==>")
+    });
+    if !rightward {
+        return false;
+    }
+    let (bottom, _) = leftmost(node, false);
+    bottom.class == RakuAstClass::VarDeclarationSimple
+        && bottom.fields.iter().any(|field| {
+            field.name == Some("traits")
+                && matches!(&field.value, RakuAstFieldValue::List(traits)
+                    if traits.iter().filter_map(rakuast_node_of).any(|t| t.class == RakuAstClass::TraitWill))
+        })
+}
+
 /// An expression node whose leading operand is a declaration or an assignment
 /// to a variable, as the parser's `SyntheticBlock([declaration, Expr(tail)])`.
 // Cost: O(n), n = size of the node.
