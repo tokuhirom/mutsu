@@ -1139,7 +1139,7 @@ impl Interpreter {
                     }
                     // A variable of the code that called the `EVAL`. Of a
                     // `&g`, the routine: a bare `g()` calls what it finds.
-                    if let Some(cell) = self.eval_caller_capture(code, sym) {
+                    if let Some(cell) = self.eval_caller_capture(code, sym, None) {
                         let cell = if name.starts_with('&') {
                             cell.deref_container()
                         } else {

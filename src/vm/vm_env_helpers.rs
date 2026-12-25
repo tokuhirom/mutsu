@@ -974,7 +974,9 @@ impl Interpreter {
             return None;
         }
         let frame = self.routine_stack().last()?;
-        if frame.is_block {
+        // Subs capture through a bucket, methods do not: one that shares the
+        // name of a sub is no such sub.
+        if frame.is_block || frame.is_method {
             return None;
         }
         let in_package = frame.package != crate::symbol::wk::global_package();
