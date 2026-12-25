@@ -59,7 +59,7 @@ impl TrirCompiler<'_> {
         }
         // `EVAL` compiles its snippet against the calling frame: its
         // undeclared-variable check reads the frame's `CompiledCode`
-        // (`eval_scope_names`, #10511), which a TRIR frame does not install.
+        // (`eval_scopes`, #10511), which a TRIR frame does not install.
         // Leave the routine to the VM.
         if matches!(name, "EVAL" | "EVALFILE") {
             self.note_decline(|| format!("{name} compiles against the calling frame"));

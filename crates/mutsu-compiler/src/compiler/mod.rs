@@ -4445,7 +4445,7 @@ impl Compiler {
     /// which already models the same layout on the caller axis for `CALLER::`.
     /// Let this (EVAL) unit assign the `my &name` code variables the static
     /// scopes around its `EVAL` call declare (`names`, the calling chunk's
-    /// `CompiledCode::eval_scope_names`): `&h = { ... }` on such a name
+    /// `CompiledCode::eval_scopes`): `&h = { ... }` on such a name
     /// stores into the caller's container instead of being the read-only
     /// store a routine name gets (#13657).
     // Cost: O(n), n = `names`.

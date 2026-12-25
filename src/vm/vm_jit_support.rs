@@ -197,6 +197,7 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::PublicRwAttrContainerRef(..)
             | OpCode::MarkRwArgRefContext { .. }
             | OpCode::MarkRwArgRefContextCallee(..)
+            | OpCode::EvalSite(_)
             // List / hash construction, indexing and coercion
             | OpCode::MakeArray(_)
             | OpCode::MakeArrayOfRefs(_)

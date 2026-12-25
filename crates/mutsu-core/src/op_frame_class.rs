@@ -283,6 +283,7 @@ impl OpCode {
             | OpCode::MarkLvalueInvocantRefContext(..)
             | OpCode::MarkRwArgRefContext { .. }
             | OpCode::MarkRwArgRefContextCallee(..)
+            | OpCode::EvalSite(_)
             | OpCode::MarkArrayShareSource(..)
             | OpCode::NumNeNative(..)
             | OpCode::ApproxEq

@@ -3679,6 +3679,11 @@ impl Interpreter {
                 self.item_arg_container().set(binds);
                 *ip += 1;
             }
+            // Cost: O(1).
+            OpCode::EvalSite(scope) => {
+                self.eval.site = Some((std::ptr::from_ref(code) as usize, *scope));
+                *ip += 1;
+            }
             // Cost: O(1) behind the program-wide filter; a method callee then resolves the
             // method along the invocant's MRO, O(m).
             OpCode::MarkRwArgRefContextCallee(mark) => {

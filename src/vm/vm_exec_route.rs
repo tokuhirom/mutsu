@@ -111,6 +111,7 @@ impl Interpreter {
             | OpCode::MarkRebindContext
             | OpCode::MarkRwArgRefContext { .. }
             | OpCode::MarkRwArgRefContextCallee(..)
+            | OpCode::EvalSite(_)
             | OpCode::MarkScalarBindContext
             | OpCode::MarkShapedDeclContext
             | OpCode::MarkValuesReadContext

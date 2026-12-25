@@ -744,17 +744,28 @@ impl Compiler {
 
     /// Record, for this chunk's `EVAL` undeclared-variable check, every
     /// lexical the static scopes around this call site declare -- including
-    /// those declared later in the source (`CompiledCode::eval_scope_names`).
-    // Cost: O(n), n = names declared in the enclosing scope chain.
-    pub(super) fn note_eval_scope_names(&mut self) {
-        let names: Vec<String> = self
+    /// those declared later in the source (`CompiledCode::eval_scopes`).
+    /// Returns the scope's index, for [`Self::mark_eval_site`].
+    // Cost: O(n log n + s * n), n = names declared in the enclosing scope
+    // chain, s = scopes noted before.
+    pub(super) fn note_eval_scope_names(&mut self) -> u32 {
+        let mut names: Vec<String> = self
             .enclosing_scopes
             .iter()
             .chain(self.local_scopes.iter())
             .flat_map(|frame| frame.all_declared_names())
             .cloned()
             .collect();
-        self.code.eval_scope_names.extend(names);
+        names.sort_unstable();
+        names.dedup();
+        let scopes = &mut self.code.eval_scopes;
+        let scope = scopes
+            .iter()
+            .position(|known| *known == names)
+            .unwrap_or_else(|| {
+                scopes.push(names);
+                scopes.len() - 1
+            });
         // The routine-declared ones shadow a same-named class/package `my` in
         // the `EVAL`'d unit (#21673).
         let mut seen: std::collections::HashSet<crate::symbol::Symbol> = self
@@ -774,17 +785,41 @@ impl Compiler {
             .collect();
         self.code.eval_routine_scoped_names.extend(fresh);
         self.note_eval_site_chain();
+        scope as u32
+    }
+
+    /// Put [`OpCode::EvalSite`] right before the call just emitted, which
+    /// runs in `scope`: the arguments are evaluated by then, so nothing else
+    /// runs in between. A call that compiled to another shape gets none, and
+    /// the run-time check then accepts the names of every scope of the chunk.
+    // Cost: O(1).
+    pub(super) fn mark_eval_site(&mut self, scope: u32) {
+        let Some(at) = self.code.ops.len().checked_sub(1) else {
+            return;
+        };
+        if matches!(
+            self.code.ops[at],
+            OpCode::CallFunc { .. }
+                | OpCode::CallFuncNamed { .. }
+                | OpCode::CallMethod { .. }
+                | OpCode::CallMethodMut { .. }
+        ) {
+            let line = self.code.op_lines[at];
+            self.code.ops.insert(at, OpCode::EvalSite(scope));
+            self.code.op_lines.insert(at, line);
+        }
     }
 
     /// [`Self::note_eval_scope_names`] for the method spellings of an `EVAL`
     /// (`$code.EVAL`, `$code.AST`).
     // Cost: O(1), or as `note_eval_scope_names` for such a call.
-    pub(super) fn note_method_eval(&mut self, expr: &Expr) {
+    pub(super) fn note_method_eval(&mut self, expr: &Expr) -> Option<u32> {
         if let Expr::MethodCall { name, .. } = expr
             && name.with_str(crate::opcode::compiles_in_caller_scope)
         {
-            self.note_eval_scope_names();
+            return Some(self.note_eval_scope_names());
         }
+        None
     }
 
     /// Record the import sets lexically around a site that resolves a name
