@@ -248,14 +248,7 @@ pub fn register_parse_affecting_traits(
     if let Some((trait_name, ref_op)) = &traits.precedence_trait
         && let Some(ref_level) = super::super::simple::resolve_op_precedence(ref_op)
     {
-        let level = match trait_name.as_str() {
-            "tighter" => ref_level + 5,
-            // Looser than `**` is still tighter than a symbolic prefix, which
-            // is tighter than an infix just above `*`.
-            "looser" if ref_level == super::super::simple::PREC_POWER => ref_level - 1,
-            "looser" => ref_level - 5,
-            _ => ref_level,
-        };
+        let level = super::super::simple::relative_precedence(trait_name, ref_level);
         super::super::simple::register_op_precedence(name, level);
     }
     declared_op_prec(name, traits)

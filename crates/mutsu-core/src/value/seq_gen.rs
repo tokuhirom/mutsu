@@ -25,6 +25,8 @@ pub enum SeqMode {
     ExactRatio(Value),
     /// `.succ` of an object that is `Less` than the endpoint object by `cmp`,
     /// `.pred` of one that is `More`, for as long as a term stays there.
+    /// Without an endpoint the last two seeds were compared; `Equal` repeats
+    /// the last one.
     Objects(std::cmp::Ordering),
     /// A user generator closure.
     Closure,
