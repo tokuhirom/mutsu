@@ -1197,10 +1197,6 @@ impl Interpreter {
                 if !matches!(
                     left.view(),
                     ValueView::Hash(_)
-                        | ValueView::Array(..)
-                        | ValueView::Seq(_)
-                        | ValueView::Slip(_)
-                        | ValueView::LazyList(_)
                         | ValueView::Pair(..)
                         | ValueView::ValuePair(..)
                 ) =>

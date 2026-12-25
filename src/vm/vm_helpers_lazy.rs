@@ -877,6 +877,8 @@ impl Interpreter {
         }
         match target.view() {
             ValueView::Package(name) if method == "new" && name == crate::sym!("Pair") => Ok(()),
+            // `Seq.ACCEPTS($seq)` asks for the type only (#24280).
+            ValueView::Package(_) if method == "ACCEPTS" => Ok(()),
             ValueView::Package(class_name) if matches!(method, "new" | "bless") => {
                 self.reify_ctor_seq_args(class_name, args)
             }

@@ -31,7 +31,11 @@ impl Interpreter {
             .token_lexical_types
             .get(&owner)
             .map(|identity| crate::qualified::qualified(*identity, member))
-            .unwrap_or(name)
+            .unwrap_or_else(|| {
+                // `<Out::In::t>` for the `our grammar In` of a `my class Out`:
+                // the outer type's own binding names the inner one's storage.
+                crate::qualified::qualified(self.qualified_token_identity(owner), member)
+            })
     }
 
     pub(in crate::runtime) fn clear_pending_goal_failure() {

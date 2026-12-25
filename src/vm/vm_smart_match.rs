@@ -652,6 +652,25 @@ pub(crate) fn pure_smart_match(left: &Value, right: &Value) -> Option<bool> {
     }
 }
 
+/// Whether matching against `matcher` compares the topic's elements. A type
+/// asks what the topic is, and a code value or a Pair is handed the topic
+/// itself.
+// Cost: O(1); O(v) for a Junction, v = its values at every level.
+fn matcher_reads_elements(matcher: &Value) -> bool {
+    match matcher.view() {
+        ValueView::Package(_)
+        | ValueView::Nil
+        | ValueView::ParametricRole { .. }
+        | ValueView::CustomType { .. }
+        | ValueView::Sub(_)
+        | ValueView::Routine { .. }
+        | ValueView::Pair(..)
+        | ValueView::ValuePair(..) => false,
+        ValueView::Junction { values, .. } => values.iter().any(matcher_reads_elements),
+        _ => true,
+    }
+}
+
 impl Interpreter {
     /// Perform a smart match, trying pure value matching first, falling back to
     /// the interpreter for complex cases (regex, callable, type checks, etc.).
@@ -736,11 +755,24 @@ impl Interpreter {
         }
         // ADR-0058: list matching reads a Seq's elements through pure code, so
         // a still-deferred `.map`/`.grep` operand has to run its callback
-        // first. Smartmatch answers a Bool, so a callback that throws here is
-        // reported as "no match" — the same shape every other pure predicate
-        // reachable from this infallible signature uses.
-        let _ = self.reify_map_grep_seq(left);
-        let _ = self.reify_map_grep_seq(right);
+        // first. A type, a code value or a Pair never compares them, so the
+        // operand stays unread (#24280).
+        let type_topic = matches!(left.view(), ValueView::Package(_));
+        let read = [(left, matcher_reads_elements(right)), (right, !type_topic)];
+        for (operand, compares) in read {
+            if compares && let Err(e) = self.reify_map_grep_seq(operand) {
+                // Rakudo's `List.ACCEPTS` and `Numeric.ACCEPTS` answer False
+                // for a topic whose block dies; every other matcher lets the
+                // exception out.
+                let swallows = std::ptr::eq(operand, left)
+                    && (is_numericish_matcher(right)
+                        || matches!(right.view(), ValueView::Array(..) | ValueView::Slip(_)));
+                if !swallows {
+                    err.get_or_insert(e);
+                }
+                return false;
+            }
+        }
         // A plain gather matched against a list is read whole (ADR-11678); a
         // type or a code matcher does not need its elements. Either side may
         // be the gather: `$seq ~~ gather {...}` compares elements too, so two
@@ -960,10 +992,6 @@ impl Interpreter {
             && !matches!(
                 left.view(),
                 ValueView::Hash(_)
-                    | ValueView::Array(..)
-                    | ValueView::Seq(_)
-                    | ValueView::Slip(_)
-                    | ValueView::LazyList(_)
                     // A Pair LHS has its own Pair-vs-Pair smartmatch (key AND value
                     // equality), NOT method-key dispatch — `("a"=>"b") ~~ ("a"=>"b")`
                     // must compare, not call method `a` on the left Pair.
@@ -973,9 +1001,7 @@ impl Interpreter {
         {
             // Route the key-method call through the Interpreter's unified compiled-first
             // dispatch (ledger §1): user-defined methods run as compiled bytecode;
-            // only native/reflective methods bottom out at the interpreter. `left`
-            // is never an Array/Hash/Seq here (excluded above), so the native
-            // array/list fast paths inside are inert.
+            // only native/reflective methods bottom out at the interpreter.
             match self.try_compiled_method_or_interpret(left.clone(), &method_name, Vec::new()) {
                 Ok(result) => {
                     return self.match_answer_truth(Ok(result), err)
