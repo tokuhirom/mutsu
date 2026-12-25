@@ -113,6 +113,10 @@ pub(crate) struct MethodCallPlan {
     /// (`MethodDef::has_light_array_slurpy`), its ordinary positional parameter
     /// count: a replay checks the arguments past those.
     pub(crate) array_slurpy: Option<usize>,
+    /// Only its `*@x` keeps the plan off the lean frame: the callee looks at
+    /// nothing of its caller, so a compiled body may make the call
+    /// (`spec_call`).
+    pub(crate) lean_but_slurpy: bool,
     /// The lean frame binds every parameter without reading where its
     /// argument came from (`lean_reads_no_arg_sources`): the site skips
     /// building the per-call argument-source list.
@@ -564,6 +568,18 @@ impl Interpreter {
         } else {
             Default::default()
         };
+        let lean_but_slurpy = !lean
+            && where_guard.is_none()
+            && def.has_light_array_slurpy()
+            && super::vm_method_lean_frame::lean_frame_eligible_with(
+                self,
+                def,
+                cc,
+                owner,
+                receiver,
+                gate.can_skip_merge || gate.merge_is_name_carry_only,
+                super::vm_method_lean_frame::LeanShapes::SlurpyMethod,
+            );
         Some(std::sync::Arc::new(MethodCallPlan {
             owner,
             def: std::sync::Arc::clone(def),
@@ -580,6 +596,7 @@ impl Interpreter {
                 .attr_default_classes(owner.as_str(), receiver.as_str()),
             container_params: def.has_container_params(),
             private,
+            lean_but_slurpy,
             named_slurpy: crate::vm::vm_method_named_slurpy::method_has_light_named_slurpy(def),
             array_slurpy: def.has_light_array_slurpy().then(|| {
                 def.param_defs
@@ -587,7 +604,7 @@ impl Interpreter {
                     .filter(|pd| !pd.is_invocant && !pd.slurpy && !pd.named)
                     .count()
             }),
-            arg_sources_unread: lean
+            arg_sources_unread: (lean || lean_but_slurpy)
                 && !def.has_container_params()
                 && super::vm_method_lean_frame::lean_reads_no_arg_sources(def),
             kernel,
