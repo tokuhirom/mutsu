@@ -27,7 +27,7 @@
 //!   no alias answers, the read goes by name and the slot stays empty.
 //! - **A binding**: re-test the guards -- the probes of the chain whose
 //!   answer can change during a call: an rw-return context, an atomic
-//!   variable of the name, a sigilless attribute alias, an escaping `our`
+//!   variable of the name, an escaping `our`
 //!   capture, a running `for` parameter of the name, and for an `@`/`%` name
 //!   the cross-thread atomic lane -- then read through it.
 //!
@@ -233,10 +233,7 @@ impl Interpreter {
         {
             return false;
         }
-        if !self.lexicals.atomic_var_seen()
-            && !self.threads.sigilless_attrs_active
-            && !self.topic_state.any_loop_param_active()
-        {
+        if !self.lexicals.atomic_var_seen() && !self.topic_state.any_loop_param_active() {
             return true;
         }
         self.lex_free_guards_hold(crate::vm::vm_value_helpers::const_str(code, name_idx), kind)

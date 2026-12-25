@@ -226,6 +226,14 @@ impl Interpreter {
                 acc = self.cmp_value(lhs, rhs)?;
                 break 'pair;
             }
+            // `infix:<||>($a, { ... })`: the right operand is a thunk that runs
+            // only when the left one does not decide.
+            if matches!(op, "&&" | "||" | "and" | "or") {
+                if self.eval_truthy_result(&acc)? == matches!(op, "&&" | "and") {
+                    acc = self.called_logical_operand(rhs)?;
+                }
+                break 'pair;
+            }
             // Smart match needs the full interpreter for regex dispatch
             if op == "~~" {
                 acc = Value::truth(self.try_smart_match(&acc, rhs)?);

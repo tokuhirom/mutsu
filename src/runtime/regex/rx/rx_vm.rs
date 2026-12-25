@@ -277,10 +277,18 @@ impl Interpreter {
             () => {
                 self.regex_state
                     .publish_rule_self(match if FRAMES { frame } else { None } {
-                        Some(f) => RuleSelf::EnteredAt(frames[f as usize].entry_pos),
+                        Some(f) => {
+                            let called = &frames[f as usize];
+                            RuleSelf::EnteredAt {
+                                from: called
+                                    .parent
+                                    .map_or(start, |p| frames[p as usize].entry_pos),
+                                pos: called.entry_pos,
+                            }
+                        }
                         None => match &root_invocant {
                             Some(invocant) => RuleSelf::Start(invocant.clone()),
-                            None => RuleSelf::EnteredAt(start),
+                            None => RuleSelf::EnteredAt { from: start, pos: start },
                         },
                     })
             };
@@ -834,9 +842,12 @@ impl Interpreter {
                                     // its attributes is the Match's (#9803).
                                     CallTarget::Method => {
                                         pc += 1;
-                                        let slot = frame
-                                            .map_or(&root_cursor, |f| &frames[f as usize].cursor);
-                                        let cursor = self.rx_cursor_of(slot, chars, pos, pkg);
+                                        let (slot, rule_start) = frame
+                                            .map(|f| &frames[f as usize])
+                                            .map_or((&root_cursor, start), |f| {
+                                                (&f.cursor, f.entry_pos)
+                                            });
+                                        let cursor = self.rx_cursor_of(slot, chars, rule_start, pkg);
                                         super::super::regex_token_method::clear_last_token_delegate();
                                         match self.regex_grammar_method_end(
                                             &name.spec().lookup_name,

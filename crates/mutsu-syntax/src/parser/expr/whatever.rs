@@ -221,6 +221,13 @@ fn is_wrapped_whatevercode(expr: &Expr) -> bool {
     !is_frozen_whatever(expr) && matches!(expr.peel_parens(), Expr::WhateverCurry(..))
 }
 
+/// Whether `expr`, written as an operand or invocant, takes the expression
+/// around it into its closure.
+// Cost: O(n), n = nodes that can prime.
+pub fn curries_as_operand(expr: &Expr) -> bool {
+    contains_whatever(expr) || is_wrapped_whatevercode(expr)
+}
+
 /// True when `expr` is a parenthesized bare `*` (`(*)`, `(**)`). As the
 /// operand of an infix or prefix operator it is the `Whatever` *value*, not a
 /// priming point: rakudo's `(*) + 1` adds a `Whatever` (and dies) while
