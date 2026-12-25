@@ -344,12 +344,12 @@ both	S04-declarations/cases	COMPILING:: finds the constants of the code being co
 both	S04-declarations/cases	a constant can be a type: only its value fits
 both	S04-declarations/cases	use variables :D leaves a variable without a type alone
 both	S04-declarations/constant-forms	a constant made from a variable keeps its value when the variable changes
-#23529	S04-declarations/declarations	in packages inside packages, the short name of an our variable is known from its package inwards and nowhere else
+#23883	S04-declarations/declarations	in packages inside packages, the short name of an our variable is known from its package inwards and nowhere else
 #23520	S04-declarations/my-scope	a my in the head of if, unless, given, with, while, until, for or loop is seen in the block and after the statement
 #23520	S04-declarations/my-scope	a nested declaration of sigilless variables takes a nested list apart
 #23520	S04-declarations/my-scope	an our variable is known by its short name in its own block only, and by its full name everywhere
 both	S04-declarations/will	the block has the variable as its topic, and sees it by its name too
-#23524	S04-exceptions/cases	a failure remembers where it was made: its gist names the sub that failed
+#23880	S04-exceptions/cases	a failure remembers where it was made: its gist names the sub that failed
 both	S04-exceptions/pending	at the end of a block those that are left are thrown together
 both	S04-exceptions/pending	whatever is no failure is handled
 both	S04-phasers/cases	$! in a LEAVE is that of the block, not of a try inside it that is over
