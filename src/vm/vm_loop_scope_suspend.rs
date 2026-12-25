@@ -99,7 +99,7 @@ impl Interpreter {
 
     /// The pull that resumes a `gather` body runs it in another dynamic scope,
     /// `puller`: its dynamic variables replace the ones of the pull before, and
-    /// one that it does not have is again what the body captured (`captured`).
+    /// one that it does not have is gone.
     /// Those that the body declared (`own`), or that a suspended loop of it
     /// declared, stay; the puller's are seen again when that loop ends.
     // Cost: O(1) while no env tier holds a dynamic variable; otherwise O(e + v *
@@ -108,7 +108,6 @@ impl Interpreter {
     pub(super) fn inherit_resuming_puller_dynamics(
         &mut self,
         puller: &crate::env::Env,
-        captured: &crate::env::Env,
         own: &[Symbol],
     ) {
         if !crate::symbol::dynamic_tier_key_seen() {
@@ -119,7 +118,7 @@ impl Interpreter {
             .tier_dynamic_entries()
             .into_iter()
             .filter(|(key, _)| puller.get_sym(*key).is_none())
-            .map(|(key, _)| (key, captured.get_sym(key).cloned()))
+            .map(|(key, _)| (key, None))
             .collect();
         let seen = puller.tier_dynamic_entries().into_iter();
         for (key, value) in seen.map(|(key, value)| (key, Some(value))).chain(gone) {

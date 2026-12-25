@@ -4,10 +4,11 @@ use Test;
 # own, whatever variable of the name the code that pulls the next element has.
 # One that it does not declare is always that of the current puller.
 
-plan 11;
+plan 15;
 
 sub g { $*A // "none" }
 sub n { @*B.elems }
+sub made { my $*A = 7; gather { take g; take $*A // "none" } }
 
 {
     my $*A = 5;
@@ -55,4 +56,13 @@ sub n { @*B.elems }
     my @inner = lazy gather { my $*A = 1; take g; take g };
     is-deeply (lazy gather { my $*A = 3; take @inner[0]; take g; take @inner[1]; take g })[^4],
         (1, 3, 1, 3), 'a gather that pulls another';
+}
+{
+    my @l = made;
+    is-deeply @l, ["none", "none"], 'a variable of the routine that made the gather is not seen';
+    my $*A = 5;
+    is-deeply made.List, (5, 5), 'that of the puller is';
+    my $l = made;
+    is $l[0], 5, 'also when it is pulled one by one';
+    { my $*A = 6; is $l[1], 6, 'from different places' }
 }

@@ -242,7 +242,7 @@ impl Interpreter {
                 self.async_state.suspended_registries = coro.registries.clone();
                 self.async_state.suspended_loop_scopes = coro.loop_scopes.clone();
                 own_dynamics.clone_from(&coro.own_dynamics);
-                self.inherit_resuming_puller_dynamics(&puller, &list.env, &own_dynamics);
+                self.inherit_resuming_puller_dynamics(&puller, &own_dynamics);
                 has_prior_state = true;
             } else {
                 // Fresh start (scoped overlay over the gather's captured env; see
