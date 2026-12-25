@@ -1496,7 +1496,7 @@ impl Interpreter {
         args: &[Value],
         invocant: &Value,
         matched_winner: Option<(Symbol, u64)>,
-    ) -> Result<(Vec<(Symbol, std::sync::Arc<super::MethodDef>)>, Vec<Symbol>), RuntimeError> {
+    ) -> Result<(super::method_defer_parent_multis::RankedCandidates, Vec<Symbol>), RuntimeError> {
         let role_bindings = self.types.registry().get_role_param_bindings(receiver_class);
         let expansion = self.deferral_expansion_shared(receiver_class, method_name);
         // The class whose dispatch `args` are for, and whether it was a multi's.

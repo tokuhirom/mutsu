@@ -154,10 +154,11 @@ impl Interpreter {
         // reflected signature has to as well, or `\('other', 'x') ~~ :('greet', $n)`
         // is True because both are `Str` (Cro's route matcher does exactly this
         // check through `$handler.signature.ACCEPTS($cap)`).
-        if let Some(literal) = &param.literal_value
-            && candidate.deref_container() != crate::ast::Literal::from(literal.clone())
-        {
-            return false;
+        if let Some(literal) = &param.literal_value {
+            let literal = crate::ast::Literal::from(literal.clone());
+            if candidate.deref_container() != literal {
+                return false;
+            }
         }
         if let Some(constraint) = &param.type_constraint
             && !self.type_matches_value(constraint, candidate)

@@ -1,7 +1,7 @@
 use Test;
 
 # Which arguments a literal parameter takes (#23522).
-plan 21;
+plan 26;
 
 enum E <A B>;
 class I is Int { }
@@ -44,3 +44,14 @@ multi m(-Inf) { '-inf' }
 multi m($) { 'any' }
 is m(-Inf), '-inf', '-Inf';
 is m(1e0), 'any', 'a plain Num goes on';
+
+my &pn = -> NaN { 'nan' };
+is pn(NaN), 'nan', 'NaN in a pointy block';
+dies-ok { pn($three) }, 'and no other number';
+
+# A captured type is the type of what an itemized argument holds.
+sub t(::T $x) { { T } }
+ok t(Int.item) === Int, 'a type object';
+ok t((1, 2).item) === List, 'an itemized List';
+my @m = (Int, Str).map(*.item);
+is @m.map({ t($_).^name }), <Int Str>, 'each of a list';

@@ -15,6 +15,10 @@ use super::*;
 use crate::symbol::Symbol;
 use crate::value::ValueView;
 
+/// The candidates of a deferral chain, each with the class it belongs to, in
+/// the order the chain tries them.
+pub(super) type RankedCandidates = Vec<(Symbol, std::sync::Arc<MethodDef>)>;
+
 impl Interpreter {
     /// Drop the leading unmatched candidates of the frame at `frame_idx` that
     /// do not take the arguments the chain is about to hand on: `override_args`

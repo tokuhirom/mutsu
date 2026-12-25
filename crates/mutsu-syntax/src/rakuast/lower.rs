@@ -2735,17 +2735,8 @@ fn lower_parameter(
         if matches!(value.view(), ItemView::RakuAst(_)) || has_target {
             return Err(unsupported(owner));
         }
-        if let Some(name) = super::literal_parameter::special_num_name(value)
-            && owner.class != RakuAstClass::PointyBlock
-        {
-            // `sub f(Inf)`: the parser's type-only parameter of type `Inf`.
-            def.name = crate::ast::TYPE_ONLY_PARAM.to_string();
-            def.target = ParamTarget::TypeOnly;
-            def.type_constraint = Some(name.to_string());
-        } else {
-            def.literal_value = Some(crate::ast::Literal::from(value.clone()));
-            def.required = false;
-        }
+        def.literal_value = Some(crate::ast::Literal::from(value.clone()));
+        def.required = false;
         // A pointy block's literal parameter keeps no type of its own (the
         // parser leaves it to the value); a routine's has the inferred one.
         if owner.class == RakuAstClass::PointyBlock {

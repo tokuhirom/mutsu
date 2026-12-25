@@ -11,3 +11,5 @@
 - `X::TypeCheck::Binding::Parameter` answers `.symbol`; `{ $x R=> "a" }` is a
   Hash; `&(* == 42)` is a finished WhateverCode; a generated proto shows as
   `(|)`.
+- A type capture `::T` given an itemized argument (`f(Int.item)`) names the type
+  of what the item holds; inside a nested block it was `Package`.
