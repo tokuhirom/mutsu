@@ -12,6 +12,9 @@
 #   under `#[cfg(test)]`: the published crate would not build, and only a
 #   release packages with verification.
 #
+# The archives are made from the copy `stage-packages` writes, as
+# `publish-crates.sh` makes them: `mutsu` ships without its `//` comments.
+#
 # `cargo package --no-verify` only lists and compresses; it builds nothing
 # (about 5 s). Pass --verify to also build each crate from its packaged
 # sources, which catches a file the `include` list leaves out.
@@ -141,6 +144,10 @@ fi
 packages=$(cargo metadata --format-version 1 --no-deps \
     | python3 -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])')/package
 
+staged=$(mktemp -d)
+trap 'rm -rf "$staged"' EXIT
+scripts/stage-packages "$staged"
+
 args=()
 for c in "${crates[@]}"; do
     args+=(-p "$c")
@@ -148,12 +155,20 @@ for c in "${crates[@]}"; do
     rm -f "$packages/${c}-${version}.crate"
 done
 # shellcheck disable=SC2086
-cargo package --quiet --allow-dirty $verify "${args[@]}"
+(cd "$staged" && CARGO_TARGET_DIR="${packages%/package}" cargo package --quiet --locked $verify "${args[@]}")
 
 status=0
 for c in "${crates[@]}"; do
     file="$packages/${c}-${version}.crate"
     [ -f "$file" ] || { echo "check-package-size: $file was not written" >&2; exit 1; }
+    # A file the copy misses would show only when a release builds the archive.
+    missed=$(comm -13 <(tar tzf "$file" | cut -d/ -f2- | LC_ALL=C sort) \
+        <(cargo package --list --allow-dirty -p "$c" | grep -vxF .cargo_vcs_info.json | LC_ALL=C sort))
+    if [ -n "$missed" ]; then
+        echo "check-package-size: scripts/stage-packages leaves files of $c out:" >&2
+        echo "$missed" >&2
+        exit 1
+    fi
     size=$(wc -c <"$file")
     awk -v c="$c" -v s="$size" -v l="$limit" \
         'BEGIN { printf "check-package-size: %-15s %5.2f MiB (limit %.0f MiB)\n", c, s / 1048576, l / 1048576 }'

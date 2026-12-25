@@ -141,7 +141,7 @@ fn method_decl_body_with_my(
         let (r, _) = parse_char(rest, '(')?;
         let (r, _) = ws(r)?;
         let sig_from = r;
-        let (r, (pd, rt)) = super::super::sub::parse_param_list_with_return(r)?;
+        let (r, (pd, rt)) = super::super::sub::parse_routine_params(r)?;
         signature_start = Some((sig_from, r));
         super::super::sub::validate_signature_params(&pd)?;
         // In BUILD/TWEAK submethods, reject $.x (public accessor twigil) parameters

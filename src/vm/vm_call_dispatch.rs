@@ -444,6 +444,7 @@ impl Interpreter {
         let mut cf = CompiledFunction {
             code: std::sync::Arc::new(cc),
             frame_needs_memo: Default::default(),
+            positional_prologue_memo: Default::default(),
             source_file: def.source_file.clone(),
             params: def.params.clone(),
             param_defs: def.param_defs.clone(),
@@ -622,8 +623,10 @@ impl Interpreter {
     /// package-qualified name (`RE::name`) is never cached as what its bare
     /// name means in the calling package (#13873); it is cached under the
     /// qualified name itself, which the call site looks up (#22850).
-    /// `WHERE_VERDICT_KNOWN`: a candidate match already ran `def`'s `where`
-    /// clauses on these arguments, so the bind does not run them again.
+    ///
+    /// `WHERE_VERDICT_KNOWN` says that resolving `def` checked its `where`
+    /// clauses against `args`; an `only` sub is resolved by name alone, and
+    /// its bind checks them.
     // Cost: O(1) on top of the call.
     pub(crate) fn compile_and_call_function_def_named<const WHERE_VERDICT_KNOWN: bool>(
         &mut self,
@@ -811,8 +814,13 @@ impl Interpreter {
         let callee_unit = self.io.unit_of_source_sym(cf.source_file_sym());
         let unit_admits_light = callee_unit == self.current_unit
             || self.module.unit_is_settled_loaded_module(callee_unit);
+        let light_trust = if WHERE_VERDICT_KNOWN || self.has_multi_candidates_cached_sym(def.name) {
+            super::vm_call_eligibility::LightBindTrust::None
+        } else {
+            super::vm_call_eligibility::LightBindTrust::OnlyRoutine
+        };
         let light_eligible = unit_admits_light
-            && self.is_positional_light_call_eligible(
+            && self.is_positional_light_call_eligible_where(
                 &cf,
                 &name,
                 Self::positional_light_argc(&args),
@@ -823,6 +831,7 @@ impl Interpreter {
                 // parameter always declines here -- see
                 // `is_positional_light_call_eligible`'s own doc comment.
                 None,
+                light_trust,
             )
             && !loan_env!(self, routine_is_test_assertion_by_name(&name, &args))
             && !self.routine_is_wrapped_mut(&name);

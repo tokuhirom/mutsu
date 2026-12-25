@@ -370,7 +370,10 @@ pub fn expr_stmt(input: &str) -> PResult<'_, Stmt> {
         })?;
         if matches!(
             expr,
-            Expr::MethodCall { .. } | Expr::Call { .. } | Expr::CallOn { .. }
+            Expr::MethodCall { .. }
+                | Expr::Call { .. }
+                | Expr::UserRoutineCall { .. }
+                | Expr::CallOn { .. }
         ) || matches!(&expr, Expr::Ast(node)
             if matches!(node.as_ref(), crate::ast::parsed::ParsedExpr::SubscriptAdverbs(_)))
         {

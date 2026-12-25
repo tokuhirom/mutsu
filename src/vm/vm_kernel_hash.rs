@@ -857,7 +857,7 @@ mod tests {
         let interp = interp_with(&code, slot, plain_hash());
         // The process latches are shared by every test in this binary, so the
         // positive answer is only required while they are all clear.
-        let latches_clear = crate::vm::vm_jit::local_read_unspoiled();
+        let latches_clear = !crate::local_read_names::any();
         if latches_clear {
             assert!(kernel_hash_entry_ok(&interp, &code, slot, name_idx, false));
             assert!(kernel_hash_entry_ok(&interp, &code, slot, name_idx, true));
