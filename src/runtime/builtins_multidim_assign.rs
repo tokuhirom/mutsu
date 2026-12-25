@@ -263,6 +263,12 @@ impl Interpreter {
             self.store_proxy_lvalue(&existing, value.clone())?;
             return Ok(value);
         }
+        // `$o.c[0] = v` for a `.c` that answers a Capture.
+        if let Some(stored) =
+            self.store_into_captured_element(&current, index.clone(), positional, call.value)
+        {
+            return stored;
+        }
         // The element is stored into the aggregate FETCH handed back, in place,
         // and STORE is not called: that is what rakudo does (a Proxy-bound
         // attribute's trigger fires on assigning the attribute, not an
@@ -379,6 +385,12 @@ impl Interpreter {
                 index_key.clone()
             };
             Self::check_assign_key_writable(&hash, &key)?;
+        }
+        if !is_bind
+            && positional
+            && Self::readonly_bound_array_element(&current, &index).is_some()
+        {
+            return Err(RuntimeError::immutable_value());
         }
         let index = if let Some(constraint) = self.hash_key_type(&current) {
             self.prepare_object_hash_key(&constraint, index)?

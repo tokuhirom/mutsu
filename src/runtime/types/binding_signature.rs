@@ -1142,7 +1142,15 @@ impl Interpreter {
                 bare_args,
             },
         );
-        bound.map_err(|e| self.with_parameter_complaint(param_defs, e))
+        bound.map_err(|e| {
+            // Rakudo counts the positionals before it checks any type.
+            if is_parameter_type_error(&e)
+                && let Some(surplus) = surplus_positional_error(param_defs, args, false)
+            {
+                return surplus;
+            }
+            self.with_parameter_complaint(param_defs, e)
+        })
     }
 
     /// [`Self::bind_param_value_sym`] for the parameter `pd`. A method's
@@ -3368,8 +3376,15 @@ impl Interpreter {
                         }
                     }
                 }
+                let mut default_checked = false;
                 if !found && let Some(default_expr) = &pd.default {
-                    let value = self.eval_param_default(pd, default_expr)?;
+                    let value = match self.take_matched_default(pd, skip_constraint_recheck) {
+                        Some(value) => {
+                            default_checked = true;
+                            value
+                        }
+                        None => self.eval_param_default(pd, default_expr)?,
+                    };
                     let value = self.checked_default_param_value(pd, value)?;
                     // A `$` parameter's default is an item binding, like a
                     // supplied argument -- after any coercion (`List() :$a =
@@ -3511,11 +3526,15 @@ impl Interpreter {
                 // is rejected) -- gating this on `found` skipped that case.
                 //
                 // Resolution already ran the clause of the winning multi
-                // candidate on a supplied argument: `skip_constraint_recheck`,
+                // candidate on the value the parameter binds (a default only
+                // when this is the value that match computed):
+                // `skip_constraint_recheck`,
                 // as in `check_positional_param_where_constraint` (a `/regex/`
                 // clause is re-run for its `$/`).
                 let verified = where_checked
-                    || found && skip_constraint_recheck && !pd.where_is_regex_match();
+                    || (found || default_checked || pd.default.is_none())
+                        && skip_constraint_recheck
+                        && !pd.where_is_regex_match();
                 if pd.where_constraint.is_some() && !verified {
                     let omitted = !found && pd.default.is_none();
                     self.check_named_param_where_constraint(pd, binding_name, omitted)?;
@@ -3642,7 +3661,12 @@ impl Interpreter {
                         args[positional_idx].unwrap_varref().view(),
                     ) {
                         (Some(source_name), ValueView::Package(package)) => {
-                            args[positional_idx].varref_slot() == Some(u32::MAX) || {
+                            // A term of an outer frame; a captured `$` variable
+                            // may hold a type object too (`my Int $s`).
+                            (args[positional_idx].varref_slot() == Some(u32::MAX)
+                                && crate::runtime::term_names::term_spelling(source_name)
+                                    .is_some())
+                                || {
                                 let package_name = package.as_str();
                                 package_name
                                     .strip_prefix(source_name)
@@ -3798,7 +3822,8 @@ impl Interpreter {
                                 caller_topic_cell = arg_source_slots
                                     .get(&crate::symbol::wk::topic())
                                     .copied()
-                                    .and_then(|slot| self.caller_topic_slot_cell(slot));
+                                    .and_then(|slot| self.caller_topic_slot_cell(slot))
+                                    .or_else(|| self.capture_caller_topic_element());
                             }
                             // Write back to the root of a sigilless alias chain.
                             // The argument may itself be a `\name` parameter in
@@ -4951,7 +4976,10 @@ impl Interpreter {
                     }
                     positional_idx += 1;
                 } else if let Some(default_expr) = &pd.default {
-                    let value = self.eval_param_default(pd, default_expr)?;
+                    let value = match self.take_matched_default(pd, skip_constraint_recheck) {
+                        Some(value) => value,
+                        None => self.eval_param_default(pd, default_expr)?,
+                    };
                     let mut value = self.checked_default_param_value(pd, value)?;
                     if pd.traits.iter().any(|t| t == "copy") {
                         value = self.param_container_copy(&pd.name, value)?;
@@ -5269,6 +5297,18 @@ fn normalize_coercion_binding_error(
         let message = err.message.to_string();
         parameter_binding_error(message, pd, interp)
     }
+}
+
+/// Whether `err` says that an argument does not fit its parameter's type.
+// Cost: O(1).
+fn is_parameter_type_error(err: &RuntimeError) -> bool {
+    err.exception.as_deref().is_some_and(|ex| {
+        matches!(ex.view(), ValueView::Instance { class_name, .. }
+            if crate::sym_in!(
+                class_name,
+                "X::TypeCheck::Binding::Parameter" | "X::Parameter::InvalidConcreteness"
+            ))
+    })
 }
 
 /// Whether `pd` takes one positional argument, which the call must pass.

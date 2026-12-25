@@ -11,20 +11,27 @@ use crate::value::SubData;
 
 /// Whether `data`, the callback of a `.map` over an Array, binds a sigilless
 /// parameter or a capture (`-> \x`, `-> |c`) whose container its body may
-/// write or hand on. A `$x is rw` or `$x is raw` parameter has its own path
+/// write or hand on, or a `$x is rw` / `$x is raw` one it hands on: what such
+/// a body only writes goes back to the array by value
 /// (`eval_map_over_items_rw_into`).
 // Cost: O(p * n), p = parameters, n = AST nodes of the body.
 pub(crate) fn callback_needs_element_cells(data: &SubData) -> bool {
-    data.param_defs
-        .iter()
-        .any(|pd| pd.sigilless && !pd.named && uses_container(&data.body, &pd.name))
+    data.param_defs.iter().any(|pd| {
+        let writable = pd.traits.iter().any(|t| t == "rw" || t == "raw");
+        !pd.named
+            && (pd.sigilless || writable && !pd.name.starts_with(['@', '%', '&']))
+            && uses_container(&data.body, &pd.name, pd.sigilless)
+    })
 }
 
-/// Whether `body` uses the sigilless `name` for anything but its value.
+/// Whether `body` uses the parameter `name` for anything but its value; a
+/// write to a `$x` counts as a use of the value.
 // Cost: O(n), n = AST nodes of the body.
-fn uses_container(body: &[Stmt], name: &str) -> bool {
+fn uses_container(body: &[Stmt], name: &str, sigilless: bool) -> bool {
     let mut scan = ContainerUse {
         name: name.trim_start_matches('\\'),
+        sigilless,
+        in_closure: false,
         found: false,
         value_reads: Vec::new(),
     };
@@ -39,6 +46,11 @@ fn uses_container(body: &[Stmt], name: &str) -> bool {
 
 struct ContainerUse<'a> {
     name: &'a str,
+    /// `\x`, spelled as a bare word; else `$x`, a variable.
+    sigilless: bool,
+    /// Inside a closure the body makes, which may outlive the call: any use
+    /// there is one of the container.
+    in_closure: bool,
     found: bool,
     /// The operands seen so far that name the parameter and are only read for
     /// its value.
@@ -55,7 +67,11 @@ impl ContainerUse<'_> {
 
     // Cost: O(d), d = nested parentheses.
     fn is_param(&self, expr: &Expr) -> bool {
-        matches!(expr.peel_parens(), Expr::BareWord(name) if name.trim_start_matches('\\') == self.name)
+        match expr.peel_parens() {
+            Expr::BareWord(name) if self.sigilless => name.trim_start_matches('\\') == self.name,
+            Expr::Var(name) if !self.sigilless => name == self.name,
+            _ => false,
+        }
     }
 }
 
@@ -135,12 +151,30 @@ impl<'ast> Visit<'ast> for ContainerUse<'_> {
             self.found |= !self.value_reads.contains(&std::ptr::from_ref(expr));
             return;
         }
+        if matches!(
+            expr,
+            Expr::AnonSub { .. }
+                | Expr::AnonSubParams { .. }
+                | Expr::Lambda { .. }
+                | Expr::Gather(_)
+        ) {
+            let outer = std::mem::replace(&mut self.in_closure, true);
+            walk_expr(self, expr);
+            self.in_closure = outer;
+            return;
+        }
         match expr {
+            _ if self.in_closure => {}
             Expr::Binary {
                 left, op, right, ..
             } if reads_values(op) => {
                 self.note_value_read(left);
                 self.note_value_read(right);
+            }
+            Expr::Unary { expr: operand, .. } | Expr::PostfixOp { expr: operand, .. }
+                if !self.sigilless =>
+            {
+                self.note_value_read(operand);
             }
             Expr::MethodCall { target, name, .. } if reads_invocant_value(name.as_str()) => {
                 self.note_value_read(target);
@@ -151,7 +185,8 @@ impl<'ast> Visit<'ast> for ContainerUse<'_> {
     }
 
     fn visit_name(&mut self, name: &str, kind: NameKind) {
-        self.found |= matches!(kind, NameKind::AssignTarget | NameKind::Term)
+        self.found |= (self.sigilless || self.in_closure)
+            && matches!(kind, NameKind::AssignTarget | NameKind::Term)
             && name.trim_start_matches('\\') == self.name;
     }
 }

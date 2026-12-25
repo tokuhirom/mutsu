@@ -263,6 +263,10 @@ fn parse_io_expr_list_inner(input: &str) -> PResult<'_, Vec<Expr>> {
     // whole comma level like the parenthesized-list parser does.
     if let Some(result) = crate::parser::primary::try_parse_sequence_arg_list(input) {
         let (rest, seq) = result?;
+        // `say 1, 3 ... 9 and 5`: as for the plain list below.
+        if crate::parser::expr::parse_word_logical_op(rest).is_some() {
+            return Err(PError::expected("io listop followed by word logical"));
+        }
         return Ok((rest, vec![seq]));
     }
     match parse_expr_list(input) {

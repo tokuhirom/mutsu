@@ -1237,6 +1237,12 @@ impl Interpreter {
                 (name.clone(), key.clone(), self.env.insert(name.clone(), entry))
             })
             .collect();
+        // Its variables are not the running routine's: a read-only parameter
+        // of the same name around the `EVAL` does not make them read-only.
+        let readonly_frame = crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(self);
+        for name in pad_vars.iter() {
+            self.lexicals.unmark_readonly(name);
+        }
         let result = crate::runtime::begin_fragment_imports::with_begin_fragment_run(|| {
             // A module may compile inside a running frame (a run-time
             // `require`, `$*REPO.need`), which the run must leave as it was.
@@ -1246,6 +1252,7 @@ impl Interpreter {
                 self.run_top(&code, &compiled_fns)
             }
         });
+        drop(readonly_frame);
         for (name, key, previous) in scope_our_saved {
             let left = match previous {
                 Some(previous) => self.env.insert(name, previous),

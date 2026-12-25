@@ -33,7 +33,9 @@
 //! AST) has no upvalue array, so its `&g(...)` resolves by name as before.
 
 use super::Compiler;
-use crate::ast::Stmt;
+use super::frame_lexical_ast_scan::NamedApart;
+use crate::ast::{Expr, Stmt};
+use crate::ast_visit::{Visit, contains_word};
 use crate::symbol::Symbol;
 
 impl Compiler {
@@ -52,6 +54,81 @@ impl Compiler {
                 self.block_lexsub_decls.push((level, name));
             }
         }
+    }
+
+    /// Record the routines the routine body `body` declares that the
+    /// frame-lexical pass (ADR-0113) will leave to the registry, as an `EVAL`
+    /// or a `gather` in the body makes it do. Their registry entries go when
+    /// the call returns, so the closures of the body read them as bindings,
+    /// like a block's.
+    // Cost: O(1) for a body that declares no routine, else O(n), n = size of
+    // `body`'s AST.
+    pub(super) fn note_registered_lexsubs(&mut self, body: &[Stmt]) {
+        let declares = |stmt: &Stmt| matches!(stmt, Stmt::SubDecl { .. });
+        if !body.iter().any(declares) {
+            return;
+        }
+        let frame_lexical = self.frame_lexical_names(body).0;
+        let mut names: Vec<Symbol> = body
+            .iter()
+            .filter(|stmt| declares(stmt))
+            .filter_map(Self::plain_lexsub_name)
+            .filter(|name| !frame_lexical.contains(name))
+            .collect();
+        if names.is_empty() {
+            return;
+        }
+        let mut apart = NamedApart::of(&names);
+        for stmt in body {
+            apart.visit_stmt(stmt);
+        }
+        let apart = apart.found;
+        names.retain(|name| !apart.contains(name));
+        let level = self.local_scopes.len() + usize::from(self.pending_scope_frame.is_some());
+        for name in names {
+            if !self.block_lexsub_decls.contains(&(level, name)) {
+                self.block_lexsub_decls.push((level, name));
+                self.registered_lexsubs.push(name);
+            }
+        }
+    }
+
+    /// Let this unit's code reach the routines `names` of the scopes around
+    /// it through their `&name` bindings: an `EVAL`'s unit
+    /// (`CompiledCode::eval_scopes`), a body compiled again at run time.
+    // Cost: O(n * m), n = `names`, m = the names seeded.
+    pub fn seed_enclosing_lexsubs(&mut self, names: impl IntoIterator<Item = Symbol>) {
+        for name in names {
+            if !self.enclosing_lexsubs.contains(&name) {
+                self.enclosing_lexsubs.push(name);
+                self.note_lexsub_ref(name);
+            }
+        }
+    }
+
+    /// [`Self::seed_enclosing_lexsubs`] for a compiler that compiled another
+    /// unit before, whose names it forgets.
+    // Cost: as `seed_enclosing_lexsubs`.
+    pub fn reseed_enclosing_lexsubs(&mut self, names: Vec<Symbol>) {
+        self.enclosing_lexsubs.clear();
+        self.seed_enclosing_lexsubs(names);
+    }
+
+    /// [`Self::seed_enclosing_lexsubs`] for an `EVAL`'s unit `body`: a routine
+    /// the unit declares itself hides the outer one.
+    // Cost: O(n * (m + s)), n = `names`, m = the names seeded, s = the unit's
+    // top-level statements.
+    pub fn seed_eval_lexsubs(&mut self, names: impl IntoIterator<Item = Symbol>, body: &[Stmt]) {
+        let own = |name: &Symbol| {
+            crate::ast::scope_members(body).any(|stmt| match stmt {
+                Stmt::SubDecl { name: own, .. }
+                | Stmt::ProtoDecl { name: own, .. }
+                | Stmt::TokenDecl { name: own, .. }
+                | Stmt::RuleDecl { name: own, .. } => own == name,
+                _ => false,
+            })
+        };
+        self.seed_enclosing_lexsubs(names.into_iter().filter(|name| !own(name)));
     }
 
     /// The name of a declaration a closure may read as a lexical binding: a
@@ -99,7 +176,7 @@ impl Compiler {
         {
             return None;
         }
-        Self::plain_lexsub_ident(*name).then_some(*name)
+        (Self::plain_lexsub_ident(*name) || name.with_str(is_new_operator)).then_some(*name)
     }
 
     /// Whether `name` is a plain identifier. A builtin's name counts: past the
@@ -120,8 +197,16 @@ impl Compiler {
     /// Cost: O(e + b * r), e = inherited names, b = this compilation's
     /// records, r = its active routine declarations.
     pub(super) fn inherit_block_lexsubs(&self, sub: &mut Compiler) {
+        sub.enclosing_lexsubs = self.lexsubs_in_scope();
+    }
+
+    /// The block-declared routines visible here, as
+    /// [`Self::inherit_block_lexsubs`] hands them on.
+    // Cost: O(e + b * r + n * s), as `inherit_block_lexsubs`, plus the scope
+    // frames `s` per name kept.
+    pub(super) fn lexsubs_in_scope(&self) -> Vec<Symbol> {
         if self.enclosing_lexsubs.is_empty() && self.block_lexsub_decls.is_empty() {
-            return;
+            return Vec::new();
         }
         let mut names: Vec<Symbol> = self
             .enclosing_lexsubs
@@ -134,7 +219,80 @@ impl Compiler {
                 names.push(name);
             }
         }
-        sub.enclosing_lexsubs = names;
+        // `my &g` of a nearer scope is what the name means here.
+        names.retain(|name| {
+            name.with_str(|n| self.amp_binding_state(n) != super::AmpBinding::Visible)
+        });
+        names
+    }
+
+    /// The block-declared routines a method of the type being compiled reaches:
+    /// those visible at the type, minus what its body or a `my &name` hides.
+    // Cost: O(n * (t + s)), n = the visible routines, t = the routines of the
+    // type body, s = the code variables in scope.
+    pub(super) fn lexsubs_for_methods(&self) -> Vec<Symbol> {
+        let mut names = self.lexsubs_in_scope();
+        if names.is_empty() {
+            return names;
+        }
+        let vars = self.visible_code_var_names();
+        names.retain(|name| {
+            !self.type_body_routine_names.contains(name)
+                && !name.with_str(|n| vars.contains(format!("&{n}").as_str()))
+        });
+        names
+    }
+
+    /// The routines and code variables of the scopes around a regex literal
+    /// that its code may call, by `&name`: the code is compiled when it first
+    /// runs, wherever the regex is matched, so the literal holds their
+    /// bindings as a closure would. A name the pattern merely mentions is
+    /// captured too, which costs an entry and changes nothing.
+    // Cost: O(1) for a pattern without a block or an interpolation, else
+    // O(n * p), n = the routines and code variables in scope, p = `pattern`.
+    pub(super) fn regex_code_routine_captures(&self, pattern: &str) -> Vec<(Symbol, u32)> {
+        if !pattern.contains(['{', '(']) {
+            return Vec::new();
+        }
+        let vars = self.visible_code_var_names();
+        let mut captures: Vec<(Symbol, u32)> = vars
+            .iter()
+            .filter(|amp| {
+                contains_word(pattern, &amp[1..])
+                    && Self::plain_lexsub_ident(Symbol::intern(&amp[1..]))
+            })
+            .map(|amp| {
+                let slot = self.local_map.get(amp.as_str()).copied();
+                (
+                    Symbol::intern(amp),
+                    slot.unwrap_or(crate::opcode::NOT_A_LOCAL),
+                )
+            })
+            .collect();
+        for name in self.lexsubs_in_scope() {
+            let amp = format!("&{name}");
+            if !vars.contains(&amp) && contains_word(pattern, name.as_str()) {
+                captures.push((Symbol::intern(&amp), crate::opcode::LEXSUB_BINDING));
+            }
+        }
+        // A set's order must not reach the compiled code.
+        captures.sort_by_key(|(amp, _)| amp.as_str());
+        captures
+    }
+
+    /// Whether `name` (with its `&`) is a routine's name rather than a code
+    /// variable in scope here, so that an assignment to it is refused. A
+    /// `my &k` of an enclosing frame or package body is an ordinary container.
+    // Cost: O(1), a few set probes.
+    pub(super) fn code_name_is_routine(&self, name: &str) -> bool {
+        name.starts_with('&')
+            && !name.contains("::")
+            && !self.local_map.contains_key(name)
+            && !self.enclosing_local_names.contains(name)
+            && !self.package_body_lexicals.contains(name)
+            && !self.class_body_static_code_vars.contains(name)
+            && !self.class_body_our_code_vars.contains(name)
+            && !name.starts_with("&!")
     }
 
     /// Whether a bare `name` read here names a routine an enclosing block
@@ -170,6 +328,54 @@ impl Compiler {
         let sym = Symbol::intern(name);
         if self.reads_enclosing_lexsub(sym) {
             self.note_lexsub_ref(sym);
+        }
+    }
+
+    /// Note the enclosing blocks' operators a metaoperator `expr` applies
+    /// (`[§]`, `X§`, `>>§`): the run time finds an operator by its spelling, so
+    /// the closure holds the binding. An operator the spelling merely contains
+    /// is held too, which costs an entry and changes nothing.
+    // Cost: O(1) for any other expression, else O(e * n), e = the enclosing
+    // routines, n = the spelling's length.
+    pub(super) fn note_metaop_lexsubs(&mut self, expr: &Expr) {
+        let (category, spelled) = match expr {
+            Expr::Reduction { op, .. } | Expr::HyperOp { op, .. } | Expr::MetaOp { op, .. } => {
+                ("infix", op.as_str())
+            }
+            Expr::InfixFunc {
+                name,
+                modifier: Some(_),
+                ..
+            } => ("infix", name.as_str()),
+            // `§«@a` is `__mutsu_hyper_prefix("§", @a)`.
+            Expr::Call { name, args, .. } if name.as_str() == "__mutsu_hyper_prefix" => {
+                match args.first() {
+                    Some(Expr::Literal(op)) => ("prefix", op.as_str().unwrap_or_default()),
+                    _ => return,
+                }
+            }
+            Expr::HyperMethodCall { name, .. } => match name.as_str().strip_prefix("postfix:<") {
+                Some(op) => ("postfix", op),
+                None => return,
+            },
+            _ => return,
+        };
+        let applied: Vec<Symbol> = self
+            .enclosing_lexsubs
+            .iter()
+            .copied()
+            .filter(|name| {
+                name.with_str(|name| {
+                    is_new_operator(name)
+                        && name
+                            .strip_prefix(category)
+                            .and_then(|rest| rest.strip_prefix(":<")?.strip_suffix('>'))
+                            .is_some_and(|own| spelled.contains(own))
+                })
+            })
+            .collect();
+        for name in applied {
+            self.note_lexsub_code_var(name.as_str());
         }
     }
 
@@ -212,5 +418,27 @@ impl Compiler {
                 _ => None,
             })
             .collect();
+    }
+}
+
+/// Whether `name` is the routine of an operator the language does not have
+/// (`infix:<§>`): its uses call the routine by name, unlike those of a built-in
+/// operator, which have their own lookup (`block_operator_sets`).
+// Cost: O(n), n = `name`'s length.
+fn is_new_operator(name: &str) -> bool {
+    use crate::compiled_operator as op;
+    let Some((category, spelled)) = name.split_once(":<") else {
+        return false;
+    };
+    let Some(spelled) = spelled.strip_suffix('>') else {
+        return false;
+    };
+    match category {
+        "infix" => !op::is_builtin_infix(spelled),
+        "prefix" => !op::is_builtin_prefix(spelled),
+        "postfix" => !op::is_builtin_postfix(spelled),
+        "circumfix" => !op::is_builtin_circumfix(spelled),
+        "term" => true,
+        _ => false,
     }
 }

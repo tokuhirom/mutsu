@@ -620,35 +620,36 @@ pub fn parse_block_body_routine_with_params<'a>(
     result
 }
 
+/// Refuses `{YOU_ARE_HERE}`, the place a setting puts the program at, which
+/// only a setting may write (`X::Syntax::Reserved`); `input` follows the `{`. With whitespace in the
+/// braces it is a block like any other.
+// Cost: O(1).
+pub(in crate::parser) fn refuse_you_are_here(input: &str) -> Result<(), PError> {
+    let Some(after) = input.strip_prefix("YOU_ARE_HERE}") else {
+        return Ok(());
+    };
+    let message = "The use of {YOU_ARE_HERE} outside of a setting is reserved (use whitespace if \
+                   not a setting, or rename file with .setting extension?)";
+    let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+    attrs.insert(
+        "message",
+        crate::ast::compile_error::ErrAttr::str(message.to_string()),
+    );
+    let exc = crate::ast::compile_error::CompileError::make_instance(
+        crate::symbol::Symbol::intern("X::Syntax::Reserved"),
+        attrs,
+    );
+    let mut error = PError::fatal_with_exception(message.to_string(), Box::new(exc));
+    error.remaining_len = Some(after.len());
+    Err(error)
+}
+
 fn parse_block_body_with_line_tracking(
     input: &str,
     emit_setline: bool,
 ) -> PResult<'_, Vec<crate::ast::Stmt>> {
     let (r, _) = parse_char(input, '{')?;
-    // Reject {YOU_ARE_HERE} outside of a setting (X::Syntax::Reserved)
-    {
-        let trimmed = r.trim_start();
-        if let Some(after) = trimmed.strip_prefix("YOU_ARE_HERE") {
-            let after_trimmed = after.trim_start();
-            if after_trimmed.starts_with('}') {
-                let mut attrs = crate::ast::compile_error::ErrAttrs::new();
-                attrs.insert(
-                    "message",
-                    crate::ast::compile_error::ErrAttr::str(
-                        "The use of {YOU_ARE_HERE} outside of a setting is reserved".to_string(),
-                    ),
-                );
-                let exc = crate::ast::compile_error::CompileError::make_instance(
-                    crate::symbol::Symbol::intern("X::Syntax::Reserved"),
-                    attrs,
-                );
-                return Err(PError::fatal_with_exception(
-                    "The use of {YOU_ARE_HERE} outside of a setting is reserved".to_string(),
-                    Box::new(exc),
-                ));
-            }
-        }
-    }
+    refuse_you_are_here(r)?;
     crate::parser::stmt::simple::push_scope();
     let result = (|| -> PResult<'_, Vec<crate::ast::Stmt>> {
         let (r, mut stmts) = if emit_setline {

@@ -1014,6 +1014,7 @@ impl Compiler {
                 captures.push((sym, slot));
             }
         }
+        captures.extend(self.regex_code_routine_captures(&pattern));
         (!captures.is_empty()).then_some(captures)
     }
 

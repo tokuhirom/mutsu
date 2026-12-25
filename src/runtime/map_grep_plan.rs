@@ -210,7 +210,13 @@ impl Interpreter {
             return plan;
         }
         let mut plan =
-            self.build_inline_loop_plan(data, kind, sub_origin(data), lexically_in_routine);
+            self.build_inline_loop_plan(
+                data,
+                kind,
+                sub_origin(data),
+                lexically_in_routine,
+                slot.pair_values_copied,
+            );
         plan.topic_per_element =
             slot.immutable_source && !plan.keeps_outer_topic && !site_decided;
         let plan = Arc::new(plan);
@@ -240,6 +246,7 @@ impl Interpreter {
         };
         (same_callback
             && plan.kind == kind
+            && plan.pair_values_copied == slot.pair_values_copied
             && plan.lexically_in_routine != self.routine_stack.is_empty())
         .then(|| plan.clone())
     }
@@ -251,8 +258,11 @@ impl Interpreter {
         kind: InlineLoopKind,
         origin: usize,
         lexically_in_routine: bool,
+        pair_values_copied: bool,
     ) -> InlineLoopPlan {
-        let (code, fns) = self.compile_loop_block_cached(data);
+        let copied_pair_topic =
+            pair_values_copied && super::resolution_map_grep::copied_pair_topic_block(data);
+        let (code, fns) = self.compile_loop_block_cached(data, copied_pair_topic);
         let param_syms: Vec<Symbol> = data.params.iter().map(|p| data.param_storage_sym(p)).collect();
         let mut temporaries: Vec<Symbol> = Vec::with_capacity(param_syms.len() + 3);
         let push = |temporaries: &mut Vec<Symbol>, k: Symbol| {
@@ -410,7 +420,8 @@ impl Interpreter {
         }
         let keeps_outer_topic = super::resolution_map_grep::block_keeps_outer_topic(data);
         let topic_unobservable = !keeps_outer_topic
-            && crate::compiler::for_topic_alias::topic_alias_unobservable(&data.body);
+            && (copied_pair_topic
+                || crate::compiler::for_topic_alias::topic_alias_unobservable(&data.body));
         let topic_slot = (topic_unobservable
             && super::resolution_map_grep::implicit_topic_block(data))
             .then(|| {
@@ -418,13 +429,15 @@ impl Interpreter {
                 code.locals_sym.iter().position(|n| *n == name)
             })
             .flatten();
-        let topic_env_free = topic_slot.is_some() && code_reads_topic_only_from_slot(&code);
+        let topic_env_free =
+            topic_slot.is_some() && code_reads_topic_only_from_slot(&code, copied_pair_topic);
         let param_slots = super::map_grep_param_slots::slot_bound_param_slots(data, &code);
         InlineLoopPlan {
             kind,
             origin,
             shared_code: 0,
             lexically_in_routine,
+            pair_values_copied,
             code,
             fns,
             param_syms,
@@ -438,6 +451,7 @@ impl Interpreter {
             topic_unobservable,
             topic_slot,
             topic_env_free,
+            copied_pair_topic,
             block_authoritative: data
                 .compiled_code
                 .as_ref()
@@ -574,9 +588,12 @@ impl Interpreter {
 /// topic in the env. A user infix operator is checked per loop run
 /// (`USER_INFIX_DECLS`), since one can be declared after the plan is built.
 // Cost: O(n), n = ops.
-fn code_reads_topic_only_from_slot(code: &CompiledCode) -> bool {
+fn code_reads_topic_only_from_slot(code: &CompiledCode, copied_pair_topic: bool) -> bool {
     code.ops.iter().all(|op| {
-        matches!(
+        (copied_pair_topic && matches!(
+            op,
+            OpCode::Index { .. } | OpCode::MakePair | OpCode::ContainerizePair
+        )) || matches!(
             op,
             OpCode::GetLocal(_)
                 | OpCode::LoadConst(_)

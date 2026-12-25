@@ -841,7 +841,7 @@ impl Interpreter {
         // reorder below moves BEGIN-time declarations (a `sub`, a `class`)
         // to the head, ahead of the lexicals they use. Its verdict is
         // reported with the other CHECK-time ones below.
-        let forward_vars = Self::check_scope_variables(&body_main)
+        let forward_vars = Self::check_scope_variables(&body_main, false)
             .and_then(|()| self.check_routine_forward_vars(&body_main));
         let prologue_len = crate::runtime::phasers::reorder_phasers(&mut body_main);
         // The plain declarations an ENTER may assign go ahead of it, but stay
