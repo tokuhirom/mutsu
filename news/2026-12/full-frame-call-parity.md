@@ -15,5 +15,5 @@ rules of its own in places:
 - A sub of your own named like a core routine (`one`, `push`, `is`) refused a
   junction instead of running once per value.
 
-`MUTSU_CALL_FRAME=full` now runs every call with the full frame, and a nightly
-CI job runs `t/` that way: a difference is a bug.
+`MUTSU_CALL_FRAME=full` now runs every call with the full frame, so `t/` can be
+run both ways: a difference is a bug.
