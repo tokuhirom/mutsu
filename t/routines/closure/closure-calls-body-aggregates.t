@@ -1,6 +1,6 @@
 use Test;
 
-plan 27;
+plan 29;
 
 # A closure whose body declares an array or a hash, called through a variable.
 
@@ -73,3 +73,9 @@ my &size = -> $a { my @b; @b[3] = $a; @b.elems };
 is size(1), 4, 'a store past the end';
 my &slurp = -> $a { my @b = ^$a; @b.elems };
 is slurp(5), 5, 'a range is stored as elements';
+
+my @shared = <s h>;
+my &per-thread = -> $t { my @b = $t,; my %h; for ^20 -> $i { @b.push($i); %h{$i} = $t }; @b.elems ~ '/' ~ %h.values.sum };
+is (^4).map(-> $t { start { (^10).map({ per-thread($t) }).unique.join } })>>.result.join(' '),
+    '21/0 21/20 21/40 21/60', 'from several threads';
+is @shared.join, 'sh', '... while the program has arrays of its own';

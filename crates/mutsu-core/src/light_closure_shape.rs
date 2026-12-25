@@ -2,6 +2,7 @@
 //! `vm/vm_closure_light_call.rs`), settled once per code object from its
 //! bytecode alone.
 
+use crate::light_closure_loops::slot_only_loop_variable;
 use crate::light_closure_methods::{
     LightMethodSite, captured_aggregate, captured_arg_sources, frame_free_builtin,
     light_method_site, topic_read_after_method,
@@ -9,7 +10,7 @@ use crate::light_closure_methods::{
 use crate::opcode::frame_needs::FrameNeeds;
 use crate::opcode::{
     CompiledCode, DeclReset, ENV_FREE_DECL_ARRAY, ENV_FREE_DECL_HASH, ENV_FREE_DECL_LEAN_TERM,
-    ENV_FREE_DECL_OK, ForLoopSpec, FrameLexicalRef, OpCode, RwArgCallee,
+    ENV_FREE_DECL_OK, FrameLexicalRef, OpCode, RwArgCallee,
 };
 use crate::symbol::Symbol;
 
@@ -73,7 +74,7 @@ pub struct LightClosureShape {
     /// The body is a block's whose topic is read after a method call.
     pub topic_read_after_method: bool,
     /// The leading local slots, one per parameter. The slots after them are
-    /// the `my` scalars the body declares.
+    /// the `my` variables the body declares and its loops' own.
     pub params: u32,
     /// The one parameter is a block's implicit topic in a slot
     /// (`CompiledCode::derive_topic_param_code`), which the closure's
@@ -163,10 +164,13 @@ impl LightClosureShape {
             return None;
         }
         // Every local is a parameter (checked per call against the signature)
-        // or a `my` scalar the body declares, and every read of one is the
+        // or a `my` variable the body declares, and every read of one is the
         // plain slot read.
         for (i, name) in cc.locals.iter().enumerate() {
-            if name.is_empty() || name.starts_with('!') || !cc.local_read_plain(i) {
+            if name.is_empty()
+                || name.starts_with('!')
+                || !(cc.local_read_plain(i) || cc.local_read_plain_aggregate(i))
+            {
                 return None;
             }
         }
@@ -631,37 +635,6 @@ impl LightClosureShape {
                 | OpCode::DeitemizeZen
         )
     }
-}
-
-/// The slot of a `for` loop's variable, when the loop binds each item in that
-/// slot alone and does nothing else with names, threads or the source's
-/// elements.
-// Cost: O(1).
-fn slot_only_loop_variable(cc: &CompiledCode, spec: &ForLoopSpec) -> Option<u32> {
-    let slot = if spec.topic_slot_only && spec.param_idx.is_none() {
-        spec.topic_local
-    } else if spec.param_slot_only {
-        spec.param_local
-    } else {
-        None
-    }?;
-    let plain = !(spec.threaded
-        || spec.collect
-        || spec.is_rw
-        || spec.do_writeback
-        || spec.kv_mode
-        || spec.zero_positional_params
-        || spec.fatal_items
-        || spec.body_declares_routines)
-        && spec.arity == 1
-        && spec.label.is_none()
-        && spec.block_callable_local.is_none()
-        && spec.param_type_constraint.is_none()
-        && spec.rw_param_names.is_empty()
-        && spec.source_var_names.is_empty()
-        && spec.readonly_marked_names.is_empty()
-        && spec.multi_param_names.is_empty();
-    (plain && (slot as usize) < cc.locals.len() && slot < 64).then_some(slot)
 }
 
 /// The storage name of an ordinary `$` variable: no sigil, twigil, package or
