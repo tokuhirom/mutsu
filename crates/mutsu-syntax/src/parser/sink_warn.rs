@@ -355,9 +355,10 @@ fn warn_statement_expr(
         text()
             .or_else(|| describe_useless(expr))
             .filter(|t| !t.ends_with(is_superscript))
-    } else if let Some((_, src)) = item_block(expr).zip(text())
+    } else if let Some((block, src)) = item_block(expr).zip(text())
         && src.starts_with("$(")
     {
+        super::sink_bodies::walk_value_body_first(block, line);
         Some(src)
     } else {
         describe_useless(expr).or_else(|| text().filter(|t| is_term_named_by_text(expr, t)))

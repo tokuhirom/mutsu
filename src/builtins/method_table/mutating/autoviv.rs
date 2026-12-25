@@ -127,7 +127,8 @@ pub(crate) fn inherits_growing_from_any(
     }
     let of_any = candidate_signatures("Any", method);
     let class = crate::runtime::methods_signature_errors::builtin_receiver_type_name(value);
-    if interp.has_user_method(&class, method) {
+    // A kind without a class of its own (a RakuAST node) reads as `Any`.
+    if class == "Any" || interp.has_user_method(&class, method) {
         return false;
     }
     interp.types.class_mro(&class).iter().all(|ancestor| {
@@ -138,7 +139,8 @@ pub(crate) fn inherits_growing_from_any(
             ancestor == "Mu" || candidate_signatures(ancestor, method) == of_any
         } else {
             matches!(ancestor, "Any" | "Mu")
-                || interp.types.registry().classes.contains_key(ancestor)
+                || (crate::runtime::builtin_class_catalogue::index_of(ancestor).is_none()
+                    && interp.types.registry().classes.contains_key(ancestor))
         }
     })
 }

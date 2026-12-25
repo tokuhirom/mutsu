@@ -71,7 +71,7 @@ pub(crate) mod runtime_init;
 mod entry_builder;
 pub use entry_builder::Entry;
 pub(crate) mod runtime_init_builtin_roles;
-mod builtin_class_catalogue;
+pub(crate) mod builtin_class_catalogue;
 mod builtin_class_catalogue_attr;
 mod builtin_class_catalogue_core;
 mod builtin_class_catalogue_core_a;

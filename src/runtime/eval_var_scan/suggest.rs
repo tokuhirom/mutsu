@@ -17,6 +17,8 @@ impl UndeclaredVars<'_> {
             .registry()
             .classes
             .keys()
+            // The registry keeps the lexical classes of scopes that ended.
+            .filter(|name| self.interp.env().get(name).is_some())
             .chain(&self.declared_types)
             .filter(|name| is_offerable(name))
             .cloned()
