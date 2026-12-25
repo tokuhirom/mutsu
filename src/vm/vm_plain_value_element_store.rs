@@ -302,7 +302,7 @@ impl Interpreter {
     }
 
     // Cost: O(1) besides the step and the assignment.
-    fn step_index_zero(
+    pub(super) fn step_index_zero(
         &mut self,
         code: &CompiledCode,
         name_idx: u32,

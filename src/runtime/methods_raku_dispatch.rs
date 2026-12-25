@@ -422,6 +422,13 @@ impl Interpreter {
         let ValueView::Instance { class_name, id, .. } = value.view() else {
             return self.call_method_with_values(value.clone(), "raku", vec![]);
         };
+        // A `$` holding an Array/Hash subclass instance: the instance inside
+        // enters the guard, or it would read as a cycle of its own container.
+        if raku_scalar_itemized(value)
+            && let Some(text) = self.raku_repr_with_dispatch(value)
+        {
+            return Ok(Value::str(text));
+        }
         if self.raku_cycle_guards.leaf.revisit(&id) {
             return Ok(Value::str(raku_leaf_backref_name(
                 class_name.as_str(),

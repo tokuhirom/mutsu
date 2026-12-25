@@ -404,7 +404,10 @@ impl crate::runtime::type_state::TypeState {
             ValueView::Package(name) => matches!(
                 name.as_str(),
                 "Array" | "List" | "Hash" | "Map" | "Pair" | "Range"
-            ),
+            ) || self.is_untyped_container_class(name.as_str()),
+            ValueView::Instance { class_name, .. } => {
+                self.is_untyped_container_class(class_name.as_str())
+            }
             ValueView::Array(..) | ValueView::Hash(_) => self
                 .container_type_metadata(&value)
                 .is_none_or(|info| info.value_type == "Mu"),
@@ -417,5 +420,15 @@ impl crate::runtime::type_state::TypeState {
             | ValueView::GenericRange { .. } => true,
             _ => false,
         }
+    }
+
+    /// Whether `name` is a user class that inherits from `Array` or `Hash`
+    /// without an element type.
+    // Cost: O(m), m = classes in the MRO, plus `typed_container_parent`.
+    fn is_untyped_container_class(&self, name: &str) -> bool {
+        ["Array", "Hash"].iter().any(|base| {
+            self.class_mro(name).iter().any(|class| class.as_str() == *base)
+                && self.typed_container_parent(name, base).is_none()
+        })
     }
 }
