@@ -68,7 +68,10 @@ impl Interpreter {
                 Some(value) => value,
                 None => {
                     crate::vm::vm_stats::record_param_default_prologue();
-                    self.eval_param_default_scoped(pd, default_expr)?
+                    match self.take_matched_default(pd, true) {
+                        Some(value) => value,
+                        None => self.eval_param_default_scoped(pd, default_expr)?,
+                    }
                 }
             };
             let value = self.checked_default_param_value(pd, value)?;

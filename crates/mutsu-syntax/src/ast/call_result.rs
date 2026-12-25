@@ -19,7 +19,8 @@ pub fn is_call_result_name(name: &str) -> bool {
 }
 
 /// Whether `expr` is a call that may return a container: a routine, a callable
-/// or a method. A `__mutsu_*` call is a lowering and an `nqp::` op is no
+/// or a method, or a block run in place (`do { $x }`, `try { $x }`), whose last
+/// statement answers one. A `__mutsu_*` call is a lowering and an `nqp::` op is no
 /// routine; each has its own rule.
 // Cost: O(1).
 pub fn is_container_call(expr: &Expr) -> bool {
@@ -31,7 +32,14 @@ pub fn is_container_call(expr: &Expr) -> bool {
                     || (n.starts_with("nqp::") && !n.starts_with("nqp::atposref_"))
             })
         }
-        Expr::CallOn { .. } | Expr::MethodCall { .. } | Expr::DynamicMethodCall { .. } => true,
+        Expr::CallOn { .. }
+        | Expr::MethodCall { .. }
+        | Expr::DynamicMethodCall { .. }
+        | Expr::Try { .. }
+        | Expr::DoBlock {
+            origin: DoBlockOrigin::SourceBlock,
+            ..
+        } => true,
         _ => false,
     }
 }

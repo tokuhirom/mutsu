@@ -19,6 +19,7 @@ impl Interpreter {
         &self,
         arg: &Value,
         caller_code: Option<&CompiledCode>,
+        callee: &CompiledCode,
     ) -> Option<LightSigillessBind> {
         // An aggregate variable, or an element read, contributes its value:
         // no cell of the caller's stands for it.
@@ -27,7 +28,7 @@ impl Interpreter {
         {
             return Some(LightSigillessBind::Readonly);
         }
-        self.light_sigilless_bind(arg, caller_code)
+        self.light_sigilless_bind(arg, caller_code, callee)
             // The topic's write-back at exit reads a parameter's slot, which
             // an element does not have.
             .filter(|bind| *bind != LightSigillessBind::TopicValue)
@@ -41,11 +42,14 @@ impl Interpreter {
         &self,
         surplus: &[Value],
         caller_code: Option<&CompiledCode>,
+        callee: &CompiledCode,
     ) -> bool {
         surplus.iter().all(|arg| {
             Self::is_callsite_line_marker(arg)
                 || (!matches!(arg.unwrap_varref().view(), ValueView::Pair(..))
-                    && self.light_capture_element_bind(arg, caller_code).is_some())
+                    && self
+                        .light_capture_element_bind(arg, caller_code, callee)
+                        .is_some())
         })
     }
 
@@ -55,9 +59,14 @@ impl Interpreter {
     /// [`Self::light_capture_args_admitted`] admitted the arguments.
     // Cost: O(s), s = surplus arguments, plus one cell promotion per variable.
     #[inline(never)]
-    pub(super) fn pack_light_capture(&mut self, start: usize, caller_code: Option<&CompiledCode>) {
+    pub(super) fn pack_light_capture(
+        &mut self,
+        start: usize,
+        caller_code: Option<&CompiledCode>,
+        callee: &CompiledCode,
+    ) {
         for pos in start..self.stack.len() {
-            let bind = self.light_capture_element_bind(&self.stack[pos], caller_code);
+            let bind = self.light_capture_element_bind(&self.stack[pos], caller_code, callee);
             debug_assert!(
                 bind.is_some(),
                 "a light bind was handed a capture argument its dispatch site did not check"

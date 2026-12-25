@@ -110,6 +110,7 @@ pub fn package_body_block_with_captures<'a>(
 }
 
 pub fn block_inner(input: &str) -> PResult<'_, Vec<Stmt>> {
+    crate::parser::primary::refuse_you_are_here(input)?;
     let (input, stmts) = stmt_list_with_mode(input, false, true)?;
     let (input, _) = ws(input)?;
     let (input, _) =

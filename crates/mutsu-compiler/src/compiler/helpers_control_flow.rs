@@ -254,7 +254,23 @@ impl Compiler {
                 match stmt {
                     // The taken branch's tail of an `is rw` routine's tail `if`
                     // is the routine's lvalue return (ADR-0059, #9060).
-                    Stmt::Expr(expr) if rw_branch => self.compile_return_rw_arg(expr),
+                    // A block hands out only what names a container.
+                    Stmt::Expr(expr)
+                        if rw_branch
+                            && (!self.rw_tail_block || self.branch_names_container(expr)) =>
+                    {
+                        self.compile_return_rw_arg(expr)
+                    }
+                    Stmt::Assign {
+                        op: crate::ast::AssignOp::Assign,
+                        ..
+                    } if rw_branch => {
+                        // A `.map` block's values are taken at once, where
+                        // rakudo pulls them one by one: the shared variable
+                        // would show its last value in each.
+                        self.rw_tail_branch = !self.rw_tail_elems_only;
+                        self.compile_tail_stmt_value(stmt);
+                    }
                     Stmt::Expr(expr) => self.with_stmt_root(|c| c.compile_expr(expr)),
                     Stmt::If {
                         cond,
@@ -290,6 +306,7 @@ impl Compiler {
                     // tail arm already routes this way — this mirrors it.
                     Stmt::Block(inner) if self.tail_block_wants_argument(inner) => {}
                     Stmt::Block(inner) => {
+                        self.rw_tail_branch = rw_branch;
                         if Self::needs_phaser_block_scope(inner) {
                             self.compile_phaser_block_literal_inline(inner);
                         } else {
@@ -653,9 +670,17 @@ impl Compiler {
             {
                 // No block, or the one written, so no scope of its own (#23597).
                 match tail {
-                    Stmt::Expr(expr) if rw_branch => c.compile_return_rw_arg(expr),
+                    Stmt::Expr(expr)
+                        if rw_branch && (!c.rw_tail_block || c.branch_names_container(expr)) =>
+                    {
+                        c.compile_return_rw_arg(expr)
+                    }
                     Stmt::Expr(expr) => c.with_stmt_root(|c| c.compile_expr(expr)),
-                    _ => c.compile_modifier_stmt_value(tail),
+                    _ => {
+                        c.rw_tail_branch = rw_branch;
+                        c.compile_modifier_stmt_value(tail);
+                        c.rw_tail_branch = false;
+                    }
                 }
             } else {
                 c.rw_tail_branch = rw_branch;
@@ -1362,10 +1387,15 @@ impl Compiler {
         // Raku callframe, just like a standalone bare block.  The TryCatch
         // boundary carries that fact to the VM so a backtrace captured in the
         // body includes it.
+        // It is cloned at each entry; `try EXPR` has no block to clone.
+        let state_reset = (!super::require_stubs::is_prefix_try_body(body))
+            .then(|| self.emit_nested_block_state_reset(body))
+            .flatten();
         self.next_try_is_bare_block = true;
         self.with_try_fatalize(body, |c| {
             c.compile_try_region(body, catch, true, false, false)
         });
+        self.patch_nested_block_state_reset(state_reset);
     }
 
     /// Compile the exception-catching form used by `nqp::handle`, whose
@@ -1622,7 +1652,7 @@ impl Compiler {
                     let stmt = self.strip_tail_labels(stmt);
                     if let Stmt::Expr(expr) = stmt
                         && rw_branch
-                        && self.return_rw_container_name(expr).is_some()
+                        && self.names_tail_container(expr)
                     {
                         self.compile_return_rw_arg(expr);
                         main_leaves_value = true;
@@ -1646,6 +1676,7 @@ impl Compiler {
                     // position so the conditional result reaches the try's
                     // result stack instead of falling through to Nil.
                     if matches!(stmt, Stmt::If { .. }) {
+                        self.rw_tail_branch = rw_branch;
                         self.compile_tail_stmt_value(stmt);
                         main_leaves_value = true;
                         continue;
@@ -1664,6 +1695,7 @@ impl Compiler {
                             | Stmt::Package { .. }
                             | crate::ast::sequence!(_)
                     ) {
+                        self.rw_tail_branch = rw_branch;
                         self.compile_tail_stmt_value(stmt);
                         main_leaves_value = true;
                         continue;

@@ -36,7 +36,9 @@ impl Interpreter {
                 && let Some(default_expr) = pd.default.as_ref()
             {
                 crate::vm::vm_stats::record_param_default_prologue();
-                let value = if step.simple_default {
+                let value = if let Some(value) = self.take_matched_default(pd, !wheres) {
+                    value
+                } else if step.simple_default {
                     self.eval_param_simple_default(pd)?
                 } else {
                     self.eval_param_default_scoped(pd, default_expr)?

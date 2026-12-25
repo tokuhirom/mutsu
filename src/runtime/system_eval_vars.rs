@@ -164,6 +164,7 @@ fn undeclared_var_error(
     let mut attrs = ValueMap::default();
     attrs.insert("name".to_string(), Value::str(symbol.clone()));
     attrs.insert("symbol".to_string(), Value::str(symbol.clone()));
+    attrs.insert("what".to_string(), Value::str_from("Variable"));
     // `post` is the source text following the eject point. For a bare
     // undeclared variable reference, that is the symbol itself.
     attrs.insert("post".to_string(), Value::str(symbol.clone()));

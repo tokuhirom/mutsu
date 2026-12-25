@@ -59,7 +59,7 @@ pub use stmt::decl::leading_version_pragma_end;
 pub use stmt::simple::begin_scope_multis::ScopeFamily;
 pub use stmt::simple::superseded_declarator;
 pub use stmt::simple::{
-    CanonicalScans, ExportedVar, canonical_export_scans, scanned_exported_types,
+    CanonicalScans, ExportedVar, TEST_EXPORTS, canonical_export_scans, scanned_exported_types,
     scanned_exported_vars, scanned_exported_vars_complete, scanned_hook_reexport_type_keys,
     scanned_hook_type_keys,
 };
@@ -181,6 +181,7 @@ pub fn parse_regex_call_arg_list(input: &str) -> Option<(&str, Vec<crate::ast::E
     primary::parse_bounded_call_arg_list(input).ok()
 }
 
+mod private_calls;
 pub mod stmt_ending_brace;
 pub mod term_boundary;
 pub mod term_origins;
@@ -681,6 +682,9 @@ thread_local! {
     /// Consumed (reset to false) by that call, so nested parses (e.g. a `use`
     /// inside the EVAL'd code) fall back to mainline sink semantics.
     static EVAL_VALUE_TAIL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+
+    /// Set by [`set_eval_outside_classes`] and consumed by the next parse.
+    static EVAL_OUTSIDE_CLASSES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// When set, the next `parse_program` call skips the sink-context warning
     /// pass entirely. Armed by [`parse_fragment`] for a run-time re-parse of an
     /// expression *fragment* (a role type argument, ...): such a fragment is
@@ -719,6 +723,13 @@ pub(in crate::parser) fn in_block_fragment_parse() -> bool {
 /// and must not warn (rakudo's REPL does not).
 pub fn set_eval_value_tail() {
     EVAL_VALUE_TAIL.with(|f| f.set(true));
+}
+
+/// Say that the `EVAL` whose code the next parse reads is written outside every
+/// class, role and grammar, so a private call there names no package.
+// Cost: O(1).
+pub fn set_eval_outside_classes() {
+    EVAL_OUTSIDE_CLASSES.with(|f| f.set(true));
 }
 
 /// Consume the value-tail flag (one-shot).
@@ -802,10 +813,12 @@ fn suspend_unit_state(unit: &mut unit_state::SuspendedUnit) {
     unit.take(&PARSE_WARNINGS, Vec::new());
     unit.take(&VCS_CONFLICT_MARKERS, Vec::new());
     unit.take_cell(&EVAL_VALUE_TAIL, false);
+    unit.take_cell(&EVAL_OUTSIDE_CLASSES, false);
     unit.take_cell(&SUPPRESS_SINK_WARNINGS, false);
     unit.take(&INHERITED_SCOPES, None);
     unit.take_cell(&FRAGMENT_DEPTH, 0);
     unit.take_cell(&IN_BLOCK_FRAGMENT, false);
+    unit.take_cell(&REGEX_CODE, false);
 }
 
 /// Install the scope state [`parse_nested_block_fragment`] armed, if any
@@ -829,6 +842,13 @@ thread_local! {
     /// effects it cannot see, so none of its `BEGIN`s runs at parse time
     /// (ADR-17558 slice 5).
     static FRAGMENT_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+thread_local! {
+    /// Whether the parse in progress is that of a regex's code block
+    /// ([`parse_regex_code_with_user_subs`]), which does not see the package it
+    /// is in.
+    static REGEX_CODE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Whether the parse in progress is a fragment's (see `FRAGMENT_DEPTH`).
@@ -1676,6 +1696,7 @@ pub fn parse_program(input: &str) -> Result<(Vec<Stmt>, Option<String>), ParseFa
 /// (ADR-12199); an executing parse builds none (ADR-15760 §2.4).
 pub fn parse_program_unfinalized(input: &str) -> Result<(Vec<Stmt>, Option<String>), ParseFailure> {
     let _origins = term_origins::begin(true);
+    let _private_calls = private_calls::begin();
     // Re-entrant (a nested EVAL or module load parses from inside a running
     // program), which the claim-at-exit rule handles without a depth counter.
     let _region = crate::parse_hooks::enter_parse_region();
@@ -1693,6 +1714,7 @@ pub fn parse_program_unfinalized(input: &str) -> Result<(Vec<Stmt>, Option<Strin
     // Consume the EVAL value-tail flag up front so any nested parse this
     // program triggers (module loads, ...) uses plain mainline semantics.
     let eval_value_tail = take_eval_value_tail();
+    let outside_classes = EVAL_OUTSIDE_CLASSES.with(|f| f.replace(false)) || !eval_value_tail;
     let suppress_sink = take_suppress_sink_warnings();
     let memo_enabled = parse_memo_enabled();
     if memo_enabled {
@@ -1744,7 +1766,8 @@ pub fn parse_program_unfinalized(input: &str) -> Result<(Vec<Stmt>, Option<Strin
                 err.set_parse_pos(source[..near_offset].chars().count());
                 Err(err)
             } else {
-                settle_unit(source, passes, &mut stmts).map(|()| (stmts, finish_content))
+                settle_unit(source, passes, &mut stmts, outside_classes)
+                    .map(|()| (stmts, finish_content))
             }
         }
         Err(e) => {
@@ -1798,6 +1821,7 @@ fn settle_unit(
     source: &str,
     mut passes: unit_passes::UnitPasses,
     stmts: &mut [Stmt],
+    mainline: bool,
 ) -> Result<(), ParseFailure> {
     if let Some(line) = passes.whenever_out_of_scope()
         && !current_language_version_starts_with("6.c")
@@ -1820,6 +1844,12 @@ fn settle_unit(
         // same scope (X::Redeclaration::Outer), or `my $x = $x`
         // (X::Syntax::Variable::Initializer), is a compile-time error.
         return Err(outer_redecl::scope_diagnostic_error(diag.clone()));
+    }
+    let whole = mainline && !in_fragment_parse() && !REGEX_CODE.with(std::cell::Cell::get);
+    if let Some(error) = private_calls::refuse(source, stmts, whole) {
+        // A private call to a method its class does not have, or that names
+        // no class.
+        return Err(render_parse_error(source, error));
     }
     if let Some(error) = settle_soft_sorries(source, passes.has_check()) {
         // A "sorry" of the grammar no compile-phase code can observe
@@ -1932,7 +1962,9 @@ pub fn parse_regex_code_with_user_subs(
 ) -> Result<(Vec<Stmt>, Option<String>), ParseFailure> {
     stmt::set_eval_user_sub_preseed(user_sub_names.to_vec());
     let saved_language_version = stmt::simple::current_language_version();
+    let nested = REGEX_CODE.with(|flag| flag.replace(true));
     let result = parse_program(input);
+    REGEX_CODE.with(|flag| flag.set(nested));
     stmt::set_eval_user_sub_preseed(Vec::new());
     stmt::simple::set_current_language_version(&saved_language_version);
     result

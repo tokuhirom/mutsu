@@ -143,6 +143,7 @@ impl Interpreter {
             }));
         }
         let current = current.deref_container();
+        self.reify_unread_lists(assigned)?;
         let mut items = crate::runtime::value_to_list(assigned);
         if let Some(info) = self.types.container_type_metadata(&current) {
             for item in &items {
@@ -1434,6 +1435,22 @@ pub(super) fn detach_shared_container(val: Value) -> Value {
     val.detach_shared_container()
 }
 
+/// What `@y = LIST` / `%y = LIST` answers after a store through the variable's
+/// `cell`: the array or hash that was assigned to, not `written`, the one built
+/// from the list. `.map({ @y = $_, $_ })` collects one `@y` as often as it runs.
+// Cost: O(1).
+pub(super) fn stored_aggregate(
+    cell: &crate::gc::Gc<crate::value::ContainerCell>,
+    written: Value,
+) -> Value {
+    let stored = cell.load();
+    if matches!(stored.view(), ValueView::Array(..) | ValueView::Hash(..)) {
+        stored
+    } else {
+        written
+    }
+}
+
 /// Store a whole-container reassignment through a `ContainerRef` cell while
 /// PRESERVING the inner container's identity: when the cell currently holds
 /// an Array/Hash and the new value is the same container kind, copy the new
@@ -1465,6 +1482,46 @@ pub(super) fn cell_store_preserving_container_identity(
     arc: &crate::gc::Gc<crate::value::ContainerCell>,
     val: &Value,
 ) {
+    cell_store_keeping_identity(name, arc, CellContents::Shared(val));
+}
+
+/// [`cell_store_preserving_container_identity`] of a value the caller gives
+/// up: the entries of a Hash nobody else holds are moved, not copied
+/// ([`hash_inplace_refill`]).
+// Cost: as `cell_store_preserving_container_identity`, less the copy.
+pub(super) fn cell_store_giving_up(
+    name: &str,
+    arc: &crate::gc::Gc<crate::value::ContainerCell>,
+    val: Value,
+) {
+    cell_store_keeping_identity(name, arc, CellContents::Given(val));
+}
+
+/// What a whole-container store puts into a cell.
+enum CellContents<'v> {
+    /// The caller goes on using the value.
+    Shared(&'v Value),
+    /// The store may take the value apart.
+    Given(Value),
+}
+
+impl CellContents<'_> {
+    // Cost: O(1).
+    fn value(&self) -> &Value {
+        match self {
+            CellContents::Shared(val) => val,
+            CellContents::Given(val) => val,
+        }
+    }
+}
+
+// Cost: see `cell_store_preserving_container_identity`.
+fn cell_store_keeping_identity(
+    name: &str,
+    arc: &crate::gc::Gc<crate::value::ContainerCell>,
+    contents: CellContents<'_>,
+) {
+    let val = contents.value();
     // Only an `@`/`%` variable IS its container. A scalar that holds one
     // (`$e = @a`) is rebound by its next assignment, never written into:
     // `$e = [9]` from a routine must leave `@a` alone (#16888, EEL 0.3's
@@ -1501,6 +1558,7 @@ pub(super) fn cell_store_preserving_container_identity(
         crate::value::container_lock::ContainerStructGuard::acquire_for_celled(&value_cell)
     };
     let mut inner = value_cell.lock().unwrap();
+    let mut old_hash = None;
     let replacement = match (inner.view(), val.view()) {
         (ValueView::Hash(old_gc), ValueView::Hash(new_gc))
             if !plain_store
@@ -1511,7 +1569,8 @@ pub(super) fn cell_store_preserving_container_identity(
                 // the cell just takes the new value (#17149).
                 && old_gc.declared_type.as_deref() != Some("Map") =>
         {
-            Some(hash_inplace_reassign(&old_gc, &new_gc))
+            old_hash = Some(old_gc.clone());
+            None
         }
         (ValueView::Array(old_gc, _), ValueView::Array(new_gc, kind))
             if !plain_store && !crate::gc::Gc::ptr_eq(&old_gc, &new_gc) =>
@@ -1520,6 +1579,16 @@ pub(super) fn cell_store_preserving_container_identity(
         }
         _ => None,
     };
+    if let Some(old_gc) = old_hash {
+        *inner = match contents {
+            CellContents::Given(val) => hash_inplace_refill(&old_gc, val),
+            CellContents::Shared(val) => match val.view() {
+                ValueView::Hash(new_gc) => hash_inplace_reassign(&old_gc, &new_gc),
+                _ => return,
+            },
+        };
+        return;
+    }
     match replacement {
         Some(v) => *inner = v,
         None => {
@@ -1559,6 +1628,28 @@ pub(crate) fn hash_inplace_reassign(
     hash_inplace_reassign_inner(old_gc, new_gc, false)
 }
 
+/// [`hash_inplace_reassign`] of a value the caller gives up: the entries of a
+/// Hash nobody else holds are moved into `old_gc`, not copied (#23857). A
+/// `new` that is no Hash comes back as it is.
+// Cost: O(n) to look for self-references, n = entries; plus a copy of them
+// when `new` is shared.
+pub(crate) fn hash_inplace_refill(
+    old_gc: &crate::gc::Gc<crate::value::HashData>,
+    mut new: Value,
+) -> Value {
+    let refilled = new.with_hash_mut(|new_gc| {
+        if new_gc.strong_count() != 1 {
+            return hash_inplace_reassign(old_gc, new_gc);
+        }
+        let new_ptr = crate::gc::Gc::as_ptr(new_gc) as usize;
+        let mut new_data = std::mem::take(new_gc.make_mut());
+        // A copy starts without published snapshots; so does this.
+        new_data.snapshot_version = Default::default();
+        hash_refill_from(old_gc, new_data, new_ptr, false)
+    });
+    refilled.unwrap_or(new)
+}
+
 fn hash_inplace_reassign_inner(
     old_gc: &crate::gc::Gc<crate::value::HashData>,
     new_gc: &crate::gc::Gc<crate::value::HashData>,
@@ -1567,8 +1658,19 @@ fn hash_inplace_reassign_inner(
     let new_ptr = crate::gc::Gc::as_ptr(new_gc) as usize;
     // As for arrays.
     let source = ContainerStructGuard::acquire(new_ptr);
-    let mut new_data = (**new_gc).clone();
+    let new_data = (**new_gc).clone();
     drop(source);
+    hash_refill_from(old_gc, new_data, new_ptr, inherit_meta)
+}
+
+/// Make `new_data`, the contents of the node at `new_ptr`, those of `old_gc`.
+// Cost: O(n), n = entries.
+fn hash_refill_from(
+    old_gc: &crate::gc::Gc<crate::value::HashData>,
+    mut new_data: crate::value::HashData,
+    new_ptr: usize,
+    inherit_meta: bool,
+) -> Value {
     let target = ContainerStructGuard::acquire(crate::gc::Gc::as_ptr(old_gc) as usize);
     if inherit_meta {
         new_data.value_type = new_data.value_type.or_else(|| old_gc.value_type.clone());

@@ -26,7 +26,11 @@ impl Interpreter {
         // ADR-20766: a unit-level routine sees the unit's routines, not a
         // mainline block's (`runtime/block_routine_shadow.rs`).
         let view = self.enter_routine_view(&cf.code);
-        if crate::qualified::is_global_package(cf.package_sym()) {
+        // A unit-level routine called back from a module's routine (a block passed
+        // to it calls the routine) leaves the module's package too.
+        if crate::qualified::is_global_package(cf.package_sym())
+            && crate::qualified::is_global_package(self.current_package_sym())
+        {
             return RoutinePackageSave {
                 view,
                 ..RoutinePackageSave::default()

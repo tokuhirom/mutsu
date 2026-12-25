@@ -64,6 +64,15 @@ pub(super) fn view_node(
     let explicit_default = default
         .as_ref()
         .filter(|_| !*default_is_seed && !*default_is_trait);
+    // `has @.a[3] = ...`: the parser's `Array.new(shape => ..., data => ...)`
+    // default is the node's `shape` and its initializer.
+    let shaped = explicit_default
+        .filter(|_| *sigil == '@' && !*default_is_bind)
+        .and_then(crate::ast::shaped_decl::split);
+    let explicit_default = match &shaped {
+        Some((_, data)) => *data,
+        None => explicit_default,
+    };
     // Rakudo's RakuAST represents `Int:_` on a declaration as the plain
     // `Int` type: the smiley adds no refinement beyond the default type.
     let smiley_type = match (type_constraint, type_smiley.as_deref()) {
@@ -128,6 +137,9 @@ pub(super) fn view_node(
     )?;
     if (*is_our || *is_my) && twigil == Some(".") {
         decl.origin.3 = names.enclosing_package().map(String::into_boxed_str);
+    }
+    if let Some((dims, _)) = &shaped {
+        super::keyed_hash::insert_dimensions(names, &mut decl, dims)?;
     }
     if let Some(key) = hash_key_type {
         if let Some(expression) = hash_key_type_expr {
@@ -258,6 +270,15 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, Parse
             _ => (type_name.clone(), None),
         },
         None => (None, None),
+    };
+    // A shaped array: the parser's `Array.new(shape => ..., data => ...)`.
+    let initializer = match super::keyed_hash::lower_dimensions(names, node, &sigil)? {
+        Some(_) if default_is_bind => return Err(unsupported(node)),
+        Some(dims) => Some(match initializer {
+            Some(data) => crate::ast::shaped_decl::new_with_data_expr(dims, data),
+            None => crate::ast::shaped_decl::new_expr(dims),
+        }),
+        None => initializer,
     };
     // A scalar `is default(EXPR)` attribute without an initializer starts
     // with the trait's value, as the parser records it.
