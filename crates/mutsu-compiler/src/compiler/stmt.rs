@@ -3573,7 +3573,10 @@ impl Compiler {
                     // A short-circuit choice (`given $a // 2`) tags whichever
                     // operand won, at run time (#20102).
                     let symbolic_topic = (!is_copy_topic && !alias_unobservable)
-                        .then(|| self.symbolic_container_source(topic))
+                        .then(|| {
+                            self.symbolic_container_source(topic)
+                                .or_else(|| self.assigned_element_source(topic))
+                        })
                         .flatten();
                     let choice_topic = symbolic_topic.is_some()
                         || !is_copy_topic && !alias_unobservable && Self::is_choice_topic(topic);
