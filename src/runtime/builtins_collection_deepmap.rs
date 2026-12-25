@@ -54,6 +54,15 @@ fn range_as_list(value: &Value) -> Option<Value> {
         .then(|| Value::array(crate::runtime::utils::value_to_list(value)))
 }
 
+/// The positional captures of a `Match`, the list it is to `deepmap`,
+/// `duckmap` and `nodemap`; `None` for any other value.
+// Cost: O(p), p = its positional captures.
+fn capture_list(value: &Value) -> Option<Value> {
+    value
+        .is_match_instance()
+        .then(|| value.match_list_view())
+}
+
 impl Interpreter {
     /// `cross(@a, @b, ...)` — Cartesian product of lists.
     /// With `with => &op`, applies the operator to each pair instead of making tuples.
@@ -381,7 +390,8 @@ impl Interpreter {
         target: &Value,
     ) -> Result<Value, RuntimeError> {
         self.check_single_parameter(".duckmap", block)?;
-        self.duckmap_iterate(block, target)
+        let list = capture_list(target);
+        self.duckmap_iterate(block, list.as_ref().unwrap_or(target))
     }
 
     /// `deepmap(&block, \obj)` — apply block to every leaf element, preserving structure.
@@ -411,7 +421,8 @@ impl Interpreter {
         target: &Value,
     ) -> Result<Value, RuntimeError> {
         self.check_single_parameter(".nodemap", block)?;
-        self.nodemap_iterate(block, target)
+        let list = capture_list(target);
+        self.nodemap_iterate(block, list.as_ref().unwrap_or(target))
     }
 
     /// Rakudo's check that the callable `method` applies to each element takes
@@ -533,6 +544,8 @@ impl Interpreter {
         target: &Value,
     ) -> Result<Value, RuntimeError> {
         self.check_single_parameter(".deepmap", block)?;
+        let list = capture_list(target);
+        let target = list.as_ref().unwrap_or(target);
         // A `Buf`/`Blob` is mapped over its elements and rebuilt with its own
         // type (rakudo: `Buf.new(1,2).deepmap(*+1)` is `Buf.new(2,3)`, #21538).
         if let Some((class, elems)) = crate::value::value_buf::buf_hyper_operand(target) {

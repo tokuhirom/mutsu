@@ -1,4 +1,4 @@
-//! A `.map` whose block runs as light closure calls, without a loop plan
+//! A `.map` or `.grep` whose block runs as light closure calls, without a loop plan
 //! (ADR-23196 C3).
 //!
 //! The map loops compile the block's body, merge its captures into the
@@ -11,8 +11,24 @@
 
 use super::*;
 use crate::map_grep_plan_data::MapGrepPlanSlot;
-use crate::runtime::resolution_grep_loop::LoopSource;
+use crate::runtime::resolution_grep_loop::{LoopFeed, LoopSource};
 use crate::value::{PullOut, SubData};
+
+/// How many elements make the setup of a loop with a native kernel worth it
+/// for a block the kernel could run.
+const KERNEL_ELEMENTS: usize = 16;
+
+/// What a grep loop has read and found so far, one element a call.
+pub(crate) struct LightGrepRun<'a, 'f> {
+    /// The source elements: all of them, or with `feed` those read so far.
+    pub(crate) items: &'a mut Vec<Value>,
+    pub(crate) feed: Option<&'a LoopFeed<'f>>,
+    /// The matches, and the source index of each.
+    pub(crate) result: &'a mut Vec<Value>,
+    pub(crate) matched: &'a mut Vec<usize>,
+    /// The source elements taken, the one in flight included.
+    pub(crate) consumed: &'a mut usize,
+}
 
 impl Interpreter {
     /// Map the elements of `src` through `data` (`arity` elements a call) as
@@ -37,7 +53,11 @@ impl Interpreter {
             slot.light_front = Some((origin, false));
             return Ok(Some(0));
         };
-        if kernel_first && src.has(1) && src.buf[0].as_int().is_some() {
+        if kernel_first
+            && src.expected_len() >= KERNEL_ELEMENTS
+            && src.has(1)
+            && src.buf[0].as_int().is_some()
+        {
             return Ok(Some(0));
         }
         let consumed_base = out.consumed;
@@ -66,5 +86,62 @@ impl Interpreter {
             i += arity;
         }
         Ok(None)
+    }
+
+    /// [`Self::light_map_front`] for a `.grep` whose block `data` takes one
+    /// element a call: the elements it accepts, into `run`.
+    // Cost: as `light_map_front`.
+    pub(crate) fn light_grep_front(
+        &mut self,
+        data: &crate::gc::Gc<SubData>,
+        slot: &mut MapGrepPlanSlot,
+        run: &mut LightGrepRun<'_, '_>,
+    ) -> Result<Option<usize>, RuntimeError> {
+        let origin = crate::runtime::map_grep_plan::sub_origin(data);
+        if slot.light_front == Some((origin, false)) {
+            return Ok(Some(0));
+        }
+        let Some((mut block, kernel_first)) = self.light_front_block(data, 1) else {
+            slot.light_front = Some((origin, false));
+            return Ok(Some(0));
+        };
+        let expected = run.feed.map_or(run.items.len(), |feed| feed.limit);
+        if kernel_first && expected >= KERNEL_ELEMENTS {
+            return Ok(Some(0));
+        }
+        let consumed_base = *run.consumed;
+        let result_base = run.result.len();
+        let mut i = 0usize;
+        loop {
+            if let Some(feed) = run.feed {
+                if run.result.len() - result_base >= feed.limit {
+                    return Ok(None);
+                }
+                if run.items.len() <= i {
+                    run.items.extend(feed.fetch(i));
+                }
+            }
+            let Some(item) = run.items.get(i).cloned() else {
+                return Ok(None);
+            };
+            // If the callback dies, the Seq resumes after this element
+            // (#12048).
+            *run.consumed = consumed_base + i + 1;
+            let Some(called) = self.light_grep_item(&mut block, std::slice::from_ref(&item)) else {
+                slot.light_front = Some((origin, false));
+                return Ok(Some(i));
+            };
+            let (pred, last) = called?;
+            if let Some(pred) = pred
+                && self.grep_predicate_verdict(&pred, &item)?
+            {
+                run.result.push(item);
+                run.matched.push(i);
+            }
+            if last {
+                return Ok(None);
+            }
+            i += 1;
+        }
     }
 }

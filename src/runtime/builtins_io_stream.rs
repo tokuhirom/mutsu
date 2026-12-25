@@ -131,6 +131,7 @@ impl Interpreter {
             .cloned()
             .or_else(|| self.default_input_handle());
         if let Some(handle) = handle {
+            self.require_text_handle(&handle, "get")?;
             return Ok(self
                 .read_line_from_handle_value(&handle)?
                 .map(Value::str)
@@ -148,6 +149,7 @@ impl Interpreter {
             .cloned()
             .or_else(|| self.default_input_handle());
         if let Some(handle) = handle {
+            self.require_text_handle(&handle, "getc")?;
             // Read one grapheme cluster (base + extending codepoints), matching
             // `.chars`/`.comb`; seekable files use the grapheme path, other
             // targets fall back to a single codepoint.
@@ -229,6 +231,7 @@ impl Interpreter {
             _ => h,
         });
         if let Some(handle) = handle {
+            self.require_text_handle(&handle, "lines")?;
             let mut limit: Option<usize> = None;
             let mut close_after = false;
             let extra_args = if args.len() > 1 { &args[1..] } else { &[] };
@@ -293,6 +296,7 @@ impl Interpreter {
             None
         };
         if let Some(handle) = handle {
+            self.require_text_handle(&handle, "words")?;
             let mut limit: Option<usize> = None;
             let mut close_after = false;
             for arg in args.get(1..).unwrap_or(&[]) {

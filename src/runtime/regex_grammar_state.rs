@@ -88,6 +88,12 @@ pub(crate) struct RegexGrammarState {
     /// outer-lexical-write fallback to exactly this context so ordinary `our`/
     /// package-qualified writes elsewhere are unaffected.
     pub(crate) in_regex_code_block: bool,
+    /// The next code block is a rule's `:temp` / `:let` statement: what it
+    /// saves belongs to the rule, so the block's end leaves it in
+    /// `rule_let_saves` instead of restoring it.
+    pub(crate) keep_let_saves: bool,
+    /// What that statement saved, for the caller to take.
+    pub(crate) rule_let_saves: Vec<crate::runtime::LetSaveEntry>,
     /// True while a regex code block or interpolation runs in
     /// `run_regex_sub_eval`: its body, owned by no code object, compiles under
     /// the import sets of the running code.

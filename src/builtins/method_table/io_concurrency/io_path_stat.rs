@@ -57,6 +57,8 @@ stat_rows!(
     ("inode", inode_row),
     ("dev", dev_row),
     ("devtype", devtype_row),
+    ("user", user_row),
+    ("group", group_row),
     ("created", created_row),
     ("modified", modified_row),
     ("accessed", accessed_row),
