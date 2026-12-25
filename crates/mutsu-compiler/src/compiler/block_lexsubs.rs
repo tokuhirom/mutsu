@@ -168,7 +168,7 @@ impl Compiler {
         {
             return None;
         }
-        Self::plain_lexsub_ident(*name).then_some(*name)
+        (Self::plain_lexsub_ident(*name) || name.with_str(is_new_operator)).then_some(*name)
     }
 
     /// Whether `name` is a plain identifier. A builtin's name counts: past the
@@ -342,5 +342,27 @@ impl Compiler {
                 _ => None,
             })
             .collect();
+    }
+}
+
+/// Whether `name` is the routine of an operator the language does not have
+/// (`infix:<§>`): its uses call the routine by name, unlike those of a built-in
+/// operator, which have their own lookup (`block_operator_sets`).
+// Cost: O(n), n = `name`'s length.
+fn is_new_operator(name: &str) -> bool {
+    use crate::compiled_operator as op;
+    let Some((category, spelled)) = name.split_once(":<") else {
+        return false;
+    };
+    let Some(spelled) = spelled.strip_suffix('>') else {
+        return false;
+    };
+    match category {
+        "infix" => !op::is_builtin_infix(spelled),
+        "prefix" => !op::is_builtin_prefix(spelled),
+        "postfix" => !op::is_builtin_postfix(spelled),
+        "circumfix" => !op::is_builtin_circumfix(spelled),
+        "term" => true,
+        _ => false,
     }
 }

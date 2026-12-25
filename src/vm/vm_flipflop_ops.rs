@@ -54,6 +54,19 @@ impl Interpreter {
                 self.stack.push(result);
                 return Ok(());
             }
+            // The operator of a block or `EVAL` unit around this closure: the
+            // closure's own binding of its routine (`plain_lexsub_name`).
+            if call_args.len() == 2
+                && modifier.is_none()
+                && !code.lexsub_refs.is_empty()
+                && let Some(callable) =
+                    self.enclosing_lexsub_binding(code, Symbol::intern(&infix_name))
+            {
+                let result = self.call_sub_value(callable, call_args)?;
+                self.apply_pending_rw_writeback(code);
+                self.stack.push(result);
+                return Ok(());
+            }
             let assoc = self
                 .infix_associativity(&infix_name)
                 .unwrap_or_else(|| "left".to_string());

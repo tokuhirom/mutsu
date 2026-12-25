@@ -633,6 +633,12 @@ impl Compiler {
     // Cost: O(c + m), c = enclosing `use`-blocks, m = bytes of `op`.
     pub(super) fn emit_lex_import_infix(&mut self, op: &str) {
         let name = Symbol::intern(&format!("infix:<{op}>"));
+        // The `InfixFunc` op finds the binding of an operator that a block or
+        // an `EVAL` unit around this closure declares (`block_lexsubs.rs`).
+        if self.reads_enclosing_lexsub(name) {
+            self.note_lexsub_ref(name);
+            return;
+        }
         if let Some(chain_idx) = self.lexical_import_chain_idx(name) {
             let name_idx = self.code.add_constant(Value::str(name.resolve()));
             self.code.emit(OpCode::LexImportInfix {
