@@ -75,6 +75,7 @@ pub fn parse_interp_call_text(text: &str) -> Option<(InterpCallCase, &str)> {
     name.starts_with('$').then_some((case, name))
 }
 
+#[derive(Clone)]
 pub struct NamedRegexLookupSpec {
     pub silent: bool,
     pub token_lookup: bool,
