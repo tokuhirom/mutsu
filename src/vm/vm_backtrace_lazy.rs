@@ -93,11 +93,23 @@ impl Interpreter {
         }
     }
 
-    /// Attach the current call-stack backtrace to the exception instance `exc`,
-    /// which has none yet, with the `leading` native setting routines: for a
-    /// `CX::Warn` made when a `CONTROL` handler takes the warning.
-    // Cost: O(1) amortized (see `capture_backtrace`); rendering is deferred.
-    pub(crate) fn attach_backtrace_to_exception(&self, exc: &Value, leading: &[&'static str]) {
+    /// Note the live frames for the `proceed`, `succeed` or `done` about to be
+    /// raised, if a CONTROL handler may be given it (#24279).
+    // Cost: O(1) with no CONTROL handler, else as `capture_backtrace`.
+    pub(crate) fn note_control_raise(&mut self) {
+        if !self.control.control_handlers.is_empty() {
+            self.control.raised_at = Some(self.capture_backtrace());
+        }
+    }
+
+    /// Attach a backtrace of the frames `capture` gives, with the `leading`
+    /// native setting routines, to the exception instance `exc` when it has none.
+    // Cost: O(1), plus `capture`.
+    pub(super) fn attach_capture_to_exception(
+        exc: &Value,
+        leading: &[&'static str],
+        capture: impl FnOnce() -> Arc<BacktraceCapture>,
+    ) {
         if let ValueView::Instance { attributes, .. } = exc.view()
             && !attributes.as_map().contains_key(crate::sym!("backtrace"))
         {
@@ -105,7 +117,7 @@ impl Interpreter {
                 crate::sym!("Backtrace"),
                 std::collections::HashMap::new(),
                 Arc::new(LazyBacktraceAttrs {
-                    capture: self.capture_backtrace(),
+                    capture: capture(),
                     leading: leading.to_vec(),
                 }),
             );
@@ -115,7 +127,7 @@ impl Interpreter {
 
     /// Give the exception instance `exc` a `Backtrace` with no frames.
     // Cost: O(1).
-    pub(crate) fn attach_empty_backtrace(&self, exc: &Value) {
+    pub(super) fn attach_empty_backtrace(exc: &Value) {
         if let ValueView::Instance { attributes, .. } = exc.view() {
             let mut attrs = std::collections::HashMap::new();
             attrs.insert("frames".to_string(), Value::array(Vec::new()));

@@ -79,8 +79,7 @@ impl Interpreter {
     }
 
     /// The topic a `CONTROL` handler gets for `signal`, with its backtrace
-    /// (#24273). A handler that runs at the raise site sees every frame; one
-    /// that runs as the signal unwinds sees those that are still on the stack.
+    /// (#24273).
     // Cost: O(1) amortized; the backtrace renders only when read.
     pub(crate) fn control_signal_topic(&self, signal: &RuntimeError) -> Option<Value> {
         let topic = Self::control_signal_topic_value(signal)?;
@@ -101,10 +100,16 @@ impl Interpreter {
             &["THROW", "succeed"]
         } else {
             // Rakudo records no frames for `next`, `last`, `redo`, `return`.
-            self.attach_empty_backtrace(&topic);
+            Self::attach_empty_backtrace(&topic);
             return Some(topic);
         };
-        self.attach_backtrace_to_exception(&topic, raised_by);
+        // The frames of a signal that has unwound were noted as it was raised.
+        let raised_at = (raised_by.len() > 1)
+            .then(|| self.control.raised_at.clone())
+            .flatten();
+        Self::attach_capture_to_exception(&topic, raised_by, || {
+            raised_at.unwrap_or_else(|| self.capture_backtrace())
+        });
         Some(topic)
     }
 
