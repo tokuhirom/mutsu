@@ -60,6 +60,7 @@ pub fn parse_fragment(input: &str) -> Result<(Vec<Stmt>, Option<String>), ParseF
 pub fn parse_compilation_unit_of(input: &str) -> Result<(Vec<Stmt>, Option<String>), ParseFailure> {
     let (stmts, finish) =
         parse_retaining_unit_syntax(input, || parser::parse_program_unfinalized(input))?;
+    crate::ast::stray_placeholders::refuse_stray_placeholder(&stmts)?;
     Ok((crate::rakuast::frontend::finish_unit(stmts)?, finish))
 }
 

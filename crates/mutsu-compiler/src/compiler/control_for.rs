@@ -327,11 +327,17 @@ impl Compiler {
             None
         };
 
+        // A block with a written parameter has no `$_` of its own, unless a
+        // parameter is `$_` itself (`ForLoopSpec::owns_topic`).
+        let owns_topic = match param {
+            Some(name) => name == "_",
+            None => params.is_empty() || params.iter().any(|name| name == "_"),
+        };
         // `collect` is exactly "this caller wants the body's trailing value", which is
         // what decides whether the phaser lowering must preserve it across appended
         // NEXT/LEAVE bodies.
         let (pre_stmts, loop_body, post_stmts) =
-            self.expand_loop_phasers(body, label.as_deref(), collect, params);
+            self.expand_loop_phasers(body, label.as_deref(), collect, params, owns_topic);
         for s in &pre_stmts {
             self.compile_stmt(s);
         }
@@ -1128,6 +1134,7 @@ impl Compiler {
                             && !d.traits.iter().any(|t| t == "rw" || t == "copy")
                     }),
                 failed_source: self.for_failed_source(iterable),
+                owns_topic,
                 topic_alias_unobservable: super::for_topic_alias::topic_alias_unobservable(
                     &loop_body,
                 ),

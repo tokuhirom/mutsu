@@ -866,7 +866,7 @@ impl Compiler {
                 let is_bareword = matches!(left, Expr::BareWord(_));
                 if let Some(name) = var_name {
                     self.compile_expr(left);
-                    let tuple = self.compile_mixin_rhs(right);
+                    let tuple = self.compile_mixin_rhs(right, true);
                     let slot = self.local_map.get(&name).copied();
                     let name_idx = self.code.add_constant(Value::str(name));
                     self.code.emit(OpCode::DoesVar {
@@ -902,10 +902,10 @@ impl Compiler {
             // R(v)`); the `does`+variable path above does the same.
             let opcode = match opcode {
                 OpCode::ButMixin { .. } => OpCode::ButMixin {
-                    tuple: self.compile_mixin_rhs(right),
+                    tuple: self.compile_mixin_rhs(right, false),
                 },
                 OpCode::Does { .. } => OpCode::Does {
-                    tuple: self.compile_mixin_rhs(right),
+                    tuple: self.compile_mixin_rhs(right, true),
                 },
                 other => {
                     self.compile_expr(right);
