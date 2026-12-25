@@ -12,6 +12,5 @@
 - A List that an `EVAL` returns can use the subs, the operators and the imports
   of its unit.
 - `%h{**}` finds the leaves of a hash whose values were read by a `.map`.
-- `{ ... $^x ... } given V` (also `with`, `without`, `if`, `unless`) binds the
-  placeholder to `V` and evaluates `V` once; `unless` and `else` blocks get the
-  tested value, not its negation.
+- `given $v -> $x { $v = 7 }` keeps the assignment to `$v` when `$v` was `NaN`,
+  and `-0e0` written through an `is rw` parameter arrives.
