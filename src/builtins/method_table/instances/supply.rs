@@ -224,10 +224,8 @@ pub(crate) fn listify(target: &Value, want_array: bool) -> Option<Result<Value, 
     {
         return None;
     }
-    if !want_array {
-        if attrs.contains_key("supply_id") && !attrs.contains_key("proc_output") {
-            return None;
-        }
+    if !want_array && attrs.contains_key("supply_id") && !attrs.contains_key("proc_output") {
+        return None;
     }
     let items = match attributes
         .as_map()
