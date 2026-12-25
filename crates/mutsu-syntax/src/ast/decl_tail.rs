@@ -77,6 +77,11 @@ pub fn head_name(head: &Stmt) -> Option<&str> {
                 _ => None,
             }
         }
+        // The same declaration as lowered.
+        Stmt::WillGroup(parts) => match parts.first()? {
+            Stmt::VarDecl { name, .. } => Some(name),
+            _ => None,
+        },
         // `my $x += 1 or 2`, as written and as lowered.
         Stmt::Ast(node)
             if let super::parsed::ParsedStmt::DeclCompound { decl, .. } = node.as_ref() =>
