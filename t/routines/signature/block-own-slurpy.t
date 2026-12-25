@@ -3,7 +3,7 @@ use MONKEY-SEE-NO-EVAL;
 
 # `@_` belongs to the innermost block that can take a signature, unless the code
 # around has read `@_` already.
-plan 53;
+plan 58;
 
 my @got;
 sub seen(\v) { @got.push: v.raku }
@@ -171,4 +171,19 @@ sub got() { my @r = @got; @got = (); @r.join(' ') }
     sub f { if 1 { %_ } }
     throws-like { f(:a) }, Exception, message => /"named argument 'a'"/,
         'nor does the routine take a named argument';
+}
+
+{
+    sub a { start @_.elems }
+    is await(a(1, 2)), 2, 'a start without a block reads the @_ of its routine';
+    my &b = { await start $^x + $^y };
+    is b(1, 2), 3, 'and its placeholders';
+    my @r;
+    while (1, 2) -> *@a { @r = @a; last }
+    is @r, [1, 2], 'a slurpy of a while collects the values of a List';
+    my $l = (1, 2);
+    with $l -> *@a { @r = @a }
+    is @r.elems, 1, 'a List in a variable is one value';
+    with (1, 2) { @r = @_ }
+    is @r, [1, 2], 'the @_ of a with too';
 }

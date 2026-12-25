@@ -9,3 +9,5 @@ has read it.
 
 `given 5 -> *@_ { }`, `while f() -> *@_ { }` and the values of
 `(while f() -> $x { ... })` work now, too.
+- A `start` without a block reads the placeholders of the block around it
+  (`{ await start $^a + $^b }`).

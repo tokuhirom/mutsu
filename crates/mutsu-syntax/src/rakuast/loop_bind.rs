@@ -27,13 +27,10 @@ pub fn loop_pointy_clause(
     }) {
         let tmp = format!("mutsu-while-arg-{}", next_call_arg());
         let body = call_pointy(defs.clone(), body, Expr::Var(tmp.clone()));
-        return Ok(expand_loop(
-            cond,
-            Some(super::lower::positional_param(&tmp)),
-            body,
-            is_until,
-            label,
-        ));
+        // Bound, not assigned: a List a slurpy collects is not itemized.
+        let mut param = super::lower::positional_param(&tmp);
+        param.traits.push("rw".to_string());
+        return Ok(expand_loop(cond, Some(param), body, is_until, label));
     }
     Ok(expand_loop(
         cond,
@@ -114,9 +111,13 @@ fn next_call_arg() -> usize {
 /// the enclosing topic.
 // Cost: O(1) (the parts are moved).
 pub(super) fn collecting_topic(def: ParamDef, body: Vec<Stmt>) -> (ParamDef, Vec<Stmt>) {
+    // A term, so that a List it holds is not itemized: `with (1, 2) -> *@a`
+    // collects two values.
     let tmp = format!("mutsu-topic-arg-{}", next_call_arg());
-    let body = call_pointy(vec![def], body, Expr::Var(tmp.clone()));
-    (super::lower::positional_param(&tmp), body)
+    let body = call_pointy(vec![def], body, Expr::BareWord(tmp.clone()));
+    let mut param = super::lower::positional_param(&tmp);
+    param.sigilless = true;
+    (param, body)
 }
 
 /// `body` as a pointy block with `defs`, called with `arg`: a control block
