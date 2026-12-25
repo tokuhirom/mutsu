@@ -2097,6 +2097,9 @@ impl Interpreter {
                 {
                     return Err(err);
                 }
+                if let Some(err) = self.array_mutator_refusal(&target, method, &args) {
+                    return Err(err);
+                }
                 // Rakudo words a `Str` invocant's miss `for string 'abc'`.
                 let text = match target.view() {
                     ValueView::Str(s) => Some(s.to_string()),

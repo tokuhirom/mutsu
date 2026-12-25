@@ -1067,6 +1067,7 @@ mod amp_scope;
 mod assign_operator_routine;
 mod attr_aggregate_slot;
 mod class_body_inline;
+mod class_body_order;
 mod code_var_direct_call;
 mod deferred_slip;
 mod expr_call_result;
@@ -2404,7 +2405,7 @@ pub struct Compiler {
     /// While compiling a `with`/`without` condition, replace the ordinary
     /// index read with `TagElementSource` so the topicalizing `given` can write
     /// back the element without evaluating an effectful index twice.
-    with_element_source_capture: Option<(String, Vec<bool>)>,
+    with_element_source_capture: Option<(String, Vec<bool>, bool)>,
     /// The condition of the `with` whose block compiles next tagged its
     /// element, and that block's `given` is to consume the tag (or, when it
     /// binds no topic, to clear it: `topicless_with.rs`).
@@ -4672,6 +4673,10 @@ impl Compiler {
                 } else {
                     self.local_map.insert(name, outer_slot);
                 }
+            } else if matches!(name.as_str(), "@_" | "%_") {
+                // No undeclared-variable check speaks for these two: a block
+                // that reads one after the scope takes it as its own slurpy.
+                self.local_map.remove(&name);
             }
         }
     }

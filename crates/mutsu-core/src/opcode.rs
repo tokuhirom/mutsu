@@ -2658,14 +2658,6 @@ pub enum OpCode {
     /// named side has no container of its own either (a `:=` binding).
     /// `name_idx` names the *other* (non-`.self`) operand.
     ContainerEqDeconted { name_idx: u32 },
-    /// Container identity (`=:=`) when one or both operands are array/hash
-    /// index expressions.  Carries encoded source names (e.g. "@a\0idx\01")
-    /// for both sides.  The VM checks if one side has a binding sentinel
-    /// pointing to the other's source.
-    ContainerEqIndexed {
-        left_name_idx: u32,
-        right_name_idx: u32,
-    },
     /// Container identity (`=:=`) using raw container values.
     /// Compares HashEntryRef values by checking if they
     /// point to the same hash slot (Arc::ptr_eq + key equality).
@@ -4317,9 +4309,12 @@ pub enum OpCode {
     /// the `given`/`with` body's final `$_` (after `$_ = ...` or `.push`) is
     /// written back to that element. `positional` is true for `@a[i]`, false for
     /// `%h<k>`. The operand is the constant index of the container variable name.
+    /// `observed`: the body can tell the element's container from a copy of its
+    /// value, so `$_` is that container.
     TagElementSource {
         container_idx: u32,
         positional: bool,
+        observed: bool,
     },
     /// Variant of `TagElementSource` for a chained lvalue such as
     /// `with %h<a><b>`. The root container's value and then the compiled
@@ -4328,6 +4323,7 @@ pub enum OpCode {
     TagElementSourcePath {
         container_idx: u32,
         positionals: Vec<bool>,
+        observed: bool,
     },
     /// Clear a pending `TagElementSource` when a `with`/`without` condition
     /// takes its false branch without entering the topicalizing `given`.
@@ -5228,6 +5224,12 @@ pub enum OpCode {
         trait_idx: u32,
         explicit_argument: bool,
     },
+    /// Whether the traits of the type declaration whose `decl_id` the constant
+    /// `site_idx` holds are still to run: they run once, however often the
+    /// declaration is reached. In the `shell`, which registers a type before
+    /// the code around it runs, they are left to the declaration itself while
+    /// no handler is known. Stack: `[] → [Bool]`.
+    ClaimTypeTraits { site_idx: u32, shell: bool },
     /// Record the declarator keyword (`package`/`module`/`grammar`) of a bare
     /// `Stmt::Package` so `.HOW` reports the matching metaclass.
     SetPackageKind {

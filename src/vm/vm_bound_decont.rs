@@ -97,12 +97,23 @@ impl Interpreter {
         if let Some(slot) = slot.map(|s| s as usize)
             && let Some(holder) = self.locals.get(slot)
         {
-            return Self::binding_reads_bound_decont(holder);
+            return Self::binding_reads_bound_decont(holder)
+                || (code.constants[name_idx as usize].as_str() == Some("_")
+                    && self.topic_has_no_container());
         }
         let name = code.constants[name_idx as usize].as_str().unwrap_or("");
         self.env()
             .get(name)
             .is_some_and(Self::binding_reads_bound_decont)
+            || (name == "_" && self.topic_has_no_container())
+    }
+
+    /// Whether `$_` is a value with no container of its own: the item of a
+    /// literal list or a call's answer (`for 1..3, 9`, `given 1..3`), which a
+    /// block refuses to assign to for the same reason.
+    // Cost: O(1).
+    fn topic_has_no_container(&self) -> bool {
+        self.scalar_name_has_no_container("_")
     }
 
     /// Whether the binding `holder` (a slot word or an env entry) is a

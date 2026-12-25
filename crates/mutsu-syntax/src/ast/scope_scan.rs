@@ -91,16 +91,7 @@ pub fn walk_control_header<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, stmt: &'ast
         Stmt::Whenever { supply, .. } => v.visit_expr(supply),
         // A conditional kept in its RakuAST shape (ADR-10723 Stage 2): every
         // clause's condition runs in the enclosing scope.
-        Stmt::Ast(node) => {
-            if let crate::ast::parsed::ParsedStmt::Loop(l) = node.as_ref()
-                && let Some(init) = &l.init
-            {
-                v.visit_stmt(init);
-            }
-            for e in node.headers() {
-                v.visit_expr(e);
-            }
-        }
+        Stmt::Ast(node) => walk_parsed_header(v, node),
         Stmt::Loop {
             init, cond, step, ..
         } => {
@@ -112,6 +103,22 @@ pub fn walk_control_header<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, stmt: &'ast
             }
         }
         _ => {}
+    }
+}
+
+/// [`walk_control_header`] for a statement kept in its RakuAST shape.
+// Cost: O(n), n = size of the header.
+pub fn walk_parsed_header<'ast, V: Visit<'ast> + ?Sized>(
+    v: &mut V,
+    node: &'ast crate::ast::parsed::ParsedStmt,
+) {
+    if let crate::ast::parsed::ParsedStmt::Loop(l) = node
+        && let Some(init) = &l.init
+    {
+        v.visit_stmt(init);
+    }
+    for e in node.headers() {
+        v.visit_expr(e);
     }
 }
 
