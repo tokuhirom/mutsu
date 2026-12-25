@@ -5976,16 +5976,12 @@ pub enum OpCode {
     /// The `bool` is whether the declaration wrote an explicit initializer
     /// expression (even one that evaluates to Nil at runtime, e.g. `my Int:D
     /// $i = f()` where `f` returns `Nil`) rather than omitting one entirely
-    /// (`my Int:D $i;`): a `:D` constraint sees a runtime-Nil value either
-    /// way, but only the latter is `X::Syntax::Variable::MissingInitializer`
-    /// — the former is a genuine (failing) assignment, `X::TypeCheck::Assignment`.
-    /// The second `bool` marks a constraint whose smiley was added by an
-    /// active `use variables :D/:U` rather than written in the source, which
-    /// rakudo's `X::Syntax::Variable::MissingInitializer` reports as
-    /// `implicit` (`":D by pragma"`).
-    /// The third `bool` lets a `Nil` pass unchecked: the declaration has an
+    /// (`my Foo $i;`): the former is a genuine (failing) assignment of a `:D`
+    /// type, `X::TypeCheck::Assignment`. The parser refuses the latter for a
+    /// written `:D`; here only a subset can still ask for an initializer.
+    /// The second `bool` lets a `Nil` pass unchecked: the declaration has an
     /// `is default` trait, which replaces it with the default after the store.
-    TypeCheck(u32, Option<u32>, bool, bool, bool),
+    TypeCheck(u32, Option<u32>, bool, bool),
 
     /// Like TypeCheck, but for `:=` binds to a typed scalar. On a type
     /// mismatch this raises X::TypeCheck::Binding (e.g. `my Str $x := 3`)
@@ -19631,4 +19627,6 @@ pub struct RegexLiteralFacts {
     /// Matching the literal's source tree can run no user code
     /// (`RegexTree::runs_no_user_code`); `false` when it has no tree.
     pub runs_no_user_code: bool,
+    /// The pattern calls a rule by a qualified name (`<In::t>`).
+    pub names_package_rule: bool,
 }

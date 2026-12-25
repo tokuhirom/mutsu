@@ -248,8 +248,8 @@ impl Interpreter {
             .or_else(|| crate::value::value_buf::buf_hyper_operand(&right))
             .map(|(class, _)| class);
         let (left, right) = self.hyper_positional_instance_operands(left, right)?;
-        self.reify_hyper_stage(&left)?;
-        self.reify_hyper_stage(&right)?;
+        self.read_hyper_seq(&left, crate::value::HyperRead::Cache)?;
+        self.read_hyper_seq(&right, crate::value::HyperRead::Cache)?;
         let left_itemized = is_itemized_operand(&left);
         let right_itemized = is_itemized_operand(&right);
         let right = deitemize_hyper_operand(&right);

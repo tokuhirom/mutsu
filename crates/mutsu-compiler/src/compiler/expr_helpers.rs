@@ -1314,7 +1314,7 @@ impl Compiler {
     /// home. Read by name, it cost each destructure an env walk and kept the
     /// temp's store mirrored into env (#16897).
     pub(super) fn container_slot_read_applies(sigiled: &str) -> bool {
-        if matches!(sigiled, "@__destructure_tmp__" | "%__destructure_tmp__") {
+        if crate::ast::signature_decl::is_staging_name(sigiled) {
             return true;
         }
         if !sigiled.starts_with(['@', '%']) || !crate::env::is_plain_user_lexical(sigiled) {
