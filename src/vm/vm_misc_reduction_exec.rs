@@ -652,7 +652,10 @@ impl Interpreter {
             self.stack.push(runtime::set_sym_diff_multi(&list));
             return Ok(());
         }
-        if list.is_empty() {
+        if list.is_empty() && matches!(assoc, ReductionAssoc::Chain) && callable.is_some() {
+            // A chain of no comparisons holds; the routine is not called.
+            self.stack.push(Value::TRUE);
+        } else if list.is_empty() {
             // A user-supplied operator has no identity element, so rakudo does
             // not answer an empty reduction from a table: it CALLS the routine
             // with no arguments and lets the binder complain ("Too few

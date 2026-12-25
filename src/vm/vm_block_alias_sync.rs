@@ -75,6 +75,16 @@ impl Interpreter {
                 .as_ref()
                 .map(Value::view)
             {
+                // The target's name can denote an enclosing variable by now
+                // (`{ my $v = 5; $q := $v }` beside an outer `$v`).
+                if self.alias_outlives_its_source(
+                    code,
+                    Some(slot),
+                    &code.locals[idx],
+                    target.as_str(),
+                ) {
+                    continue;
+                }
                 let local_val = self.locals[idx].clone();
                 let differs = self
                     .env()

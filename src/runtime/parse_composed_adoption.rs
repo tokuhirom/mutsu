@@ -12,6 +12,46 @@
 
 use super::*;
 
+/// A `multi` sub a role body declares.
+struct RoleMulti {
+    name: Symbol,
+    /// The fingerprint its candidate is registered with.
+    fingerprint: u64,
+    /// The same without the marks `twin_routines` puts at the head of the body.
+    source: u64,
+}
+
+/// The `multi` sub the statement `op` of a role body declares, unless it is
+/// exported.
+// Cost: O(n), n = size of the declaration.
+fn role_multi(op: &crate::opcode::DeferredBodyOp) -> Option<RoleMulti> {
+    let Stmt::SubDecl {
+        name,
+        multi: true,
+        is_export: false,
+        name_expr: None,
+        params,
+        param_defs,
+        body,
+        ..
+    } = &op.raw
+    else {
+        return None;
+    };
+    let marks = body
+        .iter()
+        .take_while(
+            |stmt| matches!(stmt, Stmt::SetLine(_, span) if *span == crate::ast::SrcSpan::NONE),
+        )
+        .count();
+    let fingerprint = |body| crate::ast::function_body_fingerprint(params, param_defs, body);
+    Some(RoleMulti {
+        name: *name,
+        fingerprint: fingerprint(body),
+        source: fingerprint(&body[marks..]),
+    })
+}
+
 impl Interpreter {
     /// Replace the parse-composed role's method bodies with the unit's own
     /// compiled bodies, while retaining the role and method identities that a
@@ -48,6 +88,81 @@ impl Interpreter {
                 }
             }
         }
+    }
+
+    /// Take back the `multi` subs an earlier registration of a role
+    /// declaration (the parse's, or the hoisted one) declared in `role`, when
+    /// `ops`, the body as this registration has it, gives them other
+    /// fingerprints. Whether it took any.
+    ///
+    /// A routine an `EVAL`'d unit declares in a block carries its unit's mark
+    /// (`twin_routines`), which the earlier registration's copy lacks: the two
+    /// would stand as two candidates, and every call be ambiguous (#24148).
+    /// An exported one stays, with the identity its importers hold.
+    // Cost: O(b) with no such `multi`; else O(n + m * m + m * k), b = the
+    // body's statements, n = the size of its m `multi`s, k = the keys of a name.
+    pub(crate) fn drop_superseded_role_multis(
+        &mut self,
+        role: &str,
+        ops: &[crate::opcode::DeferredBodyOp],
+    ) -> bool {
+        let current: Vec<_> = ops.iter().filter_map(role_multi).collect();
+        if current.is_empty() {
+            return false;
+        }
+        let superseded: Vec<_> = match self.types.registry().roles.get(role) {
+            Some(def) => def
+                .deferred_body
+                .iter()
+                .filter_map(role_multi)
+                .filter(|earlier| {
+                    current.iter().any(|now| {
+                        now.name == earlier.name
+                            && now.source == earlier.source
+                            && now.fingerprint != earlier.fingerprint
+                    })
+                })
+                .collect(),
+            None => return false,
+        };
+        let package = Symbol::intern(role);
+        let mut removed = Vec::new();
+        for earlier in superseded {
+            for key in self.fn_keys_for_base(earlier.name.as_str()).iter() {
+                let is_earlier = self.types.routines().functions.get(key).is_some_and(|def| {
+                    def.package == package && def.body_fingerprint() == earlier.fingerprint
+                });
+                if is_earlier {
+                    self.types.routines_mut().functions_mut().remove(key);
+                    removed.push(*key);
+                }
+            }
+        }
+        if removed.is_empty() {
+            return false;
+        }
+        self.invalidate_fn_resolution_changing_keys(removed);
+        true
+    }
+
+    /// [`Self::drop_superseded_role_multis`] for a role the program's parse
+    /// registered, which the unit does not register again: declare the unit's
+    /// `multi`s in their place.
+    // Cost: as `drop_superseded_role_multis`, plus registering what it took.
+    pub(crate) fn redeclare_parse_composed_role_multis(
+        &mut self,
+        role: &str,
+        ops: &[crate::opcode::DeferredBodyOp],
+    ) -> Result<(), RuntimeError> {
+        if !self.drop_superseded_role_multis(role, ops) {
+            return Ok(());
+        }
+        let multis: Vec<_> = ops
+            .iter()
+            .filter(|op| role_multi(op).is_some())
+            .cloned()
+            .collect();
+        self.register_role_body_exported_subs(role, &multis, false)
     }
 
     /// Install into the methods of `class`, a package the parse composed,

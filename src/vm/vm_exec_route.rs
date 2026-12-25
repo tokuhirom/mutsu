@@ -457,6 +457,7 @@ impl Interpreter {
             | OpCode::BindLocalValue { .. }
             | OpCode::BoundAggregateStore { .. }
             | OpCode::BoxOuterRef { .. }
+            | OpCode::CallerVarCell { .. }
             | OpCode::CheckReadOnly(..)
             | OpCode::CheckReadOnlyModify(..)
             | OpCode::ConcatAssignLocal(..)

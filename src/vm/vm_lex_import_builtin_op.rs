@@ -97,11 +97,17 @@ impl Interpreter {
         // folds with the dispatcher itself, as one over a user operator does:
         // with the candidates merely in scope, the fold's native path never
         // asks them (`[**] 2, 3` stayed `8`, #17771).
-        if dispatcher_shadows_core(&dispatcher)
-            && matches!(
-                code.ops.get(ip + 1),
-                Some(OpCode::Reduction(_) | OpCode::HyperOp { .. })
-            )
+        // `[Z+]` applies the operator inside `Z`, so it runs with it in scope.
+        let folds_the_operator = match code.ops.get(ip + 1) {
+            Some(OpCode::Reduction(spec)) => {
+                let base = code.reduction_spec(*spec).base_str();
+                crate::compiled_operator::infix_names(base).infix == name
+            }
+            Some(OpCode::HyperOp { .. }) => true,
+            _ => false,
+        };
+        if folds_the_operator
+            && dispatcher_shadows_core(&dispatcher)
             && self.exec_lex_import_meta_site(code, ip, chain_idx, name_idx, compiled_fns)?
         {
             return Ok(ip + 2);
@@ -234,6 +240,22 @@ impl Interpreter {
             return Some(Err(self.multi_no_match_error(name, &args)));
         }
         Some(result)
+    }
+}
+
+/// The only routine of `dispatcher`, a bound family of a built-in operator,
+/// when it replaces the operator ([`dispatcher_shadows_core`]).
+// Cost: O(c), c = candidates of the family.
+pub(super) fn routine_replacing_core(dispatcher: &Value) -> Option<Value> {
+    if !dispatcher_shadows_core(dispatcher) {
+        return None;
+    }
+    let ValueView::Sub(data) = dispatcher.view() else {
+        return None;
+    };
+    match <[Value; 1]>::try_from(Interpreter::captured_dispatch_candidates(&data)?) {
+        Ok([only]) => Some(only),
+        Err(_) => None,
     }
 }
 

@@ -113,7 +113,7 @@ impl Interpreter {
     /// `is default` on the escaping `cell`.
     // Cost: O(1) expected (the default probe, none when no lexical
     // `is default` was ever declared).
-    pub(super) fn seed_container_cell_constraint(
+    pub(crate) fn seed_container_cell_constraint(
         &mut self,
         cell: &crate::gc::Gc<crate::value::ContainerCell>,
         name: &str,

@@ -103,6 +103,7 @@ impl Compiler {
         method_compiler.unit_writes = std::sync::Arc::clone(&self.unit_writes);
         method_compiler.set_current_package(package_name.to_string());
         method_compiler.current_distribution = self.current_distribution.clone();
+        method_compiler.eval_caller_vars = self.eval_caller_vars.clone();
         method_compiler.lexically_in_method = true;
         method_compiler.wraps_method_body = true;
         // A method declared in a fatal scope fatalizes its call results, and
