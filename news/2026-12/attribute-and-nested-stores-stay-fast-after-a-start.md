@@ -12,7 +12,7 @@ hot `for @a` loops.
 | `%!h{$k}++` | 274 | 838 | 292 | 45 |
 | `@m[$i][$j] = $v` | 344 | 1,143 | 372 | 526 |
 | `%h{$i}{$j} = $v` | 375 | 1,440 | 405 | 589 |
-| `for @a { $s += $_ }`, per item | 0.10 | 0.79 | 0.12 | 2.90 |
+| `for @a { $s += $_ }`, per item | 10 | 79 | 12 | 297 |
 
 `@a = ...` now also holds the array's lock while it swaps the contents. Two
 threads assigning to one array without a lock could crash the interpreter
