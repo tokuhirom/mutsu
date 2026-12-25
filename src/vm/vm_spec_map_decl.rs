@@ -287,9 +287,31 @@ impl Interpreter {
     ) -> Option<()> {
         let map = run.spec.maps.get(usize::from(m))?;
         let cc = run.body.closure_compiled_codes.get(map.code as usize)?;
-        let known = self.known_closure_spec(cc)?;
+        let list = stack.peek(0)?;
+        if !plain_array_source(list) || !self.list_map_is_builtin(list, map.kv) {
+            return None;
+        }
+        let ValueView::Array(items, _) = list.view() else {
+            return None;
+        };
+        // The arguments of the block for element `i`.
+        let pair = |i: usize, item: &Value| -> Option<[Value; 2]> {
+            let v = loop_item(item).filter(|v| !v.is_nil())?;
+            Some([Value::int(i64::try_from(i).ok()?), v])
+        };
+        let skip = usize::from(!map.kv);
+        // The `.map` loop runs a small block without the light closure call,
+        // so nothing else may have made the block's entry.
+        let package = self.current_package_sym();
+        let known = self.closure_spec_entry(cc, package, 2 - skip);
         let entry = known.entry()?;
-        let block = entry.compiled_body()?;
+        let block = match (entry.compiled_body(), items.first()) {
+            (Some(block), _) => block,
+            (None, Some(first)) => {
+                entry.compiled(cc, &pair(0, first)?[skip..], crate::sym!("map"))?
+            }
+            (None, None) => return None,
+        };
         if !block.leaf
             || block.calls()
             || block.stores
@@ -297,10 +319,6 @@ impl Interpreter {
             || block.disabled.load(Relaxed)
             || !self.spec_process_gates_ok(&entry.atomic_names)
         {
-            return None;
-        }
-        let list = stack.peek(0)?;
-        if !plain_array_source(list) || !self.list_map_is_builtin(list, map.kv) {
             return None;
         }
         let name = self.spec_array_decl_name(run, map.k)?;
@@ -313,25 +331,22 @@ impl Interpreter {
                     let args = run.args.get(..=usize::from(p))?;
                     let arg = args.last()?;
                     (!args.iter().any(Value::is_string_pair_value)
-                        && arg.is_inert_scalar_store_payload())
+                        && (arg.is_inert_scalar_store_payload()
+                            || arg.as_array().is_some()
+                            || arg.as_hash().is_some()))
                     .then(|| Some(arg.clone()))
                 }
             })
             .collect::<Option<Vec<Option<Value>>>>()?;
-        let ValueView::Array(items, _) = list.view() else {
-            return None;
-        };
         let mut out = Vec::with_capacity(items.len());
         for (i, item) in items.iter().enumerate() {
-            let v = loop_item(item).filter(|v| !v.is_nil())?;
-            let pair = [Value::int(i64::try_from(i).ok()?), v];
-            let args = if map.kv { &pair[..] } else { &pair[1..] };
-            let same_kinds = block.entry_tuple.len() == args.len()
-                && block
-                    .entry_tuple
-                    .iter()
-                    .zip(args)
-                    .all(|(kind, arg)| crate::opcode::spec_profile::observed_kind(arg) == *kind);
+            let pair = pair(i, item)?;
+            let args = &pair[skip..];
+            let same_kinds =
+                block.entry_tuple.len() == args.len()
+                    && block.entry_tuple.iter().zip(args).all(|(kind, arg)| {
+                        crate::opcode::spec_profile::observed_kind(arg) == *kind
+                    });
             if !same_kinds {
                 super::vm_spec_tier::record_tuple_miss();
                 return None;

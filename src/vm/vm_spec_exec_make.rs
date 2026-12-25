@@ -186,23 +186,22 @@ impl Interpreter {
         let name = run.body.locals.get(slot)?;
         let sym = run.body.locals_sym.get(slot).copied()?;
         let bits = run.body.env_free_decl_static(slot);
-        let refused = bits
-            & (crate::opcode::ENV_FREE_DECL_HASH | crate::opcode::ENV_FREE_DECL_CELLED)
-            == 0
-            || !self.env_free_name_checks(
-                run.body,
-                name,
-                slot,
-                (bits & crate::opcode::ENV_FREE_DECL_LEAN_TERM != 0, false),
-            )
-            || (crate::symbol::maybe_env_key(sym)
-                && if bits & crate::opcode::ENV_FREE_DECL_HASH_SYNCED != 0 {
-                    self.env()
-                        .get_for(name, Some(sym))
-                        .is_some_and(Value::is_container_ref)
-                } else {
-                    self.env().contains_key_sym(sym)
-                });
+        let refused =
+            bits & (crate::opcode::ENV_FREE_DECL_HASH | crate::opcode::ENV_FREE_DECL_CELLED) == 0
+                || !self.env_free_name_checks(
+                    run.body,
+                    name,
+                    slot,
+                    (bits & crate::opcode::ENV_FREE_DECL_LEAN_TERM != 0, false),
+                )
+                || (crate::symbol::maybe_env_key(sym)
+                    && if bits & crate::opcode::ENV_FREE_DECL_HASH_SYNCED != 0 {
+                        self.env()
+                            .get_for(name, Some(sym))
+                            .is_some_and(Value::is_container_ref)
+                    } else {
+                        self.env().contains_key_sym(sym)
+                    });
         (!refused).then_some(name.as_str())
     }
 

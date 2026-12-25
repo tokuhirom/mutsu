@@ -567,9 +567,7 @@ pub(super) fn apply_spec_resume(
             ValueView::Array(..) => bits & crate::opcode::ENV_FREE_DECL_ARRAY_SYNCED != 0,
             _ => false,
         };
-        if mirrored
-            && let Some(name) = code.locals.get(idx)
-        {
+        if mirrored && let Some(name) = code.locals.get(idx) {
             vm.set_env_plain_lexical(name, code.locals_sym.get(idx).copied(), value.clone());
         }
         if let Some(local) = vm.locals.get_mut(idx) {

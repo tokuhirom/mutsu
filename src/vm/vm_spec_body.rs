@@ -767,9 +767,7 @@ impl SpecBody {
                     continue;
                 }
                 OpCode::Return if depth == 1 => SOp::Ret,
-                _ if let Some((check, read)) =
-                    super::vm_spec_sub_call::sub_index_arg(body, i) =>
-                {
+                _ if let Some((check, read)) = super::vm_spec_sub_call::sub_index_arg(body, i) => {
                     ops.push(check);
                     src_ip.push(at);
                     read

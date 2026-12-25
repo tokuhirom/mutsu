@@ -50,10 +50,9 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         }
         SOp::HashRowStore(_) => (3, 1),
         SOp::Deopt | SOp::AttrClear(_) => (0, 0),
-        SOp::AttrPush(_)
-        | SOp::AttrHashAssign(_)
-        | SOp::ArrayDecl { .. }
-        | SOp::MapDecl { .. } => (1, 0),
+        SOp::AttrPush(_) | SOp::AttrHashAssign(_) | SOp::ArrayDecl { .. } | SOp::MapDecl { .. } => {
+            (1, 0)
+        }
         SOp::Accessor(..)
         | SOp::IndexUpvalue { .. }
         | SOp::AttrPushValue(_)
