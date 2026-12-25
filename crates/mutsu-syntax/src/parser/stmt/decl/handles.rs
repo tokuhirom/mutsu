@@ -101,10 +101,10 @@ fn parse_single_handle_spec<'a>(input: &'a str, specs: &mut Vec<HandleSpec>) -> 
     if names_pair(r) {
         return parse_pair_spec(r, specs);
     }
-    let (after_name, name) = take_while1(r, |c: char| c.is_alphanumeric() || c == '_' || c == '-')?;
-    // Bare identifier with no fat-arrow inside a parenthesized list is a plain
-    // method name: `handles(title, author)`.
-    specs.push(HandleSpec::Name(name.to_string()));
+    // A bare identifier names a type (`handles (Str, "foo")`), or else a
+    // method: `handles(title, author)`.
+    let (after_name, name) = type_or_method_name(r)?;
+    specs.push(type_or_method_spec(name));
     Ok((after_name, ()))
 }
 
@@ -210,12 +210,35 @@ pub(in crate::parser) fn parse_handle_specs<'a>(
         }
         *rest_out = rest;
     } else {
-        // Bare identifier: could be a method name or type name
-        let (r_name, method_name) = ident(r)?;
-        specs.push(HandleSpec::Name(method_name));
+        // Bare identifier: a type name, or else a method name
+        let (r_name, name) = type_or_method_name(r)?;
+        specs.push(type_or_method_spec(name));
         *rest_out = r_name;
     }
     Ok(())
+}
+
+/// The spec of a bare name: composition evaluates it in the declaring scope,
+/// which says whether it is a type (`handles Str`) or no known term, and so a
+/// method's name.
+// Cost: O(1).
+fn type_or_method_spec(name: String) -> HandleSpec {
+    HandleSpec::Expr(Box::new(crate::ast::Expr::BareWord(name)))
+}
+
+/// A bare name of a `handles` clause, with its `::` qualification
+/// (`handles IO::Path`).
+// Cost: O(k), k = length of the name.
+fn type_or_method_name(input: &str) -> PResult<'_, String> {
+    let (mut rest, mut name) = ident(input)?;
+    while let Some(after) = rest.strip_prefix("::")
+        && let Ok((after, part)) = ident(after)
+    {
+        name.push_str("::");
+        name.push_str(&part);
+        rest = after;
+    }
+    Ok((rest, name))
 }
 
 /// Whether `input` starts with `IDENTIFIER =>`.
@@ -306,8 +329,8 @@ pub(in crate::parser) fn handles_clause_term(
             // A type name (`handles Any`, #22962) names the type's methods.
             None => {
                 return match specs {
-                    [HandleSpec::Name(name)] if input.starts_with(name.as_str()) => {
-                        Some(crate::ast::Expr::BareWord(name.clone()))
+                    [HandleSpec::Expr(name)] if matches!(**name, crate::ast::Expr::BareWord(_)) => {
+                        Some((**name).clone())
                     }
                     _ => None,
                 };
@@ -382,7 +405,7 @@ impl<'ast> crate::ast_visit::Visit<'ast> for HandleTerms {
                 crate::ast_visit::walk_expr(self, term)
             }
             Expr::Whatever if self.depth == 1 => self.specs.push(HandleSpec::Wildcard),
-            Expr::BareWord(name) => self.specs.push(HandleSpec::Name(name.clone())),
+            Expr::BareWord(name) => self.specs.push(type_or_method_spec(name.clone())),
             Expr::Literal(value) => {
                 if let Some(name) = handle_method_name(value) {
                     self.specs.push(HandleSpec::Name(name));
