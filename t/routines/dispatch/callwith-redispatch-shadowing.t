@@ -47,7 +47,6 @@ is f(9), 'int>cool:9', 'callwith in a multi sub';
 {
     my &callsame = -> { "lexical callsame" };
     class F is A { method m($x) { callsame() } }
-    todo 'a block lexical is not seen from the class method (#22307)';
     is F.new.m(2), 'lexical callsame', 'a lexical &callsame shadows the re-dispatcher';
 }
 

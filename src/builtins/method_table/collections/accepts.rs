@@ -103,9 +103,45 @@ fn pair(
         }
         _ => interp
             .call_method_with_values(topic.clone(), &key.to_string_value(), Vec::new())
-            .map(|result| result.truthy() == value.truthy()),
+            .map(|result| result.truthy() == value.truthy())
+            .map_err(|err| pair_matcher_hint(err, &key.to_string_value())),
     };
     Some(answer.map(Value::truth))
+}
+
+/// The error of a topic without the method the pair's key names, which also
+/// says that a pair calls it (Rakudo's `X::Method::NotFound` with a tip).
+// Cost: O(n), n = chars of the message; O(1) for any other error.
+pub(crate) fn pair_matcher_hint(mut err: RuntimeError, key: &str) -> RuntimeError {
+    let message = err.message.split_whitespace().collect::<Vec<_>>().join(" ");
+    let Some(rest) = message.strip_prefix(&format!("No such method '{key}' for ")) else {
+        return err;
+    };
+    let (invocant, tip) = match rest.find(". Did you mean ") {
+        Some(at) => (&rest[..at], &rest[at + 1..]),
+        None => (rest, ""),
+    };
+    let text = crate::word_wrap::naive_word_wrap(
+        &format!(
+            "No such method '{key}' for {invocant}. Or did you try to smartmatch against a Pair \
+             specifically? If so, then the key of the Pair should be a valid method name, not \
+             '{key}'.{tip}"
+        ),
+        72,
+    );
+    if let Some(exception) = err.exception.as_deref()
+        && let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = exception.view()
+    {
+        let mut attrs = attributes.as_map().clone();
+        attrs.insert("message".to_string(), Value::str(text.clone()));
+        err.exception = Some(Box::new(Value::make_instance(class_name, attrs)));
+    }
+    err.message = text.into();
+    err
 }
 
 /// `Range.ACCEPTS`: a built-in topic is contained (or, for a range, a subset)

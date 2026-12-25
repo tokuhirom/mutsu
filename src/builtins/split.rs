@@ -71,9 +71,13 @@ impl SplitOpts {
             attrs.insert("what".to_string(), Value::str("split".to_string()));
             attrs.insert("source".to_string(), Value::str(source.to_string()));
             attrs.insert("nogo".to_string(), Value::seq(nogo));
-            let msg = format!(
-                "Only one of :v, :k, :kv, :p may be specified on {}.split",
-                source
+            let quoted: Vec<String> = active.iter().map(|name| format!("'{name}'")).collect();
+            let msg = crate::word_wrap::naive_word_wrap(
+                &format!(
+                    "Unsupported combination of adverbs ({}) passed to split on '{source}'.",
+                    quoted.join(", ")
+                ),
+                72,
             );
             attrs.insert("message".to_string(), Value::str(msg.clone()));
             let exc = Value::make_instance(crate::sym!("X::Adverb"), attrs);

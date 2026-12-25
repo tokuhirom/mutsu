@@ -1552,6 +1552,17 @@ impl Interpreter {
         Self::itemize_scalar_store_value(val)
     }
 
+    /// [`Self::itemize_scalar_store`] for the parameter `name` of a loop's
+    /// block. A `$_` written there (`for @a -> $_`) is a parameter as any
+    /// other, not the topic that aliases its source (#24172).
+    // Cost: O(1).
+    pub(crate) fn itemize_loop_param(name: &str, item: Value) -> Value {
+        if name == "_" {
+            return Self::itemize_scalar_store_value(item);
+        }
+        Self::itemize_scalar_store(name, item)
+    }
+
     /// The value half of [`Self::itemize_scalar_store`], for a caller that has
     /// already settled the name half.
     pub(crate) fn itemize_scalar_store_value(val: Value) -> Value {
