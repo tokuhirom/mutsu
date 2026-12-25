@@ -3,7 +3,7 @@ use Test;
 # A routine an `EVAL`'d string declares closes over the variables around the
 # `EVAL`, also in a closure that the mainline calls (#24184).
 
-plan 18;
+plan 23;
 
 my $x = 3;
 my &read = -> $s { my $x = 5; EVAL q[sub m { $x }; m] };
@@ -59,3 +59,15 @@ is @subs.map({ .() }).join(','), '2,5', 'each call of the closure has its own va
     my $x = 9;
     is @subs[0](), 3, 'and the variable of a later caller does not matter';
 }
+
+# A sub in a package of the EVAL'd text, run by a closure
+# (https://github.com/tokuhirom/mutsu/issues/24242).
+sub call(&code) { code(1) }
+is call(-> $v { EVAL 'my $x = 5; my class P1 { our sub get { $x } }; P1::get()' }), 5,
+    'an our sub of a class of the unit reads its variable, in a closure passed on';
+is call({ EVAL 'my $x = 5; my grammar P2 { our sub get { $x } }; P2::get()' }), 5, 'in a grammar, in a block';
+is call(-> $v { EVAL 'my $x = 5; my class P3 { our sub set { $x = 8 } }; P3::set(); $x' }), 8, 'and changes it';
+my &kept = -> $v { EVAL 'my $x = 5; my class P4 { our sub get { $x } }; P4::get()' };
+is kept(1), 5, 'in a closure held in a variable';
+is (1..3).map(-> $n { call(-> $v { EVAL 'my $x = $n; my class P5 { our sub get { $x } }; P5::get()' }) }), (1, 2, 3),
+    'each run has its own variable';
