@@ -8,7 +8,7 @@
 //! renders public attributes only, it means comparing the public attributes and
 //! ignoring the private ones.
 use super::*;
-use crate::value::types_eqv::{EqvInstanceHook, InstanceEqv};
+use crate::value::types_eqv::{EqvInstanceHook, InstanceEqv, SeqOperands};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -122,6 +122,43 @@ impl EqvInstanceHook for RakudoInstanceEqv<'_> {
             && let Err(err) = self.interp.pull_seq_body(&body)
         {
             self.error = Some(err);
+        }
+    }
+
+    // Cost: O(1) for a Seq in an object or two of different types, else the
+    // run of both.
+    fn seq_operands(&mut self, a: &Value, b: &Value, in_object: bool) -> SeqOperands {
+        if self.error.is_some() {
+            return SeqOperands::Decided(false);
+        }
+        let same = match (a.view(), b.view()) {
+            (ValueView::Seq(a), ValueView::Seq(b)) => Arc::ptr_eq(&a, &b),
+            (ValueView::LazyList(a), ValueView::LazyList(b)) => crate::gc::Gc::ptr_eq(&a, &b),
+            _ => false,
+        };
+        if same {
+            return SeqOperands::Decided(true);
+        }
+        let lists = |v: &Value| match v.view() {
+            ValueView::LazyList(list) => Some(list.in_list_context()),
+            ValueView::Seq(_) => Some(false),
+            ValueView::Array(_, kind) if !kind.is_real_array() => Some(true),
+            _ => None,
+        };
+        if lists(a).is_none() || lists(a) != lists(b) {
+            return SeqOperands::Decided(false);
+        }
+        if in_object {
+            // Left to `attribute_value_eqv`.
+            return SeqOperands::Decided(false);
+        }
+        match self.interp.eqv_seq_operands(a, b) {
+            Ok(Some((a, b))) => SeqOperands::Run(a, b),
+            Ok(None) => SeqOperands::Decided(false),
+            Err(err) => {
+                self.error = Some(err);
+                SeqOperands::Decided(false)
+            }
         }
     }
 

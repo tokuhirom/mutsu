@@ -706,6 +706,27 @@ impl Interpreter {
         })
     }
 
+    /// Two Seqs, or lists kept lazy, inside the operands of an `eqv`, run and
+    /// used up; `None` when only one of them is lazy.
+    // Cost: the run of both.
+    pub(super) fn eqv_seq_operands(
+        &mut self,
+        left: &Value,
+        right: &Value,
+    ) -> Result<Option<(Value, Value)>, RuntimeError> {
+        match (lazy_eqv_type(left), lazy_eqv_type(right)) {
+            (None, None) => {}
+            (Some(a), Some(b)) if a == b => return Err(RuntimeError::cannot_lazy_action("eqv")),
+            _ => return Ok(None),
+        }
+        let left = self.reify_or_consume_eqv_operand(left.clone())?;
+        let right = self.reify_or_consume_eqv_operand(right.clone())?;
+        Ok(Some((
+            self.resolve_proxies_in_value(&left)?,
+            self.resolve_proxies_in_value(&right)?,
+        )))
+    }
+
     pub(super) fn exec_eqv_op(&mut self) -> Result<(), RuntimeError> {
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
