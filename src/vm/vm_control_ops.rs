@@ -107,18 +107,25 @@ impl Interpreter {
     /// readonly as it was before the scope declared it, and a slot of the scope
     /// that still holds a readonly binding (`my $x := 3`) is emptied, so a
     /// later write of an enclosing frame's `$x` is not checked against it.
+    /// A scope that only suspends (`leaves` false) goes on with its slots.
     // Cost: O(m), m = the names (each has one slot, almost always).
     pub(super) fn restore_prior_marks(
         &mut self,
         code: &CompiledCode,
         prior_marks: &[(Symbol, Option<crate::ast::ReadonlyKind>)],
+        leaves: bool,
     ) {
         for &(sym, kind) in prior_marks {
             match kind {
                 Some(kind) => self.lexicals.mark_readonly_sym_with(sym, kind),
                 None => {
                     self.lexicals.unmark_readonly_sym(sym);
-                    for &slot in code.local_slots_of(sym) {
+                    let slots = if leaves {
+                        code.local_slots_of(sym)
+                    } else {
+                        &[]
+                    };
+                    for &slot in slots {
                         if let Some(binding) = self.locals.get_mut(slot as usize)
                             && matches!(
                                 binding.view(),
@@ -145,7 +152,7 @@ impl Interpreter {
         if let Some(declared) = self.topic_state.loop_local_vars.last_mut() {
             let prior_marks = std::mem::take(&mut declared.prior_marks);
             shadowed_slots = std::mem::take(&mut declared.shadowed_slots);
-            self.restore_prior_marks(code, &prior_marks);
+            self.restore_prior_marks(code, &prior_marks, restore);
         }
         self.topic_state.loop_local_vars.pop();
         self.topic_state.active_loop_param_names.pop();

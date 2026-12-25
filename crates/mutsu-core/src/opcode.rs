@@ -4422,8 +4422,9 @@ pub enum OpCode {
     /// else from `$/` (a Hash is indexed, any other Match gets `AT-KEY`), else
     /// `Nil`. A multi-key `$<a b>` emits one op per key followed by
     /// [`Self::MakeArray`]. Positional captures (`$0`) are plain
-    /// [`Self::GetGlobal`] reads.
-    GetCaptureVar(u32),
+    /// [`Self::GetGlobal`] reads. `.1` is the slot of the `$/` in scope when it
+    /// is not the frame's first one, whose captures it then reads.
+    GetCaptureVar(u32, Option<u32>),
     /// Read a code variable, `&foo` (including `&?ROUTINE`, `&?BLOCK`,
     /// `&!attr` and `&Pkg::f`). Stack: `[] → [Code]`.
     ///

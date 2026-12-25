@@ -1579,7 +1579,7 @@ impl Interpreter {
         for sym in &block_declared {
             self.lexicals.unmark_readonly_sym(*sym);
         }
-        self.restore_prior_marks(code, &prior_marks);
+        self.restore_prior_marks(code, &prior_marks, !suspended);
         if let Some(kind) = topic_mark {
             self.lexicals.restore_topic_readonly(kind);
         }

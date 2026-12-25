@@ -293,19 +293,30 @@ impl Compiler {
             .emit(OpCode::TagContainerRef(name_idx, source_slot));
     }
 
+    /// The slot of the `$/` in scope when an outer block of this frame has one
+    /// too (`method m($/) { for @<x> -> $/ { $<y> } }`): by name, the VM finds
+    /// the outer one.
+    // Cost: O(v), v = the locals of the frame ahead of the first `$/`.
+    fn inner_match_var_slot(&self) -> Option<u32> {
+        let slot = *self.local_map.get("/")?;
+        let first = self.code.locals.iter().position(|name| name == "/")?;
+        (first != slot as usize).then_some(slot)
+    }
+
     /// Compile CaptureVar ($0, $1, etc.).
     pub(super) fn compile_expr_capture_var(&mut self, name: &str) {
+        let slot = self.inner_match_var_slot();
         let keys: Vec<&str> = name.split_whitespace().collect();
         if keys.len() > 1 {
             // Multi-key subscript: $<w1 w2 w3> -> list of individual captures
             for key in &keys {
                 let name_idx = self.code.add_constant(Value::str(format!("<{}>", key)));
-                self.code.emit(OpCode::GetCaptureVar(name_idx));
+                self.code.emit(OpCode::GetCaptureVar(name_idx, slot));
             }
             self.code.emit(OpCode::MakeArray(keys.len() as u32));
         } else {
             let name_idx = self.code.add_constant(Value::str(format!("<{}>", name)));
-            self.code.emit(OpCode::GetCaptureVar(name_idx));
+            self.code.emit(OpCode::GetCaptureVar(name_idx, slot));
         }
     }
 
