@@ -566,6 +566,7 @@ mod vm_loop_kernel_emit_elem;
 mod vm_loop_kernel_emit_live;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_emit_str;
+mod vm_loop_kernel_free_read;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_k;
 #[cfg(feature = "jit")]

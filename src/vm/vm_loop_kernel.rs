@@ -496,6 +496,10 @@ impl Interpreter {
         } else {
             LOOP_POLL_EVERY
         };
+        // The region's free scalars, each a word the kernel loads. Only an
+        // attribute store of an inlined call could reach one's storage.
+        let free_copies = super::vm_loop_kernel_free_read::FreeCopies::default();
+        let free_words = self.free_read_words(&info.free_reads, &free_copies, info.objs.is_empty());
         let mut ctx = LoopCtx {
             poll: poll_every,
             inclusive: inclusive as u32,
@@ -515,6 +519,7 @@ impl Interpreter {
             objs: &info.objs,
             binds_done: 0,
             undo: super::vm_loop_kernel_undo::UndoLog::EMPTY,
+            free_words,
         };
         LOOP_KERNEL_ENTRIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         // SAFETY: `info.entry` is a finalized loop kernel compiled for this
@@ -708,6 +713,7 @@ impl Interpreter {
                         &typed,
                     ),
                     lex_free_sites: typed.lex_free_sites.clone().into_boxed_slice(),
+                    free_reads: typed.free_reads.clone().into_boxed_slice(),
                     objs: objs.clone(),
                     virt_decls: typed
                         .virt_decls

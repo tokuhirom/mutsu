@@ -87,6 +87,9 @@ pub(super) struct LoopCtx {
     /// The pushes and counts of the current iteration, which a bail takes back
     /// (`vm_loop_kernel_undo`).
     pub(super) undo: super::vm_loop_kernel_undo::UndoLog,
+    /// Where each free scalar's word is (`vm_loop_kernel_free_read`),
+    /// resolved at entry and fixed for the run.
+    pub(super) free_words: super::vm_loop_kernel_free_read::FreeWords,
 }
 
 pub(super) const CTX_POLL: i32 = 0;
@@ -459,6 +462,7 @@ fn build(
         val_memo,
         t_hash: typed.hash.clone(),
         nqp_hash_bufs,
+        free_reads: typed.free_reads.clone(),
     };
     // A region that logs its steps tells the log which iteration this is.
     let logs = shape.segments().iter().any(|&(start, end, _)| {

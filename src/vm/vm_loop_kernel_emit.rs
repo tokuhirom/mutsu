@@ -11,7 +11,7 @@ use super::vm_loop_kernel_types::{
     K, LoopVar, NumMethod, nested_range, nested_while, num_const, num_method_call,
 };
 use super::*;
-use crate::opcode::kernel_slot::SlotKind;
+use crate::opcode::kernel_slot::{FreeRead, SlotKind};
 
 use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
 use cranelift_codegen::ir::{Block, InstBuilder, MemFlagsData, SigRef, Value as ClValue, types};
@@ -106,6 +106,8 @@ pub(super) struct Em<'f, 'c> {
     pub(super) t_hash: super::vm_loop_kernel_nqp_hash_emit::HashTyped,
     /// Each hash `bindkey`'s buffered key id, value word and flag.
     pub(super) nqp_hash_bufs: Vec<(Variable, Variable, Variable)>,
+    /// The free scalars with a word in the run's table.
+    pub(super) free_reads: Vec<crate::opcode::kernel_slot::FreeRead>,
 }
 
 impl Em<'_, '_> {
@@ -403,7 +405,7 @@ impl Em<'_, '_> {
                     stack.push((self.b.use_var(v), K::of(k)));
                 }
                 OpCode::GetUpvalue { index, .. } => {
-                    let v = self.upvalue_read(*index);
+                    let v = self.free_int(FreeRead::Upvalue(*index), |em| em.upvalue_read(*index));
                     stack.push((v, K::Int));
                 }
                 OpCode::GetLexFree {
@@ -411,7 +413,9 @@ impl Em<'_, '_> {
                     name_idx,
                     kind: crate::opcode::LexFreeKind::Scalar,
                 } => {
-                    let v = self.lex_free_read(*slot, *name_idx);
+                    let v = self.free_int(FreeRead::LexFree(*slot), |em| {
+                        em.lex_free_read(*slot, *name_idx)
+                    });
                     stack.push((v, K::Int));
                 }
                 OpCode::IndexUpvalue { index, .. } => {
