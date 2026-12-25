@@ -862,6 +862,7 @@ mod vm_spec_body_hash;
 mod vm_spec_body_kinds;
 mod vm_spec_body_loop;
 mod vm_spec_body_make;
+mod vm_spec_body_nested;
 mod vm_spec_body_shape;
 mod vm_spec_body_typed;
 mod vm_spec_call_direct;
@@ -880,11 +881,14 @@ mod vm_spec_exec_hash;
 mod vm_spec_exec_index;
 mod vm_spec_exec_make;
 mod vm_spec_exec_named;
+mod vm_spec_exec_nested;
 mod vm_spec_exec_new;
 mod vm_spec_exec_typed;
+mod vm_spec_free;
 mod vm_spec_leaf_call;
 #[cfg(feature = "jit")]
 mod vm_spec_leaf_closure;
+mod vm_spec_lexical_call;
 mod vm_spec_loop_run;
 mod vm_spec_map_decl;
 #[cfg(feature = "jit")]

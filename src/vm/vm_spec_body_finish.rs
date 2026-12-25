@@ -71,6 +71,7 @@ pub(super) fn patch_jumps(
             },
             SOp::JumpIfFalse(_) => SOp::JumpIfFalse(to),
             SOp::JumpIfTrue(_) => SOp::JumpIfTrue(to),
+            SOp::JumpIfDefined(_) => SOp::JumpIfDefined(to),
             _ => SOp::Jump(to),
         };
     }
@@ -118,6 +119,8 @@ pub(super) fn ops_have_calls(ops: &[SOp]) -> bool {
                 | SOp::AttrHashAssign(_)
                 | SOp::HashRowStore(_)
                 | SOp::AttrElemStore(_)
+                | SOp::FreePush(_)
+                | SOp::FreeHashStore(_)
         )
     })
 }
