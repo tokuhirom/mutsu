@@ -10,11 +10,22 @@ impl Interpreter {
     /// declaration of the same short name hides it, which every other lookup
     /// of these spellings answers. `None` when nothing hides it, or the
     /// package declares no such type.
+    ///
+    /// An unqualified name is answered when it is a type of the running lexical
+    /// package (`Iterable` in `my class Shelf { class Iterable { } }`).
     // Cost: O(n), n = length of `name`, plus hashed probes; O(1) for an
-    // unqualified name.
+    // unqualified name no lexical package declares a type of.
     pub(crate) fn package_type_behind_lexical(&self, name: &str) -> Option<Symbol> {
-        if self.types.core_pin_depth > 0 || !crate::qualified::is_qualified_str(name) {
+        if self.types.core_pin_depth > 0 {
             return None;
+        }
+        if !crate::qualified::is_qualified_str(name) {
+            if self.types.lexical_package_members.is_empty()
+                || !self.types.lexical_package_members.contains(&Symbol::intern(name))
+            {
+                return None;
+            }
+            return self.type_of_lexical_package(name).as_deref().map(Symbol::intern);
         }
         let package = self.current_package_sym();
         let in_global = crate::qualified::is_global_package(package);
