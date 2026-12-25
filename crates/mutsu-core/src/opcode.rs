@@ -26,6 +26,7 @@ mod env_free_decl_slots;
 pub use env_free_decl_slots::{
     ENV_FREE_DECL_ARRAY, ENV_FREE_DECL_ARRAY_SYNCED, ENV_FREE_DECL_CELLED, ENV_FREE_DECL_HASH,
     ENV_FREE_DECL_HASH_SYNCED, ENV_FREE_DECL_LEAN_BOUND, ENV_FREE_DECL_LEAN_TERM, ENV_FREE_DECL_OK,
+    ENV_FREE_DECL_STAGING,
 };
 mod fixed_container_locals;
 #[cfg(feature = "jit")]
@@ -9742,7 +9743,7 @@ pub struct CompiledCode {
     pub native_int_step_slots: std::sync::OnceLock<Box<[bool]>>,
     /// Lazily-built static half of the env-free declaration predicate per
     /// local slot (see [`CompiledCode::env_free_decl_static`]).
-    pub env_free_decl_slots: std::sync::OnceLock<Box<[u8]>>,
+    pub env_free_decl_slots: std::sync::OnceLock<Box<[u16]>>,
     /// Lazily-built: the name constants of the `SetVarDynamic` ops that
     /// declare a lean anonymous `state` scalar (see
     /// [`CompiledCode::lean_anon_state_decl`]).
@@ -12482,10 +12483,12 @@ impl CompiledCode {
                 }
                 OpCode::BlockLocalScope { body_end, .. } => {
                     has_block_local_scope = true;
-                    self.mark_name_access_slots(
+                    // (An `++` with a slot works on the slot, not the name.)
+                    self.mark_name_access_slots_with(
                         op_idx + 1,
                         *body_end as usize,
                         &mut block_local_scope_slots,
+                        false,
                     );
                     // Only the branch's own declarations (and, below, their
                     // same-named peers) meet the exit restore by name; an
@@ -12561,7 +12564,10 @@ impl CompiledCode {
                 *slots_per_name.entry(name.as_str()).or_insert(0) += 1;
             }
             for (slot, declared) in block_local_declared.iter().copied().enumerate() {
-                if declared && slots_per_name.get(self.locals[slot].as_str()).copied() > Some(1) {
+                if declared
+                    && slots_per_name.get(self.locals[slot].as_str()).copied() > Some(1)
+                    && !self.is_staging_name(slot)
+                {
                     block_local_scope_slots[slot] = true;
                 }
             }
@@ -12633,7 +12639,7 @@ impl CompiledCode {
         // source/body bitmap above.
         if has_for_loop {
             for (slot, is_duplicate) in self.dup_named_locals.iter().copied().enumerate() {
-                if is_duplicate {
+                if is_duplicate && !self.is_staging_name(slot) {
                     self.env_consumer_slots.for_loop[slot] = true;
                 }
             }

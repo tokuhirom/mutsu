@@ -161,7 +161,7 @@ impl Interpreter {
             ..
         } = v.view()
             && class_name == pkg
-            && !v.is_match_instance()
+            && (!v.is_match_instance() || v.is_bare_cursor())
         {
             // A negative `pos` is a failed cursor (what `callsame` into a
             // built-in rule answers when it does not match), not a zero-width
