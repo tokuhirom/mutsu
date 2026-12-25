@@ -277,6 +277,9 @@ impl Interpreter {
                 lr.next(spec, (l, body, pc), locals)
                     .and_then(|to| Some(Step::Jump(u16::try_from(to).ok()?)))
             }
+            _ if spec.givens.is_empty() => {
+                self.spec_step(run, op, (stack, locals), stores, effected)
+            }
             _ => spec.in_clause(spec.clause_at(pc), stack, |stack| {
                 self.spec_step(run, op, (stack, locals), stores, effected)
             }),
