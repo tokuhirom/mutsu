@@ -952,9 +952,8 @@ impl RuntimeError {
                     // when no drive loop is dynamically active. The `exception.is_some()`
                     // guard above is what tells the two apart here.
                     | Some(Control::ReactDone)
-                    // `succeed` or `proceed` under no `when`/`default` body.
+                    // `succeed` under no `when`/`default` body.
                     | Some(Control::Succeed)
-                    | Some(Control::Proceed)
             )
     }
 
