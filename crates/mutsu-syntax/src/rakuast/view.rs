@@ -2376,6 +2376,11 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
             }
             Spelling::CompilerVar(w) => super::compiler_var::view_folded(w, &spelled.expr),
             Spelling::SuperscriptPower => super::postfix_power::view_power(names, &spelled.expr),
+            Spelling::CodeContext => super::contextualizer::view_node(
+                names,
+                crate::ast::ContextKind::Item,
+                &spelled.expr,
+            ),
             Spelling::VulgarFraction => super::postfix_power::view_vulgar(names, &spelled.expr),
             Spelling::ZenBrackets(b) => super::zen_slice::view(names, &spelled.expr, *b),
             Spelling::PseudoPackage(w) => Ok(super::compiler_var::view_pseudo_package(w)),

@@ -166,12 +166,83 @@ struct Around {
     role: bool,
 }
 
-/// Finds the first `$?MODULE`, `$?CLASS` or `$?ROLE` that no declaration
-/// around it gives a value.
+impl Around {
+    /// Every kind of declaration.
+    // Cost: O(1).
+    fn everything() -> Self {
+        Self {
+            module: true,
+            class: true,
+            role: true,
+        }
+    }
+}
+
+/// Whether the language has a compiler variable `name` (`?LINE`, without its
+/// sigil) of `sigil`, wherever it is written.
+// Cost: O(1).
+fn is_compiler_variable(sigil: char, name: &str) -> bool {
+    match sigil {
+        '$' => matches!(
+            name,
+            "?FILE"
+                | "?LINE"
+                | "?PACKAGE"
+                | "?MODULE"
+                | "?CLASS"
+                | "?ROLE"
+                | "?DISTRIBUTION"
+                | "?TABSTOP"
+                | "?NL"
+                | "?BITS"
+                | "?LANG"
+                | "?LANGUAGE-REVISION"
+                | "?SOURCE"
+        ),
+        '%' => name == "?RESOURCES",
+        '&' => matches!(name, "?ROUTINE" | "?BLOCK"),
+        _ => false,
+    }
+}
+
+/// Finds the first variable with a `?` twigil that the language does not have,
+/// and the first `$?MODULE`, `$?CLASS` or `$?ROLE` that no declaration around
+/// it gives a value.
 #[derive(Default)]
 struct ScopeVariables {
     around: Around,
-    found: Option<&'static str>,
+    found: Option<String>,
+}
+
+impl ScopeVariables {
+    /// Record the variable `name` of `sigil` unless it has a value here.
+    // Cost: O(n), n = length of the name.
+    fn judge(&mut self, sigil: char, name: &str) {
+        let has_value = match name {
+            NAME => self.around.module,
+            "?CLASS" => self.around.class,
+            "?ROLE" => self.around.role,
+            // `$?` is Perl's, `$?MY::x` a lookup in a package.
+            name => {
+                name.len() < 2
+                    || !name.starts_with('?')
+                    || name.contains("::")
+                    || is_compiler_variable(sigil, name)
+            }
+        };
+        if !has_value {
+            self.found = Some(format!("{sigil}{name}"));
+        }
+    }
+
+    /// [`Self::judge`] of an assignment's target, a scalar without its sigil.
+    // Cost: O(n), n = length of the name.
+    fn judge_target(&mut self, name: &str) {
+        match name.chars().next() {
+            Some(sigil @ ('@' | '%' | '&')) => self.judge(sigil, &name[1..]),
+            _ => self.judge('$', name),
+        }
+    }
 }
 
 impl<'ast> Visit<'ast> for ScopeVariables {
@@ -196,7 +267,9 @@ impl<'ast> Visit<'ast> for ScopeVariables {
             }
             Stmt::AugmentClass { .. } => around.class = true,
             // Package bodies the prologue rewrote: their variables are set.
-            Stmt::PackageRuntimeBody { .. } => return,
+            Stmt::PackageRuntimeBody { .. } => around = Around::everything(),
+            // The scalar is stored without its sigil.
+            Stmt::Assign { name, .. } => self.judge_target(name),
             _ => {}
         }
         let outer = std::mem::replace(&mut self.around, around);
@@ -210,23 +283,36 @@ impl<'ast> Visit<'ast> for ScopeVariables {
         if self.found.is_some() {
             return;
         }
-        if let Expr::Var(name) = expr {
-            self.found = match name.as_str() {
-                NAME if !self.around.module => Some("$?MODULE"),
-                "?CLASS" if !self.around.class => Some("$?CLASS"),
-                "?ROLE" if !self.around.role => Some("$?ROLE"),
-                _ => None,
-            };
-        }
-        walk_expr(self, expr);
+        let (sigil, name) = match expr {
+            Expr::Var(name) => ('$', name.as_str()),
+            Expr::ArrayVar(name) => ('@', name.as_str()),
+            Expr::HashVar(name) => ('%', name.as_str()),
+            Expr::CodeVar(name) => ('&', name.as_str()),
+            Expr::AssignExpr { name, .. } => {
+                self.judge_target(name);
+                return walk_expr(self, expr);
+            }
+            _ => return walk_expr(self, expr),
+        };
+        self.judge(sigil, name);
     }
 }
 
-/// The first `$?MODULE`, `$?CLASS` or `$?ROLE` of a unit written where no
-/// module, class or role is around it: rakudo has no such variable there.
+/// The first compiler variable (`$?NAME`) of a unit that rakudo does not have
+/// where it is written: a name the language does not know, and, unless the unit
+/// runs `inside_package`, a `$?MODULE`, `$?CLASS` or `$?ROLE` with no module,
+/// class or role around it.
 // Cost: O(n), n = size of the unit's AST.
-pub fn undeclared_scope_variable(stmts: &[Stmt]) -> Option<&'static str> {
-    let mut scan = ScopeVariables::default();
+pub fn undeclared_scope_variable(stmts: &[Stmt], inside_package: bool) -> Option<String> {
+    let around = if inside_package {
+        Around::everything()
+    } else {
+        Around::default()
+    };
+    let mut scan = ScopeVariables {
+        around,
+        found: None,
+    };
     for stmt in stmts {
         scan.visit_stmt(stmt);
     }

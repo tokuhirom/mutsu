@@ -629,6 +629,8 @@ pub use expr::precedence::{
 
 pub use stmt::decl::{enum_value_names, enum_variants_from_body, is_supported_variable_trait};
 
+pub(crate) use primary::var::unit_constant as compiler_constant;
+
 pub fn current_language_version() -> String {
     stmt::simple::current_language_version()
 }

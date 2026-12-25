@@ -726,7 +726,9 @@ pub fn code_var(input: &str) -> PResult<'_, Expr> {
     // (`&(1, 2)`, `&(;)`), not a single expression. Parsing only an expression
     // stopped at the first comma and failed at the `)`.
     if input.starts_with('(') {
-        return crate::parser::primary::container::paren_expr(input);
+        let (rest, group) = crate::parser::primary::container::paren_expr(input)?;
+        let spelled = Expr::spelled(group, || crate::ast::spelled::Spelling::CodeContext);
+        return Ok((rest, spelled));
     }
     // Callable block literal dereference: &{ ... }
     if input.starts_with('{') {
@@ -1046,6 +1048,13 @@ pub fn code_var(input: &str) -> PResult<'_, Expr> {
         normalize_raku_identifier(name)
     } else {
         format!("{}{}", twigil, normalize_raku_identifier(name))
+    };
+    // A colonpair is part of the name (`&?ROUTINE:signature`), which then is
+    // that of no compiler variable.
+    let (rest, full_name) = if twigil == "?" {
+        super::adverb::parse_var_name_adverb_suffixes(rest, full_name)
+    } else {
+        (rest, full_name)
     };
     Ok((rest, Expr::CodeVar(full_name)))
 }

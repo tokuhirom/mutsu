@@ -506,13 +506,8 @@ pub fn scalar_var(input: &str) -> PResult<'_, Expr> {
     } else {
         format!("{}{}", twigil, name)
     };
-    // $?LINE is a compile-time constant: replace with the current line number
-    if full_name == "?LINE" {
-        let line = crate::parser::primary::current_line_number(input);
-        return Ok((
-            rest,
-            compiler_var(Expr::Literal(crate::ast::Literal::int(line)), "$?LINE"),
-        ));
+    if let Some(literal) = super::compile_time::folded(&full_name, input) {
+        return Ok((rest, literal));
     }
     // `$?LANG` is the language of this point of the unit: the slangs in force
     // here travel with it (`slang_lang`). A plain literal, not a spelled
@@ -522,31 +517,6 @@ pub fn scalar_var(input: &str) -> PResult<'_, Expr> {
         && let Some(lang) = crate::parser::stmt::simple::comp_lang_value()
     {
         return Ok((rest, crate::ast::Expr::Host(lang)));
-    }
-    // $?TABSTOP is a compile-time constant: hardcoded to 8
-    if full_name == "?TABSTOP" {
-        return Ok((
-            rest,
-            compiler_var(Expr::Literal(crate::ast::Literal::int(8)), "$?TABSTOP"),
-        ));
-    }
-    // $?FILE is a compile-time constant too: the file of the compilation unit
-    // being parsed, NOT the file that happens to be running when the code is
-    // reached. Folding it here is what makes a routine defined in a module
-    // report the module's own path. When the file is unknown (EVAL and other
-    // synthesized parses) fall through to the runtime `?FILE` lookup.
-    if full_name == "?FILE"
-        && let Some(file) = crate::parser::stmt::simple::parser_source_file()
-    {
-        return Ok((
-            rest,
-            compiler_var(
-                Expr::Literal(crate::ast::Literal::str(
-                    crate::module_display_files::display_owned(file),
-                )),
-                "$?FILE",
-            ),
-        ));
     }
     // Normalize positional capture variables: $00 → $0, $01 → $1, etc.
     // Strip leading zeros from all-digit variable names so $00 resolves to $0.

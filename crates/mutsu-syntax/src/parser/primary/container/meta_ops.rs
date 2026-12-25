@@ -29,12 +29,12 @@ pub fn try_parse_sequence_in_paren<'a>(
             if after_star.starts_with(')') || after_star.starts_with(',') || after_star.is_empty() {
                 (&rest[1..], Expr::Whatever)
             } else {
-                sequence_endpoint(rest, written)?
+                sequence_endpoint(rest, written, Operands::Whole)?
             }
         } else {
-            sequence_endpoint(rest, written)?
+            sequence_endpoint(rest, written, Operands::Whole)?
         };
-        let (rest, waypoints) = sequence_waypoints(rest, is_excl || is_left_excl)?;
+        let (rest, waypoints) = sequence_waypoints(rest, is_excl || is_left_excl, Operands::Whole)?;
         // There may be more comma items after the endpoint
         let (rest, _) = ws(rest)?;
         let mut extra_items = Vec::new();
@@ -120,11 +120,41 @@ fn feed_then_paren(input: &str, sequence: Expr) -> PResult<'_, Expr> {
     Ok((rest, sequence))
 }
 
+/// How far the operands of a sequence reach.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::parser) enum Operands {
+    /// Up to an `and`, `or` or another word logical, which takes the call or
+    /// the assignment the sequence is an argument of.
+    Argument,
+    /// Over them: the sequence is all of an expression.
+    Whole,
+}
+
+impl Operands {
+    /// A seed or an endpoint, which holds no sequence itself.
+    // Cost: O(n), n = length of the operand.
+    fn read(self, input: &str) -> PResult<'_, Expr> {
+        match self {
+            Self::Argument => crate::parser::expr::arglist_sequence_operand(input),
+            Self::Whole => expression_no_sequence_or_feed(input),
+        }
+    }
+
+    /// An item after the endpoint, which may be a sequence.
+    // Cost: O(n), n = length of the item.
+    fn read_extra(self, input: &str) -> PResult<'_, Expr> {
+        match self {
+            Self::Argument => crate::parser::expr::arglist_item_expr(input),
+            Self::Whole => expression_no_feed(input),
+        }
+    }
+}
+
 /// The endpoint after the sequence operator `op`. Another list infix there
 /// (`1 ... 3 X 4`) has the same precedence and does not mix with it.
 // Cost: O(n), n = length of the endpoint.
-fn sequence_endpoint<'a>(input: &'a str, op: &str) -> PResult<'a, Expr> {
-    let (rest, endpoint) = expression_no_sequence_or_feed(input)?;
+fn sequence_endpoint<'a>(input: &'a str, op: &str, operands: Operands) -> PResult<'a, Expr> {
+    let (rest, endpoint) = operands.read(input)?;
     match top_list_infix(input, &endpoint) {
         Some(other) => Err(non_list_associative_error(op, &other)),
         None => Ok((rest, endpoint)),
@@ -181,14 +211,24 @@ fn maybe_wrap_whatever(expr: Expr) -> Expr {
 /// so the caller keeps its normal per-argument handling. Terminator-agnostic (it
 /// stops at the natural argument boundary via `expression_no_sequence`), so it
 /// serves parenthesized calls, unparenthesized listops, and the `meth: args`
-/// colon form alike.
+/// colon form alike. A word logical is looser than the call, and is left to
+/// the caller (`f 1, 2 ... 5 and g`).
 pub fn try_parse_sequence_arg_list(input: &str) -> Option<PResult<'_, Expr>> {
+    try_parse_sequence_list(input, Operands::Argument)
+}
+
+/// [`try_parse_sequence_arg_list`] for a list whose `operands` reach further.
+// Cost: O(n), n = length of the comma list.
+pub(in crate::parser) fn try_parse_sequence_list(
+    input: &str,
+    operands: Operands,
+) -> Option<PResult<'_, Expr>> {
     // A leading sequence operator with no seed is the `{ ... }`-style yada stub
     // used as an argument (`f(...)`), not a sequence — leave it to the normal path.
     if starts_with_sequence_op(input) {
         return None;
     }
-    let (rest, first) = expression_no_sequence_or_feed(input).ok()?;
+    let (rest, first) = operands.read(input).ok()?;
     // `f(@a = 1, 2 ... 9)`: a list assignment takes the whole sequence.
     if crate::parser::stmt::assign::list_assign_source(&first).is_some() {
         return crate::parser::stmt::assign::with_assigned_sequence(rest, first);
@@ -196,7 +236,7 @@ pub fn try_parse_sequence_arg_list(input: &str) -> Option<PResult<'_, Expr>> {
     if let Err(refused) = ws(rest).and_then(|(at, _)| refuse_list_infix_seed(input, &first, at)) {
         return Some(Err(refused));
     }
-    let (built, chained) = sequence_from_first_seed(first, rest)?;
+    let (built, chained) = sequence_from_first_seed(first, rest, operands)?;
     // A chained sequence over one seed (`say 1 ... 5 ... 1`) is the sequence
     // parser's waypoint chain (#22962).
     if chained {
@@ -219,6 +259,7 @@ pub fn try_parse_sequence_arg_list(input: &str) -> Option<PResult<'_, Expr>> {
 pub(in crate::parser) fn sequence_from_first_seed(
     first: Expr,
     mut rest: &str,
+    operands: Operands,
 ) -> Option<(PResult<'_, Expr>, bool)> {
     let mut seeds = vec![first];
     let op_input = loop {
@@ -241,7 +282,7 @@ pub(in crate::parser) fn sequence_from_first_seed(
         {
             return None;
         }
-        let (r2, item) = expression_no_sequence_or_feed(after).ok()?;
+        let (r2, item) = operands.read(after).ok()?;
         // `f(0, @a = 1, 2 ... 9)`: the sequence belongs to that argument.
         if crate::parser::stmt::assign::list_assign_source(&item).is_some() {
             return None;
@@ -250,7 +291,7 @@ pub(in crate::parser) fn sequence_from_first_seed(
         rest = r2;
     };
     let single_seed = seeds.len() == 1;
-    let built = build_sequence_from_seeds(op_input, seeds).map(|(rest, sequence)| {
+    let built = build_sequence_from_seeds(op_input, seeds, operands).map(|(rest, sequence)| {
         // `f(1 ... 5,)`: a trailing comma ends the list.
         let after_comma = rest.trim_start().strip_prefix(',').map(str::trim_start);
         match after_comma {
@@ -269,7 +310,11 @@ pub(in crate::parser) fn sequence_from_first_seed(
 /// the sequence operator. Parses the endpoint and any extra endpoint items
 /// (`a ... limit, extra`), stopping at the natural argument boundary. Unlike
 /// [`try_parse_sequence_in_paren`] it does NOT require a closing paren.
-pub(super) fn build_sequence_from_seeds(input: &str, seeds: Vec<Expr>) -> PResult<'_, Expr> {
+pub(super) fn build_sequence_from_seeds(
+    input: &str,
+    seeds: Vec<Expr>,
+    operands: Operands,
+) -> PResult<'_, Expr> {
     // `is_left_excl` marks the `^...` / `^...^` forms, which produce the same
     // series as `...` / `...^` but drop the first element (wrapped in `.skip(1)`
     // below). Check the longer `^...^` prefix before `^...`, and `...^` before `...`.
@@ -290,12 +335,12 @@ pub(super) fn build_sequence_from_seeds(input: &str, seeds: Vec<Expr>) -> PResul
         {
             (&rest[1..], Expr::Whatever)
         } else {
-            sequence_endpoint(rest, written)?
+            sequence_endpoint(rest, written, operands)?
         }
     } else {
-        sequence_endpoint(rest, written)?
+        sequence_endpoint(rest, written, operands)?
     };
-    let (after, waypoints) = sequence_waypoints(rest, is_excl || is_left_excl)?;
+    let (after, waypoints) = sequence_waypoints(rest, is_excl || is_left_excl, operands)?;
     rest = after;
     // Extra endpoint items after the first (`a ... limit, extra1, extra2`) are
     // absorbed into the sequence, since the operator owns the whole comma level.
@@ -319,7 +364,7 @@ pub(super) fn build_sequence_from_seeds(input: &str, seeds: Vec<Expr>) -> PResul
             rest = rws; // leave the trailing comma for the caller
             break;
         }
-        let (r2, item) = expression_no_feed(after_ws)?;
+        let (r2, item) = operands.read_extra(after_ws)?;
         // A nested `a ... b` stays a sequence term: the chain is lowered as a
         // whole (`sequence_chain_call`), which needs to see the operator.
         extra_items.push(item);
@@ -349,7 +394,11 @@ pub(super) fn build_sequence_from_seeds(input: &str, seeds: Vec<Expr>) -> PResul
 /// (`1, 2 ... 5 ... 9`), each up to its first comma. Only `...` chains with
 /// itself, so there are none after an operator that `excludes` an end.
 // Cost: O(n), n = length of the operands.
-fn sequence_waypoints(mut input: &str, excludes: bool) -> PResult<'_, Vec<Expr>> {
+fn sequence_waypoints(
+    mut input: &str,
+    excludes: bool,
+    operands: Operands,
+) -> PResult<'_, Vec<Expr>> {
     let mut waypoints = Vec::new();
     while !excludes
         && let (r, _) = ws(input)?
@@ -361,7 +410,7 @@ fn sequence_waypoints(mut input: &str, excludes: bool) -> PResult<'_, Vec<Expr>>
         });
         let (r, operand) = match star_end {
             Some(r) => (r, Expr::Whatever),
-            None => expression_no_sequence_or_feed(after)?,
+            None => operands.read(after)?,
         };
         waypoints.push(operand);
         input = r;

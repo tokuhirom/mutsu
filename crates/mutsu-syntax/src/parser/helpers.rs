@@ -334,6 +334,10 @@ fn pod_block<'a>(input: &'a str, margin: &str) -> PResult<'a, &'a str> {
         }
     }
 
+    if let Some(error) = super::pod_delimited::outside_table_error(input) {
+        return Err(error);
+    }
+
     // An `=end` no `=begin` opened (#18369).
     if keyword == "end"
         && let Some(target) = rest
@@ -420,7 +424,7 @@ fn pod_block<'a>(input: &'a str, margin: &str) -> PResult<'a, &'a str> {
 pub(super) fn names_a_directive(word: &str) -> bool {
     matches!(
         word,
-        "begin" | "end" | "for" | "config" | "alias" | "finish"
+        "begin" | "end" | "for" | "config" | "alias" | "finish" | "row" | "column"
     )
 }
 

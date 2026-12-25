@@ -57,8 +57,8 @@ pub use sigil_context::{item_statements_expr, item_statements_parts};
 // pub re-exports — visible throughout the crate
 pub use crate::rakuast::list_infix::lift_list_infix_in_arg_list;
 pub use allomorph::{angle_word_is_numeric_literal, angle_word_literal};
-pub(in crate::parser) use meta_ops::sequence_from_first_seed;
 pub use meta_ops::try_parse_sequence_arg_list;
+pub(in crate::parser) use meta_ops::{Operands, sequence_from_first_seed, try_parse_sequence_list};
 // A colonpair's parenthesized value takes a statement modifier just as a plain
 // parenthesized group does (`:t( $x.uc given $x )`), so the colonpair parser in
 // `parser::primary::misc` needs the same helper `paren` uses.
