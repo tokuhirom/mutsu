@@ -276,7 +276,9 @@ impl Interpreter {
             // its plain `[ ]` read does (`$seq[1]:exists`, Iter::Able's
             // `how[$idx]:exists` with a Seq filler).
             let target = match target.view() {
-                ValueView::Seq(body) if kind == SubscriptKind::Positional && !body.is_lazy() => {
+                ValueView::Seq(body) | ValueView::HyperSeq(body) | ValueView::RaceSeq(body)
+                    if kind == SubscriptKind::Positional && !body.is_lazy() =>
+                {
                     // An unread Seq pulls up to the index, as the read does.
                     if target.is_unread_list() || body.awaits_vm_reify() {
                         match super::vm_var_index_ops::seq_subscript_needed_count(&idx) {

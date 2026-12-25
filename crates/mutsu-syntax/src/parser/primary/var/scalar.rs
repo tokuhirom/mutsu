@@ -335,6 +335,9 @@ pub fn scalar_var(input: &str) -> PResult<'_, Expr> {
             .next()
             .is_some_and(is_raku_identifier_start)
     {
+        if let Some(err) = super::sigil_vars::doc_var_error('$', input) {
+            return Err(err);
+        }
         let (rest, name) = parse_ident_with_hyphens(after_eq)?;
         let full_name = format!("={}", name);
         return Ok((rest, Expr::Var(full_name)));

@@ -184,6 +184,9 @@ impl Interpreter {
         // Clone so the moved arm bodies (lifted verbatim from `dispatch_new`) keep
         // their owned-`Option` `type_args` references unchanged.
         let type_args = type_args.clone();
+        for arg in &args {
+            self.reify_hyper_stage(arg)?;
+        }
         match base_class_name {
             "Set" | "SetHash" => {
                 let args = crate::runtime::methods_object_native_ctors_io::strip_named_pair_args(args);

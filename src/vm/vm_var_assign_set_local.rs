@@ -2074,7 +2074,9 @@ impl Interpreter {
                             crate::value::ArrayKind::List,
                         )
                     }
-                    ValueView::Seq(items) => {
+                    ValueView::Seq(items)
+                    | ValueView::HyperSeq(items)
+                    | ValueView::RaceSeq(items) => {
                         let body = std::sync::Arc::clone(&items);
                         match self.lazy_array_of_unread_iterator(&body)? {
                             Some(lazy) => lazy,
@@ -2135,6 +2137,8 @@ impl Interpreter {
                                 cached_val.view(),
                                 ValueView::Array(..)
                                     | ValueView::Seq(_)
+                                    | ValueView::HyperSeq(_)
+                                    | ValueView::RaceSeq(_)
                                     | ValueView::Slip(_)
                                     | ValueView::LazyList(_)
                             );
@@ -2167,7 +2171,9 @@ impl Interpreter {
                                     items.clone(),
                                     crate::value::ArrayKind::List,
                                 ),
-                                ValueView::Seq(items) => Value::array_with_kind(
+                                ValueView::Seq(items)
+                                | ValueView::HyperSeq(items)
+                                | ValueView::RaceSeq(items) => Value::array_with_kind(
                                     crate::gc::Gc::new(crate::value::ArrayData::new(
                                         items.to_vec(),
                                     )),
