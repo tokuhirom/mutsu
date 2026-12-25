@@ -581,7 +581,7 @@ impl Compiler {
             }
             let arg_sources_idx = self.add_arg_sources_constant(args);
             let name_idx = self.code.add_constant(Value::str(name.resolve()));
-            let static_arg_types = self.static_arg_types(args);
+            let static_arg_types = self.static_arg_types(*name, args);
             self.code.emit(OpCode::CallFunc {
                 name_idx,
                 arity: args.len() as u32,
@@ -2089,7 +2089,7 @@ impl Compiler {
                 self.compile_call_arg(arg);
             }
             let name_idx = self.code.add_constant(Value::str(name.resolve()));
-            let static_arg_types = self.static_arg_types(&rewritten_args);
+            let static_arg_types = self.static_arg_types(*name, &rewritten_args);
             self.code.emit(OpCode::CallFunc {
                 name_idx,
                 arity,
@@ -2251,7 +2251,7 @@ impl Compiler {
                     let operands: Vec<&Expr> = args.iter().collect();
                     self.reread_late_written_operands(&operands, |c, arg, _| c.compile_expr(arg));
                     let name_idx = self.code.add_constant(Value::str(name.resolve()));
-                    let static_arg_types = self.static_arg_types(args);
+                    let static_arg_types = self.static_arg_types(*name, args);
                     self.code.emit(OpCode::CallFunc {
                         name_idx,
                         arity,
@@ -2429,7 +2429,7 @@ impl Compiler {
                 let operands: Vec<&Expr> = args.iter().collect();
                 self.reread_late_written_operands(&operands, |c, arg, _| c.compile_expr(arg));
                 let name_idx = self.code.add_constant(Value::str(name.resolve()));
-                let static_arg_types = self.static_arg_types(args);
+                let static_arg_types = self.static_arg_types(*name, args);
                 self.code.emit(OpCode::CallFunc {
                     name_idx,
                     arity,
@@ -2516,7 +2516,7 @@ impl Compiler {
                 } else {
                     self.register_late_import_fallback(*name);
                 }
-                let static_arg_types = self.static_arg_types(args);
+                let static_arg_types = self.static_arg_types(*name, args);
                 self.note_coercer_argument(*name, args);
                 self.code.emit(OpCode::CallFunc {
                     name_idx,
@@ -2724,7 +2724,7 @@ impl Compiler {
                     self.code.emit(OpCode::LexImportCall { chain_idx });
                 }
                 if named_entries.is_empty() {
-                    let static_arg_types = self.static_arg_types(args);
+                    let static_arg_types = self.static_arg_types(*name, args);
                     self.note_coercer_argument(*name, args);
                     self.note_numifying_call(name.as_str(), args);
                     self.code.emit(OpCode::CallFunc {
@@ -2744,7 +2744,7 @@ impl Compiler {
                     let spec_idx = self
                         .code
                         .add_named_arg_spec(crate::opcode::NamedArgsSpec::new(named_entries));
-                    let static_arg_types = self.static_arg_types(args);
+                    let static_arg_types = self.static_arg_types(*name, args);
                     self.code.emit(OpCode::CallFuncNamed {
                         name_idx,
                         arity,

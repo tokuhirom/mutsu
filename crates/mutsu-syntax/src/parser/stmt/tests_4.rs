@@ -109,17 +109,14 @@ fn assign_stmt_parses_unbracketed_cross_plain_assign() {
     let stmt = crate::parser::test_lower::stmt(stmt);
     assert_eq!(rest, ";");
     match stmt {
-        Stmt::Expr(Expr::AssignExpr { name, expr, .. }) => {
-            assert_eq!(name, "@a");
-            match *expr {
-                Expr::MetaOp { meta, op, .. } => {
-                    assert_eq!(meta, "X");
-                    assert_eq!(op, "=");
-                }
-                other => panic!("expected meta-op assignment stmt, got {other:?}"),
-            }
+        Stmt::Expr(Expr::MetaOp {
+            meta, op, ref left, ..
+        }) => {
+            assert_eq!(meta, "X");
+            assert_eq!(op, "=");
+            assert!(matches!(**left, Expr::ArrayVar(ref n) if n == "a"));
         }
-        other => panic!("expected assignment stmt, got {other:?}"),
+        other => panic!("expected meta-op assignment stmt, got {other:?}"),
     }
 }
 

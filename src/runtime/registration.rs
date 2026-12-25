@@ -717,6 +717,13 @@ impl Interpreter {
         // operators -- on each call of a user sub that shadows a builtin.
         if self.has_multi_function_cached_sym(name, name_sym) {
             self.args_match_multi_candidate_in_scope(args, &def, site)
+        } else if !self.has_proto_cached_sym(name, name_sym) {
+            // An `only` sub hides the builtin whatever the arguments are (see
+            // `user_only_sub_hides_builtin`), so there is nothing to choose:
+            // the call binds, or fails to bind, against this signature.
+            // Matching here as well would run its `where` clauses and defaults
+            // once more than the program wrote (#23873).
+            Ok(true)
         } else {
             // An `only` sub hides a builtin of its name whatever the arguments
             // are ([`Self::user_only_sub_hides_builtin`]): the bind checks

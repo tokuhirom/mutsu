@@ -650,8 +650,8 @@ pub(in crate::parser) fn assign_expr_before_word_logical(input: &str) -> PResult
         // expression's value is the Seq of per-op results, which for `X`
         // differs from the mutated container -- `my $v = (@f X+= (10, 20))`
         // leaves `@f` `[31, 32]` and `$v` `(11, 31, 12, 32)`. See that comment
-        // for why the old lowering was wrong and why `%` keeps it.
-        if (meta == "X" || meta == "Z") && op != "=" && matches!(sigil, b'$' | b'@') {
+        // for why the old lowering was wrong.
+        if (meta == "X" || meta == "Z") && op != "=" {
             return Ok((
                 rest,
                 Expr::MetaOp {
