@@ -3,7 +3,7 @@
 # frames, the stores and the errors a call has.
 use Test;
 
-plan 40;
+plan 45;
 
 my $N = 700;
 
@@ -229,4 +229,28 @@ sub deep(|c) { Deep.new(p => P.new(x => 3, y => 4, |c)) }
     Deep.^find_method('l1').wrap(method (|c) { $seen++; callsame() });
     is $d.l4(1), 21, 'the value once a nested method is wrapped';
     is $seen, 2, 'the wrapper runs for each nested call';
+}
+
+# One call site whose receivers, arguments and declarations change after it
+# has settled on a callee.
+class A1 { method go($x) { "A1-$x.^name()" } ; method two() { 1 } }
+class A2 { method go($x) { "A2-$x.^name()" } ; method two() { 2 } }
+class Multi {
+    multi method pick(Int $x) { 'int' }
+    multi method pick(Str $x) { 'str' }
+}
+class Site {
+    method run($o, $x) { $o.two + $x }
+    method pick($o, $x) { my $r = $o.pick($x); $r }
+}
+{
+    my $site = Site.new;
+    my @o = A1.new, A2.new;
+    my $s = 0;
+    for ^$N -> $i { $s += $site.run(@o[$i < 600 ?? 0 !! $i % 2], 0) }
+    is $s, 600 + 50 * 1 + 50 * 2, 'another class at the same site';
+    is (^$N).map({ $site.pick(Multi, $_) }).unique.join, 'int', 'a multi settled on one candidate';
+    is $site.pick(Multi, 'a'), 'str', 'another argument type picks the other';
+    is $site.pick(Multi, 7), 'int', 'and back';
+    is $site.run(A1.new but role { method two() { 10 } }, 1), 11, 'a role mixed in later';
 }
