@@ -360,6 +360,9 @@ impl Interpreter {
         args: &mut Vec<Value>,
         literal_native_args: u32,
     ) -> Option<Result<Value, RuntimeError>> {
+        if let Err(e) = self.settle_item_list_args(args) {
+            return Some(Err(e));
+        }
         // A plain gather argument is read the way Rakudo's routine reads it:
         // streamed, consumed or cached (ADR-11678 §8). The read is written
         // back, so a caller that falls through to another dispatch path after
@@ -388,6 +391,9 @@ impl Interpreter {
             return Some(result);
         }
         let args: &[Value] = args;
+        if let Some(refused) = Self::core_named_refusal(name_sym.as_str(), args) {
+            return Some(Err(refused));
+        }
         // Atomic var/element RMW markers (`__mutsu_atomic_*` / `__mutsu_cas_*`) for the
         // `⚛`-operators. Dispatch them here directly so they don't fall through to the
         // generic `call_function` name-match (§D state ownership). Checked before the

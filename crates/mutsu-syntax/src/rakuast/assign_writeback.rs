@@ -253,6 +253,12 @@ pub fn named_sub_lvalue_assign_expr(name: String, call_args: Vec<Expr>, value: E
             value,
         );
     }
+    // `item($x) = v` is `$x.item = v`: it assigns to the container of `$x`.
+    if name == "item" && call_args.len() == 1 {
+        let mut call_args = call_args;
+        let target = call_args.remove(0);
+        return method_lvalue_assign_expr(target, None, name, Vec::new(), value);
+    }
     // The CORE subscript routines called by name (`postcircumfix:<{; }>(%h,
     // @keys) = v`) assign exactly like the syntax they back. The `{; }` /
     // `[; ]` forms take their dimensions as one list, which is the

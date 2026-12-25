@@ -30,7 +30,7 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         if method_sym != crate::sym!("clone")
             || self.types.method_wrapped_for(target, method_sym)
-            || crate::runtime::find_method_intercept::any_user_find_method()
+            || self.types.find_method_for(target)
             || !args.iter().all(|a| matches!(a.view(), ValueView::Pair(..)))
         {
             return None;

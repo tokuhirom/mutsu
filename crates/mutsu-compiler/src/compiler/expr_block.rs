@@ -334,7 +334,8 @@ impl Compiler {
                     matches!(super::topic_choice::peel_grouped(topic), Expr::Literal(_)),
                 );
                 let is_statement_modifier = *is_statement_modifier;
-                self.compile_if_value_branch(body, |c| {
+                // The `given` op itself is where a clause of the body ends.
+                self.with_value_let_frame(body, |c| {
                     if is_statement_modifier {
                         c.compile_modifier_body_value(body)
                     } else {
@@ -742,6 +743,7 @@ impl Compiler {
                     if preapply_default {
                         self.emit_state_store_into_defaulted(slot);
                     }
+                    self.emit_state_shape_mark(name, marks.shaped || !*has_initializer);
                     let ip = self.code.ops.len();
                     let key_sym = if let Some((guard_idx, key_sym)) = state_guard {
                         // A taken guard lands on the `StateVarInit` below.
@@ -1570,18 +1572,7 @@ impl Compiler {
             } => {
                 self.compile_do_while_expr(cond, body, label, *is_until);
             }
-            Stmt::Loop {
-                init,
-                cond,
-                step,
-                body,
-                repeat,
-                label,
-                is_until,
-                ..
-            } if !*repeat => {
-                self.compile_do_loop_expr(init, cond, step, body, label, *is_until);
-            }
+            Stmt::Loop { .. } => self.compile_do_loop_expr(stmt),
             Stmt::ClassDecl { .. }
             | Stmt::RoleDecl { .. }
             | Stmt::SubsetDecl { .. }
@@ -1821,6 +1812,10 @@ impl Compiler {
                 self.compile_stmt(stmt);
                 let name_idx = self.code.add_constant(Value::str(name.resolve()));
                 self.code.emit(OpCode::GetCodeVar(name_idx));
+            }
+            stmt if self.compile_tail_builtin_value(stmt) => {}
+            Stmt::Label { .. } => {
+                self.compile_stmts_value(std::slice::from_ref(stmt));
             }
             _ => {
                 self.compile_stmt(stmt);

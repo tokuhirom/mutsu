@@ -79,7 +79,6 @@ impl Interpreter {
             return None;
         }
         if !code.local_read_plain_aggregate(idx)
-            || crate::runtime::shared_store::atomic_lane_entries_exist()
             || self.io.is_thread_clone()
             || !crate::local_read_names::slot_is_whole(&code.locals, idx)
         {
@@ -88,7 +87,6 @@ impl Interpreter {
         // The lane's per-call guards (`site_lane_answer`).
         if !self.coherence.pending_rw_writeback_sources.is_empty()
             || !self.coherence.pending_local_updates.is_empty()
-            || crate::runtime::find_method_intercept::any_user_find_method()
             || self.accessor_ref().get()
             || self.dispatch.native_base_bypass.is_some()
         {

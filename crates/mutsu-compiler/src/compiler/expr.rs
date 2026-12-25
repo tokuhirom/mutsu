@@ -1125,6 +1125,10 @@ impl Compiler {
                 let name_idx = self.code.add_constant(crate::value::Value::from(v.clone()));
                 self.code.emit(OpCode::VarHasContainer(name_idx));
             }
+            // `$x or return $y`: the statement's own op, not a routine call.
+            Expr::Call { name, args, .. } if self.is_return_term(name, args) => {
+                self.compile_return_term(args);
+            }
             Expr::Call { name, args, .. } => {
                 let eval_scope = name
                     .with_str(|n| n == "EVAL")
@@ -1582,7 +1586,7 @@ impl Compiler {
                     self.code.emit(OpCode::MakeGather(
                         idx,
                         Some(cc_idx),
-                        crate::opcode::GatherMode::LazyList,
+                        crate::opcode::GatherMode::LazyLoop,
                     ));
                 } else {
                     self.compile_expr_method_generic(target, name, args, &None, false);
@@ -1870,7 +1874,10 @@ impl Compiler {
                 // MetaOp tree so the per-element thunking is preserved.
                 if !is_scan
                     && let Some(zop) = base_op.strip_prefix('Z')
-                    && matches!(zop, "and" | "&&" | "or" | "||" | "andthen" | "orelse")
+                    && matches!(
+                        zop,
+                        "and" | "&&" | "or" | "||" | "//" | "andthen" | "orelse"
+                    )
                     && let Expr::ArrayLiteral(items) = expr.as_ref()
                     && items.len() >= 2
                 {
@@ -2361,7 +2368,7 @@ impl Compiler {
                         ControlFlowKind::Last
                     )));
                     self.code.emit(OpCode::Dup);
-                    self.code.emit(OpCode::Take);
+                    self.code.emit(OpCode::TakeLoopValue);
                 }
                 self.code.emit(match kind {
                     ControlFlowKind::Last => OpCode::LastValue,
@@ -2664,33 +2671,13 @@ impl Compiler {
                 uses_block_magic,
             } = stmt.as_ref()
         {
-            let mut new_body = body.clone();
-            // Wrap the last expression statement with `take(...)`.
-            // Otherwise append `take $_`.
-            let has_last_expr = matches!(new_body.last(), Some(Stmt::Expr(_)));
-            if has_last_expr {
-                let last = new_body.pop().unwrap();
-                if let Stmt::Expr(inner_expr) = last {
-                    new_body.push(Stmt::Expr(Expr::Call {
-                        name: crate::symbol::Symbol::intern("take"),
-                        args: vec![inner_expr],
-                        listop: false,
-                    }));
-                }
-            } else {
-                new_body.push(Stmt::Expr(Expr::Call {
-                    name: crate::symbol::Symbol::intern("take"),
-                    args: vec![Expr::Var("_".to_string())],
-                    listop: false,
-                }));
-            }
             let gather_body = vec![Stmt::For {
                 iterable: iterable.clone(),
                 param: param.clone(),
                 param_def: param_def.clone(),
                 params: params.clone(),
                 params_def: params_def.clone(),
-                body: new_body,
+                body: Self::wrap_loop_body_last_in_take(body),
                 label: label.clone(),
                 mode: *mode,
                 rw_block: *rw_block,

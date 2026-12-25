@@ -223,13 +223,21 @@ impl Interpreter {
         // A `$` scalar's bind declaration (`scalar_bind_ok`) clears both
         // keys itself, exactly as the general declaration store does
         // (`clear_bind_decl_name_keys`), so it does not decline either.
-        !((crate::env::sigilless_readonly_keys_possible()
+        // The name's own "some such key ever existed" bit settles the common
+        // name for both keys in one load (#18020); only a name some binding
+        // did mark asks which key it was. (Both key families raise the latch, so
+        // a program without either stops at it.)
+        let named_meta = crate::env::closure_meta_keys_possible()
+            && code
+                .local_sym(idx)
+                .is_none_or(crate::symbol::maybe_decl_cleared_meta);
+        !((named_meta
             && !lean_term
             && !scalar_bind_ok
             && code
                 .readonly_sym(idx)
                 .is_none_or(crate::symbol::maybe_env_key))
-            || (crate::env::closure_meta_keys_possible()
+            || (named_meta
                 && code
                     .alias_sym(idx)
                     .is_none_or(crate::symbol::maybe_env_key)

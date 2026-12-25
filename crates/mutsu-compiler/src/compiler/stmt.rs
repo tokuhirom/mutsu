@@ -1687,6 +1687,11 @@ impl Compiler {
                     && !name.starts_with('@')
                     && !name.starts_with('%')
                     && !name.starts_with('&');
+                // `my $x := $y.item` binds to `$y`'s container (#23831).
+                let item_source = is_scalar_colon_bind
+                    .then(|| Self::container_behind_item(expr))
+                    .flatten();
+                let expr = item_source.unwrap_or(expr);
                 // `my $x := <value>` / `my $x := <readonly alias>` binds no
                 // container: a call argument `$x` is a value (ADR-19693 D2).
                 // Asked before the declaration is in scope.
@@ -1829,7 +1834,8 @@ impl Compiler {
                     self.bind_terminal = false;
                     self.raw_list_elem_terminal = false;
                 } else if scalar_bind_decont
-                    && (matches!(expr, Expr::ArrayVar(_) | Expr::HashVar(_))
+                    && (item_source.is_some()
+                        || matches!(expr, Expr::ArrayVar(_) | Expr::HashVar(_))
                         || matches!(expr, Expr::DoStmt(s) if matches!(s.as_ref(), Stmt::VarDecl { .. }))
                         // A parenthesized or block-valued source (`(%h<k>)`,
                         // `do { ...; %h<k> }`) denotes the container of its
@@ -2125,6 +2131,7 @@ impl Compiler {
                         if preapply_container_default {
                             self.emit_state_store_into_defaulted(slot);
                         }
+                        self.emit_state_shape_mark(name, marks.shaped || !*has_initializer);
                         // Patch the guard jump target to the StateVarInit instruction
                         let state_init_ip = self.code.ops.len();
                         self.code.ops[guard_idx] =
@@ -2137,6 +2144,7 @@ impl Compiler {
                         if preapply_container_default {
                             self.emit_state_store_into_defaulted(slot);
                         }
+                        self.emit_state_shape_mark(name, marks.shaped || !*has_initializer);
                         let key_sym = super::compile_session::state_key(
                             &self.current_package,
                             name,
@@ -2728,7 +2736,7 @@ impl Compiler {
                     let expr = if effective_name.starts_with(['@', '%', '&']) {
                         expr
                     } else {
-                        expr.peel_parens()
+                        Self::container_behind_item(expr).unwrap_or_else(|| expr.peel_parens())
                     };
                     // `$a := my $z = 2` binds `$a` to `$z`'s container.
                     // Evaluated as an expression the declaration yields only
@@ -4201,104 +4209,13 @@ impl Compiler {
             Stmt::DoesDecl { .. } | Stmt::TrustsDecl { .. } => {}
 
             // --- Take (gather/take) ---
-            Stmt::Take(expr, is_rw) => {
-                // `take |EXPR` is a call with a flattened argument list, not
-                // `take` of a runtime Slip. Route this spelling through the
-                // ordinary call path so multiple positional arguments are
-                // bundled by the `take` builtin into one List item. The direct
-                // Take opcode must remain for `take EXPR`, where a Slip is
-                // intentionally flattened into the gather.
-                if !*is_rw
-                    && matches!(
-                        expr,
-                        Expr::Unary {
-                            op: crate::token_kind::TokenKind::Pipe,
-                            ..
-                        }
-                    )
-                {
-                    let call = Expr::Call {
-                        name: Symbol::intern("take"),
-                        args: vec![expr.clone()],
-                        listop: false,
-                    };
-                    self.compile_expr(&call);
-                    self.code.emit(OpCode::Pop);
-                    return;
-                }
-                if *is_rw {
-                    // `take-rw <lvalue>`: capture the source container (a shared
-                    // `ContainerRef` cell), not a snapshot, so the gathered value
-                    // keeps container identity with the original (`=:=`). Compile
-                    // the operand exactly like a `:=` bind RHS: `scalar_bind_autovivify`
-                    // makes an element subscript (`@a[i][j]`) yield the promoted
-                    // cell; `bind_terminal` marks the leaf so a scalar element is
-                    // boxed. A leading `// next` guard preserves the cell because
-                    // `//` returns its (peeked) left operand unchanged when defined.
-                    // A variable or sigilless `\v` binding has no Index to promote:
-                    // the VM retains (or installs) its scalar cell instead.
-                    if let Some(ref name) = match expr {
-                        Expr::Var(name) => Some(name.to_string()),
-                        _ => self.sigilless_local_container_name(expr),
-                    } {
-                        let local_idx = self.local_map.get(name).copied();
-                        let resolved_name = if local_idx.is_some() {
-                            name.to_string()
-                        } else {
-                            self.qualify_variable_name(name)
-                        };
-                        let name_idx = self.code.add_constant(Value::str(resolved_name));
-                        self.code.emit(OpCode::GetScalarContainer {
-                            name_idx,
-                            local_idx,
-                        });
-                    } else if let Expr::DoStmt(decl_stmt) = expr
-                        && let Stmt::VarDecl {
-                            name: decl_name, ..
-                        } = decl_stmt.as_ref()
-                    {
-                        // An inline scalar declaration (`take-rw my $ = 1`) has
-                        // no pre-existing container for the `scalar_bind_autovivify`/
-                        // `bind_terminal` promotion above to act on -- those flags
-                        // are consulted only by subscript/index compilation
-                        // (`expr_data.rs`), never by an inline `my` declaration's
-                        // own compilation, so they were a no-op here and the
-                        // gathered element decontainerized to a bare `Scalar`,
-                        // indistinguishable from a plain (non-rw) `take`'s
-                        // explicit itemization. Declare the variable first, then
-                        // retain ITS freshly-created scalar cell exactly like the
-                        // bare-`Expr::Var` arm above (#8521).
-                        let decl_name = decl_name.clone();
-                        self.compile_stmt(decl_stmt);
-                        let name = &decl_name;
-                        let local_idx = self.local_map.get(name).copied();
-                        let resolved_name = if local_idx.is_some() {
-                            name.to_string()
-                        } else {
-                            self.qualify_variable_name(name)
-                        };
-                        let name_idx = self.code.add_constant(Value::str(resolved_name));
-                        self.code.emit(OpCode::GetScalarContainer {
-                            name_idx,
-                            local_idx,
-                        });
-                    } else {
-                        let saved_av = self.scalar_bind_autovivify;
-                        let saved_term = self.bind_terminal;
-                        self.scalar_bind_autovivify = true;
-                        self.bind_terminal = true;
-                        self.compile_expr(expr);
-                        self.scalar_bind_autovivify = saved_av;
-                        self.bind_terminal = saved_term;
-                    }
-                } else {
-                    self.compile_expr(expr);
-                }
-                self.code.emit(OpCode::Take);
-            }
+            Stmt::Take(expr, kind) => self.compile_take(expr, *kind, false),
 
             // ADR-0048 Phase 2: `react {}` does not take a signature in raku.
             Stmt::React { body, .. } if self.emit_block_placeholder_die(body) => {}
+            Stmt::React { body, .. } if crate::ast::react_close::has_close(body) => {
+                self.compile_stmt(&crate::ast::react_close::expand(body));
+            }
             // --- React: event loop scope ---
             Stmt::React { body, .. } => {
                 let idx = self.code.emit(OpCode::ReactScope { body_end: 0 });

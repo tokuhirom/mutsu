@@ -200,7 +200,6 @@ impl Interpreter {
             || method_sym != crate::symbol::wk::new_method()
             || !plain
             || self.accessor_ref().get()
-            || crate::runtime::find_method_intercept::any_user_find_method()
         {
             return None;
         }
@@ -213,7 +212,9 @@ impl Interpreter {
         };
         let scan =
             crate::vm::vm_ctor_arg_scan::ctor_early_args_scan(&self.stack[target_idx + 1..], true)?;
-        if self.types.method_wrapped_on(class_sym, method_sym) {
+        if self.types.find_method_on(class_sym)
+            || self.types.method_wrapped_on(class_sym, method_sym)
+        {
             return None;
         }
         let plan = self.user_new_lane_hit(class_sym)?;

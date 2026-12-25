@@ -74,7 +74,17 @@ fn jit_enabled_from_env() -> bool {
 /// costs speed, never correctness; it goes down only for a declaration that
 /// was counted before its parameter types were known
 /// (`Interpreter::settle_infix_decls`).
+// Process flag: a compiled `$a + $b` names no routine it could ask, and an
+// operator of a new name does not raise it.
 pub static USER_INFIX_DECLS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Whether a user operator may answer for one compiled code runs by itself.
+/// See [`USER_INFIX_DECLS`].
+// Cost: O(1), one relaxed load.
+#[inline(always)]
+pub fn user_infix_declared() -> bool {
+    USER_INFIX_DECLS.load(std::sync::atomic::Ordering::Relaxed) != 0
+}
 
 /// The count of every user-declared infix operator, those that take only
 /// instances of user classes included. For an elision an operator of any
