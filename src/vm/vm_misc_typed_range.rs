@@ -134,6 +134,13 @@ impl Interpreter {
     }
 
     fn range_endpoints(&self, left: Value, right: Value) -> Result<(Value, Value), RuntimeError> {
+        let open = |v: &Value| matches!(v.view(), ValueView::Whatever | ValueView::HyperWhatever);
+        // `*..4` is the value `-Inf..4` is, and `*..*` is `-Inf..Inf`.
+        let (left, right) = match (open(&left), open(&right)) {
+            (true, true) => (Value::num(f64::NEG_INFINITY), Value::num(f64::INFINITY)),
+            (true, false) => (Value::num(f64::NEG_INFINITY), right),
+            _ => (left, right),
+        };
         checked_range_endpoints(left, right, |im| self.complex_im_is_negligible(im))
     }
 

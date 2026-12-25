@@ -71,6 +71,8 @@ pub(super) fn slice_position(position: &Value) -> Option<i64> {
         ValueView::Str(s) => s.trim().parse().ok(),
         ValueView::Bool(b) => Some(i64::from(b)),
         ValueView::Mixin(inner, _) => slice_position(inner),
+        ValueView::Scalar(inner) => slice_position(inner),
+        ValueView::ContainerRef(_) => slice_position(&position.deref_container()),
         _ => None,
     }
 }

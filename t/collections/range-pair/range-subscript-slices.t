@@ -1,7 +1,7 @@
 use v6;
 use Test;
 
-plan 52;
+plan 54;
 
 # Every element, and lists of positions.
 is-deeply (1..3)[*], (1, 2, 3), '[*] of a Range is every element';
@@ -71,3 +71,7 @@ is &two.arity, 2, '(*-3..*-1) has two';
 is-deeply (*-3..*-1)(5, 9), 2..8, '... which are bound in order';
 is-deeply @a[0, *-1..*], (1, (3,)), 'an open range among the positions';
 is-deeply (*+1..*+2, 0)[0](1, 2), 2..4, 'each * is a parameter of its own';
+
+# An open start is -Inf.
+ok (*..4) eqv (-Inf..4), '*..4 eqv -Inf..4';
+ok (*..*) eqv (-Inf..Inf), '*..* eqv -Inf..Inf';

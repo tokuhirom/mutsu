@@ -374,7 +374,9 @@ impl Interpreter {
         }
         let init_val = match has_own_shape {
             true => init_val,
-            false => self.assign_from_shaped(None, &init_val)?.unwrap_or(init_val),
+            false => self
+                .assign_from_shaped(None, &init_val)?
+                .unwrap_or(init_val),
         };
         let decl = self.local_store_decl(code, slot);
         if init_val.is_nil() || self.decl_type_constraint(decl, name).is_none() {
@@ -434,8 +436,13 @@ impl Interpreter {
         // coercion below would copy out nothing.
         let init_val = if self.lexicals.get_state_var(scoped_key).is_none() {
             let init_val = self.reify_container_initializer_seq(name, init_val)?;
-            let init_val =
-                self.checked_state_array_initializer(code, slot_idx, name, init_val, has_own_shape)?;
+            let init_val = self.checked_state_array_initializer(
+                code,
+                slot_idx,
+                name,
+                init_val,
+                has_own_shape,
+            )?;
             self.checked_state_hash_initializer(code, slot_idx, name, init_val)?
         } else {
             init_val

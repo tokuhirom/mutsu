@@ -299,6 +299,10 @@ fn positions(
         Ok(n) => n,
         Err(e) => return Some(Err(e)),
     };
+    // `*-3 .. *-1` has two parameters, and each is given the count.
+    if let (ValueView::Sub(code), Some(len)) = (target.view(), elems.as_int()) {
+        return Some(interp.call_subscript_code_checked(&code, len));
+    }
     Some(interp.call_sub_value(target.clone(), vec![elems]))
 }
 

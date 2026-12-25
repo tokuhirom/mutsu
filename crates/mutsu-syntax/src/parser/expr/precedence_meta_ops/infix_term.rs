@@ -108,7 +108,9 @@ pub fn call_infix_run<'a>(
             last = settle(&mut waiting, infix_term_call(op, last, args));
         } else {
             waiting.push((op, last));
-            last = args.pop().unwrap_or(Expr::Literal(crate::ast::Literal::NIL));
+            last = args
+                .pop()
+                .unwrap_or(Expr::Literal(crate::ast::Literal::NIL));
         }
         rest = after;
         let (r, _) = ws(rest)?;
