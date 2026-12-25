@@ -269,7 +269,10 @@ pub(super) fn is_term_named_by_text(expr: &Expr, text: &str) -> bool {
         }
         Expr::CaptureVar(_) | Expr::Contextualizer { .. } => true,
         Expr::Hash(..) => text.starts_with("%("),
-        Expr::MethodCall { sugar: true, .. } => text.starts_with("@$"),
+        // `@$a`, `%%$a`, `$@$a`.
+        Expr::MethodCall { sugar: true, .. } | Expr::Itemize(_) => {
+            text.starts_with(['$', '@', '%']) && text[1..].starts_with(['$', '@', '%'])
+        }
         _ => false,
     }
 }
@@ -342,7 +345,26 @@ pub(super) fn is_pure_operator_expr(expr: &Expr) -> bool {
             matches!(meta.as_str(), "R" | "Z" | "X") && is_pure_spelling(op)
         }
         Expr::HyperOp { op, .. } => is_pure_spelling(op),
-        Expr::InfixFunc { name, .. } => matches!(name.as_str(), "minmax" | "ff" | "fff"),
+        Expr::InfixFunc { name, .. } => {
+            matches!(name.as_str(), "ff" | "fff" | "X" | "Z") || is_pure_spelling(name)
+        }
+        _ => false,
+    }
+}
+
+/// Whether `expr` applies a list-associative infix (`1 | 2`, `1 X 2`), whose
+/// worry points at its last operator.
+// Cost: O(log n), n = built-in operators.
+pub(super) fn is_list_infix_expr(expr: &Expr) -> bool {
+    use super::expr::precedence_meta_ops::is_list_associative;
+    match expr {
+        Expr::Binary { op, .. } => is_list_associative(&crate::op_names::token_kind_to_op_name(op)),
+        Expr::MetaOp { meta, op, .. } => {
+            matches!(meta.as_str(), "X" | "Z") || is_list_associative(op)
+        }
+        Expr::InfixFunc { name, .. } => {
+            matches!(name.as_str(), "minmax" | "X" | "Z") || is_list_associative(name)
+        }
         _ => false,
     }
 }

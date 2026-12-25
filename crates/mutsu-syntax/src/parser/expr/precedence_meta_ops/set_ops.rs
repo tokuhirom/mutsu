@@ -388,11 +388,13 @@ pub fn structural_expr(input: &str) -> PResult<'_, Expr> {
             }
             reject_list_op_after_reversed(&left, built_here_before, &r[..len])?;
             let form = crate::parser::expr::operators::sequential_form(r);
+            let written = r;
             let r = &r[len..];
             let (r, _) = ws(r)?;
             let (r, right) = junctive_and_set_expr(r).map_err(|err| {
                 enrich_expected_error(err, "expected expression after set operator", r.len())
             })?;
+            crate::parser::primary::sunk_spans::note_infix(written, r);
             left = Expr::Binary {
                 left: Box::new(left),
                 op: tok,

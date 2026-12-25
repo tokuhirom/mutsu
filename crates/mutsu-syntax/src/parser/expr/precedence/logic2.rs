@@ -163,6 +163,7 @@ pub fn or_or_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         super::logic_worry::reject_mixed_operators(&mut chain, op, &r[..len])?;
         super::logic_worry::warn_uncurried_whatever(&left, &r[..len], input);
         let form = crate::parser::expr::operators::sequential_form(r);
+        let written = r;
         let r = &r[len..];
         let (r, _) = ws(r)?;
         let start = r;
@@ -190,6 +191,9 @@ pub fn or_or_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
             and_and_expr_mode(r, mode)?
         };
         crate::parser::primary::sunk_spans::note_operand(start, r);
+        if matches!(op, LogicalOp::Min | LogicalOp::Max) {
+            crate::parser::primary::sunk_spans::note_infix(written, r);
+        }
         let binary = Expr::Binary {
             left: Box::new(left),
             op: op.token_kind(),
@@ -493,6 +497,7 @@ fn junctive_level(input: &str, mode: ExprMode, and_level: bool) -> PResult<'_, E
                     },
                 ));
             }
+            let written = r;
             let r = &r[len..];
             let (r, _) = ws(r)?;
             let (r, right) = if mode == ExprMode::Full {
@@ -506,6 +511,7 @@ fn junctive_level(input: &str, mode: ExprMode, and_level: bool) -> PResult<'_, E
             } else {
                 operand_of(r, mode, and_level, next_fn)?
             };
+            crate::parser::primary::sunk_spans::note_infix(written, r);
             left = Expr::Binary {
                 left: Box::new(left),
                 op: op.token_kind(),

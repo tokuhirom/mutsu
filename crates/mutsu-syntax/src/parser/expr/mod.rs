@@ -190,7 +190,8 @@ pub(super) fn expression_no_feed(input: &str) -> PResult<'_, Expr> {
         // An `s[...] = …` term of this expression reads its sigil.
         crate::ast::left_sigil::mark_substitutions(input, &mut expr);
         (rest, expr)
-    });
+    })
+    .map_err(|err| precedence::at_expression(err, input));
     if memoize {
         EXPR_MEMO.store(input, &result);
     }
@@ -367,7 +368,8 @@ pub(in crate::parser) fn item_assignment_value(input: &str) -> PResult<'_, Expr>
 }
 
 pub(in crate::parser) fn expression_no_sequence(input: &str) -> PResult<'_, Expr> {
-    let (rest, expr) = expression_no_sequence_or_feed(input)?;
+    let (rest, expr) = expression_no_sequence_or_feed(input)
+        .map_err(|err| precedence::at_expression(err, input))?;
     precedence::feed_tail(rest, expr)
 }
 
@@ -459,7 +461,8 @@ pub fn wrap_finished_expr(expr: Expr) -> Expr {
 /// where `grep $_ == 1, 1, 2, 3` parses as `grep(($_ == 1), 1, 2, 3)` and
 /// `@a ==> grep {...} ==> @b` keeps the feed operators outside of grep's arguments.
 pub(in crate::parser) fn listop_arg_expr(input: &str) -> PResult<'_, Expr> {
-    let (rest, expr) = precedence::ternary_mode(input, operators::ExprMode::ListopArg)?;
+    let (rest, expr) = precedence::ternary_mode(input, operators::ExprMode::ListopArg)
+        .map_err(|err| precedence::at_expression(err, input))?;
     let (r, _) = ws(rest)?;
 
     // `assign_not_expr_mode` deliberately leaves compound assignment for the
@@ -589,7 +592,8 @@ pub(in crate::parser) fn fat_arrow_pair<'a>(
 }
 
 pub(in crate::parser) fn call_arg_expr(input: &str) -> PResult<'_, Expr> {
-    let (rest, expr) = precedence::call_arg_expr(input)?;
+    let (rest, expr) =
+        precedence::call_arg_expr(input).map_err(|err| precedence::at_expression(err, input))?;
     let (rest, mut expr) = with_assigned_items(rest, expr)?;
     if let Some((r, pair)) = fat_arrow_pair(input, rest, &expr)? {
         return Ok((r, pair));

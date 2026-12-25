@@ -19,6 +19,8 @@ use crate::ast::SrcSpan;
 pub(super) struct SunkSpans {
     /// The right operands of short-circuit operators.
     operands: Vec<SrcSpan>,
+    /// List infixes, each with its right operand.
+    infixes: Vec<SrcSpan>,
     /// The elements of comma lists.
     lists: Vec<Vec<SrcSpan>>,
     /// The branches of conditionals.
@@ -42,6 +44,16 @@ pub(in crate::parser) fn note_operand(start: &str, end: &str) {
     let span = statement_span(start, end);
     if span.is_some() {
         with_notes(|n| n.operands.push(span));
+    }
+}
+
+/// Note that a list infix is written at `op` and its right operand runs up to
+/// `end`.
+// Cost: that of `statement_span`.
+pub(in crate::parser) fn note_infix(op: &str, end: &str) {
+    let span = statement_span(op, end);
+    if span.is_some() {
+        with_notes(|n| n.infixes.push(span));
     }
 }
 
@@ -90,6 +102,21 @@ pub(in crate::parser) fn operand_in(whole: SrcSpan) -> Option<SrcSpan> {
             .filter(|s| s.to == whole.to && s.from > whole.from)
             .min_by_key(|s| s.from)
             .copied()
+    })
+    .flatten()
+}
+
+/// Where the last list infix of `whole`, an application of one, is written:
+/// the right operand ends where `whole` does, and the infixes nested in that
+/// operand come later.
+// Cost: O(n), n = notes of the buffer.
+pub(in crate::parser) fn last_infix_in(whole: SrcSpan) -> Option<u32> {
+    with_notes(|n| {
+        n.infixes
+            .iter()
+            .filter(|s| s.to == whole.to && s.from > whole.from)
+            .map(|s| s.from)
+            .min()
     })
     .flatten()
 }
