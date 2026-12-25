@@ -344,9 +344,9 @@ impl Interpreter {
                 skip_user_new,
             );
         }
-        // `Foo[T].new(...)` on a user subclass of Array (`class Foo is Array`).
+        // `Foo[T].new(...)` on a user subclass of Array or Hash (`class Foo is Array`).
         if let ValueView::Package(name) = target.view()
-            && let Some(result) = self.construct_parameterized_array_subclass(name, &args, skip_user_new)
+            && let Some(result) = self.construct_parameterized_container_subclass(name, &args, skip_user_new)
         {
             return result;
         }

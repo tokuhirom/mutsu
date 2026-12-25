@@ -184,15 +184,28 @@ impl TypeDecls<'_> {
                     }
                 }
             }
-            Stmt::ClassDecl { name, body, .. } => {
+            Stmt::ClassDecl {
+                name,
+                body,
+                parents,
+                does_parents,
+                ..
+            } => {
                 // A plain `class` is type-like but NOT parametric (parameterizing
                 // it with `[T]`/`of T` is X::NotParametric); roles ARE parametric.
                 // So is a class with its own `method ^parameterize` (upstream
-                // NativeCall's `CArray`), whose `C[T]` calls that meta-method.
+                // NativeCall's `CArray`), whose `C[T]` calls that meta-method,
+                // and one that inherits it (`class M is Hash`).
                 insert_declared_name(&mut out.types, name.as_str());
                 let parametric = body.iter().any(
                     |s| matches!(s, Stmt::MethodDecl { name, .. } if *name == crate::sym!("^parameterize")),
-                );
+                ) || parents.iter().any(|parent| {
+                    !does_parents.contains(parent)
+                        && !out.classes.contains(parent)
+                        && (crate::runtime::runtime_class_query::is_parametric_builtin_type_name(
+                            parent,
+                        ) || !crate::known_types::is_known_type_constraint(parent))
+                });
                 if !parametric {
                     insert_declared_name(&mut out.classes, name.as_str());
                 }
@@ -909,6 +922,7 @@ impl<'a> TypeArgs<'a> {
                         harvest: None,
                         out: DeclaredTypes::default(),
                     };
+                    own.out.classes.extend(parents.iter().cloned());
                     own.collect_declared(stmt);
                     self.plain_classes.extend(own.out.classes);
                 }

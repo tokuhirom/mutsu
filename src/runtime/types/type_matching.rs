@@ -1956,6 +1956,7 @@ impl Interpreter {
         }
         if let Some((base, inner)) = crate::runtime::types::parse_generic_constraint(constraint) {
             if matches!(base, "Array" | "Positional" | "Hash" | "Associative")
+                && !(matches!(base, "Array" | "Hash") && self.is_parameterized_user_container(value))
                 && let Some(container) = self.typed_container_behind(value)
                 && self.type_matches_value(constraint, &container)
             {

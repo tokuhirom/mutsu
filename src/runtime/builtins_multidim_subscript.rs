@@ -398,7 +398,7 @@ impl Interpreter {
                 // one reads as `Any`, as an empty Array's does.
                 Value::real_array(Vec::new())
             } else if subscript_is_positional == Some(true)
-                && t.is_one_element_under_positional_subscript()
+                && (t.is_one_element_under_positional_subscript() || self.instance_is_one_item(&t))
             {
                 // Everything that is not Positional is a one-element list
                 // holding itself under `[...]` — raku's `Any.AT-POS`. So

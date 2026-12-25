@@ -86,6 +86,12 @@ pub(super) fn storage_backed_step_target(v: &Value, positional: bool) -> Option<
     attributes.as_map().get(key).cloned()
 }
 
+/// The backing Array or Hash of an `is Array` / `is Hash` instance.
+// Cost: O(1).
+pub(crate) fn backing_container(v: &Value) -> Option<Value> {
+    storage_backed_step_target(v, true).or_else(|| storage_backed_step_target(v, false))
+}
+
 /// [`storage_backed_step_target`] for a caller that writes through the handle
 /// (binds an element, deletes one): a storage another object still shares (a
 /// `.clone`) is copied into `v` first, so the write stays in `v`.
@@ -260,5 +266,38 @@ impl Interpreter {
             }
             None => Ok(()),
         }
+    }
+}
+
+impl Interpreter {
+    /// The backing Array or Hash an element store into `target`, the value of
+    /// an expression, goes to (`M[Int].new<a> = 1`): an `is Array` / `is Hash`
+    /// instance whose class has no `ASSIGN-*` (`BIND-*` for a bind) of its own.
+    // Cost: O(1) for any other target; else O(m), m = classes and roles of
+    // the instance's type, plus `storage_backed_write_target`'s.
+    pub(super) fn subclass_storage_for_store(
+        &mut self,
+        target: &Value,
+        positional: bool,
+        stored: &Value,
+    ) -> Option<Value> {
+        let held = target.deref_container();
+        let held = held.descalarize();
+        let ValueView::Instance { class_name, .. } = held.view() else {
+            return None;
+        };
+        if !is_storage_backed_instance(held) {
+            return None;
+        }
+        let method = match (Self::is_bind_index_value(stored), positional) {
+            (false, true) => "ASSIGN-POS",
+            (false, false) => "ASSIGN-KEY",
+            (true, true) => "BIND-POS",
+            (true, false) => "BIND-KEY",
+        };
+        if self.has_user_method_including_role(class_name.as_str(), method) {
+            return None;
+        }
+        storage_backed_write_target(held, positional)
     }
 }

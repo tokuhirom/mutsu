@@ -12,7 +12,55 @@ use super::vm_var_index_ops::{
 };
 use super::*;
 
+/// What a positional store into a value that is one item addresses.
+pub(super) enum OneItemStore {
+    /// `$x[0]`, `$x[*-1]`: the item.
+    Item,
+    /// `$x[0, 1]`, `$x[*]`: a slice of so many places.
+    Slice(usize),
+}
+
 impl Interpreter {
+    /// What `target[index] = v` stores into, for a `target` that is one item.
+    /// Any place but the first is out of range.
+    // Cost: O(1) for an `Int`; else `.elems` and one call per code index, plus
+    // O(k), k = indices.
+    pub(super) fn one_item_store_target(
+        &mut self,
+        target: &Value,
+        index: &Value,
+    ) -> Result<OneItemStore, RuntimeError> {
+        let out_of_range = |what: &str, at: i64| {
+            Err(RuntimeError::out_of_range_named(
+                what,
+                Value::int(at),
+                "0..0",
+            ))
+        };
+        let (position, what) = match index.view() {
+            ValueView::Whatever => return Ok(OneItemStore::Slice(1)),
+            ValueView::Sub(code) => {
+                let elems = match target.view() {
+                    ValueView::Hash(items) => items.len() as i64,
+                    _ => self.subscripted_elems(target),
+                };
+                (self.one_item_position(&code, elems)?, "Effective index")
+            }
+            _ => (index.clone(), "Index"),
+        };
+        if position.is_range() || position.as_list_items().is_some() {
+            let places = crate::vm::vm_var_assign_index_named::finite_int_range_as_list(&position)
+                .unwrap_or(position);
+            return Ok(OneItemStore::Slice(
+                crate::runtime::utils::value_to_list(&places).len(),
+            ));
+        }
+        match slice_position(&position).unwrap_or_else(|| crate::runtime::to_int(&position)) {
+            0 => Ok(OneItemStore::Item),
+            at => out_of_range(what, at),
+        }
+    }
+
     /// The value of `target[index]` when `target` is one item and `index`
     /// needs its element count; `None` sends the read down the general path.
     // Cost: O(1) when the index holds no code and is no `*`; else `.elems`,
@@ -22,6 +70,20 @@ impl Interpreter {
         target: &Value,
         index: &Value,
     ) -> Result<Option<Value>, RuntimeError> {
+        // `IO::Path::Parts` is a `Positional` that counts as one element.
+        if matches!(target.view(), ValueView::Instance { class_name, .. }
+                if class_name == crate::sym!("IO::Path::Parts"))
+            && let ValueView::Sub(code) = index.view()
+        {
+            let elems = self.subscripted_elems(target);
+            let position = self.one_item_position(&code, elems)?;
+            if matches!(position.view(), ValueView::Int(at) if !(0..3).contains(&at)) {
+                return Ok(Some(Value::NIL));
+            }
+            return self
+                .try_compiled_method_or_interpret(target.clone(), "AT-POS", vec![position])
+                .map(Some);
+        }
         if matches!(index.view(), ValueView::Whatever) {
             // `%h[*]` lists the pairs, which is the general path's answer.
             return Ok(self
@@ -86,7 +148,7 @@ impl Interpreter {
     /// Whether `target` is an object whose `[...]` is `Any`'s: no positional
     /// storage, no `AT-POS` of its own, and no `Positional` role.
     // Cost: O(m), m = classes and roles of the instance's type.
-    fn instance_is_one_item(&mut self, target: &Value) -> bool {
+    pub(crate) fn instance_is_one_item(&mut self, target: &Value) -> bool {
         let ValueView::Instance {
             class_name,
             attributes,
@@ -103,7 +165,7 @@ impl Interpreter {
             || self.class_has_native_at_pos(class_name)
             || self.has_user_method_including_role(class, "AT-POS")
             || self.type_matches_value("Positional", target)
-            || self.type_matches_value("Iterable", target)
+            || (!self.types.has_class(class) && self.type_matches_value("Iterable", target))
             || self.is_iterator_sequence_instance(target))
     }
     /// Whether `class` or a class it inherits from, other than `Any`, has an
