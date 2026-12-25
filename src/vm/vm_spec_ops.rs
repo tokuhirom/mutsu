@@ -23,6 +23,9 @@ pub(super) const MAX_SPEC_BAIL_STREAK: u32 = 8;
 /// A compiled body and its bookkeeping.
 #[derive(Debug)]
 pub(crate) struct SpecBody {
+    /// Never used for another body, unlike the address of its code: the key
+    /// of its call sites (`vm_spec_call_memo`).
+    pub(super) id: u64,
     pub(super) ops: Box<[SOp]>,
     /// The kinds of the positional arguments the body was compiled for
     /// (`spec_profile::observed_kind`).

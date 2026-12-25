@@ -17,3 +17,9 @@ declarations are still the same.
 One call of such a method inside another, in nanoseconds for the outer call:
 a method that adds two attributes 560 -> 345, one with an argument 570 -> 315,
 a private one 504 -> 280, a setter 600 -> 475.
+
+A call from one compiled method body to another that has a compiled body, private
+methods of the same class included, now starts the callee on the caller's operands
+instead of moving them into an argument list and replaying the call plan. Over all
+of these changes the tier's fixtures execute 2.3% (leftist heap), 1.2% (trapezoid)
+and 0.7% (1D-integrals x²) fewer instructions; the trie merge executes 0.3% more.
