@@ -10,19 +10,23 @@ use crate::builtins::uniprop::prop_names::name_matches;
 /// MoarVM's General_Category aggregates: the property code, its names and the
 /// categories it groups. Each is a binary property (measured: `C` leaves out
 /// `Cn`, `LC` is `Lu`/`Ll`/`Lt`).
-pub(super) const GC_AGGREGATES: [(i64, &[&str], &[&str]); 8] = [
+pub const GC_AGGREGATES: [(i64, &[&str], &[&str]); 8] = [
     (74, &["L", "Letter"], &["Lu", "Ll", "Lt", "Lm", "Lo"]),
     (75, &["LC", "Cased_Letter"], &["Lu", "Ll", "Lt"]),
     (78, &["M", "Mark", "Combining_Mark"], &["Mn", "Mc", "Me"]),
     (82, &["N", "Number"], &["Nd", "Nl", "No"]),
-    (97, &["P", "Punctuation", "punct"], &["Pc", "Pd", "Ps", "Pe", "Pi", "Pf", "Po"]),
+    (
+        97,
+        &["P", "Punctuation", "punct"],
+        &["Pc", "Pd", "Ps", "Pe", "Pi", "Pf", "Po"],
+    ),
     (104, &["S", "Symbol"], &["Sm", "Sc", "Sk", "So"]),
     (114, &["Z", "Separator"], &["Zs", "Zl", "Zp"]),
     (38, &["C", "Other"], &["Cc", "Cf", "Cs", "Co"]),
 ];
 
 /// The property a value name belongs to, with the value.
-pub(crate) enum ValueOf {
+pub enum ValueOf {
     /// A group of categories: the categories in it.
     GcAggregate(&'static [&'static str]),
     /// A category, by its abbreviation.
@@ -52,7 +56,7 @@ pub(crate) fn category_members(name: &str) -> Option<&'static [&'static str]> {
 /// What `name` is a value of; a Script wins over a Block of the same name.
 // Cost: O(V * m), V = General_Category, Script and Block values (~550),
 // m = chars of `name`.
-pub(crate) fn property_of_value(name: &str) -> Option<ValueOf> {
+pub fn property_of_value(name: &str) -> Option<ValueOf> {
     if let Some(&(_, _, members)) = GC_AGGREGATES
         .iter()
         .find(|(_, names, _)| names.iter().any(|n| name_matches(name, n)))
