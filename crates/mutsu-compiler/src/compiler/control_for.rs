@@ -603,7 +603,14 @@ impl Compiler {
             let cells = (writes_items || writes_cut_list)
                 .then(|| super::list_item_cells::containers_source(&normalized_iterable))
                 .flatten();
-            self.compile_expr(cells.as_ref().unwrap_or(&normalized_iterable));
+            // `for do { $x } { $_++ }`: the variable the block answers.
+            let through_block = writes_items
+                && cells.is_none()
+                && Self::is_block_argument(iterable.peel_parens())
+                && self.compile_bind_through_block(iterable.peel_parens(), true, false);
+            if !through_block {
+                self.compile_expr(cells.as_ref().unwrap_or(&normalized_iterable));
+            }
             if writes_items {
                 if let Some(op @ OpCode::MakeArray(_)) = self.code.ops.last_mut()
                     && let OpCode::MakeArray(n) = *op
@@ -1003,9 +1010,11 @@ impl Compiler {
             }
             base
         });
+        let fresh_state = !is_statement_modifier || Self::loop_body_is_sole_block(&loop_body);
         let loop_idx = self
             .code
             .emit(OpCode::ForLoop(Box::new(crate::opcode::ForLoopSpec {
+                fresh_state,
                 param_idx,
                 param_local,
                 topic_local,
@@ -1314,6 +1323,9 @@ impl Compiler {
         self.by_name_for_params.truncate(by_name_mark);
         self.sigilless_locals = sigilless_before_loop;
         self.code.patch_loop_end(loop_idx);
+        if fresh_state {
+            self.scope_once_sites(loop_idx);
+        }
         // A body that pushed no frame of its own leaves the declarations
         // parked; close them here so they neither leak into the next scope
         // nor keep shadowing after the loop.

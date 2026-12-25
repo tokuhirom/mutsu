@@ -618,7 +618,7 @@ impl Interpreter {
             checked
         };
         // Nil and Failure pass through unconditionally
-        if checked.is_nil() || Self::is_failure_value(&checked) {
+        if checked.is_nil_object() || Self::is_failure_value(&checked) {
             return Ok(value);
         }
 

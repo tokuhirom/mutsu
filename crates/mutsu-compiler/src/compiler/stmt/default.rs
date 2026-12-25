@@ -14,6 +14,20 @@ impl Compiler {
             .is_some_and(|c| c.is_ascii_uppercase())
     }
 
+    /// The constant naming the first type-named trait of a declaration
+    /// (`OpCode::StashVarDeclInit`).
+    // Cost: O(t), t = the declaration's traits.
+    pub(in crate::compiler) fn type_named_trait_const(
+        &mut self,
+        traits: &[(String, Option<Expr>)],
+    ) -> u32 {
+        let name = traits
+            .iter()
+            .find(|(name, _)| Self::is_type_named_trait(name))
+            .map_or("", |(name, _)| name);
+        self.code.add_constant(Value::str(name.to_string()))
+    }
+
     /// Declare a fresh array and apply its default before the initializer
     /// expression runs. The later SetLocal assigns into this container and
     /// therefore preserves an explicit Any that came from an inner `[Nil]`.

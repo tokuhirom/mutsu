@@ -252,7 +252,7 @@ pub(crate) fn enhance_binding_error(
         }
         return err;
     }
-    if !static_site {
+    if !static_site || surplus_left_to_the_binder(&err, param_defs, args) {
         return err;
     }
     // A signature with a generic type capture (`sub c(::T $x, T $y, $z)`)
@@ -465,4 +465,28 @@ pub(crate) fn enhance_binding_error(
     }
     enhanced.set_hint(hint);
     enhanced
+}
+
+/// Whether `err` refuses a call for its surplus arguments that rakudo leaves to
+/// the binder: a default ends its judgement of the signature, and an optional
+/// named parameter is room for one argument more
+/// (`static_refute_check::only_refutes`).
+// Cost: O(p + n), p = parameters, n = arguments.
+fn surplus_left_to_the_binder(
+    err: &RuntimeError,
+    param_defs: &[crate::ast::ParamDef],
+    args: &[Value],
+) -> bool {
+    if !err.message.starts_with("Too many positionals passed") {
+        return false;
+    }
+    if param_defs.iter().any(|param| param.default.is_some()) {
+        return true;
+    }
+    let passed = args
+        .iter()
+        .filter(|arg| !matches!(arg.view(), ValueView::Pair(..)))
+        .count();
+    let (named, positional): (Vec<_>, Vec<_>) = param_defs.iter().partition(|param| param.named);
+    passed <= positional.len() + named.len()
 }

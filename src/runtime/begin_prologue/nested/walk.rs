@@ -294,6 +294,7 @@ impl Walker<'_> {
                                         type_constraint.as_deref(),
                                         argument,
                                     );
+                                    self.visit_expr_mut(argument);
                                 }
                             }
                             self.bind_opaque(name.clone());
@@ -639,9 +640,10 @@ fn replayed_bindings(body: &[Stmt]) -> Option<(&Expr, &[Stmt])> {
 /// declaration reads the value.
 // Cost: O(1).
 fn as_begin_left_it(tail: &Expr) -> Expr {
+    use crate::value::HostValueExt;
     match tail {
-        Expr::Host(host) if host.object().is_container_ref() => Expr::Host(
-            crate::ast::HostValue::new(host.object().deref_container().into_container_ref()),
+        Expr::Host(host) if host.value().is_container_ref() => Expr::Host(
+            crate::ast::HostValue::new(host.value().deref_container().into_container_ref()),
         ),
         _ => tail.clone(),
     }

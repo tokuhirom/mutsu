@@ -679,6 +679,22 @@ impl Compiler {
         })
     }
 
+    /// The `once` sites compiled since op `from` are in a block inlined there,
+    /// which is cloned at each entry: each keeps its value in a slot of the
+    /// frame, which the entry clears, instead of the store of the routine's clone.
+    // Cost: O(n), n = ops from `from` on; O(1) in a chunk without a `once`.
+    pub(super) fn scope_once_sites(&mut self, from: usize) {
+        if !self.code.has_once {
+            return;
+        }
+        for ip in from..self.code.ops.len() {
+            if let OpCode::OnceExpr { body_end, .. } = self.code.ops[ip] {
+                let slot = self.alloc_local(&format!("__mutsu_once_{ip}"));
+                self.code.ops[ip] = OpCode::BlockOnceExpr { body_end, slot };
+            }
+        }
+    }
+
     /// Compile BracketArray expression ([...]).
     pub(super) fn compile_expr_bracket_array(&mut self, elems: &[Expr], trailing_comma: bool) {
         let call = self.lexical_comma_call(elems);

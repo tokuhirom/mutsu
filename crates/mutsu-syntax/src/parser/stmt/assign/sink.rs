@@ -148,7 +148,11 @@ pub(in crate::parser) fn with_assigned_sequence(
     assign: Expr,
 ) -> Option<PResult<'_, Expr>> {
     let source = list_assign_source(&assign)?.clone();
-    let (sequence, chained) = crate::parser::primary::sequence_from_first_seed(source, rest)?;
+    let (sequence, chained) = crate::parser::primary::sequence_from_first_seed(
+        source,
+        rest,
+        crate::parser::primary::Operands::Argument,
+    )?;
     (!chained).then(|| sequence.map(|(r, sequence)| (r, with_list_source(assign, sequence))))
 }
 
@@ -160,9 +164,11 @@ pub(super) fn with_comma_list(rest: &str, first: Expr) -> PResult<'_, Expr> {
         return Ok((rest, first));
     }
     // `@a = 1, 2 ... 9`: the list is the seed of one sequence.
-    if let Some((sequence, _)) =
-        crate::parser::primary::sequence_from_first_seed(first.clone(), rest)
-    {
+    if let Some((sequence, _)) = crate::parser::primary::sequence_from_first_seed(
+        first.clone(),
+        rest,
+        crate::parser::primary::Operands::Argument,
+    ) {
         return sequence;
     }
     let mut items = vec![first];

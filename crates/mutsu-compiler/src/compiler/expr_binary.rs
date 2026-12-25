@@ -736,7 +736,6 @@ impl Compiler {
         // shared `ContainerRef` cell. Only plain (non-`::`) scalar variables
         // are captured; literals and other expressions stay by-value.
         if matches!(op, TokenKind::FatArrow)
-            && !self.suppress_pair_capture
             && let Some(name) = Self::scalar_container_alias_name(right)
             && !self.is_readonly_param_operand(right)
         {
@@ -761,7 +760,6 @@ impl Compiler {
         // the parser named, so every execution hands back the same container,
         // as in rakudo.
         if matches!(op, TokenKind::FatArrow)
-            && !self.suppress_pair_capture
             && let Some(name) = Self::scalar_assign_container_name(right)
         {
             let name = name.to_string();
@@ -776,7 +774,6 @@ impl Compiler {
         // $x`): it names the variable's container just like `$x` does, so the
         // Pair's value is tagged with the term's storage key (#16230).
         if matches!(op, TokenKind::FatArrow)
-            && !self.suppress_pair_capture
             && let Some(name) = self.sigilless_local_container_name(right)
         {
             self.compile_expr(left);
@@ -792,7 +789,6 @@ impl Compiler {
         // the declared variable itself (#16121), and so does a bind to the
         // pair's `.value` (`%h{.key} := .value`, Getopt::Long, #21649).
         if matches!(op, TokenKind::FatArrow)
-            && !self.suppress_pair_capture
             && let Some(name) = Self::method_arg_decl_slot_name(right)
             && !self.promoted_expr_decl_names.contains(&name)
         {
@@ -805,10 +801,7 @@ impl Compiler {
 
         // `key => my $ = v`: the Pair's value is the anonymous scalar's
         // container, so `.value = x` writes it (`anon_scalar_as_cell`).
-        if matches!(op, TokenKind::FatArrow)
-            && !self.suppress_pair_capture
-            && Self::is_untyped_anon_scalar_decl(right)
-        {
+        if matches!(op, TokenKind::FatArrow) && Self::is_untyped_anon_scalar_decl(right) {
             self.compile_expr(left);
             self.anon_scalar_as_cell = true;
             self.compile_expr(right);
@@ -819,7 +812,6 @@ impl Compiler {
 
         // `key => (my $n = 3)`: the declared variable's container.
         if matches!(op, TokenKind::FatArrow)
-            && !self.suppress_pair_capture
             && let Some(name) = self.scalar_decl_container_name(right.peel_parens())
         {
             self.compile_expr(left);
@@ -832,12 +824,12 @@ impl Compiler {
         // `key => ($c ?? $a !! $b)`, `key => $a // 3`, `key => $o.attr`: the
         // container of the operand chosen, or of the attribute.
         if matches!(op, TokenKind::FatArrow)
-            && !self.suppress_pair_capture
             && (self.is_container_choice(right)
                 || self.is_symbolic_name(right)
                 || matches!(right.peel_parens(), Expr::CompoundAssign { .. })
                 || Self::is_accessor_shaped_source(right.peel_parens())
-                || Self::assigns_to_element(right))
+                || Self::assigns_to_element(right)
+                || Self::is_block_argument(right.peel_parens()))
         {
             self.compile_expr(left);
             if !self.compile_kept_container(right) {
@@ -857,10 +849,7 @@ impl Compiler {
         // through the container-producing primitive while it still grew the
         // array eagerly would have extended the array at pair-construction
         // time for every out-of-range index.
-        if matches!(op, TokenKind::FatArrow)
-            && !self.suppress_pair_capture
-            && matches!(right, Expr::Index { .. })
-        {
+        if matches!(op, TokenKind::FatArrow) && matches!(right, Expr::Index { .. }) {
             self.compile_expr(left);
             let saved_av = self.scalar_bind_autovivify;
             let saved_term = self.bind_terminal;

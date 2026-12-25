@@ -3368,8 +3368,15 @@ impl Interpreter {
                         }
                     }
                 }
+                let mut default_checked = false;
                 if !found && let Some(default_expr) = &pd.default {
-                    let value = self.eval_param_default(pd, default_expr)?;
+                    let value = match self.take_matched_default(pd, skip_constraint_recheck) {
+                        Some(value) => {
+                            default_checked = true;
+                            value
+                        }
+                        None => self.eval_param_default(pd, default_expr)?,
+                    };
                     let value = self.checked_default_param_value(pd, value)?;
                     // A `$` parameter's default is an item binding, like a
                     // supplied argument -- after any coercion (`List() :$a =
@@ -3511,11 +3518,15 @@ impl Interpreter {
                 // is rejected) -- gating this on `found` skipped that case.
                 //
                 // Resolution already ran the clause of the winning multi
-                // candidate on a supplied argument: `skip_constraint_recheck`,
+                // candidate on the value the parameter binds (a default only
+                // when this is the value that match computed):
+                // `skip_constraint_recheck`,
                 // as in `check_positional_param_where_constraint` (a `/regex/`
                 // clause is re-run for its `$/`).
                 let verified = where_checked
-                    || found && skip_constraint_recheck && !pd.where_is_regex_match();
+                    || (found || default_checked || pd.default.is_none())
+                        && skip_constraint_recheck
+                        && !pd.where_is_regex_match();
                 if pd.where_constraint.is_some() && !verified {
                     let omitted = !found && pd.default.is_none();
                     self.check_named_param_where_constraint(pd, binding_name, omitted)?;
@@ -3798,7 +3809,8 @@ impl Interpreter {
                                 caller_topic_cell = arg_source_slots
                                     .get(&crate::symbol::wk::topic())
                                     .copied()
-                                    .and_then(|slot| self.caller_topic_slot_cell(slot));
+                                    .and_then(|slot| self.caller_topic_slot_cell(slot))
+                                    .or_else(|| self.capture_caller_topic_element());
                             }
                             // Write back to the root of a sigilless alias chain.
                             // The argument may itself be a `\name` parameter in
@@ -4951,7 +4963,10 @@ impl Interpreter {
                     }
                     positional_idx += 1;
                 } else if let Some(default_expr) = &pd.default {
-                    let value = self.eval_param_default(pd, default_expr)?;
+                    let value = match self.take_matched_default(pd, skip_constraint_recheck) {
+                        Some(value) => value,
+                        None => self.eval_param_default(pd, default_expr)?,
+                    };
                     let mut value = self.checked_default_param_value(pd, value)?;
                     if pd.traits.iter().any(|t| t == "copy") {
                         value = self.param_container_copy(&pd.name, value)?;

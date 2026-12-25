@@ -118,6 +118,41 @@ impl Interpreter {
         }
     }
 
+    /// `OpCode::CaptureSlipCells`. An Array of native elements has no containers
+    /// to hand over.
+    // Cost: O(e), e = elements.
+    #[inline(never)]
+    pub(super) fn exec_capture_slip_cells_op(&mut self) -> Result<(), RuntimeError> {
+        let Some(operand) = self.stack.last() else {
+            return Ok(());
+        };
+        let operand = operand.clone().into_deref().into_descalarized();
+        let cells = match operand.view() {
+            ValueView::Array(data, _)
+                if data
+                    .value_type
+                    .as_deref()
+                    .is_some_and(crate::native_types::is_native_type_name) =>
+            {
+                None
+            }
+            ValueView::Array(..) => Self::array_element_cells(&operand).map(Value::array),
+            // A named argument is the entry's container, too.
+            ValueView::Hash(map) if !operand.is_immutable_map() && !map.has_typed_keys() => operand
+                .hash_element_cells(|key, cell| Value::pair(key.to_string(), cell))
+                .map(Value::slip),
+            _ => None,
+        };
+        if let (Some(cells), Some(top)) = (cells, self.stack.last_mut()) {
+            let slipped = matches!(cells.view(), ValueView::Slip(_));
+            *top = cells;
+            if slipped {
+                return Ok(());
+            }
+        }
+        self.exec_make_slip_op()
+    }
+
     /// `OpCode::SlipArgCells`: the operand of a `|EXPR` argument gives its
     /// elements' containers to a callee that binds containers. An element that
     /// is a Pair stays a value, which the spread keeps positional.
@@ -158,12 +193,39 @@ impl Interpreter {
         }
     }
 
+    /// `|@a` of an Array or List that is its elements and nothing more: no
+    /// lazy tail, no dimensions to walk, and no other thread that may
+    /// restructure it meanwhile. `None` leaves `val` to the general slip,
+    /// whose `Array` arm says why a Pair element becomes a positional one.
+    // Cost: O(n), n = elements.
+    fn plain_array_slip(val: &Value) -> Option<Value> {
+        let ValueView::Array(items, kind) = val.view() else {
+            return None;
+        };
+        if kind == crate::value::ArrayKind::Shaped
+            || items.lazy_tail.is_some()
+            || crate::value::container_lock::multi_mutator_threads_live()
+        {
+            return None;
+        }
+        Some(Value::slip(
+            items
+                .iter()
+                .map(|item| Self::containerize_pair_item(item.clone()))
+                .collect(),
+        ))
+    }
+
     pub(super) fn exec_make_slip_op(&mut self) -> Result<(), RuntimeError> {
         let val = self.stack.pop().unwrap();
         // Slipping (`|EXPR`) always flattens through containers/itemization, e.g.
         // `|$_` where the topic is an itemized Seq element must expand the Seq's
         // values (`($seq,).map(|*)`), not wrap the Seq as a single slip item.
         let val = val.into_deref().into_descalarized();
+        if let Some(slip) = Self::plain_array_slip(&val) {
+            self.stack.push(slip);
+            return Ok(());
+        }
         // `|$f` is `$f.Slip`, and a Failure answers that method call by
         // throwing its exception, handled or not (rakudo), instead of being
         // wrapped as one slip item (#19958).

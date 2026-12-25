@@ -509,7 +509,10 @@ pub(crate) fn flatten_splice_replacement_args(args: &[Value]) -> Vec<Value> {
     let single = args.len() == 1;
     let mut out: Vec<Value> = Vec::new();
     for arg in args {
-        // A lone Range or list object in a `$` container is the list too.
+        // A lone Range or list object in a `$` container is the list too, also
+        // when the variable itself was handed over (`|($range,)`).
+        let fetched = (single && arg.is_container_ref()).then(|| arg.deref_container());
+        let arg = fetched.as_ref().unwrap_or(arg);
         let storage = if single {
             arg.list_subclass_storage()
         } else {

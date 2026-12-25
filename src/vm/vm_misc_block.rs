@@ -154,6 +154,41 @@ impl Interpreter {
         }
     }
 
+    /// Run a `once` of an inlined block, or give the value it had
+    /// ([`OpCode::BlockOnceExpr`]).
+    // Cost: O(1) plus the body, which runs once per entry of the block.
+    pub(super) fn exec_block_once_expr_op(
+        &mut self,
+        code: &CompiledCode,
+        body_end: u32,
+        slot: u32,
+        ip: &mut usize,
+        compiled_fns: &CompiledFns,
+    ) -> Result<(), RuntimeError> {
+        let end = body_end as usize;
+        let ran = match self.locals[slot as usize].view() {
+            ValueView::Array(items, _) => items.first().cloned(),
+            _ => None,
+        };
+        let value = match ran {
+            Some(value) => value,
+            None => {
+                let stack_base = self.stack.len();
+                self.run_range(code, *ip + 1, end, compiled_fns)?;
+                let value = if self.stack.len() > stack_base {
+                    self.stack.pop().unwrap_or(Value::NIL)
+                } else {
+                    Value::NIL
+                };
+                self.locals[slot as usize] = Value::array(vec![value.clone()]);
+                value
+            }
+        };
+        self.stack.push(value);
+        *ip = end;
+        Ok(())
+    }
+
     // Cost: O(1) for a `$` variable; O(e) for an `@`/`%` variable,
     // e = the container's elements (one-level `snapshot_container_for_temp`).
     pub(super) fn exec_let_save_op(

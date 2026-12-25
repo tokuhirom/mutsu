@@ -1438,12 +1438,23 @@ impl Interpreter {
     }
 }
 
+impl Interpreter {
+    /// Whether `is TRAIT` ties a `%` variable to a user class or role, whose
+    /// `STORE` reads the declaration's initializer.
+    // Cost: O(1) registry lookups.
+    pub(super) fn trait_ties_hash(&self, trait_name: &str) -> bool {
+        let name = self.lexical_env_remap_name(crate::ast::unescape_user_trait(trait_name));
+        let registry = self.types.registry();
+        registry.classes.contains_key(&name) || registry.roles.contains_key(&name)
+    }
+}
+
 /// The single positional argument a custom container's `STORE` receives for
 /// a declaration initializer (`my @a is DNA = 'GAATCC'`).
 ///
 /// Raku hands `STORE` the RHS *as written*: a plain scalar stays a scalar
-/// (`STORE('GAATCC', :INITIALIZE)`), a comma list or an array arrives as one
-/// list (`STORE(('x','y'), :INITIALIZE)`). `SetLocal`'s Array/Hash coercion
+/// (`STORE('GAATCC', :INITIALIZE)`), a comma list arrives as one list
+/// (`STORE(('x','y'), :INITIALIZE)`), an Array, a Hash or a Seq as itself. `SetLocal`'s Array/Hash coercion
 /// erases that distinction, so `StashVarDeclInit` keeps the raw RHS for
 /// `ApplyVarTrait { raw_init: true }` and it is preferred here; `coerced` (the value read back out of the slot) is
 /// the fallback for declarations that reach this op without a stash.
@@ -1451,7 +1462,10 @@ impl Interpreter {
 /// Returns `None` when there was no initializer at all — `my @a is DNA;`
 /// binds the instance and never calls `STORE`.
 fn custom_container_store_arg(raw: Option<Value>, coerced: Option<Value>) -> Option<Value> {
-    let value = raw.or(coerced)?;
+    if let Some(raw) = raw {
+        return Some(raw.deref_container());
+    }
+    let value = coerced?;
     match value.view() {
         ValueView::Nil => None,
         ValueView::Array(a, _) if a.is_empty() => None,

@@ -5,7 +5,7 @@
 //! `Var::Compiler::Lookup("$?NAME")`, except `$?LINE` and `$?FILE`, which the
 //! parse resolves to `Var::Compiler::Line(N)` / `Var::Compiler::File("path")`,
 //! and `$?DISTRIBUTION`, a bare `Var::Compiler::Distribution`. mutsu's parser
-//! folds `$?LINE`, `$?TABSTOP` and (in a file) `$?FILE` into literals; a
+//! folds `$?LINE`, `$?TABSTOP` and their like (`var/compile_time.rs`) into literals; a
 //! `.AST` parse keeps the written name beside the literal
 //! (`Spelling::CompilerVar`).
 
@@ -102,8 +102,8 @@ pub(super) fn lower(node: &RakuAstNode) -> Result<Expr, ParseFailure> {
                 return Err(super::lower::unsupported(node));
             };
             match name.strip_prefix('$') {
-                Some("?TABSTOP") => Expr::Literal(crate::ast::Literal::int(8)),
-                Some(bare) if bare.starts_with('?') => Expr::Var(bare.to_string()),
+                Some(bare) if bare.starts_with('?') => crate::parser::compiler_constant(bare)
+                    .unwrap_or_else(|| Expr::Var(bare.to_string())),
                 _ => return Err(super::lower::unsupported(node)),
             }
         }

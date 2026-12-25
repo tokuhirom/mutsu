@@ -31,6 +31,18 @@ pub(crate) enum NamedParamBind {
 }
 
 impl Interpreter {
+    /// `value`, which the attributive parameter `name` of a method of `owner`
+    /// assigns to its attribute: the elements of a shaped array for an `@`
+    /// attribute without a shape (#24001).
+    // Cost: O(1) unless `value` is shaped; else as `attributive_param_value_of`.
+    fn unshaped_attributive_arg(&mut self, owner: Symbol, name: &str, value: Value) -> Value {
+        if !name.starts_with('@') || crate::runtime::utils::shaped_array_shape(&value).is_none() {
+            return value;
+        }
+        self.attributive_param_value_of(owner, name, value.clone())
+            .unwrap_or(value)
+    }
+
     /// Bind the named parameter `pd` (index `idx` of `method_def`, declared by
     /// `owner_sym`) from `args`. `attrs_cell` is the invocant's attribute
     /// cell, written for an attributive parameter.
@@ -53,7 +65,7 @@ impl Interpreter {
         let attributive = crate::value::attr_twigil_base(&pd.name);
         let bound = bound.map(|value| {
             if attributive.is_some() {
-                value.deref_container()
+                self.unshaped_attributive_arg(owner_sym, &pd.name, value.deref_container())
             } else if let Some(plan) = method_def.named_fast(idx)
                 && !pd.binds_caller_container()
             {

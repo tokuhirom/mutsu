@@ -334,6 +334,10 @@ fn pod_block<'a>(input: &'a str, margin: &str) -> PResult<'a, &'a str> {
         }
     }
 
+    if let Some(error) = super::pod_delimited::outside_table_error(input) {
+        return Err(error);
+    }
+
     // An `=end` no `=begin` opened (#18369).
     if keyword == "end"
         && let Some(target) = rest
@@ -420,7 +424,7 @@ fn pod_block<'a>(input: &'a str, margin: &str) -> PResult<'a, &'a str> {
 pub(super) fn names_a_directive(word: &str) -> bool {
     matches!(
         word,
-        "begin" | "end" | "for" | "config" | "alias" | "finish"
+        "begin" | "end" | "for" | "config" | "alias" | "finish" | "row" | "column"
     )
 }
 
@@ -517,6 +521,25 @@ pub(super) fn is_loop_label_name(name: &str) -> bool {
         return false;
     }
     chars.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+}
+
+/// Refuse a `.=` where a term is expected that no method name follows
+/// immediately: `.= uc` and `.=5` have the infix `.=`, only `.=uc` is the
+/// topic's method call.
+// Cost: O(1).
+pub(super) fn refuse_dotty_infix(input: &str) -> Result<(), super::parse_result::PError> {
+    let Some(after) = input.strip_prefix(".=") else {
+        return Ok(());
+    };
+    let starts_name = |c: char| {
+        is_raku_identifier_start(c) || matches!(c, '"' | '\'' | '\u{201C}' | '&' | '$' | '@' | '%')
+    };
+    if after.starts_with(starts_name) {
+        return Ok(());
+    }
+    Err(super::parse_result::PError::infix_in_term_position(
+        ".=", input,
+    ))
 }
 
 /// Raku identifier start: underscore or Unicode alphabetic character.

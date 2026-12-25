@@ -14,6 +14,18 @@ pub(crate) fn slurped_elements(args: &[Value]) -> Vec<Value> {
     items
 }
 
+/// A shaped array has a fixed size, whoever calls `operation` on it.
+// Cost: O(1).
+fn refuse_shaped(args: &[Value], operation: &str) -> Result<(), RuntimeError> {
+    let shaped = args.first().is_some_and(|array| {
+        matches!(array.view(), ValueView::Array(_, crate::value::ArrayKind::Shaped))
+    });
+    if shaped {
+        return Err(RuntimeError::illegal_on_fixed_dimension_array(operation));
+    }
+    Ok(())
+}
+
 impl Interpreter {
     /// `args` as the parameters of the core routine `name` bind them, see
     /// [`crate::builtins::parameters`]. The deferred `Seq`s among several
@@ -119,6 +131,7 @@ impl Interpreter {
                 args.len()
             )));
         }
+        refuse_shaped(args, "shift")?;
         Ok(match args.first().cloned().and_then(|v| v.into_array()) {
             Some((mut items, _)) => {
                 if items.is_empty() {
@@ -151,6 +164,7 @@ impl Interpreter {
                 args.len()
             )));
         }
+        refuse_shaped(args, "pop")?;
         if let Some(v) = args.first()
             && let ValueView::Array(_, kind) = v.view()
             && kind.is_lazy()

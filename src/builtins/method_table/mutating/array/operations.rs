@@ -368,7 +368,12 @@ fn splice_replacement(
     // splice's own one-argument rule (a lone `Positional` flattens, several
     // arguments never do), ADR-0040 itemization and the ADR-0049 Nil-to-Any
     // decay all live in the one shared helper.
-    let values = crate::runtime::flatten_splice_replacement_args(args);
+    // The array stores values: an element of another array (`|@b.map({ $_ })`)
+    // comes in as its container.
+    let values = crate::runtime::flatten_splice_replacement_args(args)
+        .into_iter()
+        .map(|value| value.deref_container())
+        .collect();
     checked_elements(interp, name, target, values)
 }
 
@@ -396,6 +401,13 @@ pub(super) fn splice(
             _ => 0,
         },
     };
+    // The offset and size are read: an element of an array (`|@b.map({ $_ })`)
+    // comes in as its container.
+    let mut read_args = args.to_vec();
+    for arg in read_args.iter_mut().take(2) {
+        *arg = arg.deref_container();
+    }
+    let args = read_args.as_slice();
     // Resolve a callable offset/count (`*-1`) against the array's length.
     let resolved_args = interp.resolve_splice_callable_args(arr_len, args);
     // The offset and size take `Int` (plus `Whatever`/`Callable`, resolved

@@ -699,7 +699,10 @@ impl Interpreter {
             None if element_cells => LoopSource::list((0..range.len()).map_while(&fetch).collect()),
             None => LoopSource::list(items.slice(start, range.end)),
         };
-        let mapped = self.eval_map_over_items_rw_into(func, &mut src, plan, out, &wrote_back);
+        let elements = live.array_or(&source);
+        let elements = Self::promotable_array_len(&elements).map(|_| (elements, start));
+        let mapped =
+            self.eval_map_over_items_rw_into(func, &mut src, elements, plan, out, &wrote_back);
         // A read-only block wrote nothing, so leave the source container
         // ALONE. It used to be rebuilt unconditionally, which silently
         // dropped the per-slot metadata `ArrayData` carries: a `:delete`d
