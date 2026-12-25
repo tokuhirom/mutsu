@@ -202,6 +202,8 @@ pub(crate) fn nil_dispatch_absorbs(method: &str, args: &[Value]) -> bool {
         // the empty Hash `{}` (raku: `Nil.hash.WHAT` is `(Hash)`),
         // not an absorbed Nil.
         "hash" => false,
+        // `Nil.Hash` is the empty hash and `Nil.Map` has an odd element.
+        "Hash" | "Map" if args.is_empty() => false,
         // Any's key/value views (`keys`, `values`, `kv`, `pairs`,
         // `antipairs`, `invert`) on an undefined invocant are the
         // empty List — raku: `Nil.keys` is `()` — not an absorbed

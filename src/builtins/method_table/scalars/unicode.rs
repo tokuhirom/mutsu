@@ -11,9 +11,9 @@
 
 use super::{Handler, MethodRow, RowFlags};
 use crate::builtins::grapheme_index::with_str;
-use crate::builtins::methods_0arg::make_no_match_error;
 use crate::builtins::str_prim::{Normal, normalize};
 use crate::builtins::uniprop;
+use crate::runtime::methods_signature_errors::builtin_method_no_match;
 use crate::value::{RuntimeError, Value, ValueView};
 
 macro_rules! row {
@@ -119,7 +119,7 @@ fn first_char(target: &Value) -> Option<char> {
 // Cost: O(1) (a table lookup).
 pub(crate) fn uniname(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     if is_type_object(target) {
-        return Some(Err(make_no_match_error("uniname")));
+        return Some(Err(builtin_method_no_match(target, "uniname", &[])));
     }
     Some(match codepoint(target) {
         Some(cp) => crate::builtins::unicode::uniname_from_int(cp).map(Value::str),
@@ -194,12 +194,44 @@ fn int_codepoint(target: &Value, routine: &str) -> Option<Result<IntCodepoint, R
         .map_or(IntCodepoint::TooLarge, IntCodepoint::Lookup)))
 }
 
+/// The codepoint a `Cool` receiver that is no string stands for in `unival`
+/// and `unimatch`, which rakudo declares as `self.Int.METHOD`: `49.7` is
+/// codepoint 49, a list its number of elements. `None` for a string and for a
+/// value without an integer.
+// Cost: as `numify` and `int_of`.
+fn cool_codepoint(target: &Value) -> Option<Result<Value, RuntimeError>> {
+    if matches!(
+        target.view(),
+        ValueView::Str(_) | ValueView::Int(_) | ValueView::BigInt(_) | ValueView::Bool(_)
+    ) || target.is_match_instance()
+    {
+        return None;
+    }
+    let number = super::numify::numify(target).ok()?;
+    if let ValueView::Complex(re, im) = number.view()
+        && im != 0.0
+    {
+        return Some(Err(crate::builtins::methods_0arg::complex_not_real_error(
+            re, im, "Int", target,
+        )));
+    }
+    let int = super::coerce::int_of(&number)?;
+    Some(crate::runtime::Interpreter::unhandled_failure_error(&int).map(|()| int))
+}
+
 /// `.uniprop` and `.uniprop($property)` (and the `uniprop` routine, which
 /// calls these): the property of the codepoint or first character.
 // Cost: O(1) (a table lookup) plus the property name's parse.
 fn uniprop_value(target: &Value, property: Option<&str>) -> Result<Value, RuntimeError> {
     if is_type_object(target) {
-        return Err(make_no_match_error("uniprop"));
+        return Err(builtin_method_no_match(
+            target,
+            "uniprop",
+            &property
+                .map(Value::str_from)
+                .into_iter()
+                .collect::<Vec<_>>(),
+        ));
     }
     Ok(match int_codepoint(target, "uniprop").transpose()? {
         Some(IntCodepoint::Lookup(cp)) => {
@@ -273,7 +305,12 @@ fn unival_of_char(ch: char) -> Value {
 // Cost: O(1) (a table lookup).
 pub(crate) fn unival(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     if is_type_object(target) {
-        return Some(Err(make_no_match_error("unival")));
+        return Some(Err(builtin_method_no_match(target, "unival", &[])));
+    }
+    match cool_codepoint(target) {
+        Some(Ok(cp)) => return unival(&cp, &[]),
+        Some(Err(err)) => return Some(Err(err)),
+        None => {}
     }
     Some(match int_codepoint(target, "unival") {
         Some(Ok(IntCodepoint::Lookup(cp))) => Ok(match char::from_u32(cp) {
@@ -294,7 +331,7 @@ pub(crate) fn unival(target: &Value, _args: &[Value]) -> Option<Result<Value, Ru
 // Cost: O(n), n = chars of the receiver.
 pub(crate) fn univals(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     if is_type_object(target) {
-        return Some(Err(make_no_match_error("univals")));
+        return Some(Err(builtin_method_no_match(target, "univals", &[])));
     }
     let vals = with_str(target, |s| s.chars().map(unival_of_char).collect());
     Some(Ok(Value::seq(vals)))
@@ -323,7 +360,20 @@ fn unimatch_with(
     property: Option<&str>,
 ) -> Option<Result<Value, RuntimeError>> {
     if is_type_object(target) {
-        return Some(Err(make_no_match_error("unimatch")));
+        return Some(Err(builtin_method_no_match(
+            target,
+            "unimatch",
+            &[Some(value), property]
+                .into_iter()
+                .flatten()
+                .map(Value::str_from)
+                .collect::<Vec<_>>(),
+        )));
+    }
+    match cool_codepoint(target) {
+        Some(Ok(cp)) => return unimatch_with(&cp, value, property),
+        Some(Err(err)) => return Some(Err(err)),
+        None => {}
     }
     Some(Ok(match int_codepoint(target, "unimatch") {
         Some(Ok(IntCodepoint::Lookup(cp))) => uniprop::unimatch_for_codepoint(cp, value, property),
@@ -345,25 +395,12 @@ pub(crate) fn uniparse(target: &Value, _args: &[Value]) -> Option<Result<Value, 
     ))
 }
 
-/// Run `f` on the text a normalization form reads: the codepoints of an
-/// `Array` of `Int`s (a `Uni`-like list), else the string form. A plain Str
+/// Run `f` on the text a normalization form reads: the string form. A plain Str
 /// is read where it lies, with no copy of its text.
 // Cost: O(n), n = codepoints of the receiver.
 fn with_normalization_text<R>(target: &Value, f: impl FnOnce(&str) -> R) -> R {
     let view = target.view();
     match &view {
-        ValueView::Array(items, ..)
-            if items.iter().all(|v| matches!(v.view(), ValueView::Int(_))) =>
-        {
-            let text: String = items
-                .iter()
-                .filter_map(|v| match v.view() {
-                    ValueView::Int(cp) => char::from_u32(cp as u32),
-                    _ => None,
-                })
-                .collect();
-            f(&text)
-        }
         // A doubled marker is one literal U+10FFFD (ADR-17800).
         ValueView::Str(s) => f(&crate::grapheme_break::unescape_literal_marker(s.as_str())),
         _ => f(&crate::grapheme_break::unescape_literal_marker(

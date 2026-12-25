@@ -187,6 +187,10 @@ impl Interpreter {
         }
 
         let mut iterable = self.stack.pop().unwrap();
+        // `for ^$n` of a command-line `$n`: its elements are plain integers.
+        if let Some(range) = iterable.int_range_of_written() {
+            iterable = range;
+        }
         if spec.failed_source != FailedSource::IsItem
             && let Some(err) = self.failed_loop_source(&iterable, spec.failed_source)
         {

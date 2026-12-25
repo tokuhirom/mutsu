@@ -389,8 +389,8 @@ impl CompoundBaseOp {
             OpCode::IntMod => CompoundBaseOp::IntMod,
             OpCode::Gcd => CompoundBaseOp::Gcd,
             OpCode::Lcm => CompoundBaseOp::Lcm,
-            OpCode::InfixMin => CompoundBaseOp::InfixMin,
-            OpCode::InfixMax => CompoundBaseOp::InfixMax,
+            OpCode::InfixMin { .. } => CompoundBaseOp::InfixMin,
+            OpCode::InfixMax { .. } => CompoundBaseOp::InfixMax,
             OpCode::StringRepeat => CompoundBaseOp::StringRepeat,
             _ => return None,
         })
@@ -2858,14 +2858,16 @@ pub enum OpCode {
     /// Shares `min_max_values` with the `[min]` reduction and the routine
     /// form: a user `infix:<min>` candidate first (ADR-0071), an `Any` type
     /// object yields the other operand, a `Failure` operand is passed
-    /// through, and otherwise the `cmp` order decides, the left operand
-    /// winning a tie.
-    InfixMin,
+    /// through, and otherwise the `cmp` order decides. The right operand wins
+    /// a tie, unless both are `Int`s or both `Num`s. `chained` is an operator
+    /// of a chain of three or more operands (`a min b min c`), which rakudo
+    /// answers as the list's `.min`: there the first one wins every tie.
+    InfixMin { chained: bool },
     /// Infix `max`. Stack: `[left, right] → [result]` (right on top).
     ///
     /// The twin of [`Self::InfixMin`] (same `min_max_values` body, the
-    /// larger operand by `cmp`, the left one on a tie).
-    InfixMax,
+    /// larger operand by `cmp`).
+    InfixMax { chained: bool },
 
     // -- Repetition --
     /// Infix `x` (string repetition). Stack: `[string, count] → [Str]`.
@@ -6523,6 +6525,8 @@ impl CompiledDeclExpr {
                     name.starts_with(char::is_alphabetic) && !name.contains(':') && name != "self"
                 }),
                 OpCode::Index { .. }
+                | OpCode::ExistsIndexAdv(_)
+                | OpCode::MetaAssignIdentity(_)
                 | OpCode::IndexInvocantRef { .. }
                 | OpCode::IndexAutovivifyLazyTerminal { .. }
                 | OpCode::ReadonlyParamCell
@@ -9845,6 +9849,9 @@ pub struct CompiledCode {
     /// ([`Self::derive_topic_param_code`]); settled by the first `.map` loop
     /// over the block, `None` when the block is not one to run that way.
     pub topic_param_code: std::sync::OnceLock<Option<Arc<CompiledCode>>>,
+    /// The same twin of a block that calls methods, which only a call of the
+    /// block runs; settled by its first call with one argument.
+    pub topic_call_code: std::sync::OnceLock<Option<Arc<CompiledCode>>>,
     /// Whether a `start` body with this code can park its frame on an
     /// `await` (ADR-17790, `runtime::start_task::body_can_park`); settled on
     /// the first `start` of it.
@@ -10953,6 +10960,7 @@ impl CompiledCode {
             shape_inline_plans: Default::default(),
             light_closure_shape: std::sync::OnceLock::new(),
             topic_param_code: std::sync::OnceLock::new(),
+            topic_call_code: std::sync::OnceLock::new(),
             task_park_shape: std::sync::OnceLock::new(),
             task_park_reach: std::sync::OnceLock::new(),
             take_reach: std::sync::OnceLock::new(),

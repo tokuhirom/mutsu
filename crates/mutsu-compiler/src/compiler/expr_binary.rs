@@ -289,6 +289,11 @@ impl Compiler {
                     self.code.emit(multi_op(count as u32));
                     return;
                 }
+                let opcode = match opcode {
+                    OpCode::InfixMin { .. } => OpCode::InfixMin { chained: true },
+                    OpCode::InfixMax { .. } => OpCode::InfixMax { chained: true },
+                    other => other,
+                };
                 // `current` is the leftmost non-matching operand
                 if let Some(first) = operands.last() {
                     self.expect_late_writes(&[current, first]);

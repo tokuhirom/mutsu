@@ -82,6 +82,8 @@ impl Interpreter {
         };
         if let ValueView::Instance { attributes, .. } = cursor.view() {
             attributes.insert(crate::value::match_view::LIVE_CURSOR_MARKER, Value::TRUE);
+            // What the methods of `Match` ask: a cursor is one.
+            attributes.insert(crate::value::match_view::CURSOR_MATCH_MARKER, Value::TRUE);
             attributes.insert("orig", orig);
             attributes.insert("from", Value::int(pos as i64));
             attributes.insert("pos", Value::int(pos as i64));

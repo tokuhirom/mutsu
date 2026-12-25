@@ -42,7 +42,7 @@ impl Interpreter {
             .get_or_init(|| LightClosureShape::of(cc))
             .as_ref()?;
         if shape.params as usize != arity
-            || shape.framed_methods
+            || shape.needs_names
             || data.is_decl_expr_thunk
             || data.fixtures.is_some()
             || self.has_wrap_chain(data)
@@ -111,7 +111,7 @@ impl Interpreter {
         }
         if (branches && subscripts)
             || shape.params as usize != arity
-            || shape.framed_methods
+            || shape.needs_names
             || data.is_decl_expr_thunk
             || data.fixtures.is_some()
             || self.has_wrap_chain(data)

@@ -35,6 +35,10 @@ pub(crate) fn set_operand(val: &Value) -> Value {
     {
         return quanthash_operand(inner).clone();
     }
+    // A `Blob` or a `Uni` is the list of its numbers.
+    if let Some(numbers) = crate::builtins::map_hash_coerce::number_string_items(val) {
+        return Value::array(numbers);
+    }
     // An object of a list class is the list it holds.
     if let Some(list) = val.list_subclass_storage() {
         return list;
