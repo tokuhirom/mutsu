@@ -36,7 +36,9 @@ impl Compiler {
             self.compile_expr(arg);
             return;
         }
-        let source = self.symbolic_container_source(arg);
+        let source = self
+            .symbolic_container_source(arg)
+            .or_else(|| self.assigned_element_source(arg));
         let arg = source.as_ref().unwrap_or(arg);
         if matches!(arg.peel_parens(), Expr::Binary { .. })
             && self.compile_container_choice(arg, Self::compile_return_rw_arg)
@@ -813,6 +815,12 @@ impl Compiler {
             self.compile_call_arg_with_escape(&source, escaping);
             return;
         }
+        if self.bind_target_direct
+            && let Some(source) = self.assigned_element_source(arg)
+        {
+            self.compile_call_arg_with_escape(&source, escaping);
+            return;
+        }
         // `f(OUTER::<$x>)`, `my $r := $OUTER::x`: the variable, not its value.
         if Self::is_outer_entry(arg) {
             let is_bind = std::mem::take(&mut self.bind_target_direct);
@@ -1392,6 +1400,9 @@ impl Compiler {
         arg: &Expr,
         escaping: bool,
     ) {
+        if self.compile_late_cell(arg) {
+            return;
+        }
         let arg = Self::peel_assign_parens(arg);
         if callee.is_none_or(|name| !name.starts_with("__mutsu_")) {
             if let Some(source) = self.symbolic_container_source(arg) {
@@ -1449,7 +1460,7 @@ impl Compiler {
         if let Some(callee_name) = callee
             && positional.is_some()
             && !callee_name.starts_with("__mutsu_")
-            && let Some(element) = Self::index_assign_arg_element(arg)
+            && Self::is_assigned_arg(arg, false)
         {
             let name_idx = self.code.add_constant(Value::str(callee_name.to_string()));
             self.compile_gated_assigned_arg(
@@ -1458,7 +1469,9 @@ impl Compiler {
                 positional,
                 0,
                 |s| s.compile_call_arg_with_escape(arg, escaping),
-                |s| s.compile_named_callee_index_arg(callee, positional, &element, escaping),
+                |s, element| {
+                    s.compile_named_callee_index_arg(callee, positional, element, escaping)
+                },
             );
             return;
         }
@@ -1809,14 +1822,12 @@ impl Compiler {
     // Cost: O(1).
     fn defer_undefined_captured_arg_root(&mut self, name: &str, last: usize) {
         let root = (last.saturating_sub(3)..last).rev().find(|&at| {
-            matches!(self.code.ops[at], OpCode::GetGlobal(idx)
+            matches!(self.code.ops[at], OpCode::GetGlobal(idx, _)
                 if self.code.constants[idx as usize].as_str() == Some(name))
         });
-        if let Some(at) = root
-            && let OpCode::GetGlobal(idx) = self.code.ops[at]
-        {
+        if let Some(at) = root {
             self.register_deferred_root_if_free(name);
-            self.code.ops[at] = OpCode::GetGlobalDeferred(idx);
+            self.defer_read_by_name(at);
         }
     }
 

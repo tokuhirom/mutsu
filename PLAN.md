@@ -96,14 +96,12 @@ hard — keep working them alongside §1 (user decision, 2026-10-02). The list i
 and its deletion criterion.
 
 - [ ] **The slow-path fallbacks are retired.** AGENTS.md bans new slow-path / tree-walk
-      fallbacks, and `make check-slow-path` is the ratchet on the existing debt: it counts
-      `TODO: compile to bytecode` markers and the `call_method_with_values(` call sites under
-      `src/vm/` per file (`scripts/slow-path-baseline.txt`; a count may fall without an edit, never
-      rise). The call sites that real workloads reach are down to the exceptions recorded in
-      [#20195](https://github.com/tokuhirom/mutsu/issues/20195). What is left is the markers, the
-      by-name resolver (`run_instance_method_celled`, whose shapes `scripts/slow-path-survey.sh`
-      counts) and the `eval_block_value` carriers. The item ends when they and the ratchet are
-      deleted.
+      fallbacks. The marked ones are gone, and `make check-slow-path` fails on a new
+      `TODO: compile to bytecode` marker or a `call_method_with_values(` call under `src/vm/`
+      beyond the two carriers it names ([#20195](https://github.com/tokuhirom/mutsu/issues/20195)).
+      What is left is the by-name resolver (`run_instance_method_celled`, whose shapes
+      `scripts/slow-path-survey.sh` counts) and the `eval_block_value` carriers. The item ends when
+      they are deleted.
 - [ ] **The evaluator is split into crates** —
       [ADR-22566](docs/adr/22566-evaluator-split-prims-and-vm-crates.md),
       [#22566](https://github.com/tokuhirom/mutsu/issues/22566): `mutsu-prims` below the runtime
@@ -349,6 +347,6 @@ signal "mutsu differs from raku **and** from the documented expectation" over a 
 | REA-only sweep | `rea/summary.json` on the `rea-data` branch | every in-scope dist green at every release |
 | roast | [README](README.md) Status section, [docs/roast-compatibility.md](docs/roast-compatibility.md) | Achieved; every file outside the whitelist is non-goal, no oracle or unpassable |
 | GC / JIT | **default on** ✅ | Achieved |
-| Slow-path fallbacks (§0) | `make check-slow-path` | counts at 0, then the ratchet deleted |
+| Slow-path fallbacks (§0) | `scripts/slow-path-survey.sh` | shapes at 0, then the by-name resolver deleted |
 | Startup vs raku | **0.04×** | maintain |
 | Benchmark suite vs rakudo and Raku++ | bench CI (`bench-data` branch) | faster than both |

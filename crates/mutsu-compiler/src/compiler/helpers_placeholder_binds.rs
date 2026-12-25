@@ -228,7 +228,7 @@ impl Compiler {
             return;
         }
         let idx = self.code.add_constant(Value::str("Mu".to_string()));
-        self.code.emit(OpCode::GetBareWord(idx));
+        self.emit_bare_word(idx);
         self.emit_set_named_var(first);
     }
 

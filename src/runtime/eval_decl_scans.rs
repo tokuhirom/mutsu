@@ -9,9 +9,9 @@ use crate::ast_visit::{Visit, walk_expr, walk_stmt, walk_stmts};
 /// frame, in the form the environment uses (scalars sigil-less, `@`/`%`
 /// keeping their sigil).
 ///
-/// Only `my` declarations count, dynamic ones included: `our` is package-scoped and `state`
-/// keeps its own cell, and neither shadows a caller lexical the way a `my`
-/// does. Nested blocks, loop bodies and expressions (`say my $x = 1`) are
+/// `my` declarations count, dynamic ones included, and `our` ones: the package
+/// variable stays, but its short name is the snippet's (#23622). `state` keeps
+/// its own cell and does not shadow a caller lexical the way a `my` does. Nested blocks, loop bodies and expressions (`say my $x = 1`) are
 /// walked — a `my` there is EVAL-scoped too — but routine, package and
 /// closure bodies are not: their lexicals live in their own frame and never
 /// reach the caller's pad by this route. The names of the lexically scoped
@@ -66,7 +66,6 @@ impl<'ast> Visit<'ast> for EvalLexicalKeys {
             Stmt::VarDecl {
                 name,
                 is_state: false,
-                is_our: false,
                 is_dynamic,
                 marks,
                 constant,

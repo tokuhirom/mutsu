@@ -526,7 +526,9 @@ impl Compiler {
             });
             self.emit_slice_fatalize(None);
         } else if (param.is_none() && params.is_empty() || (has_rw || has_raw) && !has_copy)
-            && let Some(source) = self.symbolic_container_source(iterable)
+            && let Some(source) = self
+                .symbolic_container_source(iterable)
+                .or_else(|| self.assigned_element_source(iterable))
         {
             // `for $::($n) { $_ = 5 }`: the variable the name spells.
             self.compile_choice_operand(&source, true);
@@ -559,11 +561,7 @@ impl Compiler {
                     super::list_item_cells::writes_element_of(body, p.trim_start_matches('@'))
                 }) || param_def
                     .as_ref()
-                    .and_then(|def| def.sub_signature.as_ref())
-                    .is_some_and(|defs| {
-                        defs.iter()
-                            .any(|def| def.traits.iter().any(|t| t == "rw" || t == "raw"))
-                    }));
+                    .is_some_and(super::list_item_cells::has_writable_part));
             let cells = (writes_items || writes_cut_list)
                 .then(|| super::list_item_cells::containers_source(&normalized_iterable))
                 .flatten();

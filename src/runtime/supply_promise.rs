@@ -992,11 +992,7 @@ impl Interpreter {
         // buffers every event pushed before the drive loop starts draining.
         let waker = crate::value::waker::ReactWaker::new();
         let sink_regs = {
-            let regs: Vec<(u64, usize)> = react_subs
-                .iter()
-                .enumerate()
-                .filter_map(|(i, sub)| sub.supplier_id.map(|sid| (sid, i)))
-                .collect();
+            let regs = crate::runtime::react_whenever::ReactSubscription::supplier_regs(&react_subs, 0);
             crate::runtime::native_methods::supplier_sinks_register_batch(&regs, &waker)
         };
         // What the body registered on `self`, the calling thread, belongs to
@@ -1071,11 +1067,7 @@ impl Interpreter {
         sink_regs: Vec<(u64, u64)>,
     ) -> Result<(), RuntimeError> {
         self.with_nested_registers(|vm| {
-            vm.drive_react_subscriptions_nested_prewired(
-                react_subs,
-                policy,
-                Some((waker, sink_regs)),
-            )
+            vm.drive_react_subscriptions_nested(react_subs, policy, waker, sink_regs)
         })
     }
 

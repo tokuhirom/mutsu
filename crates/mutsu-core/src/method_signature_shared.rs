@@ -38,6 +38,13 @@ fn has_explicit_named_slurpy(param_defs: &[ParamDef]) -> bool {
         .any(|pd| pd.slurpy && pd.name.starts_with('%'))
 }
 
+/// A `|c` takes the named arguments too, so a signature with one gets no
+/// implicit `*%_`.
+// Cost: O(1).
+fn is_capture(pd: &ParamDef) -> bool {
+    pd.slurpy && !pd.onearg && (pd.name == "_capture" || pd.sigilless)
+}
+
 /// The implicit `*%_` slurpy every non-`is hidden` method signature gets
 /// unless the declaration already has an explicit named slurpy.
 pub fn implicit_method_named_slurpy_param() -> ParamDef {
@@ -85,7 +92,7 @@ pub fn effective_method_param_defs(
     class_is_hidden: bool,
 ) -> Vec<ParamDef> {
     let mut defs = param_defs.to_vec();
-    if !class_is_hidden && !has_explicit_named_slurpy(&defs) {
+    if !class_is_hidden && !has_explicit_named_slurpy(&defs) && !defs.iter().any(is_capture) {
         defs.push(implicit_method_named_slurpy_param());
     }
     defs

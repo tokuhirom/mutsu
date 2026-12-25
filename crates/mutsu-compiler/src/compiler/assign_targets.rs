@@ -66,6 +66,65 @@ impl Compiler {
         self.code.emit(OpCode::AssignTargets { hyper });
     }
 
+    /// `LEFT meta[&op] RIGHT`, a metaoperator over a routine used as an infix.
+    /// Under `X` or `Z` an assignment (`$x X[&op]= 1, 2`) goes through the
+    /// containers of its targets, which the operand's value does not hold.
+    // Cost: O(n), n = size of the operands.
+    pub(super) fn compile_routine_meta_op(
+        &mut self,
+        meta: &str,
+        infix: crate::rakuast::function_meta::RoutineInfix,
+        left: &Expr,
+        right: &Expr,
+    ) {
+        use crate::rakuast::function_meta::{apply, list_routine, pair_callable};
+        let metas = format!("{meta}{}", infix.metas);
+        let routine = Expr::CodeVar(infix.name.to_string());
+        let reversed = metas.len() - metas.trim_start_matches('R').len();
+        let mut rest = metas[reversed..].chars();
+        let Some(list) = rest.next().filter(|_| infix.assigns) else {
+            return self.compile_expr(&apply(
+                &metas,
+                &routine,
+                infix.assigns,
+                left.clone(),
+                right.clone(),
+            ));
+        };
+        let (first, second) = if reversed % 2 == 1 {
+            (right, left)
+        } else {
+            (left, right)
+        };
+        // Each further `R` swaps the operands the routine gets.
+        let second_assigned = rest.as_str().matches('R').count() % 2 == 1;
+        for (operand, assigned) in [(first, !second_assigned), (second, second_assigned)] {
+            if assigned {
+                self.compile_assign_targets(operand, false);
+            } else {
+                self.compile_expr(operand);
+            }
+            self.code.emit(OpCode::ContainerizePair);
+        }
+        let with = self.code.add_constant(Value::str("with".to_string()));
+        self.code.emit(OpCode::LoadConst(with));
+        self.compile_expr(&pair_callable(rest.as_str(), &routine, true));
+        self.code.emit(OpCode::MakeNamedArg {
+            readonly: false,
+            lazy: false,
+        });
+        let name_idx = self
+            .code
+            .add_constant(Value::str(list_routine(list).to_string()));
+        self.code.emit(OpCode::CallFunc {
+            name_idx,
+            arity: 3,
+            arg_sources_idx: None,
+            literal_native_args: 0,
+            static_arg_types: crate::opcode::StaticArgTypes::NONE,
+        });
+    }
+
     /// `LEFT »OP=» RIGHT` through the containers of `left`; `base_op` is the
     /// operator without its `=` (`=` itself for `»=»`).
     // Cost: O(n), n = size of the operands.
@@ -88,7 +147,7 @@ impl Compiler {
             let name = format!("__mutsu_tmp_hyper_rhs_{}", self.code.constants.len());
             let idx = self.code.add_constant(Value::str(name));
             self.code.emit(OpCode::Dup);
-            self.code.emit(OpCode::SetGlobal(idx));
+            self.emit_store_by_name(idx);
             idx
         });
         self.emit_lex_import_meta(op);
@@ -98,7 +157,7 @@ impl Compiler {
         self.emit_hyper_base_op(base_op, dwim_left, dwim_right);
         let source = match cycled_right {
             Some(idx) => {
-                self.code.emit(OpCode::GetGlobal(idx));
+                self.emit_read_by_name(idx);
                 ThroughSource::Cycled(op)
             }
             None => ThroughSource::Hyper,

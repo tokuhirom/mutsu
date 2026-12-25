@@ -71,7 +71,7 @@ pub(super) fn pure_int_topic_op(func: Option<&Value>) -> Option<PureIntOp> {
         // #14164) emit no op; only the statements count.
         && data.body.iter().filter(|s| !s.is_marker()).count() == 1
     {
-        matches!(first, OpCode::GetGlobal(idx)
+        matches!(first, OpCode::GetGlobal(idx, _)
             if matches!(code.constants.get(*idx as usize).map(Value::view),
                 Some(ValueView::Str(name)) if name.as_str() == "_"))
     } else if crate::runtime::resolution_map_grep::sub_is_whatever_code(&data)

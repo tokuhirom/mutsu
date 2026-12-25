@@ -58,6 +58,7 @@ fn reads_only_own_frame(op: &TrOp) -> bool {
             | TrOp::StoreI(_)
             | TrOp::LoadObj(_)
             | TrOp::StoreObj(_)
+            | TrOp::ItemizeObj
             | TrOp::DupObj
             | TrOp::PopObj
             | TrOp::PopI

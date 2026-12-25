@@ -25,23 +25,10 @@ impl Compiler {
         }
     }
 
-    /// `f(@a[1] = v)` / `f(%h<k><j> = v)`: an indexed assignment passed as a
-    /// call argument. In Raku the assignment yields the element's own
-    /// container, so an `is rw` parameter binds the caller's storage (Path::Map's
-    /// `$p.value.(%!vcache{$k}{$key} = $key)` hands a constraint callback its
-    /// cache slot). Compiled as an ordinary expression it leaves the stored
-    /// *value* on the stack and the callee rejects it as "a value without a
-    /// container".
-    ///
-    /// Returns the plain read `Expr::Index` of the assigned element when the
-    /// assignment can be split into "perform it, then pass the element" — the
-    /// same shape `f($x = v)` already takes through `Expr::Var`. The split
-    /// evaluates the target chain twice, so it is taken only when that chain is
-    /// made of variables, literals and zero-argument method calls (accessors).
-    /// Anything else stays on the value path, where a read-only parameter works
-    /// as before and an `is rw` one still reports the error.
+    /// The element `arg` assigns to, when `arg` is an element assignment whose
+    /// subscripts can be named a second time without evaluating anything.
     // Cost: O(d), d = subscript chain depth.
-    pub(super) fn index_assign_arg_element(arg: &Expr) -> Option<Expr> {
+    fn repeatable_assigned_element(arg: &Expr) -> Option<Expr> {
         let Expr::IndexAssign {
             target,
             index,
@@ -51,20 +38,10 @@ impl Compiler {
         else {
             return None;
         };
-        // Only a plain `@`/`%` aggregate (possibly nested): a scalar-rooted
-        // chain may be a user object whose `ASSIGN-POS` / `ASSIGN-KEY` result is
-        // the expression's value, which re-reading the element would discard.
-        let mut root = target.as_ref();
-        while let Expr::Index { target, .. } = root {
-            root = target;
-        }
-        if !matches!(root, Expr::ArrayVar(_) | Expr::HashVar(_))
-            || !Self::is_repeatable_subscript_part(target)
-            || !Self::is_repeatable_subscript_part(index)
-        {
-            return None;
-        }
-        Some(Expr::Index {
+        (Self::assigns_to_element(arg)
+            && Self::is_repeatable_subscript_part(target)
+            && Self::is_repeatable_subscript_part(index))
+        .then(|| Expr::Index {
             target: target.clone(),
             index: index.clone(),
             is_positional: *is_positional,
@@ -72,22 +49,39 @@ impl Compiler {
         })
     }
 
-    /// [`Self::index_assign_arg_element`] for the callee-less `CallOn` forms
-    /// (`$f(...)`, `&f(...)`), which also need a scalar assignment argument
-    /// (`$f($x = v)`) split into "assign, then pass `$x`": unlike a named call,
-    /// they have no per-argument `VarRef` of their own for the assignment result.
+    /// The variable or element an assignment argument hands over (`$f($x = v)`,
+    /// `&f(@a[1] = v)`), for the source the VM records for that argument.
+    /// `None` when naming it again would evaluate something twice.
     // Cost: O(d), d = subscript chain depth.
-    pub(super) fn assign_arg_element(arg: &Expr) -> Option<Expr> {
+    pub(super) fn assign_arg_source(arg: &Expr) -> Option<Expr> {
+        Self::assigned_scalar_arg(arg).or_else(|| Self::repeatable_assigned_element(arg))
+    }
+
+    /// `$x` of the argument `$x = v`.
+    // Cost: O(|name|).
+    fn assigned_scalar_arg(arg: &Expr) -> Option<Expr> {
         match Self::peel_assign_parens(arg) {
             Expr::AssignExpr {
                 name,
                 is_bind: false,
                 ..
-            } if !name.starts_with(['@', '%', '&', '$']) && !name.contains("::") => {
+            } if !name.starts_with(['@', '%', '&', '$'])
+                && !crate::qualified::is_qualified_str(name) =>
+            {
                 Some(Expr::Var(name.clone()))
             }
-            _ => Self::index_assign_arg_element(arg),
+            _ => None,
         }
+    }
+
+    /// Whether `arg` is an assignment argument that
+    /// [`Self::compile_gated_assigned_arg`] can split into "assign, then pass
+    /// what was assigned to". `scalars` allows `$x = v`, which only the
+    /// callee-less `CallOn` forms need: a named call has a `VarRef` of its own
+    /// for that one.
+    // Cost: O(d), d = subscript chain depth.
+    pub(super) fn is_assigned_arg(arg: &Expr, scalars: bool) -> bool {
+        Self::assigns_to_element(arg) || scalars && Self::assigned_scalar_arg(arg).is_some()
     }
 
     /// The value of a `CallOn` argument, before its container is marked.
@@ -118,15 +112,15 @@ impl Compiler {
     }
 
     /// Emit the two-way compile of an assigned-element argument (see
-    /// [`Self::index_assign_arg_element`]), decided at run time on the real
+    /// [`Self::is_assigned_arg`]), decided at run time on the real
     /// callee: when it binds this positional to the caller's container,
     /// `split` runs (the assignment, then the element itself); every other
     /// callee gets `ordinary`, the assignment expression's own value (a native
     /// array's `@a[0] = -1` is `-1`, a user `ASSIGN-POS`'s result is its own).
     ///
     /// `stack_offset` is the number of argument values already above the
-    /// callee, which only a [`crate::opcode::RwArgCallee::Code`] gate reads. That
-    /// gate expects one more value on top, so a placeholder is pushed for it.
+    /// callee, which only a gate that finds its callee or its invocant on the
+    /// stack reads. That gate expects one more value on top, so a placeholder is pushed for it.
     // Cost: O(1) plus the two compiled arms.
     pub(super) fn compile_gated_assigned_arg(
         &mut self,
@@ -135,9 +129,12 @@ impl Compiler {
         positional: Option<u32>,
         stack_offset: u32,
         ordinary: impl FnOnce(&mut Self),
-        split: impl FnOnce(&mut Self),
+        split: impl FnOnce(&mut Self, &Expr),
     ) {
-        let placeholder = matches!(callee, crate::opcode::RwArgCallee::Code);
+        let placeholder = matches!(
+            callee,
+            crate::opcode::RwArgCallee::Code | crate::opcode::RwArgCallee::Method { .. }
+        );
         if placeholder {
             self.code.emit(OpCode::LoadNil);
         }
@@ -160,10 +157,40 @@ impl Compiler {
         if placeholder {
             self.code.emit(OpCode::Pop);
         }
-        self.compile_expr(arg);
-        self.code.emit(OpCode::Pop);
-        split(self);
+        if let Some(scalar) = Self::assigned_scalar_arg(arg) {
+            self.compile_expr(arg);
+            self.code.emit(OpCode::Pop);
+            split(self, &scalar);
+        } else if let Some(element) = self.run_element_assign(arg) {
+            split(self, &element);
+        } else {
+            self.compile_expr(arg);
+        }
         self.code.patch_jump(to_end);
+    }
+
+    /// [`Self::compile_gated_assigned_arg`] of a method call.
+    // Cost: O(n), n = nodes of `arg`.
+    pub(super) fn compile_assigned_method_arg(
+        &mut self,
+        method: &str,
+        positional: Option<u32>,
+        below: u32,
+        arg: &Expr,
+    ) {
+        let name_idx = self.code.add_constant(Value::str(method.to_string()));
+        let callee = crate::opcode::RwArgCallee::Method { name_idx };
+        self.compile_gated_assigned_arg(
+            arg,
+            callee.clone(),
+            positional,
+            below,
+            |c| c.compile_method_arg_with_escape(arg, false),
+            |c, element| {
+                c.compile_method_arg_with_escape(element, false);
+                c.mark_arg_index_as_container_candidate_callee(callee, positional, below, element);
+            },
+        );
     }
 
     // Cost: O(d), d = expression depth.
