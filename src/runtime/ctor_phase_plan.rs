@@ -257,12 +257,9 @@ impl Interpreter {
     /// constructor's named arguments, passed through to each submethod.
     ///
     /// The probe map handed to the dispatch layer is the plan's shared
-    /// attribute-name skeleton (names -> Nil) whenever the live cell carries no
-    /// sigilless-alias metadata: every consumer on that path reads only the key
-    /// set (`attr_twigil_local`, the attr-defaults key loop, the alias scans),
-    /// so the per-construction whole-cell `to_map()` value clone is skipped.
-    /// With alias metadata present, the live map is re-materialized before
-    /// every step, exactly as the former `refresh_probe` loops did.
+    /// attribute-name skeleton (names -> Nil): every consumer on that path reads
+    /// only the key set (`attr_twigil_local`, the attr-defaults key loop), so
+    /// the per-construction whole-cell `to_map()` value clone is skipped.
     pub(super) fn run_construction_phase_steps(
         &mut self,
         class_name: Symbol,
@@ -291,15 +288,10 @@ impl Interpreter {
         let Some(steps) = steps.get(range) else {
             return Ok(Ok(()));
         };
-        let live_has_alias = cell
-            .as_map()
-            .keys()
-            .any(|k| k.starts_with("__mutsu_attr_alias::"));
-        let mut probe_owned: Option<AttrMap> = None;
         let cn = class_name.as_str();
         // Every step receives the same arguments: their half of the lean
         // frame's per-call check is answered once (`vm_phase_step_lean`).
-        let pargs = crate::vm::vm_phase_step_lean::PhaseStepArgs::new(args, live_has_alias);
+        let pargs = crate::vm::vm_phase_step_lean::PhaseStepArgs::new(args);
         let staged = phase != ConstructionPhase::Tweak && self.types.has_staged_ancestor_attr_defaults(&cell);
         for step in steps.iter() {
             crate::alloc_scope!("phase-steps:step");
@@ -307,10 +299,7 @@ impl Interpreter {
                 let before = StagedUpTo::Before(step.owner());
                 self.apply_staged_ancestor_attr_defaults(inv, &cell, before)?;
             }
-            if live_has_alias {
-                probe_owned = Some(cell.to_map());
-            }
-            let probe: &AttrMap = probe_owned.as_ref().unwrap_or(&plan.probe_skeleton);
+            let probe: &AttrMap = &plan.probe_skeleton;
             let (outcome, fail_mode) = match step {
                 ConstructionPhaseStep::Role { role_name, defs, .. } => {
                     // A role's submethod closes over the role body's run for
@@ -362,7 +351,6 @@ impl Interpreter {
                     // this call: nothing changes when it declines.
                     if let (Some(pk), Some(def)) = (kernel, pinned)
                         && !staged
-                        && !live_has_alias
                         && !self.types.phase_method_wrapped(*mro_sym, method_name)
                         && self.phase_step_lean_args_ok(*mro_sym, def, &pargs, &cell)
                         && self.run_phase_step_kernel(pk, inv)
@@ -379,7 +367,6 @@ impl Interpreter {
                     // without a frame (`ctor_phase_bind_only`), unless the
                     // fast-path gate refuses this call.
                     if *bind_only
-                        && !live_has_alias
                         && let Some(def) = pinned
                         && !self.types.phase_method_wrapped(*mro_sym, method_name)
                         && self.run_bind_only_phase_step(

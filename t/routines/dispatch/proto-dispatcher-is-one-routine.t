@@ -43,7 +43,7 @@ multi sub g(Int $a) { 1 }
 is &g.raku, 'proto sub g ($a) {*}', 'a declared proto shows its own signature';
 multi sub h(Int $a) { 1 }
 multi sub h(Str $a) { 2 }
-is &h.raku, 'proto sub h (;; Mu |) {*}', 'a protoless multi shows the generated proto';
+is &h.raku, 'proto sub h (|) {*}', 'a protoless multi shows the generated proto';
 ok &h.is_dispatcher, 'and is a dispatcher';
 
 # A plain routine is not one.

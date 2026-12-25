@@ -47,14 +47,6 @@ pub(crate) struct ThreadSharing {
     /// True when this interpreter participates in cross-thread variable sharing.
     /// Set by `spawn_clone` on both parent and child.
     pub(crate) shared_vars_active: bool,
-    /// True once any sigilless attribute alias (`has $x`) has been materialized.
-    /// Sigilless attributes are read/written through a bare `Var("x")` that is
-    /// disambiguated only by the runtime `__mutsu_sigilless_alias::` table, so
-    /// the cell-direct read/write routing must consult that table. This flag
-    /// gates that extra lookup so programs without sigilless attributes (the vast
-    /// majority) pay nothing on the hot variable-read path. Process-sticky: set
-    /// true on first use, never reset (Phase 3 Stage 2c (ii)).
-    pub(crate) sigilless_attrs_active: bool,
     /// Keys in shared_vars that were explicitly updated (not just initialized by
     /// `spawn_clone`). `sync_shared_vars_to_env` only syncs these keys so
     /// that function parameters aren't overwritten with stale values.
@@ -116,7 +108,6 @@ impl ThreadSharing {
             suppress_shared_publish: false,
             shared_vars: crate::runtime::shared_store::SharedStore::root(),
             shared_vars_active: false,
-            sigilless_attrs_active: false,
             shared_vars_dirty: Arc::new(RwLock::new(HashSet::new())),
             shared_critical_dirty: Arc::new(RwLock::new(HashSet::new())),
             critical_section_depth: 0,
@@ -133,7 +124,6 @@ impl ThreadSharing {
             // ADR-0010: a child lineage, not a share of one process-wide map.
             shared_vars: crate::runtime::shared_store::SharedStore::child_of(&self.shared_vars),
             shared_vars_active: true,
-            sigilless_attrs_active: self.sigilless_attrs_active,
             shared_vars_dirty: Arc::clone(&self.shared_vars_dirty),
             shared_critical_dirty: Arc::clone(&self.shared_critical_dirty),
             critical_section_depth: 0,

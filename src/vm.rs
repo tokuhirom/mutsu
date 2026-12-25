@@ -809,6 +809,7 @@ mod vm_multidim_user_at_pos;
 mod vm_named_root_guard;
 mod vm_named_sub_lvalue_target;
 mod vm_object_hash_keys;
+mod vm_one_item_subscript;
 pub(crate) mod vm_op_diag;
 mod vm_proto_winner_light;
 mod vm_proxy_subclass_method;
