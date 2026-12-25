@@ -2478,7 +2478,7 @@ fn postfix_expr_loop_from<'a>(
         // any other value.
         if rest.starts_with("{**}")
             && crate::parser::current_language_version_starts_with("6.e")
-            && matches!(&expr, Expr::HashVar(_) | Expr::Var(_) | Expr::Index { .. })
+            && brace_is_postcircumfix(&expr, term_ends_with_ws)
         {
             let r = &rest[4..];
             let (r_adv, _) = ws(r)?;
@@ -2531,7 +2531,7 @@ fn postfix_expr_loop_from<'a>(
         // apply unchanged.
         if rest.starts_with("{||")
             && crate::parser::current_language_version_starts_with("6.e")
-            && matches!(&expr, Expr::HashVar(_) | Expr::Var(_) | Expr::Index { .. })
+            && brace_is_postcircumfix(&expr, term_ends_with_ws)
         {
             let r = &rest[3..];
             let (r, _) = ws(r)?;

@@ -146,7 +146,8 @@ impl Interpreter {
                 self.does_parameterized_role(base_name.as_str(), &positional, target) == Some(true)
             }
             ValueView::Package(name) => {
-                let n = name.resolve();
+                // What a `role { ... }` expression gave names one declaration.
+                let n = self.types.role_group_name(name.as_str());
                 let base = n.split('[').next().unwrap_or(&n);
                 mixes_role(&n)
                     || mixes_role(base)
