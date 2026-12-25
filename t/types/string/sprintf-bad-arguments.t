@@ -3,7 +3,7 @@ use Test;
 # What sprintf refuses names the arguments and the format; `%5%` pads a
 # percent sign; `.chrs` refuses text that is no number (#24077).
 
-plan 40;
+plan 43;
 
 sub message(&code) {
     my $result = try code();
@@ -91,3 +91,6 @@ is "a\x[301]".raku, "\"a\x[301]\"", 'after a letter';
 # --- DateTime.new
 throws-like { DateTime.new(2024, 1, 1, :hour(5)) }, X::Multi::NoMatch, 'a date and an :hour';
 is DateTime.new("2024-01-01T00:00:00Z", :hour(5)).Str, '2024-01-01T00:00:00Z', 'a string and an :hour';
+like message({ DateTime.new(0, :hour(5)) }), /^ 'Unexpected named parameter `hour` passed.'/, 'an epoch and an :hour';
+like message({ DateTime.new(now, :day(5)) }), /^ 'Unexpected named parameter `day` passed.'/, 'an Instant and a :day';
+throws-like { DateTime.new(Date.new(2024, 1, 1), :hour(5)) }, X::Multi::NoMatch, 'a Date and an :hour';
