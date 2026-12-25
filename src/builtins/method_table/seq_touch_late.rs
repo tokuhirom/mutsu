@@ -4,7 +4,7 @@
 
 use super::seq_touch::{TouchCtx, gather_stream};
 use crate::runtime::Interpreter;
-use crate::value::{RuntimeError, SeqBody, SeqSource, SeqTaken, Value};
+use crate::value::{RuntimeError, SeqBody, SeqSource, Value};
 use std::sync::Arc;
 
 /// `.kv` on a not-yet-touched `IO::Handle.lines`/`.words` `Seq`.
@@ -65,11 +65,8 @@ pub(super) fn raku(
 /// `@$s` and an explicit `.list` reach this touch under the same name. The
 /// explicit call is consumed before dispatch by `OpCode::ConsumeReifiedSeq`
 /// (#9930), so what arrives here is the re-readable contextualizer (or an
-/// internal caller): it steals a genuinely deferred source (`IO::Handle.lines`,
-/// pinned by `t/io-handle-lines-words-seq.t`) but never a body already
-/// `Reified`, which `@$s` must keep re-reading
-/// (`t/seq-array-context-reiterate.t`). A bare `@$s` on a deferred source is
-/// thus over-strict relative to raku (unpinned).
+/// internal caller): it reads the elements and the `Seq` keeps them, as `@$s`
+/// caches them in Rakudo.
 ///
 /// A gather stays a lazily pulled list: `for $g.list` interleaves with its
 /// body, and `(gather { loop {...} }).list[2]` answers. A not-yet-run
@@ -96,15 +93,6 @@ pub(super) fn list(
     if body.is_map_grep_source() && body.is_empty() {
         body.mark_cache_requested();
         return Some(Ok(Value::seq_list_view(body)));
-    }
-    if body.has_deferred_source() {
-        return Some(interp.take_seq_body(body).map(|(items, outcome)| {
-            if matches!(outcome, SeqTaken::Taken) {
-                Value::seq(items)
-            } else {
-                target.clone()
-            }
-        }));
     }
     Some(interp.reify_seq_body(body).map(|_| target.clone()))
 }

@@ -287,6 +287,13 @@ pub(crate) fn arith_mod_op(left: Value, right: Value) -> Result<Value, RuntimeEr
         return arith_mod(left, right);
     }
     let (l, r) = crate::runtime::coerce_numeric(left, right);
+    // `$a - $b * ($a div $b)` uses up the Failure of `div` at once.
+    if matches!(r.view(), ValueView::Int(0)) {
+        return Err(RuntimeError::numeric_divide_by_zero_full(
+            Some(l),
+            Some("div"),
+        ));
+    }
     if matches!(l.view(), ValueView::Int(_) | ValueView::BigInt(_))
         && match r.view() {
             ValueView::Rat(..) | ValueView::FatRat(..) | ValueView::BigRat(..) => true,

@@ -330,7 +330,8 @@ pub(crate) fn pure_smart_match(left: &Value, right: &Value) -> Option<bool> {
                 Some(false)
             }
         }
-        (ValueView::Int(a), ValueView::Str(b)) => Some(b.trim().parse::<f64>() == Ok(a as f64)),
+        // A `Str` compares as a string: `30 ~~ "30.0"` is False.
+        (ValueView::Int(a), ValueView::Str(b)) => Some(b.as_str() == a.to_string()),
         (ValueView::Nil, ValueView::Str(s)) => Some(s.is_empty()),
 
         // Array/List and Blob/Buf ~~ Numeric (see `positional_numeric_smart_match`).

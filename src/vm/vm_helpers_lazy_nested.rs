@@ -44,7 +44,14 @@ impl Interpreter {
                 // A plain gather nested in a collection (ADR-11678): run it so
                 // pure readers see its elements. The value itself is left to
                 // its reader (`nested`).
-                if nested && body.is_gather_source() {
+                // The same for a `Seq.new($iterator)`, unless its iterator is lazy.
+                if nested
+                    && (body.is_gather_source()
+                        || body.unpulled_iterator().is_some()
+                            && !crate::builtins::method_table::seq_touch::lazy_unpulled_iterator(
+                                self, &body,
+                            )?)
+                {
                     let body = std::sync::Arc::clone(&body);
                     self.reify_seq_body(&body)?;
                 }

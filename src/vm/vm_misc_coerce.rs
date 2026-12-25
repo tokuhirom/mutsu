@@ -10,6 +10,13 @@ impl Interpreter {
         } else {
             val
         };
+        // An unread Seq whose source knows its count (`+permutations(12)`).
+        if let ValueView::Seq(body) = val.view()
+            && let Some(count) = body.unread_known_count()
+        {
+            self.stack.push(count);
+            return Ok(());
+        }
         // ADR-0058: numifying a Seq counts its elements, so a still-deferred
         // `.map` has to run its callback first.
         self.reify_map_grep_seq(&val)?;

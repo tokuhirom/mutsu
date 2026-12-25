@@ -541,27 +541,7 @@ impl Compiler {
                 return;
             }
             TokenKind::NotAndThen => {
-                let calls_rhs = Self::andthen_rhs_is_block_literal(right);
-                self.compile_expr(left);
-                self.code.emit(OpCode::SaveTopic);
-                self.code.emit(OpCode::Dup);
-                self.code.emit(OpCode::CallDefined);
-                let jump_undef = self.code.emit(OpCode::JumpIfFalse(0));
-                self.code.emit(OpCode::RestoreTopic);
-                self.code.emit(OpCode::Pop);
-                // Skipping the RHS yields `Empty` -- an empty Slip -- exactly as
-                // the `andthen` arm above does. `Nil` here made `10 notandthen
-                // 42` a one-element list in list context instead of vanishing.
-                let empty_idx = self.code.add_constant(Value::slip(vec![]));
-                self.code.emit(OpCode::LoadConst(empty_idx));
-                let jump_end = self.code.emit(OpCode::Jump(0));
-                self.code.patch_jump(jump_undef);
-                // Like `orelse`, the undefined LHS is the RHS's topic
-                // (`Int notandthen $_.raku` is `"Int"`), and a block or
-                // Whatever-curried RHS is called with it.
-                self.compile_andthen_rhs(right, calls_rhs);
-                self.code.emit(OpCode::RestoreTopic);
-                self.code.patch_jump(jump_end);
+                self.compile_notandthen_chain(left, right);
                 return;
             }
             TokenKind::SmartMatch | TokenKind::BangTilde => {
