@@ -94,7 +94,8 @@ impl Interpreter {
             let squished = self.dispatch_squish(Value::array(source_values), args)?;
             let items = match squished.view() {
                 ValueView::Array(items, ..) => items.to_vec(),
-                ValueView::Seq(items) => items.to_vec(),
+                // With a callback the Seq squishes as it is read.
+                ValueView::Seq(items) => self.reify_seq_body(&items)?,
                 _ => vec![squished.clone()],
             };
             return Ok(self.make_supply_from_values(items, attributes));
