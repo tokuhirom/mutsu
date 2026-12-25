@@ -1575,6 +1575,7 @@ impl Interpreter {
         // The body runs under its OWN readonly context, not the consumer
         // frame's (see take_readonly_state).
         let saved_readonly = self.lexicals.take_readonly_state();
+        self.lexicals.enter_gather_readonly(list);
         // A `samewith` in the body means the routine the gather was WRITTEN in,
         // not whichever routine is forcing it now — re-push the context the
         // gather captured at creation.
@@ -1583,6 +1584,7 @@ impl Interpreter {
         // the consuming caller's unit.
         let saved_unit = list
             .origin
+            .as_ref()
             .map(|origin| std::mem::replace(&mut self.current_unit, origin.unit));
         // A bare (unqualified) call in the body resolves against
         // `current_package` at run time — restore it to the package the

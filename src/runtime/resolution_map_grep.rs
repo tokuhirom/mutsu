@@ -1354,10 +1354,8 @@ impl Interpreter {
             });
 
             // Restore original values (was done on every exit of the old loop).
-            self.leave_inline_loop_env(saved);
-            if loop_result.is_ok() {
-                self.coherence.record_eager_block_free_var_writeback(code, &data.params);
-            }
+            let written = loop_result.is_ok().then_some((&**code, &data.params[..]));
+            self.leave_inline_loop_env(saved, written);
             return loop_result;
         }
         if let Some(func) = func {
@@ -1751,20 +1749,17 @@ impl Interpreter {
             Ok(())
         });
 
-        self.leave_inline_loop_env(saved);
+        // The matcher block may mutate a captured-outer lexical (`.first({
+        // $count++; ... })` — S32-list/first-kv.t "matcher got only executed
+        // once"). Its `$count++` landed in the shared `env` during the loop,
+        // but the caller's stale `locals` slot must be refreshed on return:
+        // the free-var writes are queued for the CallMethod op to drain.
+        let written = loop_result.is_ok().then_some((&**code, &data.params[..]));
+        self.leave_inline_loop_env(saved, written);
         if let Some(matched) = matched_regex {
             self.env_mut()
                 .insert_sym(crate::symbol::wk::match_var(), matched);
             writeback_current_match_locals(self);
-        }
-        // The matcher block may mutate a captured-outer lexical (`.first({
-        // $count++; ... })` — S32-list/first-kv.t "matcher got only executed
-        // once"). Its `$count++` landed in the shared `env` during the loop,
-        // but the caller's stale `locals` slot must be refreshed on return.
-        // Queue those free-var writes for the CallMethod op to drain, exactly
-        // as `eval_grep_over_items_with_mutated` does.
-        if loop_result.is_ok() {
-            self.coherence.record_eager_block_free_var_writeback(code, &data.params);
         }
         match loop_result {
             Ok(()) => Some(Ok(found)),

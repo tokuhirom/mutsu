@@ -476,6 +476,7 @@ impl Interpreter {
                     defining_unit: self.executing_unit_sym(),
                     package: self.current_package_sym(),
                     loop_values: mode != crate::opcode::GatherMode::Seq,
+                    readonly: self.lexicals.capture_readonly_state(&compiled_code),
                 }),
                 body: shared_body,
                 env,
