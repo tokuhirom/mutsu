@@ -15,7 +15,6 @@
 //! attribute values, never a default.
 
 use super::*;
-use crate::vm::vm_method_dispatch::ATTR_ALIAS_META_PREFIX;
 
 impl Interpreter {
     /// Register the `is default(...)` of every attribute in `attrs` for a
@@ -44,7 +43,7 @@ impl Interpreter {
             .as_map()
             .keys()
             .map(|k| k.as_str())
-            .filter(|k| !k.contains('\0') && !k.starts_with(ATTR_ALIAS_META_PREFIX))
+            .filter(|k| !k.contains('\0'))
             .collect();
         for attr_name in attr_names {
             if let Some(def) =
