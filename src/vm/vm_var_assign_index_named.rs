@@ -3720,10 +3720,7 @@ impl Interpreter {
         } else if env_key.starts_with('%') {
             self.coerce_hash_var_value(None, &env_key, val, None)?
         } else {
-            let stored = Self::itemize_scalar_store(
-                &env_key,
-                crate::vm::vm_var_assign_typed::normalize_scalar_assignment_value(val),
-            );
+            let stored = Self::itemize_scalar_store(&env_key, val);
             // `PROCESS::<$x> = Nil` decays to the `Any` type object, matching
             // an ordinary untyped scalar assignment (`reset_nil_untyped_scalar`,
             // the same helper `SetLocal` uses) — see
@@ -3886,10 +3883,7 @@ impl Interpreter {
             } else if resolved_name.starts_with('%') {
                 self.coerce_hash_var_value(None, &resolved_name, val, None)?
             } else {
-                Self::itemize_scalar_store(
-                    &resolved_name,
-                    crate::vm::vm_var_assign_typed::normalize_scalar_assignment_value(val),
-                )
+                Self::itemize_scalar_store(&resolved_name, val)
             };
 
             self.check_readonly_for_modify(&resolved_name)?;
@@ -4427,12 +4421,14 @@ impl Interpreter {
         // key, so the assignment was silently dropped.) `outer_idx` is the trailing
         // `[...]` subscript; `inner_key` is the container it indexes into.
         let outer_idx = if matches!(outer_idx.view(), ValueView::Sub(_)) {
+            // (A variable a closure captured is read through its cell.)
             let root = self.place_env_get_sym(place, var_sym).map(|root| {
+                let root = root.deref_container();
                 crate::vm::vm_storage_backed_instance::storage_backed_step_target(
-                    root,
+                    &root,
                     inner_positional,
                 )
-                .unwrap_or_else(|| root.clone())
+                .unwrap_or(root)
             });
             let inner_container: Option<Value> = match root.as_ref().map(Value::view) {
                 Some(ValueView::Hash(map)) => map.get(&inner_key).cloned(),

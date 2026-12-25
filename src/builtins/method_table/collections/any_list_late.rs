@@ -22,6 +22,12 @@ const LATE_ANY: RowFlags = RowFlags::OWNER_ONLY
     .or(RowFlags::SLURPY)
     .or(RowFlags::ANY_NAMED)
     .or(RowFlags::TYPE_OBJECT_OK);
+/// [`LATE_ANY`] for a multi method whose every candidate is `Any:D:`.
+const LATE_DEFINITE: RowFlags = RowFlags::OWNER_ONLY
+    .or(RowFlags::ANY_ARGS)
+    .or(RowFlags::SLURPY)
+    .or(RowFlags::ANY_NAMED)
+    .or(RowFlags::DEFINITE_MULTI);
 /// [`LATE_ANY`] for a method that declares no named argument (`tree`): one
 /// the call passes is swallowed by the implicit `*%_`.
 const LATE_SLURPY: RowFlags = RowFlags::OWNER_ONLY
@@ -46,7 +52,13 @@ macro_rules! late {
 }
 
 pub(super) static ROWS: &[MethodRow] = &[
-    late!("Any", "toggle", 0, LATE_ANY.or(RowFlags::CONSUMES), toggle),
+    late!(
+        "Any",
+        "toggle",
+        0,
+        LATE_DEFINITE.or(RowFlags::CONSUMES),
+        toggle
+    ),
     // `tree()` is `Any.tree`'s pure row; a depth spec is the interpreter's.
     late!("Any", "tree", 1, LATE_SLURPY.or(RowFlags::CONSUMES), tree),
     late!("Mu", "is-lazy", 0, LATE, is_lazy),

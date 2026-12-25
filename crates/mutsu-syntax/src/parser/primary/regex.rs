@@ -21,6 +21,7 @@ mod scan;
 mod subst;
 mod subst_source;
 mod trans;
+mod unit_tree;
 
 // Items used by external callers inside crate::parser (comparison.rs, token_body.rs,
 // reduction.rs, ident.rs, primary/mod.rs).  Visibility matches the original regex.rs.
@@ -38,3 +39,4 @@ pub use subst_source::{
 
 // Items used by primary/mod.rs (sibling module).
 pub(super) use lit::{topic_method_call, version_lit};
+pub(in crate::parser) use unit_tree::regex_tree_in_unit;
