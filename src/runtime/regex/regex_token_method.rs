@@ -26,9 +26,6 @@ pub(crate) enum TokenWrapTerminal<'a> {
     /// The `.parse`/`.subparse` call that entered a wrapped start rule, once
     /// more without the wrap check (`methods_grammar_wrapped_start`).
     Parse(WrappedParseCall<'a>),
-    /// The match of `subject` against the code object `regex`, once more
-    /// without the wrap check (`regex_wrapped_match`).
-    Match { subject: &'a Value, regex: &'a Value },
 }
 
 /// The inner regex captures of the most recent token-method call
@@ -348,16 +345,6 @@ impl Interpreter {
             "__mutsu_token_method_wrapper_name".to_string(),
             Value::str(name.to_string()),
         );
-        if let TokenWrapTerminal::Match { subject, regex } = &terminal {
-            original_env.insert(
-                "__mutsu_token_method_wrapper_match_subject".to_string(),
-                (*subject).clone(),
-            );
-            original_env.insert(
-                "__mutsu_token_method_wrapper_match_regex".to_string(),
-                (*regex).clone(),
-            );
-        }
         if let TokenWrapTerminal::Parse((method, parse_args, cp_position)) = terminal {
             original_env.insert(
                 "__mutsu_token_method_wrapper_parse_method".to_string(),
@@ -379,6 +366,21 @@ impl Interpreter {
                 },
             );
         }
+        self.run_token_wrap_chain(pkg, name, call_args, chain, original_env)
+    }
+
+    /// Call the outermost wrapper of `chain` with `call_args`. The innermost
+    /// `callsame` reaches a synthetic terminal whose `terminal_env` says what
+    /// it runs (`call_sub_value`).
+    // Cost: O(w), w = wrappers, plus their bodies.
+    pub(super) fn run_token_wrap_chain(
+        &mut self,
+        pkg: Symbol,
+        name: &str,
+        call_args: Vec<Value>,
+        chain: &[(u64, Value)],
+        terminal_env: crate::env::Env,
+    ) -> Result<Value, RuntimeError> {
         let original = Value::make_sub(
             pkg,
             Symbol::intern(name),
@@ -386,7 +388,7 @@ impl Interpreter {
             crate::value::empty_param_defs(),
             Vec::new(),
             false,
-            original_env,
+            terminal_env,
         );
         let original_id = original
             .as_sub()

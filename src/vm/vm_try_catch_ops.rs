@@ -263,7 +263,7 @@ impl Interpreter {
                 if control_begin < end && !raised_by_own_catch {
                     self.stack.truncate(saved_depth);
                     let saved_topic = self.env().get("_").cloned();
-                    let signal_topic = Self::control_signal_topic_value(&e);
+                    let signal_topic = self.control_signal_topic(&e);
                     if let Some(topic) = signal_topic.clone() {
                         self.env_mut().insert("_".to_string(), topic);
                     }
@@ -459,7 +459,7 @@ impl Interpreter {
                         }
                         break;
                     }
-                    let signal_topic = Self::control_signal_topic_value(&pending_err);
+                    let signal_topic = self.control_signal_topic(&pending_err);
                     if let Some(topic) = signal_topic.clone() {
                         self.env_mut().insert("_".to_string(), topic);
                     }

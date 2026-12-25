@@ -236,7 +236,7 @@ impl Interpreter {
             }
             // Smart match needs the full interpreter for regex dispatch
             if op == "~~" {
-                acc = Value::truth(self.try_smart_match(&acc, rhs)?);
+                acc = self.smart_match_value(&acc, rhs)?;
                 break 'pair;
             }
             if op == "!~~" {
@@ -351,6 +351,9 @@ impl Interpreter {
                 self.reify_map_grep_seq(&lhs)?;
                 self.reify_map_grep_seq(&rhs)?;
                 acc = crate::runtime::minmax_bounds::minmax_of([&lhs, &rhs].into_iter())?;
+            } else if matches!(op, "(==)" | "≡" | "≢") {
+                let same = self.set_equality_core_values(lhs, rhs)?;
+                acc = Value::truth(same != (op == "≢"));
             } else if let Ok(value) = Self::apply_reduction_op(op, &lhs, &rhs) {
                 acc = value;
             } else {

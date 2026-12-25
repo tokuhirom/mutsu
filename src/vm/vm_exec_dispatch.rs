@@ -5732,6 +5732,7 @@ impl Interpreter {
             // -- Given/When control --
             // Cost: O(1).
             OpCode::Proceed => {
+                self.note_control_raise();
                 return Err(RuntimeError::proceed_signal());
             }
             // Cost: O(1).
@@ -5747,6 +5748,7 @@ impl Interpreter {
                 // a per-thread depth rather than an `Interpreter` field: a
                 // `whenever` callback often runs on a scheduler worker thread
                 // distinct from the one that started the react/supply.
+                self.note_control_raise();
                 if !crate::runtime::react_done_handler_depth::react_done_handler_in_scope() {
                     return Err(RuntimeError::react_done_signal());
                 }

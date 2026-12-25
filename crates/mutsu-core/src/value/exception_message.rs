@@ -443,6 +443,14 @@ pub fn shorten_assignment_ro_gist(gist: &str) -> String {
     short
 }
 
+/// The message of a control exception other than a warning, which names its
+/// kind: `<next control exception>`.
+// Cost: O(n), n = length of the class name.
+pub fn control_text(class: &str) -> Option<String> {
+    let kind = class.strip_prefix("CX::")?;
+    Some(format!("<{} control exception>", kind.to_lowercase()))
+}
+
 /// The message an `X::AdHoc` makes of its payload: `$!payload.Str`, which is
 /// empty for a type object and for `Nil` (`die Any`).
 // Cost: O(n), n = length of the text.
