@@ -13,9 +13,9 @@
 //! qualifies is a property of its bytecode, settled once per code object
 //! ([`LightClosureShape::of`]): every op must come from a short list of ops
 //! that read their operands from the stack, a local slot or the closure's
-//! upvalue array and nothing else — no by-name read or write, no call, no
-//! other declaration, no control exception, no `$_`. Such a body cannot reach the
-//! env overlay, the call frames or the caller's variables, so there is nothing
+//! upvalue array and nothing else — no by-name read or write but those below,
+//! no call, no other declaration, no control exception, no `$_`. Such a body
+//! cannot reach the env overlay, the call frames or the caller's variables, so there is nothing
 //! to install, snapshot or write back. What remains is what any value op can
 //! still reach indirectly (a user `infix:<+>`, a `.Str` on an object): such a
 //! callee runs on its own capture over the caller's env, as a callee of a
@@ -31,6 +31,13 @@
 //! (`bare_word_memo_env_free`); a `&name(...)` call reaches a captured
 //! `my &name` by upvalue; and a core type return spec (`--> Bool:D`) is
 //! checked after the body as the full entry checks it.
+//!
+//! A captured `$` variable the body ends with (`{ $x }`), whose container is
+//! handed out, or assigns (`{ $k++ }`, when its capture is the shared cell) is
+//! used by name: such a body runs in an env tier of its own over the closure's
+//! capture (`LightClosureShape::named_captures`, ADR-23784). So does one that
+//! calls a routine by name. A bare block runs light when it is called without
+//! an argument and does not mention `$_`.
 //!
 //! A `my` scalar the body declares is one more slot, when the slot is the
 //! variable's only home (`LightClosureShape::params`, ADR-23196 C0). Such a
@@ -79,7 +86,7 @@ struct LightAdmission<'a> {
 /// closure's capture ahead of the callers, as `call_compiled_closure_in_unit`
 /// does. An argument's container is looked up with static links suppressed, so
 /// the captured variables the body passes on are the frame's own entries.
-// Cost: O(s), s = captured variables passed as containers.
+// Cost: O(s), s = captured variables passed as containers or used by name.
 fn link_closure_capture(
     frame: &mut crate::env::Env,
     data: &crate::value::SubData,
@@ -87,22 +94,45 @@ fn link_closure_capture(
 ) {
     frame.set_capture_fallback(data.env.capture_view());
     frame.mark_outer_is_capture();
-    for sym in shape.sourced_captures.iter() {
+    for sym in shape
+        .sourced_captures
+        .iter()
+        .chain(shape.named_captures.iter())
+    {
         if let Some(value) = data.env.get_sym(*sym) {
             frame.insert_sym(*sym, value.clone());
         }
     }
+    // A bare block has a `$_` of its own, the enclosing one when it is called
+    // without an argument; a callee's `CALLER::<$_>` finds it there. Its `$!`
+    // is the enclosing scope's as well.
+    if shape.bare {
+        for sym in [crate::symbol::wk::topic(), crate::symbol::wk::error_var()] {
+            if let Some(value) = data.env.get_sym(sym) {
+                frame.insert_sym(sym, value.clone());
+            }
+        }
+    }
 }
 
-/// `data` and its body, when the light call can run that body.
+/// `data` and its body, when the light call can run that body for the
+/// arguments `args` as they lie on the stack.
 // Cost: O(1) after the body's first call.
 fn light_closure_of(
     data: &crate::gc::Gc<crate::value::SubData>,
+    args: &[Value],
 ) -> Option<(
     crate::gc::Gc<crate::value::SubData>,
     std::sync::Arc<CompiledCode>,
 )> {
     let cc = data.compiled_code.as_ref()?;
+    if let [arg] = args
+        && super::vm_closure_topic_twin::takes_topic(data, cc)
+        && !Interpreter::is_callsite_line_marker(arg)
+    {
+        let twin = super::vm_closure_topic_twin::topic_call_code(data, cc)?;
+        return Some((data.clone(), twin));
+    }
     cc.light_closure_shape
         .get_or_init(|| LightClosureShape::of(cc))
         .as_ref()?;
@@ -159,7 +189,7 @@ impl Interpreter {
         let ValueView::Sub(data) = self.stack.get(callee_at)?.view() else {
             return None;
         };
-        let (data, cc) = light_closure_of(&data)?;
+        let (data, cc) = light_closure_of(&data, self.stack.get(start..)?)?;
         let site = (start, callee_at);
         self.call_closure_light_at(code, data, cc, site, arg_sources_idx, compiled_fns)
     }
@@ -179,7 +209,7 @@ impl Interpreter {
         let ValueView::Sub(data) = callee.view() else {
             return None;
         };
-        let (data, cc) = light_closure_of(&data)?;
+        let (data, cc) = light_closure_of(&data, self.stack.get(start..)?)?;
         let site = (start, start);
         self.call_closure_light_at(code, data, cc, site, arg_sources_idx, compiled_fns)
     }
@@ -201,7 +231,13 @@ impl Interpreter {
         // entry: a wrapped closure runs its wrappers, a multi's dispatcher
         // value dispatches, and an assignment through the call wants the
         // container the untyped entry hands back.
-        let arity = self.stack.len() - start;
+        // A parenthesized call without arguments (`f()`) carries the
+        // callsite-line marker, which the general path strips.
+        let marked = self.stack[start..]
+            .last()
+            .is_some_and(Self::is_callsite_line_marker);
+        let end = self.stack.len() - usize::from(marked);
+        let arity = end - start;
         if self.in_lvalue_assignment
             || data.is_decl_expr_thunk
             || self.has_wrap_chain(&data)
@@ -222,7 +258,11 @@ impl Interpreter {
         // was until the call is admitted. A spread item the slip marked as a
         // named argument (a Pair) declines.
         let spread = if kinds.slip {
-            Some(SpreadArgs::of(code, arg_sources_idx, &self.stack[start..])?)
+            Some(SpreadArgs::of(
+                code,
+                arg_sources_idx,
+                &self.stack[start..end],
+            )?)
         } else {
             None
         };
@@ -233,7 +273,7 @@ impl Interpreter {
             &cc,
             shape,
             param_syms,
-            spread.as_deref().unwrap_or(&self.stack[start..]),
+            spread.as_deref().unwrap_or(&self.stack[start..end]),
             sources_any,
         )?;
         if spread.is_some()
@@ -348,6 +388,7 @@ impl Interpreter {
             || !data.assumed_positional.is_empty()
             || !data.assumed_named.is_empty()
             || args.len() != shape.params as usize
+            || (shape.bare && !(data.is_bare_block && args.is_empty()))
         {
             return None;
         }
@@ -360,11 +401,22 @@ impl Interpreter {
         }
         // The outer scope of these is not the capture alone
         // (`call_compiled_closure_in_unit`).
-        if shape.named_calls
+        if shape.uses_capture_env()
             && (cc.static_name_lookup
                 || data.env.is_activation_capture()
                 || data.env.is_eval_unit_capture())
         {
+            return None;
+        }
+        // A variable the body uses by name must be in the capture, and one it
+        // writes as the shared cell: a store to a captured value would have to
+        // be copied back.
+        if !shape.named_captures.iter().all(|sym| {
+            data.env.get_sym(*sym).is_some_and(|v| {
+                !v.is_proxy_value()
+                    && (v.is_container_ref() || !shape.written_captures.contains(sym))
+            })
+        }) {
             return None;
         }
         let upvalues = self.light_upvalues(data, cc, shape)?;
@@ -602,7 +654,7 @@ impl Interpreter {
         // One expression over the parameters and captures is left to the
         // bytecode JIT, which runs the whole body in this frame for less than
         // the tier's own entry costs.
-        let tiered = !shape.named_calls
+        let tiered = !shape.uses_capture_env()
             && (shape.declares(cc)
                 || !shape.lexical_calls.is_empty()
                 || !shape.code_var_upvalues.is_empty());
@@ -630,12 +682,12 @@ impl Interpreter {
         // declaration's by-name clears stay in, a readonly scope that journals
         // the mark it lifts, and store marks apart from the caller's.
         // So does one that calls by name, over the closure's capture.
-        let declares = shape.declares(cc) || shape.named_calls;
+        let declares = shape.declares(cc) || shape.uses_capture_env();
         let _mark_context_guard =
             declares.then(|| crate::vm::vm_call_state_guard::MarkContextGuard::new(self));
         let caller_env = declares.then(|| {
             let mut frame = crate::env::Env::scoped_child(self.env().clone());
-            if shape.named_calls {
+            if shape.uses_capture_env() {
                 link_closure_capture(&mut frame, data, shape);
             }
             std::mem::replace(self.env_mut(), frame)
@@ -645,7 +697,7 @@ impl Interpreter {
         let _pkg_guard = self.enter_closure_package(data);
         let _readonly_guard =
             declares.then(|| crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(self));
-        if shape.named_calls {
+        if shape.uses_capture_env() {
             self.lexicals
                 .reconcile_captured_readonly(data.captured_readonly.as_ref(), cc);
         }
@@ -657,7 +709,7 @@ impl Interpreter {
         let routine_base = self.routine_stack_len();
         // The frame the full entry pushes: a pointy block's carries the
         // marker `&?ROUTINE` skips, a WhateverCode's its own name.
-        let frame_name = if cc.is_pointy_block {
+        let frame_name = if cc.is_pointy_block || shape.bare {
             crate::symbol::wk::pointy_block()
         } else {
             data.name
@@ -805,6 +857,9 @@ impl Interpreter {
         name_idx: u32,
         slot: u32,
     ) -> bool {
+        if slot == u32::MAX {
+            return self.hand_out_captured_tail_scalar(code, name_idx);
+        }
         let slot = slot as usize;
         let sym = code.const_sym(name_idx);
         let Some(Some(shape)) = code.light_closure_shape.get() else {

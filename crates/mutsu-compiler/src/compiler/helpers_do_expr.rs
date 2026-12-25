@@ -316,16 +316,49 @@ impl Compiler {
         label: &Option<String>,
         is_until: bool,
     ) {
-        use crate::ast::Stmt as AStmt;
-        let inner = AStmt::While {
+        let inner = self.taking_while(cond, body, label, is_until);
+        self.compile_loop_sequence(inner, GatherMode::Loop);
+    }
+
+    /// [`Self::compile_do_while_expr`] for a loop whose parameter `decl`
+    /// declares around it.
+    // Cost: O(n), n = size of the loop.
+    pub(super) fn compile_do_pointy_while_expr(&mut self, decl: &Stmt, stmt: &Stmt) {
+        let Stmt::While {
+            cond,
+            body,
+            label,
+            is_until,
+            ..
+        } = stmt
+        else {
+            return self.compile_do_block_expr_scoped(
+                std::slice::from_ref(stmt),
+                &None,
+                crate::ast::DoBlockOrigin::Desugar,
+            );
+        };
+        let inner = self.taking_while(cond, body, label, *is_until);
+        self.compile_loop_sequence(Stmt::Block(vec![decl.clone(), inner]), GatherMode::Loop);
+    }
+
+    /// The `while` whose body hands over its value with `take`.
+    // Cost: O(n), n = size of the loop.
+    fn taking_while(
+        &self,
+        cond: &Expr,
+        body: &[Stmt],
+        label: &Option<String>,
+        is_until: bool,
+    ) -> Stmt {
+        Stmt::While {
             cond: self.value_loop_condition(cond),
             body: Self::wrap_loop_body_last_in_take(body),
             label: label.clone(),
             is_statement_modifier: false,
             is_until,
             is_bare_term: false,
-        };
-        self.compile_loop_sequence(inner, GatherMode::Loop);
+        }
     }
 
     /// Compile `do loop (...) { ... }` / `(loop { ... })` expression: lower to

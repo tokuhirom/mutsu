@@ -666,9 +666,15 @@ impl Compiler {
             if !block {
                 self.note_implicit_slurpy_reads(body);
             }
-            if params.iter().all(|p| self.placeholder_is_outer_slurpy(p)) {
+            // Without a block, the placeholders belong to the code around.
+            if !block || params.iter().all(|p| self.placeholder_is_outer_slurpy(p)) {
+                let body = if block {
+                    body.to_vec()
+                } else {
+                    crate::ast::outer_placeholders::read_outer_placeholders(body)
+                };
                 let block = Expr::AnonSub {
-                    body: body.to_vec(),
+                    body,
                     is_rw: false,
                     is_raw: false,
                     is_block: true,

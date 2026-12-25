@@ -93,8 +93,11 @@ fn spawning_more_thread_clones_does_not_copy_the_program_tables_again() {
         }
         warm = again;
     }
-    let (few_parsed, few_clones) = run(4);
+    // The cache can still gain an entry after two equal runs, and a fuller one
+    // costs a few more copies: the long run goes first, so that such a step
+    // does not look like growth with the frame count.
     let (many_parsed, many_clones) = run(24);
+    let (few_parsed, few_clones) = run(4);
     assert_eq!(few_parsed, 4, "parser did not emit one request per frame");
     assert_eq!(many_parsed, 24, "parser did not emit one request per frame");
     // Both are 0 today. The assertion is deliberately about *growth*, not about
