@@ -72,6 +72,7 @@ mod handle_read;
 mod handle_record_read;
 mod handle_read_chars;
 mod handle_seq_reader;
+mod utf16_records;
 pub(crate) mod hoist_visibility;
 mod imported_trait_dispatcher;
 pub(crate) mod incdec_rw_sub;

@@ -92,6 +92,9 @@ impl Interpreter {
                     }
                     Ok(LineOutcome::Done(line))
                 }
+                IoHandleTarget::File if super::utf16_records::is_utf16(&encoding) => {
+                    super::utf16_records::read(state, &encoding).map(LineOutcome::Done)
+                }
                 IoHandleTarget::File => {
                     // The private handle of `IO::Path.lines` / `.words` reads
                     // through its buffer; every other file handle reads the
@@ -115,12 +118,12 @@ impl Interpreter {
                     let seps = &state.line_separators;
                     let chomp = state.line_chomp;
                     let record = match state.seq_reader.as_mut() {
-                        Some(reader) => read_record_bytes(reader, seps, chomp)?,
+                        Some(reader) => read_record_bytes(reader, seps, chomp, 1)?,
                         None => {
                             let file = state.file.as_mut().ok_or_else(|| {
                                 RuntimeError::new("IO::Handle is not attached to a file")
                             })?;
-                            super::handle_record_read::read_file_record(file, seps, chomp)?
+                            super::handle_record_read::read_file_record(file, seps, chomp, 1)?
                         }
                     };
                     match record {
@@ -262,6 +265,7 @@ pub(crate) fn read_record_bytes<R: Read + ?Sized>(
     reader: &mut R,
     separators: &[Vec<u8>],
     chomp: bool,
+    unit: usize,
 ) -> Result<Option<Vec<u8>>, RuntimeError> {
     let mut buffer = Vec::new();
     let mut byte = [0u8];
@@ -275,6 +279,10 @@ pub(crate) fn read_record_bytes<R: Read + ?Sized>(
         }
         read_any = true;
         buffer.push(byte[0]);
+        // A separator ends where a code unit does (two bytes in UTF-16).
+        if !buffer.len().is_multiple_of(unit) {
+            continue;
+        }
         // Prefer the LONGEST matching separator so `"\r\n"` is treated as one
         // line ending rather than splitting at the trailing `"\n"` and leaving
         // a stray `"\r"` (when `nl-in` carries both `"\n"` and `"\r\n"`).
@@ -301,7 +309,7 @@ pub(crate) fn read_record_with_separators<R: Read + ?Sized>(
     separators: &[Vec<u8>],
     chomp: bool,
 ) -> Result<Option<String>, RuntimeError> {
-    match read_record_bytes(reader, separators, chomp)? {
+    match read_record_bytes(reader, separators, chomp, 1)? {
         Some(buffer) => utf8_record_text(buffer).map(Some),
         None => Ok(None),
     }

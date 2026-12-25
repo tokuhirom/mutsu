@@ -49,6 +49,8 @@ pub struct OpScanIndex {
     block_facts: FxHashMap<usize, BlockRangeFacts>,
     /// `slot` -> the ip of its FIRST declaring op (`SetLocalDecl`).
     first_decl_ip: FxHashMap<usize, usize>,
+    /// Every `BlockOnceExpr` op as `(its ip, its slot)`, ascending.
+    block_onces: Box<[(usize, u32)]>,
     /// Every `ForLoop` op as `(its ip, body_end)`: the body is `ip + 1 ..
     /// body_end`, a scope of its own that ends with the loop.
     for_loop_bodies: Box<[(usize, usize)]>,
@@ -150,9 +152,11 @@ impl OpScanIndex {
         let mut block_facts: FxHashMap<usize, BlockRangeFacts> = FxHashMap::default();
         let mut first_decl_ip: FxHashMap<usize, usize> = FxHashMap::default();
         let mut for_loop_bodies: Vec<(usize, usize)> = Vec::new();
+        let mut block_onces: Vec<(usize, u32)> = Vec::new();
         for (ip, op) in code.ops.iter().enumerate() {
             match op {
                 OpCode::ForLoop(spec) => for_loop_bodies.push((ip, spec.body_end as usize)),
+                OpCode::BlockOnceExpr { slot, .. } => block_onces.push((ip, *slot)),
                 OpCode::SetLocalDecl { slot, .. } => {
                     first_decl_ip.entry(*slot as usize).or_insert(ip);
                 }
@@ -213,6 +217,7 @@ impl OpScanIndex {
             duplicate_label,
             state_key_by_slot,
             state_inits_by_ip: state_inits_by_ip.into_boxed_slice(),
+            block_onces: block_onces.into_boxed_slice(),
             state_init_ips: state_init_ips
                 .into_iter()
                 .map(Vec::into_boxed_slice)
@@ -379,6 +384,37 @@ impl CompiledCode {
                 f(i as usize);
             }
         }
+    }
+
+    /// The slots of the `once` sites (`BlockOnceExpr`) in `[start, end)`.
+    // Cost: O(log s + m), s = such sites of the chunk, m = those in the range;
+    // O(1) in a chunk without a `once`.
+    pub fn for_each_block_once_in_range(&self, start: usize, end: usize, mut f: impl FnMut(u32)) {
+        if !self.has_once {
+            return;
+        }
+        if let Some(idx) = self.op_scan_index() {
+            let sites = &idx.block_onces;
+            let lo = sites.partition_point(|&(ip, _)| ip < start);
+            sites[lo..]
+                .iter()
+                .take_while(|&&(ip, _)| ip < end)
+                .for_each(|&(_, slot)| f(slot));
+            return;
+        }
+        for op in &self.ops[start.min(self.ops.len())..end.min(self.ops.len())] {
+            if let OpCode::BlockOnceExpr { slot, .. } = op {
+                f(*slot);
+            }
+        }
+    }
+
+    /// Whether entering a block of this chunk may have a `state` variable or a
+    /// `once` to start afresh.
+    // Cost: O(1).
+    #[inline]
+    pub fn has_block_state(&self) -> bool {
+        !self.state_locals.is_empty() || self.has_once
     }
 
     /// Whether the `i`-th `state_locals` entry has a `StateVarInit` op in

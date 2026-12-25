@@ -176,10 +176,15 @@ impl Interpreter {
                         Step::StopIn { pc, drain } => (pc, drain),
                         _ => (pc, true),
                     };
+                    // (The body ops a call that ran covers.)
+                    let width = match spec.ops.get(at) {
+                        Some(SOp::CallImport { .. }) => 2,
+                        _ => 1,
+                    };
                     let ip = spec
                         .src_ip
                         .get(at)
-                        .map_or(0, |at| usize::from(*at) + usize::from(drain));
+                        .map_or(0, |at| usize::from(*at) + if drain { width } else { 0 });
                     return RunEnd::Stop(self.spec_resume(
                         run,
                         ip,
@@ -191,10 +196,13 @@ impl Interpreter {
                 None => {
                     if super::vm_spec_tier::spec_tier_why() {
                         eprintln!(
-                            "[mutsu spec-tier] stopped at op {pc} of {}{:?}: {:?}",
+                            "[mutsu spec-tier] stopped at op {pc} of {}{:?}: {:?} for {:?}",
                             run.target.owner,
                             run.target.def.params,
-                            spec.ops.get(pc)
+                            spec.ops.get(pc),
+                            spec.src_ip
+                                .get(pc)
+                                .and_then(|at| run.body.ops.get(usize::from(*at)))
                         );
                     }
                     break;
@@ -868,6 +876,9 @@ impl Interpreter {
             }
             SOp::CallSub { at, arity } => {
                 return self.spec_call_sub(run, (at, arity), stack, stores, effected);
+            }
+            SOp::CallImport { at, arity } => {
+                return self.spec_call_import(run, (at, arity), stack, stores, effected);
             }
             SOp::CallPure { at, arity } => {
                 let v = self.spec_call_pure(run, at, stack.top(usize::from(arity))?)?;

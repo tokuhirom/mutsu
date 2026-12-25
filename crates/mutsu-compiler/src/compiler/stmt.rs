@@ -3110,6 +3110,7 @@ impl Compiler {
                     self.compile_condition_expr(cond);
                 }
                 self.code.patch_while_cond_end(loop_idx);
+                let body_start = self.code.ops.len();
                 if own_block {
                     self.compile_loop_body_block(&loop_body);
                 } else {
@@ -3143,6 +3144,9 @@ impl Compiler {
                     self.compile_scope_restored_loop_body(&loop_body, body, *is_statement_modifier);
                 }
                 self.code.patch_loop_end(loop_idx);
+                if !*is_statement_modifier || Self::loop_body_is_sole_block(&loop_body) {
+                    self.scope_once_sites(body_start);
+                }
                 if let Some(outer) = outer_args {
                     self.end_own_args(outer);
                 }
@@ -3273,6 +3277,7 @@ impl Compiler {
                     self.code.emit(OpCode::LoadTrue);
                 }
                 self.code.patch_cstyle_cond_end(loop_idx);
+                let body_start = self.code.ops.len();
                 // Compile body. A sole `{ ... }` here is a nested bare block
                 // (C-style `loop` has no statement-modifier form), so its
                 // `state` restarts per iteration — no reset suppression.
@@ -3288,6 +3293,7 @@ impl Compiler {
                     self.compile_scope_restored_loop_body(&loop_body, body, false);
                 }
                 self.code.patch_cstyle_step_start(loop_idx);
+                self.scope_once_sites(body_start);
                 // Compile step (if any)
                 if let Some(step_expr) = step {
                     self.compile_expr(step_expr);

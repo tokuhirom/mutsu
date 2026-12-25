@@ -84,10 +84,16 @@ fn dispatcher_slot(ptr: *const SubData) -> usize {
     ((ptr as usize as u64 >> 4).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 58) as usize
 }
 
-fn entry_slot(ptr: *const SubData, arg_keys: &[Symbol]) -> usize {
-    let mut h = ptr as usize as u64 >> 4;
-    for key in arg_keys {
-        h = (h.rotate_left(5) ^ u64::from(key.id())).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+/// The slot of a call. The scope is part of it: two packages calling one
+/// imported family in turn would otherwise evict each other on every call.
+// Cost: O(a), a = argument keys.
+fn entry_slot(ptr: *const SubData, scope: ImportedMultiScope, arg_keys: &[Symbol]) -> usize {
+    let mix = |h: u64, key: Symbol| {
+        (h.rotate_left(5) ^ u64::from(key.id())).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+    };
+    let mut h = mix(mix(ptr as usize as u64 >> 4, scope.package), scope.unit);
+    for &key in arg_keys {
+        h = mix(h, key);
     }
     (h >> 58) as usize
 }
@@ -162,7 +168,7 @@ impl ImportedMultiCache {
         arg_keys: &[Symbol],
     ) -> Option<Arc<BareMultiPlan>> {
         let ptr = Gc::as_ptr(dispatcher);
-        let entry = self.entries.get(entry_slot(ptr, arg_keys))?.as_ref()?;
+        let entry = self.entries.get(entry_slot(ptr, scope, arg_keys))?.as_ref()?;
         if entry.key.dispatcher.as_ptr() != ptr
             || entry.key.world != world
             || entry.key.scope != scope
@@ -180,7 +186,7 @@ impl ImportedMultiCache {
             self.entries.resize_with(SLOTS, || None);
         }
         self.recorded = true;
-        let slot = entry_slot(key.dispatcher.as_ptr(), &key.arg_keys);
+        let slot = entry_slot(key.dispatcher.as_ptr(), key.scope, &key.arg_keys);
         self.entries[slot] = Some(Entry {
             key,
             plan: Arc::downgrade(plan),
@@ -302,6 +308,23 @@ mod tests {
             ..scope()
         };
         assert_eq!(cache.family_name(&d, world(1), elsewhere), None);
+    }
+
+    #[test]
+    fn callers_in_different_packages_do_not_share_a_slot() {
+        let num = [Symbol::intern("Num"), Symbol::intern("Num")];
+        let d = dispatcher(Value::int(1));
+        let slots: std::collections::HashSet<usize> = ["A", "B", "C", "D", "E", "F", "G", "H"]
+            .iter()
+            .map(|package| {
+                let from = ImportedMultiScope {
+                    package: Symbol::intern(package),
+                    ..scope()
+                };
+                entry_slot(Gc::as_ptr(&d), from, &num)
+            })
+            .collect();
+        assert!(slots.len() > 1, "the calling package picks the slot");
     }
 
     #[test]

@@ -614,7 +614,7 @@ impl Interpreter {
                     }
                 }
             }
-        } else if !code.state_locals.is_empty() {
+        } else if code.has_block_state() {
             // Fresh entry to the loop statement: state variables declared in
             // the condition or body re-initialize (fresh block clone per
             // statement execution — see `reset_state_locals_in_range`).

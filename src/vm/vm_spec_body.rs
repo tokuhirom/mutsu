@@ -211,6 +211,19 @@ impl SpecBody {
                     tries.push(region);
                     SOp::Try(u8::try_from(tries.len() - 1).ok()?)
                 }
+                // `do { ... }` in value position: as a `try` that catches
+                // nothing.
+                OpCode::DoBlockExpr { .. }
+                    if !in_given
+                        && open_loop.is_none()
+                        && !target.closure
+                        && let Some(region) = super::vm_spec_do::do_shape(body, i, depth)
+                        && !at_target.iter().any(|(t, _)| *t > i && *t < region.end) =>
+                {
+                    max_depth = max_depth.max(depth + 1);
+                    tries.push(region);
+                    SOp::Try(u8::try_from(tries.len() - 1).ok()?)
+                }
                 // `$!`: `Nil` until a `try` of the body sets it.
                 OpCode::GetGlobal(name, _)
                     if !target.closure
@@ -876,7 +889,12 @@ impl SpecBody {
                 }
                 _ if let Some(s) = guard_op(body, op, i) => s,
                 _ if let Some(s) = action_op(body, op, (i, match_param)) => s,
-                _ if let Some(s) = super::vm_spec_sub_call::sub_call_op(body, i) => s,
+                _ if let Some(s) = super::vm_spec_sub_call::sub_call_op(body, i) => {
+                    if matches!(s, SOp::CallImport { .. }) {
+                        width = 2;
+                    }
+                    s
+                }
                 _ if let Some(s) = nested_op(body, i, &frees) => s,
                 // `make`'s argument marker: `make` binds its argument raw,
                 // and the value is all a compiled `Make` takes.
@@ -978,7 +996,7 @@ impl SpecBody {
             given.place(&start_of);
         }
         // The blocks of `maps` would read `$!` by name.
-        if !tries.is_empty() && !maps.is_empty() {
+        if tries.iter().any(|t| t.catches()) && !maps.is_empty() {
             return None;
         }
         for region in &mut tries {

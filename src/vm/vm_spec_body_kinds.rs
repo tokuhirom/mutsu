@@ -112,6 +112,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::Call { .. }
         | SOp::CallValue { .. }
         | SOp::CallSub { .. }
+        | SOp::CallImport { .. }
         | SOp::WhileStart(_)
         | SOp::WhileTest(_)
         | SOp::CallAttrCode { .. }
@@ -166,6 +167,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::Call { .. }
             | SOp::CallValue { .. }
             | SOp::CallSub { .. }
+            | SOp::CallImport { .. }
             | SOp::CallPure { .. }
             | SOp::ValueArg(_)
             | SOp::WhileStart(_)
