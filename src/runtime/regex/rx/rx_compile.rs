@@ -621,6 +621,19 @@ impl Compiler {
                 self.ops.push(RxOp::Code(i));
                 self.has_code = true;
             }
+            RegexAtom::VarDecl { code } if super::rx_temporize::is_temporizing(code) => {
+                // `:temp $x = 5;` is a statement about an outer variable, which
+                // it writes as a code block does.
+                let i = self.push_atom(&RegexAtom::CodeAssertion {
+                    code: code.clone(),
+                    negated: false,
+                    is_assertion: false,
+                    body: None,
+                    code_cache_id: 0,
+                });
+                self.ops.push(RxOp::Temporize(i));
+                self.has_code = true;
+            }
             RegexAtom::VarDecl { .. } => {
                 let i = self.push_atom(&token.atom);
                 self.ops.push(RxOp::VarDecl(i));

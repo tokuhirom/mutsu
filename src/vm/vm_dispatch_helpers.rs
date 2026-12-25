@@ -293,6 +293,12 @@ impl Interpreter {
         {
             return Ok(failure);
         }
+        // A `Seq` operand is its element count, which a `.map` that has not
+        // run yet does not know (`[+] 1, @a.map(...)`).
+        if Interpreter::reduction_op_is_numeric(normalized_op) {
+            self.reify_map_grep_seq(left)?;
+            self.reify_map_grep_seq(right)?;
+        }
         // A reduction or meta-op reaches the pure arithmetic table without
         // passing through the plain infix opcode's strict operand bridge.
         // Values without a Numeric candidate (Pair, Code and Whatever) must fail
@@ -365,6 +371,8 @@ impl Interpreter {
         let value = value.into_deref();
         // A plain gather numifies to its element count (ADR-11678).
         self.reify_gather_seq(&value)?;
+        // A `.map`/`.grep` that has not run yet numifies to its element count too.
+        self.reify_map_grep_seq(&value)?;
         // Slice F (compiled-method redispatch coherence): a user `Numeric`/`Bridge`
         // method run by this internal coercion can mutate a captured-outer caller
         // lexical (`my $c; method Numeric { $c++; ... }`). `call_compiled_method`
@@ -1001,7 +1009,11 @@ impl Interpreter {
         args: Vec<Value>,
         compiled_fns: Option<&CompiledFns>,
     ) -> Result<Value, RuntimeError> {
-        self.vm_call_on_value_at(target, args, compiled_fns, TopicArgSite::default())
+        let site = TopicArgSite {
+            bare_slurpy: std::mem::take(&mut self.dispatch.value_call_bare_args),
+            ..TopicArgSite::default()
+        };
+        self.vm_call_on_value_at(target, args, compiled_fns, site)
     }
 
     /// [`Self::vm_call_on_value`] from a value-call site that knows what its
@@ -1062,7 +1074,7 @@ impl Interpreter {
                 .contains_key_sym(crate::symbol::well_known::multi_dispatch_candidates())
             && self.has_wrap_chain(data)
         {
-            return self.call_sub_value(target, args);
+            return self.with_bare_call(site.bare_slurpy, |vm| vm.call_sub_value(target, args));
         }
         if let Some(data) = target.as_sub()
             && data
@@ -1120,7 +1132,7 @@ impl Interpreter {
                     return Err(e);
                 }
             }
-            return self.call_sub_value(target, args);
+            return self.with_bare_call(site.bare_slurpy, |vm| vm.call_sub_value(target, args));
         }
 
         // A WalkList is invoked (`$x.WALK(...)()`) by calling each candidate on
@@ -1141,7 +1153,7 @@ impl Interpreter {
         if let Some(data) = target.as_sub()
             && self.has_wrap_chain(data)
         {
-            return self.call_sub_value(target, args);
+            return self.with_bare_call(site.bare_slurpy, |vm| vm.call_sub_value(target, args));
         }
 
         // Multi-method dispatcher Sub (`^find_method`/`.can` on a multi):
@@ -1296,6 +1308,10 @@ impl Interpreter {
             ..
         } = target.view()
         {
+            // A wrapped core routine runs its chain, as a call by name does.
+            if !is_regex && let Some(wrapped) = self.wrapped_core_routine(package, name) {
+                return self.call_sub_value(wrapped, args);
+            }
             // A plain builtin operator on two operands (#15847).
             if !is_regex
                 && let Some(result) = self.try_plain_infix_routine_value(package, name, &args)

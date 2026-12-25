@@ -87,6 +87,7 @@ mod readonly_set;
 mod refused_parents;
 pub(crate) mod role_ancestor_rules;
 pub(crate) mod role_body_direct_decls;
+mod role_concretizations;
 mod rw_writeback_slots;
 pub(crate) mod setting_subs;
 mod shadowed_body_lexicals;

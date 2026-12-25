@@ -101,6 +101,7 @@ impl Interpreter {
     /// `bare` asks for bare elements (#23118): the call passes only bare
     /// values, and the body may observe it (`ParamDef::elems_exposed`).
     pub(crate) fn bind_array_slurpy(&mut self, args: &[Value], bare: bool) -> Value {
+        let bare = bare && crate::runtime::callback_containers::all_bare_scalars(args);
         let mut items = Vec::with_capacity(args.len());
         for arg in args {
             let arg = arg.unwrap_varref();

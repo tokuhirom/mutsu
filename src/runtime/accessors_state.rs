@@ -358,13 +358,21 @@ impl Interpreter {
         // reaches; a lexical `&name` binding only when nothing is registered
         // (`my &f = ...`, a code parameter). A closure clone of a scope
         // routine registers on each entry with a cell of its own.
-        if let Some(kept) = self.dispatch.wraps.read().handle_routines.get(name)
-            && let ValueView::Sub(data) = Self::unwrap_callable_mixin(kept.clone()).view()
-            && data.routine_cell.has_wrappers()
-        {
-            return Some(kept.clone());
+        let kept = self.dispatch.wraps.read().handle_routines.get(name).cloned();
+        let kept = kept.filter(|kept| {
+            matches!(Self::unwrap_callable_mixin(kept.clone()).view(),
+                ValueView::Sub(data) if data.routine_cell.has_wrappers())
+        });
+        // A routine of the program that hides a wrapped core one is another
+        // routine.
+        if kept.is_some() && !Self::is_builtin_function(name) {
+            return kept;
         }
-        if let Some(def) = resolve(self) {
+        let def = resolve(self);
+        if kept.is_some() && (def.is_none() || self.has_multi_candidates_unindexed(name)) {
+            return kept;
+        }
+        if let Some(def) = def {
             return def
                 .routine_cell()
                 .has_wrappers()
@@ -396,6 +404,24 @@ impl Interpreter {
 
 
 
+
+    /// The wrapped form of the core routine a `Routine` value of `package`
+    /// and `name` stands for, if a program wrapped it. A core routine has no
+    /// registration of its own, so its chain is kept by name.
+    // Cost: O(1), a filter probe and one table probe once anything is wrapped.
+    pub(crate) fn wrapped_core_routine(&self, package: Symbol, name: Symbol) -> Option<Value> {
+        if !crate::value::RoutineCell::any_wrapped()
+            || !crate::qualified::is_global_package(package)
+        {
+            return None;
+        }
+        let wraps = self.dispatch.wraps.read();
+        let kept = wraps.handle_routines.get(name.as_str())?;
+        match Self::unwrap_callable_mixin(kept.clone()).view() {
+            ValueView::Sub(data) if data.routine_cell.has_wrappers() => Some(kept.clone()),
+            _ => None,
+        }
+    }
 
     /// Whether the routine a call spelled `name` reaches currently carries a
     /// wrapper.

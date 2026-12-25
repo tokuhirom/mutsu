@@ -368,6 +368,8 @@ impl Interpreter {
         {
             return Err(err);
         }
+        // `List() $x` given a `.map` that has not run yet reads its elements.
+        self.reify_map_grep_seq(&value)?;
         let result = coerce_value(target, value.clone());
         // If the coercion returned a Failure, propagate it directly
         if is_failure_value(&result) {

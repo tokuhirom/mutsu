@@ -402,7 +402,7 @@ impl Interpreter {
                 // A deferred inner `.map` Seq (an outer map's block returned
                 // `(3,4).map({...})`) has not run its callback yet; its `.Str`
                 // runs it, where `to_str_context` would read the empty seed.
-                || matches!(v.view(), ValueView::Seq(s) if s.awaits_vm_reify())
+                || v.seq_body_of().is_some_and(|body| body.awaits_vm_reify())
             {
                 let s = match self.call_method_with_values(v.clone(), "Str", vec![]) {
                     Ok(s) => s,

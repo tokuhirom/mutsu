@@ -353,7 +353,13 @@ impl Interpreter {
         declared_params: Option<&[crate::ast::ParamDef]>,
     ) -> Value {
         let mut attrs = std::collections::HashMap::new();
-        attrs.insert("name".to_string(), Value::str(name.to_string()));
+        // A body's `my regex g` is filed as `&g`; its routine is named `g`.
+        let routine_name = if is_regex {
+            name.strip_prefix('&').unwrap_or(name)
+        } else {
+            name
+        };
+        attrs.insert("name".to_string(), Value::str(routine_name.to_string()));
         attrs.insert("is_dispatcher".to_string(), Value::FALSE);
         attrs.insert("multi".to_string(), Value::FALSE);
         // A native method (or a grammar token) has a body, not a `...` stub.
