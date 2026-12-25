@@ -328,9 +328,7 @@ impl Compiler {
     // Cost: as compiling the body.
     pub(super) fn compile_modifier_body_value(&mut self, stmts: &[Stmt]) {
         if let [Stmt::Expr(expr)] = stmts {
-            if std::mem::take(&mut self.rw_tail_branch)
-                && self.return_rw_container_name(expr).is_some()
-            {
+            if std::mem::take(&mut self.rw_tail_branch) && self.names_tail_container(expr) {
                 self.compile_return_rw_arg(expr);
                 return;
             }
@@ -397,9 +395,7 @@ impl Compiler {
                 let stmt = self.strip_tail_labels(stmt);
                 match stmt {
                     // `$x := do { my $q = 5; $q }` binds `$q`'s own container.
-                    Stmt::Expr(expr)
-                        if rw_branch && self.return_rw_container_name(expr).is_some() =>
-                    {
+                    Stmt::Expr(expr) if rw_branch && self.names_tail_container(expr) => {
                         self.compile_return_rw_arg(expr);
                         self.pop_dynamic_scope_lexical(saved);
                         return;
