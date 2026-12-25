@@ -1067,6 +1067,9 @@ impl Interpreter {
         // A plain `gather` index (`@a[gather { take 1; take 2 }]`) holds only an
         // empty seed until it is pulled (ADR-11678): run it the same way.
         self.reify_gather_seq(&index)?;
+        if is_positional && matches!(index.view(), ValueView::Seq(_)) {
+            index = self.object_subscript(index)?;
+        }
         // A Range with an endpoint object doing `Real` lists through the
         // object's `.Bridge`, as the subscripted target (`(^$obj)[1]`) and as
         // a slice index (`@a[^$obj]`) (#20925).
@@ -1369,25 +1372,6 @@ impl Interpreter {
         {
             index = Value::int(i64::from(b));
         }
-        // An object used as a positional subscript coerces via its `.Int`
-        // method. This includes native Cool objects such as Match as well as
-        // user-defined Int methods. Associative keys retain the object itself.
-        // Slice F: this op-level redispatch has no surrounding
-        // CallMethod op, so drain the captured-outer writeback (`my $i; method Int
-        // { $i++; ... }`) into the caller's slot via `current_code` +
-        // `reconcile_caller_after_internal_dispatch` (retain-on-miss).
-        if matches!(index.view(), ValueView::Instance { .. })
-            && is_positional
-            && matches!(
-                target.view(),
-                ValueView::Array(..) | ValueView::Seq(_) | ValueView::Slip(_)
-            )
-        {
-            let caller_code = self.current_code;
-            let coerced = self.try_compiled_method_or_interpret(index.clone(), "Int", vec![]);
-            self.reconcile_caller_after_internal_dispatch(caller_code);
-            index = coerced?;
-        }
         // If target is a Failure, propagate it (// will catch it as undefined)
         if crate::value::failure_class::is_failure_value(&target) {
             self.stack.push(target);
@@ -1402,7 +1386,10 @@ impl Interpreter {
         // See todo/deep/user-postcircumfix-index-not-dispatched-for-instances.md.
         if matches!(
             target.view(),
-            ValueView::Instance { .. } | ValueView::Mixin(..) | ValueView::Array(..)
+            ValueView::Instance { .. }
+                | ValueView::Mixin(..)
+                | ValueView::Array(..)
+                | ValueView::Hash(_)
         ) && !core_subscript_call
             // A typed array can carry a user-defined postcircumfix overload
             // (`DataSlice @rows, Whatever`) that turns `rows[*]` into a new
@@ -1463,6 +1450,16 @@ impl Interpreter {
                 self.stack.push(result);
                 return Ok(());
             }
+        }
+        // An object used as a positional subscript is its `Int`, in a program
+        // whose own `postcircumfix:<[ ]>` was asked first just above.
+        if is_positional
+            && matches!(
+                target.view(),
+                ValueView::Array(..) | ValueView::Seq(_) | ValueView::Slip(_)
+            )
+        {
+            index = self.object_subscript(index)?;
         }
         // A key subscript of a value with no keys fails, whatever the key
         // (`vm_keyless_subscript`): it never addresses an element.

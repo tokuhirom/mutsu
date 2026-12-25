@@ -1873,6 +1873,7 @@ impl Interpreter {
                 let mut dim = self.itemized_as_single_subscript(dim, is_positional)?;
                 if is_positional {
                     dim = self.complex_subscript(dim)?;
+                    dim = self.object_subscript(dim)?;
                 }
                 // One index, but the subscript is still a slice.
                 Ok(if itemized {
