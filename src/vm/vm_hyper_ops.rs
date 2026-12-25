@@ -61,6 +61,7 @@ impl Interpreter {
                 return Err(RuntimeError::typed("X::Assignment::RO", attrs));
             }
         }
+        self.refuse_untranslatable(&target)?;
         let text = self.subst_subject(&target)?;
 
         let translated = crate::builtins::transliterate::transliterate(

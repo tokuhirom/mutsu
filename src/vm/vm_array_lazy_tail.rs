@@ -336,6 +336,7 @@ impl Interpreter {
             "push" => Some("push to"),
             "pop" => Some("pop from"),
             "append" => Some("append to"),
+            "List" => Some(".List"),
             _ => None,
         };
         if let Some(action) = action {

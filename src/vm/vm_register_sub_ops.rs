@@ -1606,7 +1606,13 @@ impl Interpreter {
         if plan.is_export {
             self.export_token_decl(&name, &plan.export_tags, false);
         }
-        Ok(())
+        self.apply_regex_is_traits(crate::runtime::regex_traits::TraitedRegex {
+            name: &name,
+            param_defs: &plan.param_defs,
+            body: &plan.raw_body,
+            source_line: plan.source_line,
+            traits: &plan.custom_traits,
+        })
     }
 
     /// `token foo is export` installs a Regex under `&foo`, exactly like a

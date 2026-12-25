@@ -289,9 +289,7 @@ pub fn what_type_name(val: &Value) -> String {
         // routine a `Sub`: the same classification `.^name` reports.
         ValueView::Sub(_) => crate::value::type_name::value_type_name(val).to_string(),
         ValueView::WeakSub(_) => crate::value::type_name::value_type_name(val).to_string(),
-        ValueView::Routine { name, .. } => {
-            crate::value::type_name::routine_type_name(name).to_string()
-        }
+        ValueView::Routine { .. } => crate::value::type_name::value_type_name(val).to_string(),
         ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) => "Regex".to_string(),
         ValueView::Junction { .. } => "Junction".to_string(),
         ValueView::Slip(_) => "Slip".to_string(),
