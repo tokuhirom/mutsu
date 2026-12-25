@@ -111,7 +111,7 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::GetShadowableTerm { .. }
             | OpCode::GetTypeCapture(_)
             | OpCode::VarHasContainer(_)
-            | OpCode::GetCaptureVar(_)
+            | OpCode::GetCaptureVar(..)
             | OpCode::GetCodeVar(_)
             | OpCode::GetCodeVarLocal { .. }
             | OpCode::GetSelfOrNoSelf(_)

@@ -935,7 +935,9 @@ impl Interpreter {
             && let Some(bound_val) = self.type_name_binding(constraint)
             && let ValueView::Package(bound) = bound_val.view()
             && bound.as_str() != constraint
-            && crate::qualified::unqualified_part(bound).as_str() == constraint
+            // A lexical type's storage name is its name and a NUL-led mark.
+            && crate::qualified::unqualified_part(bound)
+                .with_str(|short| short.split('\u{0}').next() == Some(constraint))
             && self.has_type(bound.as_str())
         {
             return self.type_matches_value_why_core(bound.as_str(), value, why);
@@ -2900,9 +2902,15 @@ impl Interpreter {
             return false;
         }
         let name = constraint.strip_suffix(":D").unwrap_or(constraint);
+        // A block's `my subset` is bound to its storage name where it is in
+        // scope (#24157).
+        let bound = self.env.get(name).and_then(|value| match value.view() {
+            ValueView::Package(storage) if storage.as_str() != name => Some(storage),
+            _ => None,
+        });
         self.types.registry()
             .subsets
-            .get(name)
+            .get(bound.map_or(name, |storage| storage.as_str()))
             .is_some_and(|def| def.decl_unit == self.current_unit)
     }
 }

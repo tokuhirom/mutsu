@@ -336,6 +336,12 @@ impl Compiler {
         chunk_compiler
             .enclosing_sigilless
             .extend(self.enclosing_sigilless.iter().cloned());
+        // The expression has no line marker of its own: it runs on the line of
+        // the routine's declaration, as in rakudo (#24260).
+        chunk_compiler.last_source_line = self.last_source_line;
+        if let Some(line) = self.last_source_line {
+            chunk_compiler.code.set_emit_line(line);
+        }
         let (code, fns) = chunk_compiler.compile(body);
         crate::opcode::CompiledDeclExpr {
             code: std::sync::Arc::new(code),

@@ -148,6 +148,9 @@ ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) =
                     // that row's list of values, as any iterable row is.
                     data_items
                         .into_iter()
+                        // An element that a reference was taken to (`$l[*]`,
+                        // `my $x := @a[0]`) is a cell.
+                        .map(Value::into_deref)
                         .map(|item| match item.view() {
                             ValueView::Scalar(inner)
                                 if inner.is_range()

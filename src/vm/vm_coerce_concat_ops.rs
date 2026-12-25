@@ -300,7 +300,10 @@ impl Interpreter {
             }
             // A `Seq` or `Range` subclass slips the elements of the value it
             // carries (its inherited `list`).
+            // A `Supply` slips what it delivers (`Any.Slip` is
+            // `self.list.Slip`), which waits for its end.
             if (self.has_user_method(&cn, "list")
+                || matches!(cn.as_str(), "Supply")
                 || crate::builtins::native_base::has_iterable_payload(&val)
                 || crate::builtins::native_base::quanthash_payload(&val).is_some())
                 && !self.has_user_method(&cn, "Slip")
@@ -312,6 +315,10 @@ impl Interpreter {
                     return self.exec_make_slip_op();
                 }
             }
+        }
+        if let ValueView::Channel(channel) = val.view() {
+            self.stack.push(Self::channel_list(&channel));
+            return self.exec_make_slip_op();
         }
         // A `Stash` is a `Map` of its symbols, so `|$pkg.WHO` slips the
         // symbol pairs exactly as `|%h` does (UML::Translators builds

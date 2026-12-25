@@ -80,6 +80,11 @@ impl Interpreter {
         let end = code.ops.len() - usize::from(matches!(code.ops.last(), Some(OpCode::SetTopic)));
         let depth = self.stack.len();
         let caller_code = self.current_code;
+        // On the declaration's line, as `eval_param_chunk` (#24260).
+        let call_line = self.cur_source_line;
+        if let Some(line) = code.line_at(0) {
+            self.cur_source_line = line;
+        }
         let polls = crate::vm::vm_poll::DispatchPolls::enter(code);
         let ran = crate::env::with_static_links_honoured(|| {
             let mut ip = 0;
@@ -100,6 +105,7 @@ impl Interpreter {
             Ok(())
         });
         self.current_code = caller_code;
+        self.cur_source_line = call_line;
         let value = if self.stack.len() > depth {
             self.stack.pop()
         } else {

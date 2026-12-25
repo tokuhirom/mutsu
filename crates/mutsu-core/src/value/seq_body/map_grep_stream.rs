@@ -152,7 +152,7 @@ impl SeqBody {
         use crate::value::{ListGen, PureCursor};
         match self.take_array_values_source()? {
             SeqSource::Pure(PureCursor::List(ListGen::Positional { array, cells, .. })) => {
-                Some((array, cells))
+                Some((array.deitemize_element(), cells))
             }
             _ => None,
         }

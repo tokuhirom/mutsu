@@ -5,7 +5,6 @@ use crate::builtins::method_table::native_array_result::is_native_array;
 use crate::value::ValueMap;
 use crate::value::ValueView;
 use crate::value::signature::{extract_sig_info, signature_smartmatch_with};
-use crate::core_ext::RegexCapturesRegexSpanFinishExt;
 
 /// One lexical a regex closure installed for the duration of a match: the
 /// binding it shadowed (`None` = the name was unbound) and the value it put
@@ -788,7 +787,6 @@ impl Interpreter {
                         .or_else(|| self.extract_token_regex_value(name.as_str()))
                 });
                 if let Some(regex) = captured {
-                    let text = self.regex_match_text(left);
                     // Push routine frame so &?ROUTINE resolves inside code blocks
                     let invocation_id = self.async_state.take_invocation_id();
                     let frame = super::super::RoutineFrame {
@@ -821,51 +819,10 @@ impl Interpreter {
                     // the duration of the match so the embedded code sees it
                     // instead of whatever is live at the match site.
                     let closure_scope = self.install_regex_closure_scope(&regex);
-                    if let Some(mut captures) = self.regex_match_with_captures_value(&regex, &text)
-                    {
-                        self.reset_capture_env_vars();
-                        // Set positional captures before executing code blocks
-                        for (i, v) in captures.positional.iter().enumerate() {
-                            self.env
-                                .insert(i.to_string(), Value::str(captures.slot_text(v)));
-                        }
-                        // Reduce-time inline actions (children first).
-                        let starget = captures.target_or_new(&text);
-                        self.reduce_regex_captures_made(&mut captures, Some(&starget));
-                        let match_obj = Value::make_match_object_full(
-                            captures.from as i64,
-                            captures.to as i64,
-                            &captures.positional,
-                            &captures.named,
-                            starget,
-                        )
-                        .with_match_cursor_pos(captures.narrowed_pos())
-                        .with_match_cursor_pos(captures.narrowed_pos());
-                        self.env.assign_match_var(match_obj);
-                        for (k, v) in &captures.named {
-                            if k.starts_with(crate::runtime::SILENT_ACTION_MARKER_PREFIX) {
-                                continue;
-                            }
-                            let texts: Vec<String> = v
-                                .nodes
-                                .iter()
-                                .map(|n| captures.span_text(n.from, n.to))
-                                .collect();
-                            let value = if texts.len() == 1 {
-                                Value::str(texts[0].clone())
-                            } else {
-                                Value::array(texts.into_iter().map(Value::str).collect())
-                            };
-                            self.env.insert(format!("<{}>", k), value);
-                        }
-                        self.uninstall_regex_closure_scope(closure_scope);
-                        self.routine_stack.pop();
-                        return true;
-                    }
+                    let matched = self.regex_single_match(left, &regex, true);
                     self.uninstall_regex_closure_scope(closure_scope);
                     self.routine_stack.pop();
-                    self.clear_match_state();
-                    return false;
+                    return matched;
                 }
                 // Fallback: call as sub
                 let answer = self.call_sub_value(right.clone(), vec![left.clone()]);

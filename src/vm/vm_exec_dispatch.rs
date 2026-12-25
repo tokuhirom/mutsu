@@ -6376,8 +6376,8 @@ impl Interpreter {
         match &code.ops[*ip] {
             // -- Variable access --
             // Cost: O(1) (an env probe per scope tier; `$<name>` adds one hash AT-KEY).
-            OpCode::GetCaptureVar(name_idx) => {
-                self.exec_get_capture_var_op(code, *name_idx);
+            OpCode::GetCaptureVar(name_idx, slot) => {
+                self.exec_get_capture_var_op(code, *name_idx, *slot);
                 *ip += 1;
             }
             // Cost: O(s + f) for a registered routine, s = visible env names that are not plain
@@ -7247,8 +7247,13 @@ impl Interpreter {
             // Cost: O(1) (two registry set removals).
             OpCode::ClearPackageStub { name_idx } => {
                 let name = crate::vm::vm_value_helpers::const_str(code, *name_idx).to_string();
-                self.types.registry_mut().package_stubs.remove(&name);
-                self.types.registry_mut().reported_stub_errors.remove(&name);
+                let my_stub = crate::value::my_package_stub_name(&name);
+                let mut registry = self.types.registry_mut();
+                for name in [&name, &my_stub] {
+                    registry.package_stubs.remove(name);
+                    registry.reported_stub_errors.remove(name);
+                }
+                drop(registry);
                 *ip += 1;
             }
 
@@ -8148,6 +8153,26 @@ impl Interpreter {
                 );
                 self.module.pending_use_site = outer_site;
                 result?;
+                *ip += 1;
+            }
+            // Cost: O(1): one env read.
+            OpCode::PushScalarBesideType(name_idx) => {
+                let entry = self.env().get_sym(code.const_sym(*name_idx)).cloned();
+                self.stack.push(entry.unwrap_or(Value::NIL));
+                *ip += 1;
+            }
+            // Cost: O(1): one env write.
+            OpCode::PopScalarBesideType {
+                name_idx,
+                under_value,
+            } => {
+                let value = under_value.then(|| self.stack.pop()).flatten();
+                let entry = self.stack.pop().unwrap_or(Value::NIL);
+                self.stack.extend(value);
+                // No entry: the scalar was never written by name.
+                if !entry.is_nil() {
+                    self.env_mut().insert_sym(code.const_sym(*name_idx), entry);
+                }
                 *ip += 1;
             }
             // Cost: O(1): one exported-variable lookup.
