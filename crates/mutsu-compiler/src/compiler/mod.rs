@@ -2512,6 +2512,9 @@ pub struct Compiler {
     /// interpret-path fallback) leaves it false. Only then may a `&name` read
     /// be recorded as having no lexical binding in scope (`amp_scope`).
     pub lexical_scope_known: bool,
+    /// Whoever reads the Pair this chunk ends with copies its value, so no Pair
+    /// takes its value's container ([`Compiler::seed_copied_pairs`]).
+    copied_pairs: bool,
     /// The address of the `$var` value expression of the `:$var` argument a
     /// `CallMethodMut` site is compiling right now, or 0. That one fat-arrow
     /// emits a lazy `MakeNamedArg` (#19384, `vm_lazy_named_args`); an address
@@ -2890,6 +2893,7 @@ impl Compiler {
             compiling_our_sub: false,
             is_mainline: false,
             lexical_scope_known: false,
+            copied_pairs: false,
             lazy_named_arg_value: 0,
             anon_scalar_as_cell: false,
             anon_scalar_arg: 0,
@@ -3712,7 +3716,7 @@ impl Compiler {
     /// ([`for_topic_alias::copied_pair_topic_unobservable`]).
     // Cost: O(1).
     pub fn seed_copied_pairs(&mut self) {
-        self.suppress_pair_capture = true;
+        self.copied_pairs = true;
     }
 
     /// Tell the chunk it is the body of an inline map/grep callback with these
