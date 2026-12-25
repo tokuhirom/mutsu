@@ -12,8 +12,10 @@ use crate::ast::scope_scan::{
 };
 use crate::ast::{AssignOp, Expr, PhaserKind, Stmt};
 use crate::ast_visit::{NameKind, Visit, walk_expr, walk_stmt, walk_stmts};
+use crate::opcode::OpCode;
 use crate::regex_tree::RegexNode;
 use crate::token_kind::TokenKind;
+use crate::value::Value;
 
 /// Finds a `let`/`temp` save whose resolution belongs to the scanned block.
 ///
@@ -305,9 +307,7 @@ pub(super) fn marks_readonly(stmts: &[Stmt]) -> bool {
 /// statement level or inside an expression (`foo(my $x = 5)`) — or a lexically
 /// scoped type (`my class`, `my package`, `my role`, `my subset`, `my enum`).
 /// An `our $x` counts: the package variable outlives the branch, but its short
-/// name is as lexical as a `my` (#23620). An `our` container or code variable
-/// does not: it has no cell the scope's exit could tell from an outer `my`'s
-/// value. `state` and dynamic declarations are not plain lexical shadows.
+/// name is as lexical as a `my` (#23620). An `our &f` does not. `state` and dynamic declarations are not plain lexical shadows.
 #[derive(Default)]
 struct BlockLocalDeclScan {
     found: bool,
@@ -329,10 +329,7 @@ impl<'ast> Visit<'ast> for BlockLocalDeclScan {
                 is_our,
                 is_dynamic: false,
                 ..
-            } if !self.types_only
-                && !self.dynamic_only
-                && !(*is_our && name.starts_with(['@', '%', '&'])) =>
-            {
+            } if !self.types_only && !self.dynamic_only && !(*is_our && name.starts_with('&')) => {
                 self.found = true
             }
             Stmt::VarDecl {
@@ -842,4 +839,245 @@ pub(super) fn loop_param_slot_hazard(stmts: &[Stmt]) -> bool {
     let mut scan = LoopParamSlotHazard { found: false };
     walk_stmts(&mut scan, stmts);
     scan.found
+}
+
+/// Collects the variables declared in the nested scopes of a statement that run
+/// in the statement's own chunk: blocks, branches and loop bodies.
+#[derive(Default)]
+struct NestedDeclNames<'ast> {
+    names: std::collections::BTreeSet<&'ast str>,
+}
+
+impl<'ast> Visit<'ast> for NestedDeclNames<'ast> {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        if is_scope_declaration(stmt) {
+            return;
+        }
+        if let Stmt::VarDecl { name, .. } = stmt {
+            self.names.insert(name);
+        }
+        walk_stmt(self, stmt);
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        if !is_code_object(expr) {
+            walk_expr(self, expr);
+        }
+    }
+
+    // A regex code block is a closure of its own.
+    fn visit_regex_node(&mut self, _node: &'ast RegexNode) {}
+}
+
+/// Collects the parameters of the loops and branches of a statement that run in
+/// the statement's own chunk (`for @a -> $x`, `if $a -> $x`).
+#[derive(Default)]
+struct BlockParamNames<'ast>(std::collections::BTreeSet<&'ast str>);
+
+impl<'ast> Visit<'ast> for BlockParamNames<'ast> {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        if is_scope_declaration(stmt) {
+            return;
+        }
+        match stmt {
+            Stmt::For { param, params, .. } => {
+                self.0
+                    .extend(param.iter().chain(params).map(String::as_str));
+            }
+            Stmt::If { binding_var, .. } => self.0.extend(binding_var.as_deref()),
+            _ => {}
+        }
+        walk_stmt(self, stmt);
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        if !is_code_object(expr) {
+            walk_expr(self, expr);
+        }
+    }
+
+    // A regex code block is a closure of its own.
+    fn visit_regex_node(&mut self, _node: &'ast RegexNode) {}
+}
+
+/// Finds a method hoisted out of a block of a package body, by the marker it
+/// leaves there.
+struct NestedMethodScan {
+    found: bool,
+}
+
+impl<'ast> Visit<'ast> for NestedMethodScan {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        match stmt {
+            _ if self.found => {}
+            Stmt::NestedMethodCapture { .. } => self.found = true,
+            _ if is_scope_declaration(stmt) => {}
+            _ => walk_stmt(self, stmt),
+        }
+    }
+}
+
+/// The own level of a package body whose statements are being compiled.
+#[derive(Clone, Copy)]
+pub struct PackageBodyLevel {
+    /// `local_scopes.len()` where the body's own statements are.
+    scopes: usize,
+    /// The index in `local_scopes` of the body's outermost scope.
+    from: usize,
+    /// Whether a block of the body declares a method, which reads the block's
+    /// variables from its capture.
+    nested_methods: bool,
+}
+
+/// The variables the nested scopes of `stmts` declare and `stmts` itself does
+/// not.
+// Cost: O(n), n = size of `stmts`.
+fn names_nested_scopes_redeclare(stmts: &[Stmt]) -> Vec<&str> {
+    let mut nested = NestedDeclNames::default();
+    walk_stmts(&mut nested, stmts);
+    if nested.names.is_empty() {
+        return Vec::new();
+    }
+    let mut own = OwnDeclNames::default();
+    walk_stmts(&mut own, stmts);
+    nested
+        .names
+        .into_iter()
+        .filter(|name| !own.0.contains(name))
+        .collect()
+}
+
+/// [`names_nested_scopes_redeclare`] and the parameters of the loops and
+/// branches in `stmts`.
+// Cost: O(n), n = size of `stmts`.
+fn names_nested_scopes_bind(stmts: &[Stmt]) -> Vec<&str> {
+    let mut names = names_nested_scopes_redeclare(stmts);
+    let mut params = BlockParamNames::default();
+    walk_stmts(&mut params, stmts);
+    params.0.retain(|name| !names.contains(name));
+    names.extend(params.0);
+    names
+}
+
+impl super::Compiler {
+    /// Give the variables of a split package body that a nested scope of its
+    /// run-time part `body` declares again a slot, loaded where the body
+    /// starts (`OpCode::SeedPackageBodySlots`). Opens a scope for those slots,
+    /// which the caller closes, and says whether it did.
+    // Cost: O(n), n = size of `body`.
+    pub(super) fn open_split_body_slots(&mut self, body: &[Stmt], lexicals: &[String]) -> bool {
+        let names: Vec<&str> = names_nested_scopes_redeclare(body)
+            .into_iter()
+            .filter(|name| lexicals.iter().any(|lexical| lexical == name))
+            .collect();
+        if names.is_empty() {
+            return false;
+        }
+        self.push_local_scope();
+        let slots: Vec<Value> = names
+            .into_iter()
+            .map(|name| Value::int(i64::from(self.declare_local(name))))
+            .collect();
+        let slots_idx = self.code.add_constant(Value::array(slots));
+        self.code.emit(OpCode::SeedPackageBodySlots { slots_idx });
+        true
+    }
+
+    /// Note that the scope open now is the own level of the package body `body`
+    /// or, with `in_try`, that the one the region of the body's `CATCH` is about
+    /// to open is. Returns the level noted before.
+    // Cost: O(n), n = size of `body`.
+    pub(super) fn enter_package_body_level(
+        &mut self,
+        body: &[Stmt],
+        in_try: bool,
+    ) -> Option<PackageBodyLevel> {
+        let scopes = self.local_scopes.len();
+        let mut scan = NestedMethodScan { found: false };
+        walk_stmts(&mut scan, body);
+        self.package_body_level.replace(PackageBodyLevel {
+            scopes: scopes + usize::from(in_try),
+            from: scopes.saturating_sub(1),
+            nested_methods: scan.found,
+        })
+    }
+
+    /// When `stmt` is a statement of a package body, at its own level, and a
+    /// scope inside it declares a variable of the body, or of a scope around it,
+    /// again: emit the `OpCode::ShadowedBodySlots` that publishes that. Returns the
+    /// slots constant of the op after the statement, which takes them back. A
+    /// file's routines capture their variables instead (`vm_register_sub_ops.rs`).
+    ///
+    /// A variable of a scope around the body stays out of the store when a
+    /// block of the body declares a method: a method reads what the store holds
+    /// for its class ahead of its capture, and the block may have a variable of
+    /// that name (#23667).
+    // Cost: O(n), n = size of `stmt`, in a package body; O(1) elsewhere.
+    pub(super) fn publish_slots_stmt_shadows(&mut self, stmt: &Stmt) -> Option<u32> {
+        let level = self.package_body_level?;
+        if level.scopes != self.local_scopes.len()
+            || self.current_package == "GLOBAL"
+            || is_scope_declaration(stmt)
+        {
+            return None;
+        }
+        let mut published = Vec::new();
+        let mut withdrawn = Vec::new();
+        for name in names_nested_scopes_bind(std::slice::from_ref(stmt)) {
+            let declaring = self
+                .local_scopes
+                .iter()
+                .rposition(|scope| scope.declares(name));
+            let (Some(declaring), Some(&slot)) = (declaring, self.local_map.get(name)) else {
+                continue;
+            };
+            let own = if self.package_body_split {
+                self.package_body_lexicals.contains(name)
+            } else {
+                declaring >= level.from
+            };
+            if self.local_scopes[declaring].declares_our(name) || (!own && level.nested_methods) {
+                continue;
+            }
+            let slot = Value::int(i64::from(slot));
+            // The store of a split body keeps the body's own variables.
+            if !(own && self.package_body_split) {
+                withdrawn.push(slot.clone());
+            }
+            published.push(slot);
+        }
+        if published.is_empty() {
+            return None;
+        }
+        let slots_idx = self.code.add_constant(Value::array(published));
+        self.code.emit(OpCode::ShadowedBodySlots {
+            slots_idx,
+            publish: true,
+        });
+        (!withdrawn.is_empty()).then(|| self.code.add_constant(Value::array(withdrawn)))
+    }
+
+    /// Give the variables of a class or role body that a nested scope of the
+    /// body statement `stmts` declares again a slot in the statement's chunk,
+    /// seeded from the env on entry. The nested declaration is then a shadow
+    /// with a slot of its own, as it is in one chunk with both declarations;
+    /// without it, it took the only slot of the name and the chunk's end wrote
+    /// that back over the body's variable (#23622). Returns the slots.
+    // Cost: O(n), n = size of `stmts`; nothing outside a body statement unit.
+    pub(super) fn seed_shadowed_body_lexicals(&mut self, stmts: &[Stmt]) -> Vec<u32> {
+        if !self.body_statement_unit {
+            return Vec::new();
+        }
+        let names: Vec<&str> = names_nested_scopes_bind(stmts)
+            .into_iter()
+            .filter(|name| {
+                self.package_body_lexicals.contains(*name)
+                    || self.enclosing_package_ours.contains(*name)
+            })
+            .collect();
+        names
+            .into_iter()
+            .map(|name| self.declare_local(name))
+            .collect()
+    }
 }

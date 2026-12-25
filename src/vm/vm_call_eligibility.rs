@@ -1,8 +1,10 @@
+use super::vm_frame_needs::routine_frame_needs;
 pub(crate) use super::vm_named_param_keys::{
     named_alias_inner, named_arg_value, named_param_takes_key, named_traits_fast_ok,
     plain_aggregate_named_key,
 };
 use super::*;
+use crate::opcode::frame_needs::FrameNeeds;
 use crate::value::ValueMap;
 
 impl Interpreter {
@@ -212,15 +214,7 @@ impl Interpreter {
                 super::vm_call_helpers::bound_proxy(a).is_some()
                     || (a.is_string_pair_value() && !Self::is_callsite_line_marker(a))
             })
-            && if trust == LightBindTrust::None {
-                *cf.light_signature_cache
-                    .get_or_init(|| light_signature_static_ok(cf, LightBindTrust::None))
-            } else if trust == LightBindTrust::Constraints {
-                cf.light_verified_signature_memo
-                    .get_or_init(|| light_signature_static_ok(cf, LightBindTrust::Constraints))
-            } else {
-                light_signature_static_ok(cf, trust)
-            }
+            && positional_light_routine_ok(cf, trust)
             // A call that may OMIT a defaulted / `?`-optional positional is
             // admitted only when the precompute could reduce every one of them
             // to a constant fill and they form a suffix
@@ -335,355 +329,102 @@ impl Interpreter {
     }
 }
 
-/// Check if a compiled function is eligible for the fast call path.
-/// Returns true for simple functions that don't need the full call machinery.
+/// What the frameless fast path of a parameterless routine does not provide.
+/// `state` is not here: its store is scoped by the routine's registration
+/// clone id, which the path installs itself (`enter_routine_state_scope`).
+/// Closures are not either: such a body gets a root of its own
+/// (`name_light_closure_frame`, ADR-20479).
+const FAST_REFUSES: FrameNeeds = LIGHT_FRAME_REFUSES
+    .with(FrameNeeds::PARAMS)
+    .with(FrameNeeds::PLACEHOLDER_PARAMS)
+    .with(FrameNeeds::CACHED)
+    // The spec goes through the routine's cache (`finish_fast_return`).
+    .with(FrameNeeds::RETURN_UNCACHED);
+
+/// The body features no light frame provides; the full call path does.
+const LIGHT_FRAME_REFUSES: FrameNeeds = FrameNeeds::NONE
+    // The clone-id setup.
+    .with(FrameNeeds::ONCE)
+    // A pushed frame: introspection would resolve to the grand-caller.
+    .with(FrameNeeds::CALLER_FRAME)
+    // The samewith context.
+    .with(FrameNeeds::SAMEWITH)
+    // The recorded argument capture.
+    .with(FrameNeeds::CALL_CAPTURE)
+    // The registry snapshot that takes the declaration away on return
+    // (#9080).
+    .with(FrameNeeds::REGISTERS_DECL)
+    // The frame's env, which the full path drops on return (#23541).
+    .with(FrameNeeds::ENUM_DECL);
+
+/// What neither light path with parameters provides.
+const LIGHT_REFUSES: FrameNeeds = LIGHT_FRAME_REFUSES
+    .with(FrameNeeds::STATE)
+    .with(FrameNeeds::CACHED)
+    // The lvalue-return contract (`rw_return_context`).
+    .with(FrameNeeds::RW_RESULT)
+    .with(FrameNeeds::EMPTY_SIGNATURE)
+    // `light_finish_return` knows a fast type, a definite constant and a
+    // capture-free spec (ADR-21102 §2.5).
+    .with(FrameNeeds::RETURN_GENERAL);
+
+/// What the light named-call path does not provide.
+const NAMED_LIGHT_REFUSES: FrameNeeds = LIGHT_REFUSES
+    .with(FrameNeeds::RAW_RESULT)
+    .with(FrameNeeds::PARAM_UNPLANNED);
+
+/// What the positional-light path does not provide when the dispatch vouches
+/// for every constraint. `is raw` is admitted: its raw return is compiled into
+/// the body, and the call site's Proxy FETCH decision reads
+/// `returns_container`, both shared with the general path.
+const POSITIONAL_LIGHT_REFUSES_CHECKED: FrameNeeds = LIGHT_REFUSES
+    .with(FrameNeeds::PARAM_SLOTS_UNKNOWN)
+    .with(FrameNeeds::PARAM_NAMED)
+    .with(FrameNeeds::PARAM_NOT_POSITIONAL_LIGHT)
+    // The match is the body's `$/`, so it runs at bind time (#12915).
+    .with(FrameNeeds::PARAM_WHERE_MATCH);
+
+/// The same when only the `where` clauses are vouched for.
+const POSITIONAL_LIGHT_REFUSES_WHERES: FrameNeeds = POSITIONAL_LIGHT_REFUSES_CHECKED
+    .with(FrameNeeds::PARAM_TYPE_BY_DISPATCH)
+    .with(FrameNeeds::PARAM_NAMELESS);
+
+/// The same for a call nothing has checked.
+const POSITIONAL_LIGHT_REFUSES: FrameNeeds =
+    POSITIONAL_LIGHT_REFUSES_WHERES.with(FrameNeeds::PARAM_WHERE);
+
+/// Whether the fast call path may serve `cf`: a routine without parameters
+/// that needs nothing of [`FAST_REFUSES`].
+// Cost: O(1) once the routine's needs are memoized.
 pub(super) fn is_fast_call_eligible(cf: &CompiledFunction, fn_name: &str) -> bool {
-    cf.params.is_empty()
-        && cf.param_defs.is_empty()
-        && !cf.is_cached
-        // A return type that names nothing an activation binds is
-        // resolved through the routine's own cache and checked on the
-        // way out (ADR-21102 §2.5, `finish_fast_return`). Any other
-        // spec keeps the full call path.
-        && (cf.return_type.is_none() || fast_return_spec_ok(cf))
-        && !fn_name.is_empty()
-        // NOTE: `state` variables are allowed here. A `state` store key is
-        // scoped by the routine's REGISTRATION clone id (a nested named sub
-        // must re-initialize per enclosing call), which this path now
-        // resolves and installs itself — see `enter_routine_state_scope`.
-        // Excluding them instead was affordable while only an explicit
-        // `state` reached it; a bare `$` is one too, so the exclusion
-        // demoted every routine containing a `$` to the full call path.
-        // A `once` needs the clone-id setup only the full call path performs.
-        && !cf.code.has_once
-        // A body observing its caller frame (callframe / CALLER::) needs the
-        // frame-pushing path, or introspection resolves to the grand-caller.
-        && !cf.code.uses_callframe
-        // `samewith` needs the samewith context only the full path pushes.
-        && !cf.code.uses_samewith
-        // `nqp::usecapture` needs the capture only the full paths record.
-        && !cf.code.uses_capture
-        // A body that declares an inner sub (`my sub`, `proto`, ...)
-        // relies on the full call path's routine-registry
-        // snapshot/restore to take the declaration away again on return;
-        // the fast path skips that entirely, which otherwise permanently
-        // leaks the inner routine's registration into the enclosing
-        // scope after the very first call (issue #9080). A body whose inner
-        // code is closures (or calls on code values) gets a root of its own
-        // named after the routine (`name_light_closure_frame`, ADR-20479).
-        && (!cf.has_inner_subs || cf.inner_subs_are_closures)
-        && !declares_enum(cf)
+    !fn_name.is_empty() && !routine_frame_needs(cf).any_of(FAST_REFUSES)
 }
 
-/// Whether the fast path may serve `cf`'s declared return type: one that
-/// names nothing an activation binds (`return_spec_capture_free`,
-/// ADR-21102 §2.1), so the routine's per-generation cache resolves it,
-/// declared in a package the routine itself names (the full path falls
-/// back to the caller's package otherwise). The check itself runs in
-/// [`crate::runtime::Interpreter::finish_fast_return`].
-// Cost: O(1).
-#[inline]
-pub(super) fn fast_return_spec_ok(cf: &CompiledFunction) -> bool {
-    cf.return_spec_capture_free
-        && !cf.package.is_empty()
-        && !cf.package_is_routine_scoped()
-        // A type a block of the unit declares beside the routine's own: the
-        // full path checks in the routine's scope (#23541).
-        && !cf.code.unit_hidden_lexicals.as_ref().is_some_and(|hidden| {
-            cf.return_type.as_deref().is_some_and(|spec| {
-                Symbol::lookup(crate::type_smiley::strip_type_smiley(spec))
-                    .is_some_and(|sym| hidden.contains(&sym))
-            })
-        })
-}
-
-/// Whether the body declares an enum. Its names are bound in the frame's
-/// env, which only the full call path takes away on return (#23541).
-// Cost: O(1).
-fn declares_enum(cf: &CompiledFunction) -> bool {
-    !cf.code.my_declared_enum_sym.is_empty()
-}
-
-/// Check if a compiled function is eligible for the light call path.
-/// The light call skips the heavyweight env clone/restore, Sub value
-/// creation, block/routine push, and callable_id lookup. It does inline
-/// argument binding (via the precomputed `NamedCallPlan`) with minimal
-/// overhead.
+/// Whether the light call path may serve `cf`. It skips the env clone and
+/// restore, the `Sub` value, the block and routine stacks and the callable-id
+/// lookup, and binds inline through the precomputed `NamedCallPlan`.
 ///
-/// Covers signatures with at least one named parameter — all-named or
-/// mixed positional+named. (All-positional signatures take the
-/// positional-light path instead; keeping them out of this one preserves
-/// the existing routing.) Positional parameters are held to the
-/// positional-light rules (no optionals/sub-signatures, fast-checkable
-/// type constraints, plain `$` scalars only); named parameters to the
-/// prior all-named light rules. Legacy placeholder params (`cf.params`)
-/// never coexist with a non-empty `param_defs`, so they stay excluded.
-/// Whether named parameter `pd` is a plain rename onto scalar variables:
-/// `:color(:$colour)`, `:color($c)`, or a chain of them
-/// (`:m(:matrix(:$c))`), with no type, default, `where`, trait or
-/// destructuring anywhere in it. The light named bind handles exactly
-/// that shape (`NamedParamBind::rename`); anything else in a
-/// sub-signature needs the general binder.
-// Cost: O(d), d = parameters in the rename chain.
-/// Whether the light named-call plan binds `pd`'s (= `cf.param_defs[i]`'s)
-/// default itself beyond `NamedFast`'s constants: a plain rename's constant
-/// (`:tol(:$t) = 1e-15`), or a default its prologue runs in the callee frame
-/// (`:$t = 2 * $eps`), whose compiled chunk the call needs.
-// Cost: O(1).
-fn light_named_default_planned(cf: &CompiledFunction, i: usize, pd: &crate::ast::ParamDef) -> bool {
-    use crate::param_code::ParamCode;
-    let Some(crate::opcode::LightParamBind::Named(npb)) = cf
-        .named_call_plan
-        .as_deref()
-        .and_then(|plan| plan.params.get(i))
-    else {
-        return false;
-    };
-    (npb.rename && npb.fill.is_some())
-        || (npb.deferred
-            && pd
-                .code
-                .chunks()
-                .is_some_and(|chunks| chunks.default_chunk.is_some()))
-}
-
-/// Whether parameter `i` is a `*@r` or a `*%o` the light named-call plan fills.
-// Cost: O(1).
-fn light_plan_fills_slurpy(cf: &CompiledFunction, i: usize) -> bool {
-    matches!(
-        cf.named_call_plan
-            .as_deref()
-            .and_then(|plan| plan.params.get(i)),
-        Some(
-            crate::opcode::LightParamBind::NamedSlurpy { .. }
-                | crate::opcode::LightParamBind::ArraySlurpy { .. }
-        )
-    )
-}
-
-fn is_plain_scalar_rename(pd: &crate::ast::ParamDef) -> bool {
-    plain_scalar_rename_chain(pd, false)
-}
-
-/// [`is_plain_scalar_rename`], except that the outermost parameter may carry
-/// a type when `outer_typed_ok`: the light named-call plan checks a supplied
-/// value against it (`NamedParamBind::typed`) before binding the leaves.
-// Cost: O(d), d = parameters in the rename chain.
-fn plain_scalar_rename_chain(pd: &crate::ast::ParamDef, outer_typed_ok: bool) -> bool {
-    fn plain(p: &crate::ast::ParamDef) -> bool {
-        p.type_constraint.is_none()
-            && p.default.is_none()
-            && p.where_constraint.is_none()
-            && p.no_traits()
-            && !p.slurpy
-            && !p.double_slurpy
-            && !p.optional_marker
-            && !p.sigilless
-            && !p.is_invocant
-            && p.code_signature.is_none()
-            && p.captured_type_name().is_none()
-            && p.outer_sub_signature.is_none()
-    }
-    pd.named_alias
-        && (outer_typed_ok || pd.type_constraint.is_none())
-        && pd.default.is_none()
-        // `:x($r) ($a, $b)` also destructures the value.
-        && pd.outer_sub_signature.is_none()
-        && pd.sub_signature.as_ref().is_some_and(|sub| {
-            sub.len() == 1
-                && sub.iter().all(|p| {
-                    plain(p)
-                        && match &p.sub_signature {
-                            // A further rename level of the chain.
-                            Some(_) => p.named && is_plain_scalar_rename(p),
-                            // The leaf: a plain `$` variable, whose name
-                            // the AST keeps without its sigil.
-                            None => {
-                                !p.name.is_empty()
-                                    && !p
-                                        .name
-                                        .starts_with(['@', '%', '&', '*', '!', '.', ':', '$'])
-                                    && crate::runtime::Interpreter::attr_twigil_base(&p.name).is_none()
-                            }
-                        }
-                })
-        })
-}
-
+/// It takes signatures with at least one named parameter or a `*%o`, all-named
+/// or mixed; an all-positional one takes the positional-light path.
+// Cost: O(1) once the routine's needs are memoized.
 pub(super) fn is_light_call_eligible(cf: &CompiledFunction, fn_name: &str) -> bool {
-    // The verdict reads only `cf`'s compiled shape, so it is memoized on it;
-    // a multi winner reaches it on every call (`call_function_def_named`).
+    let needs = routine_frame_needs(cf);
     !fn_name.is_empty()
-        && cf
-            .light_call_memo
-            .get_or_init(|| light_call_shape_eligible(cf))
+        && needs.any_of(FrameNeeds::PARAM_NAMED.with(FrameNeeds::PARAM_NAMED_SLURPY))
+        && !needs.any_of(NAMED_LIGHT_REFUSES)
 }
 
-/// [`is_light_call_eligible`] for a named routine, computed from `cf` alone.
-// Cost: O(p), p = parameters.
-fn light_call_shape_eligible(cf: &CompiledFunction) -> bool {
-    true
-        // The return spec is finished by `light_finish_return`, which only
-        // knows a fast type or a definite constant (as the positional-light
-        // gate below).
-        && (cf
-            .return_type
-            .as_deref()
-            .is_none_or(crate::vm::vm_call_light::is_fast_return_type_name)
-            || cf.return_definite_const.is_some()
-            // A capture-free spec goes through the routine's return-spec
-            // cache (`light_cached_return_spec`, ADR-21102 §2.5).
-            || fast_return_spec_ok(cf))
-        && !cf.is_cached
-        && cf.code.state_locals.is_empty()
-        && !cf.is_rw
-        && !cf.is_raw
-        && !cf.empty_sig
-        // A `once` needs the clone-id setup only the full call path performs.
-        && !cf.code.has_once
-        // callframe / CALLER:: need the frame-pushing path (see fast path).
-        && !cf.code.uses_callframe
-        // `samewith` needs the samewith context only the full path pushes.
-        && !cf.code.uses_samewith
-        // `nqp::usecapture` needs the capture only the full paths record.
-        && !cf.code.uses_capture
-        // A body that declares an inner sub (`my sub`, `proto`, ...)
-        // relies on the full call path's routine-registry
-        // snapshot/restore to take the declaration away again on return;
-        // the light path skips that entirely, which otherwise
-        // permanently leaks the inner routine's registration into the
-        // enclosing scope after the very first call (issue #9080).
-        // A body whose only inner code is closures gets a light frame
-        // of its own (`name_light_closure_frame`, ADR-20479 D1), as on
-        // the positional-light path (#17497).
-        && (!cf.has_inner_subs || cf.inner_subs_are_closures)
-        && !declares_enum(cf)
-        && !cf.param_defs.is_empty()
-        && (cf.param_defs.iter().any(|pd| pd.named)
-            || super::vm_light_named_slurpy::has_light_named_slurpy(cf))
-        // A `$self` parameter binds the reserved `LEX_SELF` lexical, which
-        // the light named bind (keyed by the parameter's own name) cannot
-        // reach; the general binder does.
-        && !cf.param_defs.iter().any(|pd| pd.declares_self_lexical())
-        && cf.param_defs.iter().enumerate().all(|(i, pd)| {
-            // A plain `*@r` or `*%o`, whose container the light bind fills when
-            // the call's arguments admit it (`named_light_aggregate_args_admitted`,
-            // `light_named_slurpy_args_admitted`).
-            if light_plan_fills_slurpy(cf, i) {
-                return true;
-            }
-            // A named default the light plan binds itself: a rename's
-            // constant, or one its prologue evaluates in the callee frame.
-            let planned_default = light_named_default_planned(cf, i, pd);
-            // A named parameter may carry a fast type and a constant
-            // default: `NamedFast` is the plan the method fast path uses
-            // for exactly that shape, and the light bind below applies it.
-            let named_fast = if pd.named {
-                crate::runtime::named_fast_fill(pd)
-            } else {
-                None
-            };
-            let common = pd.where_constraint.is_none()
-                && !pd.slurpy
-                && !pd.double_slurpy
-                && (pd.default.is_none()
-                    || named_fast.as_ref().is_some_and(|fill| fill.is_some())
-                    // A default that is an earlier parameter (`:$t = $n`)
-                    // binds that slot's value, checked like a passed one.
-                    || (named_fast.is_some()
-                        && matches!(
-                            cf.named_call_plan.as_deref().and_then(|plan| plan.params.get(i)),
-                            Some(crate::opcode::LightParamBind::Named(npb))
-                                if npb.fill_from_slot.is_some()
-                        ))
-                    || planned_default)
-                && pd.code_signature.is_none()
-                && !pd.sigilless
-                && !pd.is_invocant
-                // A `::T` capture has to be BOUND, which only the general
-                // binder does. It used to be excluded by the
-                // `is_fast_type_name` test below, because the capture lived
-                // in `type_constraint` as `"::T"`; now it is its own field
-                // and the gate has to name it (#7984).
-                && pd.captured_type_name().is_none()
-                // A plain named `$` scalar may be `is copy`: the light bind
-                // gives it its own container (`light_named_copy_value`).
-                && (pd.no_traits() || light_named_copy_param(pd))
-                // An attributive parameter (`$!x`/`$.x`/`:$!x`, #8452)
-                // binds straight to `self`'s attribute cell, which only
-                // the general binder's post-bind mirror step performs
-                // (`mirror_attributive_params_to_cell`, called from
-                // `call_compiled_function_named_inner`). Excluded here so
-                // such a sub always takes that path.
-                && crate::runtime::Interpreter::attr_twigil_base(&pd.name).is_none();
-            if !common {
-                return false;
-            }
-            // The general binder does not enforce a named parameter's type
-            // after a positional slurpy; the light bind would (#23313).
-            if pd.named
-                && pd.type_constraint.is_some()
-                && cf
-                    .named_call_plan
-                    .as_deref()
-                    .is_some_and(|plan| plan.array_slurpy)
-            {
-                return false;
-            }
-            if pd.named {
-                // Named aggregate destructuring (`:@a [$first, *@rest]`)
-                // needs the general binder to unpack the value. The light
-                // named plan only binds alias leaves to the whole value,
-                // which would make every destructured scalar see the
-                // original array and would skip inner slurpies.
-                // Other named container parameters (`:@a`, `:%h`, `:&cb`) also
-                // need the general binder: `%h` materializes nested named
-                // pairs into a Hash, while the light path would bind the
-                // nested Pair itself.
-                // A dynamic named parameter (`:$*x`) must be published
-                // where a callee's `$*x` lookup finds it, which only the
-                // general binder does -- as for a positional `$*x` below.
-                // A plain rename (`:color(:$colour)`) is no destructuring:
-                // the named plan binds its scalar leaves to the value
-                // (`NamedParamBind::rename`).
-                (pd.type_constraint.is_none() || named_fast.is_some())
-                    && (pd.sub_signature.is_none()
-                        || is_plain_scalar_rename(pd)
-                        // A typed required rename (`UInt:D :degree(:$d)!`):
-                        // `named_fast` plans its type check.
-                        || (named_fast.is_some() && plain_scalar_rename_chain(pd, true))
-                        || planned_default)
-                    // A required plain `:@x!`/`:%x!` binds the container it is
-                    // given (`light_named_aggregates_admitted` per call).
-                    && (!pd.name.starts_with(['@', '%', '&', '*'])
-                        || crate::vm::vm_light_aggregate_params::is_light_named_aggregate(pd))
-            } else {
-                // Positional params in a mixed signature: the
-                // positional-light constraints (see
-                // `is_positional_light_call_eligible`).
-                !pd.optional_marker
-                    && pd.sub_signature.is_none()
-                    && (pd
-                        .type_constraint
-                        .as_deref()
-                        .is_none_or(crate::vm::vm_call_light::is_fast_type_name)
-                        // A user type or a core container type, answered per
-                        // call (`light_nominal_named_args_admitted`).
-                        || light_nominal_param_ok(cf, i))
-                    // A plain `@x`/`%x` binds the caller's container when
-                    // the call's argument admits it
-                    // (`named_light_aggregate_args_admitted`).
-                    && (!pd.name.starts_with(['@', '%'])
-                        || crate::opcode::FastParamCheck::light_aggregate_sigil(pd).is_some())
-                    // A plain `&c` binds its Callable into the sigiled
-                    // slot, checked as `ImplicitCallable`; a typed one
-                    // (`Int &x`) constrains the routine's return type,
-                    // which only the general binder checks.
-                    && !(pd.name.starts_with('&') && pd.type_constraint.is_some())
-                    && !pd.name.starts_with("__")
-                    && !pd.name.starts_with('*')
-                    && pd.name != "_"
-            }
+/// The routine's half of
+/// [`crate::runtime::Interpreter::is_positional_light_call_eligible_where`]:
+/// everything that does not look at this call's arguments.
+// Cost: O(1) once the routine's needs are memoized.
+fn positional_light_routine_ok(cf: &CompiledFunction, trust: LightBindTrust) -> bool {
+    let needs = routine_frame_needs(cf);
+    needs.any_of(FrameNeeds::PARAMS)
+        && !needs.any_of(match trust {
+            LightBindTrust::None => POSITIONAL_LIGHT_REFUSES,
+            LightBindTrust::Wheres => POSITIONAL_LIGHT_REFUSES_WHERES,
+            LightBindTrust::Constraints => POSITIONAL_LIGHT_REFUSES_CHECKED,
         })
 }
 
@@ -824,179 +565,6 @@ pub(super) fn positional_light_rw_args_admitted(cf: &CompiledFunction, args: &[V
             },
         }
     })
-}
-
-/// Whether positional parameter `i` of `cf` is a [`FastParamCheck::Nominal`]
-/// the light binder may check through the routine's parameter type cache:
-/// every typed parameter of the routine names nothing an activation binds
-/// (`CompiledCode::param_types_capture_free`, ADR-22584 §2.1), and
-/// `MUTSU_TYPE_SITE_CACHE=off` is not set (§2.8).
-///
-/// [`FastParamCheck::Nominal`]: crate::opcode::FastParamCheck::Nominal
-// Cost: O(1).
-fn light_nominal_param_ok(cf: &CompiledFunction, i: usize) -> bool {
-    cf.code.param_types_capture_free
-        && matches!(
-            cf.param_fast_types.get(i),
-            Some(crate::opcode::FastParamCheck::Nominal { .. })
-        )
-        && super::vm_call_light_nominal::type_site_cache_enabled()
-}
-
-/// The signature-level half of [`crate::runtime::Interpreter::is_positional_light_call_eligible_where`]:
-/// every condition that reads only the routine itself (flags, return type,
-/// parameter shapes), none that looks at this call's arguments. Memoized per
-/// routine for [`LightBindTrust::None`] (`CompiledFunction::light_signature_cache`)
-/// and [`LightBindTrust::Constraints`] (`light_verified_signature_memo`), which
-/// is what every call but a verified-`where` multi winner asks.
-// Cost: O(p), p = parameters; O(1) once memoized.
-fn light_signature_static_ok(cf: &CompiledFunction, trust: LightBindTrust) -> bool {
-    let where_verified = trust != LightBindTrust::None;
-    cf.code.state_locals.is_empty()
-        && !cf.is_cached
-        // `is raw` is admitted: its raw return is compiled into the body
-        // (`compile_routine_closure_body`'s `rw` flag) and the call site's
-        // Proxy FETCH decision reads `returns_container`, both shared with
-        // the general path, and a sigilless parameter already binds the
-        // caller's container on this path (`vm_call_light_sigilless.rs`).
-        // `is rw` stays out: its lvalue-return contract
-        // (`rw_return_context`) is only set up by the full path.
-        && !cf.is_rw
-        && !cf.empty_sig
-        && cf.param_local_slots.is_some()
-        // Exclude functions that declare inner routines (the routine
-        // registry snapshot). A body whose inner code is closures, or that
-        // calls a code value, is served in a frame of its own
-        // (`name_light_closure_frame`, #17497, ADR-20479).
-        && (!cf.has_inner_subs || cf.inner_subs_are_closures)
-        && !declares_enum(cf)
-        // A `once` needs the clone-id setup only the full call path performs.
-        && !cf.code.has_once
-        // callframe / CALLER:: need the frame-pushing path (see fast path).
-        && !cf.code.uses_callframe
-        // `samewith` needs the samewith context only the full path pushes.
-        && !cf.code.uses_samewith
-        // `nqp::usecapture` needs the capture only the full paths record.
-        && !cf.code.uses_capture
-        // Only allow return types that light_return_type_check can handle,
-        // or a definite constant return (`--> Nil`, `--> True`), which the
-        // light path serves by returning the constant (#9074).
-        && (cf
-            .return_type
-            .as_deref()
-            .is_none_or(crate::vm::vm_call_light::is_fast_return_type_name)
-            || cf.return_definite_const.is_some()
-            // A capture-free spec goes through the routine's return-spec
-            // cache (`light_cached_return_spec`, ADR-21102 §2.5).
-            || fast_return_spec_ok(cf))
-        && !cf.param_defs.is_empty()
-        && cf.param_defs.iter().enumerate().all(|(i, pd)| {
-            !pd.named
-                && (pd.where_constraint.is_none()
-                    || (where_verified && !pd.where_is_regex_match()))
-                // A plain trailing `*@r`/`*%o` is packed into its aggregate
-                // before the bind (`pack_light_slurpies`).
-                && (!pd.slurpy
-                    || (i < 64
-                        && cf.aggregate_positional_params & (1u64 << i) != 0
-                        && cf.param_local_slots.as_ref().is_some_and(|slots| {
-                            slots.len() == cf.param_defs.len()
-                        })))
-                && !pd.double_slurpy
-                && pd.code_signature.is_none()
-                // A sigilless `\x` binds through
-                // `vm_call_light_sigilless.rs` (#17335).
-                && (!pd.sigilless || (i < 64 && crate::vm::vm_call_light_sigilless::light_sigilless_param_ok(pd)))
-                && !pd.is_invocant
-                // ADR-0109 (#8686 Phase 2): a positional `$`-scalar
-                // parameter whose only trait is `rw` is admitted at the
-                // SIGNATURE level -- the per-call argument-shape and
-                // native-coercion restrictions live in
-                // `positional_light_rw_args_admitted` above, which is the
-                // per-call gate this signature-level check cannot express
-                // (whether THIS call's argument is actually a caller
-                // lexical). `copy` on a plain `$` scalar is admitted too:
-                // the value is bound by value (the itemize mode already
-                // follows `scalar_param_bind`) and the parameter stays
-                // writable. Every other trait (`raw`, ...) keeps the
-                // general binder, matching the ADR's declared scope.
-                && (pd.no_traits()
-                    || (!pd.does_target
-                        && pd.traits.len() == 1
-                        && (pd.traits[0] == "rw" || pd.traits[0] == "copy")
-                        && is_plain_scalar_param_name(&pd.name)))
-                && pd.sub_signature.is_none()
-                // Only allow basic type constraints that fast_type_check handles.
-                // Excludes subset types, parametric roles, etc.
-                // A typed `&` parameter (`Int &x`) constrains the passed
-                // routine's RETURN type, which only the general binder
-                // checks; the fast check would test the routine itself.
-                && !(pd.name.starts_with('&') && pd.type_constraint.is_some())
-                && pd.type_constraint.as_deref().is_none_or(|tc| {
-                    crate::vm::vm_call_light::is_fast_type_name(tc)
-                        // A plain user type whose resolution the routine
-                        // caches (ADR-22584 §2.4): the light binder checks
-                        // it through that cache and the instance memo.
-                        || light_nominal_param_ok(cf, i)
-                        // A plain type name the multi dispatch has checked
-                        // (a subset, a user class; ADR-18580 D2), with or
-                        // without a smiley (`Array:D`, `A:U`), which the
-                        // verified bind does not check again.
-                        || (trust == LightBindTrust::Constraints && {
-                            let (base, _) = crate::runtime::types::strip_type_smiley(tc);
-                            !base.is_empty() && !base.contains([':', '(', '[', '{'])
-                        })
-                })
-                // A `::T` type capture needs the general binder to bind it
-                // (#7984); the `is_fast_type_name` test above used to reject
-                // it only because the capture was spelled into
-                // `type_constraint`.
-                && pd.captured_type_name().is_none()
-                // Exclude @/% params which need special collection semantics.
-                // A plain `&` parameter is a scalar Callable binding: the
-                // positional binder already installs its value in the
-                // sigiled local slot, so it can use this path too.  Keeping
-                // it out forced every `sub f(&c)` call through full
-                // name/type resolution, even when `c` was never invoked.
-                // Code-signature params remain excluded above.
-                // A plain `@x`/`%x` binds the caller's container itself
-                // (`light_aggregate_sigil`); every other `@`/`%` shape --
-                // typed, defaulted, twigilled, `is copy` -- keeps the
-                // general binder, as do arguments the per-call
-                // `positional_light_aggregate_args_admitted` gate refuses.
-                && (!pd.name.starts_with(['@', '%'])
-                    || (i < 64 && cf.aggregate_positional_params & (1u64 << i) != 0))
-                // Exclude internal/anonymous params (__ANON_STATE#, __subsig__,
-                // etc.), except a nameless parameter typed with a core type
-                // (`multi f(Numeric:D $n, Num)`): the general binder checks
-                // a resolvable constraint on it (`is_resolvable_type`),
-                // which a core name always is, and binds nothing a body can
-                // name, so the light bind's check and slot store match it.
-                // When the dispatch vouches for the constraints, a literal
-                // (`multi f(0)`) and a nameless parameter of any type
-                // (`multi f(A:U)`) bind nothing either and are not checked.
-                && (!pd.name.starts_with("__")
-                    || (trust == LightBindTrust::Constraints
-                        && (pd.is_literal() || pd.is_type_only()))
-                    || (pd.is_type_only()
-                        && pd.type_constraint.as_deref().is_some_and(|tc| {
-                            crate::opcode::FastParamType::of(
-                                crate::opcode::TypeSmiley::split(tc).0,
-                            )
-                            .is_some()
-                        })))
-                // Exclude dynamic variable params ($*var)
-                && !pd.name.starts_with('*')
-                // Exclude $_ topic param (used implicitly by regex, ff, etc.)
-                && pd.name != "_"
-                // An attributive parameter (`$!x`/`$.x`, #8452) binds
-                // straight to `self`'s attribute cell, which only the
-                // general binder's post-bind mirror step performs
-                // (`mirror_attributive_params_to_cell`, called from
-                // `call_compiled_function_named_inner`). Excluded here so
-                // such a sub always takes that path.
-                && crate::runtime::Interpreter::attr_twigil_base(&pd.name).is_none()
-        })
 }
 
 /// True when `arg` is a varref-capture for an `@`/`%` *array/hash variable*

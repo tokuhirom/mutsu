@@ -254,6 +254,19 @@ impl Interpreter {
     }
 }
 
+/// The type the argument of `Mu.isa` names.
+// Cost: O(n), n = bytes of the name.
+fn isa_target_name(isa_arg: &Value) -> String {
+    match isa_arg.view() {
+        ValueView::Package(name) => name.resolve(),
+        ValueView::ParametricRole { base_name, .. } => base_name.resolve(),
+        ValueView::Str(name) => name.to_string(),
+        ValueView::Instance { class_name, .. } => class_name.resolve(),
+        // `isa(Mu \type)`: any other value stands for its own type.
+        _ => crate::value::types::what_type_name(isa_arg),
+    }
+}
+
 impl crate::runtime::type_state::TypeState {
     /// `Mu.isa` of an instance of `class_name` (ADR-11276 §9.224): whether
     /// its class is the argument's or derives from it. A role that is not
@@ -262,17 +275,11 @@ impl crate::runtime::type_state::TypeState {
     /// (an anonymous `my grammar { ... }` is a bare package with no parents).
     // Cost: O(m), m = the class's MRO length.
     fn mu_isa_instance(&mut self, target: &Value, class_name: &str, isa_arg: &Value) -> Value {
-        let target_name = match isa_arg.view() {
-            ValueView::Package(name) => name.resolve(),
-            ValueView::Str(name) => name.to_string(),
-            ValueView::Instance { class_name, .. } => class_name.resolve(),
-            // `isa(Mu \type)`: any other value stands for its own type.
-            _ => crate::value::types::what_type_name(isa_arg),
-        };
-        if self.registry().roles.contains_key(&target_name)
-            && !self.registry().classes.contains_key(&target_name)
-        {
-            return Value::FALSE;
+        let target_name = isa_target_name(isa_arg);
+        if self.names_a_role(isa_arg, &target_name) {
+            return Value::truth(
+                matches!(isa_arg.view(), ValueView::Str(_)) && class_name == target_name,
+            );
         }
         if self
             .class_mro(class_name)
@@ -286,6 +293,17 @@ impl crate::runtime::type_state::TypeState {
             return Value::TRUE;
         }
         Value::truth(target.is_match_instance() && target.isa_check(&target_name))
+    }
+
+    /// Whether the argument `isa_arg` of an `isa` call, whose type is
+    /// `target_name`, is a role: nothing derives from one, not even the role
+    /// itself. A name (`isa('R')`) still names the role's own pun.
+    // Cost: O(n), n = bytes of the name.
+    fn names_a_role(&self, isa_arg: &Value, target_name: &str) -> bool {
+        matches!(
+            isa_arg.view(),
+            ValueView::Package(_) | ValueView::ParametricRole { .. } | ValueView::Str(_)
+        ) && self.is_role_type_name(target_name.split('[').next().unwrap_or(target_name))
     }
 
     /// Whether a class of `class_name`'s MRO is a lexical one the program
@@ -325,17 +343,19 @@ impl crate::runtime::type_state::TypeState {
         if let ValueView::Instance { class_name, .. } = target.view() {
             return Some(self.mu_isa_instance(target, class_name.as_str(), isa_arg));
         }
-        let ValueView::Package(name) = target.view() else {
-            return None;
+        let name = match target.view() {
+            ValueView::Package(name) => name,
+            // `R[Int]` answers as `R` does.
+            ValueView::ParametricRole { base_name, .. } => base_name,
+            _ => return None,
         };
         let pkg_name = name.resolve();
-        let target_name = match isa_arg.view() {
-            ValueView::Package(name) => name.resolve(),
-            ValueView::Str(name) => name.to_string(),
-            ValueView::Instance { class_name, .. } => class_name.resolve(),
-            // `isa(Mu \type)`: any other value stands for its own type.
-            _ => crate::value::types::what_type_name(isa_arg),
-        };
+        let target_name = isa_target_name(isa_arg);
+        if self.names_a_role(isa_arg, &target_name) {
+            return Some(Value::truth(
+                matches!(isa_arg.view(), ValueView::Str(_)) && pkg_name == target_name,
+            ));
+        }
         if pkg_name == target_name
             || (matches!(isa_arg.view(), ValueView::Str(_)) && self.mro_shows(&pkg_name, &target_name))
         {

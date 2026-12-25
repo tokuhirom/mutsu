@@ -180,7 +180,7 @@ impl Compiler {
         let Some((own, ancestors)) = self.local_scopes.split_last() else {
             return;
         };
-        let mut protected = Vec::new();
+        let mut protected = self.our_slots_over_enclosing_my();
         // Every name an enclosing scope shadows, whether this block declares it
         // itself or only a loop body inside it does: the exit sees both.
         for frame in ancestors {

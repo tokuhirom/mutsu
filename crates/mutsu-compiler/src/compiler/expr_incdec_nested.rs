@@ -247,7 +247,7 @@ impl Compiler {
                 let tmp_key = format!("__mutsu_nested_preincdec_key_{}", self.code.constants.len());
                 let tmp_key_idx = self.code.add_constant(Value::str(tmp_key.clone()));
                 self.compile_expr(index);
-                self.code.emit(OpCode::SetGlobal(tmp_key_idx));
+                self.emit_store_by_name(tmp_key_idx);
                 let hoisted = Expr::Index {
                     target: target.clone(),
                     index: Box::new(Expr::Var(tmp_key)),
@@ -273,7 +273,7 @@ impl Compiler {
 
             // 1. Read current value and store in tmp_val
             self.compile_expr(expr);
-            self.code.emit(OpCode::SetGlobal(tmp_val_idx));
+            self.emit_store_by_name(tmp_val_idx);
 
             // 2. PreIncrement/PreDecrement on tmp_val:
             //    - modifies tmp_val in place
@@ -287,7 +287,7 @@ impl Compiler {
             // Save new value, we'll push it back at the end
             let tmp_new = format!("__mutsu_nested_preincdec_new_{}", self.code.constants.len());
             let tmp_new_idx = self.code.add_constant(Value::str(tmp_new));
-            self.code.emit(OpCode::SetGlobal(tmp_new_idx));
+            self.emit_store_by_name(tmp_new_idx);
 
             // 3. Write back the new value via IndexAssign (preserve subscript kind
             //    so `%h<a><b>` autovivifies a Hash, `@a[0][1]` an Array).
@@ -305,7 +305,7 @@ impl Compiler {
             self.code.emit(OpCode::Pop);
 
             // 4. Push the new value as the result
-            self.code.emit(OpCode::GetGlobal(tmp_new_idx));
+            self.emit_read_by_name(tmp_new_idx);
         }
     }
 
@@ -339,7 +339,7 @@ impl Compiler {
             let tmp = format!("__mutsu_multidim_incdec_dim_{seq}_{i}");
             let tmp_idx = self.code.add_constant(Value::str(tmp.clone()));
             self.compile_expr(dim);
-            self.code.emit(OpCode::SetGlobal(tmp_idx));
+            self.emit_store_by_name(tmp_idx);
             hoisted.push(Expr::Var(tmp));
         }
         let element = Expr::MultiDimIndex {
@@ -355,14 +355,14 @@ impl Compiler {
         // The element's current value, stepped in a temp. The step leaves the
         // old value (postfix) or the new one (prefix) on the stack: keep it.
         self.compile_expr(&element);
-        self.code.emit(OpCode::SetGlobal(tmp_val_idx));
+        self.emit_store_by_name(tmp_val_idx);
         self.code.emit(match (postfix, increment) {
             (true, true) => OpCode::PostIncrement(tmp_val_idx, None),
             (true, false) => OpCode::PostDecrement(tmp_val_idx, None),
             (false, true) => OpCode::PreIncrement(tmp_val_idx, None),
             (false, false) => OpCode::PreDecrement(tmp_val_idx, None),
         });
-        self.code.emit(OpCode::SetGlobal(tmp_result_idx));
+        self.emit_store_by_name(tmp_result_idx);
         self.compile_expr(&Expr::MultiDimIndexAssign {
             target: target.clone(),
             dimensions: hoisted,
@@ -370,7 +370,7 @@ impl Compiler {
             is_positional: *is_positional,
         });
         self.code.emit(OpCode::Pop);
-        self.code.emit(OpCode::GetGlobal(tmp_result_idx));
+        self.emit_read_by_name(tmp_result_idx);
         true
     }
 }

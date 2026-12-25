@@ -21,8 +21,7 @@
 //!   `@` lexical the chunk declares, not `our`/`state`, no attribute key). The
 //!   kernel's typing asks it once, at compile time.
 //! - [`kernel_elem_entry_ok`]: settled by process latches and by-name variable
-//!   records (no thread clone, no second mutator thread, no user
-//!   `postcircumfix:<[ ]>`, no `$CALLER::`/atomic spoiler; for a store, not
+//!   records (no user `postcircumfix:<[ ]>`, no `$CALLER::`/atomic spoiler; for a store, not
 //!   readonly, no `is default`, no constraint, no `:=` pair or alias that
 //!   moves the store). Each of them changes only when code runs -- a `BEGIN`,
 //!   an `EVAL`, a thread start, a declaration -- and a kernel runs none, so
@@ -37,9 +36,9 @@
 //! store. Those lanes are the generic path's answer for these shapes, so a
 //! kernel access equals the generic one whenever it does not decline.
 
+use super::vm_container_lane::LeanLane;
 use super::vm_var_assign_element_lean::LeanStoreNode;
 use super::*;
-use crate::value::ArrayData;
 
 /// The access succeeded.
 pub(super) const KERNEL_ELEM_OK: u32 = 0;
@@ -71,12 +70,18 @@ pub(super) fn kernel_elem_entry_ok(
     if !kernel_elem_slot_ok(code, slot) || idx >= interp.locals.len() {
         return false;
     }
-    if !local_read_unspoiled_for(code, idx) || !process_latches_clear(interp, true) {
+    if !local_read_unspoiled_for(code, idx) || !core_subscript_answers(interp, true) {
         return false;
     }
-    let Some((LeanStoreNode::Array(items), cell)) = interp.lean_store_slot_node(idx) else {
+    let Some(LeanLane {
+        guard,
+        node: LeanStoreNode::Array(items),
+        cell,
+    }) = interp.lean_store_slot_lane(idx)
+    else {
         return false;
     };
+    drop(guard);
     if !store {
         return true;
     }
@@ -98,25 +103,17 @@ pub(super) fn local_read_unspoiled_for(code: &CompiledCode, idx: usize) -> bool 
                 .is_some_and(|name| !crate::runtime::atomic_names::atomic_name_possible(name)))
 }
 
-/// The process latches every kernel container lane checks at entry: a
-/// thread clone reads the shared snapshot, an atomic lane answers `@`/`%`
-/// reads, a second mutator thread needs the container stripes, shared vars
-/// sync by name, and a user `postcircumfix:<[ ]>` (`positional`) or
-/// `postcircumfix:<{ }>` outranks the core subscript.
+/// Whether the core subscript answers a kernel's accesses: no user
+/// `postcircumfix:<[ ]>` (`positional`) or `postcircumfix:<{ }>`, no `rw`
+/// return context, no core-subscript re-entry.
 // Cost: O(1) (latch loads).
-pub(super) fn process_latches_clear(interp: &Interpreter, positional: bool) -> bool {
-    !(interp.io.is_thread_clone()
-        || crate::runtime::shared_store::atomic_lane_entries_exist()
-        || crate::value::container_lock::multi_mutator_threads_live()
-        || interp.threads.shared_vars_active
-        || interp.dispatch.skip_postcircumfix_overload
+pub(super) fn core_subscript_answers(interp: &Interpreter, positional: bool) -> bool {
+    !(interp.dispatch.skip_postcircumfix_overload
         || interp.rw_return_context
         || interp.user_subscript_routine_may_answer(positional))
 }
 
-pub(super) use super::vm_kernel_elem_node::{
-    array_node_served, plain_array_node, with_plain_array_node,
-};
+pub(super) use super::vm_kernel_elem_node::{array_node_served, with_plain_array_node};
 
 /// The identity of the array node the slot holds, when the lane serves it:
 /// the kernel entry compares a stored array against every other element
@@ -124,7 +121,9 @@ pub(super) use super::vm_kernel_elem_node::{
 /// another name.
 // Cost: O(1).
 pub(super) fn kernel_elem_node_id(interp: &Interpreter, slot: u32) -> Option<usize> {
-    plain_array_node(interp, slot).map(|items| crate::gc::Gc::as_ptr(&items) as usize)
+    with_plain_array_node(interp, slot, |items| {
+        Some(std::ptr::from_ref(items) as usize)
+    })
 }
 
 /// The kind of the first element of the slot's array, which a kernel
@@ -171,11 +170,15 @@ impl ElemView {
 /// (or its binding cell), the region stores into no array it reads under any
 /// name (the entry compares node identities), a kernel runs no user code, a
 /// sub kernel it calls touches no array, and no second mutator thread exists
-/// (`kernel_elem_entry_ok`), so nothing can resize, replace or free it. A
+/// (`None` once one has: the reads then go through the run's `StoreTable`),
+/// so nothing can resize, replace or free it. A
 /// poll only reaches the cycle collector, which neither moves nor mutates a
 /// reachable node.
 // Cost: O(1).
 pub(super) fn kernel_elem_view(interp: &Interpreter, slot: u32) -> Option<ElemView> {
+    if crate::value::container_lock::multi_mutator_threads_live() {
+        return None;
+    }
     with_plain_array_node(interp, slot, |items| {
         let elems = items.as_slice();
         Some(ElemView {
@@ -253,82 +256,11 @@ pub(super) unsafe extern "C" fn kernel_elem_read_num_view(
     }
 }
 
-/// Append `value` to the slot's array when the lean push
-/// (`vm_data_push_lean`) would: an ordinary `Array` (not a `List` or an
-/// itemized array), not a row view or a bound slice, with the node checks
-/// every kernel store makes. Nothing is written on a decline.
-// Cost: O(1) amortized.
-#[inline(always)]
-fn push_element(interp: &Interpreter, slot: u32, value: Value) -> u32 {
-    let Some(word) = interp.locals.get(slot as usize) else {
-        return KERNEL_ELEM_DECLINE;
-    };
-    let is_array = |v: &Value| matches!(v.view(), ValueView::Array(_, ArrayKind::Array));
-    let plain_kind = match word.view() {
-        ValueView::ContainerRef(cell) => cell.lock().ok().is_some_and(|inner| is_array(&inner)),
-        _ => is_array(word),
-    };
-    if !plain_kind {
-        return KERNEL_ELEM_DECLINE;
-    }
-    let Some(items) = plain_array_node(interp, slot) else {
-        return KERNEL_ELEM_DECLINE;
-    };
-    if items.row_view || items.bound_slice {
-        return KERNEL_ELEM_DECLINE;
-    }
-    // SAFETY: audited aliased in-place container write (see
-    // `value::aliased_mut`), the append the lean push makes. No borrow into
-    // this node is live across the write: `items` is a `Gc` handle and the
-    // views and cell guard it came from are dropped; no second mutator thread
-    // exists (`kernel_elem_entry_ok` checked `multi_mutator_threads_live`), so
-    // this thread is the only writer of the node.
-    let data: &mut ArrayData = unsafe { crate::value::gc_contents_mut(&items) };
-    data.push(value);
-    KERNEL_ELEM_OK
-}
-
-/// `@a.push($v)` for an `Int` value. The index argument is unused: the
-/// helper shares the store signature.
-///
-/// # Safety
-/// `interp` and `code` are the live interpreter and chunk the kernel entry
-/// received, and `kernel_elem_entry_ok` answered true for this slot at this
-/// kernel entry. No other borrow of the interpreter is live during the call.
-// Cost: O(1) amortized.
-pub(super) unsafe extern "C" fn kernel_elem_push_int(
-    interp: *mut Interpreter,
-    _code: *const CompiledCode,
-    slot: u32,
-    _index: i64,
-    value: i64,
-) -> u32 {
-    // SAFETY: see the function's safety contract.
-    let vm = unsafe { &*interp };
-    push_element(vm, slot, Value::int(value))
-}
-
-/// `@a.push($v)` for a `Num` value.
-///
-/// # Safety
-/// As [`kernel_elem_push_int`].
-// Cost: O(1) amortized.
-pub(super) unsafe extern "C" fn kernel_elem_push_num(
-    interp: *mut Interpreter,
-    _code: *const CompiledCode,
-    slot: u32,
-    _index: i64,
-    value: f64,
-) -> u32 {
-    // SAFETY: see the function's safety contract.
-    let vm = unsafe { &*interp };
-    push_element(vm, slot, Value::num(value))
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::vm_kernel_elem_store::{
-        StoreNode, StoreNodes, kernel_elem_store_int, kernel_elem_store_num,
+        StoreTable, kernel_elem_read_int_live, kernel_elem_read_num_live, kernel_elem_store_int,
+        kernel_elem_store_num,
     };
     use super::*;
 
@@ -357,49 +289,74 @@ mod tests {
         interp
     }
 
-    /// The run's views as a kernel entry would resolve them for `slot`.
-    fn views(interp: &Interpreter, slot: u32) -> [ElemView; ELEM_VIEWS] {
-        let mut views = [ElemView::EMPTY; ELEM_VIEWS];
-        if let Some(v) = kernel_elem_view(interp, slot) {
-            views[0] = v;
-        }
-        views
-    }
-
+    /// Read through the run's views as a kernel entry would resolve them, or
+    /// through its store table once another test has started a thread.
     fn read_int(interp: &mut Interpreter, slot: u32, index: i64) -> Option<i64> {
-        let views = views(interp, slot);
         let mut out = 0i64;
-        // SAFETY: `views` holds `ELEM_VIEWS` entries resolved just now, over an
-        // array nothing mutates before the call; `out` is writable.
-        let status = unsafe {
-            kernel_elem_read_int_view(views.as_ptr(), std::ptr::null(), slot, index, &mut out)
+        let status = match kernel_elem_view(interp, slot) {
+            Some(view) => {
+                let mut views = [ElemView::EMPTY; ELEM_VIEWS];
+                views[0] = view;
+                // SAFETY: `views` holds `ELEM_VIEWS` entries resolved just now,
+                // over an array nothing mutates before the call; `out` is
+                // writable.
+                unsafe {
+                    kernel_elem_read_int_view(
+                        views.as_ptr(),
+                        std::ptr::null(),
+                        slot,
+                        index,
+                        &mut out,
+                    )
+                }
+            }
+            None => store_with(interp, slot, |table| {
+                // SAFETY: `table` was built just now; `out` is writable.
+                unsafe { kernel_elem_read_int_live(table, std::ptr::null(), slot, index, &mut out) }
+            }),
         };
         (status == KERNEL_ELEM_OK).then_some(out)
     }
 
     fn read_num(interp: &mut Interpreter, slot: u32, index: i64) -> Option<f64> {
-        let views = views(interp, slot);
         let mut out = 0f64;
-        // SAFETY: as `read_int`.
-        let status = unsafe {
-            kernel_elem_read_num_view(views.as_ptr(), std::ptr::null(), slot, index, &mut out)
+        let status = match kernel_elem_view(interp, slot) {
+            Some(view) => {
+                let mut views = [ElemView::EMPTY; ELEM_VIEWS];
+                views[0] = view;
+                // SAFETY: as `read_int`.
+                unsafe {
+                    kernel_elem_read_num_view(
+                        views.as_ptr(),
+                        std::ptr::null(),
+                        slot,
+                        index,
+                        &mut out,
+                    )
+                }
+            }
+            None => store_with(interp, slot, |table| {
+                // SAFETY: as `read_int`.
+                unsafe { kernel_elem_read_num_live(table, std::ptr::null(), slot, index, &mut out) }
+            }),
         };
         (status == KERNEL_ELEM_OK).then_some(out)
     }
 
     fn store_int(interp: &mut Interpreter, slot: u32, index: i64, value: i64) -> u32 {
-        store_with(interp, slot, |nodes| {
-            // SAFETY: `nodes` was built just now from handles that outlive
+        store_with(interp, slot, |table| {
+            // SAFETY: `table` was built just now from handles that outlive
             // the call, over an array nothing else touches meanwhile.
-            unsafe { kernel_elem_store_int(nodes, std::ptr::null(), slot, index, value) }
+            unsafe { kernel_elem_store_int(table, std::ptr::null(), slot, index, value) }
         })
     }
 
     /// `f` called with the store table a kernel entry would build for
     /// `slot`; a slot holding no served array gets an empty table.
-    fn store_with(interp: &Interpreter, slot: u32, f: impl FnOnce(*const StoreNode) -> u32) -> u32 {
-        let held = StoreNodes::resolve(interp, &[(slot, false)]).unwrap_or_default();
-        f(held.table().as_ptr())
+    fn store_with(interp: &Interpreter, slot: u32, f: impl FnOnce(*mut StoreTable) -> u32) -> u32 {
+        let mut table = StoreTable::resolve(interp, std::iter::once(slot), std::iter::empty())
+            .unwrap_or_default();
+        f(&raw mut table)
     }
 
     fn elements(interp: &Interpreter, slot: u32) -> Vec<Value> {
@@ -423,9 +380,7 @@ mod tests {
         // The process latches are shared by every test in this binary (a
         // test elsewhere may have declared an atomic or started a thread), so
         // the positive answer is only required while they are all clear.
-        let latches_clear = crate::vm::vm_jit::local_read_unspoiled()
-            && !crate::runtime::shared_store::atomic_lane_entries_exist()
-            && !crate::value::container_lock::multi_mutator_threads_live();
+        let latches_clear = crate::vm::vm_jit::local_read_unspoiled();
         if latches_clear {
             assert!(kernel_elem_entry_ok(&interp, &code, slot, name_idx, false));
             assert!(kernel_elem_entry_ok(&interp, &code, slot, name_idx, true));
@@ -466,9 +421,9 @@ mod tests {
         // One past the end appends; the next read sees the new length.
         assert_eq!(store_int(&mut interp, slot, 3, 8), KERNEL_ELEM_OK);
         assert_eq!(read_int(&mut interp, slot, 3), Some(8));
-        let status = store_with(&interp, slot, |nodes| {
+        let status = store_with(&interp, slot, |table| {
             // SAFETY: as `store_int`.
-            unsafe { kernel_elem_store_num(nodes, std::ptr::null(), slot, 0, 1.5) }
+            unsafe { kernel_elem_store_num(table, std::ptr::null(), slot, 0, 1.5) }
         });
         assert_eq!(status, KERNEL_ELEM_OK);
         assert_eq!(read_num(&mut interp, slot, 0), Some(1.5));

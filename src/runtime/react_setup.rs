@@ -39,27 +39,37 @@ impl ReactSetup {
         }
     }
 
-    /// Hold `supplier_id`'s producers for this react, creating the setup on
-    /// its first live `whenever`.
+    /// Hold `supplier_id`'s producers for the `whenever` that taps it, creating
+    /// the react's setup on its first live `whenever`.
     // Cost: O(s), s = suppliers this react body has tapped so far.
-    pub(crate) fn hold(setup: &mut Option<Self>, supplier_id: u64, preserving: bool) {
+    pub(crate) fn hold(
+        setup: &mut Option<Self>,
+        supplier_id: u64,
+        whenever_id: u64,
+        preserving: bool,
+    ) {
         let setup = setup.get_or_insert_with(Self::new);
+        crate::runtime::native_methods::supplier_add_setup_hold(
+            supplier_id,
+            &setup.waker,
+            whenever_id,
+            preserving,
+        );
         if !setup.suppliers.contains(&supplier_id) {
-            crate::runtime::native_methods::supplier_add_setup_hold(
-                supplier_id,
-                &setup.waker,
-                preserving,
-            );
             setup.suppliers.push(supplier_id);
         }
     }
 
-    /// The react body has finished: hand the waker to the drive loop, which
-    /// registers its sinks on it and starts synchronous delivery. The holds
-    /// stay until then, and are dropped with `self` afterwards.
-    pub(crate) fn finish_body(&mut self) -> ReactWaker {
-        self.body = None;
+    /// The waker the drive loop will run on, while the setup still holds.
+    pub(crate) fn waker(&self) -> ReactWaker {
         self.waker.clone()
+    }
+
+    /// The react body has finished: the drive loop registers its sinks on
+    /// [`Self::waker`] and starts synchronous delivery. The holds stay until
+    /// then, and are dropped with `self` afterwards.
+    pub(crate) fn finish_body(&mut self) {
+        self.body = None;
     }
 }
 
@@ -79,14 +89,18 @@ impl Drop for ReactSetup {
 /// A `whenever` registered inside another handler has no setup frame. Keep
 /// emissions made before the drive loop adopts it, including those queued
 /// before its tap closes. The sink registration releases this hold.
-pub(crate) fn hold_pending_subscription(source: &Value, waker: Option<&ReactWaker>) {
+pub(crate) fn hold_pending_subscription(
+    source: &Value,
+    whenever_id: u64,
+    waker: Option<&ReactWaker>,
+) {
     if let Some(waker) = waker
         && let ValueView::Instance { attributes, .. } = source.view()
         && !attributes.as_map().contains_key(crate::sym!("preserving"))
         && let Some(ValueView::Int(sid)) = attributes.as_map().get(crate::sym!("supplier_id")).map(Value::view)
         && sid > 0
     {
-        crate::runtime::native_methods::supplier_add_setup_hold(sid as u64, waker, false);
+        crate::runtime::native_methods::supplier_add_setup_hold(sid as u64, waker, whenever_id, false);
     }
 }
 

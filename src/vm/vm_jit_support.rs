@@ -65,21 +65,22 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::LoadFalse
             | OpCode::Dup
             | OpCode::ReplaceBelow(_)
+            | OpCode::DecontBelow(_)
             | OpCode::Pop
             | OpCode::ListAssignRhs
             | OpCode::MarkPromiseSink
             // Variable reads
-            | OpCode::GetGlobal(_)
+            | OpCode::GetGlobal(..)
             | OpCode::GetOurVar(_)
             | OpCode::GetArrayVar(_)
             | OpCode::GetHashVar(_)
-            | OpCode::GetBareWord(_)
+            | OpCode::GetBareWord(..)
             // The same read of a name a `$`-variable shares, a nested sub's
             // declaration, the container test and attribute resolution of an
             // `is rw` accessor's result, a hyper method call and a `Z`/`X`:
             // each arm only advances `ip` by one. Unlisted, one of them kept
             // the whole of a long method body interpreted (#23855).
-            | OpCode::GetBareWordOverScalar(_)
+            | OpCode::GetBareWordOverScalar(..)
             | OpCode::RegisterDecl(_)
             | OpCode::LocalHoldsContainer(_)
             | OpCode::ResolveAttrRwCandidate(_)
@@ -123,11 +124,11 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             // The same reads for a subscript that vivifies its variable:
             // straight-line as well, and as common (`g($h<a>)` of a captured
             // `$h`).
-            | OpCode::GetGlobalDeferred(_)
+            | OpCode::GetGlobalDeferred(..)
             | OpCode::GetUpvalueDeferred { .. }
             | OpCode::GetLexFreeDeferred { .. }
             // Variable writes / declarations
-            | OpCode::SetGlobal(_)
+            | OpCode::SetGlobal(..)
             | OpCode::SetUpvalue { .. }
             | OpCode::SetGlobalRaw { .. }
             | OpCode::SetCallTemp(_)

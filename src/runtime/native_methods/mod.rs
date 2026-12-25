@@ -83,7 +83,8 @@ pub(in crate::runtime) use state::{
 };
 // Supplier registry accessors driven by the VM-side react/supply loop.
 pub(crate) use state::{
-    PromiseCombinator, TapSetupHold, collect_supplier_values, next_supplier_id, supplier_add_setup_hold,
+    PromiseCombinator, TapSetupHold, collect_supplier_values, next_supplier_id,
+    supplier_add_setup_hold, supplier_awaits_delivery,
     unless_supplier_done,
     supplier_done, supplier_quit, supplier_register_promise, supplier_remove_setup_hold,
     supplier_sink_register, supplier_sink_unregister, supplier_sinks_register_batch,
@@ -386,8 +387,14 @@ impl Interpreter {
                 self.sync_after_synchronous_delivery();
                 result
             }
-            "ThreadPoolScheduler" | "CurrentThreadScheduler" => {
-                crate::runtime::native_methods::scheduler::native_scheduler_mut(attributes, method, args, publish)
+            class @ ("ThreadPoolScheduler" | "CurrentThreadScheduler") => {
+                crate::runtime::native_methods::scheduler::native_scheduler_mut(
+                    class == "CurrentThreadScheduler",
+                    attributes,
+                    method,
+                    args,
+                    publish,
+                )
             }
             _ => Err(RuntimeError::new(format!(
                 "No native mutable method '{}' on '{}'",
