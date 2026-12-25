@@ -1,6 +1,6 @@
 use super::super::expr::{
-    QuotedMethodName, expression, expression_no_sequence, expression_no_sequence_or_word_logical,
-    expression_no_word_logical, parse_called_quoted_method_name,
+    QuotedMethodName, expression, expression_no_sequence, expression_no_word_logical,
+    item_assignment_value, parse_called_quoted_method_name,
 };
 use super::super::helpers::ws;
 use super::super::parse_result::{

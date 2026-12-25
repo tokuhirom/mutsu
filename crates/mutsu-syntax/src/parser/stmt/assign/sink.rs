@@ -22,7 +22,8 @@ pub fn parse_assign_expr_or_comma(input: &str) -> PResult<'_, Expr> {
 /// (`($b = 2)`) is taken only when a clean terminator follows its `)`, and is
 /// kept [`Expr::Grouped`] as `paren_expr` keeps it: the parentheses end the
 /// assignment's list (`my @a = (@b = 1), 2` leaves `@b` `[1]`), and RakuAST
-/// keeps them (`10 R+= ($a ||= 42)`).
+/// keeps them (`10 R+= ($a ||= 42)`). An assignment that is the left operand of
+/// a list infix (`$b = 1 X 2`) is left to the expression grammar.
 // Cost: O(n), n = length of the assignment.
 fn chained_assign_expr(
     input: &str,
@@ -30,7 +31,7 @@ fn chained_assign_expr(
 ) -> Option<(&str, Expr)> {
     let (rest, assign_expr) = assignment(input).ok()?;
     if !input.starts_with('(') {
-        return Some((rest, assign_expr));
+        return (!crate::parser::expr::starts_list_infix(rest)).then_some((rest, assign_expr));
     }
     paren_assign_rhs_is_complete(rest).then(|| (rest, Expr::Grouped(Box::new(assign_expr))))
 }
@@ -85,18 +86,25 @@ fn assign_expr_or_comma_no_word_logical(input: &str) -> PResult<'_, Expr> {
             if r.starts_with(';') || r.is_empty() || r.starts_with('}') {
                 return Ok((r, Expr::ArrayLiteral(vec![assign_expr])));
             }
+            let folded = |items| {
+                let mut items = super::normalize_comma_list_items(items);
+                match items.len() {
+                    1 => items.remove(0),
+                    _ => Expr::ArrayLiteral(items),
+                }
+            };
             let mut items = vec![assign_expr];
             let (mut r, second) = expression_no_word_logical(r)?;
             items.push(second);
             loop {
                 let (r2, _) = ws(r)?;
                 if !r2.starts_with(',') {
-                    return Ok((r2, Expr::ArrayLiteral(items)));
+                    return Ok((r2, folded(items)));
                 }
                 let (r2, _) = parse_char(r2, ',')?;
                 let (r2, _) = ws(r2)?;
                 if r2.starts_with(';') || r2.is_empty() || r2.starts_with('}') {
-                    return Ok((r2, Expr::ArrayLiteral(items)));
+                    return Ok((r2, folded(items)));
                 }
                 let (r2, next) = expression_no_word_logical(r2)?;
                 items.push(next);

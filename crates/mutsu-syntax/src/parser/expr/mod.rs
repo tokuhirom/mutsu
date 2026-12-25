@@ -99,6 +99,20 @@ pub(super) fn structural_operand(input: &str) -> PResult<'_, Expr> {
     precedence::structural_comparison_expr_mode(input, operators::ExprMode::Full)
 }
 
+/// Whether a list infix (`X`, `Z+`, `...`, `minmax`) follows at `rest`.
+// Cost: O(n), n = length of the whitespace and the operator.
+pub(in crate::parser) fn starts_list_infix(rest: &str) -> bool {
+    ws(rest).is_ok_and(|(rest, _)| {
+        rest.starts_with("...")
+            || rest.starts_with('…')
+            || rest
+                .strip_prefix("minmax")
+                .is_some_and(|r| r.starts_with(char::is_whitespace))
+            || precedence_meta_ops::meta_bracket::parse_meta_op(rest)
+                .is_some_and(|(meta, ..)| meta == "X" || meta == "Z")
+    })
+}
+
 /// The list infixes after `expr`: a conditional binds tighter than they do, so
 /// `1 ?? 2 !! 3 ... 5` is `(1 ?? 2 !! 3) ... 5`. Any other expression has read
 /// its own.
@@ -399,29 +413,17 @@ fn expression_no_word_logical_feeds(input: &str, allow_feed: bool) -> PResult<'_
     Ok((rest, expr))
 }
 
-pub(in crate::parser) fn expression_no_sequence(input: &str) -> PResult<'_, Expr> {
-    expression_no_sequence_from(input, precedence::ternary_mode, |rest, pair| {
-        precedence::word_logical_after_pair(rest, pair)
-    })
-}
-
-/// [`expression_no_sequence`] that also stops before the loose word-logicals:
-/// the right side of an item assignment inside an expression.
+/// The right side of an item assignment inside an expression, which is tighter
+/// than the list infixes: `($x = 1 X 2)` is `(($x = 1) X 2)`.
 // Cost: O(n), n = length of the expression.
-pub(in crate::parser) fn expression_no_sequence_or_word_logical(input: &str) -> PResult<'_, Expr> {
-    expression_no_sequence_from(input, precedence::conditional_mode, |rest, pair| {
-        Ok((rest, pair))
-    })
+pub(in crate::parser) fn item_assignment_value(input: &str) -> PResult<'_, Expr> {
+    precedence::parse_compound_assign_rhs_mode(input, false, operators::ExprMode::NoSequence)
 }
 
-fn expression_no_sequence_from<'a>(
-    input: &'a str,
-    entry: fn(&'a str, operators::ExprMode) -> PResult<'a, Expr>,
-    after_pair: fn(&'a str, Expr) -> PResult<'a, Expr>,
-) -> PResult<'a, Expr> {
+pub(in crate::parser) fn expression_no_sequence(input: &str) -> PResult<'_, Expr> {
     // Same as expression but skip memo and don't include sequence
     let mode = operators::ExprMode::NoSequence;
-    let (rest, expr) = entry(input, mode)?;
+    let (rest, expr) = precedence::ternary_mode(input, mode)?;
     let (rest, mut expr) = list_infix_after_conditional(input, rest, expr, mode)?;
     let (r, _) = ws(rest)?;
     if r.starts_with("=>") && !r.starts_with("==>") {
@@ -451,7 +453,7 @@ fn expression_no_sequence_from<'a>(
             form: Default::default(),
         };
         let result = fat_arrow_result(is_bareword, pair);
-        return after_pair(r, result);
+        return precedence::word_logical_after_pair(r, result);
     }
     expr = wrap_composition_checked(input, expr)?;
     // Keep bare `*` as Whatever (Inf). Only wrap true WhateverCode expressions.

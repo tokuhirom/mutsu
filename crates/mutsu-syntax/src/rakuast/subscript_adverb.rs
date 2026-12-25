@@ -28,6 +28,7 @@ use crate::ast::subscript_adverb;
 use crate::rakuast::{Item, ItemView};
 use crate::scope::NameScope;
 
+mod clash;
 mod hyperslice;
 
 /// `%h{**}:k`: the hash hyperslice the parser keeps as `Expr::HyperSlice`.
@@ -385,41 +386,51 @@ fn apply_adverbs(subscript: Expr, adverbs: &[(String, Expr)]) -> Option<Expr> {
     {
         return Some(answer);
     }
+    let one_dimension = !matches!(subscript, Expr::MultiDimIndex { .. });
+    if one_dimension && exists_clashes(adverbs) {
+        return clash::expand(&subscript, adverbs);
+    }
     if let Some(expanded) = subscript_adverb::expand(subscript.clone(), adverbs, six_e) {
         return Some(expanded);
     }
-    if adverbs
-        .iter()
-        .filter(|(key, _)| matches!(key.as_str(), "k" | "v" | "kv" | "p"))
-        .count()
-        >= 2
-        && let Some((target, what)) = match &subscript {
-            Expr::Index { target, index, .. } => {
-                Some((target, subscript_adverb::subscript_what(target, index)))
-            }
-            Expr::MultiDimIndex { target, .. } => Some((target, "slice")),
-            _ => None,
-        }
-    {
-        let names = adverbs
+    if one_dimension {
+        return clash::expand(&subscript, adverbs);
+    }
+    let Expr::MultiDimIndex { target, .. } = &subscript else {
+        return None;
+    };
+    (value_adverbs(adverbs) >= 2).then(|| {
+        let names: Vec<String> = adverbs
             .iter()
-            .map(|(key, value)| {
-                if matches!(value, Expr::Literal(v) if matches!(v.view(), crate::ast::LitView::Bool(false))) {
-                    format!("!{key}")
-                } else {
-                    key.clone()
-                }
+            .map(|(key, value)| match clash::constant_truth(value) {
+                Some(false) => format!("!{key}"),
+                _ => key.clone(),
             })
-            .collect::<Vec<_>>();
-        return Some(subscript_adverb::build_adverb_error_call(
-            what,
+            .collect();
+        subscript_adverb::build_adverb_error_call(
+            "slice",
             &target.sigiled_var_name().unwrap_or_default(),
             Some(target),
             &names,
             &[],
-        ));
-    }
-    None
+        )
+    })
+}
+
+/// How many of `adverbs` choose what a subscript answers with.
+// Cost: O(a), a = adverbs.
+fn value_adverbs(adverbs: &[(String, Expr)]) -> usize {
+    adverbs
+        .iter()
+        .filter(|(key, _)| matches!(key.as_str(), "k" | "v" | "kv" | "p"))
+        .count()
+}
+
+/// Whether `:exists` stands beside `:k` or `:v`, which it does not go with.
+// Cost: O(a), a = adverbs.
+fn exists_clashes(adverbs: &[(String, Expr)]) -> bool {
+    let has = |name: &str| adverbs.iter().any(|(key, _)| key == name);
+    has("exists") && (has("k") || has("v"))
 }
 
 /// `RakuAST::Postcircumfix::ArrayIndex.new(index => …, colonpairs => (…),

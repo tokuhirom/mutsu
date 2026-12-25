@@ -577,7 +577,7 @@ pub(in crate::parser) fn assign_expr_before_word_logical(input: &str) -> PResult
                 Ok((r, expr)) if !rest.starts_with('(') || paren_assign_rhs_is_complete(r) => {
                     (r, expr)
                 }
-                _ => expression_no_sequence_or_word_logical(rest)?,
+                _ => item_assignment_value(rest)?,
             }
         };
         // Read the current value through the sigil-appropriate lvalue so `%h ,= %g`
@@ -608,7 +608,7 @@ pub(in crate::parser) fn assign_expr_before_word_logical(input: &str) -> PResult
         } else {
             match assign_expr_before_word_logical(rest) {
                 Ok(r) => r,
-                Err(_) => expression_no_sequence_or_word_logical(rest)?,
+                Err(_) => item_assignment_value(rest)?,
             }
         };
         let name = format!("{}{}", prefix, var);
@@ -689,7 +689,7 @@ pub(in crate::parser) fn assign_expr_before_word_logical(input: &str) -> PResult
         let (rest, _) = ws(stripped)?;
         let (rest, rhs) = match assign_expr_before_word_logical(rest) {
             Ok(r) => r,
-            Err(_) => expression_no_sequence_or_word_logical(rest)?,
+            Err(_) => item_assignment_value(rest)?,
         };
         let name = format!("{}{}", prefix, var);
         let var_expr = match sigil {
@@ -719,7 +719,7 @@ pub(in crate::parser) fn assign_expr_before_word_logical(input: &str) -> PResult
         // RHS: no sequence for custom compound assign
         let (rest, rhs) = match assign_expr_before_word_logical(rest) {
             Ok(r) => r,
-            Err(_) => expression_no_sequence_or_word_logical(rest)?,
+            Err(_) => item_assignment_value(rest)?,
         };
         let var_expr = match sigil {
             b'@' => Expr::ArrayVar(var),
@@ -774,7 +774,7 @@ pub(in crate::parser) fn assign_expr_before_word_logical(input: &str) -> PResult
                 if sigil == b'@' || sigil == b'%' {
                     expression_no_word_logical(rest)?
                 } else {
-                    expression_no_sequence_or_word_logical(rest)?
+                    item_assignment_value(rest)?
                 }
             }
         };
