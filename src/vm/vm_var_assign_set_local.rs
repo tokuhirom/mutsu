@@ -2750,12 +2750,7 @@ impl Interpreter {
                 // require an initializer — only an explicit `:D` smiley on the
                 // declared type does. Skip when no initializer is required.
                 if self.constraint_requires_initializer(constraint) {
-                    // The constraint reached here already stored (the declaration
-                    // applied any `use variables` pragma), so `implicit` cannot be
-                    // recovered at this site — the TypeCheck opcode path reports it.
-                    return Err(RuntimeError::missing_initializer(
-                        constraint, "variable", None,
-                    ));
+                    return Err(RuntimeError::missing_initializer(constraint));
                 }
             }
             // A Nil ASSIGNED to a typed scalar resets it to its type object

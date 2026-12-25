@@ -159,14 +159,15 @@ pub use module_exports::{register_loaded_unit_facts, register_module_exports_wit
 /// `constant` may be a type alias the parser cannot see through (#11706).
 pub use pragma_preseed::is_imported_value_term;
 pub(in crate::parser) use pragma_preseed::{
-    cached_type_names, current_attributes_pragma, fatal_pragma, imported_type_constant_names,
-    imported_value_term_names, is_user_declared_enum_type, note_import_export_hook,
-    push_package_path, register_imported_enum_type, register_imported_enum_value,
-    register_imported_type, register_imported_type_constant, register_imported_value_term,
-    register_user_enum_type, register_user_enum_value, register_user_type,
-    register_user_type_verbatim, reset_package_path, set_attributes_pragma,
-    set_eval_operator_assoc_preseed, set_eval_operator_preseed, set_eval_user_sub_preseed,
-    set_eval_user_type_preseed, set_eval_user_value_term_preseed, set_fatal_pragma,
+    cached_type_names, current_attributes_pragma, current_variables_pragma, fatal_pragma,
+    imported_type_constant_names, imported_value_term_names, is_routine_type_capture,
+    is_user_declared_enum_type, note_import_export_hook, push_package_path,
+    register_imported_enum_type, register_imported_enum_value, register_imported_type,
+    register_imported_type_constant, register_imported_value_term, register_type_capture,
+    register_user_enum_type, register_user_enum_value, register_user_type, reset_package_path,
+    set_attributes_pragma, set_eval_operator_assoc_preseed, set_eval_operator_preseed,
+    set_eval_user_sub_preseed, set_eval_user_type_preseed, set_eval_user_value_term_preseed,
+    set_fatal_pragma, set_variables_pragma,
 };
 pub(in crate::parser) use pragma_preseed::{
     in_package_body, in_unit_module_body, note_package_declared, note_unit_package,
@@ -363,6 +364,11 @@ pub(in crate::parser) struct LexicalScope {
     /// when no pragma is active. Lexical: a nested scope inherits it and its
     /// own `use attributes` ends with the block.
     attributes_pragma: String,
+    /// The same for `use variables :D/:U/:_` and unsmileyed variable types.
+    variables_pragma: String,
+    /// The type captures (`::T`) of the routine this scope is the body of.
+    /// Not inherited.
+    type_captures: Vec<String>,
     /// The lexical expansion of a backslash-n escape in a quoted string.
     quoted_newline: Option<&'static str>,
     /// Whether this scope is the body of a NAMED routine declaration
@@ -739,6 +745,7 @@ impl LexicalScope {
             trace_pragma: parent.trace_pragma,
             fatal_pragma: parent.fatal_pragma,
             attributes_pragma: parent.attributes_pragma.clone(),
+            variables_pragma: parent.variables_pragma.clone(),
             quoted_newline: parent.quoted_newline,
             self_available: parent.self_available,
             ..Self::default()

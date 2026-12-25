@@ -15,8 +15,12 @@ use crate::symbol::Symbol;
 
 /// Handle the assignment/binding/default portion of a `my`/`our`/`state`
 /// variable declaration, after the variable name, type constraint, and
-/// traits have been parsed.
-pub(super) fn my_decl_assign_or_default(input: &str, s: MyDeclState) -> PResult<'_, Stmt> {
+/// traits have been parsed. `declared` is the source from the name on.
+pub(super) fn my_decl_assign_or_default<'a>(
+    input: &'a str,
+    declared: &str,
+    s: MyDeclState,
+) -> PResult<'a, Stmt> {
     let rest = input;
 
     // Keep a declaration feed intact until compiler lowering, like `==> my @a`.
@@ -226,6 +230,7 @@ pub(super) fn my_decl_assign_or_default(input: &str, s: MyDeclState) -> PResult<
     // statement and must be left for it; eating it here swallows the following
     // statement into the expression (`say` then parses as an infix word on the
     // feed), so leave `rest` untouched there.
+    super::definite_init::require_initializer(&s, declared)?;
     let expr = default_decl_expr(
         s.is_array,
         s.is_hash,

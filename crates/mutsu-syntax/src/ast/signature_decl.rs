@@ -53,7 +53,35 @@ pub struct GroupTraits {
 #[derive(Debug, Clone, Hash, serde::Serialize, serde::Deserialize)]
 pub enum SignatureGroup {
     Var(usize),
+    /// `($b, $c)`.
     Group(Vec<SignatureGroup>),
+    /// `[$b, $c]`.
+    Array(Vec<SignatureGroup>),
+    /// `$b ($c, $d)`: a variable whose value is destructured as well.
+    Destructured(usize, Vec<SignatureGroup>),
+}
+
+impl SignatureGroup {
+    /// The first variable declared in the element, in source order.
+    // Cost: O(n), n = nodes before it.
+    pub fn first_var(&self) -> Option<usize> {
+        match self {
+            SignatureGroup::Var(index) | SignatureGroup::Destructured(index, _) => Some(*index),
+            SignatureGroup::Group(members) | SignatureGroup::Array(members) => {
+                members.iter().find_map(SignatureGroup::first_var)
+            }
+        }
+    }
+}
+
+/// Whether `name` is a staging temporary of a destructuring declaration, with
+/// or without its sigil: `@__destructure_tmp__` for the whole right side, and
+/// that name with a number for each nested group.
+// Cost: O(1).
+pub fn is_staging_name(name: &str) -> bool {
+    name.strip_prefix(['@', '%'])
+        .unwrap_or(name)
+        .starts_with("__destructure_tmp__")
 }
 
 #[derive(Debug, Clone, Hash, serde::Serialize, serde::Deserialize)]

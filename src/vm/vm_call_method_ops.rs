@@ -1133,7 +1133,7 @@ impl Interpreter {
         let target = if target.is_lazy_match_value() {
             target
         } else {
-            crate::builtins::method_table::hyper_seq_invocant(target, method)?
+            crate::builtins::method_table::hyper_seq_invocant(target, name.hyper_read_name(method))?
         };
         // `.+WHAT` / `.*WHAT` on a MOP macro is refused by the parser
         // (ADR-22082 D3); a quoted or dynamic name is an ordinary method.
@@ -1626,6 +1626,20 @@ impl<'a> MethodName<'a> {
             sym: code.const_sym(idx),
             quoted,
             native_args: code.native_method_args(idx),
+        }
+    }
+
+    /// The name that says how this call, of `method` with its modifier
+    /// applied (`^name`), reads a hyper or race sequence. An
+    /// explicit `.list` has had its receiver listed by
+    /// `OpCode::ConsumeReifiedSeq`, so an unquoted `list` that still finds the
+    /// sequence is the contextualizer `@$s`, which caches it (#24310).
+    // Cost: O(1).
+    pub(super) fn hyper_read_name<'m>(&self, method: &'m str) -> &'m str {
+        if method == "list" && !self.quoted {
+            "cache"
+        } else {
+            method
         }
     }
 

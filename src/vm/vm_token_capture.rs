@@ -127,24 +127,68 @@ impl Interpreter {
         };
         let package = self.current_package_sym();
         for head in qualified_subrule_heads(&pattern) {
-            let head = Symbol::intern(head);
-            let Some(ValueView::Package(identity)) = self
-                .lexical_type_binding_sym(head)
-                .as_ref()
-                .map(Value::view)
-            else {
-                continue;
-            };
-            let key = crate::qualified::qualified(package, head);
-            if identity == key {
-                continue;
+            self.note_package_lexical_type(package, Symbol::intern(head));
+        }
+    }
+
+    /// Record the `my` type that `stmt` declares in the body of the class or
+    /// role `owner`, for a regex literal in a method of it (`<In::t>`,
+    /// #24286): [`Self::note_token_lexical_types`] for code that runs later.
+    // Cost: O(1) expected, one lexical lookup.
+    pub(crate) fn note_body_lexical_type(&mut self, owner: Symbol, stmt: &Stmt) {
+        if let Stmt::ClassDecl {
+            name,
+            is_lexical: true,
+            ..
+        } = stmt
+        {
+            let head = crate::qualified::unqualified_part(*name);
+            self.note_package_lexical_type(owner, head);
+        }
+    }
+
+    /// Keep in `scope`, the captured scope of the regex literal `base`, the
+    /// grammars that its qualified subrule calls name (`<In::t>`), for a match
+    /// outside the class that declares them.
+    // Cost: O(p + h * d), p = the pattern's length, h = its qualified calls,
+    // d = the routine's package depth.
+    pub(crate) fn capture_regex_types(&self, base: &Value, scope: &mut crate::value::ValueMap) {
+        let view = base.view();
+        let pattern = match &view {
+            ValueView::Regex(pattern) => pattern.as_str(),
+            ValueView::RegexWithAdverbs(regex) => regex.pattern.as_str(),
+            _ => return,
+        };
+        for head in qualified_subrule_heads(pattern) {
+            let declared = self
+                .frame_declared_types(Symbol::intern(head))
+                .into_iter()
+                .find(|owner| self.types.has_class(owner.as_str()));
+            if let Some(owner) = declared {
+                scope.insert(Self::regex_type_key(head), Value::package(owner));
             }
-            let mut tables = self.types.routines_mut();
-            if tables.token_lexical_types.get(&key) != Some(&identity) {
-                tables.token_lexical_types.insert(key, identity);
-                crate::runtime::regex_parse::TOKEN_DEFS_GEN
-                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            }
+        }
+    }
+
+    /// Record what the lexical type `head` stands for in the body of `package`.
+    // Cost: O(1) expected, one lexical lookup.
+    fn note_package_lexical_type(&mut self, package: Symbol, head: Symbol) {
+        let Some(ValueView::Package(identity)) = self
+            .lexical_type_binding_sym(head)
+            .as_ref()
+            .map(Value::view)
+        else {
+            return;
+        };
+        let key = crate::qualified::qualified(package, head);
+        if identity == key {
+            return;
+        }
+        let mut tables = self.types.routines_mut();
+        if tables.token_lexical_types.get(&key) != Some(&identity) {
+            tables.token_lexical_types.insert(key, identity);
+            crate::runtime::regex_parse::TOKEN_DEFS_GEN
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
     }
 }
@@ -152,7 +196,7 @@ impl Interpreter {
 /// The package heads of the qualified subrule calls in `pattern`
 /// (`In` of `<.In::t>`, `<In::t>`, `<?In::t>`), first segment only.
 // Cost: O(p), p = the pattern's length.
-fn qualified_subrule_heads(pattern: &str) -> Vec<&str> {
+pub(crate) fn qualified_subrule_heads(pattern: &str) -> Vec<&str> {
     let mut heads = Vec::new();
     let bytes = pattern.as_bytes();
     let mut i = 0;

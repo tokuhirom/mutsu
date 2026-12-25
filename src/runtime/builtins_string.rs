@@ -55,7 +55,14 @@ impl Interpreter {
         }
 
         let target = positional[1].clone();
-        let splitter = self.splitter_argument(&target, positional[0])?;
+        // A wrapped regex: the method's call, below the wrappers.
+        let mut call = vec![positional[0].clone()];
+        call.extend(positional[2..].iter().map(|arg| (*arg).clone()));
+        call.extend(args.iter().filter(|arg| matches!(arg.view(), ValueView::Pair(..))).cloned());
+        if let Some(done) = self.method_through_regex_wrappers(&target, "split", &call, 0) {
+            return done;
+        }
+        let splitter = self.splitter_regexes(positional[0]);
         if positional.len() > 2 {
             opts.limit = parse_split_limit(positional[2])?;
         }

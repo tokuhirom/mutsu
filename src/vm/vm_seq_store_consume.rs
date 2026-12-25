@@ -27,10 +27,13 @@ impl Interpreter {
         sigil: char,
     ) -> Result<Value, RuntimeError> {
         if !value.is_seq_value() {
-            if value.holds_seq_body() {
-                self.reify_hyper_stage(&value)?;
-            }
-            return Ok(value);
+            // A `%` container iterates what a `$` holds.
+            let held = if sigil == '%' && value.holds_seq_body() {
+                value.descalarize().clone()
+            } else {
+                value
+            };
+            return self.take_hyper_seq(held);
         }
         self.own_shared_seq(value, sigil)
     }
@@ -103,6 +106,9 @@ impl Interpreter {
     // Cost: O(1) unless `value` is a Seq held elsewhere too, then O(n) to copy
     // the n elements it holds.
     pub(crate) fn own_seq_for_list_assign(&mut self, value: Value) -> Result<Value, RuntimeError> {
+        if value.holds_seq_body() && !value.is_seq_value() {
+            return self.take_hyper_seq(value.descalarize().clone());
+        }
         if !matches!(value.view(), ValueView::Seq(body) if SeqBody::is_shared(&body)) {
             return Ok(value);
         }
