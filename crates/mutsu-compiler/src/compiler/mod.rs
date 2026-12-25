@@ -957,7 +957,7 @@ mod declaration_plan_tests {
             .find(|op| matches!(&op.raw, Stmt::VarDecl { name, .. } if name == "y"))
             .expect("the `my $y = 1` deferred op");
         assert_eq!(var_op.kind, DeferredBodyOpKind::Plain);
-        assert!(var_op.chunk.is_none());
+        assert!(var_op.chunk.is_some());
         assert_eq!(
             var_op
                 .declared_vars
@@ -985,11 +985,11 @@ mod declaration_plan_tests {
         assert!(class_op.chunk.is_some());
         assert!(class_op.declared_vars.is_empty());
 
-        // Every other deferred op (the `SetLine` markers and the `say`
-        // statement) is `Plain` and keeps `chunk: None`.
+        // Every other deferred op here is a `Plain` statement that is
+        // compiled with the role.
         for op in &plan_r.deferred_body_ops {
             if op.kind == DeferredBodyOpKind::Plain {
-                assert!(op.chunk.is_none(), "unexpected chunk for {op:?}");
+                assert!(op.chunk.is_some(), "no chunk for {op:?}");
             }
         }
     }

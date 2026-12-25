@@ -14438,7 +14438,7 @@ impl CompiledCode {
         // cell) like any other free variable it writes (ADR-12529 §3, slice
         // 35). Without this the chunk reached `$log` by name through the
         // caller chain, and only the sub's return merge carried the write.
-        for chunk in self.class_body_chunk_codes() {
+        for chunk in self.type_body_chunk_codes() {
             for sym in &chunk.free_var_syms {
                 if !sym.with_str(|s| own.contains(s)) {
                     free.insert(*sym);
