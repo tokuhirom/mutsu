@@ -6048,6 +6048,18 @@ impl Interpreter {
                 concat_append,
                 element_share,
             } => {
+                if !*concat_append
+                    && !*element_share
+                    && self.try_lean_captured_element_store(
+                        code,
+                        *name_idx,
+                        *is_positional,
+                        *index_first,
+                    )
+                {
+                    *ip += 1;
+                    return Ok(());
+                }
                 if self.write_back_is_settled(code, *ip, *name_idx, None, *is_positional) {
                     // `[value, index]` → `[value]`.
                     self.stack.pop();
