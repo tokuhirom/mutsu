@@ -976,8 +976,12 @@ fn stmt_list_inner(
                     e.remaining_len.get_or_insert(r.len());
                     return Err(e);
                 }
-                let consumed = input.len() - r.len();
-                let line_num = input[..consumed].matches('\n').count() + 1;
+                // A heredoc leaves `r` in a buffer of its own.
+                let line_num = source_tail(input, r)
+                    .map_or("", |t| t.before())
+                    .matches('\n')
+                    .count()
+                    + 1;
                 let context: String = r.chars().take(80).collect();
                 // Keep the *furthest* position any alternative reached, not
                 // this statement's start. `remaining_len` counts the
