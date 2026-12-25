@@ -2,7 +2,9 @@ use Test;
 
 # A container type named by a trait on an `@`/`%` attribute (#23819).
 
-plan 13;
+use NativeCall;
+
+plan 15;
 
 sub nyi($code, $class, $variable) {
     throws-like $code, X::Comp::NYI, $code,
@@ -24,6 +26,14 @@ is-deeply (EVAL 'my class B { has @.l is List }; B.new(l => (1, 2)).l'), (1, 2),
 {
     my class B { has @.l is array[int] }
     is-deeply B.new(l => (1, 2)).l, array[int].new(1, 2), 'is array[int]';
+}
+
+{
+    my constant Alias = Array;
+    my class B { has @.l is Alias }
+    isa-ok B.new(l => [1, 2]).l, Array, 'a constant that names a type';
+    my class S is repr<CStruct> { HAS int32 @.m[2] is CArray }
+    is nativesizeof(S), 8, 'is CArray';
 }
 
 throws-like 'my class B { has @.l is Foo }', X::Comp::Trait::Unknown, 'a trait that names no type';
