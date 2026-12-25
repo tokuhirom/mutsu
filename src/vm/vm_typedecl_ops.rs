@@ -529,6 +529,8 @@ impl Interpreter {
                 }
                 None => qualified_name.clone(),
             };
+            self.types
+                .note_lexical_package_member(Symbol::intern(&storage_name));
             // A stub awaits its definition until the next same-named
             // declaration of this scope runs; the definition ends the wait.
             if *is_stub {
@@ -1964,6 +1966,8 @@ impl Interpreter {
                 if *is_lexical { *decl_id } else { 0 },
                 bound,
             );
+            self.types
+                .note_lexical_package_member(Symbol::intern(&qualified_name));
             // The program's parse already registered a declarative role so
             // that a following BEGIN could inspect or compose it. Preserve
             // that identity and install bodies compiled in the unit's scope.
@@ -2487,6 +2491,7 @@ impl Interpreter {
                     *decl_id
                 )
             );
+            self.types.note_lexical_package_member(registered);
             // A subset declared in a CLASS body (`class Req { subset Method of
             // Str … }`) is scoped to that class, exactly like a nested `my class`.
             // Record the short name so `resolve_suppressed_type` resolves it

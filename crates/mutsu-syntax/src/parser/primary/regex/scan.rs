@@ -136,7 +136,7 @@ pub(in crate::parser) fn scan_to_delim_replacement(
 
 /// Does `rest` (the text right after a `:`) open an embedded regex
 /// declaration `:my … ;` / `:our …` / `:constant …` / `:let …` / `:temp …`?
-/// Mirrors the keyword set `regex_parse_ltm::leading_regex_decl_end` uses for
+/// Mirrors the keyword set `regex_code_nested::decl_clause_end` uses for
 /// the same construct once the pattern text has already been extracted.
 fn starts_regex_decl(rest: &str) -> bool {
     crate::regex_source_scan::regex_declarator(rest).is_some()
@@ -189,7 +189,7 @@ fn block_form_decl_prefix_len(rest: &str) -> Option<usize> {
 ///    `$/`) must NOT end the regex early. Only backslash escapes, quoted
 ///    strings, and balanced `()`/`[]`/`{}` nesting matter; the clause ends at
 ///    the first unescaped, unnested `;`. Mirrors
-///    `regex_parse_ltm::leading_regex_decl_end`, which does the same depth
+///    `regex_code_nested::decl_clause_end`, which does the same depth
 ///    tracking for the already-extracted pattern text.
 ///  - **block form** — `:my token NAME { … }` (see
 ///    `block_form_decl_prefix_len`) — ends at BODY's own closing `}`.

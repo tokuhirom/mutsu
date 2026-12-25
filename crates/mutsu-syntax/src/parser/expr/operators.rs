@@ -287,6 +287,10 @@ fn parse_additive_op_plain(r: &str) -> Option<(AdditiveOp, usize)> {
     }
     // Unicode: − (U+2212 MINUS SIGN) subtraction
     if r.starts_with('\u{2212}') && !r.starts_with("\u{2212}=") {
+        // A routine declared under this spelling is not one of `-`.
+        if crate::parser::stmt::simple::is_user_defined_infix("\u{2212}") {
+            return None;
+        }
         return Some((AdditiveOp::Sub, '\u{2212}'.len_utf8()));
     }
     // Leave the compound-assignment forms (`+|=`, `+^=`, `~|=`, `~^=`) for the
