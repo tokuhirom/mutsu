@@ -248,6 +248,14 @@ impl ContainerCell {
         }
         payload_free_word(self.published.load(Ordering::Acquire)).map(Value)
     }
+
+    /// The word [`Self::published_value`] loads, for native code that reads
+    /// it in a loop under the same rules: only once a second mutator thread
+    /// exists, and turned into a value only when it is payload-free.
+    // Cost: O(1).
+    pub fn published_word(&self) -> &AtomicU64 {
+        &self.published
+    }
 }
 
 impl Drop for ContainerCell {

@@ -104,6 +104,8 @@ RULES = [
 # Basename (without `.t`) -> category. Judgment calls and rule mistakes.
 # Keep sorted; every entry should be obvious from the file's subject.
 OVERRIDES: dict[str, str] = {
+    # One row per small difference; most of them are about the language itself.
+    "small-differences-from-rakudo": "lang",
     # A variable's `is default(...)` trait following its declaration's lexical
     # scope is a scoping question, not a parameter-default one (#10796).
     "is-default-scoped-to-declaration": "vm/scope",

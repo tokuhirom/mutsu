@@ -137,9 +137,11 @@ pub(crate) fn native_function_variadic(
             // row element aliases `@a[i]` as in Rakudo (#21208).
             let lists: Vec<Vec<Value>> = raw_inputs
                 .iter()
-                .map(|c| {
-                    crate::runtime::Interpreter::zip_column_element_cells(c)
-                        .unwrap_or_else(|| runtime::value_to_list(c))
+                .map(|c| match c.view() {
+                    // A Set in a `$` variable (`Interpreter::plain_call_args`).
+                    ValueView::Scalar(inner) if inner.is_quanthash() => vec![inner.clone()],
+                    _ => crate::runtime::Interpreter::zip_column_element_cells(c)
+                        .unwrap_or_else(|| runtime::value_to_list(c)),
                 })
                 .collect();
             let min_len = lists.iter().map(|l| l.len()).min().unwrap_or(0);
