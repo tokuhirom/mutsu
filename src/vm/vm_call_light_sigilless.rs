@@ -70,6 +70,11 @@ impl Interpreter {
             if !pd.sigilless || pd.named {
                 return true;
             }
+            // `|c` ends the signature and takes every argument left over.
+            if pd.slurpy {
+                return self
+                    .light_capture_args_admitted(args.get(i..).unwrap_or_default(), caller_code);
+            }
             let Some(arg) = args.get(i) else {
                 return true;
             };
@@ -248,6 +253,42 @@ impl Interpreter {
         })
     }
 
+    /// Replace the argument at `stack[pos]`, classified as `bind`, by what a
+    /// raw parameter holds for it: the value itself or the shared cell.
+    // Cost: O(1), plus one cell promotion for `Promote`.
+    pub(super) fn bind_light_sigilless_arg(
+        &mut self,
+        pos: usize,
+        bind: LightSigillessBind,
+        caller_code: Option<&CompiledCode>,
+    ) {
+        match bind {
+            LightSigillessBind::Readonly
+            | LightSigillessBind::TopicValue
+            | LightSigillessBind::Relay => {
+                let arg = std::mem::replace(&mut self.stack[pos], Value::NIL);
+                self.stack[pos] = crate::runtime::types::unwrap_varref_value(arg);
+            }
+            LightSigillessBind::RelayHeld(slot) => {
+                self.stack[pos] = self.locals[slot as usize].clone();
+            }
+            LightSigillessBind::Promote => {
+                let slot_hint = self.stack[pos].varref_slot();
+                let ValueView::VarRef { name, value, .. } = self.stack[pos].view() else {
+                    unreachable!("a promotion is only classified for a VarRef");
+                };
+                let name = name.resolve();
+                let inner = (*value).clone();
+                let Some(caller_code) = caller_code else {
+                    unreachable!("a promotion is only classified with the caller's code");
+                };
+                let cell = self.capture_rw_arg_cell(caller_code, &name, inner, slot_hint);
+                self.register_slot_cell_constraint(caller_code, slot_hint, &cell, &name);
+                self.stack[pos] = cell;
+            }
+        }
+    }
+
     /// Bind the sigilless arguments in `stack[args_base..]` in place, while
     /// the CALLER's frame is still current (a promotion indexes its locals).
     /// Returns the writable-parameter bit set for [`Self::mark_light_sigilless_param`],
@@ -273,40 +314,15 @@ impl Interpreter {
             let pos = args_base + param_idx;
             let bind = self.light_sigilless_bind(&self.stack[pos], caller_code);
             match bind {
-                Some(LightSigillessBind::Readonly) => {
-                    let arg = std::mem::replace(&mut self.stack[pos], Value::NIL);
-                    self.stack[pos] = crate::runtime::types::unwrap_varref_value(arg);
-                }
-                Some(LightSigillessBind::TopicValue) => {
-                    let arg = std::mem::replace(&mut self.stack[pos], Value::NIL);
-                    topic_slot = arg.varref_slot().filter(|s| *s != u32::MAX);
-                    self.stack[pos] = crate::runtime::types::unwrap_varref_value(arg);
-                    writable |= 1 << param_idx;
-                    topic |= 1 << param_idx;
-                }
-                Some(LightSigillessBind::Relay) => {
-                    let arg = std::mem::replace(&mut self.stack[pos], Value::NIL);
-                    self.stack[pos] = crate::runtime::types::unwrap_varref_value(arg);
-                    writable |= 1 << param_idx;
-                }
-                Some(LightSigillessBind::RelayHeld(slot)) => {
-                    self.stack[pos] = self.locals[slot as usize].clone();
-                    writable |= 1 << param_idx;
-                }
-                Some(LightSigillessBind::Promote) => {
-                    let slot_hint = self.stack[pos].varref_slot();
-                    let ValueView::VarRef { name, value, .. } = self.stack[pos].view() else {
-                        unreachable!("a promotion is only classified for a VarRef");
-                    };
-                    let name = name.resolve();
-                    let inner = (*value).clone();
-                    let Some(caller_code) = caller_code else {
-                        unreachable!("a promotion is only classified with the caller's code");
-                    };
-                    let cell = self.capture_rw_arg_cell(caller_code, &name, inner, slot_hint);
-                    self.register_slot_cell_constraint(caller_code, slot_hint, &cell, &name);
-                    self.stack[pos] = cell;
-                    writable |= 1 << param_idx;
+                Some(bind) => {
+                    if bind == LightSigillessBind::TopicValue {
+                        topic_slot = self.stack[pos].varref_slot().filter(|s| *s != u32::MAX);
+                        topic |= 1 << param_idx;
+                    }
+                    if bind != LightSigillessBind::Readonly {
+                        writable |= 1 << param_idx;
+                    }
+                    self.bind_light_sigilless_arg(pos, bind, caller_code);
                 }
                 None => {
                     return Err(RuntimeError::new(format!(

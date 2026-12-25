@@ -183,6 +183,7 @@ mod vm_lexsub_capture;
 mod vm_lexsub_free_cache;
 mod vm_lexsub_free_slot;
 pub(crate) mod vm_light_aggregate_params;
+mod vm_light_capture_param;
 mod vm_light_named_copy;
 mod vm_light_named_slurpy;
 mod vm_light_sigilless_marks;

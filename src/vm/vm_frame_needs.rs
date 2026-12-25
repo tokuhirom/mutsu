@@ -76,7 +76,7 @@ fn positional_param_needs(cf: &CompiledFunction, i: usize, pd: &ParamDef) -> Fra
     }
     let planned_aggregate = i < 64 && cf.aggregate_positional_params & (1u64 << i) != 0;
     let bindable =
-        // A plain trailing `*@r`/`*%o` is packed into its aggregate before the
+        // A plain trailing `*@r`/`*%o`/`|c` is packed into its container before the
         // bind (`pack_light_slurpies`).
         (!pd.slurpy
             || (planned_aggregate
@@ -89,6 +89,7 @@ fn positional_param_needs(cf: &CompiledFunction, i: usize, pd: &ParamDef) -> Fra
         // A sigilless `\x` binds through `vm_call_light_sigilless.rs`
         // (#17335).
         && (!pd.sigilless
+            || (pd.slurpy && planned_aggregate)
             || (i < 64 && crate::vm::vm_call_light_sigilless::light_sigilless_param_ok(pd)))
         && !pd.is_invocant
         // ADR-0109: a `$`-scalar whose only trait is `rw` is admitted here;
