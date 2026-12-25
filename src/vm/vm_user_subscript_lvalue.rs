@@ -268,6 +268,7 @@ impl Interpreter {
     /// ([`Self::settle_plain_array_subscript`]).
     // Cost: O(1) with an unchanged function table, plus O(s) with s = open
     // operator scopes when a candidate is in reach.
+    #[cfg(feature = "jit")]
     #[inline]
     pub(super) fn core_subscripts_plain_arrays(&self) -> bool {
         !self.user_subscript_routine_may_answer(true)
@@ -277,6 +278,7 @@ impl Interpreter {
     /// Compute the memo [`Self::core_subscripts_plain_arrays`] reads, when a
     /// user `postcircumfix:<[ ]>` is in reach.
     // Cost: as `core_subscripts_plain_arrays` once the memo is filled.
+    #[cfg(feature = "jit")]
     pub(super) fn settle_plain_array_subscript(&mut self) {
         if self.user_subscript_routine_may_answer(true)
             && self
