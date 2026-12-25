@@ -100,8 +100,8 @@ impl Interpreter {
                 continue;
             }
             if param.named {
-                // A default stops the judgement here too
-                // (`sub f(:$a = 1, :$b!) {}; f()` is left to the binder).
+                // As for a positional with a default, rakudo judges nothing
+                // after it (`sub f($n, :$a = 42, :$c!) { }; f(10)`).
                 if param.default.is_some() {
                     return false;
                 }
