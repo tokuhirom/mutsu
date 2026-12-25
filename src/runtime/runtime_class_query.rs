@@ -560,6 +560,12 @@ impl Interpreter {
     // Cost: O(s), s = the statics of `class_name` and its enclosing packages.
     pub(crate) fn collect_class_body_statics(&self, class_name: &str) -> Vec<(Symbol, Value)> {
         let mut out = Vec::new();
+        // A role body's scope in a class sees the class's statics, then its own.
+        if let Some((class, _)) = class_name.rsplit_once("::&role:") {
+            let mut out = self.collect_class_body_statics(class);
+            self.collect_own_class_body_statics(class_name, &mut out);
+            return out;
+        }
         let class = Symbol::intern(class_name);
         let enclosing: Vec<Symbol> = crate::qualified::package_ancestors(class)
             .skip(1)

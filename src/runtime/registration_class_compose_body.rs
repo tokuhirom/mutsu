@@ -1038,7 +1038,13 @@ impl Interpreter {
             let bound: HashSet<String> =
                 role_param_values.keys().map(|k| k.to_string()).collect();
             declared.extend(bound.iter().cloned());
-            self.persist_role_body_lexicals_except(cx.name, &declared, &bound);
+            let home = self.role_body_lexicals_home(
+                cx.name,
+                base_role_name,
+                cx.class_body_plan,
+                &body_lexicals,
+            );
+            self.persist_role_body_lexicals_except(home.as_str(), &declared, &bound);
             // A parametric composition re-declares the subs only when it has
             // parameters for them to close over; otherwise the declaration
             // under the role's lexical package serves. A type capture (`::T`)
@@ -1056,6 +1062,7 @@ impl Interpreter {
             if role_lexical_package.is_none() || !params.is_empty() {
                 self.register_role_body_subs_per_composer(
                     cx.name,
+                    home,
                     cx.class_body_plan,
                     (base_role_name, role),
                     &declared,

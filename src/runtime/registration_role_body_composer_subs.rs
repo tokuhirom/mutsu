@@ -49,6 +49,8 @@ impl Interpreter {
     /// and its traits are not run again (#13645, #18721). The composed role
     /// methods run in that scope; the class's own methods keep calling the
     /// routines of the class and of its outer scopes (#14177).
+    /// `home` is the package that holds the body's lexicals
+    /// (`role_body_lexicals_home`).
     /// `params` are the composition's value parameters (`:$prefix`), bound in
     /// the env as well so a `sub` that reads one sees this composition's value
     /// (#15100). With `traited` false (the composition's parameters are only
@@ -60,6 +62,7 @@ impl Interpreter {
     pub(super) fn register_role_body_subs_per_composer(
         &mut self,
         class: &str,
+        home: Symbol,
         class_body: &[crate::opcode::ClassBodyOp],
         (role_name, role): (&str, &RoleDef),
         declared: &HashSet<String>,
@@ -117,7 +120,7 @@ impl Interpreter {
         }
         // The class's cells for the body's lexicals, bound in place of the
         // body run's plain values while the subs are declared.
-        let cells: Vec<(String, Value)> = match self.lexicals.package_lexicals.read().get(class) {
+        let cells: Vec<(String, Value)> = match self.lexicals.package_lexicals.read().get(home.as_str()) {
             Some(statics) => declared
                 .iter()
                 .filter_map(|name| {
@@ -143,7 +146,10 @@ impl Interpreter {
             return Ok(());
         }
         self.types.registry_mut().role_composition_scopes.insert(scope);
-        self.lexicals.share_role_body_statics_with_scope(class, scope.as_str(), declared);
+        if home != scope {
+            self.lexicals
+                .share_role_body_statics_with_scope(class, scope.as_str(), declared);
+        }
         // A sub declaration also binds `&name` in the env, where the class's
         // own same-named sub is bound; that binding is put back afterwards.
         let redeclared: Vec<String> = subs
@@ -216,6 +222,53 @@ impl Interpreter {
         result
     }
 
+    /// The package that holds the lexicals `role`'s body leaves in `class`:
+    /// the class's, whose code reads its statics there, or the composition
+    /// scope when the class's body or another role's declares one of the names
+    /// too (`declared`: the role body's own). Each body then keeps its own
+    /// variable, and the role's methods run in the scope
+    /// (`role_method_scope`, #24086).
+    // Cost: O(v + b), v = `declared`, b = the class body's statements.
+    pub(super) fn role_body_lexicals_home(
+        &mut self,
+        class: &str,
+        role: &str,
+        class_body: &[crate::opcode::ClassBodyOp],
+        declared: &HashSet<String>,
+    ) -> Symbol {
+        let class_sym = Symbol::intern(class);
+        let role_sym = Symbol::intern(role);
+        if let Some(scope) = self.types.role_body_scope(class_sym, role_sym) {
+            return scope;
+        }
+        // A sigilless name is held under its term or type key.
+        let bare = |name: &str| {
+            name.trim_start_matches(crate::term_names::TERM_PREFIX)
+                .trim_start_matches(crate::term_names::LEXICAL_TYPE_PREFIX)
+                .to_string()
+        };
+        let taken = !declared.is_empty()
+            && (self
+                .lexicals
+                .class_body_static_names
+                .read()
+                .get(class)
+                .is_some_and(|names| names.iter().any(|name| declared.contains(&bare(name))))
+                || class_body.iter().any(|op| {
+                    matches!(op, crate::opcode::ClassBodyOp::Other { raw, .. }
+                        if crate::opcode::deferred_body_op_declared_vars(raw)
+                            .iter()
+                            .any(|name| declared.contains(name.as_str())))
+                }));
+        if !taken {
+            return class_sym;
+        }
+        let scope = crate::runtime::registration_role_composition_scope::role_composition_scope(
+            class_sym, role_sym,
+        );
+        self.types.registry_mut().role_composition_scopes.insert(scope);
+        scope
+    }
 }
 
 impl crate::runtime::lexical_state::LexicalState {

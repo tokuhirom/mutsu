@@ -109,7 +109,7 @@ impl Interpreter {
             //   (6.c) role submethods, but still call 6.e+ ones
             // - In 6.e+: always call all role submethods
             let role_order = self.ordered_role_submethods_for_class(mro_class, method_name);
-            for (role_name, method_def) in role_order {
+            for (role_name, mut method_def) in role_order {
                 let role_base = role_name
                     .split_once('[')
                     .map(|(b, _)| b)
@@ -123,6 +123,11 @@ impl Interpreter {
                     .unwrap_or_else(|| "c".to_string());
                 if !class_is_6e && class_has_own && !revision_is_6e(&role_lang_rev) {
                     continue;
+                }
+                // It closes over the role body's run for this class, as the
+                // role's composed methods do (`role_method_scope`).
+                if method_def.role_origin.is_none() {
+                    method_def.role_origin = Some(role_base.to_string());
                 }
                 // The candidates of one role's `multi submethod` form a single
                 // step that dispatches among them, not one step per candidate.
