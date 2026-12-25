@@ -118,6 +118,10 @@ pub(super) fn lower_statement_sequence(
     let mut stmts = Vec::with_capacity(node.fields.len());
     for f in &node.fields {
         let child = child_node(&f.value)?;
+        // An empty statement runs nothing and is no value.
+        if child.class == RakuAstClass::StatementEmpty {
+            continue;
+        }
         if let Some(trace) = super::origin::trace_of(child)? {
             stmts.push(trace);
         }

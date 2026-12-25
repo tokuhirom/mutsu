@@ -145,6 +145,7 @@ mod quoted_char;
 pub mod scope_pragma;
 mod sink_bodies;
 mod sink_describe;
+mod sink_operands;
 pub mod sink_warn;
 pub mod soft_sorry;
 mod stmt;

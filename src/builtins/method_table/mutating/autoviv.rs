@@ -4,7 +4,7 @@
 //! Rakudo declares the four growing methods on `Any` for an undefined
 //! invocant only (`multi method push(Any:U \SELF: |values)`): the container
 //! autovivifies to an `Array`, which then grows as `Array`'s row does. A
-//! defined invocant that declares no mutator of its own (`5`, `"s"`) matches
+//! defined invocant that declares no mutator of its own (`5`, a `Seq`) matches
 //! no candidate (`X::Multi::NoMatch`); `pop` and `shift` are not declared on
 //! `Any` at all, so they are `X::Method::NotFound` without a row.
 //!
@@ -110,6 +110,39 @@ any_grow!(any_append, "append", super::array::append_row);
 any_grow!(any_unshift, "unshift", super::array::unshift_row);
 any_grow!(any_prepend, "prepend", super::array::prepend_row);
 
+/// Whether the defined `value` is of a type that declares no `method` of its
+/// own (`push` on a `Seq`, a `Date` or an object of a user class), so that
+/// only `Any`'s candidate for an undefined invocant is left.
+// Cost: O(d) hash probes, d = the ancestry length of the value's type.
+pub(crate) fn inherits_growing_from_any(
+    interp: &mut Interpreter,
+    value: &Value,
+    method: &str,
+) -> bool {
+    use crate::runtime::builtin_method_sigs::candidate_signatures;
+    if matches!(value.view(), ValueView::Mixin(..) | ValueView::Proxy { .. })
+        || !crate::runtime::types::value_is_defined(value)
+    {
+        return false;
+    }
+    let of_any = candidate_signatures("Any", method);
+    let class = crate::runtime::methods_signature_errors::builtin_receiver_type_name(value);
+    if interp.has_user_method(&class, method) {
+        return false;
+    }
+    interp.types.class_mro(&class).iter().all(|ancestor| {
+        let ancestor = ancestor.as_str();
+        // A core type has to be a listed one: an unlisted one's methods are
+        // not known here.
+        if crate::builtin_types::ancestry::builtin_type_narrowness_chain(ancestor).is_some() {
+            ancestor == "Mu" || candidate_signatures(ancestor, method) == of_any
+        } else {
+            matches!(ancestor, "Any" | "Mu")
+                || interp.types.registry().classes.contains_key(ancestor)
+        }
+    })
+}
+
 /// `Any.push` and its kin: autovivify an undefined receiver to an `Array` and
 /// grow it through `Array`'s row; refuse a defined scalar.
 // Cost: as `Array`'s row, O(k) for k elements, plus one env write to vivify a
@@ -157,6 +190,9 @@ fn grow(
         | ValueView::Bool(_)
         | ValueView::Rat(..)
         | ValueView::Complex(..) => {
+            return Some(Err(builtin_method_no_match(value, method, args)));
+        }
+        _ if inherits_growing_from_any(interp, value, method) => {
             return Some(Err(builtin_method_no_match(value, method, args)));
         }
         _ => return None,

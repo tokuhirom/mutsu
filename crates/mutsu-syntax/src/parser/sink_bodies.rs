@@ -363,6 +363,18 @@ fn expr_body(expr: &Expr) -> Option<(&[Stmt], Tail)> {
         Expr::DoStmt(stmt) => Some((std::slice::from_ref(stmt.as_ref()), Tail::Value)),
         Expr::PhaserExpr { kind, body } => Some((body, phaser_tail(kind))),
         Expr::Gather(body) => Some((body, Tail::Sunk)),
+        // `$(3; 4)`, `@(3; 4)`: the statements before the value are sunk.
+        Expr::Contextualizer { inner, .. } => match inner.as_ref() {
+            Expr::DoBlock {
+                body,
+                origin: crate::ast::DoBlockOrigin::Desugar,
+                ..
+            } => Some((body, Tail::Value)),
+            _ => None,
+        },
+        Expr::MethodCall { .. } => {
+            crate::parser::item_statements_parts(expr).map(|body| (body, Tail::Value))
+        }
         Expr::Ast(node) => match node.as_ref() {
             ParsedExpr::Supply(body) => Some((body, Tail::Value)),
             _ => None,

@@ -135,6 +135,10 @@ pub(super) fn walk_stmt(stmt: &Stmt, nil_hint: bool, line: &std::cell::Cell<i64>
                     _ => warn_statement_expr(tail, nil_hint, line.get(), span, None),
                 }
             }
+            // `take 1, 2 and 3`: the operand after the `take`.
+            ParsedStmt::TakeLogicalTail { op, right, .. } => {
+                super::sink_operands::warn_short_circuit_value(op, right, line.get());
+            }
             // A declaration with sunk list items: each statement is sunk.
             ParsedStmt::CommaDecls(stmts) => walk_stmts(stmts, false, line),
             // The same for a `.=` declaration with a list (`my Int $c .= new(), 5`).
@@ -159,6 +163,12 @@ pub(super) fn walk_stmt(stmt: &Stmt, nil_hint: bool, line: &std::cell::Cell<i64>
         // bodies of subs/classes/etc.) is not analysed for sink warnings.
         _ => {}
     }
+}
+
+/// The source statement being walked.
+// Cost: O(1).
+pub(super) fn source_span() -> SrcSpan {
+    SOURCE_SPAN.with(std::cell::Cell::get)
 }
 
 /// Whether `elems` is the value list the parser appends after a scalar
@@ -199,7 +209,11 @@ pub(super) fn declared_scalar(stmt: &Stmt) -> Option<&str> {
 /// real statement. Trailing bookkeeping markers (`SetLine`) are not statements
 /// and are kept out of the reckoning.
 pub(super) fn sunk_prefix(body: &[Stmt]) -> &[Stmt] {
-    match crate::ast::last_value_stmt_index(body, crate::ast::TailSkip::Markers) {
+    let markers = crate::ast::TailSkip::Markers;
+    // A `;` too many after the value (`do { 1;; }`) is no statement of its own.
+    let valued =
+        |stmt: &Stmt| !markers.skips(stmt) && !crate::ast::spelled::is_empty_statement(stmt);
+    match body.iter().rposition(valued) {
         Some(last) => &body[..last],
         None => body,
     }
@@ -292,8 +306,8 @@ pub(super) fn warn_expr_sink(expr: &Expr, nil_hint: bool, line: i64) {
             }
         }
         _ => {
-            if let Some(value) = short_circuit_value(expr) {
-                warn_expr_sink(value, nil_hint, line);
+            if let Some((operator, value)) = short_circuit_value(expr) {
+                super::sink_operands::warn_short_circuit_value(operator, value, line);
             } else if let Some(desc) = describe_useless(expr) {
                 emit(desc, nil_hint, line);
             }
@@ -341,11 +355,9 @@ fn warn_statement_expr(
         text()
             .or_else(|| describe_useless(expr))
             .filter(|t| !t.ends_with(is_superscript))
-    } else if let Some((block, src)) = item_block(expr).zip(text())
+    } else if let Some((_, src)) = item_block(expr).zip(text())
         && src.starts_with("$(")
     {
-        // `$(3; 4)`: the statements before its value are sunk as well.
-        super::sink_bodies::walk_value_body(block, &std::cell::Cell::new(line));
         Some(src)
     } else {
         describe_useless(expr).or_else(|| text().filter(|t| is_term_named_by_text(expr, t)))
@@ -423,7 +435,7 @@ fn emit(desc: String, nil_hint: bool, line: i64) {
 /// Report "Useless use of `desc` in sink context" as one of rakudo's
 /// "Potential difficulties", pointing at unit offset `at` when it is known.
 // Cost: O(l), l = the length of the pointed-at line.
-fn emit_at(desc: String, nil_hint: bool, line: i64, at: Option<u32>) {
+pub(super) fn emit_at(desc: String, nil_hint: bool, line: i64, at: Option<u32>) {
     let suffix = if nil_hint {
         " (use Nil instead to suppress this warning)"
     } else {
@@ -443,7 +455,7 @@ fn emit_at(desc: String, nil_hint: bool, line: i64, at: Option<u32>) {
 /// Returns the description (the "X" in "Useless use of X in sink context") if
 /// `expr` is a pure, side-effect-free value/expression, otherwise `None`.
 // ast-walkers: allow -- propagates sink context: visits sink positions only, by design
-fn describe_useless(expr: &Expr) -> Option<String> {
+pub(super) fn describe_useless(expr: &Expr) -> Option<String> {
     if let Some(name) = crate::ast::anonymous_variable_name(expr) {
         return Some(name.to_string());
     }
