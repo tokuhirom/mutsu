@@ -929,7 +929,7 @@ impl Interpreter {
         {
             let frame_idx = self.dispatch.method_dispatch_stack.len() - 1;
             let is_override = override_args.is_some();
-            self.drop_unbinding_parent_multis(frame_idx, override_args.as_deref())?;
+            self.dispatch_parent_multis(frame_idx, override_args.as_deref())?;
             // ADR-0019 E9b-2 decision 3: lazy mid-MRO wrap splice. When the
             // front entry is an un-spliced Candidate that itself carries a
             // method-level wrap chain (e.g. `^find_method(...).wrap(...)` on

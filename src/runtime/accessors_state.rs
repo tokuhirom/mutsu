@@ -1491,6 +1491,10 @@ impl Interpreter {
                 matched.push(false);
                 continue;
             }
+            // An only method between ends the dispatch the call made.
+            if !def.is_multi && let Some((_, multi)) = &mut called {
+                *multi = false;
+            }
             // Reuse only the resolved winner's successful applicability test;
             // every other multi candidate still needs its own signature match.
             // A candidate whose match runs a `where`/subset predicate is

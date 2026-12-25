@@ -3,7 +3,7 @@ use Test;
 # A parent's multis are part of the running dispatch as far as they match the
 # call; when none does, or the running method is no multi, reaching them is a
 # new dispatch with the arguments handed on (#23522).
-plan 16;
+plan 18;
 
 {
     class A1 { multi method f(Str $x) { "A-Str($x)" } }
@@ -73,4 +73,25 @@ plan 16;
     class J10 is I10 { multi method f(Num $x) {} }
     try J10.f(1);
     unlike $!.message, /'Str $x'/, 'and leaves out an only method above';
+}
+{
+    my @order;
+    class A11 { method f(|) { @order.push: 'A' } }
+    class B11 is A11 {
+        proto method f(|) {*}
+        multi method f(Str $x) { @order.push: 'B-Str'; nextsame }
+        multi method f(Int $x) { @order.push: 'B-Int'; nextsame }
+        multi method f(Num $x) { @order.push: 'B-Num'; nextsame }
+    }
+    class C11 is B11 { method f(|) { @order.push: 'C'; nextsame } }
+    class D11 is C11 {
+        proto method f(|) {*}
+        multi method f(Int:D $x) { @order.push: 'D-Int'; nextwith ~$x }
+        multi method f(Any $x) { @order.push: 'D-Any'; callsame }
+    }
+    C11.f('a');
+    is-deeply @order.List, <C B-Str A>, 'the chosen candidate goes on past its siblings';
+    @order = ();
+    D11.f(13);
+    is-deeply @order.List, <D-Int D-Any C B-Str A>, 'an only method between starts a new dispatch above it';
 }

@@ -8,8 +8,8 @@
 //! reaches the parent's candidate for a Str, and a chain that hands on
 //! arguments nobody takes dies. The frame used to keep only the candidates that
 //! match the first call, so both gave Nil. Such candidates now join the frame
-//! marked `unmatched` (`matched_deferral_candidates`), and the ones that do not
-//! bind are dropped here before the chain advances.
+//! marked `unmatched` (`matched_deferral_candidates`), and the new dispatch is
+//! made here when the chain gets to them.
 
 use super::*;
 use crate::symbol::Symbol;
@@ -20,101 +20,92 @@ use crate::value::ValueView;
 pub(super) type RankedCandidates = Vec<(Symbol, std::sync::Arc<MethodDef>)>;
 
 impl Interpreter {
-    /// Drop the leading unmatched candidates of the frame at `frame_idx` that
-    /// do not take the arguments the chain is about to hand on: `override_args`
-    /// or the frame's own. `X::Multi::NoMatch` when that leaves nobody to
-    /// answer, a method of the core apart.
-    // Cost: one signature match per candidate dropped, plus one.
-    pub(super) fn drop_unbinding_parent_multis(
+    /// Start the new dispatch when the innermost chain, the frame at
+    /// `frame_idx`, has reached unmatched candidates: the ones that take the
+    /// arguments it hands on (`override_args`, or the frame's own) stay, now
+    /// matched, and the others go. `X::Multi::NoMatch` when that leaves nobody
+    /// to answer, a method of the core apart.
+    // Cost: one signature match per unmatched candidate in front.
+    pub(super) fn dispatch_parent_multis(
         &mut self,
         frame_idx: usize,
         override_args: Option<&[Value]>,
     ) -> Result<(), RuntimeError> {
-        let mut dropped: Option<Symbol> = None;
-        loop {
-            let frame = &self.dispatch.method_dispatch_stack[frame_idx];
-            let (owner, def) = match frame.remaining.first() {
-                Some(DeferralEntry::Candidate {
-                    owner,
-                    def,
-                    unmatched: true,
-                    ..
-                }) => (*owner, std::sync::Arc::clone(def)),
-                None if frame.exhausted_falls_through => return Ok(()),
-                next if let Some(owner) = dropped
-                    && next.is_none_or(|next| {
-                        matches!(next, DeferralEntry::Candidate { def, .. } if !def.is_multi)
-                    }) =>
-                {
-                    let args = handed_on_args(frame, override_args);
-                    let receiver_class = frame.receiver_class.clone();
-                    let invocant = frame.invocant.clone();
-                    let method_name = self.deferring_method_name();
-                    let signatures =
-                        self.format_method_candidate_signatures(owner.as_str(), &method_name, None);
-                    let profile = self.format_call_arg_profile(&args);
-                    let concrete = !matches!(
-                        invocant.view(),
-                        ValueView::Package(_) | ValueView::ParametricRole { .. }
-                    );
-                    return Err(methods_signature_errors::make_multi_no_match_error_detailed(
-                        &method_name,
-                        &receiver_class,
-                        concrete,
-                        &profile,
-                        &signatures,
-                    ));
-                }
-                _ => return Ok(()),
-            };
-            let args = handed_on_args(frame, override_args);
-            let receiver_class = frame.receiver_class.clone();
-            let invocant = frame.invocant.clone();
-            if self.deferred_method_candidate_binds(&receiver_class, &def, &args, &invocant)? {
-                return Ok(());
-            }
-            dropped.get_or_insert(owner);
-            self.dispatch.method_dispatch_stack[frame_idx]
-                .remaining
-                .remove(0);
-        }
-    }
-
-    /// Put the unmatched candidate that takes the innermost frame's arguments
-    /// first: `nextcallee` names one before anything else is handed on. When
-    /// none takes them, the first stays, for the arguments it will be given.
-    // Cost: one signature match per unmatched candidate in front.
-    pub(super) fn choose_unmatched_parent_multi(&mut self) -> Result<(), RuntimeError> {
-        let Some(frame) = self.dispatch.method_dispatch_stack.last() else {
+        let frame = &self.dispatch.method_dispatch_stack[frame_idx];
+        let front = frame.unmatched_front();
+        let Some((owner, _)) = front.first() else {
             return Ok(());
         };
-        let front: Vec<_> = frame
-            .remaining
-            .iter()
-            .map_while(|entry| match entry {
-                DeferralEntry::Candidate {
-                    def,
-                    unmatched: true,
-                    ..
-                } => Some(std::sync::Arc::clone(def)),
-                _ => None,
-            })
-            .collect();
-        if front.len() < 2 {
+        let owner = *owner;
+        let args = handed_on_args(frame, override_args);
+        let takers = self.takers_of(frame_idx, &front, &args)?;
+        let frame = &mut self.dispatch.method_dispatch_stack[frame_idx];
+        frame.replace_front(front.len(), &takers);
+        let answered = match frame.remaining.first() {
+            None => frame.exhausted_falls_through,
+            Some(DeferralEntry::Candidate { def, .. }) => def.is_multi,
+            Some(_) => true,
+        };
+        if answered {
             return Ok(());
         }
         let receiver_class = frame.receiver_class.clone();
-        let invocant = frame.invocant.clone();
+        let concrete = !matches!(
+            frame.invocant.view(),
+            ValueView::Package(_) | ValueView::ParametricRole { .. }
+        );
+        let method_name = self.deferring_method_name();
+        let signatures =
+            self.format_method_candidate_signatures(owner.as_str(), &method_name, None);
+        let profile = self.format_call_arg_profile(&args);
+        Err(methods_signature_errors::make_multi_no_match_error_detailed(
+            &method_name,
+            &receiver_class,
+            concrete,
+            &profile,
+            &signatures,
+        ))
+    }
+
+    /// Choose among unmatched candidates by the innermost frame's arguments:
+    /// `nextcallee` names one before anything else is handed on. When none
+    /// takes them they all stay, for the arguments the callee will be given.
+    // Cost: one signature match per unmatched candidate in front.
+    pub(super) fn choose_unmatched_parent_multi(&mut self) -> Result<(), RuntimeError> {
+        let Some(frame_idx) = self.dispatch.method_dispatch_stack.len().checked_sub(1) else {
+            return Ok(());
+        };
+        let frame = &self.dispatch.method_dispatch_stack[frame_idx];
+        let front = frame.unmatched_front();
         let args = frame.args.clone();
-        for (at, def) in front.iter().enumerate() {
-            if self.deferred_method_candidate_binds(&receiver_class, def, &args, &invocant)? {
-                if let Some(frame) = self.dispatch.method_dispatch_stack.last_mut() {
-                    frame.remaining.drain(..at);
-                }
-                break;
-            }
+        let takers = self.takers_of(frame_idx, &front, &args)?;
+        if !takers.is_empty() {
+            self.dispatch.method_dispatch_stack[frame_idx].replace_front(front.len(), &takers);
         }
         Ok(())
+    }
+
+    /// The candidates of `front` that bind `args`.
+    // Cost: one signature match per candidate.
+    fn takers_of(
+        &mut self,
+        frame_idx: usize,
+        front: &[(Symbol, std::sync::Arc<MethodDef>)],
+        args: &[Value],
+    ) -> Result<RankedCandidates, RuntimeError> {
+        let frame = &self.dispatch.method_dispatch_stack[frame_idx];
+        let receiver_class = frame.receiver_class.clone();
+        let invocant = frame.invocant.clone();
+        let mut takers = RankedCandidates::new();
+        for (owner, def) in front {
+            // One whose match runs a predicate is asked when its turn comes.
+            if self.types.deferral_match_runs_predicate(def)
+                || self.deferred_method_candidate_binds(&receiver_class, def, args, &invocant)?
+            {
+                takers.push((*owner, std::sync::Arc::clone(def)));
+            }
+        }
+        Ok(takers)
     }
 
     // Cost: O(|name|).
@@ -124,6 +115,41 @@ impl Interpreter {
             .last()
             .map(|context| context.name.to_string())
             .unwrap_or_default()
+    }
+}
+
+impl MethodDispatchFrame {
+    /// The unmatched candidates the chain meets next.
+    // Cost: O(c), c = those candidates.
+    fn unmatched_front(&self) -> RankedCandidates {
+        self.remaining
+            .iter()
+            .map_while(|entry| match entry {
+                DeferralEntry::Candidate {
+                    owner,
+                    def,
+                    unmatched: true,
+                    ..
+                } => Some((*owner, std::sync::Arc::clone(def))),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Put `matched` in the place of the next `len` entries.
+    // Cost: O(r), r = remaining entries.
+    fn replace_front(&mut self, len: usize, matched: &[(Symbol, std::sync::Arc<MethodDef>)]) {
+        self.remaining.splice(
+            ..len,
+            matched
+                .iter()
+                .map(|(owner, def)| DeferralEntry::Candidate {
+                    owner: *owner,
+                    def: std::sync::Arc::clone(def),
+                    wraps_spliced: false,
+                    unmatched: false,
+                }),
+        );
     }
 }
 
