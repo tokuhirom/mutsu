@@ -12,10 +12,12 @@
 //! `%h{$k} = $v` store (`vm_var_assign_element_lean`) stores for the same
 //! hash, key and value.
 
+use super::vm_decimal_key::DecimalKey;
 use super::vm_kernel_elem::KERNEL_ELEM_DECLINE;
-use super::vm_kernel_hash::{incdec_value, kernel_hash_incdec_int};
+use super::vm_kernel_hash::{incdec_value, kernel_hash_incdec_int, uncount_value};
 use super::vm_loop_kernel_emit::Em;
 use super::vm_loop_kernel_types::K;
+use super::vm_loop_kernel_undo::{CountKey, UndoLog};
 use super::*;
 
 use crate::opcode::OpCode;
@@ -68,21 +70,43 @@ pub(super) unsafe extern "C" fn kernel_hash_store_item(
 /// # Safety
 /// As `vm_kernel_hash::kernel_hash_store_int`; `items` points to the list loop's items,
 /// which the driver holds alive for the run, and `index` is in range (the
-/// loop test bounds the counter by the list's length).
+/// loop test bounds the counter by the list's length); `undo` points to the
+/// run's log, to which no other reference is live.
 // Cost: O(1) expected, plus a new key's copy.
 pub(super) unsafe extern "C" fn kernel_hash_incdec_item(
     interp: *mut Interpreter,
-    _code: *const CompiledCode,
+    undo: *mut UndoLog,
     slot: u32,
     items: *const Value,
     index: i64,
     flags: u32,
 ) -> u32 {
     // SAFETY: see the function's safety contract.
-    let (vm, item) = unsafe { (&*interp, &*items.add(index as usize)) };
+    let (vm, undo, item) = unsafe { (&*interp, &mut *undo, &*items.add(index as usize)) };
+    let logged = CountKey::Item(index);
     match item.view() {
-        ValueView::Str(key) => incdec_value(vm, slot, key.as_str(), flags & 1 != 0),
+        ValueView::Str(key) => incdec_value(vm, slot, key.as_str(), flags & 1 != 0, undo, logged),
         _ => KERNEL_ELEM_DECLINE,
+    }
+}
+
+/// Take back one logged step of an element of the hash in `slot`; `items` is
+/// the list the loop runs over.
+// Cost: O(1) expected.
+pub(super) fn uncount(
+    vm: &Interpreter,
+    slot: u32,
+    key: CountKey,
+    items: &[Value],
+    step: (bool, bool),
+) {
+    match key {
+        CountKey::Int(n) => uncount_value(vm, slot, DecimalKey::of(n).as_str(), step),
+        CountKey::Item(i) => {
+            if let Some(ValueView::Str(key)) = items.get(i as usize).map(Value::view) {
+                uncount_value(vm, slot, key.as_str(), step);
+            }
+        }
     }
 }
 
@@ -95,7 +119,11 @@ impl Em<'_, '_> {
             op,
             OpCode::PreIncrementIndex(..) | OpCode::PostIncrementIndex(..)
         );
-        let (interp, code) = self.elem_ptrs();
+        let (interp, _) = self.elem_ptrs();
+        let undo = self
+            .b
+            .ins()
+            .iadd_imm_s(self.ctxp, self.elem.undo_offset as i64);
         let slot_v = self.b.ins().iconst(types::I32, slot as i64);
         let flags = self.b.ins().iconst(types::I32, increment as i64);
         let call = if key_kind == K::StrItem {
@@ -112,7 +140,7 @@ impl Em<'_, '_> {
             self.b.ins().call_indirect(
                 self.elem.incdec_item,
                 f,
-                &[interp, code, slot_v, items, key, flags],
+                &[interp, undo, slot_v, items, key, flags],
             )
         } else {
             let f = self.b.ins().iconst(
@@ -121,7 +149,7 @@ impl Em<'_, '_> {
             );
             self.b
                 .ins()
-                .call_indirect(self.elem.incdec_int, f, &[interp, code, slot_v, key, flags])
+                .call_indirect(self.elem.incdec_int, f, &[interp, undo, slot_v, key, flags])
         };
         let status = self.b.inst_results(call)[0];
         self.guard_status(status);

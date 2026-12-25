@@ -653,7 +653,7 @@ impl Interpreter {
         } else {
             self.expand_handle_specs_with(&decl.handles, &decl.handle_exprs)
         };
-        self.apply_handle_specs(cx.name, &handles, &attr_var_name, &mut cx.class_def);
+        self.apply_handle_specs(cx.name, &handles, &attr_var_name, &mut cx.class_def)?;
         self.apply_class_body_attribute_traits(cx, &decl, &attr_name_str)?;
         Ok(ClassBodyFlow::RunTail)
     }

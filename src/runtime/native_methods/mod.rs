@@ -6,6 +6,7 @@ mod promise_supply;
 mod compiler_config;
 pub(crate) mod emit_scope;
 mod concurrency;
+pub(crate) use concurrency::plain_lock;
 mod encoding;
 pub(crate) mod interval_timer;
 mod native_shim;
