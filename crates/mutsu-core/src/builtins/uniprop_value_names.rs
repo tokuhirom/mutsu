@@ -40,7 +40,7 @@ pub enum ValueOf {
 /// The categories the General_Category value `name` stands for: the members of
 /// a group (`L`, `Letter`), or the one category (`Ll`, `Lowercase_Letter`).
 // Cost: O(V * m), V = General_Category values and groups, m = chars of `name`.
-pub(crate) fn category_members(name: &str) -> Option<&'static [&'static str]> {
+pub fn category_members(name: &str) -> Option<&'static [&'static str]> {
     if let Some((_, _, members)) = GC_AGGREGATES
         .iter()
         .find(|(_, names, _)| names.iter().any(|n| name_matches(name, n)))
