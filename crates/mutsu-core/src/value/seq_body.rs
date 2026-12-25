@@ -179,6 +179,9 @@ struct SeqState {
     /// The `:batch`/`:degree` a `HyperSeq`/`RaceSeq` was created with, read
     /// back by `.configuration`. `None` means unspecified (report defaults).
     hyper: Option<(Option<i64>, Option<i64>)>,
+    /// The list `.hyper`/`.race` was called on, whose elements a callback may
+    /// write; `None` for a sequence a stage has produced.
+    hyper_source: Option<Value>,
     /// `HyperSeq`/`RaceSeq` only: whether `.iterator` has already been
     /// claimed once (rakudo #4413 — a SECOND `.iterator` throws even though
     /// the body is fully reified from birth, unlike a plain `Seq` where a
@@ -401,6 +404,7 @@ impl SeqBody {
                     lazy: false,
                     nondeterministic: false,
                     hyper: None,
+                    hyper_source: None,
                     hyper_iterator_claimed: false,
                     single_use_claimed: false,
                     retained: false,
@@ -454,6 +458,7 @@ impl SeqBody {
                     lazy: false,
                     nondeterministic: false,
                     hyper: None,
+                    hyper_source: None,
                     hyper_iterator_claimed: false,
                     single_use_claimed: false,
                     retained: false,
@@ -1373,6 +1378,18 @@ impl SeqBody {
         self.lock_state().hyper = Some((batch, degree));
     }
 
+    /// Remember `source` as the list this hyper or race sequence runs over.
+    // Cost: O(1).
+    pub fn set_hyper_source(&self, source: Value) {
+        self.lock_state().hyper_source = Some(source);
+    }
+
+    /// See [`Self::set_hyper_source`].
+    // Cost: O(1).
+    pub fn hyper_source(&self) -> Option<Value> {
+        self.lock_state().hyper_source.clone()
+    }
+
     pub fn hyper_config(&self) -> Option<(Option<i64>, Option<i64>)> {
         self.lock_state().hyper
     }
@@ -1442,6 +1459,9 @@ impl SeqBody {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         state.source.trace_edges(visit);
+        if let Some(source) = &state.hyper_source {
+            source.gc_trace(visit);
+        }
     }
 }
 
