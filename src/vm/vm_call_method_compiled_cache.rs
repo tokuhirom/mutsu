@@ -326,8 +326,7 @@ impl Interpreter {
             // native one, which keys its declared type below. A lane reads its
             // key before the sources are at hand, and holds no plan for a
             // method whose winner depends on them (`install_method_call_plan`).
-            let from_variable =
-                named != NamedArgs::LaneKey && self.call_arg_from_variable(pos_idx);
+            let from_variable = named != NamedArgs::LaneKey && self.call_arg_from_variable(pos_idx);
             if Self::push_plain_arg_key(raw, literal_native || from_variable, keys) {
                 continue;
             }
