@@ -3930,7 +3930,8 @@ impl Interpreter {
                 // and every attribute default derived from it went missing.
                 let spread = |v: &Value, out: &mut Vec<Value>| match v.view() {
                     ValueView::Slip(items) => out.extend(items.iter().cloned()),
-                    _ => out.push(v.clone()),
+                    // The role takes the value of a variable (`R[$t]`).
+                    _ => out.push(v.deref_container()),
                 };
                 let mut type_args = Vec::new();
                 match index.view() {

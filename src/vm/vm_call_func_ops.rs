@@ -3162,6 +3162,13 @@ impl Interpreter {
                     self.dispatch.set_pending_call_arg_sources(None);
                     let result = result?;
                     loan_env!(self, maybe_fetch_rw_proxy(result, true))
+                } else if let Some(crate::runtime::fallback_prefailed::NoWinner::Raised(e)) =
+                    multi_def_failed.take_if(|failed| failed.raised())
+                {
+                    // Two of the user's candidates tie, or a `where` of one
+                    // died: the call's own error, not a call of the builtin
+                    // that has the name too (#24026).
+                    Err(e)
                 } else if loan_env!(self, user_only_sub_hides_builtin(name, &args)) {
                     // An `only` sub the user declared under this name hides the
                     // same-named builtin completely (rakudo: `sub pick(Int, Int)`
