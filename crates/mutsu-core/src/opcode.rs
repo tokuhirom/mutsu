@@ -9534,6 +9534,8 @@ pub struct CompiledCode {
     /// Lazily-built: whether the body reads nothing through its captured env
     /// ([`Self::capture_free_closure`], #22833).
     pub capture_free_closure_memo: std::sync::OnceLock<bool>,
+    /// Memo of [`Self::upvalue_only_closure`] (#23858).
+    pub upvalue_only_closure_memo: std::sync::OnceLock<bool>,
     /// The inline map/grep plans shared by every closure of a capture-free
     /// body (#22833), by `crate::map_grep_plan_data::shared_plan_index`.
     pub shared_inline_plans: crate::map_grep_plan_data::SharedInlinePlans,
@@ -9556,6 +9558,11 @@ pub struct CompiledCode {
     /// it calls (ADR-19820 §5.5, `Interpreter::code_reaches_await`); settled
     /// once final.
     pub task_park_reach: std::sync::OnceLock<bool>,
+    /// Whether a frame running this code can reach a `take` of the `gather`
+    /// around it (`runtime::task_park_reach`), and whether a routine it calls
+    /// can. Memoized; never serialized.
+    pub take_reach: std::sync::OnceLock<bool>,
+    pub callee_take_reach: std::sync::OnceLock<bool>,
     /// Memo of the native rw map's body classification for a block with
     /// this code (`vm_native_map::native_rw_map_block_shape`): `None` when the
     /// body escapes the native loop, else whether it writes its topic. A
@@ -10629,12 +10636,15 @@ impl CompiledCode {
             local_sym_set: std::sync::OnceLock::new(),
             mentioned_name_set: std::sync::OnceLock::new(),
             capture_free_closure_memo: std::sync::OnceLock::new(),
+            upvalue_only_closure_memo: std::sync::OnceLock::new(),
             shared_inline_plans: Default::default(),
             shape_inline_plans: Default::default(),
             light_closure_shape: std::sync::OnceLock::new(),
             topic_param_code: std::sync::OnceLock::new(),
             task_park_shape: std::sync::OnceLock::new(),
             task_park_reach: std::sync::OnceLock::new(),
+            take_reach: std::sync::OnceLock::new(),
+            callee_take_reach: std::sync::OnceLock::new(),
             native_rw_map_body: std::sync::OnceLock::new(),
             capture_hidden_set: std::sync::OnceLock::new(),
             capture_probe_keys: std::sync::OnceLock::new(),
@@ -15228,7 +15238,9 @@ impl CompiledCode {
                     // could capture it runs: a plain read-only outer lexical,
                     // though its internal name is not a user's.
                     (crate::env::is_user_lexical_or_term_key(s)
-                        || crate::anon_names::is_begin_value_slot(s))
+                        || crate::anon_names::is_begin_value_slot(s)
+                        // The binding of an enclosing scope's `my class A`.
+                        || crate::term_names::is_lexical_type_key(s))
                         && !s.starts_with('&')
                         && !own.contains(s)
                         // `%$h` / `@$a` read through `GetHashVar("%h")`, which
@@ -15398,7 +15410,16 @@ impl CompiledCode {
                 }
             }
         }
-        let mut handed_on: Vec<Symbol> = eligible_code.iter().copied().collect();
+        // So does a lexical type of an enclosing scope.
+        let mut handed_on: Vec<Symbol> = eligible_code
+            .iter()
+            .chain(
+                eligible
+                    .iter()
+                    .filter(|sym| sym.with_str(crate::term_names::is_lexical_type_key)),
+            )
+            .copied()
+            .collect();
         handed_on.sort_by_cached_key(|sym| sym.with_str(str::to_owned));
         for sym in &handed_on {
             if !index_of.contains_key(sym)

@@ -510,7 +510,7 @@ impl Interpreter {
         // hidden wrapper can identify the rule that called it (`TOP`, in
         // Grammar::PrettyErrors).
         let def_file = self.rule_def_file_cached(pkg, Symbol::intern(name));
-        self.push_routine_with_location(
+        self.push_regex_routine(
             pkg,
             Symbol::intern(name),
             self.current_source_line(),

@@ -14,7 +14,7 @@
 
 use super::*;
 use crate::symbol::Symbol;
-use crate::value::signature::{make_signature_value, param_defs_to_sig_info};
+use crate::value::signature::{SigHome, make_signature_value, param_defs_to_sig_info};
 
 impl Interpreter {
     /// The signature of the dispatcher that `package`/`name` names, or `None`
@@ -65,7 +65,7 @@ impl Interpreter {
             .is_some()
         {
             return Some(make_signature_value(
-                param_defs_to_sig_info(&data.param_defs, None),
+                param_defs_to_sig_info(&data.param_defs, None, SigHome::Routine),
                 Some(self),
             ));
         }
@@ -117,7 +117,7 @@ impl Interpreter {
                 (vec![capture], None)
             }
         };
-        make_signature_value(param_defs_to_sig_info(&defs, return_type), Some(self))
+        make_signature_value(param_defs_to_sig_info(&defs, return_type, SigHome::Routine), Some(self))
     }
 
     /// The proto declared for `package`/`name` (qualified key first, then the

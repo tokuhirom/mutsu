@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate src/builtins/method_snapshot_index_gen.rs.
+"""Generate crates/mutsu-core/src/builtins/method_snapshot_index_gen.rs.
 
 The index maps each owner of crates/mutsu-core/src/rakudo_data/rakudo_method_tables.txt to the byte
 ranges of its lines, so `method_introspection::facts()` does not have to scan the
@@ -42,5 +42,5 @@ for owner in sorted(owners, key=lambda o: o.encode()):
     ranges = ", ".join(f"({a}, {b})" for a, b in owners[owner])
     out.append(f'    ("{owner}", &[{ranges}]),')
 out.append("];")
-(root / "src/builtins/method_snapshot_index_gen.rs").write_text("\n".join(out) + "\n")
+(root / "crates/mutsu-core/src/builtins/method_snapshot_index_gen.rs").write_text("\n".join(out) + "\n")
 print(f"{len(owners)} owners", file=sys.stderr)

@@ -75,10 +75,14 @@ pub fn is_callable_lvalue_target(target: &Expr) -> bool {
         // `@a[0;1]:!exists = 1` is an immutable `Bool`.
         | Expr::Exists { .. }
         | Expr::PositionalPair(_) => true,
-        Expr::DoStmt(stmt) => matches!(
-            stmt.as_ref(),
-            Stmt::VarDecl { .. } | Stmt::ReadonlyBindGroup(_)
-        ),
+        Expr::DoStmt(stmt) => match stmt.as_ref() {
+            Stmt::VarDecl { .. } | Stmt::ReadonlyBindGroup(_) => true,
+            // `(my $x += 1) = 2`, as parsed or expanded.
+            Stmt::Ast(node) => {
+                matches!(node.as_ref(), crate::ast::parsed::ParsedStmt::DeclCompound { .. })
+            }
+            stmt => crate::ast::decl_compound_assign::declared(stmt).is_some(),
+        },
         // `($x = 5) = 6`, `(@a[0] = 5) = 7`, `($x //= 5) = 6`: an assignment
         // yields its target's container.
         Expr::Ast(node) => match node.as_ref() {

@@ -121,7 +121,10 @@ impl Compiler {
             } => true,
             // `my $a := my $b` is an inline declaration bound as a whole
             // (the `VarDecl` arm of the bind path), not a block's tail.
-            Expr::DoStmt(stmt) => !matches!(stmt.as_ref(), Stmt::VarDecl { .. }),
+            Expr::DoStmt(stmt) => !matches!(
+                stmt.as_ref(),
+                Stmt::VarDecl { .. } | Stmt::DeclCompoundGroup(_)
+            ),
             _ => false,
         }
     }
