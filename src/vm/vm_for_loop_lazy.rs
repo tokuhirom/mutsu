@@ -16,35 +16,13 @@ impl Interpreter {
         loop_end: usize,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
-        self.exec_for_loop_lazy_gather_from(code, spec, ll, 0, body_start, loop_end, compiled_fns)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn exec_for_loop_lazy_gather_from(
-        &mut self,
-        code: &CompiledCode,
-        spec: &ForLoopSpec,
-        ll: &crate::gc::Gc<crate::value::LazyList>,
-        start_idx: usize,
-        body_start: usize,
-        loop_end: usize,
-        compiled_fns: &CompiledFns,
-    ) -> Result<(), RuntimeError> {
         self.in_lazy_loop_scope(code, spec, body_start - 1, |vm| {
-            vm.exec_for_loop_lazy_gather_from_in_scope(
-                code,
-                spec,
-                ll,
-                start_idx,
-                body_start,
-                loop_end,
-                compiled_fns,
-            )
+            vm.exec_for_loop_lazy_gather_from(code, spec, ll, 0, body_start, loop_end, compiled_fns)
         })
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn exec_for_loop_lazy_gather_from_in_scope(
+    pub(super) fn exec_for_loop_lazy_gather_from(
         &mut self,
         code: &CompiledCode,
         spec: &ForLoopSpec,
@@ -442,32 +420,6 @@ impl Interpreter {
     /// Reads one line at a time so that $fh.tell reflects the current position.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn exec_for_loop_lazy_io_lines(
-        &mut self,
-        code: &CompiledCode,
-        spec: &ForLoopSpec,
-        handle: &Value,
-        kv: bool,
-        words: bool,
-        body_start: usize,
-        loop_end: usize,
-        compiled_fns: &CompiledFns,
-    ) -> Result<(), RuntimeError> {
-        self.in_lazy_loop_scope(code, spec, body_start - 1, |vm| {
-            vm.exec_for_loop_lazy_io_lines_in_scope(
-                code,
-                spec,
-                handle,
-                kv,
-                words,
-                body_start,
-                loop_end,
-                compiled_fns,
-            )
-        })
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn exec_for_loop_lazy_io_lines_in_scope(
         &mut self,
         code: &CompiledCode,
         spec: &ForLoopSpec,
