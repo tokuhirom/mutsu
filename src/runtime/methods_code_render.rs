@@ -5,7 +5,7 @@
 //! §9.234) call these routines.
 
 use super::*;
-use crate::value::signature::{make_signature_value, param_defs_to_sig_info};
+use crate::value::signature::{SigHome, make_signature_value, param_defs_to_sig_info};
 
 /// Marks the method object of a method written in Rust. Rakudo's own is the
 /// proto of its candidates.
@@ -51,15 +51,15 @@ impl Interpreter {
             // builtins, so the long candidate-signature form remains.
             // For Routine handles, render using the first candidate's signature
             let candidates = self.routine_candidate_subs(package, name);
-            let sig_gist = if !candidates.is_empty() {
+            let sig_text = if !candidates.is_empty() {
                 if let Ok(sig) =
                     self.call_method_with_values(candidates[0].clone(), "signature", Vec::new())
                     && let ValueView::Instance { attributes, .. } = sig.view()
                 {
                     attributes
                         .as_map()
-                        .get("gist")
-                        .map(|v| v.to_string_value())
+                        .get("raku")
+                        .map(|v| v.to_string_value().trim_start_matches(':').to_string())
                         .unwrap_or_else(|| "()".to_string())
                 } else {
                     "()".to_string()
@@ -105,13 +105,13 @@ impl Interpreter {
                         })
                         .collect()
                 };
-                let info = param_defs_to_sig_info(&defs, None);
+                let info = param_defs_to_sig_info(&defs, None, SigHome::Routine);
                 let sig = make_signature_value(info, Some(&*self));
                 if let ValueView::Instance { attributes, .. } = sig.view() {
                     attributes
                         .as_map()
-                        .get("gist")
-                        .map(|v| v.to_string_value())
+                        .get("raku")
+                        .map(|v| v.to_string_value().trim_start_matches(':').to_string())
                         .unwrap_or_else(|| "()".to_string())
                 } else {
                     "()".to_string()
@@ -119,7 +119,7 @@ impl Interpreter {
             };
             let (declarator, class) = declarator_and_class(Symbol::intern(name));
             return Some(Ok(Value::str(format!(
-                "{declarator} {name} {sig_gist} {{ #`({class}|0) ... }}"
+                "{declarator} {name} {sig_text} {{ #`({class}|0) ... }}"
             ))));
         }
         None
@@ -185,15 +185,7 @@ impl Interpreter {
         }
         if matches!(method, "raku" | "gist") {
             let sig = self.sub_signature_value(data);
-            let sig_gist = if let ValueView::Instance { attributes, .. } = sig.view() {
-                attributes
-                    .as_map()
-                    .get("gist")
-                    .map(|v| v.to_string_value())
-                    .unwrap_or_else(|| "()".to_string())
-            } else {
-                "()".to_string()
-            };
+            let sig_text = signature_text(&sig);
             let name = data.name.resolve();
             let id = data.id;
             let is_anon = name.is_empty() || name == "<anon>";
@@ -203,13 +195,13 @@ impl Interpreter {
             if data.is_bare_block {
                 // Rakudo writes a Block's signature BARE after the arrow --
                 // `-> $a { ... }`, not `-> ($a) { ... }` -- where `.raku` of a
-                // Sub keeps the parens (`sub ($a) { ... }`). `sig_gist` is the
+                // Sub keeps the parens (`sub ($a) { ... }`). `sig_text` is the
                 // Signature's own gist, which is parenthesized, so strip one
                 // layer for this form only.
-                let sig_bare = sig_gist
+                let sig_bare = sig_text
                     .strip_prefix('(')
                     .and_then(|s| s.strip_suffix(')'))
-                    .unwrap_or(&sig_gist);
+                    .unwrap_or(&sig_text);
                 return Some(Ok(Value::str(format!(
                     "-> {} {{ #`(Block|{}) ... }}",
                     sig_bare, id
@@ -238,20 +230,19 @@ impl Interpreter {
                 let name = if is_anon { String::new() } else { format!(" {name}") };
                 let multi = if data.env.contains_key("__mutsu_is_multi_candidate") { "multi " } else { "" };
                 return Some(Ok(Value::str(format!(
-                    "{multi}{declarator}{name} {sig_gist} {{ #`({class}|{id}) ... }}"
+                    "{multi}{declarator}{name} {sig_text} {{ #`({class}|{id}) ... }}"
                 ))));
             }
             // .raku / .perl — an empty signature is omitted entirely:
             // `sub foo { ... }`, `sub ($x) { ... }`, `sub { ... }`.
-            let sig_part = if sig_gist == "()" {
+            let sig_part = if sig_text == "()" {
                 String::new()
             } else {
-                format!("{} ", sig_gist)
+                format!("{} ", sig_text)
             };
             if is_anon {
                 return Some(Ok(Value::str(format!(
-                    "sub {}{{ #`(Sub|{}) ... }}",
-                    sig_part, id
+                    "sub {sig_part}{{ #`(Sub|{id}) ... }}"
                 ))));
             }
             // A `multi` candidate (an entry of a dispatcher's `.candidates`)
@@ -289,8 +280,8 @@ fn signature_text(signature: &Value) -> String {
     match signature.view() {
         ValueView::Instance { attributes, .. } => attributes
             .as_map()
-            .get("gist")
-            .map(Value::to_string_value)
+            .get("raku")
+            .map(|raku| raku.to_string_value().trim_start_matches(':').to_string())
             .unwrap_or_else(|| "()".to_string()),
         _ => "()".to_string(),
     }

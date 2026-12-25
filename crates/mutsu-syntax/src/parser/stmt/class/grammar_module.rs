@@ -353,6 +353,7 @@ fn grammar_decl_inner(input: &str, is_lexical: bool) -> PResult<'_, Stmt> {
     };
     super::reject_duplicate_methods(&name, &body, false, &source)?;
     super::reject_duplicate_attributes(&name, &body)?;
+    super::reject_compound_type_defaults(&name, &body)?;
     // A `grammar G { also is Base; }` body carries its parent the same way a
     // `class` body does; without this extraction the bare `is(also, Base)`
     // infix expression would reach the runtime as "two terms in a row".

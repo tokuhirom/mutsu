@@ -95,6 +95,7 @@ pub(super) fn regex_routine_sig_info(invocant_type: &str, declared: &[ParamDef])
     crate::value::signature::param_defs_to_sig_info(
         &regex_routine_param_defs(invocant_type, declared),
         None,
+        crate::value::signature::SigHome::Routine,
     )
 }
 

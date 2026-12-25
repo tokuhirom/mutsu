@@ -103,8 +103,9 @@ pub fn bound_value(bound_name: &str, name: &str) -> Expr {
     }
 }
 
-/// `sub (params) {}.signature`: the signature built when the expression
-/// runs, in the scope it is written in.
+/// `-> params {}.signature`: the signature built when the expression runs,
+/// in the scope it is written in. A block's, because an untyped parameter of
+/// a signature literal is a `Mu`, which a routine's is not.
 // Cost: O(p), p = the parameters.
 pub fn signature_of_routine(
     param_defs: Vec<crate::ast::ParamDef>,
@@ -120,7 +121,7 @@ pub fn signature_of_routine(
         is_raw: false,
         custom_traits: Default::default(),
         is_whatever_code: false,
-        declarator: crate::ast::RoutineDeclarator::Sub,
+        declarator: crate::ast::RoutineDeclarator::Block,
     };
     Expr::MethodCall {
         target: Box::new(routine),

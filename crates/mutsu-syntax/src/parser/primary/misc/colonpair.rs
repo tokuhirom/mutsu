@@ -126,6 +126,7 @@ pub fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
             && let Ok((r3, _)) = ws(r3)
             && let Ok((r3, _)) = parse_char(r3, ')')
         {
+            crate::parser::stmt::sub::validate_signature_params(&param_defs)?;
             return Ok((r3, signature_literal_expr(param_defs, return_type)));
         }
 

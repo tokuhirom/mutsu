@@ -361,6 +361,8 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
         if tail.is_empty() || tail.starts_with([')', ',', ';']) || tail.starts_with("-->") {
             let mut p = super::helpers::make_param("@__ANON_ARRAY__".to_string());
             p.onearg = true;
+            // No sigil was written, which tells it from `+@` (`+$` to rakudo).
+            p.sigilless = true;
             p.named = named;
             p.type_constraint = type_constraint;
             return Ok((after_plus, p));
