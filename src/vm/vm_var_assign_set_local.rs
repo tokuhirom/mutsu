@@ -4361,6 +4361,22 @@ impl Interpreter {
         if code.set_var_dynamic_is_inert(op) {
             return;
         }
+        // (A staging array's store runs the declaration if it has to.)
+        if let OpCode::SetVarDynamic {
+            local_slot: Some(slot),
+            ..
+        } = op
+            && self.is_staging_slot(code, *slot as usize)
+        {
+            return;
+        }
+        self.declare_variable(code, op);
+    }
+
+    /// What [`Self::exec_set_var_dynamic_op`] does for a declaration that has
+    /// something to prepare.
+    // Cost: as `exec_set_var_dynamic_op`.
+    pub(super) fn declare_variable(&mut self, code: &CompiledCode, op: &OpCode) {
         let OpCode::SetVarDynamic {
             name_idx,
             dynamic,

@@ -238,6 +238,12 @@ impl Interpreter {
             }
         };
         self.debug_check_plain_front(code, name_idx, arg_sources_idx, compiled_fns, cf);
+        // A body compiled on the fly declares the subs nested in it from its
+        // own table, which the caller's does not hold.
+        let compiled_fns = match cf.compiled_fns.as_deref() {
+            Some(own) if slot.fns_id == CallIcSlot::CACHE_OWNED => own,
+            _ => compiled_fns,
+        };
         let result = match slot.plain {
             CallIcSlot::PLAIN_KERNEL => self.plain_front_kernel(cf, name_sym, pkg_sym, arity)?,
             CallIcSlot::PLAIN_TRIR => self.plain_front_trir(code, cf, arity, compiled_fns)?,

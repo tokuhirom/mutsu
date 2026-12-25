@@ -77,7 +77,7 @@ fn raw_case_mapping(ch: char, prop: &str) -> String {
     match prop {
         "Lowercase_Mapping" | "lc" => ch.to_lowercase().to_string(),
         "Uppercase_Mapping" | "uc" => ch.to_uppercase().to_string(),
-        "Titlecase_Mapping" | "tc" => crate::builtins::unicode::unicode_titlecase_first(ch),
+        "Titlecase_Mapping" | "tc" => crate::builtins::unicode::titlecase_string(&ch.to_string()),
         "Case_Folding" | "cf" => {
             // Use the same unicode_foldcase logic as .fc
             crate::builtins::unicode::unicode_foldcase(&ch.to_string())

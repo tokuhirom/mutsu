@@ -261,6 +261,11 @@ impl Interpreter {
         Ok(result.to_string_value())
     }
 
+    /// `:complement`: the text between the matches is replaced, a match stays.
+    /// A stretch takes the replacement of the match before it, the first one
+    /// that of the first key; the one after the last match takes what the last
+    /// stretch between two matches would have. A closure is called with the
+    /// match that ends the stretch.
     // Cost: O(n * (k + t + g*m)), same shape as `apply_trans_rules`.
     fn apply_trans_complement(
         &mut self,
@@ -270,133 +275,168 @@ impl Interpreter {
         delete: bool,
     ) -> Result<String, RuntimeError> {
         let chars: Vec<char> = text.chars().collect();
-        let token_chars = trans_token_chars(rules);
-        let target = trans_regex_target(rules, &chars);
-        let mut result = String::new();
-        let mut last_was_complement = false;
-
-        // Extract closure for complement replacement if the first rule has one.
-        let complement_closure: Option<Value> = rules.first().and_then(|rule| match rule {
-            TransRule::CharClosure { closure, .. } | TransRule::RegexClosure { closure, .. } => {
-                Some(closure.clone())
-            }
-            _ => None,
-        });
-
-        let complement_replacement: String = if complement_closure.is_some() {
-            String::new() // Will be computed dynamically
-        } else {
-            rules
-                .first()
-                .map(|rule| match rule {
-                    TransRule::CharMap { to_chars, .. } => {
-                        to_chars.first().map(|c| c.to_string()).unwrap_or_default()
-                    }
-                    TransRule::TokenMap { to_tokens, .. } => {
-                        to_tokens.first().cloned().unwrap_or_default()
-                    }
-                    TransRule::Regex { replacement, .. } => replacement.clone(),
-                    TransRule::CharClosure { .. } | TransRule::RegexClosure { .. } => String::new(),
-                    TransRule::TokenClosureMap { .. } => String::new(),
-                })
-                .unwrap_or_default()
+        let subject = TransSubject {
+            text,
+            tokens: trans_token_chars(rules),
+            target: trans_regex_target(rules, &chars),
+            chars,
+            rules,
         };
-
+        let mut result = String::new();
+        let mut previous = pin_of(&rules[0], 0, delete);
+        let mut last: Option<(TokenReplacement, TransMatch)> = None;
         let mut i = 0;
         let mut byte_pos = 0;
-        while i < chars.len() {
-            let (grapheme_end_byte, grapheme_len) = grapheme_at(text, byte_pos);
-            let mut in_rule = false;
-            let mut best_len = 0;
-            let mut best_end_byte = byte_pos;
-            let mut best_original = String::new();
-
-            for (rule, rule_tokens) in rules.iter().zip(&token_chars) {
-                match rule {
-                    TransRule::CharMap { from_chars, .. } => {
-                        if grapheme_len == 1 && from_chars.contains(&chars[i])
-                        {
-                            in_rule = true;
-                            best_len = 1;
-                            best_end_byte = grapheme_end_byte;
-                            best_original = chars[i].to_string();
-                        }
-                    }
-                    TransRule::TokenMap { .. } | TransRule::TokenClosureMap { .. } => {
-                        for token in rule_tokens {
-                            let tlen = token.len();
-                            if tlen > best_len
-                                && chars[i..].starts_with(token)
-                                && let Some(end_byte) =
-                                    grapheme_end_after_chars(text, byte_pos, tlen)
-                            {
-                                in_rule = true;
-                                best_len = tlen;
-                                best_end_byte = end_byte;
-                                best_original = token.iter().collect();
-                            }
-                        }
-                    }
-                    TransRule::Regex { pattern, .. } | TransRule::RegexClosure { pattern, .. } => {
-                        if let Some(target) = &target
-                            && let Some(caps) =
-                                self.regex_match_with_captures_at_target(pattern, target, i)
-                            && caps.from == i
-                            && caps.to > i
-                            && let Some(end_byte) =
-                                grapheme_end_after_chars(text, byte_pos, caps.to - i)
-                        {
-                            in_rule = true;
-                            best_len = caps.to - i;
-                            best_end_byte = end_byte;
-                            best_original = chars[i..caps.to].iter().collect();
-                        }
-                    }
-                    TransRule::CharClosure { from_chars, .. } => {
-                        if grapheme_len == 1 && from_chars.contains(&chars[i]) {
-                            in_rule = true;
-                            best_len = 1;
-                            best_end_byte = grapheme_end_byte;
-                            best_original = chars[i].to_string();
-                        }
-                    }
-                }
+        let mut stretch = 0;
+        while i < subject.chars.len() {
+            let Some(found) = self.complement_match(&subject, i, byte_pos) else {
+                let (end_byte, len) = grapheme_at(text, byte_pos);
+                i += len;
+                byte_pos = end_byte;
+                stretch += 1;
+                continue;
+            };
+            let pin = pin_of(&rules[found.rule], found.key, delete);
+            let filler = std::mem::replace(&mut previous, pin);
+            let end_byte = byte_pos + found.text.len();
+            if stretch > 0 {
+                let filler = self.pin_text(&filler, Some(&found))?;
+                result.push_str(&filler.repeat(if squash { 1 } else { stretch }));
+                stretch = 0;
             }
-
-            if in_rule {
-                result.push_str(&best_original);
-                last_was_complement = false;
-                i += best_len.max(1);
-                byte_pos = best_end_byte;
-            } else {
-                let unmatched = &text[byte_pos..grapheme_end_byte];
-                if delete {
-                    // Skip grapheme.
-                } else if squash {
-                    if !last_was_complement {
-                        if let Some(ref closure) = complement_closure {
-                            let replacement =
-                            self.call_closure_for_trans(closure, unmatched, None)?;
-                            result.push_str(&replacement);
-                        } else {
-                            result.push_str(&complement_replacement);
-                        }
-                    }
-                } else if let Some(ref closure) = complement_closure {
-                    let replacement =
-                        self.call_closure_for_trans(closure, unmatched, None)?;
-                    result.push_str(&replacement);
-                } else {
-                    result.push_str(&complement_replacement);
-                }
-                last_was_complement = true;
-                i += grapheme_len;
-                byte_pos = grapheme_end_byte;
-            }
+            result.push_str(&found.text);
+            i += found.len;
+            byte_pos = end_byte;
+            last = Some((filler, found));
         }
-
+        if stretch > 0 {
+            let filler = match &last {
+                Some((pin, found)) => self.pin_text(pin, Some(found))?,
+                None => self.pin_text(&previous, None)?,
+            };
+            result.push_str(&filler.repeat(if squash { 1 } else { stretch }));
+        }
         Ok(result)
     }
+
+    /// The text a replacement stands for, a closure called with `found`.
+    fn pin_text(
+        &mut self,
+        pin: &TokenReplacement,
+        found: Option<&TransMatch>,
+    ) -> Result<String, RuntimeError> {
+        match pin {
+            TokenReplacement::Static(text) => Ok(text.clone()),
+            TokenReplacement::Closure(closure) => self.call_closure_for_trans(
+                closure,
+                found.map_or("", |found| &found.text),
+                found.and_then(|found| found.captures.as_deref()),
+            ),
+        }
+    }
+
+    /// The longest key of the rules that matches at char `i`.
+    // Cost: O(k + t + g*m), as one step of `apply_trans_rules`.
+    fn complement_match(
+        &mut self,
+        subject: &TransSubject,
+        i: usize,
+        byte_pos: usize,
+    ) -> Option<TransMatch> {
+        let rest = &subject.chars[i..];
+        let mut best: Option<TransMatch> = None;
+        for (rule, (kind, tokens)) in subject.rules.iter().zip(&subject.tokens).enumerate() {
+            let longest = best.as_ref().map_or(0, |found| found.len);
+            let mut take = |key, len, captures| {
+                if let Some(end) = grapheme_end_after_chars(subject.text, byte_pos, len) {
+                    best = Some(TransMatch {
+                        rule,
+                        key,
+                        len,
+                        text: subject.text[byte_pos..end].to_string(),
+                        captures,
+                    });
+                }
+            };
+            match kind {
+                TransRule::CharMap { from_chars, .. }
+                | TransRule::CharClosure { from_chars, .. } => {
+                    if longest == 0
+                        && let Some(key) = from_chars.iter().position(|c| *c == rest[0])
+                    {
+                        take(key, 1, None);
+                    }
+                }
+                TransRule::TokenMap { .. } | TransRule::TokenClosureMap { .. } => {
+                    let found = tokens
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, token)| token.len() > longest && rest.starts_with(token))
+                        .rev()
+                        .max_by_key(|(_, token)| token.len());
+                    if let Some((key, token)) = found {
+                        take(key, token.len(), None);
+                    }
+                }
+                TransRule::Regex { pattern, .. } | TransRule::RegexClosure { pattern, .. } => {
+                    if let Some(target) = &subject.target
+                        && let Some(caps) =
+                            self.regex_match_with_captures_at_target(pattern, target, i)
+                        && caps.from == i
+                        && caps.to - i > longest
+                    {
+                        let captures = caps.positional.iter().map(|slot| caps.slot_text(slot));
+                        take(0, caps.to - i, Some(captures.collect()));
+                    }
+                }
+            }
+        }
+        best
+    }
+}
+
+/// The text `.trans` works on, with its rules.
+struct TransSubject<'a> {
+    text: &'a str,
+    chars: Vec<char>,
+    rules: &'a [TransRule],
+    /// See `trans_token_chars`.
+    tokens: Vec<Vec<Vec<char>>>,
+    target: Option<crate::runtime::MatchTarget>,
+}
+
+/// A match of one key of a rule.
+struct TransMatch {
+    rule: usize,
+    key: usize,
+    /// In codepoints.
+    len: usize,
+    text: String,
+    captures: Option<Vec<String>>,
+}
+
+/// The replacement of key number `key` of `rule`; a key past the end of the
+/// replacements takes the last of them, or nothing under `:delete`.
+fn pin_of(rule: &TransRule, key: usize, delete: bool) -> TokenReplacement {
+    fn nth<T>(list: &[T], key: usize, delete: bool) -> Option<&T> {
+        list.get(key).or_else(|| list.last().filter(|_| !delete))
+    }
+    let text = match rule {
+        TransRule::CharMap { to_chars, .. } => nth(to_chars, key, delete).map(char::to_string),
+        TransRule::TokenMap { to_tokens, .. } => nth(to_tokens, key, delete).cloned(),
+        TransRule::Regex { replacement, .. } => Some(replacement.clone()),
+        TransRule::CharClosure { closure, .. } | TransRule::RegexClosure { closure, .. } => {
+            return TokenReplacement::Closure(closure.clone());
+        }
+        TransRule::TokenClosureMap { to_values, .. } => match nth(to_values, key, delete) {
+            Some(TokenReplacement::Closure(closure)) => {
+                return TokenReplacement::Closure(closure.clone());
+            }
+            Some(TokenReplacement::Static(text)) => Some(text.clone()),
+            None => None,
+        },
+    };
+    TokenReplacement::Static(text.unwrap_or_default())
 }
 
 /// The byte and char length of the grapheme beginning at a known boundary.
