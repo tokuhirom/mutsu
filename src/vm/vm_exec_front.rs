@@ -207,11 +207,7 @@ impl Interpreter {
         // to the full op.
         if !self.rw_return_context
             && code.local_read_front_plain(idx as usize)
-            && (crate::vm::vm_jit::local_read_unspoiled()
-                || (crate::vm::vm_jit::local_read_unspoiled_by_any_name()
-                    && code.locals.get(idx as usize).is_some_and(|name| {
-                        !crate::runtime::atomic_names::atomic_name_possible(name)
-                    })))
+            && crate::local_read_names::slot_is_whole(&code.locals, idx as usize)
             && let Some(val) = self.locals.get(idx as usize)
             && val.is_plain_local_read()
         {

@@ -163,6 +163,23 @@ impl Interpreter {
         Some(unsafe { &*(self.current_code as *const crate::opcode::CompiledCode) })
     }
 
+    /// The names the static scopes around the running `EVAL` call declare
+    /// (`CompiledCode::eval_scopes`): those of the call's own scope, or of
+    /// every scope the chunk calls `EVAL` in when the call did not say which.
+    // Cost: O(1).
+    pub(crate) fn eval_scope_names(&self) -> &[Vec<String>] {
+        let Some(code) = self.running_code() else {
+            return &[];
+        };
+        match self.eval.site {
+            Some((chunk, scope)) if chunk == self.current_code => {
+                let scope = scope as usize;
+                code.eval_scopes.get(scope..=scope).unwrap_or(&[])
+            }
+            _ => &code.eval_scopes,
+        }
+    }
+
     /// A compiler for code nothing compiled owns, set up for the package and
     /// routine running now.
     // Cost: O(1), plus `carrier_package_context` and, for an EVAL unit, its
@@ -261,7 +278,9 @@ impl Interpreter {
                 compiler.seed_import_region(region);
             }
             if let Some(code) = self.running_code() {
-                compiler.seed_eval_caller_code_vars(code.eval_scope_names.iter().map(String::as_str));
+                compiler.seed_eval_caller_code_vars(
+                    self.eval_scope_names().iter().flatten().map(String::as_str),
+                );
                 // The routines around the `EVAL` call are around the unit too:
                 // their bindings shadow a same-named class/package `my`, in the
                 // unit's own code and in the closures it makes (#21673).
@@ -287,6 +306,10 @@ impl Interpreter {
             // `&name` read that none of them binds names the unit's routine,
             // never a caller's `my &name` (#10997).
             compiler.lexical_scope_known = true;
+        }
+        if is_eval_unit {
+            let package = self.carrier_package_context(true).scope;
+            compiler.seed_eval_unit_package_ours(body, self.package_our_names(&package));
         }
         // ADR-0106 Slice 0: stamp the chunks this compile produces with the unit
         // they belong to. `?FILE` already names it in every case: the script or
@@ -1055,53 +1078,77 @@ fn block_declares_code_name(code: &crate::opcode::CompiledCode, sym: Symbol) -> 
 }
 
 impl Interpreter {
-    /// Give the caller's plain scalar lexicals that an escaping closure of the
-    /// EVAL'd unit `code` captures, or that a routine declared in it writes, a
-    /// shared cell in the swapped-in env.
-    // Cost: O(c * f + w), c = closures of the unit, f = their free variables,
-    // w = outer names its routines write or hand on as containers.
-    fn box_escaping_eval_captures(&mut self, code: &CompiledCode) {
-        for (i, nested) in code.closure_compiled_codes.iter().enumerate() {
-            if !code.closure_escapes.get(i).copied().unwrap_or(false) {
-                continue;
-            }
-            for sym in &nested.free_var_syms {
-                self.box_eval_caller_scalar(code, *sym);
-            }
+    /// The names of the variables `package` has declared `our` so far, spelled
+    /// as a declaration spells them (`a`, `@b`). None for `GLOBAL`, whose
+    /// variables are stored under their bare names.
+    // Cost: O(1) for `GLOBAL`, else O(e), e = names visible in the env.
+    fn package_our_names(&self, package: &str) -> HashSet<String> {
+        if crate::qualified::is_global_name(package) {
+            return HashSet::new();
         }
-        // A routine reads its free names through the env it was declared in, and
-        // has no closure value whose capture could make the cell (#23880).
-        for sym in code
-            .needs_cell_named_sub_free
+        let package_sym = crate::qualified::known_symbol(package);
+        let own_name = |key: &str| {
+            let (sigil, rest) = match key.as_bytes().first() {
+                Some(b'@' | b'%' | b'&') => key.split_at(1),
+                _ => ("", key),
+            };
+            let (owner, name) =
+                crate::qualified::split_qualified(crate::qualified::known_symbol(rest))?;
+            (owner == package_sym).then(|| format!("{sigil}{name}"))
+        };
+        self.env
+            .visible_keys_where(|key| own_name(key).is_some())
             .iter()
-            .chain(&code.container_ref_capture_syms)
-        {
-            self.box_eval_caller_scalar(code, *sym);
-        }
+            .filter_map(|key| own_name(key))
+            .collect()
     }
 
-    /// Put the plain scalar `sym` of the code around the EVAL'd unit `code` in a
-    /// shared cell, unless the unit declares the name itself.
-    // Cost: O(l), l = locals of the unit.
-    fn box_eval_caller_scalar(&mut self, code: &CompiledCode, sym: Symbol) {
-        if sym.with_str(|s| {
-            !crate::env::is_plain_user_lexical(s)
-                || s.starts_with(['@', '%', '&', '$'])
-                || code.locals.iter().any(|l| l == s)
-        }) {
-            return;
+    /// Give the caller's plain scalar lexicals that an escaping closure of the
+    /// EVAL'd unit `code` captures, or that a routine it declares writes, a
+    /// shared cell in the swapped-in env.
+    ///
+    /// A method or a multi has no closure-creation op: it runs by name in a
+    /// frame of its own, so only a cell carries its write back
+    /// (`Compiler::bubble_method_body_captures` does the same for a unit's own
+    /// lexicals, which get their cell at the declaration).
+    // Cost: O(c * f + w), c = closures of the unit, f = their free variables,
+    // w = the outer names its routines write or hand on by reference.
+    fn box_escaping_eval_captures(&mut self, code: &CompiledCode) {
+        for (i, nested) in code.closure_compiled_codes.iter().enumerate() {
+            if code.closure_escapes.get(i).copied().unwrap_or(false) {
+                self.box_eval_caller_lexicals(code, &nested.free_var_syms);
+            }
         }
-        if let Some(value) = self.env.get_sym(sym).cloned()
-            && !value.is_container_ref()
-        {
-            self.env.insert_sym(
-                sym,
-                Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(value))),
-            );
-            // The `EVAL` carrier's call site moves the cell into the
-            // caller's slot (`writeback_carrier_writes`), keeping the
-            // ADR-0097 §15 env/slot invariant (#20858).
-            sym.with_str(|name| self.coherence.note_caller_env_write(name));
+        self.box_eval_caller_lexicals(code, &code.container_ref_capture_syms);
+        self.box_eval_caller_lexicals(code, &code.needs_cell_named_sub_free);
+    }
+
+    /// Give each of `syms` that is a plain scalar lexical of the EVAL's caller
+    /// a shared cell in the swapped-in env.
+    // Cost: O(n * l), n = names, l = locals of the unit.
+    fn box_eval_caller_lexicals(&mut self, code: &CompiledCode, syms: &[Symbol]) {
+        for sym in syms {
+            if sym.with_str(|s| {
+                !crate::env::is_plain_user_lexical(s)
+                    || s.starts_with(['@', '%', '&', '$'])
+                    || code.locals.iter().any(|l| l == s)
+            }) {
+                continue;
+            }
+            if let Some(value) = self.env.get_sym(*sym).cloned()
+                && !value.is_container_ref()
+            {
+                self.env.insert_sym(
+                    *sym,
+                    Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(
+                        value,
+                    ))),
+                );
+                // The `EVAL` carrier's call site moves the cell into the
+                // caller's slot (`writeback_carrier_writes`), keeping the
+                // ADR-0097 §15 env/slot invariant (#20858).
+                sym.with_str(|name| self.coherence.note_caller_env_write(name));
+            }
         }
     }
 }

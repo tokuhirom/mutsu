@@ -59,12 +59,16 @@ pub fn note_alias_entry(key: Symbol, value: &crate::value::Value) {
     {
         return;
     }
-    let mut idx = index().write().unwrap_or_else(PoisonError::into_inner);
-    let vars = idx.entry(target).or_default();
-    if !vars.contains(&var) {
-        vars.push(var);
+    {
+        let mut idx = index().write().unwrap_or_else(PoisonError::into_inner);
+        let vars = idx.entry(target).or_default();
+        if !vars.contains(&var) {
+            vars.push(var);
+        }
+        ANY_ALIAS.store(true, Ordering::Release);
     }
-    ANY_ALIAS.store(true, Ordering::Release);
+    // With the lock released: marking a name reads the index.
+    crate::local_read_names::note_alias(var.as_str(), target.as_str());
 }
 
 /// Which alias KEYS may exist in some env, as a monotonic hashed bitset over
@@ -121,6 +125,22 @@ pub fn aliases_of(target: Symbol) -> Vec<Symbol> {
         .get(&target)
         .cloned()
         .unwrap_or_default()
+}
+
+/// Every variable ever recorded as aliased to a target `wanted` accepts.
+// Cost: O(1) when no alias exists; otherwise O(t + k), t = the targets
+// recorded, k = the names recorded for the accepted ones.
+pub fn aliases_of_matching(wanted: impl Fn(&str) -> bool) -> Vec<Symbol> {
+    if !ANY_ALIAS.load(Ordering::Acquire) {
+        return Vec::new();
+    }
+    index()
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .filter(|(target, _)| wanted(target.as_str()))
+        .flat_map(|(_, vars)| vars.iter().copied())
+        .collect()
 }
 
 #[cfg(test)]

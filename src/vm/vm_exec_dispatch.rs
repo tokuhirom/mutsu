@@ -3700,6 +3700,11 @@ impl Interpreter {
                 self.item_arg_container().set(binds);
                 *ip += 1;
             }
+            // Cost: O(1).
+            OpCode::EvalSite(scope) => {
+                self.eval.site = Some((std::ptr::from_ref(code) as usize, *scope));
+                *ip += 1;
+            }
             // Cost: O(1) behind the program-wide filter; a method callee then resolves the
             // method along the invocant's MRO, O(m).
             OpCode::MarkRwArgRefContextCallee(mark) => {
@@ -4540,6 +4545,11 @@ impl Interpreter {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
                 let val = self.list_assign_source(val)?;
                 self.stack.push(val);
+                *ip += 1;
+            }
+            // Cost: see `Interpreter::list_assign_step`.
+            OpCode::ListAssignStep(step) => {
+                self.list_assign_step(*step)?;
                 *ip += 1;
             }
             // Cost: O(1), or O(k) for a Seq of k stored elements.
@@ -8450,9 +8460,10 @@ impl Interpreter {
             OpCode::ShareLaterDecl {
                 key_idx,
                 type_idx,
+                name_idx,
                 rebinds,
             } => {
-                self.exec_share_later_decl_op(code, *key_idx, *type_idx, *rebinds);
+                self.exec_share_later_decl_op(code, *key_idx, *type_idx, *name_idx, *rebinds);
                 *ip += 1;
             }
             // Cost: O(1) for a scalar store; O(e) for an `@`/`%` list assignment (the RHS is copied, as in Rakudo).

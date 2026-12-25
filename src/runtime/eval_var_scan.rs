@@ -14,7 +14,7 @@
 //! later in the source (`{ sub e($s) { EVAL $s }; e('!$y.defined'); my $y }`
 //! is fine). The run-time env does not hold such a name yet, so the compiler
 //! records, for every chunk that calls `EVAL`, the names its enclosing static
-//! scopes declare (`CompiledCode::eval_scope_names`, #10511), and the scan
+//! scopes declare (`CompiledCode::eval_scopes`, #10511), and the scan
 //! accepts those too. A placeholder's bare name (`$b` next to `$^b`) is left
 //! to the placeholder checks, which report rakudo's own message.
 
@@ -225,29 +225,29 @@ impl UndeclaredVars<'_> {
     }
 
     /// Whether a static scope around the `EVAL` call declares `name`, here or
-    /// later in its source (`CompiledCode::eval_scope_names`): the run-time
+    /// later in its source (`CompiledCode::eval_scopes`): the run-time
     /// env does not hold a lexical declared after the call yet (#10511).
-    // Cost: O(|name|).
+    // Cost: O(s log n), s = the scopes the call may be in, n = their names.
     pub(super) fn caller_scope_declares(&self, name: &str) -> bool {
         if let Some(names) = &self.interp.module.eval_context_lexicals {
             return names.contains(&crate::symbol::Symbol::intern(name));
         }
-        self.caller_code().is_some_and(|code| code.eval_scope_names.contains(name))
+        self.eval_scopes().iter().any(|names| {
+            names
+                .binary_search_by(|known| known.as_str().cmp(name))
+                .is_ok()
+        })
     }
 
-    /// The compiled code of the frame calling `EVAL`.
+    /// The names in scope at the `EVAL` call ([`Interpreter::eval_scope_names`]).
     // Cost: O(1).
-    fn caller_code(&self) -> Option<&crate::opcode::CompiledCode> {
-        // The compunit mode runs at CHECK time, outside any `EVAL` call:
-        // `current_code` may still name a chunk of an earlier run.
-        if self.interp.current_code == 0 || self.forward.is_some() {
-            return None;
+    fn eval_scopes(&self) -> &[Vec<String>] {
+        // The compunit mode runs at CHECK time, outside any `EVAL` call: the
+        // running code may still name a chunk of an earlier run.
+        if self.forward.is_some() {
+            return &[];
         }
-        // SAFETY: `current_code` is the address of the live bytecode frame's
-        // `CompiledCode` (the frame calling `EVAL`), kept alive for the whole
-        // frame by `vm_call_*`, which outlives this scan (it runs inside that
-        // frame's `EVAL` call).
-        Some(unsafe { &*(self.interp.current_code as *const crate::opcode::CompiledCode) })
+        self.interp.eval_scope_names()
     }
 
     /// Runs `f` with the given judging state, restoring the current one.
@@ -552,13 +552,24 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
                 ..
             } => self.judging(true, |v| {
                 v.visit_expr(cond);
-                for branch in [then_branch, else_branch] {
+                // What the condition of an `elsif` (a lone `If` in the `else`
+                // branch) declares belongs to the scope around the `if`.
+                let elsif = binding_var.is_none() && matches!(&else_branch[..], [Stmt::If { .. }]);
+                let branches: &[&Vec<Stmt>] = if elsif {
+                    &[then_branch]
+                } else {
+                    &[then_branch, else_branch]
+                };
+                for branch in branches {
                     v.in_scope(|v| {
                         if let Some(b) = binding_var {
                             v.declare(b);
                         }
                         walk_stmts(v, branch);
                     });
+                }
+                if elsif {
+                    walk_stmts(v, else_branch);
                 }
             }),
             Stmt::While { cond, body, .. } => self.judging(true, |v| {

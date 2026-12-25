@@ -105,13 +105,18 @@ impl Interpreter {
     /// Record the declaration of an `infix:<op>` in the latches the compiled
     /// tiers read.
     ///
-    /// They run operators on plain core values only, so a declaration no such
-    /// pair can reach leaves them on: a `multi` (it joins the core candidates,
+    /// They run the core operators on plain core values only, so a declaration
+    /// no such operation can reach leaves them on: an operator of a new name
+    /// (`infix:<+++>`), and a `multi` (it joins the core candidates,
     /// ADR-0071) one of whose first two parameters requires an instance of a
     /// user class. While a module loads its types may not be registered yet, so
     /// there every declaration counts until [`Self::settle_infix_decls`].
-    // Cost: O(1), at most two type names looked up.
-    pub(crate) fn note_infix_decl(&mut self, multi: bool, param_defs: &[ParamDef]) {
+    // Cost: O(m), m = bytes of `name`, and at most two type names looked up.
+    pub(crate) fn note_infix_decl(&mut self, name: &str, multi: bool, param_defs: &[ParamDef]) {
+        if !crate::core_infix_names::infix_routine_may_answer_core_op(name) {
+            crate::vm::vm_jit::note_user_infix_decl(false);
+            return;
+        }
         let types: Vec<Symbol> = param_defs
             .iter()
             .take(2)

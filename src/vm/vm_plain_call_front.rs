@@ -132,9 +132,8 @@ impl Interpreter {
             return None;
         }
         // World-wide sets and latches outside the epoch.
-        if crate::parser::static_outer_latch::static_outer_observed()
-            || !self.lexicals.amp_param_shadowed_names.is_empty()
-            || !self.module.export_amp_override_names.is_empty()
+        if code.may_declare_static_view_routine()
+            || self.name_caches_skipped(name_sym)
             || (!self.dispatch.empty_sig_proto_names.is_empty()
                 && self.dispatch.empty_sig_proto_names.contains(&name_sym))
         {
