@@ -406,6 +406,9 @@ pub(crate) fn log_1(target: &Value, args: &[Value]) -> Option<Result<Value, Runt
 // Cost: O(M(d) log k + n), d = bits in the exact result, k = integer exponent
 // magnitude, n = chars parsed from a Str receiver or argument.
 fn exp_1(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    if let (Err(failure), _) | (_, Err(failure)) = (parts_of(target), parts_of(&args[0])) {
+        return Some(Ok(failure));
+    }
     Some(Ok(crate::builtins::arith::arith_pow(
         args[0].clone(),
         target.clone(),

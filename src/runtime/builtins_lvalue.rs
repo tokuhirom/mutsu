@@ -434,6 +434,9 @@ impl Interpreter {
         result: &Value,
         value: Value,
     ) -> Result<Option<Value>, RuntimeError> {
+        // An unread `gather` or `map` is read here, unless the array keeps it
+        // lazy.
+        let value = self.read_before_aggregate_store(result, value)?;
         Ok(match result.view() {
             ValueView::Array(_, kind)
                 if kind.is_real_array() || kind == crate::value::ArrayKind::Shaped =>
@@ -442,7 +445,8 @@ impl Interpreter {
                     Some(copied) => copied,
                     None => value,
                 };
-                let coerced = crate::runtime::utils::coerce_to_array(value);
+                let coerced = crate::runtime::utils::stored_lazy_array(&value)
+                    .unwrap_or_else(|| crate::runtime::utils::coerce_to_array(value));
                 if let ValueView::Array(items, _) = coerced.view() {
                     self.check_aggregate_element_types(result, &items)?;
                 }

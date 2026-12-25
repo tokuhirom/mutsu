@@ -37,6 +37,16 @@ pub(crate) fn strerror_text(err: &std::io::Error) -> String {
     }
 }
 
+/// What rakudo says of a program that did not start.
+// Cost: O(m), m = the message length.
+pub(crate) fn spawn_failure_text(program: &str, err: &std::io::Error) -> String {
+    format!(
+        "Failed to spawn process {program}: {} (error code {})",
+        libuv_text(err),
+        -err.raw_os_error().unwrap_or(0)
+    )
+}
+
 /// An I/O error as libuv's `uv_strerror` spells it — the reason text MoarVM
 /// puts in every libuv-backed `X::IO::*` exception. The common file-system
 /// errors use libuv's own wording, which differs from the C library's for

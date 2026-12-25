@@ -837,6 +837,31 @@ pub fn allomorph_type_name(inner: &Value, mixins: &MixinOverrides) -> Option<Str
     }
 }
 
+/// Whether the value under a mixin is the number an operator computes with: a
+/// built-in number, or a string whose roles (`"2.5" but R`) bring no value of
+/// their own to replace it.
+// Cost: O(1) for a number, O(m) for a string, m = mixins.
+pub fn computes_with_inner(inner: &Value, mixins: &MixinOverrides) -> bool {
+    is_built_in_number(inner)
+        || (matches!(inner.view(), ValueView::Str(_))
+            && mixins.keys().all(|key| key.starts_with("__mutsu_role")))
+}
+
+/// Whether `value` is a plain built-in number (not one with a role mixed in).
+// Cost: O(1).
+pub fn is_built_in_number(value: &Value) -> bool {
+    matches!(
+        value.view(),
+        ValueView::Int(_)
+            | ValueView::BigInt(_)
+            | ValueView::Num(_)
+            | ValueView::Rat(..)
+            | ValueView::FatRat(..)
+            | ValueView::BigRat(..)
+            | ValueView::Complex(..)
+    )
+}
+
 /// The string half of the allomorph `mixins` belongs to.
 // Cost: O(1).
 pub fn allomorph_text(mixins: &MixinOverrides) -> Option<&Value> {

@@ -209,6 +209,70 @@ impl Interpreter {
                 .all(|pd| pd.is_invocant || pd.is_variadic())
     }
 
+    /// Whether `args` match the signature of the method `def`, with the native
+    /// rule of a multi candidate ([`Self::native_params_admit`]).
+    // Cost: O(p * a) plus the user code of `where` clauses.
+    pub(crate) fn candidate_args_match(
+        &mut self,
+        def: &MethodDef,
+        args: &[Value],
+    ) -> Result<bool, crate::value::RuntimeError> {
+        Ok(self.native_params_admit(def, args) && self.method_args_match(args, &def.param_defs)?)
+    }
+
+    /// Whether `args` match exactly one candidate named `method` in the MRO of
+    /// `class`. `false` too when that cannot be told from the signatures alone
+    /// (a role's type parameter, an error while matching).
+    // Cost: O(m * c * p * a), m = MRO length, c = candidates per class, p =
+    // parameters, a = arguments.
+    pub(crate) fn one_candidate_admits(&mut self, class: &str, method: &str, args: &[Value]) -> bool {
+        let mut admitting = 0;
+        for owner in self.types.class_mro(class).iter() {
+            let overloads = self
+                .types
+                .registry()
+                .get_method_overloads_with_role_fallback(owner.as_str(), method);
+            for def in overloads.into_iter().flatten() {
+                if def.role_param_bindings.is_some() {
+                    return false;
+                }
+                match self.method_args_match(args, &def.param_defs) {
+                    Ok(matched) => admitting += usize::from(matched),
+                    Err(_) => return false,
+                }
+            }
+        }
+        admitting == 1
+    }
+
+    /// Whether no positional parameter of a native type of the multi
+    /// candidate `def` gets a native argument it cannot take: one of another
+    /// kind (`multi method m(int $x)` for a `my num`), or, for an `is rw`
+    /// parameter, the value of an expression. An argument the call does not
+    /// know to be native is admitted here and ranked by
+    /// [`Self::native_params_get_native_args`]. An `only` method unboxes its
+    /// argument, so it always fits.
+    // Cost: O(p + a), p = parameters, a = arguments.
+    pub(crate) fn native_params_admit(&self, def: &MethodDef, args: &[Value]) -> bool {
+        !def.is_multi
+            || !has_native_positional_param(def)
+            || native_positional_params(def, args).all(|(position, constraint, is_rw)| {
+                self.native_source_type(args, Some(position)).is_none()
+                    || (self.native_arg_fits(constraint, args, Some(position), &CallSite::none())
+                        && !(is_rw && self.arg_is_native_value(position)))
+            })
+    }
+
+    /// Whether every positional parameter of a native type of `def` gets an
+    /// argument known to be a native value of its kind. True when there is no
+    /// such parameter.
+    // Cost: O(p + a), p = parameters, a = arguments.
+    fn native_params_get_native_args(&self, def: &MethodDef, args: &[Value]) -> bool {
+        native_positional_params(def, args).all(|(position, constraint, _)| {
+            self.native_arg_fits(constraint, args, Some(position), &CallSite::none())
+        })
+    }
+
     /// Pick the winning candidate from an MRO walk's collected multi-method
     /// matches, raising `X::Multi::Ambiguous` (`self.dispatch.dispatch_ambiguous`)
     /// when nothing breaks the tie. Extracted from
@@ -241,19 +305,26 @@ impl Interpreter {
         if all_matches.len() <= 1 {
             return all_matches.into_iter().next();
         }
-        // A method call boxes every argument, and a native parameter (`int`,
-        // `uint`, `num`, `str`) takes a boxed argument only as a fallback:
-        // rakudo's dispatcher tries the candidates a boxed argument fits
-        // first (`multi method m(int $v)` against `multi method m(Int:D $v)`
-        // answers the `Int` one for `m(5)`), so a native-parameter candidate
-        // is only a rival of the others when nothing else matched.
+        // A native parameter (`int`, `uint`, `num`, `str`) takes a boxed
+        // argument only as a fallback: rakudo's dispatcher tries the candidates
+        // a boxed argument fits first (`multi method m(int $v)` against `multi
+        // method m(Int:D $v)` answers the `Int` one for `m(5)`). A native
+        // argument (`my int $i`, `$i + 1`) fits both, and the native parameter
+        // is the narrower one then.
         if all_matches
             .iter()
-            .any(|(_, def)| !has_native_positional_param(def))
+            .any(|(_, def)| has_native_positional_param(def))
         {
-            all_matches.retain(|(_, def)| !has_native_positional_param(def));
-            if all_matches.len() <= 1 {
-                return all_matches.into_iter().next();
+            let fits: Vec<bool> = all_matches
+                .iter()
+                .map(|(_, def)| self.native_params_get_native_args(def, arg_values))
+                .collect();
+            if fits.contains(&true) {
+                let mut fits = fits.into_iter();
+                all_matches.retain(|_| fits.next().unwrap_or(true));
+                if all_matches.len() <= 1 {
+                    return all_matches.into_iter().next();
+                }
             }
         }
         let mut ranks: Vec<MultiRank> = all_matches
@@ -473,10 +544,29 @@ pub(crate) fn builtin_declares_method(owner: &str, method: &str) -> bool {
     crate::builtins::method_introspection::native_method_declared(owner, method)
 }
 
+/// The positional parameters of a native type of `def` that get an argument:
+/// the argument's position, the parameter's type and whether it is `is rw`.
+// Cost: O(p + a), p = parameters, a = arguments.
+fn native_positional_params<'a>(
+    def: &'a MethodDef,
+    args: &'a [Value],
+) -> impl Iterator<Item = (usize, &'a str, bool)> {
+    let positions = (0..args.len()).filter(|&i| !args[i].is_string_pair_value());
+    def.param_defs
+        .iter()
+        .filter(|p| !p.is_invocant && !p.named && !p.is_variadic())
+        .zip(positions)
+        .filter_map(|(p, position)| {
+            let constraint = p.type_constraint.as_deref()?;
+            crate::native_types::native_family(crate::type_smiley::strip_type_smiley(constraint))?;
+            Some((position, constraint, p.traits.iter().any(|t| t == "rw")))
+        })
+}
+
 /// Whether `def` declares a positional parameter of a native type
 /// (`int`, `uint32`, `num`, `str`, ...).
 // Cost: O(p), p = parameters of the candidate.
-fn has_native_positional_param(def: &MethodDef) -> bool {
+pub(crate) fn has_native_positional_param(def: &MethodDef) -> bool {
     def.param_defs.iter().any(|p| {
         !p.is_invocant
             && !p.named
