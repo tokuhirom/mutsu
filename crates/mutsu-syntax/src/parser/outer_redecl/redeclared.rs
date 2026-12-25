@@ -253,7 +253,10 @@ impl Ctx {
         };
         let joins = family && earlier == Some(Declared::Routine { family: true });
         if earlier.is_some() && !joins && !self.repeats_declaration && self.found.is_none() {
-            self.found = Some(ScopeDiagnostic::RedeclaredMethod(name.to_string(), self.line));
+            self.found = Some(ScopeDiagnostic::RedeclaredMethod(
+                name.to_string(),
+                self.line,
+            ));
         }
     }
 

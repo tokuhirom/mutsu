@@ -124,13 +124,6 @@ impl Interpreter {
                         self.call_supply_callback(callback, vec![new_acc])?;
                     }
                 }
-                SupplierEmitAction::StartCall {
-                    callable,
-                    value,
-                    output_supplier_id,
-                } => {
-                    self.run_start_call_in_thread(callable, value, output_supplier_id);
-                }
                 SupplierEmitAction::BatchEmit {
                     downstream_supplier_id,
                     batch,
@@ -170,19 +163,6 @@ impl Interpreter {
                         let emit_val = self.apply_zip_with(with_fn, tuple_val);
                         self.handle_supply_forward(output_sid, emit_val)?;
                     }
-                }
-                SupplierEmitAction::Migrate {
-                    value,
-                    master_supplier_id,
-                    downstream_supplier_id,
-                    tap_index,
-                } => {
-                    self.handle_supply_migrate(
-                        value,
-                        master_supplier_id,
-                        downstream_supplier_id,
-                        tap_index,
-                    )?;
                 }
                 SupplierEmitAction::ForwardEmit {
                     downstream_supplier_id,

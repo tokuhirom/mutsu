@@ -29,6 +29,9 @@ enum BufferState {
         count: usize,
         buffer: std::collections::VecDeque<Value>,
     },
+    /// `head(*-N)`: every value so far; all but the last `lose` are emitted
+    /// when the source is done.
+    HeadLose { lose: usize, buffer: Vec<Value> },
     /// `produce(&f)`: the running accumulator; `None` before the first value
     /// and while the callable runs.
     Produce { acc: Option<Value> },
@@ -39,8 +42,6 @@ enum BufferState {
     Words { buffer: String },
     /// `flat`: no state.
     Flat,
-    /// `start(&block)`: no state; each value starts the block.
-    Start,
     /// `classify` / `categorize`: the groups live in
     /// [`super::supply_derive_classify`].
     Classify { categorize: bool },
@@ -77,13 +78,16 @@ pub(super) fn buffer_register(mode: &str, params: &Value) -> Option<u64> {
             count: params.as_int().unwrap_or(0).max(0) as usize,
             buffer: std::collections::VecDeque::new(),
         },
+        "head-lose" => BufferState::HeadLose {
+            lose: params.as_int().unwrap_or(0).max(0) as usize,
+            buffer: Vec::new(),
+        },
         "produce" => BufferState::Produce { acc: None },
         "elems" => BufferState::Elems(ElemsTicker::new(0, params.to_f64())),
         "words" => BufferState::Words {
             buffer: String::new(),
         },
         "flat" => BufferState::Flat,
-        "start" => BufferState::Start,
         "collect" => BufferState::Collect { buffer: Vec::new() },
         other => match super::supply_derive_step::step_state(other, params) {
             Some(state) => BufferState::PerValue(Some(Box::new(state))),
@@ -129,6 +133,10 @@ pub(super) fn buffer_finish(id: u64) -> Vec<Value> {
             }
             values
         }
+        BufferState::HeadLose { lose, mut buffer } => {
+            buffer.truncate(buffer.len().saturating_sub(lose));
+            buffer
+        }
         BufferState::Words { mut buffer } => take_complete_words_from_buffer(&mut buffer, true)
             .into_iter()
             .map(Value::str)
@@ -155,7 +163,7 @@ pub(in crate::runtime) fn visit_buffer_roots(visitor: &mut dyn crate::gc::RootVi
             match state {
                 BufferState::Batch { buffer, .. } => buffer.iter().for_each(|v| visitor.visit_value(v)),
                 BufferState::Tail { buffer, .. } => buffer.iter().for_each(|v| visitor.visit_value(v)),
-                BufferState::Collect { buffer } => buffer.iter().for_each(|v| visitor.visit_value(v)),
+                BufferState::Collect { buffer } | BufferState::HeadLose { buffer, .. } => buffer.iter().for_each(|v| visitor.visit_value(v)),
                 BufferState::Produce { acc: Some(acc) } => visitor.visit_value(acc),
                 BufferState::PerValue(Some(state)) => {
                     super::supply_derive_step::visit_step_roots(state, visitor)
@@ -328,7 +336,6 @@ enum Step {
     /// `produce`: fold with the callable (outside the lock).
     Fold(Option<Value>, Value),
     /// `start`: run the block on the value in a thread of its own.
-    Start(Value),
     /// `classify` / `categorize`: map the value to its group(s).
     Classify(bool, Value),
     /// A per-value combinator: run the state taken out of the map.
@@ -429,10 +436,9 @@ impl Interpreter {
                     Step::Emit(ticker.tick().map(Value::int).into_iter().collect())
                 }
                 BufferState::Flat => Step::Emit(flat_items(&arg)),
-                BufferState::Start => Step::Start(arg),
                 BufferState::Classify { categorize } => Step::Classify(*categorize, arg),
                 BufferState::PerValue(state) => Step::PerValue(state.take(), arg),
-                BufferState::Collect { buffer } => {
+                BufferState::Collect { buffer } | BufferState::HeadLose { buffer, .. } => {
                     buffer.push(arg);
                     Step::Emit(Vec::new())
                 }
@@ -464,16 +470,6 @@ impl Interpreter {
             }
             Step::Classify(categorize, value) => {
                 return self.classify_stage_emit(id, categorize, callable, value, emitter);
-            }
-            Step::Start(value) => {
-                // The Supply of the block's result goes out on the stage's
-                // own supplier, as the eager `start` stage does.
-                if let ValueView::Instance { attributes, .. } = emitter.view()
-                    && let Some(sid) = attributes.as_map().get(crate::sym!("supplier_id")).and_then(Value::as_int)
-                {
-                    self.run_start_call_in_thread(callable.clone(), value, sid as u64);
-                }
-                Vec::new()
             }
             Step::Fold(acc, arg) => {
                 let next = match acc {

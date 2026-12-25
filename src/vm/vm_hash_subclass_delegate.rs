@@ -441,6 +441,7 @@ fn is_hash_storage_method(method: &str) -> bool {
             | "push"
             | "append"
             | "default"
+            | "name"
             | "elems"
             | "keys"
             | "values"

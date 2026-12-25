@@ -328,7 +328,8 @@ pub fn find_quote_word_close(input: &str, open: &str, close: &str) -> Option<usi
 // Cost: O(k), k = length of the name in front of it.
 fn joins_colonpair_name(before: &str, after: &str) -> bool {
     let is_start = |c: char| c.is_alphabetic() || c == '_';
-    let head = before.trim_end_matches(|c: char| c.is_alphanumeric() || matches!(c, '_' | '-' | '\''));
+    let head =
+        before.trim_end_matches(|c: char| c.is_alphanumeric() || matches!(c, '_' | '-' | '\''));
     after.starts_with(is_start)
         && before[head.len()..].starts_with(is_start)
         && before.ends_with(|c: char| c.is_alphanumeric() || c == '_')
@@ -576,7 +577,10 @@ fn malformed_false_pair(rest: &str) -> PError {
         "X::Syntax::Malformed",
         &[
             ("message", ErrAttr::str(message.to_string())),
-            ("what", ErrAttr::str("False pair; expected identifier".to_string())),
+            (
+                "what",
+                ErrAttr::str("False pair; expected identifier".to_string()),
+            ),
         ],
     );
     PError::fatal_with_exception_at(message.to_string(), Box::new(exception), rest)

@@ -205,9 +205,8 @@ impl Interpreter {
     // Cost: O(1) expected.
     fn walks_native_method(&self, kind: &WalkKind, owner: &str, method_name: &str) -> bool {
         matches!(kind, WalkKind::Class)
-            && !self.types.registry().classes.contains_key(owner)
             && (builtin_type_has_method(owner, method_name)
-                || crate::builtins::method_introspection::native_method_row_exists(
+                || crate::builtins::method_introspection::native_method_level(
                     owner,
                     method_name,
                 ))
@@ -596,7 +595,7 @@ fn make_walk_candidate(owner: &str, method_name: &str) -> Value {
     let inst_param = walk_param("__walk_inst", false);
     let slurpy_param = walk_param("@__walk_args", true);
     Value::make_sub(
-        crate::sym!(""),
+        Symbol::intern(owner),
         // Each candidate behaves like the named method: `.name` returns the
         // method name (e.g. `Grammar.WALK(:name<parse>)` → candidate `.name`
         // is `parse`).

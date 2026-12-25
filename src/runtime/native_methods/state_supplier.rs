@@ -68,8 +68,6 @@ struct SupplierTapSubscription {
     head_downstream: Option<u64>,
     /// Produce (scan/fold) state: callable and running accumulator
     produce_state: Option<ProduceState>,
-    /// Start transform state: callable and output supplier_id
-    start_state: Option<StartState>,
     /// Batch state: buffer values and emit as batched lists
     batch_state: Option<BatchState>,
     /// Words mode: split incoming text into words across chunk boundaries
@@ -92,12 +90,8 @@ struct SupplierTapSubscription {
     zip_tap: Option<ZipTapState>,
     /// Zip-latest tap state
     zip_latest_tap: Option<ZipLatestTapState>,
-    /// Migrate tap state: this tap is the outer migrate subscription on the
-    /// master supply-of-supplies; each emitted value must itself be a Supply.
-    migrate_state: Option<MigrateState>,
     /// Forward tap: emitted values are re-emitted verbatim to this downstream
-    /// supplier (used by `migrate` to pipe the currently-active inner supply
-    /// into the migrate output supplier).
+    /// supplier (used by `share`).
     forward_downstream: Option<u64>,
     /// Transform tap: each emitted value is passed through a `grep`/`map`
     /// callable and the (filtered or mapped) result is re-emitted to a
@@ -158,16 +152,6 @@ struct ZipLatestTapState {
 }
 
 #[derive(Clone)]
-struct MigrateState {
-    /// The migrate output supplier that downstream taps subscribe to.
-    downstream_supplier_id: u64,
-    /// The inner supply currently being forwarded, and the tap id of the
-    /// forward subscription registered on it (so a switch can close it).
-    current_inner_supplier_id: Option<u64>,
-    current_inner_tap_id: Option<u64>,
-}
-
-#[derive(Clone)]
 struct ProduceState {
     callable: Value,
     accumulator: Option<Value>,
@@ -183,14 +167,6 @@ struct ProduceState {
     /// chained from -- `.map(...).produce(...).map(...)` lost the produce
     /// entirely while the marker lived on the shared id.
     produce_downstream: Option<u64>,
-}
-
-#[derive(Clone)]
-struct StartState {
-    /// The user's block to run for each emitted value
-    callable: Value,
-    /// The output supplier_id where wrapped Supply values are emitted
-    output_supplier_id: u64,
 }
 
 #[derive(Clone)]
@@ -242,9 +218,7 @@ type SupplierSubscriptionsMap = std::sync::Mutex<HashMap<u64, SupplierSubscripti
 
 /// Derived live Supplies made by `Supply.share`, keyed by their source
 /// supplier. They use the ordinary forward-tap path for values, while this
-/// side map lets source completion reach the shared output as well. Migrate's
-/// forward taps intentionally do not participate: an inner migrate source
-/// finishing must not finish the outer migrate Supply.
+/// side map lets source completion reach the shared output as well.
 type SharedSupplyOutputsMap = std::sync::Mutex<HashMap<u64, Vec<u64>>>;
 
 fn shared_supply_outputs_map() -> &'static SharedSupplyOutputsMap {
@@ -419,51 +393,6 @@ pub(in crate::runtime) fn close_supplier_tap(supplier_id: u64, tap_id: u64) {
     }
 }
 
-/// Register the outer `migrate` tap on the master supply-of-supplies. Each
-/// value it receives must itself be a Supply; the interpreter switches the
-/// forwarded inner supply via `migrate_switch_inner`.
-pub(in crate::runtime) fn register_supplier_migrate_tap(master_sid: u64, downstream_sid: u64) {
-    if let Ok(mut map) = supplier_subscriptions_map().lock() {
-        map.entry(master_sid)
-            .or_default()
-            .taps
-            .push(SupplierTapSubscription {
-                callback: Value::NIL,
-                line_mode: false,
-                line_chomp: true,
-                line_buffer: String::new(),
-                delay_seconds: 0.0,
-                unique_filter: None,
-                classify_state: None,
-                elems_trace: None,
-                head_limit: None,
-                head_count: 0,
-                head_downstream: None,
-                produce_state: None,
-                start_state: None,
-                batch_state: None,
-                words_mode: false,
-                words_buffer: String::new(),
-                line_downstream: None,
-                words_downstream: None,
-                flat_downstream: None,
-                channel_sink: None,
-                zip_tap: None,
-                zip_latest_tap: None,
-                tap_id: next_tap_id(),
-                closed: false,
-                migrate_state: Some(MigrateState {
-                    downstream_supplier_id: downstream_sid,
-                    current_inner_supplier_id: None,
-                    current_inner_tap_id: None,
-                }),
-                forward_downstream: None,
-                transform_state: None,
-                tail_state: None,
-            });
-    }
-}
-
 /// Register a verbatim-forward tap on an inner supply that re-emits each value
 /// to the given downstream supplier. Returns the new tap id.
 pub(in crate::runtime) fn register_supplier_forward_tap(
@@ -488,7 +417,6 @@ pub(in crate::runtime) fn register_supplier_forward_tap(
                 head_count: 0,
                 head_downstream: None,
                 produce_state: None,
-                start_state: None,
                 batch_state: None,
                 words_mode: false,
                 words_buffer: String::new(),
@@ -500,60 +428,12 @@ pub(in crate::runtime) fn register_supplier_forward_tap(
                 zip_latest_tap: None,
                 tap_id,
                 closed: false,
-                migrate_state: None,
                 forward_downstream: Some(downstream_sid),
                 transform_state: None,
                 tail_state: None,
             });
     }
     tap_id
-}
-
-/// Switch the migrate tap to a new inner supply: close the forward tap on the
-/// previously-active inner supply (if any), register a fresh forward tap on the
-/// new inner supply, and remember it on the migrate state.
-/// The inner supplier a `migrate` tap currently forwards, if any.
-// Cost: O(1).
-pub(in crate::runtime) fn migrate_current_inner(master_sid: u64, tap_index: usize) -> Option<u64> {
-    let map = supplier_subscriptions_map().lock().ok()?;
-    map.get(&master_sid)?
-        .taps
-        .get(tap_index)?
-        .migrate_state
-        .as_ref()?
-        .current_inner_supplier_id
-}
-
-pub(in crate::runtime) fn migrate_switch_inner(
-    master_sid: u64,
-    tap_index: usize,
-    new_inner_sid: u64,
-    downstream_sid: u64,
-) {
-    let old = {
-        let mut result = None;
-        if let Ok(mut map) = supplier_subscriptions_map().lock()
-            && let Some(subs) = map.get_mut(&master_sid)
-            && let Some(tap) = subs.taps.get_mut(tap_index)
-            && let Some(ref ms) = tap.migrate_state
-            && let (Some(sid), Some(tid)) = (ms.current_inner_supplier_id, ms.current_inner_tap_id)
-        {
-            result = Some((sid, tid));
-        }
-        result
-    };
-    if let Some((sid, tid)) = old {
-        close_supplier_tap(sid, tid);
-    }
-    let new_tap_id = register_supplier_forward_tap(new_inner_sid, downstream_sid);
-    if let Ok(mut map) = supplier_subscriptions_map().lock()
-        && let Some(subs) = map.get_mut(&master_sid)
-        && let Some(tap) = subs.taps.get_mut(tap_index)
-        && let Some(ref mut ms) = tap.migrate_state
-    {
-        ms.current_inner_supplier_id = Some(new_inner_sid);
-        ms.current_inner_tap_id = Some(new_tap_id);
-    }
 }
 
 /// Close all taps on the given supplier so they stop receiving emits.
@@ -608,7 +488,6 @@ pub(in crate::runtime) fn register_supplier_channel_tap(
                 head_count: 0,
                 head_downstream: None,
                 produce_state: None,
-                start_state: None,
                 batch_state: None,
                 words_mode: false,
                 words_buffer: String::new(),
@@ -620,7 +499,6 @@ pub(in crate::runtime) fn register_supplier_channel_tap(
                 zip_latest_tap: None,
                 tap_id: next_tap_id(),
                 closed: false,
-                migrate_state: None,
                 forward_downstream: None,
                 transform_state: None,
                 tail_state: None,
@@ -666,7 +544,6 @@ pub(in crate::runtime) fn register_supplier_tap(supplier_id: u64, tap: Value, de
                 head_count: 0,
                 head_downstream: None,
                 produce_state: None,
-                start_state: None,
                 batch_state: None,
                 words_mode: false,
                 words_buffer: String::new(),
@@ -678,7 +555,6 @@ pub(in crate::runtime) fn register_supplier_tap(supplier_id: u64, tap: Value, de
                 zip_latest_tap: None,
                 tap_id: next_tap_id(),
                 closed: false,
-                migrate_state: None,
                 forward_downstream: None,
                 transform_state: None,
                 tail_state: None,
@@ -715,7 +591,6 @@ pub(in crate::runtime) fn register_supplier_head_tap(
                 head_count: 0,
                 head_downstream: Some(downstream_sid),
                 produce_state: None,
-                start_state: None,
                 batch_state: None,
                 words_mode: false,
                 words_buffer: String::new(),
@@ -727,7 +602,6 @@ pub(in crate::runtime) fn register_supplier_head_tap(
                 zip_latest_tap: None,
                 tap_id: next_tap_id(),
                 closed: false,
-                migrate_state: None,
                 forward_downstream: None,
                 transform_state: None,
                 tail_state: None,
@@ -764,7 +638,6 @@ pub(in crate::runtime) fn register_supplier_tail_tap(
                 head_count: 0,
                 head_downstream: None,
                 produce_state: None,
-                start_state: None,
                 batch_state: None,
                 words_mode: false,
                 words_buffer: String::new(),
@@ -776,7 +649,6 @@ pub(in crate::runtime) fn register_supplier_tail_tap(
                 zip_latest_tap: None,
                 tap_id: next_tap_id(),
                 closed: false,
-                migrate_state: None,
                 forward_downstream: None,
                 transform_state: None,
                 tail_state: Some(TailState {
@@ -839,7 +711,6 @@ pub(in crate::runtime) fn register_supplier_lines_transform_tap(
                 head_count: 0,
                 head_downstream: None,
                 produce_state: None,
-                start_state: None,
                 batch_state: None,
                 words_mode: false,
                 words_buffer: String::new(),
@@ -851,7 +722,6 @@ pub(in crate::runtime) fn register_supplier_lines_transform_tap(
                 zip_latest_tap: None,
                 tap_id: next_tap_id(),
                 closed: false,
-                migrate_state: None,
                 forward_downstream: None,
                 transform_state: None,
                 tail_state: None,
@@ -883,7 +753,6 @@ pub(in crate::runtime) fn register_supplier_words_transform_tap(
                 head_count: 0,
                 head_downstream: None,
                 produce_state: None,
-                start_state: None,
                 batch_state: None,
                 words_mode: true,
                 words_buffer: String::new(),
@@ -895,7 +764,6 @@ pub(in crate::runtime) fn register_supplier_words_transform_tap(
                 zip_latest_tap: None,
                 tap_id: next_tap_id(),
                 closed: false,
-                migrate_state: None,
                 forward_downstream: None,
                 transform_state: None,
                 tail_state: None,
@@ -932,7 +800,6 @@ pub(in crate::runtime) fn register_supplier_elems_transform_tap(
                 head_count: 0,
                 head_downstream: None,
                 produce_state: None,
-                start_state: None,
                 batch_state: None,
                 words_mode: false,
                 words_buffer: String::new(),
@@ -944,7 +811,6 @@ pub(in crate::runtime) fn register_supplier_elems_transform_tap(
                 zip_latest_tap: None,
                 tap_id: next_tap_id(),
                 closed: false,
-                migrate_state: None,
                 forward_downstream: None,
                 transform_state: None,
                 tail_state: None,
@@ -988,12 +854,6 @@ pub(in crate::runtime) enum SupplierEmitAction {
         /// done.
         downstream_supplier_id: Option<u64>,
     },
-    /// Start transform: run callable, wrap result in Supply, emit to output supplier
-    StartCall {
-        callable: Value,
-        value: Value,
-        output_supplier_id: u64,
-    },
     /// Batch emit: a full batch is ready to be emitted to the downstream supplier
     BatchEmit {
         downstream_supplier_id: u64,
@@ -1015,15 +875,6 @@ pub(in crate::runtime) enum SupplierEmitAction {
         zip_latest_state_id: u64,
         source_index: usize,
         value: Value,
-    },
-    /// Migrate: the master supply emitted a value; it must be a Supply, and the
-    /// migrate tap should switch its forwarded inner supply to it (or throw
-    /// X::Supply::Migrate::Needs if it is not a Supply).
-    Migrate {
-        value: Value,
-        master_supplier_id: u64,
-        downstream_supplier_id: u64,
-        tap_index: usize,
     },
     /// Forward: re-emit a value verbatim to the given downstream supplier.
     ForwardEmit {
@@ -1278,12 +1129,6 @@ pub(in crate::runtime) fn supplier_emit_callbacks(
                     downstream_supplier_id: downstream_sid,
                     items,
                 });
-            } else if let Some(ref ss) = tap.start_state {
-                actions.push(SupplierEmitAction::StartCall {
-                    callable: ss.callable.clone(),
-                    value: emitted_value.clone(),
-                    output_supplier_id: ss.output_supplier_id,
-                });
             } else if let Some(ref zt) = tap.zip_tap {
                 actions.push(SupplierEmitAction::ZipBuffer {
                     zip_state_id: zt.zip_state_id,
@@ -1295,13 +1140,6 @@ pub(in crate::runtime) fn supplier_emit_callbacks(
                     zip_latest_state_id: zlt.zip_latest_state_id,
                     source_index: zlt.source_index,
                     value: emitted_value.clone(),
-                });
-            } else if let Some(ref ms) = tap.migrate_state {
-                actions.push(SupplierEmitAction::Migrate {
-                    value: emitted_value.clone(),
-                    master_supplier_id: supplier_id,
-                    downstream_supplier_id: ms.downstream_supplier_id,
-                    tap_index: idx,
                 });
             } else if let Some(downstream_sid) = tap.forward_downstream {
                 actions.push(SupplierEmitAction::ForwardEmit {
@@ -1412,7 +1250,6 @@ pub(in crate::runtime) fn register_supplier_unique_transform_tap(
                 head_count: 0,
                 head_downstream: None,
                 produce_state: None,
-                start_state: None,
                 batch_state: None,
                 words_mode: false,
                 words_buffer: String::new(),
@@ -1424,7 +1261,6 @@ pub(in crate::runtime) fn register_supplier_unique_transform_tap(
                 zip_latest_tap: None,
                 tap_id: next_tap_id(),
                 closed: false,
-                migrate_state: None,
                 forward_downstream: None,
                 transform_state: None,
                 tail_state: None,
@@ -1465,7 +1301,6 @@ pub(in crate::runtime) fn register_supplier_produce_tap(
                     reduce_downstream: None,
                     produce_downstream: Some(downstream_sid),
                 }),
-                start_state: None,
                 batch_state: None,
                 words_mode: false,
                 words_buffer: String::new(),
@@ -1477,7 +1312,6 @@ pub(in crate::runtime) fn register_supplier_produce_tap(
                 zip_latest_tap: None,
                 tap_id: next_tap_id(),
                 closed: false,
-                migrate_state: None,
                 forward_downstream: None,
                 transform_state: None,
                 tail_state: None,
@@ -1515,7 +1349,6 @@ pub(in crate::runtime) fn register_supplier_reduce_tap(
                     reduce_downstream: Some(downstream_sid),
                     produce_downstream: None,
                 }),
-                start_state: None,
                 batch_state: None,
                 words_mode: false,
                 words_buffer: String::new(),
@@ -1527,7 +1360,6 @@ pub(in crate::runtime) fn register_supplier_reduce_tap(
                 zip_latest_tap: None,
                 tap_id: next_tap_id(),
                 closed: false,
-                migrate_state: None,
                 forward_downstream: None,
                 transform_state: None,
                 tail_state: None,
@@ -1553,69 +1385,6 @@ pub(in crate::runtime) fn take_supplier_reduce_results(supplier_id: u64) -> Vec<
         }
     }
     out
-}
-
-/// Register a start-transform tap on a supplier.
-/// When the source emits a value, the callable runs and the result is wrapped
-/// in a single-value Supply and emitted to the output supplier.
-pub(in crate::runtime) fn register_supplier_start_tap(
-    supplier_id: u64,
-    callable: Value,
-    output_supplier_id: u64,
-) {
-    if let Ok(mut map) = supplier_subscriptions_map().lock() {
-        map.entry(supplier_id)
-            .or_default()
-            .taps
-            .push(SupplierTapSubscription {
-                callback: Value::NIL,
-                line_mode: false,
-                line_chomp: true,
-                line_buffer: String::new(),
-                delay_seconds: 0.0,
-                unique_filter: None,
-                classify_state: None,
-                elems_trace: None,
-                head_limit: None,
-                head_count: 0,
-                head_downstream: None,
-                produce_state: None,
-                start_state: Some(StartState {
-                    callable,
-                    output_supplier_id,
-                }),
-                batch_state: None,
-                words_mode: false,
-                words_buffer: String::new(),
-                line_downstream: None,
-                words_downstream: None,
-                flat_downstream: None,
-                channel_sink: None,
-                zip_tap: None,
-                zip_latest_tap: None,
-                tap_id: next_tap_id(),
-                closed: false,
-                migrate_state: None,
-                forward_downstream: None,
-                transform_state: None,
-                tail_state: None,
-            });
-    }
-}
-
-/// Get output supplier IDs from start-transform taps, for done propagation.
-pub(in crate::runtime) fn get_start_output_supplier_ids(supplier_id: u64) -> Vec<u64> {
-    let mut ids = Vec::new();
-    if let Ok(map) = supplier_subscriptions_map().lock()
-        && let Some(subs) = map.get(&supplier_id)
-    {
-        for tap in &subs.taps {
-            if let Some(ref ss) = tap.start_state {
-                ids.push(ss.output_supplier_id);
-            }
-        }
-    }
-    ids
 }
 
 /// Update the accumulator for a produce tap after the interpreter has computed the new value.
@@ -1673,7 +1442,6 @@ pub(in crate::runtime) fn register_supplier_classify_tap(
                 head_count: 0,
                 head_downstream: None,
                 produce_state: None,
-                start_state: None,
                 batch_state: None,
                 words_mode: false,
                 words_buffer: String::new(),
@@ -1685,7 +1453,6 @@ pub(in crate::runtime) fn register_supplier_classify_tap(
                 zip_latest_tap: None,
                 tap_id: next_tap_id(),
                 closed: false,
-                migrate_state: None,
                 forward_downstream: None,
                 transform_state: None,
                 tail_state: None,
@@ -1855,6 +1622,18 @@ pub(in crate::runtime) fn take_supplier_quit_callbacks_via_group(supplier_id: u6
         cbs.extend(take_supplier_quit_callbacks(group));
     }
     cbs
+}
+
+/// Whether a quit of `supplier_id` reaches a handler: a tap's `quit`, or a
+/// `whenever`'s QUIT phaser.
+// Cost: O(1).
+pub(super) fn supplier_has_quit_handler(supplier_id: u64) -> bool {
+    let ids = [Some(supplier_id), supplier_serialize_group(supplier_id)];
+    supplier_subscriptions_map().lock().is_ok_and(|map| {
+        ids.iter().flatten().filter_map(|id| map.get(id)).any(|subs| {
+            !subs.quit_callbacks.is_empty() || !subs.whenever_quit_callbacks.is_empty()
+        })
+    })
 }
 
 pub(in crate::runtime) fn take_supplier_whenever_quit_callbacks(supplier_id: u64) -> Vec<Value> {
@@ -2069,6 +1848,15 @@ pub(in crate::runtime) fn whenever_done_group_decrement(group_id: u64) -> Option
     None
 }
 
+/// Forget the group: its block has ended another way, and a member that
+/// finishes later completes nothing.
+// Cost: O(1).
+pub(in crate::runtime) fn whenever_done_group_discard(group_id: u64) {
+    if let Ok(mut map) = whenever_done_group_map().lock() {
+        map.remove(&group_id);
+    }
+}
+
 /// Is one member of the group all that is left to finish?
 // Cost: O(1).
 pub(in crate::runtime) fn whenever_done_group_is_at_last(group_id: u64) -> bool {
@@ -2103,7 +1891,6 @@ pub(in crate::runtime) fn register_supplier_batch_tap(
                 head_count: 0,
                 head_downstream: None,
                 produce_state: None,
-                start_state: None,
                 batch_state: Some(BatchState {
                     elems,
                     seconds,
@@ -2121,7 +1908,6 @@ pub(in crate::runtime) fn register_supplier_batch_tap(
                 zip_latest_tap: None,
                 tap_id: next_tap_id(),
                 closed: false,
-                migrate_state: None,
                 forward_downstream: None,
                 transform_state: None,
                 tail_state: None,
@@ -2153,7 +1939,6 @@ pub(in crate::runtime) fn register_supplier_flat_tap(
                 head_count: 0,
                 head_downstream: None,
                 produce_state: None,
-                start_state: None,
                 batch_state: None,
                 words_mode: false,
                 words_buffer: String::new(),
@@ -2165,7 +1950,6 @@ pub(in crate::runtime) fn register_supplier_flat_tap(
                 zip_latest_tap: None,
                 tap_id: next_tap_id(),
                 closed: false,
-                migrate_state: None,
                 forward_downstream: None,
                 transform_state: None,
                 tail_state: None,
@@ -2200,7 +1984,6 @@ pub(in crate::runtime) fn register_supplier_transform_tap(
                 head_count: 0,
                 head_downstream: None,
                 produce_state: None,
-                start_state: None,
                 batch_state: None,
                 words_mode: false,
                 words_buffer: String::new(),
@@ -2212,7 +1995,6 @@ pub(in crate::runtime) fn register_supplier_transform_tap(
                 zip_latest_tap: None,
                 tap_id: next_tap_id(),
                 closed: false,
-                migrate_state: None,
                 forward_downstream: None,
                 transform_state: Some(TransformState {
                     callable,
@@ -2230,9 +2012,7 @@ pub(in crate::runtime) fn register_supplier_transform_tap(
 /// The walk is **transitive**: each of those derived supplies may itself carry
 /// derived taps (`.map(...).map(...)`, `.map(...).produce(...)`), and a `done`
 /// that stopped after one hop left every stage past the first hanging on a
-/// completion that never arrived. `migrate`'s `forward_downstream` is
-/// deliberately excluded -- an inner supply finishing does not finish the
-/// migrate output.
+/// completion that never arrived.
 pub(in crate::runtime) fn get_transform_output_supplier_ids(supplier_id: u64) -> Vec<u64> {
     let mut result: Vec<u64> = Vec::new();
     let mut pending: Vec<u64> = vec![supplier_id];
@@ -2370,7 +2150,6 @@ pub(in crate::runtime) fn register_supplier_zip_tap(
                 head_count: 0,
                 head_downstream: None,
                 produce_state: None,
-                start_state: None,
                 batch_state: None,
                 words_mode: false,
                 words_buffer: String::new(),
@@ -2385,7 +2164,6 @@ pub(in crate::runtime) fn register_supplier_zip_tap(
                 zip_latest_tap: None,
                 tap_id: next_tap_id(),
                 closed: false,
-                migrate_state: None,
                 forward_downstream: None,
                 transform_state: None,
                 tail_state: None,
@@ -2415,7 +2193,6 @@ pub(in crate::runtime) fn register_supplier_zip_latest_tap(
                 head_count: 0,
                 head_downstream: None,
                 produce_state: None,
-                start_state: None,
                 batch_state: None,
                 words_mode: false,
                 words_buffer: String::new(),
@@ -2430,7 +2207,6 @@ pub(in crate::runtime) fn register_supplier_zip_latest_tap(
                 }),
                 tap_id: next_tap_id(),
                 closed: false,
-                migrate_state: None,
                 forward_downstream: None,
                 transform_state: None,
                 tail_state: None,
@@ -2665,9 +2441,6 @@ fn visit_tap_roots(tap: &SupplierTapSubscription, visitor: &mut dyn crate::gc::R
         if let Some(acc) = &ps.accumulator {
             visitor.visit_value(acc);
         }
-    }
-    if let Some(ss) = &tap.start_state {
-        visitor.visit_value(&ss.callable);
     }
     if let Some(bs) = &tap.batch_state {
         for v in &bs.buffer {

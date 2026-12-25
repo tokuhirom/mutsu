@@ -633,8 +633,12 @@ impl Interpreter {
                     } else if let Some(quit_cb) = quit_cb {
                         let _ = thread_interp.call_sub_value(quit_cb, vec![result]);
                     }
-                    // One-shot source complete: leave the enclosing done group.
-                    if let Some(marker) = marker {
+                    // One-shot source complete: leave the enclosing done group,
+                    // which completes nothing once the block is closed.
+                    if let Some(marker) = marker
+                        && !emitter_supplier_id
+                            .is_some_and(crate::runtime::native_methods::supplier_block_is_closed)
+                    {
                         let _ = thread_interp.invoke_done_callback(marker);
                     }
                 }),

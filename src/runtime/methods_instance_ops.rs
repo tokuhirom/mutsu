@@ -558,6 +558,36 @@ impl Interpreter {
         Some(Ok(Value::str(body)))
     }
 
+    /// The error of `method` (`default`, `name`), which reads the container
+    /// descriptor of an `Array` or `Hash`, on a type object of either: it has
+    /// no descriptor. `None` for any other receiver.
+    // Cost: O(m), m = the class's MRO.
+    fn container_type_object_refusal(&mut self, target: &Value, method: &str) -> Option<RuntimeError> {
+        let ValueView::Package(name) = target.view() else {
+            return None;
+        };
+        if self.types.has_public_accessor(name.as_str(), method) {
+            return None;
+        }
+        let base = name.as_str().split('[').next().unwrap_or_default();
+        let is = |container: &str| {
+            base == container || self.types.class_mro(base).iter().any(|c| c.as_str() == container)
+        };
+        let shown = crate::value::user_facing_type_name(name.as_str());
+        if is("Hash") {
+            Some(RuntimeError::new(format!(
+                "Invocant of method '{method}' must be an object instance of type 'Hash',\n\
+                 not a type object of type '{shown}'. Did you forget a '.new'?"
+            )))
+        } else if is("Array") {
+            Some(RuntimeError::new(format!(
+                "Cannot look up attributes in a {shown} type object. Did you forget a '.new'?"
+            )))
+        } else {
+            None
+        }
+    }
+
     /// Read a public auto-generated attribute accessor without entering method
     /// dispatch again. This terminal is used by a wrapped accessor's
     /// `callsame` frame; the normal instance fallback below has additional
@@ -1741,6 +1771,12 @@ impl Interpreter {
             }
         }
 
+        if matches!(method, "default" | "name")
+            && args.is_empty()
+            && let Some(refusal) = self.container_type_object_refusal(&target, method)
+        {
+            return Err(refusal);
+        }
         // Fallback methods
         match method {
             "name"
@@ -1803,8 +1839,6 @@ impl Interpreter {
                                 | "Submethod"
                                 | "Regex"
                                 | "Macro"
-                                | "Array"
-                                | "Hash"
                         ) =>
                     {
                         Err(RuntimeError::new(format!(
