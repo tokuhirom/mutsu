@@ -170,6 +170,7 @@ impl Compiler {
         chunk_compiler.class_body_our_code_vars = self.class_body_our_code_vars.clone();
         chunk_compiler.package_body_lexicals = package_body_lexicals.names.clone();
         chunk_compiler.enclosing_package_ours = package_body_lexicals.ours.clone();
+        chunk_compiler.seed_enclosing_sigilless(&package_body_lexicals.sigilless);
         chunk_compiler
             .type_aliases
             .extend(class_body_type_aliases.clone());
@@ -1228,6 +1229,7 @@ impl Compiler {
         PackageChunkLexicals {
             names: body_lexicals,
             ours,
+            sigilless: Self::sigilless_predecls(body),
         }
     }
 
@@ -1454,4 +1456,6 @@ impl Compiler {
 pub(super) struct PackageChunkLexicals {
     pub(super) names: std::collections::HashSet<String>,
     pub(super) ours: std::collections::HashSet<String>,
+    /// The body's own sigilless variables (`my \v`).
+    pub(super) sigilless: Vec<String>,
 }

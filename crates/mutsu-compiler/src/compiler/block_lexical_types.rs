@@ -175,8 +175,9 @@ impl Compiler {
 
     /// The type `stmt` declares in the scope being compiled: its spelling and
     /// the name the registry will hold it under. That name is known only for
-    /// a `class`/`role` declared in the `GLOBAL` package: elsewhere it also
-    /// depends on the package the declaration runs in. `None` for a statement
+    /// a `class`/`role` declared in the `GLOBAL` package and a `my class`:
+    /// elsewhere it also depends on the package the declaration runs in.
+    /// `None` for a statement
     /// that declares no type of a plain name.
     ///
     /// Cost: O(|name|).
@@ -209,6 +210,19 @@ impl Compiler {
         let registered = match lexical_id {
             Some(None) if in_global => Some(spelled.clone()),
             Some(Some(id)) if in_global && id != 0 => Some(format!("{spelled}\u{0}{id}")),
+            // A `my class` of a package or of a routine in it is stored under
+            // the package's name. A type of a role body belongs to a
+            // composition, which gives it its name.
+            Some(Some(id))
+                if id != 0 && matches!(stmt, Stmt::ClassDecl { .. }) && !self.in_role_body =>
+            {
+                Some(self.declared_class_storage_name(
+                    &spelled,
+                    self.decl_name_is_prequalified(),
+                    true,
+                    id,
+                ))
+            }
             _ => None,
         };
         Some((spelled, registered))

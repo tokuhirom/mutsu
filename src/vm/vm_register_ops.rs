@@ -1758,11 +1758,13 @@ impl Interpreter {
                     // The creating closure froze this container itself (a
                     // fixed binding of an enclosing frame, below): hand it on.
                     return Some(val.clone());
-                } else if sym.with_str(|s| s.starts_with('&'))
+                } else if sym
+                    .with_str(|s| s.starts_with('&') || crate::term_names::is_lexical_type_key(s))
                     && let Some(j) = code.upvalue_syms.iter().position(|s| s == sym)
                     && let Some(Some(val)) = self.upvalues.get(j)
                 {
-                    // The creating closure captured this `&name` itself: hand
+                    // The creating closure captured this `&name` or type
+                    // itself: hand
                     // its binding on (see `compute_upvalues`'s transit
                     // upvalues). It is frozen below on the same terms.
                     return Some(val.clone());
@@ -1816,6 +1818,11 @@ impl Interpreter {
                     // runs, and nothing writes it after.
                     || (!resolved.is_nil()
                         && sym.with_str(crate::anon_names::is_begin_value_slot))
+                    // The binding of a lexical type (`my class A`): its
+                    // declaration is the only store. The look-up by name would
+                    // find a same-named type of the unit first (ADR-23781).
+                    || (!resolved.is_nil()
+                        && sym.with_str(crate::term_names::is_lexical_type_key))
                 {
                     Some(resolved)
                 } else {

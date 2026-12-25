@@ -28,6 +28,14 @@ impl<'a> Visit<'a> for SigillessPredecls<'a> {
 }
 
 impl Compiler {
+    /// The sigilless variables (`my \v`) `stmts` declares at its own top level.
+    // Cost: O(n), n = the statements.
+    pub(super) fn sigilless_predecls(stmts: &[Stmt]) -> Vec<String> {
+        let mut sigilless = SigillessPredecls::default();
+        sigilless.visit_stmts(stmts);
+        sigilless.names.into_iter().map(str::to_string).collect()
+    }
+
     /// Whether a `VarDecl`'s RHS is the *parser-synthesized* default for its
     /// sigil rather than a user-written initializer: `Literal(Nil)` for
     /// `$`/`&`, an empty `Literal(Array)` for `@`, and an empty `Expr::Hash`
