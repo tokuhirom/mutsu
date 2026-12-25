@@ -164,6 +164,8 @@ fn consuming_call(body: &CompiledCode, at: usize) -> Option<usize> {
     for (ip, op) in body.ops.iter().enumerate().skip(at + 1) {
         match op {
             OpCode::GetLocal(_)
+            | OpCode::GetLexFree { .. }
+            | OpCode::GetBareWord(..)
             | OpCode::LoadConst(_)
             | OpCode::LoadTrue
             | OpCode::LoadFalse
@@ -173,12 +175,16 @@ fn consuming_call(body: &CompiledCode, at: usize) -> Option<usize> {
             | OpCode::WrapVarRef { .. }
             | OpCode::MarkRwArgRefContext { .. }
             | OpCode::LexImportBuiltinOp { .. } => {}
-            OpCode::CallMethod { arity: 0, .. } | OpCode::CallMethodMut { arity: 0, .. } => {}
+            // The receiver's place takes the result.
+            OpCode::CallMethod { arity, .. } | OpCode::CallMethodMut { arity, .. } => {
+                held = held.checked_sub(*arity as usize).filter(|h| *h > 0)?;
+            }
             OpCode::Add
             | OpCode::Sub
             | OpCode::Mul
             | OpCode::Div
             | OpCode::IntDiv
+            | OpCode::NativeIntArithmetic { .. }
             | OpCode::Index { .. }
             | OpCode::IndexArgRef(..) => held = held.checked_sub(1).filter(|h| *h > 0)?,
             // The prefix stands for the call it belongs to.
