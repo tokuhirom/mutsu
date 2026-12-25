@@ -156,35 +156,33 @@ fn parse_list_infix_loop_impl<'a>(
             }
             return Err(cannot_meta_error("zip with", ".", "dotty-infix", r.len()));
         }
-        // Infixed function call: [&func], R[&func], X[&func], Z[&func]
-        if let Some((modifier, name, len)) = parse_infix_func_op(r) {
-            let op_key = if let Some(modifier) = modifier.as_deref() {
-                format!("{modifier}[{name}]")
-            } else {
-                format!("[{name}]")
-            };
+        // A routine as an infix: `[&func]`, `R[&func]`, `Z[&($f)]`,
+        // `X[&func]=`. It calls the callable the `&` term denotes -- the
+        // lexical `&name` (a `my &op`, a `&op` parameter), falling back to a
+        // routine of that name (#9464).
+        if let Some(op) = parse_infix_term_op(r) {
+            let op_key = r[..op.len].to_string();
             if let Some(prev) = current_assoc_key.as_deref()
                 && prev != op_key
             {
                 return Err(non_list_associative_error(prev, &op_key));
             }
-            let r = &r[len..];
+            let r = &r[op.len..];
             let (r, _) = ws(r)?;
-            let (r, mut right_exprs) = if modifier.as_deref() == Some("X") {
+            let expected = |err| {
+                enrich_expected_error(err, "expected expression after infixed function", r.len())
+            };
+            let (mut r, mut right_exprs) = if op.assigns {
+                let (r, expr) = parse_assign_expr_or_comma(r).map_err(expected)?;
+                (r, vec![expr])
+            } else if op.is_list_infix() {
                 operand.parse_comma_list(r)?
             } else {
-                let (r, expr) = operand.parse_single(r).map_err(|err| {
-                    enrich_expected_error(
-                        err,
-                        "expected expression after infixed function",
-                        r.len(),
-                    )
-                })?;
+                let (r, expr) = operand.parse_single(r).map_err(expected)?;
                 (r, vec![expr])
             };
-            // Collect trailing colonpair adverbs (e.g., `3 zin 4 :x(5)`)
-            let mut r = r;
-            loop {
+            // Trailing colonpair adverbs (`3 [&zin] 4 :x(5)`).
+            while !op.is_list_infix() && !op.assigns {
                 let (r2, _) = ws(r)?;
                 if r2.starts_with(':')
                     && !r2.starts_with("::")
@@ -196,47 +194,6 @@ fn parse_list_infix_loop_impl<'a>(
                     break;
                 }
             }
-            // `[&name]` calls the callable the `&name` TERM denotes -- the
-            // lexical `&name` (a `my &op`, a `&op` parameter), falling back to
-            // a routine of that name -- exactly like the `[&TERM]` spelling
-            // below; the `R`/`X`/`Z` meta prefixes reverse / cross / zip with
-            // it. Lowering it to `Expr::InfixFunc` instead resolved `name` as
-            // an `infix:<name>` operator at run time: `[&cmp]` over a lexical
-            // `&cmp` ran the builtin `cmp`, a `&op` parameter was not found at
-            // all, and `X`/`Z` never crossed or zipped (#9464).
-            let op = InfixTermOp {
-                modifier: modifier.as_deref().and_then(|m| m.chars().next()),
-                callable: Expr::CodeVar(name),
-                len,
-            };
-            *left = infix_term_call(op, left.clone(), right_exprs);
-            *current_assoc_key = Some(op_key);
-            rest = r;
-            continue;
-        }
-        // `[&TERM]` for any other `&`-term (`[&($f)]`, `[&infix:<+>]`), with
-        // the same meta prefixes: lowered to a call on the callable.
-        if let Some(op) = parse_infix_term_op(r) {
-            let op_key = r[..op.len].to_string();
-            if let Some(prev) = current_assoc_key.as_deref()
-                && prev != op_key
-            {
-                return Err(non_list_associative_error(prev, &op_key));
-            }
-            let r = &r[op.len..];
-            let (r, _) = ws(r)?;
-            let (r, right_exprs) = if op.modifier == Some('X') {
-                operand.parse_comma_list(r)?
-            } else {
-                let (r, expr) = operand.parse_single(r).map_err(|err| {
-                    enrich_expected_error(
-                        err,
-                        "expected expression after infixed function",
-                        r.len(),
-                    )
-                })?;
-                (r, vec![expr])
-            };
             *left = infix_term_call(op, left.clone(), right_exprs);
             *current_assoc_key = Some(op_key);
             rest = r;
@@ -676,8 +633,9 @@ fn parse_list_infix_loop_impl<'a>(
             *left = match crate::parser::primary::misc::user_short_circuit_infix(&op) {
                 Some(name) if meta == "X" || meta == "Z" => infix_term_call(
                     InfixTermOp {
-                        modifier: meta.chars().next(),
+                        metas: &meta,
                         callable: Expr::CodeVar(name),
+                        assigns: false,
                         len,
                     },
                     left.clone(),

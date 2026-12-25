@@ -2,10 +2,10 @@
 # Count the distinct `Class.method` shapes that reach the slow-path resolver
 # dispatch (`run_instance_method_celled`) over many scripts (#11510).
 #
-# The static ratchet (scripts/check-slow-path.py) bounds how much slow-path
-# code can be written; this is the dynamic measure of how much of it still
-# runs. Counting distinct shapes, not calls, keeps the number stable against
-# test churn: it moves only when a mechanism is retired.
+# The static check (scripts/check-slow-path.py) bans new slow-path code; this
+# is the dynamic measure of how much of the old still runs. Counting distinct
+# shapes, not calls, keeps the number stable against test churn: it moves only
+# when a mechanism is retired.
 #
 # Each script reports one line at exit under MUTSU_VM_STATS=1:
 #   [mutsu vm-stats] slow-path-shapes: N Class.method=count Class.method=count ...
@@ -14,7 +14,7 @@
 #
 # `--sites` ranks the call sites that entered the by-name method dispatcher
 # (`call_method_with_values`) instead, from the `slow-path-sites` line, so the
-# ratchet's sites that real workloads reach are retired first (#20195). One
+# sites that real workloads reach are retired first (#20195). One
 # row per site: calls, files that reached it, `file:line`, then its methods
 # with their calls, busiest first.
 #

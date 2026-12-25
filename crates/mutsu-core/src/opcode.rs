@@ -6,13 +6,13 @@ mod capture_free_closure;
 pub mod compound_store_sites;
 pub mod default_prologue_scan;
 pub mod fast_param_check;
+pub mod frame_needs;
 pub mod inline_param_admission;
 pub mod named_fast;
 mod owed_arg_sites;
 mod param_type_cache;
 pub mod subscript_target_sites;
 mod topic_param_code;
-pub mod verdict_memo;
 pub use borrow_call_sites::{BorrowCallShape, MAX_BORROWED_OPERANDS};
 pub use by_name_reason::ByNameReason;
 pub use compile_latches::{CompileLatchSet, record_compile_latches, replay_compile_latches};
@@ -3155,6 +3155,13 @@ pub enum OpCode {
     /// Emitted after the operands of a call or operator whose later operand
     /// writes the variable an earlier one read (#23322).
     ReplaceBelow(u32),
+    /// Replace the entry `n` below the top of the stack by the value its
+    /// container holds: `DecontBelow(1)` is `[c, v] → [value of c, v]`. An
+    /// entry that is no container stays.
+    ///
+    /// Emitted after the elements of `[...]` when one of them handed out its
+    /// container to show a later one's write (#23342).
+    DecontBelow(u32),
     /// Discard the top of the stack. Stack: `[v] → []`.
     ///
     /// A lazy list popped here is forced first, since discarding it is sink
@@ -3216,6 +3223,11 @@ pub enum OpCode {
     /// under `use fatal`, where it still explodes. Unlike `SinkPop` this arm
     /// must not force lazy values or run user `sink` methods either.
     SinkPopAssign,
+    /// After a method call that sets `$/` (`.match`, `.subst`,
+    /// `.subst-mutate`) in a scope with a `my $/` of its own: the method
+    /// wrote the routine's `$/` by name, and this takes it over into the
+    /// slot. A `$/` parameter, which is read-only, keeps its value.
+    TakeMatchVar,
     /// Statement-prefix `quietly`: push a warning-suppression frame so any
     /// warning raised while evaluating the following expression is silenced
     /// (the warn still resumes in place with its resume value, matching Raku's
@@ -3848,7 +3860,14 @@ pub enum OpCode {
     /// `grouped`: the bracket holds one item, a parenthesized list
     /// (`R[(1, 2)]`) or a scalar variable (`R[$list]`), which is ONE type
     /// argument of a role, as a call's `f((1, 2))` is one argument.
-    TypeNameSubscript { grouped: bool },
+    ///
+    /// `name_idx`: the constant that holds the bareword, which may turn out to
+    /// name a sub (`sub f { Int }; f[0]`): its result is subscripted as any
+    /// other value. `None` for a type the parser read as a literal.
+    TypeNameSubscript {
+        grouped: bool,
+        name_idx: Option<u32>,
+    },
     /// [`OpCode::Index`] emitted as the *receiver* of a method call
     /// (`@a[0].mut`, `%h<a>.mut`) — ADR-0067's subscript-receiver producer.
     ///
@@ -6998,67 +7017,6 @@ fn role_body_is_stub(body: &[Stmt]) -> bool {
     })
 }
 
-/// The first our-scoped declaration kind found in a role body (ADR-0019
-/// D7-1/D9-1), mirroring `Interpreter::check_role_body_our_scoped_decls`'s
-/// scan: an implicitly our-scoped `class`/`subset`/`enum`/`role`, or an
-/// explicit `our sub`/`our variable`/`our method`/`constant`, is forbidden
-/// inside a role body. `None` when the body has no violation. Precomputed
-/// at plan lowering instead of re-walked on every registration;
-/// `register_role_decl` raises `X::Declaration::OurScopeInRole` from this
-/// fact instead of constructing it inline.
-fn role_body_our_scope_violation(body: &[Stmt]) -> Option<&'static str> {
-    for stmt in crate::ast::scope_members(body) {
-        let declaration = match stmt {
-            // A `my class`/`my subset`/`my enum`/`my role` inside a role is
-            // lexically scoped and private to the role body, which is
-            // allowed; only an implicitly our-scoped declaration is
-            // forbidden.
-            Stmt::ClassDecl {
-                is_lexical: false, ..
-            } => Some("class"),
-            Stmt::ClassDecl { .. } => None,
-            Stmt::SubsetDecl { is_my: true, .. } => None,
-            Stmt::SubsetDecl { .. } => Some("subset"),
-            Stmt::EnumDecl { is_my: true, .. } => None,
-            // An anonymous `enum <A B>` installs no package symbol, so there is
-            // nothing ambiguous to complain about (rakudo accepts it).
-            Stmt::EnumDecl { name, .. } if name.as_str().is_empty() => None,
-            Stmt::EnumDecl { .. } => Some("enum"),
-            Stmt::RoleDecl {
-                is_lexical: true, ..
-            } => None,
-            Stmt::RoleDecl { .. } => Some("role"),
-            Stmt::VarDecl {
-                is_our: true,
-                constant,
-                ..
-            } => {
-                if constant.is_some() {
-                    Some("constant")
-                } else {
-                    Some("variable")
-                }
-            }
-            Stmt::SubDecl {
-                scope: crate::ast::SubScope::Our,
-                ..
-            } => Some("sub"),
-            Stmt::MethodDecl { is_our: true, .. } => Some("method"),
-            // `our $.attr` / `our @.attr` / `our %.attr` — an our-scoped
-            // class attribute — is rejected exactly like `our $x`, with the
-            // same generic "variable" message (verified against raku: both
-            // report "Cannot declare our-scoped variable inside of a role").
-            // `my $.attr` (`is_my`) and a plain `has $.attr` are unaffected.
-            Stmt::HasDecl { is_our: true, .. } => Some("variable"),
-            _ => None,
-        };
-        if declaration.is_some() {
-            return declaration;
-        }
-    }
-    None
-}
-
 /// Precompute a typed `CompiledMethodDecl` for each top-level `method`/
 /// `submethod` declaration in a class/role body (ADR-0019 D3-7), in the same
 /// `SyntheticBlock`-flattened order `compile_method_name_chunks` already
@@ -8113,6 +8071,8 @@ const LOCAL_READ_PLAIN_SCALAR_PARAM_SHADOW: u8 = 5;
 #[derive(Debug, Clone)]
 pub struct CompiledCode {
     pub ops: Vec<OpCode>,
+    /// Memoized [`Self::frame_needs`].
+    pub frame_needs_memo: frame_needs::FrameNeedsMemo,
     /// Static ip -> source line table, parallel to `ops` (0 = unknown). Replaces
     /// the former per-statement `SetSourceLine` opcode: the line an instruction
     /// belongs to is compile-time data, so it does not need a dispatched
@@ -10531,6 +10491,7 @@ impl CompiledCode {
             mentions_native_scalar_type_name: false,
             has_once: false,
             slot_frame_body: false,
+            frame_needs_memo: Default::default(),
             uses_callframe: false,
             uses_capture: false,
             uses_samewith: false,
@@ -13823,7 +13784,10 @@ impl CompiledCode {
     pub fn op_code_var_read_const_idx(op: &OpCode) -> Option<u32> {
         match op {
             OpCode::GetCodeVar(idx) | OpCode::GetCodeVarLocal { name_idx: idx, .. } => Some(*idx),
-            OpCode::CallOnCodeVar { name_idx, .. } => Some(*name_idx),
+            // `@a >>[&f]>> @b` calls the lexical `&f`.
+            OpCode::CallOnCodeVar { name_idx, .. } | OpCode::HyperFuncOp { name_idx, .. } => {
+                Some(*name_idx)
+            }
             _ => None,
         }
     }
@@ -16743,8 +16707,8 @@ impl CompiledCode {
             decl.compiled_routine_key = key;
         }
         let is_stub = role_body_is_stub(body);
-        let our_scope_violation =
-            role_body_our_scope_violation(body).map(crate::static_str::StaticStr);
+        let our_scope_violation = crate::ast::role_our_scope::first_our_scoped_in_role(body)
+            .map(crate::static_str::StaticStr);
         let body_plan = role_body_plan(body);
         let deferred_raw = || {
             body_plan.iter().filter_map(|op| match op {
@@ -17796,9 +17760,10 @@ impl ReturnSpecCache {
 #[derive(Debug, Clone)]
 pub struct CompiledFunction {
     pub code: Arc<CompiledCode>,
-    /// Whether the light named-call plan may bind this routine
-    /// (`is_light_call_eligible`), a function of its compiled shape alone.
-    pub light_call_memo: crate::opcode::verdict_memo::VerdictMemo,
+    /// What a call of this routine needs from its frame (ADR-23784 D1), a
+    /// function of its compiled shape alone. Read through the VM's
+    /// `routine_frame_needs`. Not serialized.
+    pub frame_needs_memo: frame_needs::FrameNeedsMemo,
     /// Source file the routine was declared in (None = main script); flows
     /// from `FunctionDef::source_file` for backtrace frame attribution.
     pub source_file: Option<String>,
@@ -18042,14 +18007,6 @@ pub struct CompiledFunction {
     pub source_file_sym_cache: std::sync::OnceLock<Option<Symbol>>,
     /// Memoized [`Self::package_is_routine_scoped`].
     pub package_routine_scoped_cache: std::sync::OnceLock<bool>,
-    /// Memoized signature-level half of the positional-light eligibility
-    /// (`Interpreter::light_signature_static_ok` with no `where` verified): it
-    /// reads only this routine's own fields, so it cannot change after the
-    /// routine is built.
-    pub light_signature_cache: std::sync::OnceLock<bool>,
-    /// The same signature test for a multi winner whose constraints the
-    /// dispatch has already checked. Not serialized.
-    pub light_verified_signature_memo: crate::opcode::verdict_memo::VerdictMemo,
     /// Memoized [`CompiledCode::reads_outer_vars`] of [`Self::code`].
     pub outer_var_reads_cache: std::sync::OnceLock<bool>,
     /// Memoized [`CompiledCode::makes_closure_or_names`] of [`Self::code`]
@@ -18777,7 +18734,7 @@ mod compiled_fns_identity {
     fn dummy() -> CompiledFunction {
         CompiledFunction {
             code: Arc::new(CompiledCode::new()),
-            light_call_memo: Default::default(),
+            frame_needs_memo: Default::default(),
             source_file: None,
             params: Default::default(),
             param_defs: Default::default(),
@@ -18822,8 +18779,6 @@ mod compiled_fns_identity {
             package_sym_cache: std::sync::OnceLock::new(),
             source_file_sym_cache: std::sync::OnceLock::new(),
             package_routine_scoped_cache: std::sync::OnceLock::new(),
-            light_signature_cache: std::sync::OnceLock::new(),
-            light_verified_signature_memo: Default::default(),
             outer_var_reads_cache: std::sync::OnceLock::new(),
             names_self_or_closes_cache: std::sync::OnceLock::new(),
         }

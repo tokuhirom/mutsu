@@ -15,8 +15,6 @@
 //!
 //! - the chunk: a plain user `@` lexical this chunk declares, not `our` or
 //!   `state`, no attribute key (so the attribute prologue has nothing to do);
-//! - the process latches: no thread clone, atomic lane, second mutator thread
-//!   or shared-vars lane;
 //! - the variable: no `:=` pair, not readonly, no `is default`, no
 //!   constraint, no sigilless alias that moves the store;
 //! - the container: an ordinary `Array` node (not a `List`, lazy, shaped or
@@ -30,6 +28,7 @@
 //! Anything else returns `false` with the stack untouched, and
 //! `exec_array_push_op` runs unchanged as the authority on semantics.
 
+use super::vm_container_lane::LeanLane;
 use super::vm_var_assign_element_lean::LeanStoreNode;
 use super::*;
 
@@ -50,13 +49,6 @@ impl Interpreter {
         if slot >= self.locals.len() || !code.lean_element_store_slot(slot) {
             return false;
         }
-        if self.io.is_thread_clone()
-            || crate::runtime::shared_store::atomic_lane_entries_exist()
-            || crate::value::container_lock::multi_mutator_threads_live()
-            || self.threads.shared_vars_active
-        {
-            return false;
-        }
         match self.stack.last() {
             Some(top)
                 if crate::vm::vm_var_assign_element_lean::lean_store_value_is_plain(top)
@@ -66,7 +58,13 @@ impl Interpreter {
         if !self.lean_store_variable_ok(code, slot, name_idx) {
             return false;
         }
-        let Some((LeanStoreNode::Array(items), cell)) = self.lean_store_slot_node(slot) else {
+        // The checks below and the append run under the container's guard.
+        let Some(LeanLane {
+            guard,
+            node: LeanStoreNode::Array(items),
+            cell,
+        }) = self.lean_store_slot_lane(slot)
+        else {
             return false;
         };
         let array = match cell.as_ref() {
@@ -100,11 +98,11 @@ impl Interpreter {
         // `value::aliased_mut`), the append `exec_array_push_op` makes through
         // `with_array_inplace`. No borrow into this node is live across the
         // write: `items` is a `Gc` handle, the views and the cell guard it came
-        // from are dropped above, and no second mutator thread exists
-        // (`multi_mutator_threads_live` was false), so this thread is the only
-        // writer of the node.
+        // from are dropped above, and `guard` excludes every other thread from
+        // the node.
         let data: &mut crate::value::ArrayData = unsafe { crate::value::gc_contents_mut(&items) };
         data.push(Self::itemize_value(val));
+        drop(guard);
         self.stack.push(array);
         true
     }

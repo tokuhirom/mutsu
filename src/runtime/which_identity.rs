@@ -136,10 +136,30 @@ impl Interpreter {
         else {
             return None;
         };
-        if !self.has_user_method(&ac.resolve(), "WHICH") && !self.has_user_method(&bc.resolve(), "WHICH") {
+        if !self.has_user_method(&ac.resolve(), "WHICH")
+            && !self.has_user_method(&bc.resolve(), "WHICH")
+            && !self.is_dateish_subclass_instance(a)
+        {
             return None;
         }
         Some(self.which_key(a) == self.which_key(b))
+    }
+
+    /// Whether `value` is an instance of a user subclass of `Date` or
+    /// `DateTime`. It is identified by the date as they are, but only the class
+    /// registry knows that its class descends from them.
+    // Cost: O(1) (an attribute lookup) for any other instance; O(d), d = MRO
+    // depth, for one with a `year` attribute.
+    fn is_dateish_subclass_instance(&self, value: &Value) -> bool {
+        let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = value.view()
+        else {
+            return false;
+        };
+        attributes.as_map().contains_key("year") && self.class_inherits_dateish(class_name.as_str())
     }
 
     /// As [`Self::warm_which_identity`], for each of `values`.
@@ -163,6 +183,7 @@ impl Interpreter {
                 let which = crate::symbol::wk::which_method();
                 if !self.has_user_method_memo(class_name, which)
                     && !self.has_public_accessor_memo(class_name, which)
+                    && !self.is_dateish_subclass_instance(value)
                 {
                     return;
                 }

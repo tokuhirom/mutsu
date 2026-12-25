@@ -10,6 +10,7 @@ pub(crate) mod callback_containers;
 pub(crate) mod char_byte_cursor;
 pub(crate) mod class_body_statics_plan;
 pub(crate) mod cmp_candidate_tie;
+pub(crate) mod compile_only;
 pub(crate) mod complex_real;
 mod core_routine_count;
 pub(crate) mod eval_caller_world;
@@ -81,6 +82,7 @@ pub(crate) mod postcircumfix_assign_form;
 mod published_outer_package;
 mod qualified_param_type;
 mod readonly_set;
+mod refused_parents;
 pub(crate) mod role_ancestor_rules;
 pub(crate) mod role_body_direct_decls;
 mod rw_writeback_slots;
@@ -269,7 +271,7 @@ pub(crate) fn seed_native_subclass_payloads(
     args: &[Value],
     positional_args: &[Value],
 ) {
-    use crate::builtins::native_base::{INT_PAYLOAD, NUM_PAYLOAD, RAT_PAYLOAD};
+    use crate::builtins::native_base::{COMPLEX_PAYLOAD, INT_PAYLOAD, NUM_PAYLOAD, RAT_PAYLOAD};
     if class_mro
         .iter()
         .any(|name| *name == crate::symbol::wk::int_type())
@@ -303,6 +305,20 @@ pub(crate) fn seed_native_subclass_payloads(
             positional_args,
         );
         attrs.insert(RAT_PAYLOAD, payload);
+    } else if class_mro.contains(&crate::sym!("FatRat")) && !attrs.contains_key(RAT_PAYLOAD) {
+        let payload =
+            crate::runtime::methods_object_native_ctors_buf_num::build_native_fatrat_value(
+                positional_args,
+            );
+        attrs.insert(RAT_PAYLOAD, payload);
+    } else if class_mro.contains(&crate::sym!("Complex")) && !attrs.contains_key(COMPLEX_PAYLOAD) {
+        // raku: `Complex.new(\re, \im)`; no argument is `0+0i`.
+        let part = |at: usize| {
+            positional_args.get(at).map_or(0.0, |v| {
+                crate::runtime::coerce_to_numeric(v.clone()).to_f64()
+            })
+        };
+        attrs.insert(COMPLEX_PAYLOAD, Value::complex(part(0), part(1)));
     }
     if class_mro
         .iter()

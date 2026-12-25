@@ -1,6 +1,6 @@
 # ADR-15530: The block literal of `.protect` is compiled in place and runs under a lock region
 
-- **Status**: Accepted (maintainer decision 2026-12-25; proposed 2026-12-25)
+- **Status**: Accepted (maintainer decision 2026-12-25; proposed 2026-12-25); Amendment 1 Accepted (maintainer decision 2026-12-25)
 - Date: 2026-12-25
 - Issue: [#15530](https://github.com/tokuhirom/mutsu/issues/15530)
 - Related: [ADR-21132](21132-method-rows-end-state.md) (the `Lock.protect` row and
@@ -244,3 +244,42 @@ would remove the by-name copying of section 1.2 for good.
 
 The issue closes when the `protect` case is at or under 1.5x rakudo. Its other condition,
 `t/39-response-terminal-state` inside 240 s, is met today (section 1.3).
+
+## Amendment 1 (Accepted, 2026-12-25): the region stands only where the value is used
+
+Found while implementing the ADR (PR #23838).
+
+**What the ADR missed.** D1 decontainerizes the value the block leaves. But the result of a
+`protect` call can be the variable the block ends with, in rakudo and in mutsu before this change:
+`$l.protect({ $x })++`, `my $y := $l.protect({ $x })`, a raw argument, the end of an `is raw`
+routine. Code in place leaves a value, so all of these broke. Two existing tests showed it:
+`t/oo/method/raw-method-container-through-wrapper.t` and
+`t/routines/dispatch/nextcallee-planned-candidate.t`.
+
+**D2, added.** The compiler emits a region only where nothing but the value is used:
+
+- a statement of its own;
+- the right side of an assignment to, or an initialized declaration of, a `$` variable;
+- the last statement of a routine that is not `is rw` or `is raw`;
+- the operand of `return`, which hands back a copy (mutsu used to leak the variable there; rakudo
+  does not).
+
+Every other position gets the ordinary call.
+
+**D7, decided.** `exec_protect_block_inline` is deleted, with its caches. It was the cause of the
+wrong answers of section 1.2, so keeping it for the remaining positions would have kept them there.
+Those calls now call the block as the closure it is.
+
+**What it costs.** Wall time for 200,000 calls, startup included, two or three runs each:
+
+| | before | after | rakudo |
+| --- | ---: | ---: | ---: |
+| `for ^$n { $l.protect: { $x++ } }` | 0.57-0.91 s | 0.15-0.24 s | 0.56-0.63 s |
+| `return $l.protect({ $x++ })` | 0.73-1.07 s | 0.37-0.51 s | 0.51-0.57 s |
+| `f($l.protect({ $x++ }))`, not in place | 0.77-1.03 s | 1.33-1.61 s | 0.49-0.57 s |
+
+The last row is about 1.5 times slower than before (43k instructions a call against 27k).
+
+**Rejected: compile the block's last expression as a container and use the region everywhere.** The
+call sites that want a container also patch the ops of the call they have just compiled, so each of
+them would have to learn about the region.
