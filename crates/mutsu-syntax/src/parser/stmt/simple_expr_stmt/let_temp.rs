@@ -150,28 +150,54 @@ fn assigned_value(sigil: char, input: &str) -> PResult<'_, Expr> {
     }
 }
 
-/// `temp 5`, `let &f`, `temp &f.wrap({ ... })`: a prefix over an operand that
-/// is not a container. The prefix binds as tightly as a symbolic unary one, so
-/// its operand is a power-level term; whatever the statement goes on with
-/// (`= 5`, `+ 1`) is parsed but never runs, since the prefix throws first.
+/// `temp f() = 5`, `temp OUTER::<$x>`, `temp 5`: a prefix over an operand that
+/// is not spelled as a variable. The prefix binds as tightly as a symbolic
+/// unary one, so its operand is a power-level term. What else the statement
+/// goes on with (`+ 1`) is parsed but never runs.
 // Cost: O(n), n = length of the statement.
-fn no_container_stmt(input: &str, is_temp: bool) -> PResult<'_, Stmt> {
-    let (_, operand) = crate::parser::expr::precedence::power_operand(input)?;
+fn operand_stmt(input: &str, is_temp: bool) -> PResult<'_, Stmt> {
+    let (after, operand) = crate::parser::expr::precedence::power_operand(input)?;
+    let (after, _) = ws(after)?;
+    let target = crate::ast::temporize::operand_target(operand);
+    if after.starts_with(".=")
+        || crate::parser::stmt::assign::parse_compound_assign_op(after).is_some()
+    {
+        let (rest, assignment) = expression(input)?;
+        return parse_statement_modifier(
+            rest,
+            temporize(is_temp, target, Assigned::Compound(assignment))?,
+        );
+    }
+    if let Some(value) = after.strip_prefix('=')
+        && !value.starts_with(['=', '>', ':'])
+    {
+        let (value, _) = ws(value)?;
+        let (rest, value) = assigned_value(target_sigil(&target), value)?;
+        return parse_statement_modifier(rest, temporize(is_temp, target, Assigned::Plain(value))?);
+    }
     let (rest, _) = expression(input)?;
-    // `temp 5 = 3`: the expression parser leaves an assignment to a literal
-    // to the statement; its value is read past and never assigned.
-    let (after, _) = ws(rest)?;
-    let rest = match after.strip_prefix('=') {
-        Some(value) if !value.starts_with(['=', '>']) => {
-            let (value, _) = ws(value)?;
-            expression(value)?.0
+    parse_statement_modifier(rest, temporize(is_temp, target, Assigned::No)?)
+}
+
+/// The sigil that says how `target` is assigned: a list to `@` and `%`.
+// Cost: O(1).
+fn target_sigil(target: &Target) -> char {
+    let key = match target {
+        Target::Variable(key) => Some(key.as_str()),
+        Target::Operand(Expr::Index { target, index, .. })
+            if matches!(target.as_ref(), Expr::PseudoStash(_)) =>
+        {
+            match index.as_ref() {
+                Expr::Literal(key) => key.as_str(),
+                _ => None,
+            }
         }
-        _ => rest,
+        Target::Operand(Expr::SymbolicDeref { sigil, .. }) => Some(sigil.as_str()),
+        _ => None,
     };
-    parse_statement_modifier(
-        rest,
-        temporize(is_temp, Target::NoContainer(operand), Assigned::No)?,
-    )
+    key.and_then(|key| key.chars().next())
+        .filter(|c| matches!(c, '@' | '%'))
+        .unwrap_or('$')
 }
 
 /// The name of a temporized variable after its sigil and twigil, with its
@@ -207,8 +233,8 @@ pub fn let_stmt(input: &str) -> PResult<'_, Stmt> {
         .chars()
         .next()
         .ok_or_else(|| PError::expected("variable after let"))?;
-    if sigil != '$' && sigil != '@' && sigil != '%' {
-        return no_container_stmt(rest, false);
+    if sigil != '$' && sigil != '@' && sigil != '%' || rest[1..].starts_with("::") {
+        return operand_stmt(rest, false);
     }
     let var_start = rest;
     let rest_after_sigil = &rest[1..];
@@ -438,8 +464,8 @@ pub fn temp_stmt(input: &str) -> PResult<'_, Stmt> {
         .chars()
         .next()
         .ok_or_else(|| PError::expected("variable after temp"))?;
-    if sigil != '$' && sigil != '@' && sigil != '%' {
-        return no_container_stmt(rest, true);
+    if sigil != '$' && sigil != '@' && sigil != '%' || rest[1..].starts_with("::") {
+        return operand_stmt(rest, true);
     }
     let var_start = rest;
     let after_sigil = &rest[1..];

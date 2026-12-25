@@ -415,6 +415,19 @@ impl RuntimeError {
         err
     }
 
+    /// `X::Localizer::NoContainer`: the prefix `localizer` (`temp` or `let`)
+    /// stands over a value.
+    // Cost: O(1).
+    pub fn localizer_no_container(localizer: &str) -> Self {
+        let mut attrs = ValueMap::default();
+        attrs.insert("localizer".to_string(), Value::str_from(localizer));
+        attrs.insert(
+            "message".to_string(),
+            Value::str(format!("Can only use '{localizer}' on a container")),
+        );
+        Self::typed("X::Localizer::NoContainer", attrs)
+    }
+
     /// Create a typed exception with just a message attribute.
     /// Whether this is the "Method 'm' must be implemented by C because it
     /// is required by roles: R." composition error (`X::Comp::AdHoc`, as

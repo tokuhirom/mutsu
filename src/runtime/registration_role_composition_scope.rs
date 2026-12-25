@@ -52,3 +52,13 @@ pub(crate) fn role_of_composition_scope(name: Symbol) -> Option<Symbol> {
         Some(Symbol::intern(role.split_once("::&").map_or(role, |(role, _)| role)))
     })
 }
+
+/// The composing class and the role of the composition scope `scope`
+/// ([`role_composition_scope`]); `None` for any other package.
+// Cost: O(n), n = the length of `scope`.
+pub(crate) fn composer_and_role(scope: Symbol) -> Option<(Symbol, Symbol)> {
+    scope.with_str(|n| {
+        let (class, role) = n.rsplit_once("::&role:")?;
+        Some((Symbol::intern(class), Symbol::intern(role)))
+    })
+}
