@@ -635,6 +635,7 @@ impl Interpreter {
                         implicit_named_slurpy_param(),
                     ],
                     None,
+                    crate::value::signature::SigHome::Routine,
                 ),
                 Some(self),
             ),

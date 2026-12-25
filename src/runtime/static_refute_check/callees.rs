@@ -4,9 +4,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::ast::{Expr, ParamDef, Stmt};
+use crate::ast::{Expr, Stmt};
 
-use super::{InnerSub, Interpreter, Rules, Site, Survey};
+use super::{Declared, InnerSub, Interpreter, Rules, Site, Survey};
 
 impl<'ast> Survey<'ast> {
     // Cost: O(d), d = nesting depth of the call.
@@ -24,12 +24,12 @@ impl<'ast> Survey<'ast> {
     /// around it declares the name (rakudo's optimizer judges the call
     /// against that one): `Some(None)` when the call cannot be judged (a
     /// `multi` there joins the outer candidates; a declaration that cannot be
-    /// judged), `Some(Some(params))` for an `only` sub it can judge, `None`
+    /// judged), `Some(Some(declared))` for an `only` sub it can judge, `None`
     /// when the call reaches the unit's own declaration. A nested
     /// declaration the call comes before is not the one rakudo's optimizer
     /// sees: the call is judged against the next one out.
     // Cost: O(d * i), d = nesting depth, i = nested `sub` declarations.
-    pub(super) fn inner_callee(&self, site: &Site<'ast>) -> Option<Option<&'ast [ParamDef]>> {
+    pub(super) fn inner_callee(&self, site: &Site<'ast>) -> Option<Option<Declared<'ast>>> {
         for &scope in site.scopes.iter().rev() {
             let here: Vec<&InnerSub<'ast>> = self
                 .inner_subs
@@ -41,7 +41,7 @@ impl<'ast> Survey<'ast> {
             }
             // A nested `sub` with a user trait is not judged (ADR-18874
             // judges the unit's own).
-            let judged: Vec<Option<(bool, &'ast [ParamDef], bool)>> =
+            let judged: Vec<Option<(bool, Declared<'ast>, bool)>> =
                 here.iter().map(|sub| judgeable_sub(sub.stmt)).collect();
             if judged
                 .iter()
@@ -53,7 +53,7 @@ impl<'ast> Survey<'ast> {
                 continue;
             }
             return Some(match judged.as_slice() {
-                [Some((false, params, false))] => Some(*params),
+                [Some((false, declared, false))] => Some(*declared),
                 _ => None,
             });
         }
@@ -81,10 +81,10 @@ impl Interpreter {
 const CORE_TRAITS: &[&str] = &["DEPRECATED", "test-assertion", "implementation-detail"];
 const CORE_PARAM_TRAITS: &[&str] = &["copy", "rw", "raw", "readonly"];
 
-/// A judged callee: its rules, its candidates' parameters, and for each
+/// A judged callee: its rules, its candidates' signatures, and for each
 /// candidate whether it has a user trait, whose refutations are conditional
 /// (ADR-18874).
-pub(super) type Callee<'ast> = (Rules, Vec<&'ast [ParamDef]>, Vec<bool>);
+pub(super) type Callee<'ast> = (Rules, Vec<Declared<'ast>>, Vec<bool>);
 
 /// The callees the pass judges, by name: an `only` sub declared once at the
 /// unit's top level, or the unit's top-level `multi` candidates (with their
@@ -104,7 +104,7 @@ pub(super) fn callees<'ast>(
     for stmt in stmts {
         match stmt {
             Stmt::SubDecl { name, .. } => {
-                let Some((multi, params, traited)) = judgeable_sub(stmt) else {
+                let Some((multi, declared, traited)) = judgeable_sub(stmt) else {
                     unjudged.insert(name.as_str());
                     continue;
                 };
@@ -118,7 +118,7 @@ pub(super) fn callees<'ast>(
                     entry.0 = Rules::Only;
                     continue;
                 }
-                entry.1.push(params);
+                entry.1.push(declared);
                 entry.2.push(traited);
             }
             Stmt::ProtoDecl { name, spans, .. } => {
@@ -164,17 +164,18 @@ pub(super) fn callees<'ast>(
 }
 
 /// A `sub` declaration the pass can judge, as whether it is a `multi`, its
-/// parameters, and whether it has a user trait: a plain name, one signature,
+/// signature, and whether it has a user trait: a plain name, one signature,
 /// and only core parameter traits. A user trait runs at BEGIN time and can
 /// rewrite the signature, so a refutation of such a callee stands only if it
 /// did not (ADR-18874); `__` traits are mutsu's internal markers. A user
 /// parameter trait (Deps' `is injected`, which makes its parameter optional)
 /// is not judged at all.
 // Cost: O(t + p), t = traits, p = parameters.
-fn judgeable_sub(stmt: &Stmt) -> Option<(bool, &[ParamDef], bool)> {
+fn judgeable_sub(stmt: &Stmt) -> Option<(bool, Declared<'_>, bool)> {
     let Stmt::SubDecl {
         name_expr: None,
         param_defs,
+        return_type,
         signature_alternates,
         multi,
         custom_traits,
@@ -192,5 +193,11 @@ fn judgeable_sub(stmt: &Stmt) -> Option<(bool, &[ParamDef], bool)> {
     let traited = custom_traits
         .iter()
         .any(|(t, _)| !t.starts_with("__") && !core(t, CORE_TRAITS));
-    plain.then_some((*multi, param_defs.as_slice(), traited))
+    plain.then_some({
+        let declared = Declared {
+            params: param_defs,
+            return_type: return_type.as_deref(),
+        };
+        (*multi, declared, traited)
+    })
 }

@@ -2447,6 +2447,10 @@ pub enum OpCode {
     /// branch) must stay one code path, or the container a `:=` bind gets and
     /// the container an argument gets could drift apart.
     MarkRwArgRefContextCallee(Box<RwArgCalleeMark>),
+    /// Stands right before the call of an `EVAL` (or of a method that
+    /// compiles in its caller's scope): the index into
+    /// [`CompiledCode::eval_scopes`] of the names in scope at that call.
+    EvalSite(u32),
     /// Slice 2a/2b (`docs/scalar-array-sharing.md`): signal that the next
     /// SetLocal/AssignExpr assigns to a `$` scalar via plain `=` and that the
     /// named source variable's container should be shared by reference. The
@@ -3588,6 +3592,17 @@ pub enum OpCode {
     /// `ip+1 .. body_end` and absorbs a succeed signal, resetting the
     /// `when_matched` flag so an enclosing `given` does not break out of its body.
     SucceedBarrier { body_end: u32 },
+    /// `RECV.protect: { BODY }` with the block's code in place (ADR-15530).
+    /// Stack: `[receiver]`. When the receiver is a plain lock, pops it, runs
+    /// `ip+1 .. body_end` holding the lock, and continues at `end` with the
+    /// block's value on the stack. For anything else it continues at
+    /// `body_end`, where the ordinary method call is compiled; the receiver
+    /// stays on the stack for it when `keep_receiver` is set.
+    ProtectRegion {
+        body_end: u32,
+        end: u32,
+        keep_receiver: bool,
+    },
     /// Drop the `state` variables initialized in `ip+1 .. body_end` from the
     /// state store, so their declarations re-run their initializers.
     ///
@@ -3672,7 +3687,11 @@ pub enum OpCode {
     /// (`c<callable id>`) or the once-scope id, so each closure clone runs its
     /// own `once`. An error in the body abandons the claim, so a later execution
     /// runs it again.
-    OnceExpr { body_end: u32 },
+    ///
+    /// `candidate` tells the candidates of a multi apart, which share the name
+    /// the scope is made from ([`CompiledCode::mark_once_sites`]); 0 in code
+    /// that is no routine body.
+    OnceExpr { body_end: u32, candidate: u64 },
     /// A block's `FIRST` phasers, compiled inline as `[ip+1, body_end)` at the
     /// block's entry: they run on the first call of each closure clone and are
     /// skipped ever after (rakudo's `p6takefirstflag`). The flag is the one a
@@ -9222,13 +9241,15 @@ pub struct CompiledCode {
     /// not as terms holding a value: `Pointer[$_]` parameterizes the type
     /// (#23159).
     pub type_term_names: std::collections::HashSet<String>,
-    /// The lexicals the static scopes around this chunk's `EVAL` calls
-    /// declare, including those declared later in the source (#10511):
+    /// For each scope this chunk calls `EVAL` in, the sorted names of the
+    /// lexicals the static scopes around the call declare, including those
+    /// declared later in the source (#10511):
     /// rakudo's pads are static, so `EVAL '$y'` before `my $y` in the same
     /// block names a declared variable. The `EVAL` undeclared-variable check
     /// consults it; the run-time env only knows names already declared.
-    /// Empty unless the chunk calls `EVAL`.
-    pub eval_scope_names: std::collections::HashSet<String>,
+    /// `OpCode::EvalSite` tells which one a call is in (#23883). Empty unless
+    /// the chunk calls `EVAL`.
+    pub eval_scopes: Vec<Vec<String>>,
     /// The lexicals that the routines around this chunk's `EVAL` calls declare
     /// (their parameters and `my`s, and what routines further out declare).
     /// The `EVAL`'d unit reads them as `routine_scoped_free`: a method's
@@ -9547,6 +9568,8 @@ pub struct CompiledCode {
     /// Lazily-built: whether the body reads nothing through its captured env
     /// ([`Self::capture_free_closure`], #22833).
     pub capture_free_closure_memo: std::sync::OnceLock<bool>,
+    /// Memo of [`Self::upvalue_only_closure`] (#23858).
+    pub upvalue_only_closure_memo: std::sync::OnceLock<bool>,
     /// The inline map/grep plans shared by every closure of a capture-free
     /// body (#22833), by `crate::map_grep_plan_data::shared_plan_index`.
     pub shared_inline_plans: crate::map_grep_plan_data::SharedInlinePlans,
@@ -10611,7 +10634,7 @@ impl CompiledCode {
             captures_own_declaration: Vec::new(),
             outer_code_var_names: std::collections::HashSet::new(),
             type_term_names: std::collections::HashSet::new(),
-            eval_scope_names: std::collections::HashSet::new(),
+            eval_scopes: Vec::new(),
             eval_routine_scoped_names: Vec::new(),
             unscoped_amp_reads: Vec::new(),
             bound_amp_reads: Vec::new(),
@@ -10647,6 +10670,7 @@ impl CompiledCode {
             local_sym_set: std::sync::OnceLock::new(),
             mentioned_name_set: std::sync::OnceLock::new(),
             capture_free_closure_memo: std::sync::OnceLock::new(),
+            upvalue_only_closure_memo: std::sync::OnceLock::new(),
             shared_inline_plans: Default::default(),
             shape_inline_plans: Default::default(),
             light_closure_shape: std::sync::OnceLock::new(),
@@ -10902,27 +10926,6 @@ impl CompiledCode {
         }
     }
 
-    /// The shared body of the closure declaration at `stmt_pool[idx]`, built
-    /// once per slot. `Stmt::SubDecl`/`Stmt::Block` bodies live in the pool and
-    /// are never mutated through the `SubData` that carries them, so every
-    /// closure created from this slot can share one `Arc` instead of deep-cloning
-    /// the `Vec<Stmt>`. That clone was O(body size) on a path that runs once per
-    /// `.map({...})` CALL: ~5.9us per creation for a 29-statement block.
-    ///
-    /// `extract` yields the body for the two closure-declaring statement kinds;
-    /// any other pool entry (never asked for here) shares an empty body.
-    /// Whether `body` is the shared body of a closure literal of this chunk
-    /// (one [`Self::closure_body_arc`] handed out), i.e. whether a code object
-    /// with that body was written inside this chunk's source.
-    // Cost: O(p), p = `stmt_pool` slots.
-    pub fn owns_closure_body(&self, body: &std::sync::Arc<Vec<Stmt>>) -> bool {
-        self.stmt_pool_bodies.get().is_some_and(|slots| {
-            slots
-                .iter()
-                .any(|slot| slot.get().is_some_and(|b| std::sync::Arc::ptr_eq(b, body)))
-        })
-    }
-
     /// The decoded argument-source descriptor at `constants[idx]`, built once
     /// per slot by `decode` (`None` when the constant is no descriptor).
     // Cost: O(1) after the first call for a slot; O(a) for it, a = arguments.
@@ -10974,6 +10977,15 @@ impl CompiledCode {
         })
     }
 
+    /// The shared body of the closure declaration at `stmt_pool[idx]`, built
+    /// once per slot. `Stmt::SubDecl`/`Stmt::Block` bodies live in the pool and
+    /// are never mutated through the `SubData` that carries them, so every
+    /// closure created from this slot can share one `Arc` instead of deep-cloning
+    /// the `Vec<Stmt>`. That clone was O(body size) on a path that runs once per
+    /// `.map({...})` CALL: ~5.9us per creation for a 29-statement block.
+    ///
+    /// `extract` yields the body for the two closure-declaring statement kinds;
+    /// any other pool entry (never asked for here) shares an empty body.
     pub fn closure_body_arc(&self, idx: usize) -> std::sync::Arc<Vec<Stmt>> {
         let extract = |i: usize| -> std::sync::Arc<Vec<Stmt>> {
             match self.stmt_pool.get(i) {
@@ -14529,7 +14541,7 @@ impl CompiledCode {
         // cell) like any other free variable it writes (ADR-12529 §3, slice
         // 35). Without this the chunk reached `$log` by name through the
         // caller chain, and only the sub's return merge carried the write.
-        for chunk in self.class_body_chunk_codes() {
+        for chunk in self.type_body_chunk_codes() {
             for sym in &chunk.free_var_syms {
                 if !sym.with_str(|s| own.contains(s)) {
                     free.insert(*sym);
@@ -16023,6 +16035,28 @@ impl CompiledCode {
         }
     }
 
+    /// Set where the in-place body of the `ProtectRegion` at `idx` ends.
+    // Cost: O(1).
+    pub fn patch_protect_region_body_end(&mut self, idx: usize) {
+        let target = self.ops.len() as u32;
+        let op = self.ops.get_mut(idx);
+        debug_assert!(matches!(op, Some(OpCode::ProtectRegion { .. })));
+        if let Some(OpCode::ProtectRegion { body_end, .. }) = op {
+            *body_end = target;
+        }
+    }
+
+    /// Set where the ordinary call of the `ProtectRegion` at `idx` ends.
+    // Cost: O(1).
+    pub fn patch_protect_region_end(&mut self, idx: usize) {
+        let target = self.ops.len() as u32;
+        let op = self.ops.get_mut(idx);
+        debug_assert!(matches!(op, Some(OpCode::ProtectRegion { .. })));
+        if let Some(OpCode::ProtectRegion { end, .. }) = op {
+            *end = target;
+        }
+    }
+
     pub fn patch_reset_state_locals_end(&mut self, idx: usize) {
         let target = self.ops.len() as u32;
         match &mut self.ops[idx] {
@@ -16092,6 +16126,21 @@ impl CompiledCode {
         match &mut self.ops[idx] {
             OpCode::RepeatLoop { cond_end, .. } => *cond_end = target,
             _ => panic!("patch_repeat_cond_end on non-RepeatLoop opcode"),
+        }
+    }
+
+    /// Put the identity of the routine candidate this code is the body of on
+    /// its `once` sites.
+    // Cost: O(n) in the ops of a body that holds a `once`, else O(1).
+    pub fn mark_once_sites(&mut self, candidate_of: impl FnOnce() -> u64) {
+        if !self.has_once {
+            return;
+        }
+        let id = candidate_of();
+        for op in &mut self.ops {
+            if let OpCode::OnceExpr { candidate, .. } = op {
+                *candidate = id;
+            }
         }
     }
 

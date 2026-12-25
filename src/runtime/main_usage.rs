@@ -108,7 +108,7 @@ impl Interpreter {
             let mut optional_named = Vec::new();
             let mut positional = Vec::new();
             for pd in candidate.def.param_defs.iter() {
-                let sp = param_def_to_sig_param(pd);
+                let sp = param_def_to_sig_param(pd, crate::value::signature::SigHome::Routine);
                 if sp.is_capture || sp.is_invocant {
                     continue;
                 }
@@ -291,7 +291,7 @@ impl Interpreter {
     /// Whether the named parameter `pd` binds `True`, so that `--name` alone
     /// is a flag.
     pub(super) fn option_accepts_true(&mut self, pd: &ParamDef) -> bool {
-        let sp = param_def_to_sig_param(pd);
+        let sp = param_def_to_sig_param(pd, crate::value::signature::SigHome::Routine);
         let ty = self.types.usage_param_type(&sp);
         self.usage_type_accepts_true(pd, &sp, &ty)
     }

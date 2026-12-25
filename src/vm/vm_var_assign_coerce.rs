@@ -1124,26 +1124,26 @@ impl Interpreter {
     }
 }
 
-/// The value a hash-initializer item stores under its key, when the item is a
-/// `Pair` of either flavour (ADR-0021 makes named-ness a call-site marker, not
-/// a semantic difference here).
-fn initializer_pair_value(item: &Value) -> Option<Value> {
+/// Whether a hash-initializer item is a `Pair` that stores a `Nil`: a `Pair`
+/// of either flavour (ADR-0021 makes named-ness a call-site marker, not a
+/// semantic difference here).
+// Cost: O(1).
+fn initializer_pair_is_nil(item: &Value) -> bool {
     match item.view() {
-        ValueView::Pair(_, v) | ValueView::ValuePair(_, v) => Some(v.deref_container()),
-        _ => None,
+        ValueView::Pair(_, v) | ValueView::ValuePair(_, v) => v.with_deref(Value::is_nil),
+        _ => false,
     }
 }
 
 /// Whether a hash initializer (a list or one `Pair`) may store a `Nil`.
 // Cost: O(e), e = items of `value`.
 pub(crate) fn hash_initializer_has_nil(value: &Value) -> bool {
-    let nil_item =
-        |item: &Value| item.is_nil() || initializer_pair_value(item).is_some_and(|v| v.is_nil());
+    let nil_item = |item: &Value| item.is_nil() || initializer_pair_is_nil(item);
     match value.view() {
         ValueView::Array(items, _) => items.iter().any(nil_item),
         ValueView::Seq(items) => items.iter().any(nil_item),
         ValueView::Slip(items) => items.iter().any(nil_item),
-        _ => initializer_pair_value(value).is_some_and(|v| v.is_nil()),
+        _ => initializer_pair_is_nil(value),
     }
 }
 
