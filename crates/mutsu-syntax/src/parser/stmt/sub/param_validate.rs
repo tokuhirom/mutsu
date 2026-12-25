@@ -352,7 +352,14 @@ pub fn param_display_name(name: &str) -> String {
 /// an anonymous parameter as its bare sigil (`$`, `@`, `%`), as rakudo
 /// renders them (#11373).
 // Cost: O(|name|).
-fn param_def_spelling(pd: &ParamDef) -> String {
+pub(in crate::parser) fn param_def_spelling(pd: &ParamDef) -> String {
+    // `[$a, $b]` has no name.
+    if matches!(
+        pd.target,
+        crate::ast::ParamTarget::Brackets | crate::ast::ParamTarget::Parens
+    ) {
+        return String::new();
+    }
     if crate::ast::is_anonymous_param_name(&pd.name) {
         return match pd.name.chars().next() {
             Some(sigil @ ('@' | '%' | '&')) => sigil.to_string(),
@@ -365,6 +372,94 @@ fn param_def_spelling(pd: &ParamDef) -> String {
         return pd.name.clone();
     }
     param_display_name(&pd.name)
+}
+
+/// What a parameter's place in a signature depends on.
+pub(in crate::parser) enum ParamKind {
+    Named,
+    Variadic,
+    Positional { optional: bool },
+}
+
+impl ParamKind {
+    // Cost: O(1).
+    pub(in crate::parser) fn of(pd: &ParamDef) -> Self {
+        if pd.named {
+            ParamKind::Named
+        } else if (pd.slurpy || pd.double_slurpy || pd.onearg)
+            // A quantifier its sigil refuses makes no variadic parameter of it.
+            && crate::ast::param_display::refused_quantifier(pd).is_none()
+        {
+            ParamKind::Variadic
+        } else {
+            ParamKind::Positional {
+                optional: pd.optional_marker || pd.default.is_some(),
+            }
+        }
+    }
+}
+
+/// The parameters of a signature seen so far: a positional one may not follow
+/// a named or a variadic one, nor a required one an optional one.
+#[derive(Default)]
+pub(in crate::parser) struct ParamOrder {
+    /// The last kind no positional parameter may follow.
+    closed_by: Option<&'static str>,
+    saw_optional: bool,
+}
+
+impl ParamOrder {
+    /// Take the next parameter, or refuse it with `X::Parameter::WrongOrder`.
+    // Cost: O(1).
+    pub(in crate::parser) fn place(
+        &mut self,
+        kind: ParamKind,
+        spelling: impl FnOnce() -> String,
+    ) -> Result<(), PError> {
+        let optional = match kind {
+            ParamKind::Named => {
+                self.closed_by = Some("named");
+                return Ok(());
+            }
+            ParamKind::Variadic => {
+                self.closed_by = Some("variadic");
+                return Ok(());
+            }
+            ParamKind::Positional { optional } => optional,
+        };
+        let after = match self.closed_by {
+            Some(kind) => kind,
+            None if self.saw_optional && !optional => "optional",
+            None => {
+                self.saw_optional |= optional;
+                return Ok(());
+            }
+        };
+        let misplaced = if optional {
+            "optional positional"
+        } else {
+            "required"
+        };
+        let display = spelling();
+        let msg = format!("Cannot put {misplaced} parameter {display} after {after} parameters");
+        let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+        for (name, value) in [
+            ("misplaced", misplaced),
+            ("after", after),
+            ("parameter", display.as_str()),
+            ("message", msg.as_str()),
+        ] {
+            attrs.insert(
+                name,
+                crate::ast::compile_error::ErrAttr::str(value.to_string()),
+            );
+        }
+        let ex = crate::ast::compile_error::CompileError::make_instance(
+            crate::symbol::Symbol::intern("X::Parameter::WrongOrder"),
+            attrs,
+        );
+        Err(PError::fatal_with_exception(msg, Box::new(ex)))
+    }
 }
 
 /// `is rw` on a parameter that may be left out binds no container.
@@ -459,9 +554,7 @@ pub fn validate_signature_params(params: &[ParamDef]) -> Result<(), PError> {
             return Err(PError::fatal_with_exception(msg, Box::new(ex)));
         }
     }
-    let mut saw_optional_positional = false;
-    let mut saw_named = false;
-    let mut saw_variadic = false;
+    let mut order = ParamOrder::default();
     for pd in params {
         // Reject $? twigil parameters (compile-time variables like $?VERSION, $?FILE)
         // but allow $! (error variable / attribute twigil) since $! is a valid param name
@@ -555,77 +648,7 @@ pub fn validate_signature_params(params: &[ParamDef]) -> Result<(), PError> {
         {
             return Err(default_type_error(constraint, &default_type, default_expr));
         }
-        // Parameter ordering: a positional parameter may not appear after an
-        // optional positional, a named, or a variadic (slurpy) parameter.
-        // X::Parameter::WrongOrder reports which kind is `misplaced` and the kind
-        // it was placed `after`.
-        if pd.named {
-            saw_named = true;
-            continue;
-        }
-        // A quantifier its sigil refuses makes no variadic parameter of it.
-        if (pd.slurpy || pd.double_slurpy || pd.onearg)
-            && crate::ast::param_display::refused_quantifier(pd).is_none()
-        {
-            saw_variadic = true;
-            continue;
-        }
-        let is_optional_positional = pd.optional_marker || pd.default.is_some();
-        // The `after` kind: most restrictive preceding blocker wins.
-        let after = if saw_variadic {
-            Some("variadic")
-        } else if saw_named {
-            Some("named")
-        } else if !is_optional_positional && saw_optional_positional {
-            Some("optional")
-        } else {
-            None
-        };
-        // An optional positional is only misplaced after a named/variadic param
-        // (two optionals in a row are fine).
-        let blocked = if is_optional_positional {
-            saw_variadic || saw_named
-        } else {
-            after.is_some()
-        };
-        if blocked {
-            let after = after.unwrap_or("optional");
-            let misplaced = if is_optional_positional {
-                "optional positional"
-            } else {
-                "required"
-            };
-            let display = param_def_spelling(pd);
-            let msg = format!(
-                "Cannot put {} parameter {} after {} parameters",
-                misplaced, display, after
-            );
-            let mut attrs = crate::ast::compile_error::ErrAttrs::new();
-            attrs.insert(
-                "misplaced",
-                crate::ast::compile_error::ErrAttr::str(misplaced.to_string()),
-            );
-            attrs.insert(
-                "after",
-                crate::ast::compile_error::ErrAttr::str(after.to_string()),
-            );
-            attrs.insert(
-                "parameter",
-                crate::ast::compile_error::ErrAttr::str(display),
-            );
-            attrs.insert(
-                "message",
-                crate::ast::compile_error::ErrAttr::str(msg.clone()),
-            );
-            let ex = crate::ast::compile_error::CompileError::make_instance(
-                crate::symbol::Symbol::intern("X::Parameter::WrongOrder"),
-                attrs,
-            );
-            return Err(PError::fatal_with_exception(msg, Box::new(ex)));
-        }
-        if is_optional_positional {
-            saw_optional_positional = true;
-        }
+        order.place(ParamKind::of(pd), || param_def_spelling(pd))?;
     }
     Ok(())
 }

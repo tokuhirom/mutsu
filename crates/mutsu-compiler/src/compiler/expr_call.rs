@@ -1065,6 +1065,19 @@ impl Compiler {
             return;
         } else if let Some(crate::lvalue_call::LvalueCall::AssignCallable(call)) =
             crate::lvalue_call::classify(name.as_str(), args)
+            && !call.is_call
+            && let array @ Expr::BracketArray(..) = call.callable.peel_parens()
+        {
+            // `[$a, $b] = LIST` assigns to the array it composes.
+            self.compile_expr(array);
+            let (_, array) = self.store_list_assign_temp("@", "array");
+            self.compile_expr(&crate::parser::assign_to_target_expr(
+                Expr::ArrayVar(array),
+                call.value.clone(),
+            ));
+            return;
+        } else if let Some(crate::lvalue_call::LvalueCall::AssignCallable(call)) =
+            crate::lvalue_call::classify(name.as_str(), args)
             && args.len() == 3
             && let Expr::ArrayLiteral(targets) = call.callable
             && targets.iter().all(is_list_assign_target)
