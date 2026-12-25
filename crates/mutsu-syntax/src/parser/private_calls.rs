@@ -109,8 +109,8 @@ enum Fault {
 }
 
 /// The first private call of the unit `stmts`, parsed from `source`, that
-/// rakudo refuses. `whole` says that the unit is no `EVAL` or fragment, whose
-/// code may be inside a class that this parse does not see.
+/// rakudo refuses. `whole` says that the unit is not in a class that this parse
+/// does not see, as a fragment or the code of an `EVAL` may be.
 // Cost: O(1) for a unit without private calls, else O(n), n = size of the unit.
 pub(super) fn refuse(source: &str, stmts: &[Stmt], whole: bool) -> Option<PError> {
     let any = NOTES.with_borrow(|notes| notes.nested || !notes.calls.is_empty());

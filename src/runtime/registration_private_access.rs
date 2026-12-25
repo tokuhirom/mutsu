@@ -13,6 +13,20 @@ use super::*;
 use crate::ast_visit::{Visit, walk_expr, walk_stmt, walk_stmts};
 
 impl Interpreter {
+    /// Whether the running code is in a class, a role or a grammar, or in a
+    /// package inside one: a private call there may be to a method of it.
+    // Cost: O(d), d = nesting depth of the package.
+    pub(super) fn in_class_package(&self) -> bool {
+        if self.frame_invocant().is_some() {
+            return true;
+        }
+        let Some(package) = self.private_calling_package() else {
+            return false;
+        };
+        crate::qualified::package_ancestors(Symbol::intern(&package))
+            .any(|name| name.with_str(|n| self.types.has_class(n) || self.types.has_role(n)))
+    }
+
     /// Reject a qualified private call (`$o!Owner::meth`) in `stmts` whose
     /// owner does not trust `caller_class`.
     // Cost: O(n), n = size of the AST of `stmts` (one trust lookup per

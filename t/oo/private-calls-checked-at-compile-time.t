@@ -3,7 +3,7 @@ use Test;
 # Rakudo looks a private method up while it compiles the call, so a call that
 # cannot be right is refused before any statement of the unit runs.
 
-plan 37;
+plan 43;
 
 # The exception of a program that has to be refused, and whether it ran.
 sub refused(Str $code, $type, Str $what, *%attributes) {
@@ -116,3 +116,24 @@ is EVAL('class OkI { method !p { 7 }; sub f($o) { $o!p }; method m { f(self) } }
     is 4!zz, 8, 'a postfix operator that looks like a call';
 }
 is (1!== 2), True, 'a negated operator';
+
+# In an EVAL the place of the call decides.
+throws-like 'my $f!ao = "beh"', X::Method::Private::Unqualified, 'an EVAL of the mainline';
+{
+    my $ran = 0;
+    try EVAL '$ran++; my $x = 1; $x!nope';
+    ok $! ~~ X::Comp, '... is refused with a compile-time error';
+    is $ran, 0, '... before it runs';
+}
+class InsideEval {
+    method !hidden { 7 }
+    method ask($code) { EVAL $code }
+}
+is InsideEval.ask('self!hidden'), 7, 'an EVAL in a method may call the private methods of the class';
+is InsideEval.ask('my $x = InsideEval.new; $x!hidden'), 7, '... on another object as well';
+class SubEval {
+    method !hidden { 8 }
+    sub ask($code) { EVAL $code }
+    method from-sub($code) { ask $code }
+}
+is SubEval.from-sub('my $x = SubEval.new; $x!hidden'), 8, '... and one in a sub of the class body';

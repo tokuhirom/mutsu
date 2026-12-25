@@ -678,6 +678,9 @@ thread_local! {
     /// Consumed (reset to false) by that call, so nested parses (e.g. a `use`
     /// inside the EVAL'd code) fall back to mainline sink semantics.
     static EVAL_VALUE_TAIL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+
+    /// Set by [`set_eval_outside_classes`] and consumed by the next parse.
+    static EVAL_OUTSIDE_CLASSES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// When set, the next `parse_program` call skips the sink-context warning
     /// pass entirely. Armed by [`parse_fragment`] for a run-time re-parse of an
     /// expression *fragment* (a role type argument, ...): such a fragment is
@@ -716,6 +719,13 @@ pub(in crate::parser) fn in_block_fragment_parse() -> bool {
 /// and must not warn (rakudo's REPL does not).
 pub fn set_eval_value_tail() {
     EVAL_VALUE_TAIL.with(|f| f.set(true));
+}
+
+/// Say that the `EVAL` whose code the next parse reads is written outside every
+/// class, role and grammar, so a private call there names no package.
+// Cost: O(1).
+pub fn set_eval_outside_classes() {
+    EVAL_OUTSIDE_CLASSES.with(|f| f.set(true));
 }
 
 /// Consume the value-tail flag (one-shot).
@@ -799,6 +809,7 @@ fn suspend_unit_state(unit: &mut unit_state::SuspendedUnit) {
     unit.take(&PARSE_WARNINGS, Vec::new());
     unit.take(&VCS_CONFLICT_MARKERS, Vec::new());
     unit.take_cell(&EVAL_VALUE_TAIL, false);
+    unit.take_cell(&EVAL_OUTSIDE_CLASSES, false);
     unit.take_cell(&SUPPRESS_SINK_WARNINGS, false);
     unit.take(&INHERITED_SCOPES, None);
     unit.take_cell(&FRAGMENT_DEPTH, 0);
@@ -1699,6 +1710,7 @@ pub fn parse_program_unfinalized(input: &str) -> Result<(Vec<Stmt>, Option<Strin
     // Consume the EVAL value-tail flag up front so any nested parse this
     // program triggers (module loads, ...) uses plain mainline semantics.
     let eval_value_tail = take_eval_value_tail();
+    let outside_classes = EVAL_OUTSIDE_CLASSES.with(|f| f.replace(false)) || !eval_value_tail;
     let suppress_sink = take_suppress_sink_warnings();
     let memo_enabled = parse_memo_enabled();
     if memo_enabled {
@@ -1750,7 +1762,7 @@ pub fn parse_program_unfinalized(input: &str) -> Result<(Vec<Stmt>, Option<Strin
                 err.set_parse_pos(source[..near_offset].chars().count());
                 Err(err)
             } else {
-                settle_unit(source, passes, &mut stmts, !eval_value_tail)
+                settle_unit(source, passes, &mut stmts, outside_classes)
                     .map(|()| (stmts, finish_content))
             }
         }
