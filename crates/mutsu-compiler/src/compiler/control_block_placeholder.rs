@@ -27,7 +27,7 @@ impl Compiler {
         // redeclaring this block's `my $a`.
         let placeholders = crate::ast::collect_placeholders_shallow(stmts);
         if !placeholders.is_empty()
-            && let Some(err_val) = self.check_placeholder_conflicts(&placeholders, stmts, None)
+            && let Some(err_val) = self.check_placeholder_conflicts(&placeholders, stmts)
         {
             let idx = self.code.add_constant(err_val);
             self.code.emit(OpCode::LoadConst(idx));

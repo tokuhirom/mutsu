@@ -168,6 +168,12 @@ fn undeclared_var_error(
     (sigil, var_name, suggestions): super::eval_var_scan::Undeclared,
     line: i64,
 ) -> RuntimeError {
+    // A placeholder whose plain name its block has used before it.
+    if let Some(plain) = var_name.strip_prefix(['^', ':']) {
+        let (variable, placeholder) = (format!("{sigil}{plain}"), format!("{sigil}{var_name}"));
+        let decl = suggestions.first().map_or("block", String::as_str);
+        return crate::parser::non_placeholder_error(&variable, &placeholder, decl, line).into();
+    }
     let symbol = format!("{}{}", sigil, var_name);
     let mut attrs = ValueMap::default();
     attrs.insert("name".to_string(), Value::str(symbol.clone()));

@@ -18,6 +18,10 @@ pub fn loop_pointy_clause(
     is_until: bool,
     label: Option<String>,
 ) -> Result<Stmt, ParseFailure> {
+    let (defs, body) = match defs {
+        Some(defs) if takes_no_positional(&defs) => (None, call_pointy(defs, body, Vec::new())),
+        defs => (defs, body),
+    };
     // The compiler binds a placeholder that is only read to the condition.
     let defs = defs.filter(|defs| match defs.as_slice() {
         [def] => !def.name.starts_with('^') || writes_readonly_param(def, &body),
@@ -31,7 +35,7 @@ pub fn loop_pointy_clause(
         _ => defs.len() > 1,
     }) {
         let tmp = format!("mutsu-while-arg-{}", next_call_arg());
-        let body = call_pointy(defs.clone(), body, Expr::Var(tmp.clone()));
+        let body = call_pointy(defs.clone(), body, vec![Expr::Var(tmp.clone())]);
         // Bound, not assigned: a List a slurpy collects is not itemized.
         let mut param = super::lower::positional_param(&tmp);
         param.traits.push("rw".to_string());
@@ -44,6 +48,29 @@ pub fn loop_pointy_clause(
         is_until,
         label,
     ))
+}
+
+/// Whether a block with the parameters `defs` takes no positional argument:
+/// a statement that would hand it a value calls it without one, and only a
+/// `for` or a `given` passes it all the same.
+// Cost: O(p), p = parameters.
+pub(super) fn takes_no_positional(defs: &[ParamDef]) -> bool {
+    !defs.is_empty()
+        && defs
+            .iter()
+            .all(|p| p.named || (p.name.starts_with('%') && (p.slurpy || p.double_slurpy)))
+}
+
+/// The hidden parameter and the body a `repeat` loop runs a block with
+/// several parameters by: a call of the block with the loop's value.
+// Cost: O(p), p = parameters (the body is moved).
+pub(super) fn repeat_call(defs: Vec<ParamDef>, body: Vec<Stmt>) -> (Option<String>, Vec<Stmt>) {
+    if takes_no_positional(&defs) {
+        return (None, call_pointy(defs, body, Vec::new()));
+    }
+    let tmp = format!("mutsu-while-arg-{}", next_call_arg());
+    let body = call_pointy(defs, body, vec![Expr::Var(tmp.clone())]);
+    (Some(tmp), body)
 }
 
 /// Whether `def` collects the value it is passed, which only the signature
@@ -77,7 +104,7 @@ pub(super) fn repeat_pointy_body(
     match def {
         Some(def) if collects(&def) || writes_readonly_param(&def, &body) => {
             let tmp = format!("mutsu-while-arg-{}", next_call_arg());
-            let body = call_pointy(vec![def], body, Expr::Var(tmp.clone()));
+            let body = call_pointy(vec![def], body, vec![Expr::Var(tmp.clone())]);
             (Some(tmp), body)
         }
         // A plain scalar is the body's own lexical, declared from a hidden
@@ -111,10 +138,10 @@ fn next_call_arg() -> usize {
     COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
-/// `body` as a pointy block with `defs`, called with `arg`: a control block
+/// `body` as a pointy block with `defs`, called with `args`: a control block
 /// whose signature has more than the one parameter the statement binds.
 // Cost: O(p), p = parameters (the parts are moved).
-pub(super) fn call_pointy(mut defs: Vec<ParamDef>, body: Vec<Stmt>, arg: Expr) -> Vec<Stmt> {
+pub(super) fn call_pointy(mut defs: Vec<ParamDef>, body: Vec<Stmt>, args: Vec<Expr>) -> Vec<Stmt> {
     // The parameters are written ones, not the `@_` of a block without a
     // signature.
     for def in &mut defs {
@@ -132,7 +159,7 @@ pub(super) fn call_pointy(mut defs: Vec<ParamDef>, body: Vec<Stmt>, arg: Expr) -
             is_whatever_code: false,
             declarator: crate::ast::RoutineDeclarator::PointyBlock,
         }),
-        args: vec![arg],
+        args,
     })]
 }
 

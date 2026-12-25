@@ -232,6 +232,7 @@ impl Ctx {
             && !plain.starts_with(':')
         {
             self.note_rebind(&format!("{sigil}{plain}"), false, Rebind::NoTarget);
+            self.declare_placeholder(sigil, name);
         }
     }
 

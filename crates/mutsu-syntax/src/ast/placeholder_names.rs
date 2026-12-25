@@ -34,6 +34,32 @@ pub(crate) fn bind_plain_names<S: AsRef<str>>(params: &[S], body: &mut Vec<Stmt>
     body.splice(0..0, binds);
 }
 
+/// Whether `stmt` is a declaration [`bind_plain_names`] put into a block.
+// Cost: O(|name|).
+pub fn is_plain_name_bind(stmt: &Stmt) -> bool {
+    let decl = match stmt {
+        crate::ast::sequence!(stmts) => stmts.first(),
+        stmt => Some(stmt),
+    };
+    let Some(Stmt::VarDecl {
+        name, expr, marks, ..
+    }) = decl
+    else {
+        return false;
+    };
+    let (sigil, spelled) = match expr {
+        Expr::ArrayVar(spelled) => ("@", spelled),
+        Expr::HashVar(spelled) => ("%", spelled),
+        Expr::CodeVar(spelled) => ("&", spelled),
+        Expr::Var(spelled) => ("", spelled),
+        _ => return false,
+    };
+    !marks.declared_at.is_some()
+        && spelled
+            .strip_prefix(['^', ':'])
+            .is_some_and(|plain| name.strip_prefix(sigil) == Some(plain))
+}
+
 /// `my PLAIN := PLACEHOLDER`.
 // Cost: O(n), n = length of the names.
 fn bind(plain: String, sigil: &str, spelled: &str) -> Stmt {

@@ -4214,7 +4214,7 @@ pub mod outer_topic;
 pub mod package_header;
 pub mod parsed;
 mod placeholder_kind;
-pub(crate) mod placeholder_names;
+pub mod placeholder_names;
 pub mod placeholders;
 pub mod prefix_phaser_decls;
 pub mod react_close;
@@ -4254,6 +4254,8 @@ mod virtual_call;
 pub use body_local_names::collect_all_my_decl_names;
 pub use lvalue::{LvaluePeel, LvalueRoot, decl_target_var_name};
 pub use placeholder_kind::{ArgSupply, is_blockless_prefix, is_loop_param_scope, start_block_body};
+#[doc(hidden)]
+pub use placeholder_kind::{PlaceholderBodyKind, placeholder_body_kind_expr};
 #[doc(hidden)]
 pub use placeholders::walk_stmt_placeholder_scope;
 pub use placeholders::{
