@@ -30,10 +30,13 @@ is $sum, (250..255).sum + (0..4).sum, 'repeated light calls wrap each argument';
 sub introspect(uint32 $n) { $n ~~ uint32 }
 ok introspect(5), 'the parameter still smartmatches its native type';
 
-throws-like { u8("x") }, X::TypeCheck::Binding::Parameter,
+# Held in untyped variables: rakudo refuses the literal at compile time.
+my $str = "x";
+my $rat = 1.5;
+throws-like { u8($str) }, X::TypeCheck::Binding::Parameter,
     'a Str is rejected with the binder error';
-like (try { u8("x") } // $!.message), /'expected uint8 but got Str'/,
+like (try { u8($str) } // $!.message), /'expected uint8 but got Str'/,
     '... with the binder message';
 throws-like { u8(Int) }, Exception, message => /'Cannot unbox a type object'/,
     'a type object is refused as the binder refuses it';
-throws-like { u8(1.5) }, X::TypeCheck::Binding::Parameter, 'a Rat is rejected';
+throws-like { u8($rat) }, X::TypeCheck::Binding::Parameter, 'a Rat is rejected';

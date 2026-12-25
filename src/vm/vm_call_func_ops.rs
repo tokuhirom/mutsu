@@ -1476,8 +1476,11 @@ impl Interpreter {
                         let body_fns = cf.compiled_fns.clone();
                         let compiled_fns = body_fns.as_deref().unwrap_or(compiled_fns);
                         let result = if !named_share
-                            && crate::vm::vm_call_eligibility::is_light_call_eligible(&cf, name_str)
-                        {
+                            && crate::vm::vm_call_eligibility::is_light_call_eligible(
+                                &cf,
+                                name_str,
+                                super::vm_call_eligibility::LightBindTrust::OnlyRoutine,
+                            ) {
                             self.call_compiled_function_light(
                                 &cf,
                                 &args,
@@ -2699,8 +2702,11 @@ impl Interpreter {
                 // those candidates got distinct compiled-routine keys, resolution
                 // could not hand this path a per-candidate body at all
                 // (roast/S06-multi/positional-vs-named.t).
-                if crate::vm::vm_call_eligibility::is_light_call_eligible(cf, name)
-                    && !self.has_multi_candidates_cached_sym(name_sym)
+                if crate::vm::vm_call_eligibility::is_light_call_eligible(
+                    cf,
+                    name,
+                    super::vm_call_eligibility::LightBindTrust::OnlyRoutine,
+                ) && !self.has_multi_candidates_cached_sym(name_sym)
                     && !self.named_light_call_needs_binder(
                         cf,
                         &args,
@@ -4361,6 +4367,9 @@ pub(super) fn def_is_otf_compilable_module_single(def: &crate::ast::FunctionDef)
     // Plus the `state` exclusion: a per-call OTF recompile would sever a
     // module sub's shared `state` cell (the cross-thread shared captured body,
     // `imported_state_body_for_def`, is the path that admits `state`).
+    // A routine that carries its declaration's bytecode is not recompiled, so
+    // its `state` keys are the same on every path that runs it.
     def_module_single_sig_body_ok_ignoring_state(def)
-        && !crate::runtime::Interpreter::routine_body_facts(def).declares_state
+        && (def.compiled_fn().is_some()
+            || !crate::runtime::Interpreter::routine_body_facts(def).declares_state)
 }

@@ -1,7 +1,8 @@
 //! A `with X { ... }` whose block never names its topic.
 //!
 //! The statement binds `$_`, but a block that cannot observe it runs exactly
-//! as an `if` branch does. Leaving the topicalizer out saves its scope record
+//! as an `if` branch does (its condition has already read the variable that
+//! holds the topic). Leaving the topicalizer out saves its scope record
 //! per execution, and lets the spec tier compile the enclosing routine
 //! (ADR-22739): it has no operation for `GivenEnter`.
 
@@ -22,6 +23,7 @@ impl super::Compiler {
         element_tagged: bool,
     ) -> bool {
         if !topic_unused(body)
+            || self.given_binds_args
             || Self::inlined_body_binds_supplied_value(body)
             || Self::has_let_deep(body)
             || Self::has_block_leave_worthy_phasers(body)
