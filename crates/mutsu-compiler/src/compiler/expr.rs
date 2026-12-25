@@ -1873,7 +1873,10 @@ impl Compiler {
                 // MetaOp tree so the per-element thunking is preserved.
                 if !is_scan
                     && let Some(zop) = base_op.strip_prefix('Z')
-                    && matches!(zop, "and" | "&&" | "or" | "||" | "andthen" | "orelse")
+                    && matches!(
+                        zop,
+                        "and" | "&&" | "or" | "||" | "//" | "andthen" | "orelse"
+                    )
                     && let Expr::ArrayLiteral(items) = expr.as_ref()
                     && items.len() >= 2
                 {

@@ -67,6 +67,16 @@ impl Compiler {
         self.code.emit(OpCode::GetLocal(slot));
     }
 
+    /// Tell the `StateVarInit` that follows whether the shape of its value is
+    /// the declared one (`state @a[2]`) or that of a source whose elements an
+    /// array without a shape takes (`state @u = @shaped`).
+    // Cost: O(1).
+    pub(in crate::compiler) fn emit_state_shape_mark(&mut self, name: &str, declared: bool) {
+        if declared && name.starts_with('@') {
+            self.code.emit(OpCode::MarkShapedDeclContext);
+        }
+    }
+
     /// Check if a default value expression statically mismatches a type constraint.
     /// Returns `Some(value_repr)` if a mismatch is detected, `None` otherwise.
     pub(super) fn check_default_type_mismatch(
