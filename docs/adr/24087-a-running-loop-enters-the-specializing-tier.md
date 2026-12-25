@@ -56,22 +56,60 @@ mirrored in the environment for by-name access, an `our` or `state` variable, or
 reflective construct such as `EVAL` or `CALLER::` may name. The compiler already knows these facts
 for the declaration fast path, and the same function answers here.
 
-### D3. A stop returns to the loop op, and the wait before the next try doubles
+While the loop runs, the frame's slot keeps the old value of a copied variable. Nobody can read it:
+
+| Reader | Why it never sees the slot |
+|---|---|
+| a closure or a nested sub, called from the loop | the compiler gives each captured variable a cell, so it is not copied |
+| another thread (`start`) | its block is a closure too |
+| a callee that asks by name (`CALLER::`, `callframe().my`, `EVAL`) | in a frame that such a construct can name, and for an `is dynamic` variable, the declaration fast path is refused, and the loop with it |
+| `$_`, `$/`, `$!`, dynamic variables | they are not plain scalars by name, so they are never copied |
+| the garbage collector | it finds garbage by trial deletion on reference counts, not from a list of roots. The copy holds a count, so its value stays alive |
+
+### D3. The values are back in the frame before anything outside the loop runs
+
+The write-back happens in the loop op itself, before it returns: at the loop's end, at a stop, and
+when an exception or a control signal (`return`, or `next` and `last` of an outer loop) leaves the
+body. `LEAVE`, `KEEP`, `UNDO` and `CATCH` blocks around the loop run after the loop op has returned,
+so they see the final values.
+
+A phaser or a `CATCH` inside the loop's body names the frame's variables by name. Such a loop is
+declined when it uses those variables, and otherwise stops before that op. This holds for
+`FIRST`, `NEXT` and `LAST` as well.
+
+### D4. A stop returns to the loop op, and the wait before the next try doubles
 
 When the body meets something it does not handle, it stops before that op, as a routine's body does.
 The frame finishes the iteration from there. The loop may enter again later: after 1 iteration, then
 2, 4 and so on up to 1,024. A loop that stops in every iteration therefore pays for an entry in one
 iteration of 1,024. A run that reaches the loop's end resets the wait.
 
-### D4. The compiled loop belongs to the code, one per loop op
+Measured with a loop whose every iteration has to stop: 489 ns per iteration with the tier and 486
+without it (0.6%, the smallest of five runs of 100,000 iterations, repeated four times).
+
+A variable whose kind changes on the way (`Int` to a big `Int`, a `Rat` or a `Str`) is one case of
+this. The op that expected the old kind does not run; the frame runs it with the value it has, by the
+general rules. A value is never converted to fit the compiled body.
+
+The frame treats the variables that the run declared as fresh ones. It drops what an earlier
+iteration left in the environment under their names: the cell of an array shared by assignment, or a
+type constraint. The first prototype did not, and `$a = $b` then stored the `$b` of an older iteration.
+
+### D5. The compiled loop belongs to the code, one per loop op
 
 It is stored with the routine's other compiled forms, so the next call uses it from its first
 iterations. It is compiled again when a type or routine is registered later, at most 8 times.
 
-### D5. Suspension stays in the frame
+### D6. Suspension stays in the frame
 
 A loop does not enter while a lazy `gather` waits for its next `take`, or while a task that can park
 is running on the thread. Both resume a frame at an op, and a specialized run has no such frame.
+
+### D7. No new switch
+
+`MUTSU_SPEC_TIER=off` turns this off together with the rest of the tier. `MUTSU_SPEC_TIER=why` prints
+which loops were compiled, what made one decline and where one stopped. `MUTSU_SPEC_STRESS=1` stops a
+run at the first op after an effect.
 
 ### Not included
 
@@ -92,13 +130,18 @@ kernels for its common shapes. Each can be added on the same mechanism when a me
 
 ## Risks and how they are checked
 
-- **A write is lost or seen late.** A variable that is written back at the end must not be visible to
-  anyone during the run. D2's rules decide that. `t/control/while-continues-in-spec-tier.t` covers
-  variables that are captured, bound, `our` or `state`, `last`, `next`, `return`, nested loops, exceptions that
-  leave the loop, and lazy `gather`. rakudo passes it. It runs with the tier's stress mode as well, in
-  which bodies stop at many more points.
-- **A loop gets slower because it stops often.** D3 bounds the cost. The benchmark suite and the
+- **A write is lost or seen late.** D2 and D3 decide that. `t/control/while-continues-in-spec-tier.t`
+  has a case for each row of D2's table and for each exit in D3, and for captured, bound, `our` and
+  `state` variables, nested loops and lazy `gather`. rakudo passes it. mutsu passes it with the tier
+  on, off and in stress mode, and with `MUTSU_GC_THRESHOLD=1`.
+- **A backtrace names another line.** The test compares the line of an exception thrown in the loop
+  after it was compiled.
+- **A loop gets slower because it stops often.** D4 bounds the cost. The benchmark suite and the
   kernel loops (`bench-fib`, `bench-tak`, `bench-mandelbrot`) showed no difference beyond noise in
   the prototype, but these runs are short, so the CI benchmark decides.
-- **More code to compile.** A loop is compiled once per loop op and only after 256 iterations, so a
-  program of short loops compiles nothing new.
+- **A short script pays for a compile that it cannot use.** One compile costs about 0.05 to 0.2
+  million instructions. For whole scripts whose loop ends at 300 to 1,000 iterations and stops often,
+  that was 0.1% to 0.7% more instructions than with the tier off (20.8 to 28.9 million in all). At 200
+  iterations nothing is compiled. The first three loops of the table gain more than 100 ns per
+  iteration, so they have paid for the compile after about 500 iterations. The last one gains 18 ns and
+  needs a few thousand.
