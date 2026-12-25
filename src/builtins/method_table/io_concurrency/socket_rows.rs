@@ -176,14 +176,14 @@ pub(super) static ROWS: &[MethodRow] = &[
         "IO::Socket::Async::Datagram",
         "decode",
         Handler::Interp(|i, t, a, n| i.datagram_recode(t, with_named(a, n), false)),
-        ARGS.or(RowFlags::ANY_NAMED),
+        ARGS.or(RowFlags::ANY_NAMED).or(RowFlags::OWNER_ONLY),
         &[]
     ),
     row!(
         "IO::Socket::Async::Datagram",
         "encode",
         Handler::Interp(|i, t, a, n| i.datagram_recode(t, with_named(a, n), true)),
-        ARGS.or(RowFlags::ANY_NAMED),
+        ARGS.or(RowFlags::ANY_NAMED).or(RowFlags::OWNER_ONLY),
         &[]
     ),
 ];
