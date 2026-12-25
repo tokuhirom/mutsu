@@ -1056,36 +1056,52 @@ fn block_declares_code_name(code: &crate::opcode::CompiledCode, sym: Symbol) -> 
 
 impl Interpreter {
     /// Give the caller's plain scalar lexicals that an escaping closure of the
-    /// EVAL'd unit `code` captures a shared cell in the swapped-in env.
-    // Cost: O(c * f), c = closures of the unit, f = their free variables.
+    /// EVAL'd unit `code` captures, or that a routine declared in it writes, a
+    /// shared cell in the swapped-in env.
+    // Cost: O(c * f + w), c = closures of the unit, f = their free variables,
+    // w = outer names its routines write or hand on as containers.
     fn box_escaping_eval_captures(&mut self, code: &CompiledCode) {
         for (i, nested) in code.closure_compiled_codes.iter().enumerate() {
             if !code.closure_escapes.get(i).copied().unwrap_or(false) {
                 continue;
             }
             for sym in &nested.free_var_syms {
-                if sym.with_str(|s| {
-                    !crate::env::is_plain_user_lexical(s)
-                        || s.starts_with(['@', '%', '&', '$'])
-                        || code.locals.iter().any(|l| l == s)
-                }) {
-                    continue;
-                }
-                if let Some(value) = self.env.get_sym(*sym).cloned()
-                    && !value.is_container_ref()
-                {
-                    self.env.insert_sym(
-                        *sym,
-                        Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(
-                            value,
-                        ))),
-                    );
-                    // The `EVAL` carrier's call site moves the cell into the
-                    // caller's slot (`writeback_carrier_writes`), keeping the
-                    // ADR-0097 §15 env/slot invariant (#20858).
-                    sym.with_str(|name| self.coherence.note_caller_env_write(name));
-                }
+                self.box_eval_caller_scalar(code, *sym);
             }
+        }
+        // A routine reads its free names through the env it was declared in, and
+        // has no closure value whose capture could make the cell (#23880).
+        for sym in code
+            .needs_cell_named_sub_free
+            .iter()
+            .chain(&code.container_ref_capture_syms)
+        {
+            self.box_eval_caller_scalar(code, *sym);
+        }
+    }
+
+    /// Put the plain scalar `sym` of the code around the EVAL'd unit `code` in a
+    /// shared cell, unless the unit declares the name itself.
+    // Cost: O(l), l = locals of the unit.
+    fn box_eval_caller_scalar(&mut self, code: &CompiledCode, sym: Symbol) {
+        if sym.with_str(|s| {
+            !crate::env::is_plain_user_lexical(s)
+                || s.starts_with(['@', '%', '&', '$'])
+                || code.locals.iter().any(|l| l == s)
+        }) {
+            return;
+        }
+        if let Some(value) = self.env.get_sym(sym).cloned()
+            && !value.is_container_ref()
+        {
+            self.env.insert_sym(
+                sym,
+                Value::container_ref(crate::gc::Gc::new(crate::value::ContainerCell::new(value))),
+            );
+            // The `EVAL` carrier's call site moves the cell into the
+            // caller's slot (`writeback_carrier_writes`), keeping the
+            // ADR-0097 §15 env/slot invariant (#20858).
+            sym.with_str(|name| self.coherence.note_caller_env_write(name));
         }
     }
 }

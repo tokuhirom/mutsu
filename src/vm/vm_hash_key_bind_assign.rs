@@ -199,10 +199,19 @@ impl Interpreter {
         if !crate::value::readonly_cells_possible() || !var_name.starts_with('@') {
             return None;
         }
-        let container = self
-            .place_env_get(place, var_name)
-            .map(Value::deref_container)?;
-        let ValueView::Array(items, _) = container.view() else {
+        Self::readonly_bound_array_element(self.place_env_get(place, var_name)?, idx)
+    }
+
+    /// [`Self::array_element_readonly_bound`] for the array `container` itself,
+    /// however an expression reached it (`g()[0] = v`, `$o.a[0] = v`).
+    // Cost: O(1) in the common program (one flag load); else one element read
+    // per index of the subscript.
+    pub(crate) fn readonly_bound_array_element(container: &Value, idx: &Value) -> Option<Value> {
+        if !crate::value::readonly_cells_possible() {
+            return None;
+        }
+        let container = container.deref_container();
+        let ValueView::Array(items, _) = container.descalarize().view() else {
             return None;
         };
         let readonly_at = |i: usize| match items.get(i)?.view() {
@@ -242,10 +251,19 @@ impl Interpreter {
         if !crate::value::readonly_cells_possible() || !var_name.starts_with('%') {
             return None;
         }
-        let container = self
-            .place_env_get(place, var_name)
-            .map(Value::deref_container)?;
-        let ValueView::Hash(map) = container.view() else {
+        Self::readonly_bound_hash_entry(self.place_env_get(place, var_name)?, idx)
+    }
+
+    /// [`Self::hash_element_readonly_bound`] for the hash `container` itself,
+    /// however an expression reached it (`g()<k> = v`).
+    // Cost: O(1) (one flag load) in the common program; else one hash probe per
+    // key.
+    pub(crate) fn readonly_bound_hash_entry(container: &Value, idx: &Value) -> Option<Value> {
+        if !crate::value::readonly_cells_possible() {
+            return None;
+        }
+        let container = container.deref_container();
+        let ValueView::Hash(map) = container.descalarize().view() else {
             return None;
         };
         let readonly_at = |idx: &Value| {

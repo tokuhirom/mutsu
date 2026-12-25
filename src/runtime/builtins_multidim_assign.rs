@@ -380,6 +380,12 @@ impl Interpreter {
             };
             Self::check_assign_key_writable(&hash, &key)?;
         }
+        if !is_bind
+            && positional
+            && Self::readonly_bound_array_element(&current, &index).is_some()
+        {
+            return Err(RuntimeError::immutable_value());
+        }
         let index = if let Some(constraint) = self.hash_key_type(&current) {
             self.prepare_object_hash_key(&constraint, index)?
         } else {

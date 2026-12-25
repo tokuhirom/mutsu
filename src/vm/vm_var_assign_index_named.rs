@@ -6897,6 +6897,18 @@ hash.insert(
             return Ok(());
         }
 
+        // An element bound to a bare value refuses the store, as in the named op.
+        if !was_bind {
+            let held = if is_positional {
+                Self::readonly_bound_array_element(&target, &idx)
+            } else {
+                Self::readonly_bound_hash_entry(&target, &idx)
+            };
+            if held.is_some() {
+                return Err(RuntimeError::immutable_value());
+            }
+        }
+
         // An element that IS a `Proxy` (`@bound[1] := item(...)`) mediates its
         // own store, as in the named op (ADR-0040 §9): `get()[1] = 5` fires the
         // element's `STORE` rather than replacing the binding with a plain value.
