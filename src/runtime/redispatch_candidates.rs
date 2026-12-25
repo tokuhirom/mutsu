@@ -11,8 +11,13 @@
 
 use super::types::strip_type_smiley;
 use super::*;
+use crate::symbol::Symbol;
 use crate::runtime::call_site::CallSite;
 use crate::value::LiteralValueExt;
+
+/// A positional parameter's declared nominal type, and whether a `where`, a
+/// subset or a literal narrows it further.
+pub(super) type DeferralSlot = (Symbol, bool);
 
 impl Interpreter {
     /// The next candidate of the chain `candidates` for `call_args`, with its
@@ -42,6 +47,133 @@ impl Interpreter {
             }
         }
         Ok(None)
+    }
+
+    /// Put the candidates of a deferral chain in the order it visits them:
+    /// [`Self::sort_candidates_by_specificity`], and within that no candidate
+    /// before one that is narrower by its declared types. The specificity
+    /// key counts typed parameters and falls back to declaration order, so
+    /// `Cool` declared before `Int` stood before it, and a `nextwith` from the
+    /// `Int` candidate took `Cool` for one the call had refused.
+    // Cost: as `narrower_first`; the by-name chains are memoized per registry
+    // generation.
+    pub(super) fn sort_deferral_chain(
+        &self,
+        candidates: &mut Vec<(String, std::sync::Arc<FunctionDef>)>,
+    ) {
+        self.sort_candidates_by_specificity(candidates);
+        let slots: Vec<_> = candidates
+            .iter()
+            .map(|(_, def)| {
+                self.deferral_slots(&crate::runtime::dispatch::dispatch_visible_params(def))
+            })
+            .collect();
+        if let Some(order) = self.narrower_first(&slots) {
+            *candidates = order.into_iter().map(|i| candidates[i].clone()).collect();
+        }
+    }
+
+    /// The order that puts no candidate before one narrower by its declared
+    /// types, and otherwise keeps the given one: the indices into `slots`,
+    /// or `None` when they stand so already.
+    // Cost: O(c^3) reads for c candidates over O(c^2 * p * r) type
+    // comparisons; O(c^2 * p * r) when the order holds.
+    pub(super) fn narrower_first(
+        &self,
+        slots: &[Option<Vec<DeferralSlot>>],
+    ) -> Option<Vec<usize>> {
+        let _scope = self.conformance_scope();
+        let n = slots.len();
+        let narrower: Vec<Vec<usize>> = (0..n)
+            .map(|i| (0..n).filter(|&j| j != i && self.declared_narrower(&slots[j], &slots[i])).collect())
+            .collect();
+        if narrower.iter().enumerate().all(|(i, before)| before.iter().all(|&j| j < i)) {
+            return None;
+        }
+        let mut placed = vec![false; n];
+        let mut left: Vec<usize> = (0..n).collect();
+        let mut order = Vec::with_capacity(n);
+        while !left.is_empty() {
+            // The first candidate nothing left is narrower than. A cycle
+            // cannot come from the type order; take the first one then.
+            let at = left
+                .iter()
+                .position(|&i| narrower[i].iter().all(|&j| placed[j]))
+                .unwrap_or(0);
+            let next = left.remove(at);
+            placed[next] = true;
+            order.push(next);
+        }
+        Some(order)
+    }
+
+    /// The declared nominal type of each positional of `params`, and whether it
+    /// carries a condition on top. `None` for a signature whose order the
+    /// types alone do not say: an optional or slurpy positional, a coercion.
+    // Cost: O(p), p = parameters.
+    pub(super) fn deferral_slots(&self, params: &[&ParamDef]) -> Option<Vec<DeferralSlot>> {
+        params
+            .iter()
+            .filter(|pd| !pd.named && !is_named_slurpy(pd))
+            .map(|pd| {
+                if pd.is_variadic() || pd.optional_marker || pd.default.is_some() {
+                    return None;
+                }
+                let mut refined = pd.where_constraint.is_some() || pd.literal_value.is_some();
+                let nominal = match (&pd.type_constraint, &pd.literal_value) {
+                    (Some(tc), _) => {
+                        if crate::type_smiley::split_coercion(tc).is_some() {
+                            return None;
+                        }
+                        let base = strip_type_smiley(tc).0;
+                        refined |= self.types.constraint_is_subset(base);
+                        Symbol::intern(&self.types.dispatch_subset_chain_base(base))
+                    }
+                    (None, Some(literal)) => {
+                        Symbol::intern(crate::runtime::utils::value_type_name(&literal.to_value()))
+                    }
+                    (None, None) => match pd.name.as_bytes().first() {
+                        Some(b'@') => Symbol::intern("Positional"),
+                        Some(b'%') => Symbol::intern("Associative"),
+                        Some(b'&') => Symbol::intern("Callable"),
+                        _ => crate::symbol::wk::any(),
+                    },
+                };
+                Some((nominal, refined))
+            })
+            .collect()
+    }
+
+    /// Whether the candidate of the slots `a` is narrower than that of `b`: at
+    /// least as narrow on every positional and narrower on one.
+    // Cost: O(p * r), p = positionals, r = one type comparison.
+    fn declared_narrower(
+        &self,
+        a: &Option<Vec<DeferralSlot>>,
+        b: &Option<Vec<DeferralSlot>>,
+    ) -> bool {
+        let (Some(a), Some(b)) = (a, b) else {
+            return false;
+        };
+        if a.len() != b.len() {
+            return false;
+        }
+        let mut narrower = false;
+        for (&(type_a, refined_a), &(type_b, refined_b)) in a.iter().zip(b) {
+            if type_a == type_b {
+                if refined_b && !refined_a {
+                    return false;
+                }
+                narrower |= refined_a && !refined_b;
+            } else if self.nominal_type_conforms(type_a, type_b)
+                && !self.nominal_type_conforms(type_b, type_a)
+            {
+                narrower = true;
+            } else {
+                return false;
+            }
+        }
+        narrower
     }
 
     /// Whether the parameters of `cand` accept `args` by arity, names and
@@ -84,4 +216,11 @@ impl Interpreter {
         }
         self.args_match_multi_candidate_in_scope(args, &nominal, &CallSite::none())
     }
+}
+
+/// Whether `pd` is `*%rest`: a method has an implicit one, and it takes no
+/// positional.
+// Cost: O(1).
+fn is_named_slurpy(pd: &ParamDef) -> bool {
+    (pd.slurpy || pd.double_slurpy) && pd.name.starts_with('%')
 }

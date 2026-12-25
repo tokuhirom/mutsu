@@ -168,7 +168,7 @@ impl Interpreter {
                 "X::IO::Chdir",
                 format!(
                     "Failed to change the working directory to '{}': does not exist",
-                    absolute_target.display()
+                    requested
                 ),
             ));
         }
@@ -177,7 +177,7 @@ impl Interpreter {
                 "X::IO::Chdir",
                 format!(
                     "Failed to change the working directory to '{}': is not a directory",
-                    absolute_target.display()
+                    requested
                 ),
             ));
         }
@@ -186,7 +186,7 @@ impl Interpreter {
                 "X::IO::Chdir",
                 format!(
                     "Failed to change the working directory to '{}': permission denied",
-                    absolute_target.display()
+                    requested
                 ),
             ));
         }

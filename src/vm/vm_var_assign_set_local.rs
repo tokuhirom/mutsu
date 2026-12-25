@@ -1028,7 +1028,16 @@ impl Interpreter {
                 && (code.locals_sym.get(idx as usize).is_some_and(|sym| {
                     code.needs_cell_named_sub.contains(sym)
                         || code.dynamic_declared_sym.contains(sym)
-                }) || code.needs_cell_ref_capture_slots.contains(&idx))
+                }) || (code.needs_cell_ref_capture_slots.contains(&idx)
+                    // A term bound to a value (`given 1 -> \v`) has no container
+                    // for the nested code to capture.
+                    && !(decl_is_bind
+                        && code
+                            .locals
+                            .get(idx as usize)
+                            .is_some_and(|name| {
+                                crate::runtime::term_names::term_spelling(name).is_some()
+                            }))))
                 && !(decl_is_bind
                     && self
                         .locals
@@ -2508,6 +2517,8 @@ impl Interpreter {
                 || crate::vm::vm_run_loop::is_identity_scalar_restore(&self.locals[idx], &v)
             {
                 v
+            } else if name == "_" && crate::vm::vm_run_loop::topic_holds_scalar(&self.locals[idx]) {
+                Self::itemize_scalar_store_value(v)
             } else {
                 Self::itemize_scalar_store(name, v)
             }
@@ -2973,7 +2984,17 @@ impl Interpreter {
         }
         if let Some(source_name) = bind_source {
             let alias_key = runtime::sigilless_alias_key(name);
-            let resolved_source = self.resolve_sigilless_alias_source_name(&source_name);
+            let mut resolved_source = self.resolve_sigilless_alias_source_name(&source_name);
+            if resolved_source != source_name
+                && self.alias_outlives_its_source(
+                    code,
+                    bind_source_slot,
+                    &source_name,
+                    &resolved_source,
+                )
+            {
+                resolved_source.clone_from(&source_name);
+            }
             // The write path walks `__mutsu_sigilless_alias::<name>` hop by hop, so
             // recording the *immediate* source keeps every intermediate name on the
             // path. Pre-resolving straight to the chain's root skips them, and an
@@ -3369,13 +3390,39 @@ impl Interpreter {
                 // aliased the two -- under recursion, a method's `$!t` with
                 // the outer invocant's attribute, which the write-back then
                 // stored into the inner object (#12478).
-                let source_is_frame_local =
-                    crate::vm::vm_local_cell_adoption::bind_source_local_slot(
-                        code,
-                        bind_source_slot,
-                        &resolved_source,
-                    )
-                    .is_some();
+                let source_local = crate::vm::vm_local_cell_adoption::bind_source_local_slot(
+                    code,
+                    bind_source_slot,
+                    &resolved_source,
+                );
+                let source_is_frame_local = source_local.is_some();
+                // A cell found by name can be the one of an enclosing scope's
+                // variable, which the source hides (`my $v; sub g { $v }; {
+                // my $v = 5; my $q := $v }`): its slot holds it.
+                let of_shadowed =
+                    |this: &Self, cell: &crate::gc::Gc<crate::value::ContainerCell>| {
+                        source_local.is_some_and(|slot| {
+                            this.container_of_shadowed_slot(
+                                code,
+                                slot,
+                                &Value::container_ref(cell.clone()),
+                            )
+                        })
+                    };
+                // The source is a variable of an inner scope: the entries under
+                // its name (env, the compunit's store) are the outer one's, and
+                // `flush_local_to_env` mirrors the slot where a reader needs it.
+                let hides_outer = source_local.is_some_and(|slot| {
+                    code.locals_sym.get(slot).is_some_and(|&sym| {
+                        code.local_slots_of(sym)
+                            .iter()
+                            .any(|&other| (other as usize) < slot)
+                    })
+                });
+                let hides_stored = hides_outer
+                    && self
+                        .mainline_lexical_cell(&resolved_source)
+                        .is_some_and(|cell| of_shadowed(self, &cell));
                 let source_cell = crate::vm::vm_local_cell_adoption::bind_source_local_slot(
                     code,
                     bind_source_slot,
@@ -3392,7 +3439,9 @@ impl Interpreter {
                         self.env().get(&resolved_source)
                     };
                     match env_entry.map(Value::view) {
-                        Some(ValueView::ContainerRef(arc)) => Some(arc.clone()),
+                        Some(ValueView::ContainerRef(arc)) if !of_shadowed(self, &arc) => {
+                            Some(arc.clone())
+                        }
                         _ => None,
                     }
                 })
@@ -3402,7 +3451,11 @@ impl Interpreter {
                 // shadow the source in both lookups above; fall back to
                 // the mainline capture store before minting a
                 // disconnected cell.
-                .or_else(|| self.mainline_lexical_cell(&resolved_source));
+                .or_else(|| {
+                    (!hides_stored)
+                        .then(|| self.mainline_lexical_cell(&resolved_source))
+                        .flatten()
+                });
                 // A source that holds a binding cell (`binding_cell_of`, #9237)
                 // is bound through to its container: the new name aliases the
                 // container, not the source's binding, so a later rebind of the
@@ -3566,6 +3619,7 @@ impl Interpreter {
                 //   what the splice reads it as.
                 if !source_keeps_binding_cell
                     && !source_is_attr_home
+                    && !hides_outer
                     && !self.unit_scope_lexical_bind(&resolved_source, &container)
                 {
                     // Update source in env

@@ -2129,6 +2129,8 @@ impl Compiler {
                             Expr::Var(rhs) => self.scalar_var_is_bound_item(rhs),
                             _ => false,
                         },
+                        // A pointy parameter holds the topic as one item.
+                        Expr::Itemize(_) => true,
                         _ => false,
                     };
                     if !rhs_is_itemized_scalar {
@@ -2281,6 +2283,11 @@ impl Compiler {
                         if sigilless_bind_vardecl {
                             self.code.emit(OpCode::MarkSigillessBindSource);
                             self.sigilless_bind_verdicts += 1;
+                        }
+                        // `my $_` is a variable as any other: it holds a list
+                        // as one item, where the topic aliases its source.
+                        if name == "_" && !bind_vardecl && !is_constant {
+                            self.code.emit(OpCode::Itemize);
                         }
                         if our_dup {
                             self.code.emit(OpCode::Dup);
@@ -3010,7 +3017,7 @@ impl Compiler {
                 is_bare_term: _,
             } => {
                 let (pre_stmts, loop_body, post_stmts) =
-                    self.expand_loop_phasers(body, label.as_deref(), false, &[]);
+                    self.expand_loop_phasers(body, label.as_deref(), false, &[], false);
                 for s in &pre_stmts {
                     self.compile_stmt(s);
                 }
@@ -3212,7 +3219,7 @@ impl Compiler {
                 ..
             } if !*repeat => {
                 let (pre_stmts, loop_body, post_stmts) =
-                    self.expand_loop_phasers(body, label.as_deref(), false, &[]);
+                    self.expand_loop_phasers(body, label.as_deref(), false, &[], false);
                 // Compile init statement (if any) before the loop opcode
                 if let Some(init_stmt) = init {
                     self.compile_stmt(init_stmt);

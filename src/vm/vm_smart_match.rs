@@ -92,6 +92,17 @@ pub(crate) fn big_number_match(left: &Value, right: &Value) -> Option<bool> {
     }
 }
 
+/// `Str ~~ Numeric`: whether `text` stands for the number `matcher`
+/// (`"0x10" ~~ 16`, `"" ~~ 0`). A string that is no number matches none.
+// Cost: O(n) to read a number of up to 18 digits, n = bytes of `text`.
+pub(crate) fn text_number_match(text: &str, matcher: &Value) -> bool {
+    let Some(number) = crate::runtime::str_numeric::parse_raku_str_to_numeric(text) else {
+        return false;
+    };
+    pure_smart_match(&number, matcher)
+        .unwrap_or_else(|| crate::vm::vm_comparison_ops::numbers_equal(&number, matcher))
+}
+
 /// `Iterable ~~ Numeric`: `Numeric.ACCEPTS` compares `topic == self`, so a
 /// list, a buffer, a hash, a QuantHash or a Seq smart-matched against a number
 /// numifies through its own `.Numeric` -- the element count of a list, hash,
@@ -123,6 +134,10 @@ pub(crate) fn positional_numeric_smart_match(left: &Value, right: &Value) -> Opt
             if crate::value::value_buf::has_buf_elems(&attributes) =>
         {
             Value::int(crate::value::value_buf::buf_len_or_zero(&attributes) as i64)
+        }
+        // A `Match` is the number its text stands for.
+        ValueView::Instance { .. } if left.is_match_instance() => {
+            return Some(text_number_match(&left.to_string_value(), right));
         }
         // A `Date` is its day count, a `DateTime` the seconds of its Instant.
         ValueView::Instance { attributes, .. } => {
@@ -311,28 +326,11 @@ pub(crate) fn pure_smart_match(left: &Value, right: &Value) -> Option<bool> {
         // String equality
         (ValueView::Str(a), ValueView::Str(b)) => Some(*a == *b),
 
-        // Str ~~ Numeric: numify LHS and compare
-        (ValueView::Str(a), ValueView::Int(b)) => Some(a.trim().parse::<f64>() == Ok(b as f64)),
-        (ValueView::Str(a), ValueView::Num(b)) => {
-            let trimmed = a.trim().replace('\u{2212}', "-");
-            Some(trimmed.parse::<f64>().is_ok_and(|v| {
-                if v.is_nan() && b.is_nan() {
-                    true
-                } else {
-                    v == b
-                }
-            }))
-        }
-        (ValueView::Str(a), ValueView::Rat(n, d)) => {
-            if d != 0 {
-                Some(
-                    a.trim()
-                        .parse::<f64>()
-                        .is_ok_and(|v| v == crate::value::rat_to_f64(n, d)),
-                )
-            } else {
-                Some(false)
-            }
+        // Str ~~ Numeric: the number the string stands for.
+        (ValueView::Str(a), _)
+            if is_numericish_matcher(right) && !matches!(right.view(), ValueView::Mixin(..)) =>
+        {
+            Some(text_number_match(&a, right))
         }
         // A `Str` compares as a string: `30 ~~ "30.0"` is False.
         (ValueView::Int(a), ValueView::Str(b)) => Some(b.as_str() == a.to_string()),
@@ -982,7 +980,10 @@ impl Interpreter {
                 Err(e) => {
                     // Non-existing method or attribute dies; the caller
                     // decides whether that propagates.
-                    err.get_or_insert(e);
+                    err.get_or_insert(crate::builtins::method_table::pair_matcher_hint(
+                        e,
+                        &method_name,
+                    ));
                     return false;
                 }
             }

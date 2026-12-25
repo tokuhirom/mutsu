@@ -2,7 +2,7 @@ use Test;
 
 # What a regex says about its own source (#24201).
 
-plan 41;
+plan 43;
 
 my sub refused($code, $text, $what = $code) {
     my $message = '';
@@ -67,3 +67,9 @@ is worries($prefix ~ 'so m:s/a b/'), 0, 'not under :s';
 is worries($prefix ~ 'my rule r { a b }'), 0, 'not in a rule';
 is worries($prefix ~ 'so /a "b"/; so /a  b/; so /a b+/'), 0, 'not beside a quote, two spaces or a quantifier';
 is worries($prefix ~ 'so /a ~ c b x/'), 0, 'not in a ~ b c';
+
+# An `=` or a `,` that is no metacharacter.
+my $held = 'bc';
+my @parts = <x y>;
+is 'abcd' ~~ /a $held = [bc] d/, 'abcd', 'the = of a spaced alias';
+is '1x,y' ~~ /1 "@parts.join(",")"/, '1x,y', 'quotes inside an interpolated call';

@@ -909,12 +909,12 @@ impl Interpreter {
             let owners = self.types.class_mro(&grammar);
             // `G::item`, or `G::item:sym<x>` for a candidate of a proto.
             for key in self.types.routines().token_defs.keys() {
-                let key = key.resolve();
-                let Some((owner, rule)) = key.rsplit_once("::") else {
+                let Some((owner, rule)) = crate::qualified::split_qualified(*key) else {
                     continue;
                 };
+                let rule = rule.as_str();
                 let rule = rule.split_once(':').map_or(rule, |(rule, _)| rule);
-                if owners.iter().any(|class| class.as_str() == owner)
+                if owners.contains(&owner)
                     && !extra.iter().any(|name| name == rule)
                 {
                     extra.push(rule.to_string());

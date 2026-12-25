@@ -180,7 +180,7 @@ impl Interpreter {
     /// `CALLERS::`, `MY::`, `LEXICAL::` or `UNIT::`, which have their own
     /// builders in [`Self::exec_get_pseudo_stash_op`]).
     // Cost: O(m), m = bytes of the name, plus one env probe.
-    fn named_pseudo_stash_target(&self, name: &str) -> Option<String> {
+    pub(super) fn named_pseudo_stash_target(&self, name: &str) -> Option<String> {
         if Self::caller_stash_depth(name).is_some()
             || Self::caller_lexical_stash_depth(name).is_some()
             || Self::caller_unit_stash_depth(name).is_some()

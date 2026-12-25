@@ -268,7 +268,7 @@ impl Interpreter {
                         if !was_topic_readonly {
                             self.lexicals.unmark_readonly("_");
                         }
-                        self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
+                        self.restore_loop_topic(spec, saved_topic, saved_topic_local, chunk_mode);
                         self.pop_loop_local_scope(code);
                         return Err(e);
                     }
@@ -287,7 +287,7 @@ impl Interpreter {
                         if !was_topic_readonly {
                             self.lexicals.unmark_readonly("_");
                         }
-                        self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
+                        self.restore_loop_topic(spec, saved_topic, saved_topic_local, chunk_mode);
                         self.pop_loop_local_scope(code);
                         return Err(e);
                     }
@@ -487,7 +487,12 @@ impl Interpreter {
                                 self.lexicals.unmark_readonly("_");
                             }
                             self.topic_state.restore_topic_source(saved_topic_source);
-                            self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
+                            self.restore_loop_topic(
+                                spec,
+                                saved_topic,
+                                saved_topic_local,
+                                chunk_mode,
+                            );
                             // Gather suspend: pop (body resumes and re-pushes).
                             self.suspend_loop_local_scope(code, body_start - 1);
                             return Err(e);
@@ -501,7 +506,12 @@ impl Interpreter {
                             if !was_topic_readonly {
                                 self.lexicals.unmark_readonly("_");
                             }
-                            self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
+                            self.restore_loop_topic(
+                                spec,
+                                saved_topic,
+                                saved_topic_local,
+                                chunk_mode,
+                            );
                             self.pop_loop_local_scope(code);
                             return Err(e);
                         }
@@ -528,7 +538,7 @@ impl Interpreter {
             self.lexicals.unmark_readonly("_");
         }
         self.topic_state.restore_topic_source(saved_topic_source);
-        self.restore_loop_topic(saved_topic, saved_topic_local, chunk_mode);
+        self.restore_loop_topic(spec, saved_topic, saved_topic_local, chunk_mode);
         // Defer restoring the named loop param's prior binding to the paired
         // `RestoreForParam` opcode (after the post/LAST phasers), matching
         // `exec_for_loop_body`. Only reached on normal completion / `last` /

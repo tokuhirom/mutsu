@@ -47,8 +47,8 @@ impl Interpreter {
         // The `$` container an operand came in (`$(Buf.new(1))`, `.item`, an
         // attribute stored through `(my $ = $value)`) is no part of its
         // value: `$(Buf.new(1)) eq Buf.new(1)` compares the Blobs (#20924).
-        let left = left.descalarize().clone();
-        let right = right.descalarize().clone();
+        let left = left.into_deref().into_descalarized();
+        let right = right.into_deref().into_descalarized();
         // `eq` and its siblings compare the operands' Str values. A lazy
         // Seq's Str is `...` even when its elements are finite; converting it
         // before the shared binary/junction evaluator keeps that evaluator
@@ -314,6 +314,9 @@ impl Interpreter {
         // final `spaceship_ordering` is their integer order.
         if let (ValueView::Int(a), ValueView::Int(b)) = (left.view(), right.view()) {
             return Ok(runtime::make_order(a.cmp(&b)));
+        }
+        if left.is_container_ref() || right.is_container_ref() {
+            return self.cmp_value(left.into_deref(), right.into_deref());
         }
         // A Range in a `$` variable is the Range.
         if matches!(left.view(), ValueView::Scalar(_))

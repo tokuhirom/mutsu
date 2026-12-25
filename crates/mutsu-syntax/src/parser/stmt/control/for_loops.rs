@@ -270,6 +270,17 @@ fn for_stmt_with_mode(input: &str, mode: crate::ast::ForMode) -> PResult<'_, Stm
     let consumed_block =
         crate::parser::expr::consumed_span(block_input, rest).unwrap_or(block_input);
     let uses_block_magic = consumed_block.contains("&?BLOCK");
+    // A written signature leaves no room for a placeholder.
+    if (param.is_some() || !params.is_empty() || explicit_zero_params)
+        && let Some(err) = crate::parser::stmt::sub::placeholder_overrides_pointy_error(
+            &body,
+            param_def
+                .as_ref()
+                .map_or(params_def.as_slice(), std::slice::from_ref),
+        )
+    {
+        return Err(err);
+    }
     // When no explicit params, collect placeholder variables from the body
     let (param, params) = if param.is_none() && params.is_empty() {
         match placeholder_loop_params(&body) {
