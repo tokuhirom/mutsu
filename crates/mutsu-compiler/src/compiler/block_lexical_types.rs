@@ -216,12 +216,8 @@ impl Compiler {
             Some(Some(id))
                 if id != 0 && matches!(stmt, Stmt::ClassDecl { .. }) && !self.in_role_body =>
             {
-                Some(self.declared_class_storage_name(
-                    &spelled,
-                    self.decl_name_is_prequalified(),
-                    true,
-                    id,
-                ))
+                // `spelled` is a plain name, in a unit package too.
+                Some(self.declared_class_storage_name(&spelled, false, true, id))
             }
             _ => None,
         };
