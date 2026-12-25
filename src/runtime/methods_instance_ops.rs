@@ -2142,13 +2142,6 @@ impl Interpreter {
                 if let Some(answer) = self.any_element_method(&target, method, &args) {
                     return Ok(answer);
                 }
-                if matches!(method, "push" | "append" | "unshift" | "prepend")
-                    && crate::builtins::method_table::inherits_growing_from_any(self, &target, method)
-                {
-                    return Err(super::methods_signature_errors::builtin_method_no_match(
-                        &target, method, &args,
-                    ));
-                }
                 // Rakudo words a `Str` invocant's miss `for string 'abc'`.
                 let text = match target.view() {
                     ValueView::Str(s) => Some(s.to_string()),

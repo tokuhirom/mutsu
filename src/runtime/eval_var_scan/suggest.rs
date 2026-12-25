@@ -11,20 +11,25 @@ impl UndeclaredVars<'_> {
     // Cost: O(d + e + c log c) plus the scoring of `rakudo_suggest::suggest`,
     // d + e as [`Self::all_declared`], c = registered classes.
     pub(super) fn variable_suggestions(&self, sigiled: &str) -> Vec<String> {
+        let declared = self.all_declared();
+        let suggestions =
+            Interpreter::suggest_declared_vars(sigiled, &declared, &self.declared_types);
+        if !suggestions.is_empty() {
+            return suggestions;
+        }
+        // The classes around the code come last: the registry does not say
+        // which of them the code sees.
         let mut types: Vec<String> = self
             .interp
             .types
             .registry()
             .classes
             .keys()
-            // The registry keeps the lexical classes of scopes that ended.
-            .filter(|name| self.interp.env().get(name).is_some())
-            .chain(&self.declared_types)
-            .filter(|name| is_offerable(name))
+            .filter(|name| is_offerable(name) && self.interp.env().get(name).is_some())
             .cloned()
             .collect();
         types.sort();
-        Interpreter::suggest_declared_vars(sigiled, &self.all_declared(), &types)
+        Interpreter::suggest_declared_vars(sigiled, &declared, &types)
     }
 
     /// The names a suggestion may offer: the EVAL'd code's own declarations

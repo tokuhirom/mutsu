@@ -31,7 +31,13 @@ impl Interpreter {
             .unwrap_or("");
         let checked = value.clone().deref_container();
         let fits = if checked.is_nil() {
-            own == "Mu" || own == "Any"
+            // Only `Mu` takes a `Nil`, and a subset of it that says so
+            // (`subset IntOrNil of Any where Int | Nil`).
+            let holds_nil = |name: &str| matches!(name, "Mu" | "Any");
+            holds_nil(&own)
+                || (self.types.is_subset_type_name(&own)
+                    && holds_nil(&self.types.resolve_subset_base_type(&own))
+                    && self.smart_match_values(&checked, &declared))
         } else {
             self.type_matches_value(&format!("{own}{smiley}"), &checked)
         };

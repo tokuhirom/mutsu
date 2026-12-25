@@ -3,7 +3,7 @@ use Test;
 # The value of `is default(...)` is checked against the variable's type while
 # the declaration is compiled (#24095).
 
-plan 34;
+plan 38;
 
 sub refused(Str $code, Str $got, Str $type) {
     throws-like $code, X::Parameter::Default::TypeCheck, $code,
@@ -49,6 +49,10 @@ gives 'my class A { }; my class B is A { }; my A $x is default(B); $x.^name', 'B
 gives '{ my subset E of Int; my E $x is default(4); $x }()', 4;
 gives '{ my class C { }; my C $x is default(C.new); $x.defined }()', True;
 gives 'my Mu $x is default(Nil) = 4; $x = Nil; $x === Nil', True;
+gives 'subset N of Any where Int | Nil; my N %h is default(Nil) = a => 3; %h<b> === Nil', True;
+gives 'subset M of Any where Int | Nil; my M $x is default(Nil) = 3; $x = Nil; $x === Nil', True;
+refused 'subset O of Any where Int | Str; my O $x is default(Nil)', 'Nil', 'O';
+refused 'subset P of Int; my P $x is default(Nil)', 'Nil', 'P';
 gives 'my Pair $x is default(a => 1); $x', (a => 1);
 gives 'my Positional $x is default([1]); $x[0]', 1;
 
