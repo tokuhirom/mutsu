@@ -509,7 +509,7 @@ impl Interpreter {
             objs: &info.objs,
             binds_done: 0,
         };
-        LOOP_KERNEL_ENTRIES.fetch_add(1, Relaxed);
+        LOOP_KERNEL_ENTRIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         // SAFETY: `info.entry` is a finalized loop kernel compiled for this
         // region with exactly these carried slots (`vm_loop_kernel_compile`),
         // whose signature is `extern "C" fn(*mut LoopCtx, *mut u64) -> u32`;
@@ -566,7 +566,7 @@ impl Interpreter {
         }
         self.nqp_deferred_writeback(code, &info.objs, &buf)?;
         if status != 0 {
-            LOOP_KERNEL_BAILS.fetch_add(1, Relaxed);
+            LOOP_KERNEL_BAILS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             // An `nqp::create` object is the bailed iteration's starting
             // state too: the last completed iteration's (ADR-9291 K3).
             if iterations > 0 && !info.objs.nqp_virts.is_empty() {
