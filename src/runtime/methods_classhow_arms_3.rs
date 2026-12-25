@@ -116,7 +116,7 @@ impl Interpreter {
                 )));
             }
             let type_name = match role_arg.view() {
-                ValueView::Package(name) => name.resolve(),
+                ValueView::Package(name) => self.types.role_group_name(name.as_str()),
                 ValueView::Str(name) => name.to_string(),
                 ValueView::Instance { class_name, .. } => class_name.resolve(),
                 _ => role_arg.to_string_value(),

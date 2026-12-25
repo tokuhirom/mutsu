@@ -166,7 +166,7 @@ impl Interpreter {
         eager: bool,
     ) -> Option<crate::opcode::kernel_slot::KernelInfo> {
         use std::sync::atomic::Ordering::Relaxed;
-        if !kernels_enabled() {
+        if !kernels_enabled() || crate::opcode::frame_needs::full_frames() {
             return None;
         }
         let slot = &cf.code.jit.kernel;
