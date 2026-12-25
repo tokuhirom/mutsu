@@ -301,7 +301,7 @@ pub(crate) fn type_check_binding_typed_error(
         crate::value::expected_type_object(expected),
     );
     attrs.insert("got".to_string(), val.clone());
-    attrs.insert("operation".to_string(), Value::str("bind".to_string()));
+    attrs.insert("operation".to_string(), Value::str("binding".to_string()));
     attrs.insert("message".to_string(), Value::str(msg));
     RuntimeError::typed("X::TypeCheck::Binding", attrs)
 }
