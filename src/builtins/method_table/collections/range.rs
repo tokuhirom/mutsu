@@ -114,6 +114,9 @@ pub(crate) fn excludes_max(target: &Value, _args: &[Value]) -> Option<Result<Val
 /// (`*`, `Inf`) answered as an infinity.
 // Cost: O(1).
 pub(crate) fn bounds(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    if let Some((start, end)) = target.range_written_ends() {
+        return Some(Ok(Value::array(vec![start.clone(), end.clone()])));
+    }
     match target.view() {
         ValueView::Range(a, b)
         | ValueView::RangeExcl(a, b)
@@ -490,6 +493,9 @@ pub(crate) fn elems(target: &Value, _args: &[Value]) -> Option<Result<Value, Run
 /// `Range.min`: the lower endpoint as written (`-Inf` for an open start).
 // Cost: O(1).
 pub(crate) fn min(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    if let Some((start, _)) = target.range_written_ends() {
+        return Some(Ok(start.clone()));
+    }
     match target.view() {
         ValueView::Range(a, _)
         | ValueView::RangeExcl(a, _)
@@ -513,6 +519,9 @@ pub(crate) fn min(target: &Value, _args: &[Value]) -> Option<Result<Value, Runti
 /// `Range.max`: the upper endpoint as written (`Inf` for an open end).
 // Cost: O(1).
 pub(crate) fn max(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    if let Some((_, end)) = target.range_written_ends() {
+        return Some(Ok(end.clone()));
+    }
     match target.view() {
         ValueView::Range(_, b)
         | ValueView::RangeExcl(_, b)

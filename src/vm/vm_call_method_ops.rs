@@ -193,6 +193,7 @@ impl Interpreter {
                 // and $.a, since the latter will itemize" for the DEFAULT,
                 // read-only accessor).
                 let out = if attr.as_ref().is_some_and(|a| a.is_rw) {
+                    out.note_read_empty();
                     out
                 } else {
                     Self::accessor_read_value('$', out)

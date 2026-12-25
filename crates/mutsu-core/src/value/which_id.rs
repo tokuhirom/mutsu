@@ -207,11 +207,14 @@ impl WhichId {
 
 impl WhichId {
     /// Note that a program made this container exist: it was given to a
-    /// constructor or assigned to. Rakudo makes the container of an `@` or `%`
+    /// constructor, assigned to, read by an accessor or emptied. Rakudo makes the container of an `@` or `%`
     /// attribute on its first use, and a `clone` shares one that exists
     /// (`InstanceAttrs::to_clone_map`, #24045).
     // Cost: O(1).
     pub fn note_vivified(&self) {
+        if self.is_vivified() {
+            return;
+        }
         let _ = self
             .0
             .compare_exchange(0, VIVIFIED, Ordering::Relaxed, Ordering::Relaxed);

@@ -52,7 +52,7 @@ impl Interpreter {
         name: &str,
         value: Value,
     ) -> Result<Value, RuntimeError> {
-        if crate::value::attr_twigil_sigil(name).is_some_and(|sigil| sigil != '$') {
+        if crate::value::attr_twigil_sigil(name) == Some('&') {
             return Ok(value);
         }
         self.attributive_param_value(name, value)

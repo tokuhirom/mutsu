@@ -1280,6 +1280,18 @@ fn raku_value_node(v: &Value) -> String {
             excl_start,
             excl_end,
         } => {
+            let plain = (start, end);
+            let (start, end) = match v.range_written_ends() {
+                Some((start, end)) => (start, end),
+                None => (start.as_ref(), end.as_ref()),
+            };
+            // `0 ..^ <3>` is shown as the `^3` it equals.
+            if excl_end
+                && !excl_start
+                && let (Some(0), Some(n)) = (plain.0.as_int(), plain.1.as_int())
+            {
+                return format!("^{n}");
+            }
             let start_repr = match start.view() {
                 ValueView::Whatever | ValueView::HyperWhatever => "-Inf".to_string(),
                 _ => raku_value(start),

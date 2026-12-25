@@ -255,6 +255,17 @@ impl Value {
         }
     }
 
+    /// [`Self::note_vivified`] for an empty Array or Hash that an accessor
+    /// hands out. One with elements exists already.
+    // Cost: O(1).
+    pub fn note_read_empty(&self) {
+        match self.view() {
+            ValueView::Array(data, _) if data.items().is_empty() => data.which_id.note_vivified(),
+            ValueView::Hash(data) if data.is_empty() => data.which_id.note_vivified(),
+            _ => {}
+        }
+    }
+
     /// Whether a program made this Array or Hash exist
     /// ([`crate::value::which_id::WhichId::is_vivified`]).
     // Cost: O(1).

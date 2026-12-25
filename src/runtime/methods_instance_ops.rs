@@ -1266,6 +1266,7 @@ impl Interpreter {
                             // UNLESS the accessor is `is rw`, which hands back
                             // the writable Scalar itself, item-ness included.
                             let val = if attr.is_rw {
+                                val.note_read_empty();
                                 val
                             } else {
                                 Self::accessor_read_value(attr.sigil, val)
