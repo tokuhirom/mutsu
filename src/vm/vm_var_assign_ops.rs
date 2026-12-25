@@ -1,6 +1,7 @@
 use super::*;
 use crate::symbol::Symbol;
 use crate::value::ValueMap;
+use crate::value::container_lock::ContainerStructGuard;
 
 /// The tag of the `Pair` [`crate::vm::vm_var_assign_ops::bind_index_marker`] builds. Only the
 /// marker helpers below may name it.
@@ -1348,7 +1349,13 @@ fn array_inplace_reassign_inner(
     inherit_meta: bool,
 ) -> Value {
     let new_ptr = crate::gc::Gc::as_ptr(new_gc) as usize;
+    // Another thread may be restructuring either node (ADR-0068): the source
+    // is copied under its stripe, then the target is read and refilled under
+    // its own. A caller that already holds a guard over the target keeps it.
+    let source = ContainerStructGuard::acquire(new_ptr);
     let mut new_data = (**new_gc).clone();
+    drop(source);
+    let target = ContainerStructGuard::acquire(crate::gc::Gc::as_ptr(old_gc) as usize);
     if inherit_meta {
         new_data.value_type = new_data.value_type.or_else(|| old_gc.value_type.clone());
         new_data.key_type = new_data.key_type.or_else(|| old_gc.key_type.clone());
@@ -1393,6 +1400,7 @@ fn array_inplace_reassign_inner(
     // SAFETY: single audited aliased in-place write; `new_data` is a fresh
     // clone and no borrow into `old_gc`'s contents is live across the write.
     let old_data = unsafe { std::mem::replace(crate::value::gc_contents_mut(old_gc), new_data) };
+    drop(target);
     // A live `for` loop over this node keeps the elements it started with,
     // as rakudo's iterator keeps the storage the assignment replaced (#22125).
     // So does an unread `@a.map(...)` or `@a.kv` (#23156, #23201).
@@ -1557,7 +1565,11 @@ fn hash_inplace_reassign_inner(
     inherit_meta: bool,
 ) -> Value {
     let new_ptr = crate::gc::Gc::as_ptr(new_gc) as usize;
+    // As for arrays.
+    let source = ContainerStructGuard::acquire(new_ptr);
     let mut new_data = (**new_gc).clone();
+    drop(source);
+    let target = ContainerStructGuard::acquire(crate::gc::Gc::as_ptr(old_gc) as usize);
     if inherit_meta {
         new_data.value_type = new_data.value_type.or_else(|| old_gc.value_type.clone());
         new_data.key_type = new_data.key_type.or_else(|| old_gc.key_type.clone());
@@ -1596,9 +1608,9 @@ fn hash_inplace_reassign_inner(
     new_data.which_id.inherit(&old_gc.which_id);
     new_data.composition = old_gc.composition.copy_for_clone();
     // SAFETY: as above — single audited aliased in-place write.
-    unsafe {
-        *crate::value::gc_contents_mut(old_gc) = new_data;
-    }
+    let old_data = unsafe { std::mem::replace(crate::value::gc_contents_mut(old_gc), new_data) };
+    drop(target);
+    drop(old_data);
     Value::hash_with_data(old_gc.clone())
 }
 
