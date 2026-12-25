@@ -11,7 +11,7 @@ backtrace are the repository's.
 `check-package-size.sh` measures archives of this copy and `publish-crates.sh`
 uploads them, so what is measured is what is published.
 
-Usage: scripts/stage-packages.py DEST | --self-test
+Usage: scripts/stage-packages DEST | --self-test
 """
 from __future__ import annotations
 

@@ -55,7 +55,7 @@ categories = ["compilers", "development-tools"]
 # `make check-package-size` keeps the archive under the crates.io limit. Files
 # only `cargo test` compiles stay out too; the same check refuses a pattern here
 # that catches a file a normal build needs. The archive is made from a copy
-# whose `//` comments are stripped (`scripts/stage-packages.py`).
+# whose `//` comments are stripped (`scripts/stage-packages`).
 include = [
     "/src/**/*",
     "!/src/**/tests.rs",

@@ -12,7 +12,7 @@
 #   under `#[cfg(test)]`: the published crate would not build, and only a
 #   release packages with verification.
 #
-# The archives are made from the copy `stage-packages.py` writes, as
+# The archives are made from the copy `stage-packages` writes, as
 # `publish-crates.sh` makes them: `mutsu` ships without its `//` comments.
 #
 # `cargo package --no-verify` only lists and compresses; it builds nothing
@@ -146,7 +146,7 @@ packages=$(cargo metadata --format-version 1 --no-deps \
 
 staged=$(mktemp -d)
 trap 'rm -rf "$staged"' EXIT
-scripts/stage-packages.py "$staged"
+scripts/stage-packages "$staged"
 
 args=()
 for c in "${crates[@]}"; do
@@ -165,7 +165,7 @@ for c in "${crates[@]}"; do
     missed=$(comm -13 <(tar tzf "$file" | cut -d/ -f2- | LC_ALL=C sort) \
         <(cargo package --list --allow-dirty -p "$c" | grep -vxF .cargo_vcs_info.json | LC_ALL=C sort))
     if [ -n "$missed" ]; then
-        echo "check-package-size: scripts/stage-packages.py leaves files of $c out:" >&2
+        echo "check-package-size: scripts/stage-packages leaves files of $c out:" >&2
         echo "$missed" >&2
         exit 1
     fi

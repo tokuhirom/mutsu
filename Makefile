@@ -258,7 +258,7 @@ check-integration-tests:
 check-package-size:
 	scripts/check-build-features.sh --self-test
 	scripts/check-build-features.sh
-	scripts/stage-packages.py --self-test
+	scripts/stage-packages --self-test
 	scripts/check-package-size.sh --self-test
 	scripts/check-package-size.sh
 
