@@ -514,7 +514,10 @@ impl Interpreter {
                 &name, &arc, &written,
             );
             self.flush_local_to_env(code, idx);
-            self.stack.push(written);
+            self.stack
+                .push(crate::vm::vm_var_assign_ops::stored_aggregate(
+                    &arc, written,
+                ));
             return Ok(());
         }
         // Container identity + Raku `=` copy semantics, mirroring the

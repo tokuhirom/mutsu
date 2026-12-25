@@ -1591,7 +1591,9 @@ impl Interpreter {
                     // own). Internal/anonymous names (`@__ANON_ARRAY__`,
                     // `@__mutsu_*`) are excluded: they are fresh per use and
                     // must not inherit a stale slot's type.
-                    let old = self.get_env_with_main_alias(&name).unwrap_or(Value::NIL);
+                    let old = self.get_env_with_main_alias(&name);
+                    val = self.decay_nil_elements_for_store_into(&name, old.as_ref(), val)?;
+                    let old = old.unwrap_or(Value::NIL);
                     val = self.array_container_writethrough_value(None, &name, val, &old)?;
                 }
                 // `@!a = @e` / `%!h = %e` has copy semantics: the attribute gets
