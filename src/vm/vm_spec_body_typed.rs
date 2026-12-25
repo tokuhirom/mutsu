@@ -96,6 +96,12 @@ fn scalar_decl_type(body: &CompiledCode, sc: &TypedScope<'_>, slot: u32) -> Opti
     if !sc.typed.contains(&slot) || sc.arrays.contains(&slot) {
         return None;
     }
+    decl_type_constant(body, slot)
+}
+
+/// The type constant the declaration of local `slot` checks its value with.
+// Cost: O(n), n = body ops.
+fn decl_type_constant(body: &CompiledCode, slot: u32) -> Option<u32> {
     body.ops.windows(2).find_map(|w| match w {
         [
             OpCode::TypeCheck(tc, Some(_), true, false, false),
@@ -107,6 +113,17 @@ fn scalar_decl_type(body: &CompiledCode, sc: &TypedScope<'_>, slot: u32) -> Opti
         ] if *s == slot => Some(*tc),
         _ => None,
     })
+}
+
+/// The type constant of the body's scalar in local `slot`: `Some(None)` when
+/// it is not one of the `typed` ones, `None` when it is and its declaration
+/// does not say.
+// Cost: O(n), n = body ops.
+pub(super) fn scalar_type_of(body: &CompiledCode, typed: &[u32], slot: u32) -> Option<Option<u32>> {
+    if !typed.contains(&slot) {
+        return Some(None);
+    }
+    decl_type_constant(body, slot).map(Some)
 }
 
 /// Whether the `SetVarTypeHoisted` of `name_idx` at `at` hoists a `my T $x`
