@@ -49,6 +49,8 @@ mod eval_type_scans;
 mod eval_var_scan;
 mod static_default_check;
 mod undeclared_attributes;
+mod objectless_self;
+mod unresolved_packages;
 mod undeclared_decl_type;
 pub(crate) mod regex_traits;
 pub(crate) mod unknown_traits;

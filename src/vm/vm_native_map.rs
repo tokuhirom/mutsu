@@ -63,6 +63,7 @@ impl Interpreter {
         target: &Value,
         args: &[Value],
         range: std::ops::Range<usize>,
+        stop_at_proxy: bool,
     ) -> Option<NativeRwMapOutcome> {
         // Exactly one positional Sub argument.
         if args.len() != 1 {
@@ -174,8 +175,14 @@ impl Interpreter {
                 Ok(v) => v,
                 Err(e) => return Some(Err(e)),
             };
+            let pushed = result.len();
             crate::runtime::resolution_map_grep::push_map_value(&mut result, value);
             i += arity;
+            // The pull reads the `Proxy` before the block runs again.
+            if stop_at_proxy && result[pushed..].iter().any(Value::holds_proxy) {
+                source_after.truncate(i);
+                break;
+            }
         }
 
         // The caller publishes `source_after` into the source container in

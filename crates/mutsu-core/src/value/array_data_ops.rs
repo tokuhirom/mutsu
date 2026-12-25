@@ -7,14 +7,15 @@ impl ArrayData {
     /// The value a missing slot is filled with when the array grows past its
     /// end: the `is default(...)` value, else a native element type's zero,
     /// else the declared element type object (`Any` when untyped).
-    // Cost: O(1).
+    // Cost: O(t), t = length of the element type's name.
     pub fn hole_value(&self) -> Value {
         if let Some(d) = self.default.as_ref() {
             return (**d).clone();
         }
         let ty = self.value_type.as_deref().unwrap_or("Any");
-        crate::native_values::native_zero_value(ty)
-            .unwrap_or_else(|| Value::Package(crate::symbol::Symbol::intern(ty)))
+        crate::native_values::native_zero_value(ty).unwrap_or_else(|| {
+            super::missing_param::hole_type_object(self.declared_type.as_deref(), ty)
+        })
     }
 
     /// The live elements as a slice (what `Vec::as_slice` answered before

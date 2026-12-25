@@ -241,7 +241,9 @@ pub fn double_quoted_string(input: &str) -> PResult<'_, Expr> {
         if has_malformed_angle_interpolation(rest) {
             return Err(PError::expected("closing '>' in interpolated index"));
         }
-        if let Some(r) = interpolate_var(rest, &mut parts, &mut current)? {
+        if let Some(r) =
+            interpolate_var(rest, &mut parts, &mut current).map_err(|e| e.or_at(rest))?
+        {
             rest = r;
             continue;
         }
@@ -374,27 +376,6 @@ pub fn double_quoted_string(input: &str) -> PResult<'_, Expr> {
                 Some(&rest[rest.len()..]),
             ));
         }
-        // A `$` that reached here did not introduce a variable or `${...}`/
-        // `{...}` interpolation, so it is a non-variable dollar and must be
-        // backslashed (Raku: "Non-variable $ must be backslashed"). A `$`
-        // immediately followed by another sigil (`$@arr`, `$$aref`, `$%hash`,
-        // `$&code`) is a contextualizer prefix on the following sigil-variable,
-        // not a bare dollar — leave it so the sigil-variable interpolates on
-        // the next iteration.
-        // `"$::('a')"`: a symbolic variable lookup interpolates (#22962).
-        if rest.starts_with("$::(")
-            && let Ok((after, expr)) = crate::parser::primary::primary(rest)
-        {
-            if !current.is_empty() {
-                parts.push(Expr::Literal(literal_str(std::mem::take(&mut current))));
-            }
-            parts.push(expr);
-            rest = after;
-            continue;
-        }
-        if rest.starts_with('$') && !rest[1..].starts_with(['$', '@', '%', '&']) {
-            return Err(non_variable_dollar_perror());
-        }
         let ch = rest.chars().next().unwrap();
         current.push(ch);
         rest = &rest[ch.len_utf8()..];
@@ -485,7 +466,9 @@ pub fn smart_double_quoted_string(input: &str) -> PResult<'_, Expr> {
         if has_malformed_angle_interpolation(rest) {
             return Err(PError::expected("closing '>' in interpolated index"));
         }
-        if let Some(r) = interpolate_var(rest, &mut parts, &mut current)? {
+        if let Some(r) =
+            interpolate_var(rest, &mut parts, &mut current).map_err(|e| e.or_at(rest))?
+        {
             rest = r;
             continue;
         }

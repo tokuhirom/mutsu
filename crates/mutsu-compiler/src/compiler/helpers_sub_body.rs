@@ -1033,17 +1033,11 @@ impl Compiler {
     // ast-walkers: allow -- it follows only the tail position, not a subtree.
     pub(super) fn rw_tail_shape_is_container(&self, expr: &Expr) -> bool {
         if self.rw_tail_block {
-            // Only a single-element subscript: a slice / range / closure index
-            // (`{ @a[$s .. 2] }`, `{ @a[-> $n { ... }] }`) is evaluated as a
-            // value so its exceptions are raised where raku raises them.
             return match expr {
                 // A readonly parameter (`-> $y { $y }`) is a value, not a
                 // container to hand out: read it plainly.
                 Expr::Var(name) => !self.block_value_params.contains(name.as_str()),
-                Expr::Index { index, .. } => matches!(
-                    index.peel_parens(),
-                    Expr::Var(_) | Expr::Literal(_) | Expr::BareWord(_)
-                ),
+                Expr::Index { .. } => true,
                 // `{ %cache{$k} //= compute() }`: the element it assigned to.
                 Expr::CompoundAssign { target, .. } => match target.peel_parens() {
                     Expr::Var(name) => {

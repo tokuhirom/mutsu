@@ -376,7 +376,7 @@ impl Compiler {
             (params, param_defs)
         };
         // Validate for placeholder conflicts
-        if let Some(err_val) = self.check_placeholder_conflicts(params, body, None) {
+        if let Some(err_val) = self.check_placeholder_conflicts(params, body) {
             let idx = self.code.add_constant(err_val);
             self.code.emit(OpCode::LoadConst(idx));
             self.code.emit(OpCode::Die {

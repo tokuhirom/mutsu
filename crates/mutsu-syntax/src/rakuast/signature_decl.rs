@@ -163,29 +163,42 @@ fn view_group(
                 .ok_or_else(|| unsupported("signature declaration group index"))?,
             is_binding,
         )?,
-        SignatureGroup::Group(members) => {
+        SignatureGroup::Group(members)
+        | SignatureGroup::Array(members)
+        | SignatureGroup::Destructured(_, members) => {
             let parameters = members
                 .iter()
                 .map(|member| view_group(names, member, vars, is_binding, depth + 1))
                 .collect::<Result<Vec<_>, _>>()?;
-            RakuAstNode {
-                origin: Default::default(),
-                class: RakuAstClass::Parameter,
-                fields: vec![
-                    leaf_field(Some("optional"), Item::truth(false)),
-                    node_field(
-                        Some("sub-signature"),
-                        RakuAstNode {
-                            origin: Default::default(),
-                            class: RakuAstClass::Signature,
-                            fields: vec![RakuAstField {
-                                name: Some("parameters"),
-                                value: RakuAstFieldValue::List(parameters),
-                            }],
-                        },
-                    ),
-                ],
+            let mut signature = vec![RakuAstField {
+                name: Some("parameters"),
+                value: RakuAstFieldValue::List(parameters),
+            }];
+            if matches!(item, SignatureGroup::Array(_)) {
+                signature.push(leaf_field(Some("is-array"), Item::truth(true)));
             }
+            let mut node = match item {
+                SignatureGroup::Destructured(index, _) => parameter(
+                    names,
+                    vars.get(*index)
+                        .ok_or_else(|| unsupported("signature declaration group index"))?,
+                    is_binding,
+                )?,
+                _ => RakuAstNode {
+                    origin: Default::default(),
+                    class: RakuAstClass::Parameter,
+                    fields: vec![leaf_field(Some("optional"), Item::truth(false))],
+                },
+            };
+            node.fields.push(node_field(
+                Some("sub-signature"),
+                RakuAstNode {
+                    origin: Default::default(),
+                    class: RakuAstClass::Signature,
+                    fields: signature,
+                },
+            ));
+            node
         }
     };
     Ok(Item::rakuast(Box::new(node)))
@@ -329,7 +342,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, Parse
     }
     let has_nested_group = shape
         .iter()
-        .any(|item| matches!(item, SignatureGroup::Group(_)));
+        .any(|item| !matches!(item, SignatureGroup::Var(_)));
     let scope = node
         .fields
         .iter()
@@ -401,6 +414,13 @@ fn lower_group_parameter(
         {
             return Err(super::lower::unsupported(param));
         }
+        // `$b ($c, $d)` declares its own target too, ahead of the others.
+        let own = if named_child(param, "target").is_ok() {
+            vars.push(lower_parameter(names, param)?);
+            Some(vars.len() - 1)
+        } else {
+            None
+        };
         let mut members = Vec::new();
         for value in list_field(sub_signature, "parameters")? {
             let ItemView::RakuAst(member) = value.view() else {
@@ -408,7 +428,13 @@ fn lower_group_parameter(
             };
             members.push(lower_group_parameter(names, member, vars, depth + 1)?);
         }
-        return Ok(SignatureGroup::Group(members));
+        return Ok(match own {
+            Some(index) => SignatureGroup::Destructured(index, members),
+            None if super::lower::bool_field(sub_signature, "is-array").unwrap_or(false) => {
+                SignatureGroup::Array(members)
+            }
+            None => SignatureGroup::Group(members),
+        });
     }
     let index = vars.len();
     vars.push(lower_parameter(names, param)?);
@@ -429,7 +455,8 @@ fn lower_parameter(names: &NameScope, param: &RakuAstNode) -> Result<SignatureVa
     let mut slurpy = false;
     for field in &param.fields {
         match field.name {
-            Some("target") | Some("default-rw") => {}
+            // The sub-signature is the group's (`lower_group_parameter`).
+            Some("target") | Some("default-rw") | Some("sub-signature") => {}
             Some("optional") => {
                 var.is_optional = super::lower::bool_field(param, "optional")?;
             }

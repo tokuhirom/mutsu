@@ -135,10 +135,14 @@ impl Interpreter {
             };
             let max_matches = Some(needed - (out.produced.len() - produced_base));
             plan.chunk_open = !chain.exhausted();
+            let produced = out.produced.len();
             let last =
                 self.pull_chunk_step(func, fatal, mode, plan, items, pos, end, max_matches, out);
             plan.chunk_open = false;
             follow_detached(live.as_ref(), items, mode);
+            if last.is_ok() {
+                self.fetch_produced_proxies(out, produced)?;
+            }
             if last? {
                 return Ok(true);
             }

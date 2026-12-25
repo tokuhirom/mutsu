@@ -293,6 +293,7 @@ impl Interpreter {
         self.reify_map_grep_seq_args(&values)?;
         let mut values = values;
         for value in &mut values {
+            self.read_hyper_seq(value, crate::value::HyperRead::Cache)?;
             if kind.renders_gist()
                 && let Some(head) = self.gist_prefix(value)?
             {
