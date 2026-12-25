@@ -52,9 +52,15 @@ impl Interpreter {
             && !super::resolution_map_grep::block_keeps_outer_topic(data)
             && !site_decided;
         let index =
-            crate::map_grep_plan_data::shared_plan_index(kind, lexically_in_routine, per_element);
+            crate::map_grep_plan_data::shared_plan_index(
+                kind,
+                lexically_in_routine,
+                per_element,
+                slot.pair_values_copied,
+            );
+        let copied = slot.pair_values_copied;
         let plan = cc.shared_inline_plans.get_or_build(index, || {
-            let mut plan = self.build_inline_loop_plan(data, kind, 0, lexically_in_routine);
+            let mut plan = self.build_inline_loop_plan(data, kind, 0, lexically_in_routine, copied);
             plan.shared_code = Arc::as_ptr(cc) as usize;
             plan.topic_per_element = per_element;
             Arc::new(plan)
@@ -93,7 +99,12 @@ impl Interpreter {
         let keeps_outer_topic = super::resolution_map_grep::block_keeps_outer_topic(data);
         let per_element = slot.immutable_source && !keeps_outer_topic && !site_decided;
         let index =
-            crate::map_grep_plan_data::shared_plan_index(kind, lexically_in_routine, per_element);
+            crate::map_grep_plan_data::shared_plan_index(
+                kind,
+                lexically_in_routine,
+                per_element,
+                slot.pair_values_copied,
+            );
         let hit = cc.shape_inline_plans.find(|key| {
             key.index == index
                 && key.authoritative == data.authoritative_captures
@@ -108,7 +119,13 @@ impl Interpreter {
             }
             None => {
                 let shape = data.env.capture_shape()?;
-                let mut plan = self.build_inline_loop_plan(data, kind, 0, lexically_in_routine);
+                let mut plan = self.build_inline_loop_plan(
+                    data,
+                    kind,
+                    0,
+                    lexically_in_routine,
+                    slot.pair_values_copied,
+                );
                 plan.topic_per_element = per_element;
                 let plan = Arc::new(plan);
                 let key = crate::map_grep_plan_data::ShapePlanKey {
@@ -137,7 +154,13 @@ impl Interpreter {
         lexically_in_routine: bool,
         plan: &InlineLoopPlan,
     ) {
-        let fresh = self.build_inline_loop_plan(data, kind, 0, lexically_in_routine);
+        let fresh = self.build_inline_loop_plan(
+            data,
+            kind,
+            0,
+            lexically_in_routine,
+            plan.pair_values_copied,
+        );
         // Compared as a set: a plan lists its captures in the env's
         // iteration order, which two captures of one shape need not share
         // (#22931), and each capture is installed and restored on its own.
