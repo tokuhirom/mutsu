@@ -1006,7 +1006,11 @@ impl Interpreter {
         args: Vec<Value>,
         compiled_fns: Option<&CompiledFns>,
     ) -> Result<Value, RuntimeError> {
-        self.vm_call_on_value_at(target, args, compiled_fns, TopicArgSite::default())
+        let site = TopicArgSite {
+            bare_slurpy: std::mem::take(&mut self.dispatch.value_call_bare_args),
+            ..TopicArgSite::default()
+        };
+        self.vm_call_on_value_at(target, args, compiled_fns, site)
     }
 
     /// [`Self::vm_call_on_value`] from a value-call site that knows what its
@@ -1067,7 +1071,7 @@ impl Interpreter {
                 .contains_key_sym(crate::symbol::well_known::multi_dispatch_candidates())
             && self.has_wrap_chain(data)
         {
-            return self.call_sub_value(target, args);
+            return self.with_bare_call(site.bare_slurpy, |vm| vm.call_sub_value(target, args));
         }
         if let Some(data) = target.as_sub()
             && data
@@ -1125,7 +1129,7 @@ impl Interpreter {
                     return Err(e);
                 }
             }
-            return self.call_sub_value(target, args);
+            return self.with_bare_call(site.bare_slurpy, |vm| vm.call_sub_value(target, args));
         }
 
         // A WalkList is invoked (`$x.WALK(...)()`) by calling each candidate on
@@ -1146,7 +1150,7 @@ impl Interpreter {
         if let Some(data) = target.as_sub()
             && self.has_wrap_chain(data)
         {
-            return self.call_sub_value(target, args);
+            return self.with_bare_call(site.bare_slurpy, |vm| vm.call_sub_value(target, args));
         }
 
         // Multi-method dispatcher Sub (`^find_method`/`.can` on a multi):

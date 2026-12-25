@@ -242,6 +242,7 @@ impl Compiler {
     /// `ContainerRef` past the consumers that only decontainerize at the scalar
     /// chokepoints.
     pub(super) fn return_rw_container_name(&self, arg: &Expr) -> Option<String> {
+        let arg = arg.peel_parens();
         if let Some(name) = Self::scalar_container_alias_name(arg)
             && (Self::is_plain_lexical_name(name)
                 || Self::is_minted_anon_state_name(name)
@@ -1139,7 +1140,9 @@ impl Compiler {
             let name_idx = self.code.add_constant(Value::str(tmp));
             self.code
                 .emit(OpCode::wrap_var_ref(name_idx, crate::opcode::NOT_A_LOCAL));
-        } else if is_call_arg && self.is_readonly_param_operand(arg) {
+        } else if is_call_arg && self.is_readonly_param_operand(arg)
+            || !is_bind_target && self.reads_scalar_constant(arg)
+        {
             // A readonly `$` parameter is a value, not a container: tagging it
             // would let an `is rw` parameter bind it and write into this frame
             // (#13782). Untagged, the binder refuses it with

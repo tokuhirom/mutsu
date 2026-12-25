@@ -476,13 +476,16 @@ impl Interpreter {
             mode,
             // An immutable `List`, and the `.values` Seq of a `Map` or a
             // bare-valued hash (#19839), hold values rather than containers.
-            plan: crate::runtime::map_grep_plan::MapGrepPlanSlot::for_source(
-                bare_values_source
-                    || matches!(
-                        target.view(),
-                        ValueView::Array(_, crate::value::ArrayKind::List)
-                    ),
-            ),
+            plan: crate::runtime::map_grep_plan::MapGrepPlanSlot {
+                range_source: target.is_range(),
+                ..crate::runtime::map_grep_plan::MapGrepPlanSlot::for_source(
+                    bare_values_source
+                        || matches!(
+                            target.view(),
+                            ValueView::Array(_, crate::value::ArrayKind::List)
+                        ),
+                )
+            },
         }))
     }
     /// Dispatch "min" and "max" methods.

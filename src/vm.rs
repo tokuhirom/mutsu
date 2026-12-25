@@ -997,7 +997,7 @@ pub(crate) use vm_closure_light_def_bind::LightDefParam;
 pub(crate) use vm_scalar_incdec::IncDec;
 pub(crate) use vm_scalar_param_bind::ScalarParamBind;
 mod vm_decl_hash_key_type;
-mod vm_item_arg_container;
+pub(crate) mod vm_item_arg_container;
 mod vm_var_ops;
 mod vm_var_trait_ops;
 mod vm_var_type_ops;

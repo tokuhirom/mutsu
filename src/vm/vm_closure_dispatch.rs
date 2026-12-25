@@ -193,7 +193,26 @@ impl Interpreter {
         args: Vec<Value>,
         compiled_fns: &CompiledFns,
     ) -> Result<Value, RuntimeError> {
-        self.call_compiled_closure_at(data, cc, args, compiled_fns, TopicArgSite::default())
+        let site = TopicArgSite {
+            bare_slurpy: std::mem::take(&mut self.dispatch.value_call_bare_args),
+            ..TopicArgSite::default()
+        };
+        self.call_compiled_closure_at(data, cc, args, compiled_fns, site)
+    }
+
+    /// Run `call`, a call of a code object, telling it which of its arguments
+    /// are values without a container.
+    // Cost: the call's.
+    pub(crate) fn with_bare_call<R>(
+        &mut self,
+        bare: crate::opcode::BareArgs,
+        call: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        self.dispatch.call_site_bare_args = bare;
+        self.dispatch.value_call_bare_args = bare;
+        let result = call(self);
+        self.dispatch.value_call_bare_args = crate::opcode::BareArgs::NONE;
+        result
     }
 
     /// [`Self::call_compiled_closure`] from a value-call site that knows what
@@ -206,6 +225,7 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
         site: TopicArgSite,
     ) -> Result<Value, RuntimeError> {
+        self.dispatch.value_call_bare_args = crate::opcode::BareArgs::NONE;
         if site.written_call {
             refuse_named_for_topic_block(data, cc, &args)?;
         }
