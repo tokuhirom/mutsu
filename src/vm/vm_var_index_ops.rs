@@ -48,6 +48,32 @@ impl Interpreter {
         Some(Value::array(keys.iter().map(value_of).collect()))
     }
 
+    /// The position that the code object on top of the stack answers for the
+    /// array under it (`@a[*-1]`, `@a[-> $n { ... }]`), in its place. The code
+    /// runs once, and what it throws, or a Failure it returns, propagates. A
+    /// position no array has leaves the code for the read that refuses it.
+    // Cost: O(1) plus one call of the code object, when there is one.
+    fn array_position_on_top(&mut self) -> Result<(), RuntimeError> {
+        let [.., target, index] = self.stack.as_slice() else {
+            return Ok(());
+        };
+        let ValueView::Sub(data) = index.view() else {
+            return Ok(());
+        };
+        let resolved = target.deref_container();
+        let ValueView::Array(items, _) = resolved.view() else {
+            return Ok(());
+        };
+        let (data, len) = (data.clone(), items.len() as i64);
+        let position = self.call_subscript_code_checked(&data, len)?;
+        crate::vm::vm_var_ops::throw_if_failure(&position)?;
+        let names_no_element = matches!(position.view(), ValueView::Int(at) if at < 0);
+        if !names_no_element && let Some(top) = self.stack.last_mut() {
+            *top = position;
+        }
+        Ok(())
+    }
+
     /// A from-the-end subscript (`*-1`, `*-0`, `* div 2`) resolved against the
     /// array it addresses, for the CONTAINER-producing index paths (`:=` bind,
     /// `return-rw`, an `is rw` routine's subscript tail).
@@ -371,6 +397,8 @@ impl Interpreter {
         self.seq_subscript_on_top()?;
         if !is_positional {
             self.aggregate_key_on_top();
+        } else {
+            self.array_position_on_top()?;
         }
         if self.take_one_item_container(is_positional, terminal)? {
             return Ok(());
