@@ -171,13 +171,26 @@ impl Compiler {
 
     /// `infix:<text>` when a `&infix:<text>` lexical is visible here and the
     /// operator is one that a routine can replace.
-    // Cost: O(s), s = scopes in the chain.
+    // Cost: O(s + r), s = scopes in the chain, r = active routine declarations.
     fn visible_lexical_infix(&self, text: &str) -> Option<String> {
         if is_special_form_infix(text) {
             return None;
         }
         let name = format!("infix:<{text}>");
         let key = format!("&{name}");
+        // `constant &infix:<b> := &infix:<a>; multi sub infix:<b>(...) {...}`:
+        // the scope's `multi`s are further candidates of the operator, which
+        // the dispatch by name finds.
+        let level = self
+            .local_scopes
+            .iter()
+            .rposition(|frame| frame.contains_key(&key));
+        if let Some(level) = level.map(|index| index + 1) {
+            let sym = Symbol::intern(&name);
+            if self.scope_routine_decls.contains(&(level, sym)) {
+                return None;
+            }
+        }
         (self.amp_binding_in_active_scope(&name)
             || self.prebound_amp_params.contains(&key)
             // A method body's only view of the enclosing `my &infix:<op>`

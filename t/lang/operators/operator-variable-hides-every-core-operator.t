@@ -4,7 +4,7 @@ use Test;
 # A `&infix:<op>` lexical or parameter is what the operator calls, for the
 # operators that rakudo lets a routine replace (#23987).
 
-plan 58;
+plan 60;
 
 sub mine($a, $b) { "$a,$b" }
 
@@ -147,4 +147,11 @@ is ([+] 1, 2, 3), 6, 'the core reduction outside the block';
     multi sub infix:<(|)>(Str $a, Str $b) { "$a,$b" }
     is ('a' (|) 'b'), 'a,b', 'a multi for (|)';
     is-deeply ('a' (|) 'b' (|) 'c'), Set.new('a', 'b', 'c'), '... is not asked for a chain of three';
+}
+{
+    multi sub infix:<☃>(Int $a, Int $b) { $a * $b }
+    constant &infix:<☄> := &infix:<☃>;
+    multi sub infix:<☄>(Str $a, Int $b) { $a x $b }
+    is (6 ☄ 6), 36, 'a constant operator calls the routine it is bound to';
+    is ('A' ☄ 3), 'AAA', '... and the candidates a multi adds';
 }
