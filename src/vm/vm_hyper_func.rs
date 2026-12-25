@@ -188,7 +188,25 @@ impl Interpreter {
             } else {
                 &right_list[i % right_len]
             };
-            if do_writeback {
+            if crate::vm::vm_hyper_ops::is_listy(&l) || crate::vm::vm_hyper_ops::is_listy(r) {
+                // A nested structure is descended into: the routine gets its
+                // leaves.
+                self.stack.push(l.clone());
+                self.stack.push(r.clone());
+                changed |= self.exec_hyper_func_op(
+                    code,
+                    name_idx,
+                    dwim_left,
+                    dwim_right,
+                    do_writeback,
+                    func_value.clone(),
+                    compiled_fns,
+                )?;
+                if do_writeback {
+                    mutated_left.push(self.stack.pop().unwrap_or(Value::NIL));
+                }
+                results.push(self.stack.pop().unwrap_or(Value::NIL));
+            } else if do_writeback {
                 let synth = format!("__mutsu_hyperfn_lv_{}", i);
                 self.env_mut().insert(synth.clone(), l.clone());
                 let varref =

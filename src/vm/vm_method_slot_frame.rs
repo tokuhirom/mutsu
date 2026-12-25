@@ -32,6 +32,7 @@
 //! one the caller had at entry.
 
 use super::*;
+use crate::opcode::frame_needs::FrameNeeds;
 use crate::vm::vm_method_frame_plan::LocalInit;
 use mutsu_core::op_frame_class::FrameOpClass;
 
@@ -64,16 +65,18 @@ pub(super) fn slot_frame_flags_ok_but_return(
         // `reconcile_captured_readonly_ex` has work only for a code that
         // writes a free variable or an `is rw` method; the op list below
         // admits no write at all.
-        || !cc.free_var_writes.is_empty()
-        || !cc.free_var_container_writes.is_empty()
+        || cc.frame_needs().any_of(SLOT_REFUSES)
         || !cc.nested_sub_written_free.is_empty()
-        || cc.static_name_lookup
-        || cc.needs_reflective_capture
-        || cc.reads_topic
-        || cc.writes_topic
-        || cc.uses_routine_state
-        || cc.sets_routine_state)
+        || cc.needs_reflective_capture)
 }
+
+/// The body features a slot frame does not provide.
+const SLOT_REFUSES: FrameNeeds = FrameNeeds::NONE
+    .with(FrameNeeds::FREE_VAR_WRITE)
+    .with(FrameNeeds::NAME_LOOKUP)
+    .with(FrameNeeds::TOPIC_READ)
+    .with(FrameNeeds::TOPIC_WRITE)
+    .with(FrameNeeds::ROUTINE_STATE);
 
 /// The op-list half of [`slot_frame_body_ok`].
 // Cost: O(n + l), n = ops, l = local slots.
@@ -757,7 +760,15 @@ impl Interpreter {
         let saved_unit = std::mem::replace(&mut self.current_unit, unit);
         let result = self.call_compiled_method_slot_in_unit(call, args, base, resume);
         self.current_unit = saved_unit;
-        result
+        result.map_err(|err| {
+            self.binder_error_in_method(
+                err,
+                call.owner_sym,
+                call.method_sym,
+                call.method_def,
+                call.cc,
+            )
+        })
     }
 
     fn call_compiled_method_slot_in_unit(

@@ -285,6 +285,9 @@ impl TrirCompiler<'_> {
                 let got = self.compile_expr_for(expr, kind)?;
                 let tn = self.native_type_name(slot);
                 self.coerce_store(got, kind, tn)?;
+                if kind == TrKind::Obj && !name.starts_with(['@', '%']) {
+                    self.itemize_assigned(got, expr);
+                }
                 self.store(slot, kind);
                 return Some(arg);
             }

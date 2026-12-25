@@ -106,7 +106,6 @@ impl Interpreter {
         method_sym: Symbol,
     ) -> Option<Result<Value, RuntimeError>> {
         if self.accessor_ref().get()
-            || self.types.has_any_wrap_chains()
             || crate::runtime::find_method_intercept::any_user_find_method()
             || target.is_lazy_match_value()
         {
@@ -122,6 +121,7 @@ impl Interpreter {
             return None;
         };
         if class_name == crate::sym!("Attribute")
+            || self.types.method_wrapped_on(class_name, method_sym)
             || !self.accessor_read_is_plain(class_name, method_sym)
         {
             return None;
@@ -155,7 +155,6 @@ impl Interpreter {
             || quoted
             || arg_sources_idx.is_some()
             || self.accessor_ref().get()
-            || self.types.has_any_wrap_chains()
             || crate::runtime::find_method_intercept::any_user_find_method()
         {
             return None;
@@ -174,6 +173,7 @@ impl Interpreter {
             return None;
         };
         if class_name == crate::sym!("Attribute")
+            || self.types.method_wrapped_on(class_name, method_sym)
             || !self.accessor_read_is_plain(class_name, method_sym)
         {
             return None;
