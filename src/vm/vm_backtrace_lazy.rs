@@ -93,6 +93,39 @@ impl Interpreter {
         }
     }
 
+    /// Attach the current call-stack backtrace to the exception instance `exc`,
+    /// which has none yet, with the `leading` native setting routines: for a
+    /// `CX::Warn` made when a `CONTROL` handler takes the warning.
+    // Cost: O(1) amortized (see `capture_backtrace`); rendering is deferred.
+    pub(crate) fn attach_backtrace_to_exception(&self, exc: &Value, leading: &[&'static str]) {
+        if let ValueView::Instance { attributes, .. } = exc.view()
+            && !attributes.as_map().contains_key(crate::sym!("backtrace"))
+        {
+            let backtrace = Value::make_instance_lazy(
+                crate::sym!("Backtrace"),
+                std::collections::HashMap::new(),
+                Arc::new(LazyBacktraceAttrs {
+                    capture: self.capture_backtrace(),
+                    leading: leading.to_vec(),
+                }),
+            );
+            attributes.insert("backtrace".to_string(), backtrace);
+        }
+    }
+
+    /// Give the exception instance `exc` a `Backtrace` with no frames.
+    // Cost: O(1).
+    pub(crate) fn attach_empty_backtrace(&self, exc: &Value) {
+        if let ValueView::Instance { attributes, .. } = exc.view() {
+            let mut attrs = std::collections::HashMap::new();
+            attrs.insert("frames".to_string(), Value::array(Vec::new()));
+            attrs.insert("text".to_string(), Value::str(String::new()));
+            attrs.insert("is-runtime".to_string(), Value::TRUE);
+            let backtrace = Value::make_instance(crate::sym!("Backtrace"), attrs);
+            attributes.insert("backtrace".to_string(), backtrace);
+        }
+    }
+
     /// The `Backtrace` rakudo's `Failure.new` records: the stack without the
     /// frame that called it (a top-level `Failure.new` has none), #18987.
     // Cost: O(s), s = routine-stack depth.

@@ -295,17 +295,67 @@ static CATALOG_A: &[BuiltinTypeInfo] = &[
     // for every such type in one place, the same mechanism the `Failure` row
     // above uses. raku: `Exception.^mro` is `Exception, Any, Mu`.
     row!("Exception", mro: ["Exception", "Any", "Mu"], roles: [], owner: ""),
-    // `CX::Warn` (and the sibling `CX::*` control-exception types) is built
-    // purely via `Value::make_instance` with no registered parent at all
-    // (unlike `X::AdHoc`, which at least registers `is Exception` even
-    // though `Exception` itself was unregistered) -- its registry MRO was
-    // the bare `["CX::Warn"]`, so the `Exception` splice above never
-    // triggers for it (its registry chain never mentions `Exception`).
-    // raku: `CX::Warn.^mro` is `CX::Warn, Exception, Any, Mu`.
+    // The control exceptions (`role X::Control is Exception`) are built purely
+    // via `Value::make_instance` and register no parent, so their chain and
+    // their role come from here.
+    row!(
+        "CX::Done",
+        mro: ["CX::Done", "Exception", "Any", "Mu"],
+        roles: ["X::Control"],
+        owner: "",
+    ),
+    row!(
+        "CX::Emit",
+        mro: ["CX::Emit", "Exception", "Any", "Mu"],
+        roles: ["X::Control"],
+        owner: "",
+    ),
+    row!(
+        "CX::Last",
+        mro: ["CX::Last", "Exception", "Any", "Mu"],
+        roles: ["X::Control"],
+        owner: "",
+    ),
+    row!(
+        "CX::Next",
+        mro: ["CX::Next", "Exception", "Any", "Mu"],
+        roles: ["X::Control"],
+        owner: "",
+    ),
+    row!(
+        "CX::Proceed",
+        mro: ["CX::Proceed", "Exception", "Any", "Mu"],
+        roles: ["X::Control"],
+        owner: "",
+    ),
+    row!(
+        "CX::Redo",
+        mro: ["CX::Redo", "Exception", "Any", "Mu"],
+        roles: ["X::Control"],
+        owner: "",
+    ),
+    row!(
+        "CX::Return",
+        mro: ["CX::Return", "Exception", "Any", "Mu"],
+        roles: ["X::Control"],
+        owner: "",
+    ),
+    row!(
+        "CX::Succeed",
+        mro: ["CX::Succeed", "Exception", "Any", "Mu"],
+        roles: ["X::Control"],
+        owner: "",
+    ),
+    row!(
+        "CX::Take",
+        mro: ["CX::Take", "Exception", "Any", "Mu"],
+        roles: ["X::Control"],
+        owner: "",
+    ),
     row!(
         "CX::Warn",
         mro: ["CX::Warn", "Exception", "Any", "Mu"],
-        roles: [],
+        roles: ["X::Control"],
         owner: "",
     ),
 ];
