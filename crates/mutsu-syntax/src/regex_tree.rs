@@ -2129,44 +2129,12 @@ impl Parser {
             .count();
         let opening: String = self.chars[start + 1..].iter().take(letters + 1).collect();
         crate::regex_source_scan::regex_declarator(&opening)?;
-        let mut depth = 0usize;
-        let mut quote = None;
-        let mut end = start + 1;
         // A declaration whose block ends its line (`:my token T { \d }`
         // then a newline) needs no `;`, as a statement in code does not.
-        let mut block_end = false;
-        while let Some(&ch) = self.chars.get(end) {
-            if let Some(closer) = quote {
-                if ch == '\\' {
-                    end += 1;
-                } else if ch == closer {
-                    quote = None;
-                }
-            } else {
-                match ch {
-                    '\\' => end += 1,
-                    '\'' | '"' => quote = Some(ch),
-                    '(' | '[' | '{' => depth += 1,
-                    '}' if depth == 1
-                        && self.chars[end + 1..]
-                            .iter()
-                            .find(|c| !matches!(c, ' ' | '\t'))
-                            .is_some_and(|c| *c == '\n') =>
-                    {
-                        end += 1;
-                        block_end = true;
-                        break;
-                    }
-                    ')' | ']' | '}' => depth = depth.checked_sub(1)?,
-                    ';' if depth == 0 => break,
-                    _ => {}
-                }
-            }
-            end += 1;
-        }
-        if !block_end && self.chars.get(end) != Some(&';') {
-            return None;
-        }
+        let len = crate::regex_code_nested::decl_clause_len(&self.chars[start + 1..])?;
+        let last = start + len;
+        let block_end = self.chars[last] != ';';
+        let end = if block_end { last + 1 } else { last };
         let code: String = self.chars[start + 1..end].iter().collect();
         let (body, _) = if self.in_unit_parse {
             let offset = self.unit_base.map(|base| {

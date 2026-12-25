@@ -57,7 +57,10 @@ pub fn routine_category(name: &str) -> &'static str {
     let Some((category, symbol)) = name.split_once(':') else {
         return "";
     };
-    if symbol.contains(':') {
+    // `infix:<::>` is an operator; `infix:foo:bar` is none.
+    if symbol.contains(':')
+        && split_op_name(name).is_none_or(|(_, op)| op.contains(['<', '\u{ab}']))
+    {
         return "";
     }
     match category {
