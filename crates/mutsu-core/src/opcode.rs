@@ -6798,6 +6798,10 @@ pub struct EvalScope {
     /// The routines the blocks and routine bodies among them declare, which
     /// the code of the unit reaches through their `&name` bindings.
     pub routines: Vec<Symbol>,
+    /// The names that a call by name reaches through a `&name` variable
+    /// there, not a routine: `f` where `my &f` or a `&f` parameter is nearer
+    /// than every `sub f`.
+    pub code_vars: Vec<Symbol>,
 }
 
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
