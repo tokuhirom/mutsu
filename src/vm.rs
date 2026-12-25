@@ -794,6 +794,7 @@ mod vm_decl_array_lane;
 mod vm_decl_hash_lane;
 mod vm_decl_lane;
 mod vm_decl_mirrored_lane;
+mod vm_decl_staging_lane;
 mod vm_deferred_import_alias;
 mod vm_deferred_registration;
 mod vm_exec_front;
