@@ -2014,6 +2014,9 @@ impl Interpreter {
             // made, so an `ItemList` that reaches here unnormalized by some
             // other route is still handled.)
             ValueView::Array(keys, kind) if is_positional || !kind.is_itemized() => {
+                // Read every key before the first store: `@a[@a] = …` and
+                // `@a[@a.sort] = …` hold the elements this assignment changes.
+                let keys: Vec<Value> = keys.iter().cloned().map(Value::into_deref).collect();
                 // A nested sublist key (`@a[1,(lazy 3,4,5)] = ...`) must be
                 // resolved to a `SliceKeyTree` BEFORE `env_root_descended_mut`
                 // takes out a `&mut Value` borrow on `self.env` below — forcing
@@ -2168,7 +2171,7 @@ impl Interpreter {
                             // Multidimensional indexing: @arr[0;0] = 'x'
                             crate::vm::vm_var_multidim_helpers::assign_array_multidim(
                                 container,
-                                keys.as_ref(),
+                                &keys,
                                 val.clone(),
                             )?;
                             initialized_marks.push(encoded_idx.clone());
@@ -7175,7 +7178,8 @@ hash.insert(
                         (values.as_ref().clone(), vals)
                     }
                     ValueView::Array(keys, ..) => {
-                        (keys.items().to_vec(), self.assignment_rhs_values(&val)?)
+                        let keys = keys.iter().cloned().map(Value::into_deref);
+                        (keys.collect(), self.assignment_rhs_values(&val)?)
                     }
                     _ => unreachable!(),
                 };
