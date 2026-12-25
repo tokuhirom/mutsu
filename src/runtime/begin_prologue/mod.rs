@@ -117,11 +117,21 @@ fn take_unit_prologue_as(stmts: &mut Vec<Stmt>, is_eval: bool, module: bool) -> 
         if let Some(off) = strict_pragma(stmt) {
             unit.strict_off = off;
         }
-        effects.push(lifted.effects.split_off(before));
+        let mut stmt_effects = lifted.effects.split_off(before);
         // A BEGIN of a package's routine follows the declaration it re-enters
         // (#10328).
         package_effects.push(std::mem::take(&mut lifted.package_effects));
-        let shells = crate::compiler::nested_type_decls(stmt);
+        let mut shells = crate::compiler::nested_type_decls(stmt);
+        // The traits of a type run between the BEGINs around it.
+        for (at, decl_id) in std::mem::take(&mut lifted.traited_types).into_iter().rev() {
+            if let Some(shell) = shells.iter().position(|shell| {
+                shell.packages.is_empty() && type_decl_id(&shell.decl) == Some(decl_id)
+            }) {
+                let shell = Stmt::NestedTypeShells(vec![shells.remove(shell)]);
+                stmt_effects.insert(at - before, shell);
+            }
+        }
+        effects.push(stmt_effects);
         type_shells.push((!shells.is_empty()).then_some(Stmt::NestedTypeShells(shells)));
     }
     let decls = lifted.decls;
@@ -371,6 +381,52 @@ fn unit_has_check(stmts: &[Stmt], moved_phasers: &[Vec<Stmt>]) -> bool {
 fn holds_types(stmt: &Stmt) -> bool {
     matches!(stmt, Stmt::ClassDecl { body, .. }
         if body.iter().any(|inner| matches!(inner, Stmt::Package { .. }) || is_type_declaration(inner)))
+}
+
+/// The `decl_id` of a type declaration.
+// Cost: O(1).
+fn type_decl_id(stmt: &Stmt) -> Option<u64> {
+    match stmt {
+        Stmt::ClassDecl { decl_id, .. }
+        | Stmt::RoleDecl { decl_id, .. }
+        | Stmt::EnumDecl { decl_id, .. }
+        | Stmt::SubsetDecl { decl_id, .. } => Some(*decl_id),
+        _ => None,
+    }
+}
+
+/// Whether the type declaration `stmt` may have a trait for the user's
+/// `trait_mod:<is>`: a lowercase parent may be one.
+// Cost: O(p), p = parents.
+fn may_have_type_traits(stmt: &Stmt) -> bool {
+    match stmt {
+        Stmt::ClassDecl {
+            custom_traits,
+            parents,
+            ..
+        } => {
+            !custom_traits.is_empty()
+                || parents
+                    .iter()
+                    .any(|parent| parent.starts_with(|c: char| c.is_lowercase()))
+        }
+        // `role R is foo` keeps the name as a parent among its statements.
+        Stmt::RoleDecl {
+            custom_traits,
+            body,
+            ..
+        } => {
+            !custom_traits.is_empty()
+                || body.iter().any(|member| {
+                    matches!(member, Stmt::DoesDecl { name, from_is: true, .. }
+                        if name.as_str().starts_with(|c: char| c.is_lowercase()))
+                })
+        }
+        Stmt::EnumDecl { custom_traits, .. } | Stmt::SubsetDecl { custom_traits, .. } => {
+            !custom_traits.is_empty()
+        }
+        _ => false,
+    }
 }
 
 /// Whether `stmt` is a declaration that declares a type (a class, role, enum
@@ -623,9 +679,10 @@ fn is_begin_time_effect(stmt: &Stmt) -> bool {
         Stmt::WillGroup(inner) => crate::ast::var_will::has_begin(inner),
         // A user `trait_mod:<is>` runs when the declaration is compiled, so its
         // argument sees the unit's lexicals in their static state (#14146).
-        Stmt::ClassDecl { custom_traits, .. } | Stmt::Package { custom_traits, .. } => {
-            !custom_traits.is_empty()
-        }
+        Stmt::ClassDecl { custom_traits, .. }
+        | Stmt::Package { custom_traits, .. }
+        | Stmt::EnumDecl { custom_traits, .. }
+        | Stmt::SubsetDecl { custom_traits, .. } => !custom_traits.is_empty(),
         // A role body's `my constant` is initialised when the role is
         // compiled (#16255), so its initializer sees the unit's lexicals in
         // their static state, like a unit-level `constant`.

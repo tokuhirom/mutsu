@@ -1099,6 +1099,8 @@ impl Compiler {
                 anonymous: _,
             } => {
                 self.note_call_result(name, expr);
+                // A member of `my ($*x, @*y)` has the twigil but not the flag.
+                let is_dynamic = &(*is_dynamic || super::body_scans::has_dynamic_twigil(name));
                 let cells = super::list_item_cells::stored_containers(
                     name,
                     bind.is_some() || marks.bound,
@@ -1240,7 +1242,7 @@ impl Compiler {
                             // The generated name is already unique per site.
                             decl_id: 0,
                         };
-                        self.emit_register_subset(subset_stmt, false);
+                        self.emit_register_subset(subset_stmt, false, false);
                         Some(anon)
                     }
                     _ => type_constraint.clone(),
@@ -3617,6 +3619,7 @@ impl Compiler {
                 let tagged_source;
                 if let Some((container, root, path)) = element_source {
                     let container_idx = self.code.add_constant(Value::str(container));
+                    let observed = !topic_container::attribute_topic_unobservable(body);
                     if path.len() == 1 {
                         let (index, is_positional) = path[0];
                         self.compile_element_topic_root(root);
@@ -3624,6 +3627,7 @@ impl Compiler {
                         self.code.emit(OpCode::TagElementSource {
                             container_idx,
                             positional: is_positional,
+                            observed,
                         });
                     } else {
                         let positionals = path.iter().map(|(_, positional)| *positional).collect();
@@ -3634,6 +3638,7 @@ impl Compiler {
                         self.code.emit(OpCode::TagElementSourcePath {
                             container_idx,
                             positionals,
+                            observed,
                         });
                     }
                     self.fatalize_element_topic(topic);
@@ -4254,7 +4259,9 @@ impl Compiler {
                 if Self::has_phasers(body) || Self::has_catch_or_control(body) {
                     self.compile_stmt(&Stmt::Block(body.clone()));
                 // Its declarations end with the block (#23440).
-                } else if Self::branch_declares_block_local(body) {
+                } else if Self::branch_declares_block_local(body)
+                    || super::body_scans::declares_dynamic_local(body)
+                {
                     self.compile_block_local_branch(body);
                 } else {
                     let saved_scope = self.push_dynamic_scope_lexical();
@@ -4306,7 +4313,7 @@ impl Compiler {
                         kind: *kind,
                         declare_ancestors: true,
                     });
-                    self.emit_package_traits(Some(name_idx), custom_traits);
+                    self.emit_package_traits(Some(name_idx), custom_traits, None);
                     // Keep the runtime package in step with the compiler's, so
                     // routines declared after this point register under
                     // `Foo::name` instead of leaking into `GLOBAL::` (PLAN 8.22).
@@ -4320,7 +4327,7 @@ impl Compiler {
                         kind: *kind,
                         declare_ancestors: true,
                     });
-                    self.emit_package_traits(Some(name_idx), custom_traits);
+                    self.emit_package_traits(Some(name_idx), custom_traits, None);
                     self.code.emit(OpCode::RegisterPackageStub { name_idx });
                 } else {
                     // A `my package` is stored under its declaration's own name
@@ -4351,7 +4358,7 @@ impl Compiler {
                         kind: *kind,
                         declare_ancestors: !*is_my,
                     });
-                    self.emit_package_traits(Some(name_idx), custom_traits);
+                    self.emit_package_traits(Some(name_idx), custom_traits, None);
                     // Clear any previous stub status for this package
                     self.code.emit(OpCode::ClearPackageStub { name_idx });
                     let pkg_idx = self.code.emit(OpCode::PackageScope {
@@ -5432,6 +5439,7 @@ impl Compiler {
                 }
                 let idx = self.code.add_stmt(stmt.clone());
                 self.code.emit(OpCode::RegisterEnum(idx));
+                self.emit_enum_traits(stmt, None);
             }
             Stmt::ClassDecl { body, .. } if self.emit_block_placeholder_die(body) => {}
             Stmt::ClassDecl {

@@ -57,6 +57,10 @@ pub fn values_same_object(left: &Value, right: &Value) -> bool {
         (ValueView::Instance { id: a, .. }, ValueView::Instance { id: b, .. }) => a == b,
         (ValueView::Instance { .. }, _) | (_, ValueView::Instance { .. }) => false,
         (ValueView::Str(a), ValueView::Str(b)) => std::sync::Arc::ptr_eq(&a, &b),
+        // A Junction is an object of its own: `=:=` does not thread over it.
+        (ValueView::Junction { .. }, _) | (_, ValueView::Junction { .. }) => {
+            left.nanbox_bits() == right.nanbox_bits()
+        }
         _ => values_identical(left, right),
     }
 }

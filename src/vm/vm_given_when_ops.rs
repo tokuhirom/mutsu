@@ -213,7 +213,7 @@ impl Interpreter {
         let bound_to_container = pointy_container.is_some();
         if has_pointy_topic_binding {
             let mut pointy_value =
-                pointy_container.unwrap_or_else(|| body_topic.clone().into_deref());
+                pointy_container.unwrap_or_else(|| Self::pointy_topic_value(&body_topic));
             if pointy_param.as_deref().is_some_and(|p| p.starts_with('@'))
                 && let ValueView::Seq(body) = pointy_value.view()
             {
@@ -571,7 +571,7 @@ impl Interpreter {
         // as the statement-position `Given` (which pushes it when the body
         // binds one). Pushing unconditionally is O(1) and harmless otherwise.
         let pointy_value = Self::pointy_topic_container(pointy_rw, &topic)
-            .unwrap_or_else(|| topic.clone().into_deref());
+            .unwrap_or_else(|| Self::pointy_topic_value(&topic));
         let given_pointy_topic_value_depth = self.topic_state.given_pointy_topic_values.len();
         self.topic_state
             .given_pointy_topic_values

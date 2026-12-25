@@ -1,4 +1,5 @@
 use super::*;
+use crate::runtime::utils::is_dynamic_name;
 
 /// Whether the env entry with the name of slot `i` of a `gather` body is
 /// another variable than the slot's: an enclosing one, or one of the body's
@@ -236,9 +237,10 @@ impl Interpreter {
                     .extend(coro.inline_given_scopes.iter().cloned());
                 let puller = self.env().clone();
                 *self.env_mut() = coro.env.clone();
-                self.inherit_puller_dynamics(&puller);
                 self.async_state.gather_for_loop_resume = coro.for_loop_resume.clone();
                 self.async_state.suspended_registries = coro.registries.clone();
+                self.async_state.suspended_loop_scopes = coro.loop_scopes.clone();
+                self.inherit_resuming_puller_dynamics(&puller);
                 has_prior_state = true;
             } else {
                 // Fresh start (scoped overlay over the gather's captured env; see
@@ -440,7 +442,10 @@ impl Interpreter {
         // Sync locals back to env, by their pre-interned symbols (this runs
         // once per pull).
         for (i, name) in cc.locals.iter().enumerate() {
-            if slot_hides_env_variable(&cc, i) {
+            // Each write of a dynamic variable goes to the env, where callees
+            // look it up. One whose block is suspended has left the env, and
+            // its slot must not put it back there for good.
+            if slot_hides_env_variable(&cc, i) || is_dynamic_name(name) {
                 continue;
             }
             let value = self.locals[i].clone();
@@ -469,6 +474,7 @@ impl Interpreter {
                 running_collector: None,
                 parked_calls,
                 registries: std::mem::take(&mut self.async_state.suspended_registries),
+                loop_scopes: std::mem::take(&mut self.async_state.suspended_loop_scopes),
             };
             if let Some(ref coro_mutex) = list.coroutine {
                 *coro_mutex.lock().unwrap() = coro_state;
