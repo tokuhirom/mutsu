@@ -1308,8 +1308,10 @@ impl Interpreter {
                     return Ok(());
                 }
                 // A slot-less declaration records the same binding kind as
-                // SetLocal, rather than a second container-identity marker.
-                let decl_readonly_kind = if self.vardecl_context().get()
+                // SetLocal, rather than a second container-identity marker. So
+                // does `$_ := 5`: a topic bound to a value is no variable.
+                let decl_readonly_kind = if (self.vardecl_context().get()
+                    || is_rebind && name == "_")
                     && was_scalar_bind
                     && !name.starts_with(['@', '%', '&'])
                 {
@@ -1678,6 +1680,10 @@ impl Interpreter {
                 if let Some(kind) = decl_readonly_kind {
                     self.lexicals.mark_readonly_sym_with(name_sym, kind);
                     val = Self::readonly_value_binding(val, kind);
+                } else if is_rebind && name == "_" {
+                    // The verdict of the topic's previous binding ends here; a
+                    // read-only source marks the name again below.
+                    self.lexicals.unmark_readonly_topic();
                 }
                 // Seat the `:=`-bound non-Scalar holder exactly as the
                 // SetLocal path does: an expression-position bind with no local
