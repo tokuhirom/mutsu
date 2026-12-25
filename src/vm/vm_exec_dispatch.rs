@@ -5253,6 +5253,7 @@ impl Interpreter {
                 bare_args,
                 upvalue,
                 local_slot,
+                static_arg_types,
             } => {
                 self.sync_source_line(code, *ip);
                 self.arm_task_root_call(code);
@@ -5261,7 +5262,10 @@ impl Interpreter {
                     *name_idx,
                     *arity,
                     *arg_sources_idx,
-                    *bare_args,
+                    super::vm_call_func_ops::CodeVarSite {
+                        bare_args: *bare_args,
+                        static_arg_types: *static_arg_types,
+                    },
                     match (upvalue, local_slot) {
                         (Some(index), _) => {
                             super::vm_call_func_ops::CodeVarBinding::Upvalue(*index)

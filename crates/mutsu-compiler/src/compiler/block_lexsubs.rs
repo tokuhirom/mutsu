@@ -202,7 +202,8 @@ impl Compiler {
 
     /// The block-declared routines visible here, as
     /// [`Self::inherit_block_lexsubs`] hands them on.
-    // Cost: as `inherit_block_lexsubs`.
+    // Cost: O(e + b * r + n * s), as `inherit_block_lexsubs`, plus the scope
+    // frames `s` per name kept.
     pub(super) fn lexsubs_in_scope(&self) -> Vec<Symbol> {
         if self.enclosing_lexsubs.is_empty() && self.block_lexsub_decls.is_empty() {
             return Vec::new();
@@ -218,6 +219,10 @@ impl Compiler {
                 names.push(name);
             }
         }
+        // `my &g` of a nearer scope is what the name means here.
+        names.retain(|name| {
+            name.with_str(|n| self.amp_binding_state(n) != super::AmpBinding::Visible)
+        });
         names
     }
 

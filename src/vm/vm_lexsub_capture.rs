@@ -241,15 +241,35 @@ impl Interpreter {
             return;
         };
         for &name in &scope.routines {
-            if code.sub_decl_plans_named(name).next().is_none() {
+            let Some(plan) = code.sub_decl_plans_named(name).next() else {
+                continue;
+            };
+            let val = self.resolve_code_var_unshadowed(name.as_str());
+            // A `use` of a block around the call shadows the routine: that
+            // import is bound already, in the scope the `use` belongs to.
+            if self
+                .activation_routine_value(plan)
+                .is_some_and(|own| !runs_same_routine(&own, &val))
+            {
                 continue;
             }
-            let val = self.resolve_code_var_unshadowed(name.as_str());
             if matches!(val.view(), ValueView::Sub(_)) {
                 let val = self.capture_lexsub_activation(code, val);
                 self.env_mut().insert(format!("&{name}"), val);
             }
         }
+    }
+
+    /// Whether a `&name` in the env is not the routine `name` around the
+    /// running `code` but its caller's: a routine called by its registry name
+    /// is not linked to the scope that declared it.
+    // Cost: O(r + d), r = `code`'s lexsub refs, d = env depth.
+    pub(super) fn lexsub_env_binding_is_callers(&self, code: &CompiledCode, name: Symbol) -> bool {
+        code.is_routine
+            && code.lexsub_refs.contains(&name)
+            && !self
+                .env()
+                .frame_capture_holds(crate::runtime::dispatch_key::amp_sym(name))
     }
 
     /// The binding of the enclosing scope's routine `name` that a chunk run
@@ -264,15 +284,69 @@ impl Interpreter {
         if !code.lexsub_refs.contains(&name) {
             return None;
         }
-        let val = self
-            .env()
-            .get_sym(crate::runtime::dispatch_key::amp_sym(name))?
-            .deref_container();
+        let amp = crate::runtime::dispatch_key::amp_sym(name);
+        if self.lexsub_env_binding_is_callers(code, name) {
+            return None;
+        }
+        let val = self.env().get_sym(amp)?.deref_container();
         matches!(
             val.view(),
             ValueView::Sub(_) | ValueView::Routine { .. } | ValueView::Mixin(..)
         )
         .then(|| val.clone())
+    }
+
+    /// Whether the call at `code` of the enclosing scope's routine `name`
+    /// reaches, through its `binding`, the very routine a by-name call of
+    /// `name` runs now: one outside every routine (a unit's own `sub`) that
+    /// closes over no activation and is still registered. The by-name call
+    /// then answers it, with its caches and the unit's variables linked.
+    // Cost: O(1) for a name the compiler resolved to no enclosing routine;
+    // else O(r + d), r = `code`'s lexsub refs, d = env depth.
+    pub(super) fn lexsub_binding_is_the_named_routine(
+        &self,
+        code: &CompiledCode,
+        name_idx: u32,
+        binding: &super::vm_call_func_ops::CodeVarBinding,
+    ) -> bool {
+        use super::vm_call_func_ops::CodeVarBinding;
+        if code.lexsub_refs.is_empty() {
+            return false;
+        }
+        let name = code.const_sym(name_idx);
+        let bound = match binding {
+            CodeVarBinding::Upvalue(index) if code.lexsub_refs.contains(&name) => {
+                self.code_var_upvalue(code, *index, name_idx)
+            }
+            CodeVarBinding::ByName => self.enclosing_lexsub_binding(code, name),
+            _ => None,
+        };
+        let Some(bound) = bound else {
+            return false;
+        };
+        let ValueView::Sub(data) = bound.view() else {
+            return false;
+        };
+        let Some(own) = data
+            .compiled_routine
+            .as_ref()
+            .filter(|cf| cf.code.outer_is_unit)
+        else {
+            return false;
+        };
+        let key = crate::qualified::qualified(self.current_package_sym(), name);
+        !data.env.is_activation_capture()
+            && !name.with_str(|n| self.env().frame_activation_binds_routine(n))
+            && self
+                .types
+                .routines()
+                .functions
+                .get(&key)
+                .is_some_and(|def| {
+                    def.compiled
+                        .get::<crate::compiled_lazy::RoutineBody>()
+                        .is_some_and(|body| Arc::ptr_eq(&body.get().code, &own.code))
+                })
     }
 
     /// The code object of the plain `sub` that `plan` registered in the
@@ -378,9 +452,12 @@ impl Interpreter {
             if !crate::env::is_plain_user_lexical(&name) {
                 continue;
             }
-            // The innermost declaration of the name in this code: a nested
-            // block's `my $q` takes a later slot than an outer one.
-            let Some(slot) = code.locals.iter().rposition(|n| *n == name) else {
+            // The declaration the sub's own scope sees, as the compiler
+            // resolved it there; a name declared below the sub is looked for
+            // in this code, the innermost declaration first.
+            let Some(slot) = declared_free_var_slot(code, data.name, *sym)
+                .or_else(|| code.locals.iter().rposition(|n| *n == name))
+            else {
                 continue;
             };
             if let Some(cell) = self.box_local_for_lexsub_capture(code, slot, &name) {
@@ -406,7 +483,15 @@ impl Interpreter {
                 siblings.push((name, cell.clone()));
                 continue;
             }
-            let sibling = self.resolve_code_var_unshadowed(name.as_str());
+            let mut sibling = self.resolve_code_var_unshadowed(name.as_str());
+            // An open `use` between here and the declaration may bind the name
+            // (`EVAL 'outside()'` in a block that imports what `outside`
+            // calls); the sub was written outside that block.
+            if let Some(own) = self.activation_routine_value(plan)
+                && !runs_same_routine(&own, &sibling)
+            {
+                sibling = own;
+            }
             if !matches!(sibling.view(), ValueView::Sub(_)) {
                 continue;
             }
@@ -482,14 +567,33 @@ impl Interpreter {
         slot: usize,
         name: &str,
     ) -> Option<Value> {
-        if code.state_locals.iter().any(|(s, _)| *s == slot)
-            || code.our_locals.iter().any(|(s, _)| *s == slot)
-        {
+        if code.state_locals.iter().any(|(s, _)| *s == slot) {
             return None;
         }
+        if code.our_locals.iter().any(|(s, _)| *s == slot) {
+            // A `constant $c` keeps its value in the package: the capture says
+            // that the name is read-only, which the registry's mark, of
+            // whichever `$c` the calling frame binds, does not.
+            let kind = self
+                .lexicals
+                .readonly_kind(name)
+                .filter(|kind| *kind == crate::ast::ReadonlyKind::Immutable)?;
+            let held = self.locals.get(slot)?.clone().into_deref();
+            let constant = held.into_container_ref();
+            if let ValueView::ContainerRef(cell) = constant.view() {
+                cell.set_binding_decision(Some(kind));
+            }
+            return Some(constant);
+        }
         let cur = self.locals.get(slot)?.clone();
+        // A loop parameter or a nested block's variable of the name may be
+        // what it means where the capture is taken: the env's binding and the
+        // registry's mark are then that variable's.
+        let shadowed = self.slot_is_shadowed_in_env(code, slot, &cur);
         if cur.is_container_ref() {
-            self.decide_captured_local_writable(&cur, name);
+            if !shadowed {
+                self.decide_captured_local_writable(&cur, name);
+            }
             return Some(cur);
         }
         if cur.is_nil() || self.type_constrained_unboxable(name) {
@@ -497,24 +601,59 @@ impl Interpreter {
         }
         let boxed = cur.into_container_ref();
         self.locals[slot] = boxed.clone();
-        self.decide_captured_local_writable(&boxed, name);
-        self.env_mut().insert(name.to_string(), boxed.clone());
+        if shadowed {
+            // A plain `my` is writable; a parameter's mark cannot be told here.
+            if let ValueView::ContainerRef(cell) = boxed.view()
+                && !code.param_locals.contains(&code.locals_sym[slot])
+            {
+                cell.set_binding_decision(None);
+            }
+        } else {
+            self.decide_captured_local_writable(&boxed, name);
+            self.env_mut().insert(name.to_string(), boxed.clone());
+        }
         Some(boxed)
     }
 
-    /// Record on the cell of a captured local that the variable is
-    /// writable, unless its name is marked read-only where the capture is
-    /// taken (a parameter, a pointy alias). The captured routine's writes then
-    /// ask the cell: the name-keyed registry may hold the mark of a same-named
-    /// parameter of whichever frame calls it (ADR-11142 §2.3).
+    /// Whether the env binds the name of `code`'s local `slot`, which holds
+    /// `cur`, to another of `code`'s locals of that name now.
+    // Cost: O(1) for a name with one slot; else O(s + d), s = its slots, d = env
+    // depth.
+    fn slot_is_shadowed_in_env(&self, code: &CompiledCode, slot: usize, cur: &Value) -> bool {
+        let Some(&sym) = code.locals_sym.get(slot) else {
+            return false;
+        };
+        let slots = code.local_slots_of(sym);
+        slots.len() > 1
+            && self.env().get_sym(sym).is_some_and(|bound| {
+                !bound.same_binding(cur)
+                    && slots.iter().any(|&other| {
+                        other as usize != slot
+                            && self
+                                .locals
+                                .get(other as usize)
+                                .is_some_and(|v| v.same_binding(bound))
+                    })
+            })
+    }
+
+    /// Record on the cell of a captured local whether the variable is
+    /// writable: not when its name is marked read-only where the capture is
+    /// taken (a parameter, a pointy alias, a constant). The captured routine's
+    /// writes then ask the cell: the name-keyed registry holds the mark of a
+    /// same-named variable of whichever frame calls it (ADR-11142 §2.3).
     // Cost: O(1).
     pub(super) fn decide_captured_local_writable(&self, boxed: &Value, name: &str) {
         if let ValueView::ContainerRef(cell) = boxed.view()
             && cell.binding_decision().is_none()
-            && self.lexicals.readonly_kind(name).is_none()
-            && !crate::env::sigilless_readonly_key_possible_for(Symbol::intern(name))
         {
-            cell.set_binding_decision(None);
+            let kind = self.lexicals.readonly_kind(name);
+            // The env may say why a sigilless term is read-only instead.
+            if kind.is_some()
+                || !crate::env::sigilless_readonly_key_possible_for(Symbol::intern(name))
+            {
+                cell.set_binding_decision(kind);
+            }
         }
     }
 
@@ -563,10 +702,14 @@ impl Interpreter {
     /// (`call_compiled_function_named_in`) instead of the closure entry: a
     /// plain compiled routine, not wrapped, not a multi dispatcher or an
     /// `.assuming` carrier, and not called for its container (#13049).
+    /// `names_routine`: the call names a declared sub the compiler resolved
+    /// (`CompiledCode::lexsub_refs`). One that captured nothing of its
+    /// activation runs there too, as the by-name call it stands for does.
     // Cost: O(1), a few field reads and one hashed probe of the wrap table.
     pub(super) fn activation_routine_of(
         &self,
         target: &Value,
+        names_routine: bool,
     ) -> Option<(
         crate::gc::Gc<crate::value::SubData>,
         Arc<crate::opcode::CompiledFunction>,
@@ -575,7 +718,7 @@ impl Interpreter {
             return None;
         };
         let cf = data.compiled_routine.as_ref()?;
-        if !data.env.is_activation_capture()
+        if !(data.env.is_activation_capture() || names_routine)
             || self.in_lvalue_assignment
             || data.is_decl_expr_thunk
             || !data.assumed_positional.is_empty()
@@ -593,6 +736,36 @@ impl Interpreter {
             return None;
         }
         Some((data.clone(), Arc::clone(cf)))
+    }
+}
+
+/// The slot of `code` that holds the free variable `var` of the routine
+/// `name` it declares (`CompiledSubDeclPlan::free_var_decl_slots`); `None` when
+/// the declarations of that name in `code` see different ones, or none.
+// Cost: O(p * v), p = `code`'s declarations of `name`, v = their free variables.
+fn declared_free_var_slot(code: &CompiledCode, name: Symbol, var: Symbol) -> Option<usize> {
+    let mut slots = code.sub_decl_plans_named(name).flat_map(|plan| {
+        plan.free_var_decl_slots
+            .iter()
+            .filter(move |(sym, _)| *sym == var)
+            .map(|&(_, slot)| slot)
+    });
+    let slot = slots.next()?;
+    slots.all(|s| s == slot).then_some(slot as usize)
+}
+
+/// Whether two routine code objects run the same compiled body.
+// Cost: O(1).
+fn runs_same_routine(a: &Value, b: &Value) -> bool {
+    match (a.view(), b.view()) {
+        (ValueView::Sub(a), ValueView::Sub(b)) => {
+            match (&a.compiled_routine, &b.compiled_routine) {
+                (Some(a), Some(b)) => Arc::ptr_eq(&a.code, &b.code),
+                (None, None) => true,
+                _ => false,
+            }
+        }
+        _ => false,
     }
 }
 

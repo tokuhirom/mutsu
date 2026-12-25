@@ -656,6 +656,13 @@ impl Compiler {
         if self.reads_enclosing_lexsub(*name) {
             let target = Expr::CodeVar(name.resolve());
             self.compile_expr_call_on(&target, args);
+            let facts = self.static_arg_types(*name, args);
+            if let Some(OpCode::CallOnCodeVar {
+                static_arg_types, ..
+            }) = self.code.ops.last_mut()
+            {
+                *static_arg_types = facts;
+            }
             return;
         }
         // `f(...) = v` where `f` is a `my &f` binding. The parser lowers the

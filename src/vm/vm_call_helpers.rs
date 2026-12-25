@@ -70,6 +70,28 @@ impl Interpreter {
         self.auto_fetch_proxy_args_except(&keeps, args)
     }
 
+    /// [`Self::auto_fetch_proxy_args`] for a call dispatched among the routine
+    /// values `candidates`: a position some candidate binds as a container
+    /// keeps its Proxy, and that candidate's binder decides.
+    // Cost: O(c * (n + p)), c = candidates, n = arguments, p = parameters of
+    // a candidate; plus the FETCHes.
+    pub(super) fn auto_fetch_proxy_args_for_candidates(
+        &mut self,
+        candidates: &[Value],
+        args: Vec<Value>,
+    ) -> Result<Vec<Value>, RuntimeError> {
+        let mut keeps = vec![false; args.len()];
+        for candidate in candidates {
+            if let ValueView::Sub(data) = candidate.view() {
+                let kept = proxy_args_kept(&data.param_defs, args.len());
+                for (keep, kept) in keeps.iter_mut().zip(kept) {
+                    *keep |= kept;
+                }
+            }
+        }
+        self.auto_fetch_proxy_args_except(&keeps, args)
+    }
+
     /// FETCH every Proxy among `args` but those `keeps` flags.
     // Cost: O(n), n = arguments, plus the FETCHes.
     fn auto_fetch_proxy_args_except(

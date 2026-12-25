@@ -2025,6 +2025,7 @@ impl Compiler {
                 bare_args,
                 upvalue: None,
                 local_slot,
+                static_arg_types: crate::opcode::StaticArgTypes::NONE,
             });
             self.mark_bare_args_site(args);
         } else {

@@ -3792,6 +3792,10 @@ pub enum OpCode {
         /// slot's binding, read by index instead of through the by-name env
         /// walk; an unset slot falls back to the by-name resolution.
         local_slot: Option<u32>,
+        /// What a call written as `name(...)` knows of its arguments, as
+        /// `CallFunc`'s: the name is a declared routine the call reaches
+        /// through its binding. `NONE` for a written `&name(...)`.
+        static_arg_types: StaticArgTypes,
     },
     /// Third field: true when this is a bare block `{ }`, false for `sub { }`.
     MakeAnonSub(u32, Option<u32>, bool),

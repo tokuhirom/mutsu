@@ -1131,7 +1131,15 @@ impl Interpreter {
                 bare_args,
             },
         );
-        bound.map_err(|e| self.with_parameter_complaint(param_defs, e))
+        bound.map_err(|e| {
+            // Rakudo counts the positionals before it checks any type.
+            if is_parameter_type_error(&e)
+                && let Some(surplus) = surplus_positional_error(param_defs, args, false)
+            {
+                return surplus;
+            }
+            self.with_parameter_complaint(param_defs, e)
+        })
     }
 
     /// [`Self::bind_param_value_sym`] for the parameter `pd`. A method's
@@ -5258,6 +5266,18 @@ fn normalize_coercion_binding_error(
         let message = err.message.to_string();
         parameter_binding_error(message, pd, interp)
     }
+}
+
+/// Whether `err` says that an argument does not fit its parameter's type.
+// Cost: O(1).
+fn is_parameter_type_error(err: &RuntimeError) -> bool {
+    err.exception.as_deref().is_some_and(|ex| {
+        matches!(ex.view(), ValueView::Instance { class_name, .. }
+            if crate::sym_in!(
+                class_name,
+                "X::TypeCheck::Binding::Parameter" | "X::Parameter::InvalidConcreteness"
+            ))
+    })
 }
 
 /// The "Too many positionals" error for a call that passes more positional
