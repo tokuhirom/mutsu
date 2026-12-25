@@ -251,12 +251,30 @@ impl LightClosureShape {
                 OpCode::IndexArgRef(mark) => match &mark.mark.callee {
                     RwArgCallee::Code => {}
                     RwArgCallee::Named { name_idx } if lexical_call(*name_idx) => {}
+                    // The binding of the `CallOnCodeVar` that follows.
+                    RwArgCallee::CodeVar {
+                        upvalue: Some(index),
+                        name_idx,
+                        ..
+                    } => {
+                        upvalues.push(*index);
+                        code_var_upvalues.push((*index, *name_idx));
+                    }
                     _ => return None,
                 },
                 // `f(|$a)`: the same question, for the elements it slips.
                 OpCode::SlipArgCells(slip) => match &slip.mark.callee {
                     RwArgCallee::Code => {}
                     RwArgCallee::Named { name_idx } if lexical_call(*name_idx) => {}
+                    // The binding of the `CallOnCodeVar` that follows.
+                    RwArgCallee::CodeVar {
+                        upvalue: Some(index),
+                        name_idx,
+                        ..
+                    } => {
+                        upvalues.push(*index);
+                        code_var_upvalues.push((*index, *name_idx));
+                    }
                     _ => return None,
                 },
                 OpCode::CallMethodMut {

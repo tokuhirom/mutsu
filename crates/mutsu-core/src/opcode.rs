@@ -15382,15 +15382,41 @@ impl CompiledCode {
         if any_rewrite {
             self.fuse_upvalue_index_reads();
         }
-        for (op_pos, uv) in code_rewrites {
-            if let OpCode::CallOnCodeVar { upvalue, .. } = &mut self.ops[op_pos] {
-                *upvalue = Some(uv);
-            }
-        }
+        self.bind_code_var_calls(&code_rewrites);
         code_var_reads.sort_unstable();
         code_var_reads.dedup();
         self.code_var_upvalue_reads = code_var_reads;
         self.upvalue_syms = syms;
+    }
+
+    /// Give each `CallOnCodeVar` at `calls`' positions its upvalue index, and
+    /// the same index to the ops that ask that callee's signature about an
+    /// argument.
+    // Cost: O(n) when `calls` is not empty, plus O(m * c), n = ops, m = marks
+    // of a code variable, c = calls.
+    pub fn bind_code_var_calls(&mut self, calls: &[(usize, u32)]) {
+        if calls.is_empty() {
+            return;
+        }
+        let mut names = Vec::with_capacity(calls.len());
+        for &(op_pos, uv) in calls {
+            if let OpCode::CallOnCodeVar {
+                upvalue, name_idx, ..
+            } = &mut self.ops[op_pos]
+            {
+                *upvalue = Some(uv);
+                names.push((*name_idx, uv));
+            }
+        }
+        for op in &mut self.ops {
+            if let Some(RwArgCallee::CodeVar {
+                name_idx, upvalue, ..
+            }) = op.rw_arg_callee_mut()
+                && let Some((_, uv)) = names.iter().find(|(name, _)| name == name_idx)
+            {
+                *upvalue = Some(*uv);
+            }
+        }
     }
 
     /// Whether an op of this code reads the raw container of the captured
@@ -17014,6 +17040,21 @@ pub struct IndexArgRefMark {
     pub is_positional: bool,
 }
 
+impl OpCode {
+    /// The callee of an op that asks a callee's signature about one argument.
+    // Cost: O(1).
+    fn rw_arg_callee_mut(&mut self) -> Option<&mut RwArgCallee> {
+        match self {
+            OpCode::MarkRwArgRefContextCallee(mark) | OpCode::RwArgCalleeBindsContainer(mark) => {
+                Some(&mut mark.callee)
+            }
+            OpCode::SlipArgCells(slip) => Some(&mut slip.mark.callee),
+            OpCode::IndexArgRef(index) => Some(&mut index.mark.callee),
+            _ => None,
+        }
+    }
+}
+
 /// Where [`RwArgCalleeMark`]'s callee comes from.
 #[derive(Clone, Debug, bincode::Encode, bincode::Decode)]
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
@@ -17025,8 +17066,13 @@ pub enum RwArgCallee {
     /// `$code(...)` / `$code.(...)` — the stack value *is* the code object.
     Code,
     /// `&g(...)` — nothing is pushed; the callee is the code variable this
-    /// constant names, resolved exactly as `CallOnCodeVar` resolves it.
-    CodeVar { name_idx: u32 },
+    /// constant names, resolved exactly as `CallOnCodeVar` resolves it:
+    /// `upvalue` and `local_slot` are that op's.
+    CodeVar {
+        name_idx: u32,
+        upvalue: Option<u32>,
+        local_slot: Option<u32>,
+    },
     /// `g(...)` — a named routine call (`CallFunc` / `CallFuncNamed`, or a
     /// user-defined operator's `CallFunc`-shaped dispatch); nothing is pushed
     /// for the callee. Answered over every registered candidate of the name,

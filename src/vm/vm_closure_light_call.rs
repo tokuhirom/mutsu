@@ -74,6 +74,21 @@ struct LightAdmission<'a> {
     returns: bool,
 }
 
+/// `data` and its body, when the light call can run that body.
+// Cost: O(1) after the body's first call.
+fn light_closure_of(
+    data: &crate::gc::Gc<crate::value::SubData>,
+) -> Option<(
+    crate::gc::Gc<crate::value::SubData>,
+    std::sync::Arc<CompiledCode>,
+)> {
+    let cc = data.compiled_code.as_ref()?;
+    cc.light_closure_shape
+        .get_or_init(|| LightClosureShape::of(cc))
+        .as_ref()?;
+    Some((data.clone(), cc.clone()))
+}
+
 impl Interpreter {
     /// Run the closure `data` light (see the module doc), or answer `None`
     /// with nothing changed when the body or the call does not qualify.
@@ -120,15 +135,47 @@ impl Interpreter {
         arg_sources_idx: Option<u32>,
         compiled_fns: &CompiledFns,
     ) -> Option<Result<Value, RuntimeError>> {
-        let ValueView::Sub(data) = self.stack.get(start.checked_sub(1)?)?.view() else {
+        let callee_at = start.checked_sub(1)?;
+        let ValueView::Sub(data) = self.stack.get(callee_at)?.view() else {
             return None;
         };
-        let cc = data.compiled_code.as_ref()?;
-        let shape = cc
-            .light_closure_shape
-            .get_or_init(|| LightClosureShape::of(cc));
-        shape.as_ref()?;
-        let (data, cc) = (data.clone(), cc.clone());
+        let (data, cc) = light_closure_of(&data)?;
+        let site = (start, callee_at);
+        self.call_closure_light_at(code, data, cc, site, arg_sources_idx, compiled_fns)
+    }
+
+    /// The `CallOnCodeVar` door: `callee` is what the site's `&name` binding
+    /// holds, and the arguments are `stack[start..]`. As
+    /// [`Self::try_value_call_closure_light`] otherwise.
+    // Cost: as `try_value_call_closure_light`.
+    pub(super) fn try_code_var_closure_light(
+        &mut self,
+        code: &CompiledCode,
+        callee: &Value,
+        start: usize,
+        arg_sources_idx: Option<u32>,
+        compiled_fns: &CompiledFns,
+    ) -> Option<Result<Value, RuntimeError>> {
+        let ValueView::Sub(data) = callee.view() else {
+            return None;
+        };
+        let (data, cc) = light_closure_of(&data)?;
+        let site = (start, start);
+        self.call_closure_light_at(code, data, cc, site, arg_sources_idx, compiled_fns)
+    }
+
+    /// Call the closure `data` with `stack[start..]`, leaving the stack at
+    /// `keep` values.
+    // Cost: as `try_value_call_closure_light`.
+    fn call_closure_light_at(
+        &mut self,
+        code: &CompiledCode,
+        data: crate::gc::Gc<crate::value::SubData>,
+        cc: std::sync::Arc<CompiledCode>,
+        (start, keep): (usize, usize),
+        arg_sources_idx: Option<u32>,
+        compiled_fns: &CompiledFns,
+    ) -> Option<Result<Value, RuntimeError>> {
         let shape = cc.light_closure_shape.get()?.as_ref()?;
         // The checks the value call makes on the way to the compiled closure
         // entry: a wrapped closure runs its wrappers, a multi's dispatcher
@@ -211,7 +258,7 @@ impl Interpreter {
                 me.stack[start + i].clone()
             })?,
         };
-        self.stack.truncate(start - 1);
+        self.stack.truncate(keep);
         // The closure entry's own unit switch (`call_compiled_closure_with_topic`)
         // and `use fatal` scope (`call_compiled_closure_at`).
         let unit = self.io.unit_of_source_sym(data.source_file_sym());
