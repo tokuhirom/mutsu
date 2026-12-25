@@ -2147,7 +2147,8 @@ pub struct Compiler {
     with_tmp_sources: std::collections::HashMap<String, String>,
     /// The scalar names the compilation unit rebinds with `:=` anywhere
     /// ([`rebound_scalars::rebound_scalars`], scanned once per unit and shared
-    /// by its nested compilers). A `my $x := <value>` declaration is readonly
+    /// by its nested compilers, each of which scans its own body when the unit
+    /// as a whole cannot tell). A `my $x := <value>` declaration is readonly
     /// as a call argument only while nothing rebinds `$x` (ADR-19693 D2).
     rebound_scalars: std::sync::Arc<rebound_scalars::ReboundScalars>,
     /// The variables the unit's routines and closures write without declaring

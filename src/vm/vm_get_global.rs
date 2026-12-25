@@ -277,7 +277,7 @@ impl Interpreter {
         if self.rw_return_context
             || (self.lexicals.atomic_var_seen()
                 && crate::runtime::atomic_names::atomic_name_possible("_"))
-            || self.threads.sigilless_attrs_active
+            || self.sigilless_attr_possible("_")
             || !self.lexicals.escaping_our_lexical_names.is_empty()
         {
             return None;

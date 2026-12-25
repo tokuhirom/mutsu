@@ -319,6 +319,7 @@ impl Compiler {
         self.inherit_fold_ctx(&mut sub_compiler);
         self.inherit_outer_code_var_names(&mut sub_compiler);
         self.inherit_enclosing_scopes(&mut sub_compiler);
+        sub_compiler.narrow_rebound_scalars(body);
         self.inherit_deferred_unit_sets(&mut sub_compiler);
         sub_compiler.user_listop_shadows = self.user_listop_shadows.clone();
         // Known before the body compiles: a routine nested in another one
@@ -1610,6 +1611,7 @@ impl Compiler {
         self.inherit_fold_ctx(&mut sub_compiler);
         self.inherit_outer_code_var_names(&mut sub_compiler);
         self.inherit_enclosing_scopes(&mut sub_compiler);
+        sub_compiler.narrow_rebound_scalars(body);
         self.inherit_block_lexsubs(&mut sub_compiler);
         self.inherit_block_lexical_types(&mut sub_compiler);
         self.inherit_enclosing_enum_keys(&mut sub_compiler);

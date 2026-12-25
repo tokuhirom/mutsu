@@ -929,7 +929,7 @@ impl Interpreter {
             if is_new || !files.is_empty() {
                 files.insert(unit);
             }
-            self.note_infix_decl(multi, param_defs);
+            self.note_infix_decl(name, multi, param_defs);
         }
         // A plain (non-multi) `sub name` supersedes any earlier empty-signature
         // proto of the same name (e.g. an EVAL-scoped `proto bar {*}` followed
@@ -2622,7 +2622,7 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         if name.starts_with("infix:<") {
             // The dispatcher itself may answer for any operands.
-            self.note_infix_decl(false, &[]);
+            self.note_infix_decl(name, false, &[]);
         }
         let key = self.current_package_qualified(name).to_string();
         // `our proto sub f(|) {*}` makes the whole multi a package symbol. Its
@@ -2809,7 +2809,7 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         if name.starts_with("infix:<") {
             // The dispatcher itself may answer for any operands.
-            self.note_infix_decl(false, &[]);
+            self.note_infix_decl(name, false, &[]);
         }
         let key = format!("GLOBAL::{}", name);
         if self

@@ -10705,7 +10705,7 @@ impl CompiledCode {
     ///
     /// Everything a *name* cannot decide — a `$CALLER::x :=` alias, an atomic
     /// variable, a shared cell, a sigilless alias table — is the dynamic half,
-    /// and is what [`crate::vm::vm_jit::local_read_unspoiled`] answers.
+    /// and is what [`crate::local_read_names::possible`] answers.
     ///
     /// Memoized per chunk for the same reason [`Self::local_attr_key`] is: this
     /// runs on the single most frequent opcode in the VM, and the byte tests

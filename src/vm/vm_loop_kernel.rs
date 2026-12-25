@@ -92,7 +92,6 @@ impl Interpreter {
         use std::sync::atomic::Ordering::Relaxed;
         if !super::vm_kernel::kernels_enabled()
             || super::vm_jit::USER_INFIX_DECLS.load(Relaxed) != 0
-            || super::vm_jit::LOCAL_READ_SPOILERS.load(Relaxed) != 0
             // `state` variables are synced per iteration by the drivers.
             || !code.state_locals.is_empty()
         {
@@ -127,12 +126,22 @@ impl Interpreter {
                         str_appended: appended.into(),
                         str_assigned: assigned.into(),
                         val_slots: vals,
+                        names: crate::local_read_names::NameMask::of(
+                            code.locals
+                                .iter()
+                                .map(|name| name.as_str())
+                                .chain(code.upvalue_syms.iter().map(|name| name.as_str())),
+                        ),
                         variants: Vec::new(),
                     });
                     sites.len() - 1
                 }
             };
             let site = &mut sites[k];
+            // A variable of this code whose value may live outside its slot.
+            if site.names.any_possible() {
+                return Ok(LoopOutcome::Declined);
+            }
             let Some(carried) = site.carried.clone() else {
                 return Ok(LoopOutcome::Declined);
             };

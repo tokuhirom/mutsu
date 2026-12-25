@@ -609,7 +609,7 @@ impl Interpreter {
             || crate::qualified::is_qualified(name_sym)
             || IncrementOp::from_routine_name(name_str).is_some()
             || self.dispatch.empty_sig_proto_names.contains(&name_sym)
-            || crate::parser::static_outer_latch::static_outer_observed()
+            || code.may_declare_static_view_routine()
             || self.env().frame_activation_binds_routine(name_str)
             || self.name_caches_skipped(name_sym))
     }
@@ -619,7 +619,7 @@ impl Interpreter {
     /// hit (the door kernels and TRIR take) if it ran now, with the name and
     /// package it resolves under. `None` when any probe ahead of that hit could
     /// claim the call (a frame-lexical routine, a frame-activation binding, the
-    /// static-outer latch, a dispatcher builtin, an `nqp::` op or atomic helper,
+    /// a static view this code declares, a dispatcher builtin, an `nqp::` op or atomic helper,
     /// a qualified name, an increment operator, an empty-signature proto, the
     /// cache bypass list), when it has a named or slipped argument, or when
     /// the cache holds no body for it (ADR-19288: a loop kernel calls a sub
@@ -1149,12 +1149,11 @@ impl Interpreter {
                 compiled_fns,
             ));
         }
-        // Under the static-outer latch, a routine this very code declares
-        // below its unit's top level runs as its code object of this
-        // activation, linked to the declaring scope (ADR-12529 A1 (b)).
-        if crate::parser::static_outer_latch::static_outer_observed()
-            && let Some(done) =
-                self.try_static_view_call(code, name_idx, arity, arg_sources_idx, compiled_fns)
+        // A routine this very code declares below its unit's top level, with
+        // a static view, runs as its code object of this activation, linked
+        // to the declaring scope (ADR-12529 A1 (b)).
+        if let Some(done) =
+            self.try_static_view_call(code, name_idx, arity, arg_sources_idx, compiled_fns)
         {
             return Some(done);
         }

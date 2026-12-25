@@ -137,14 +137,12 @@ fn get_local_tier_b_eligible(code: &CompiledCode, idx: usize) -> bool {
     code.local_read_plain(idx)
 }
 
-/// The word and bit of the atomic-name set that the emitted inline read of
+/// The word and bit of `crate::local_read_names` that the emitted inline read of
 /// slot `idx` tests (see `TierB::emit_get_local`): the slot's own name, as the
-/// interpreter's `GetLocal` arm asks `atomic_name_possible`.
+/// interpreter's `GetLocal` arm asks `possible`.
 // Cost: O(m), m = name bytes, once per compiled read.
 fn get_local_atomic_probe(code: &CompiledCode, idx: usize) -> (usize, u64) {
-    crate::runtime::atomic_names::atomic_name_probe(
-        code.locals.get(idx).map_or("", |name| name.as_str()),
-    )
+    crate::local_read_names::probe(code.locals.get(idx).map_or("", |name| name.as_str()))
 }
 
 /// Helper-call signatures used by the emitted code, imported once per

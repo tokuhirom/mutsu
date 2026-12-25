@@ -116,6 +116,7 @@ pub mod repl_session;
 pub(crate) use mutsu_core::routine_frame;
 pub(crate) use mutsu_core::routine_scans;
 mod runtime;
+pub(crate) use mutsu_core::local_read_names;
 pub(crate) use mutsu_core::scheduler_host;
 pub(crate) use mutsu_core::sigilless_alias_index;
 pub(crate) use mutsu_core::spec_gate;
