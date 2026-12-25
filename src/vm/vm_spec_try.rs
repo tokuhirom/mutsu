@@ -287,10 +287,10 @@ impl Interpreter {
         (at, any): (u16, bool),
         v: &Value,
     ) -> Option<RuntimeError> {
-        let mut e = if any && v.is_container_ref() {
-            self.failure_to_runtime_error(&v.deref_container(), true)
+        let mut e = if any {
+            self.element_failure_error(v)
         } else {
-            self.failure_to_runtime_error(v, any)
+            self.trailing_failure_error(v)
         }?;
         self.sync_source_line(body, usize::from(at));
         if any {
