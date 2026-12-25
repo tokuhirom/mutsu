@@ -550,8 +550,8 @@ is @end_arr.end, 3, 'native .end on array';
 # === VM Phase 11: Compiled function bodies ===
 
 # Compiled function call
-sub vm_add($a, $b) { $a + $b }
-is vm_add(3, 4), 7, 'compiled function call';
+sub vm_add_again($a, $b) { $a + $b }
+is vm_add_again(3, 4), 7, 'compiled function call';
 
 # Implicit return (last expression value)
 sub vm_last_val { 42 }
