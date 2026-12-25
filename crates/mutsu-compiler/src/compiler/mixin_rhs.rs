@@ -53,6 +53,11 @@ impl Compiler {
             self.compile_expr(rhs);
             return;
         };
+        // `R(Int)`, with a type written as one, names the coercion type.
+        if self.names_a_type(arg) {
+            self.compile_expr(rhs);
+            return;
+        }
         // A single named argument is the initializer too, its name ignored
         // (raku: `1 but R(:y(5))` sets R's one attribute to 5). A slip
         // (`R(|@a)`) is an ordinary call.
