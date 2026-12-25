@@ -1289,6 +1289,8 @@ impl Interpreter {
             && let Some(src) = array_share_source
             && raw_popped
                 .with_deref(|v| matches!(v.view(), ValueView::Array(..) | ValueView::Hash(_)))
+            // A declaration's initializer was checked by its `TypeCheck`.
+            && (is_vardecl || self.scalar_type_takes_share(code, idx, &raw_popped)?)
         {
             let name = &code.locals[idx];
             if !name.starts_with('@') && !name.starts_with('%') && !name.starts_with('&') {
