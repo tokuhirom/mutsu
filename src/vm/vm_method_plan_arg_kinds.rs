@@ -117,30 +117,27 @@ fn container_arg_marker(position: usize) -> Option<Symbol> {
     Some(*cell.get_or_init(|| Symbol::intern(&format!("\u{0}container-arg\u{0}{position}"))))
 }
 
-/// The marker a lane key carries for a typed `Array`/`Hash` argument: its
-/// value, key and declared type names, so two typed containers share a key
-/// only when their type metadata is the same. `None` for an untyped one.
-// Cost: O(t) for the type names, one intern.
-fn typed_aggregate_marker(arg: &Value) -> Option<Symbol> {
-    fn marker(value: &Option<String>, key: &Option<String>, declared: &Option<String>) -> Symbol {
-        // A NUL cannot occur in a Raku type name (see `container_arg_marker`).
-        Symbol::intern(&format!(
-            "\u{0}typed-aggregate\u{0}{}\u{0}{}\u{0}{}",
-            value.as_deref().unwrap_or(""),
-            key.as_deref().unwrap_or(""),
-            declared.as_deref().unwrap_or("")
-        ))
-    }
-    match arg.view() {
-        ValueView::Array(items, _) if items.has_type_meta() => Some(marker(
-            &items.value_type,
-            &items.key_type,
-            &items.declared_type,
-        )),
-        ValueView::Hash(map) if map.has_type_meta() => {
-            Some(marker(&map.value_type, &map.key_type, &map.declared_type))
+/// Push the marker a lane key carries for a typed `Array`/`Hash` argument
+/// and its value, key and declared type names, so two typed containers share
+/// a key only when their type metadata is the same. Nothing for an untyped
+/// one.
+// Cost: O(1) for an untyped container, else three type-name interns.
+fn push_typed_aggregate_marker(arg: &Value, keys: &mut Vec<Symbol>) {
+    let mut push = |types: [&Option<String>; 3]| {
+        if types.iter().all(|ty| ty.is_none()) {
+            return;
         }
-        _ => None,
+        // A NUL cannot occur in a Raku type name (see `container_arg_marker`).
+        keys.push(crate::sym!("\u{0}typed-aggregate"));
+        keys.extend(types.map(|ty| match ty {
+            Some(name) => Symbol::intern(name),
+            None => crate::sym!("\u{0}no-type"),
+        }));
+    };
+    if let Some((items, _)) = arg.as_array() {
+        push([&items.value_type, &items.key_type, &items.declared_type]);
+    } else if let Some(map) = arg.as_hash() {
+        push([&map.value_type, &map.key_type, &map.declared_type]);
     }
 }
 
@@ -207,9 +204,7 @@ impl Interpreter {
                 // keyed by its exact element/key/declared types as well, so
                 // a plan decided for it replays only for a container whose
                 // type metadata, and so whose gate reading, is the same.
-                if let Some(marker) = typed_aggregate_marker(arg) {
-                    keys.push(marker);
-                }
+                push_typed_aggregate_marker(arg, keys);
             }
             if arg.is_container_ref() {
                 let Some(marker) = container_arg_marker(position) else {
