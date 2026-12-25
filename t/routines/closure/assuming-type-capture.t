@@ -1,6 +1,6 @@
 use Test;
 
-plan 5;
+plan 7;
 
 sub same'proto(::T, T $a, T $b) { $a.WHAT === $b.WHAT };
 my &infix:<same-in-Int> = &same'proto.assuming(Int);
@@ -25,3 +25,12 @@ is bar(42, my Int % = :666a, :137b), "42:666 137",
 sub bar2(::T $a, Associative[T] $h) { "$a:$h<a b>" }
 is bar2(42, my Int % = :666a, :137b), "42:666 137",
   "typed generic works on associative parameters";
+
+# Rakudo 2026.11 refuses this one (RakuLaws lists it as broken there).
+sub bar3(::T $a, Array[T] $b, :$c) { "$a:$b:$c" }
+is &bar3.assuming(1, Array[Int].new(2))(:c(3)), "1:2:3",
+  "a captured type inside a parameterization is not checked by .assuming";
+
+sub bar4(::T $a, T :$c) { "$a:$c" }
+is &bar4.assuming(1, :c(2))(), "1:2",
+  "nor is a named argument of the captured type";

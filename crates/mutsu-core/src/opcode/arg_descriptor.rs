@@ -43,8 +43,10 @@ pub fn stack_arg_kinds(code: &CompiledCode, arg_sources_idx: Option<u32>) -> Cal
     kinds
 }
 
+/// Whether the entry marks a syntactically named argument.
+// Cost: O(1).
 #[inline]
-fn arg_source_entry_is_named(item: &Value) -> bool {
+pub fn arg_source_entry_is_named(item: &Value) -> bool {
     item.as_bool() == Some(false)
         || item
             .as_array_data()

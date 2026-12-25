@@ -140,7 +140,7 @@ pub(crate) fn validate_datetime(parts: &DateTimeParts) -> Result<(), RuntimeErro
     }
     if !(0..=59).contains(minute) {
         return Err(make_temporal_out_of_range_error_int(
-            "Minute", *minute, "0..^60",
+            "Minute", *minute, "0..59",
         ));
     }
     if !(*second >= 0 && *second < 61) {

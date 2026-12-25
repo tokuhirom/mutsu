@@ -223,7 +223,12 @@ impl Interpreter {
                 "all" => JunctionKind::All,
                 "one" => JunctionKind::One,
                 "none" => JunctionKind::None,
-                _ => JunctionKind::Any,
+                "any" => JunctionKind::Any,
+                _ => {
+                    return Err(RuntimeError::new(
+                        "Junction can only have 'any', 'all', 'none', 'one' type",
+                    ));
+                }
             };
             let values_arg = positional.first().copied();
             // Rakudo binds `\values` and stores `values.list` as the

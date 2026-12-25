@@ -681,6 +681,16 @@ impl Interpreter {
             {
                 return res;
             }
+            // A Junction argument threads as in `vm_call_on_value_at`.
+            if !is_regex
+                && let Some((kind, calls)) = self.core_routine_value_threads(package, name, &args)
+            {
+                let mut results = Vec::with_capacity(calls.len());
+                for threaded in calls {
+                    results.push(self.call_sub_value(func.clone(), threaded)?);
+                }
+                return Ok(Value::junction(kind, results));
+            }
             // A token/rule method value called with a cursor (`$meth($c)`,
             // e.g. from a custom grammar HOW's `find_method` wrapper) runs
             // the token at the cursor position and returns a Match.

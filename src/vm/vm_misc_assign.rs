@@ -1469,6 +1469,19 @@ impl Interpreter {
             self.stack.push(cell);
             return;
         }
+        // The topic or a sigilless name bound to such a variable holds that
+        // Scalar (`my &c = { $_ }; c($v) = 7` with an Array in `$v`).
+        if crate::vm::vm_run_loop::topic_holds_scalar(&inner)
+            && let Some(bound) = self.env().get_sym(name)
+            && bound.is_container_ref()
+        {
+            let bound = Self::bound_container(bound.clone());
+            if source_name != "_" {
+                self.type_captured_cell(code, slot_hint, &source_name, &bound);
+            }
+            self.stack.push(bound);
+            return;
+        }
         if matches!(inner.view(), ValueView::Hash(..))
             || matches!(inner.view(), ValueView::Array(_, kind) if kind.is_real_array())
         {
@@ -1483,13 +1496,7 @@ impl Interpreter {
         if has_slot || captured.is_container_ref() {
             // From here on writes reach the cell, not the name, so the cell
             // carries the variable's declared type (`my $x := do { my Int $q }`).
-            if let ValueView::ContainerRef(cell) = captured.view()
-                && crate::value::lookup_container_constraint(&cell).is_none()
-                && !source_name.starts_with(['@', '%', '&'])
-            {
-                let ty = self.bind_source_scalar_type(code, slot_hint, &source_name);
-                self.seed_container_cell_constraint(&cell, &source_name, ty);
-            }
+            self.type_captured_cell(code, slot_hint, &source_name, &captured);
             self.stack.push(captured);
             return;
         }
@@ -1516,6 +1523,25 @@ impl Interpreter {
         let cell = current.into_descalarized().into_container_ref();
         self.set_env_with_main_alias_sym(&source_name, Some(name), cell.clone());
         self.stack.push(cell);
+    }
+
+    /// Put the declared type and default of the scalar `name` on its container
+    /// `cell`, when the cell has no type yet.
+    // Cost: O(1) expected, the lookups of the variable's type and default.
+    fn type_captured_cell(
+        &mut self,
+        code: &CompiledCode,
+        slot_hint: Option<u32>,
+        name: &str,
+        cell: &Value,
+    ) {
+        if let ValueView::ContainerRef(cell) = cell.view()
+            && crate::value::lookup_container_constraint(&cell).is_none()
+            && !name.starts_with(['@', '%', '&'])
+        {
+            let ty = self.bind_source_scalar_type(code, slot_hint, name);
+            self.seed_container_cell_constraint(&cell, name, ty);
+        }
     }
 
     /// Whether the storage name `name` is a plain `$` variable's: the `$` is

@@ -957,7 +957,7 @@ impl Interpreter {
     }
 
     pub(super) fn exec_int_bit_neg_op(&mut self) -> Result<(), RuntimeError> {
-        let mut val = self.stack.pop().unwrap();
+        let mut val = self.stack.pop().unwrap().into_deref();
         if let Some(threaded) = self.thread_prefix_over_junction(&val, Self::exec_int_bit_neg_op)? {
             self.stack.push(threaded);
             return Ok(());
@@ -989,7 +989,7 @@ impl Interpreter {
     }
 
     pub(super) fn exec_str_bit_neg_op(&mut self) {
-        let val = self.stack.pop().unwrap();
+        let val = self.stack.pop().unwrap().into_deref();
         self.stack.push(Self::str_bit_neg(&val));
     }
 

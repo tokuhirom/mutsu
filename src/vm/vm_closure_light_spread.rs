@@ -48,6 +48,54 @@ impl SpreadArgs {
                 .collect();
         (!items.iter().any(is_pair)).then_some(Self::Items(items))
     }
+
+    /// Lay `args`, the arguments of a call without a slip, out in the order
+    /// of `params`, with the declared value for each parameter the call does
+    /// not pass. `None` when the general binder has to answer: a missing
+    /// required parameter, a surplus or unknown argument, a name given twice.
+    // Cost: O(a * p), a = arguments, p = parameters.
+    pub(super) fn fill(
+        params: &crate::param_fill_shape::LightFillParams,
+        code: &CompiledCode,
+        arg_sources_idx: Option<u32>,
+        args: &[Value],
+    ) -> Option<Self> {
+        let descriptors = arg_sources_idx
+            .and_then(|idx| code.constants[idx as usize].as_array_data())
+            .map(|data| data.iter().as_slice());
+        let named_at = |i: usize| {
+            descriptors
+                .and_then(|d| d.get(i))
+                .is_some_and(crate::opcode::arg_descriptor::arg_source_entry_is_named)
+        };
+        let mut slots: Vec<Option<Value>> = vec![None; params.fills.len()];
+        let mut next = 0;
+        for (i, arg) in args.iter().enumerate() {
+            let (at, value) = if named_at(i) {
+                let ValueView::Pair(key, value) = arg.view() else {
+                    return None;
+                };
+                let at = params
+                    .fills
+                    .iter()
+                    .position(|fill| fill.key.as_deref() == Some(key.as_str()))?;
+                (at, value.clone().into_deref())
+            } else {
+                let at = (next..params.fills.len()).find(|&at| params.fills[at].key.is_none())?;
+                next = at + 1;
+                (at, arg.clone())
+            };
+            if slots[at].replace(value).is_some() {
+                return None;
+            }
+        }
+        slots
+            .into_iter()
+            .zip(params.fills.iter())
+            .map(|(value, fill)| value.or_else(|| fill.missing.clone()))
+            .collect::<Option<Vec<Value>>>()
+            .map(Self::Items)
+    }
 }
 
 impl std::ops::Deref for SpreadArgs {

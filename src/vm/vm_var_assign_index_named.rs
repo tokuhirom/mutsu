@@ -963,6 +963,32 @@ impl Interpreter {
             }
             _ => idx,
         };
+        // `my $n; $n[0, 1] = 5, 6` and `$n[*] = 5`: the variable takes a new
+        // Array, and an undefined value counts as one element.
+        if is_positional
+            && !self.stack.last().is_some_and(Self::is_bind_index_value)
+            && !var_name.starts_with(['@', '%', '&'])
+            && matches!(idx.view(), ValueView::Whatever | ValueView::Array(..))
+            && self
+                .place_env_get_sym(place, var_sym)
+                .is_some_and(|held| held.deref_container().descalarize().is_any_type_object())
+        {
+            let places = match idx.view() {
+                ValueView::Whatever => Value::array(vec![Value::int(0)]),
+                _ => idx,
+            };
+            let fresh = Self::fresh_autoviv_container(true);
+            self.store_index_zero_into_var(code, name_idx, target_slot, 0, fresh)?;
+            self.stack.pop();
+            self.stack.push(places);
+            return self.exec_index_assign_expr_named_op(
+                code,
+                name_idx,
+                is_positional,
+                target_slot,
+                false,
+            );
+        }
         let index_target = self.place_env_get_sym(place, var_sym).cloned();
         if is_positional && let Some(target) = &index_target {
             self.shaped_subscript(&target.deref_container(), std::slice::from_ref(&idx))?;
@@ -1177,10 +1203,8 @@ impl Interpreter {
                 let val = match self.one_item_store_target(&target, &idx)? {
                     OneItemStore::Item => val,
                     OneItemStore::Slice(0) => {
-                        self.stack.push(Value::array_with_kind(
-                            Value::array_arc(Vec::new()),
-                            crate::value::ArrayKind::List,
-                        ));
+                        self.stack
+                            .push(crate::vm::vm_one_item_subscript::empty_slice_value());
                         return Ok(());
                     }
                     // `$x[0,] = v`: the slice is the variable alone.
@@ -4064,6 +4088,21 @@ impl Interpreter {
         {
             return result;
         }
+        if let Some(root) = self.place_get_sym(place, &var_name, var_sym)
+            && let Some(result) = self.store_past_one_items(
+                code,
+                (name_idx, target_slot),
+                root,
+                (
+                    &[inner_idx.clone(), outer_idx.clone()],
+                    &[inner_positional, outer_positional],
+                ),
+                None,
+                &raw_val,
+            )
+        {
+            return result;
+        }
         if !is_bind_value && !inner_positional {
             self.refuse_absent_map_step(place, var_sym, &inner_idx)?;
         }
@@ -5789,7 +5828,6 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         // As in the two-level op: a deferred token target has no container at
         // any level, so walk-create the whole chain from the token's path.
-        use super::vm_index_zero_chain::IndexZeroChain;
         let flags_for_token: Vec<bool> = match code.constants[positional_flags_idx as usize].view()
         {
             ValueView::Array(arr, _) => arr.items().iter().map(|v| v.truthy()).collect(),
@@ -5841,6 +5879,18 @@ impl Interpreter {
             ) {
                 return result;
             }
+        }
+        if let Some(root) = self.place_get_sym(place, &var_name, var_sym)
+            && let Some(result) = self.store_past_one_items(
+                code,
+                (name_idx, target_slot),
+                root,
+                (&indices_val, &flags_for_token),
+                Some(positional_flags_idx),
+                &raw_val_for_junction,
+            )
+        {
+            return result;
         }
         if !Self::is_bind_index_value(&raw_val_for_junction)
             && flags_for_token.first() == Some(&false)
@@ -6001,26 +6051,6 @@ impl Interpreter {
         let key_objects =
             self.object_hash_path_keys(path_root, &indices_val, &positional_flags, &mut indices)?;
         let val = raw_val_for_junction;
-        // A `[0]` tail over a defined scalar collapses onto the level that
-        // reached it (#18960).
-        if let IndexZeroChain::Keep(kept) = crate::vm::vm_index_zero_chain::index_zero_chain(
-            self.place_env_get_sym(place, var_sym),
-            &indices,
-            &positional_flags,
-        )? {
-            if Self::is_bind_index_value(&val) {
-                return Err(RuntimeError::bind_lhs());
-            }
-            return self.store_collapsed_index_zero_chain(
-                code,
-                name_idx,
-                target_slot,
-                positional_flags_idx,
-                &indices_val[..super::vm_index_zero_chain::collapsed_chain_len(kept, depth)],
-                val,
-            );
-        }
-
         // LHS binding (`$struct[..]<..>[..] := $scalar`): unwrap the bind
         // payload and promote the deep leaf element to a first-class
         // `ContainerRef` cell shared with the source variable (Phase 2 Stage 2,
