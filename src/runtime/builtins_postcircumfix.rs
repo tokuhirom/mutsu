@@ -337,7 +337,9 @@ impl Interpreter {
                 s => s,
             },
         };
-        Err(RuntimeError::x_adverb(what, &source, &nogo, &unexpected))
+        Ok(crate::runtime::native_io::fs_errors::open_error_failure(
+            RuntimeError::x_adverb(what, &source, &nogo, &unexpected),
+        ))
     }
 
     /// `$x.AT-POS($i)` on a builtin positional (an Array/List or a Str): the
