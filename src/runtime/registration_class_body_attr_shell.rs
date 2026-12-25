@@ -22,7 +22,12 @@ pub(crate) struct ShellAttrTraits {
     /// The methods the traits added through the MOP (`^add_method`,
     /// `^add_multi_method`), in the order they were added.
     methods: Vec<(Symbol, MethodDef)>,
+    /// The attributes the traits added (`^add_attribute`), with their types.
+    attributes: Vec<AddedAttribute>,
 }
+
+/// An attribute a trait added to the class being declared, and its type.
+type AddedAttribute = (ClassAttributeDef, Option<String>);
 
 impl Interpreter {
     /// Run the traits of one class-body attribute, or reuse the run of the
@@ -58,6 +63,9 @@ impl Interpreter {
             for (name, def) in left.methods {
                 self.types.registry_mut().push_user_method(owner, name, def);
             }
+            if let Some(class) = self.types.registry_mut().classes.get_mut(cx.name) {
+                add_attributes(class, left.attributes);
+            }
             return Ok(self
                 .types.registry()
                 .class_attribute_trait_objects
@@ -90,14 +98,47 @@ impl Interpreter {
                 defs.into_iter().skip(known).map(move |def| (name, def))
             })
             .collect();
+        let attributes = self.attributes_added_to_published(cx);
         // The hooks run at the real declaration, as a class trait's HOW
         // `compose` hook does: the in-place registration rebuilds the class's
         // methods, so a method a hook adds in the shell would not survive.
         let composes = cx.pending_attr_composes.split_off(queued_before);
         self.types.registry_mut()
             .nested_shell_attr_traits
-            .insert(key, ShellAttrTraits { composes, methods });
+            .insert(key, ShellAttrTraits { composes, methods, attributes });
         Ok(effects)
+    }
+
+    /// Take the attributes a trait handler added to the class with
+    /// `^add_attribute` into the definition its body is building. The handler
+    /// adds them to the published definition, which the next statement of the
+    /// body publishes over (Method::Protected, #24215).
+    // Cost: O(a), a = the class's attributes.
+    pub(super) fn adopt_attributes_added_by_traits(&mut self, cx: &mut ClassBodyCx<'_>) {
+        let added = self.attributes_added_to_published(cx);
+        add_attributes(&mut cx.class_def, added);
+    }
+
+    /// The attributes the published definition of the class has and the one
+    /// its body is building lacks.
+    // Cost: O(a), a = the class's attributes.
+    fn attributes_added_to_published(&self, cx: &ClassBodyCx<'_>) -> Vec<AddedAttribute> {
+        let registry = self.types.registry();
+        let Some(published) = registry.classes.get(cx.name) else {
+            return Vec::new();
+        };
+        let known: HashSet<(char, &str)> = cx
+            .class_def
+            .attributes
+            .iter()
+            .map(|attr| (attr.sigil, attr.name.as_str()))
+            .collect();
+        published
+            .attributes
+            .iter()
+            .filter(|attr| !known.contains(&(attr.sigil, attr.name.as_str())))
+            .map(|attr| (attr.clone(), published.attribute_types.get(&attr.name).cloned()))
+            .collect()
     }
 
     /// Whether every trait of `decl` that dispatches to a `trait_mod:<...>`
@@ -121,5 +162,16 @@ impl Interpreter {
             !self.trait_handler_packages(&trait_mod_name).is_empty()
                 || self.imported_trait_dispatcher(&trait_mod_name).is_some()
         })
+    }
+}
+
+/// Add `added` to the attributes of `class`.
+// Cost: O(n), n = the attributes added.
+fn add_attributes(class: &mut ClassDef, added: Vec<AddedAttribute>) {
+    for (attribute, type_constraint) in added {
+        if let Some(tc) = type_constraint {
+            class.attribute_types.insert(attribute.name.clone(), tc);
+        }
+        class.attributes.push(attribute);
     }
 }
