@@ -665,8 +665,15 @@ impl Interpreter {
                 crate::builtins::str_prim::repeat(left, n)
             }
             "X" => {
-                let left_list = Self::value_to_list(left);
-                let right_list = Self::value_to_list(right);
+                let operand = |v: &Value| {
+                    if v.is_quanthash() {
+                        vec![v.clone()]
+                    } else {
+                        Self::value_to_list(v)
+                    }
+                };
+                let left_list = operand(left);
+                let right_list = operand(right);
                 Ok(Value::seq(
                     crate::builtins::cross_product::cross_product_rows(
                         &[left_list, right_list],

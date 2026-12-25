@@ -92,30 +92,120 @@ pub(crate) fn positional_store_index(index: Value) -> Result<Value, RuntimeError
     }
 }
 
+/// `v` as the one `[ ]` subscript it is when it is a Hash in a `$` or a Set,
+/// Bag or Mix: none of them is a list there, so each names the element its
+/// number does (`@a[set(7)]` is `@a[1]`). `None` for any other value.
+// Cost: O(1) for a Hash or a Set; O(k) for a Bag or a Mix of k keys.
+fn counted_subscript(v: &Value) -> Option<Value> {
+    let v = v.deref_container();
+    let v = v.descalarize();
+    let is_counted = match v.view() {
+        ValueView::Hash(_) => v.hash_is_itemized(),
+        _ => v.is_quanthash(),
+    };
+    is_counted.then(|| {
+        let count = crate::value::radix_numeric::coerce_to_numeric(v.clone());
+        positional_index_as_int(count)
+    })
+}
+
+/// A `Slip` subscript as the list of its elements (`@a[slip(0, 1)]:p`).
+// Cost: O(1) unless `index` is a Slip of n elements; then O(n).
+pub(crate) fn slip_subscript(index: Value) -> Value {
+    match index.view() {
+        ValueView::Slip(items) if !index.slip_is_itemized() => Value::array(items.to_vec()),
+        _ => index,
+    }
+}
+
+/// A bare Hash as a `{ }` subscript is the slice of its pairs, as any other
+/// list is. One in a `$` is one key.
+// Cost: O(1) unless `index` is such a Hash of n pairs; then O(n).
+pub(crate) fn hash_key_slice(index: Value) -> Value {
+    match index.view() {
+        ValueView::Hash(_) if !index.hash_is_itemized() => {
+            Value::array(crate::runtime::value_to_list(&index))
+        }
+        _ => index,
+    }
+}
+
 impl Interpreter {
-    /// [`positional_store_index`] of `index`, unless a user
-    /// `postcircumfix:<[ ]>` could take the subscript: it is handed the
-    /// string as written.
+    /// [`Self::converted_subscript`], then [`positional_store_index`],
+    /// unless a user `postcircumfix:<[ ]>` could take the subscript: it is
+    /// handed the subscript as written.
     // Cost: O(n), n = elements of a list subscript, or length of a string one.
     pub(super) fn positional_index_to_store(
         &mut self,
         index: Value,
     ) -> Result<Value, RuntimeError> {
-        let index = self.complex_subscript(string_range_subscript(index))?;
+        let index = self.converted_subscript(index)?;
         let names_by_string = match index.view() {
             ValueView::Str(_) => true,
             ValueView::Array(items, _) => items.iter().any(is_str),
             _ => false,
         };
-        if !names_by_string
-            || self.user_subscript_candidate_possible(
-                crate::lexical_builtin_op::postcircumfix_of_subscript(true),
-                true,
-            )
-        {
+        if !names_by_string || self.user_positional_subscript_possible() {
             return Ok(index);
         }
         positional_store_index(index)
+    }
+
+    // Cost: O(1) amortized, as `user_subscript_candidate_possible`.
+    fn user_positional_subscript_possible(&self) -> bool {
+        self.user_subscript_candidate_possible(
+            crate::lexical_builtin_op::postcircumfix_of_subscript(true),
+            true,
+        )
+    }
+
+    /// A `[ ]` subscript that is a Hash, a Set, a Bag or a Mix, or a slice
+    /// that holds one, as the `Int` each of them is
+    /// ([`counted_subscript`]). A bare Hash is the slice of its pairs, and a
+    /// `Pair` has no `Int`. Every other subscript passes unchanged.
+    // Cost: O(n), n = elements of a list subscript, else O(1).
+    pub(crate) fn aggregate_index_to_int(&self, index: Value) -> Result<Value, RuntimeError> {
+        let holds_one = match index.view() {
+            ValueView::Array(items, kind) => {
+                !kind.is_itemized() && items.iter().any(|item| counted_subscript(item).is_some())
+            }
+            ValueView::Hash(_) => true,
+            ValueView::Scalar(_) => counted_subscript(&index).is_some(),
+            _ => index.is_quanthash(),
+        };
+        if !holds_one || self.user_positional_subscript_possible() {
+            return Ok(index);
+        }
+        if let Some(count) = counted_subscript(&index) {
+            return Ok(count);
+        }
+        match index.view() {
+            ValueView::Array(items, _) => Ok(Value::array(
+                items
+                    .iter()
+                    .map(|item| counted_subscript(item).unwrap_or_else(|| item.clone()))
+                    .collect(),
+            )),
+            ValueView::Hash(pairs) if pairs.is_empty() => Ok(Value::array(Vec::new())),
+            _ => Err(
+                crate::runtime::methods_signature_errors::make_multi_no_match_error_detailed(
+                    "Int",
+                    "Pair",
+                    true,
+                    "",
+                    &[],
+                ),
+            ),
+        }
+    }
+
+    /// A `[ ]` subscript with everything that is no index of its own replaced:
+    /// a range of strings, a Complex, and a Hash, Set, Bag or Mix. Every other
+    /// subscript passes unchanged.
+    // Cost: O(n), n = elements of a list or a range subscript, else O(1).
+    pub(crate) fn converted_subscript(&mut self, index: Value) -> Result<Value, RuntimeError> {
+        let index = self.complex_subscript(string_range_subscript(index))?;
+        self.aggregate_index_to_int(index)
     }
 
     /// Replaces the `[ ]` subscript on top of the stack with its

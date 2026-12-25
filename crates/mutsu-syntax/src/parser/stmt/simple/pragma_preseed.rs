@@ -1,11 +1,11 @@
 use super::*;
 
-/// Note `use fatal` for the rest of the current scope.
+/// Note `use fatal` (`on`) or `no fatal` for the rest of the current scope.
 // Cost: O(1).
-pub fn set_fatal_pragma() {
+pub fn set_fatal_pragma(on: bool) {
     SCOPES.with(|s| {
         if let Some(current) = s.borrow_mut().last_mut() {
-            current.fatal_pragma = true;
+            current.fatal_pragma = on;
         }
     });
 }

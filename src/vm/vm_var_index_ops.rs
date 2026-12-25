@@ -977,10 +977,13 @@ impl Interpreter {
         // A bound `Proxy` index is read by value (#12782).
         index = self.fetch_proxy_operand(index)?;
         index = self.itemized_seq_subscript(index)?;
-        if is_positional {
-            index = self.complex_subscript(
-                crate::vm::vm_positional_index_key::string_range_subscript(index),
-            )?;
+        // A type takes its arguments as they are (`R[%h]`).
+        if !self.stack.last().is_some_and(Value::is_package_value) {
+            index = if is_positional {
+                self.converted_subscript(index)?
+            } else {
+                crate::vm::vm_positional_index_key::hash_key_slice(index)
+            };
         }
         // A Failure used as the index (`@a[1 div 0]`) sinks here like any
         // other read of it; a handled one keys by its `.Str`
