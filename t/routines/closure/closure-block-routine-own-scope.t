@@ -4,7 +4,7 @@ use Test;
 # its own scope however it is called: through a closure, through `&name`, or
 # from a frame that has a variable of the same name.
 
-plan 19;
+plan 23;
 
 {
     my $x = 'outer';
@@ -92,4 +92,22 @@ is EVAL(q[sub mk { 1 }; my $in = do { sub mk { 2 }; mk() }; $in ~ mk()]), '21',
 {
     sub g { 'sub' }
     is EVAL(q[my &g = { 'variable' }; g()]), 'variable', 'a `my &g` of an EVAL hides the sub `g`';
+}
+
+{
+    sub raw(\x) is raw { x }
+    sub step($x is rw) { $x++ }
+    my $n = 5;
+    { ++raw($n) }();
+    is $n, 6, 'a block called in place steps what a raw sub returns of its argument';
+    { step($n) }();
+    is $n, 7, 'and hands its variable to an `is rw` parameter';
+}
+{
+    sub same(\a, \b) { a =:= b }
+    my ($c, $d) = 1, 1;
+    is EVAL(q[-> { same($c, $c) ~ same($c, $d) }()]), 'TrueFalse',
+        'a sub called from a closure gets the containers of its arguments';
+    is EVAL(q[sub same2(\a, \b) { a =:= b }; -> { same2($c, $c) ~ same2($c, $d) }()]),
+        'TrueFalse', 'also a sub of the EVAL';
 }
