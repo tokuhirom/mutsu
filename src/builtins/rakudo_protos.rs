@@ -233,13 +233,12 @@ fn core_param_def(param: &str) -> Option<ParamDef> {
                     sigilless: true,
                     ..named(name)
                 }
-            } else if let Some(name) = variable.strip_prefix('*') {
+            } else {
+                let name = variable.strip_prefix('*')?;
                 ParamDef {
                     slurpy: true,
                     ..named(name)
                 }
-            } else {
-                return None;
             }
         }
     };
