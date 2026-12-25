@@ -39,8 +39,8 @@ pub(super) use method_decl::{
     expr_position_method_decl, mark_params_as_invocant, method_decl, method_decl_body,
     method_decl_body_my, submethod_decl,
 };
-pub use param_inner::param_spans;
 pub(super) use param_inner::parse_single_param;
+pub use param_inner::{param_spans, reject_shape_in_parens};
 pub(in crate::parser) use type_constraint::check_invalid_type_smiley;
 pub(super) use type_constraint::smiley_after_type_arguments;
 pub(super) use type_constraint::{
