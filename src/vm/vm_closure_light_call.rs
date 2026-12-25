@@ -680,12 +680,12 @@ impl Interpreter {
         } else {
             data.name
         };
-        self.push_block_routine_with_location(
-            data.package,
+        self.push_called_block_frame(
+            data,
             frame_name,
             self.current_source_line(),
             self.executing_source_file_sym(),
-            data.source_file,
+            cc.is_whatever_code,
         );
         self.attach_closure_fixtures(data);
 

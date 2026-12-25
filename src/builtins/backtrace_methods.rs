@@ -39,8 +39,23 @@ pub(crate) fn frame_str(attributes: &Gc<InstanceAttrs>) -> String {
         .unwrap_or_else(|| "0".to_string());
     format!(
         "{}\n",
-        frame_entry(frame_kind(&map), &subname, &file, &line)
+        frame_entry(
+            frame_kind(&map),
+            &subname,
+            &file,
+            &line,
+            is_nameless_routine(&map)
+        )
     )
+}
+
+/// Whether the frame is that of a routine written without a name (`sub { }`).
+// Cost: O(1).
+fn is_nameless_routine(map: &crate::value::AttrMap) -> bool {
+    map.get("is-block").is_some_and(|v| !v.truthy())
+        && map
+            .get("subname")
+            .is_some_and(|v| v.to_string_value().is_empty())
 }
 
 /// The routine kind a frame's `Str` names: `method`, `submethod` or `sub`.
@@ -68,8 +83,8 @@ fn frame_kind_of(frame: &Value) -> &'static str {
 ///
 /// A frame with no subname is an anonymous block, and Rakudo renders it as
 /// `  in block  at ...` (an empty name after the subtype), not as a `sub`.
-fn frame_entry(kind: &str, subname: &str, file: &str, line: &str) -> String {
-    if subname == "<unit>" || subname.is_empty() {
+fn frame_entry(kind: &str, subname: &str, file: &str, line: &str, nameless: bool) -> String {
+    if subname == "<unit>" || (subname.is_empty() && !nameless) {
         format!("  in block {} at {} line {}", subname, file, line)
     } else {
         format!("  in {} {} at {} line {}", kind, subname, file, line)
@@ -230,13 +245,36 @@ pub(crate) fn next_interesting_index(
     None
 }
 
+/// The index of the frame around the block frame at `idx`: the recorded one,
+/// or the next frame of the stack for a block that records none.
+// Cost: O(1).
+fn outer_idx(frames: &[Value], idx: usize) -> Option<usize> {
+    let recorded = match frames[idx].view() {
+        ValueView::Instance { attributes, .. } => {
+            attributes
+                .as_map()
+                .get("outer")
+                .and_then(|v| match v.view() {
+                    ValueView::Int(n) => Some(n as usize),
+                    _ => None,
+                })
+        }
+        _ => None,
+    };
+    match recorded {
+        Some(0) => None,
+        distance => Some(idx + distance.unwrap_or(1)).filter(|&outer| outer < frames.len()),
+    }
+}
+
 /// `Backtrace.outer-caller-idx(Int $startidx)` -- the indices of the frames
 /// that lexically enclose (and therefore called) the frame at `$startidx`.
 ///
 /// Rakudo walks the `.code.outer` chain and matches it against the frames
-/// below `$startidx`, stopping once it has included one routine frame. mutsu's
-/// frames record no lexical `.outer` link, so the chain is reconstructed from
-/// the dynamic stack, which coincides with it for the shapes that matter:
+/// below `$startidx`, stopping once it has included one routine frame. The
+/// frame of a called block records how far below it the code around it is
+/// (`outer`, #23911). For the others the chain is reconstructed from the
+/// dynamic stack, which coincides with it for the shapes that matter:
 ///
 /// * an anonymous block is entered from its enclosing scope, so its callers
 ///   are the immediately following frames, up to and including the first
@@ -269,11 +307,13 @@ pub(crate) fn outer_caller_idx(frames: &[Value], start: i64) -> Vec<usize> {
         };
     }
     let mut out = Vec::new();
-    for (offset, frame) in frames.iter().enumerate().skip(start as usize + 1) {
-        out.push(offset);
-        if is_routine(frame) {
+    let mut at = start as usize;
+    while let Some(outer) = outer_idx(frames, at) {
+        out.push(outer);
+        if is_routine(&frames[outer]) {
             break;
         }
+        at = outer;
     }
     out
 }
@@ -288,14 +328,25 @@ fn nice_entry(frames: &[Value], idx: usize) -> (String, Option<usize>) {
     let file = frame_field(frame, "file");
     let line = frame_field(frame, "line");
     let subname = subname_of(frame);
+    let nameless = |frame: &Value| match frame.view() {
+        ValueView::Instance { attributes, .. } => is_nameless_routine(&attributes.as_map()),
+        _ => false,
+    };
     if subname.is_empty()
+        && !nameless(frame)
         && let Some(&caller) = outer_caller_idx(frames, idx as i64).first()
     {
         let name = subname_of(&frames[caller]);
         return (
             format!(
                 "{}\n",
-                frame_entry(frame_kind_of(&frames[caller]), &name, &file, &line)
+                frame_entry(
+                    frame_kind_of(&frames[caller]),
+                    &name,
+                    &file,
+                    &line,
+                    nameless(&frames[caller])
+                )
             ),
             Some(caller),
         );
@@ -303,7 +354,13 @@ fn nice_entry(frames: &[Value], idx: usize) -> (String, Option<usize>) {
     (
         format!(
             "{}\n",
-            frame_entry(frame_kind_of(frame), &subname, &file, &line)
+            frame_entry(
+                frame_kind_of(frame),
+                &subname,
+                &file,
+                &line,
+                nameless(frame)
+            )
         ),
         None,
     )

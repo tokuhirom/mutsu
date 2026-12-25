@@ -22,8 +22,9 @@
 //!   or a private aggregate attribute slot the op's prologue has just
 //!   refreshed from the instance's cell (ADR-18356 D2,
 //!   `try_lean_attr_element_store`);
-//! - no user `postcircumfix` that could answer, and no `:=` pair recorded on
-//!   the variable; a sigilless alias record on the name only when it names a
+//! - no user `postcircumfix` that could answer (none in scope, or for an array
+//!   none whose first parameter takes a plain array), and no `:=` pair recorded
+//!   on the variable; a sigilless alias record on the name only when it names a
 //!   variable bound to the same node;
 //! - the container's embedded metadata (an ordinary `Array` / `Hash`, no type
 //!   meta, default or native backing; an array slot that takes a plain store,
@@ -353,7 +354,9 @@ impl Interpreter {
         is_positional: bool,
         index_first: bool,
     ) -> Option<LeanStoreOperands> {
-        if self.user_subscript_routine_may_answer(is_positional) {
+        if self.user_subscript_routine_may_answer(is_positional)
+            && !(is_positional && self.user_subscripts_reject_slot(slot))
+        {
             return None;
         }
         let n = self.stack.len();

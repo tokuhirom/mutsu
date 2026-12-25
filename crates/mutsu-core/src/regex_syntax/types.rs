@@ -87,6 +87,7 @@ impl RegexPattern {
                 from_runtime_interpolation: false,
                 subrule_call_capture: false,
                 sym_literal_capture: false,
+                keeps_backtracking: false,
             }],
             anchor_start: false,
             anchor_end: false,
@@ -146,6 +147,9 @@ pub struct RegexToken {
     /// literal's LTM `litlen` credit, as rakudo's `<sym>` subcapture does
     /// (#20876).
     pub sym_literal_capture: bool,
+    /// True for a term written with a backtracking mark of its own (`a*!`,
+    /// `a*?`, `[a*]:!`): a `:` after a group around it leaves it alone.
+    pub keeps_backtracking: bool,
 }
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
