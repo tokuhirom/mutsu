@@ -387,16 +387,19 @@ fn parse_unary_plus_on_topic_method_call() {
 }
 
 #[test]
-fn parse_x_with_bare_whatever_rhs_without_whatevercode_wrap() {
+fn parse_x_with_bare_whatever_rhs_as_whatevercode() {
     let (rest, expr) = expression("'a' x *").unwrap();
     assert_eq!(rest, "");
-    assert!(matches!(
-        expr,
-        Expr::Binary {
-            op: TokenKind::Ident(ref name),
-            ..
-        } if name == "x"
-    ));
+    assert!(
+        matches!(
+            &expr,
+            Expr::WhateverCurry(inner, _) if matches!(
+                inner.as_ref(),
+                Expr::Binary { op: TokenKind::Ident(name), .. } if name == "x"
+            )
+        ),
+        "{expr:?}"
+    );
 }
 
 #[test]

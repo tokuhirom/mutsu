@@ -207,6 +207,41 @@ impl Interpreter {
         )
     }
 
+    /// The `X::Multi::NoMatch` of a call no candidate of the user's `method`
+    /// took, when nothing else can answer it: no proto body, accessor or built-in
+    /// method of the name, no Junction to thread. `None` otherwise.
+    // Cost: O(m * c), m = MRO length, c = candidates per class.
+    pub(crate) fn refused_by_every_candidate(
+        &mut self,
+        cn: &str,
+        method: &str,
+        args: &[Value],
+        target: &Value,
+    ) -> Option<RuntimeError> {
+        if method == "new"
+            || !matches!(target.view(), ValueView::Instance { .. } | ValueView::Package(_))
+            || args.iter().any(holds_junction)
+            || !self.types.registry().classes.contains_key(cn)
+            || !self.types.has_visible_user_method(cn, method)
+            // A proto body with code of its own is the call's entry point.
+            || self
+                .lookup_proto_method(cn, method)
+                .is_some_and(|(_, proto)| !crate::runtime::lexical_imports::proto_body_only_dispatches(&proto.body))
+            || matches!(
+                self.resolve_user_method_or_accessor(cn, method),
+                Some(crate::runtime::UserMethodOrAccessor::Accessor)
+            )
+        {
+            return None;
+        }
+        let mro = self.types.class_mro(cn);
+        if crate::runtime::resolution_method_rank::builtin_method_level(&mro, method).is_some() {
+            return None;
+        }
+        self.instance_method_not_found(cn, method, args.to_vec(), target.clone(), None)
+            .err()
+    }
+
     /// The `resolved == None` leg of [`Self::run_instance_method_celled`],
     /// extracted (ADR-0019 E9c-2) so a proto `{*}` redispatch's own
     /// boundary-resolved no-match
@@ -276,45 +311,9 @@ impl Interpreter {
                     return res.map(|v| (v, None));
                 }
             }
-            // The user candidates of a `multi method` (or an `augment`ed one) join
-            // the candidates the receiver inherits from a built-in `proto`
-            // (`Any.map`, `Any.elems`, `Mu.say`): a call none of the user's
-            // accepts reaches the built-in one, as in Rakudo
-            // (`class D { multi method elems(Int $x) }; D.new.elems` is 1).
-            // The row table has no signatures, so "the built-in is a multi" is
-            // approximated by "the receiver's MRO has a built-in of that name".
-            // TODO: rank the built-in's candidates with the user's (#12751).
-            // A type object reaches the built-in too when the user's candidates
-            // are all `:D` (`multi method Bool(::?CLASS:D:)` on `C.Bool` is
-            // `Mu.Bool`, False).
-            if !matches!(inv_value.view(), ValueView::Mixin(..))
-                && !self.dispatch.native_base_bypass_hit(&inv_value, Symbol::intern(method_name))
-                && self
-                    .lookup_proto_method(receiver_class_name, method_name)
-                    .is_none()
-            {
-                let mro = self.types.class_mro(receiver_class_name);
-                if crate::runtime::resolution_method_rank::builtin_method_level(&mro, method_name).is_some() {
-                    let v = self.run_core_type_builtin(inv_value, method_name, args)?;
-                    return Ok((v, None));
-                }
-            }
-            let sigs = self.format_method_candidate_signatures(
-                receiver_class_name,
-                method_name,
-                boundary_owner,
-            );
-            let profile = self.format_call_arg_profile(&args);
-            let concrete = !matches!(inv_value.view(), ValueView::Package(_));
-            return Err(
-                super::methods_signature_errors::make_multi_no_match_error_detailed(
-                    method_name,
-                    receiver_class_name,
-                    concrete,
-                    &profile,
-                    &sigs,
-                ),
-            );
+            return self
+                .user_multi_no_match(receiver_class_name, method_name, args, inv_value, boundary_owner)
+                .map(|v| (v, None));
         }
         // A field read on an `is repr('CStruct')` handle: the instance
         // carries the C pointer, so resolve the name against the struct's
@@ -880,5 +879,14 @@ impl crate::runtime::type_state::TypeState {
                         .any(|d| !d.is_private && (!d.is_my || !is_ancestor))
                 })
         })
+    }
+}
+
+/// Whether `arg` is a Junction, or a named argument whose value is one.
+// Cost: O(1).
+pub(crate) fn holds_junction(arg: &Value) -> bool {
+    match arg.view() {
+        ValueView::Pair(_, value) => value.is_junction_value(),
+        _ => arg.is_junction_value(),
     }
 }

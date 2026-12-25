@@ -159,6 +159,7 @@ impl Mover<'_> {
             decl,
             lexicals,
             our_names,
+            constants: crate::compiler::Compiler::package_body_our_constants(body),
         });
         let mut i = 0;
         while i < body.len() {
@@ -381,6 +382,7 @@ impl Mover<'_> {
                 body: inner,
                 lexicals: enclosing.lexicals.clone(),
                 our_names: enclosing.our_names.clone(),
+                constants: enclosing.constants.clone(),
                 decl: enclosing.decl,
             }];
         }

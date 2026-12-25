@@ -107,6 +107,10 @@ frame_needs_bits! {
     /// reason with no bit of its own.
     PARAM_NOT_POSITIONAL_LIGHT = 43;
 
+    /// A `where` clause the light prologue does not run
+    /// (`positional_prologue::positional_where_deferrable`).
+    PARAM_WHERE_GENERAL = 44;
+
     /// An op whose use of the frame is not modelled
     /// ([`FrameOpClass::Unsupported`]), so a new op sets it until it is
     /// classified. The light paths build a frame and run such an op; a path

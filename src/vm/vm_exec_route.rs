@@ -100,6 +100,7 @@ impl Interpreter {
             | OpCode::ContainerEqDeconted { .. }
             | OpCode::ContainerEqIndexed { .. }
             | OpCode::ContainerEqNamed { .. }
+            | OpCode::EvalSite(..)
             | OpCode::FlattenSlurpy
             | OpCode::MarkAccessorRefContext
             | OpCode::MarkArrayShareSource(..)
@@ -428,6 +429,7 @@ impl Interpreter {
             | OpCode::NoModule(..)
             | OpCode::OnceExpr { .. }
             | OpCode::PreloadModule(..)
+            | OpCode::ProtectRegion { .. }
             | OpCode::RegisterDecl(..)
             | OpCode::RegisterEnum(..)
             | OpCode::RegisterEnumShell { .. }

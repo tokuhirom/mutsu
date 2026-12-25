@@ -39,6 +39,10 @@ pub(crate) const AWAIT_DIED_ROLE: &str = "X::Await::Died";
 /// the promise was awaited, as opposed to where its code died.
 pub(crate) const AWAIT_BACKTRACE_ATTR: &str = "await-backtrace";
 
+/// `X::Promise::Broken`'s own attribute (rakudo: `has $.result-backtrace`):
+/// where `.result` was called.
+pub(crate) const RESULT_BACKTRACE_ATTR: &str = "result-backtrace";
+
 /// `X::React::Died`'s own attribute (rakudo: `has $.react-backtrace`): where
 /// the react block was when it died, as opposed to the exception's own
 /// backtrace (where the `whenever` body threw).
@@ -59,7 +63,7 @@ const WRAPPER_ROLES: [WrapperRole; 3] = [
         role: PROMISE_BROKEN_ROLE,
         header: "Tried to get the result of a broken Promise",
         intro: "Original exception:",
-        header_backtrace_attr: None,
+        header_backtrace_attr: Some(RESULT_BACKTRACE_ATTR),
     },
     WrapperRole {
         role: REACT_DIED_ROLE,
@@ -87,8 +91,26 @@ fn role_mixin_keys(role: &str) -> [String; 3] {
 }
 
 impl Interpreter {
-
-
+    /// `ex` with the wrapper role `role` mixed in, whose attribute `attr`
+    /// holds the backtrace of this call.
+    // Cost: O(m) to copy the value's mixin entries; the backtrace is O(1).
+    pub(crate) fn mix_wrapper_role(
+        &mut self,
+        ex: Value,
+        role: &str,
+        attr: &str,
+    ) -> Result<Value, RuntimeError> {
+        let role = Value::package(crate::symbol::Symbol::intern(role));
+        let mixed = self.eval_does_values(ex, role)?;
+        Ok(match mixed.view() {
+            ValueView::Mixin(base, mixins) => {
+                let mut mixins = (**mixins).clone();
+                mixins.insert(MetaNs::Attr.owned_key_for_str(attr), self.build_backtrace_value());
+                Value::mixin_with_state(base.as_ref().clone(), mixins)
+            }
+            _ => mixed,
+        })
+    }
 
     /// `.gist` for an exception carrying a wrapper role, or `None` when
     /// `target` carries none (the ordinary dispatch path applies).

@@ -1,6 +1,8 @@
 //! Routine / block / gather execution-stack accessors and current-package state.
 use super::*;
 
+use mutsu_core::routine_frame::FrameDisplay;
+
 impl Interpreter {
     /// Announce that something a name-keyed dispatch cache depends on changed,
     /// **other than** the registry's functions map itself — a routine was
@@ -378,6 +380,32 @@ impl Interpreter {
         }
     }
 
+    /// Have a backtrace name the frame just pushed after `kind`, the routine
+    /// value's own `__mutsu_callable_type`.
+    // Cost: O(1).
+    pub(crate) fn show_top_routine_as_declared(&mut self, kind: &Value) {
+        let display = match kind.view() {
+            ValueView::Str(kind) if kind.as_str() == "Method" => FrameDisplay::Method,
+            ValueView::Str(kind) if kind.as_str() == "Submethod" => FrameDisplay::Submethod,
+            _ => return,
+        };
+        self.routine_stack.show_top_as(display);
+    }
+
+    /// Push the frame of a `token`, `rule` or `regex`.
+    // Cost: as `push_routine_with_visibility`.
+    pub(crate) fn push_regex_routine(
+        &mut self,
+        package: Symbol,
+        name: Symbol,
+        line: Option<u32>,
+        file: Option<Symbol>,
+        def_file: Option<Symbol>,
+    ) {
+        self.push_routine_with_location(package, name, line, file, def_file);
+        self.routine_stack.show_top_as(FrameDisplay::Regex);
+    }
+
     /// Push a routine frame with its declaration's backtrace visibility and
     /// the address of its body (`RoutineFrame::code`, `0` = not recorded).
     #[allow(clippy::too_many_arguments)]
@@ -422,6 +450,7 @@ impl Interpreter {
             unit_scoped,
             fixtures_floor: 0,
             value_only_result: false,
+            display: Default::default(),
         };
         self.record_profile_routine_frame(&frame);
         self.routine_stack.push(frame);
@@ -512,6 +541,7 @@ impl Interpreter {
             unit_scoped: false,
             fixtures_floor: 0,
             value_only_result: false,
+            display: Default::default(),
         };
         self.record_profile_routine_frame(&frame);
         self.routine_stack.push(frame);
@@ -1100,6 +1130,18 @@ impl Interpreter {
             .count()
     }
 
+    /// The innermost routine frame goes on as invocation `id`, which it was
+    /// when it parked. The cells its call just bound move along.
+    // Cost: O(1).
+    pub(crate) fn resume_invocation(&mut self, id: u64) {
+        let Some(fresh) = self.routine_stack.resume_top_as(id) else {
+            return;
+        };
+        if let Some(cells) = self.lexicals.lexsub_call_cells.remove(&fresh) {
+            self.lexicals.lexsub_call_cells.insert(id, cells);
+        }
+    }
+
     /// Drop routine frames down to `len`. Used by block/try executors to remove
     /// the bare-block callframe they pushed (and reclaim any frames a nested
     /// bare block leaked when its body threw past its own cleanup).
@@ -1231,6 +1273,7 @@ impl Interpreter {
     pub(crate) fn take_value(&mut self, val: Value) -> Result<(), RuntimeError> {
         let call_depth = self.call_frames.len();
         let routine_depth = self.lazy_pull_routine_depth();
+        let chain_frame = self.gather_chain_frame_here(routine_depth);
         if let Some(items) = self.async_state.gather_items.last_mut() {
             // `take` of a Slip flattens it into the gather (`take Empty` /
             // `take slip(1,2)` add zero / two elements — Rakudo semantics);
@@ -1266,7 +1309,11 @@ impl Interpreter {
                     .async_state
                     .lazy_pull_entry_routine_depth
                     .is_some_and(|entry| routine_depth > entry);
-                if nested_vm_call || nested_interpreter_call {
+                // A frame on the pull's chain can be parked and rebuilt
+                // (#23779), so a take it makes itself suspends like one in
+                // the body.
+                let on_chain = (nested_vm_call || nested_interpreter_call) && chain_frame;
+                if (nested_vm_call || nested_interpreter_call) && !on_chain {
                     self.async_state.gather_suspend_pending = true;
                     return Ok(());
                 }
@@ -1288,7 +1335,7 @@ impl Interpreter {
                     // overshoot backstop still signals here if no boundary is
                     // ever reached.
                     self.async_state.gather_suspend_pending = true;
-                    if items.len() >= limit.saturating_add(64) {
+                    if !on_chain && items.len() >= limit.saturating_add(64) {
                         self.async_state.gather_suspend_pending = false;
                         return Err(RuntimeError::new(
                             "__mutsu_lazy_gather_take_limit_reached__",
@@ -1307,9 +1354,10 @@ impl Interpreter {
     /// Whether a deferred lazy-pull suspension (`gather_suspend_pending`) may
     /// be taken at the iteration boundary the caller has just reached.
     ///
-    /// The pull driver can only snapshot and resume its OWN frame, so only a
-    /// loop running at (or above) the driver's entry VM/routine depth is a
-    /// sound suspension point. A loop inside a routine the gather body called
+    /// The pull driver can only snapshot and resume its OWN frame and the
+    /// frames on its chain (`vm_gather_chain`), so only a loop running in one
+    /// of them is a sound suspension point. A loop inside any other routine
+    /// the gather body called
     /// must leave the flag set and keep running: the flag survives the
     /// callee's return and the gather body's own loop consumes it one boundary
     /// later.
@@ -1331,7 +1379,8 @@ impl Interpreter {
             .async_state
             .lazy_pull_entry_routine_depth
             .is_none_or(|entry| self.lazy_pull_routine_depth() <= entry);
-        outside_vm_call && outside_interpreter_call
+        (outside_vm_call && outside_interpreter_call)
+            || self.gather_chain_frame_here(self.lazy_pull_routine_depth())
     }
 
 
@@ -1929,6 +1978,7 @@ mod call_site_file_tests {
             unit_scoped: false,
             fixtures_floor: 0,
             value_only_result: false,
+            display: Default::default(),
         }
     }
 

@@ -54,7 +54,7 @@ pub(super) unsafe extern "C" fn element_step(
         };
         match served {
             Some(Ok(())) => return JIT_STATUS_OK,
-            Some(Err(e)) => return super::vm_jit_helpers::park_err(vm, e),
+            Some(Err(e)) => return super::vm_jit_helpers::park_op_err(vm, chunk, op_idx, e),
             None => {}
         }
     }

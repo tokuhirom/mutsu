@@ -309,6 +309,44 @@ impl Interpreter {
         }
     }
 
+    /// Give the compile failure `e` of the unit `compile_name`, whose source is
+    /// `code`, its unit's name and text for the report and the exception.
+    // Cost: O(n), n = length of `code`, plus one backtrace.
+    fn name_compile_failure(&mut self, e: &mut RuntimeError, compile_name: String, code: &str) {
+        if e.source_text().is_none() {
+            e.set_source_file_text(compile_name.clone(), code.to_string());
+        }
+        if let Some(ValueView::Instance { attributes, .. }) =
+            e.exception.as_ref().map(|exc| exc.view())
+        {
+            attributes
+                .insert_if_absent("filename".to_string(), Value::str(compile_name.clone()));
+            attributes.insert_if_absent("file".to_string(), Value::str(compile_name));
+            // It is a compile-time error, which `X::Comp.gist` reports as
+            // `===SORRY!===` with its position (#19994).
+            attributes.insert_if_absent("is-compile-time".to_string(), Value::TRUE);
+            // rakudo's compile failure carries the backtrace of the `EVAL`
+            // call that compiled it (under the compiler's own frames), so
+            // `.backtrace` is defined; it is not a runtime one (#19242).
+            if !attributes.contains_key("backtrace") {
+                attributes.insert(
+                    "backtrace".to_string(),
+                    self.build_backtrace_value_with_runtime(false),
+                );
+            }
+        } else if e.exception.is_none() {
+            // Not built yet (a typed `X::Syntax::...: ` message): build it
+            // now, with that backtrace, so every CATCH path sees one.
+            let exception = e.exception_value_with_backtrace(|| {
+                Some(self.build_backtrace_value_with_runtime(false))
+            });
+            if let ValueView::Instance { attributes, .. } = exception.view() {
+                attributes.insert_if_absent("is-compile-time".to_string(), Value::TRUE);
+            }
+            e.exception = Some(Box::new(exception));
+        }
+    }
+
     pub(super) fn builtin_evalfile(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
         let path = args
             .first()
@@ -318,8 +356,13 @@ impl Interpreter {
         let code = fs::read_to_string(&path_buf)
             .map_err(|err| native_io::fs_errors::read_whole_failed(&path_buf, &err))?;
         let saved_file = self.env.get("?FILE").cloned();
-        self.env.insert("?FILE".to_string(), Value::str(path));
-        let result = self.with_eval_through_caller(|interp| interp.eval_eval_string(&code));
+        self.env.insert("?FILE".to_string(), Value::str(path.clone()));
+        let mut result = self.with_eval_through_caller(|interp| interp.eval_eval_string(&code));
+        if let Err(ref mut e) = result
+            && e.code().is_some_and(|c| c.is_parse())
+        {
+            self.name_compile_failure(e, path, &code);
+        }
         if let Some(prev) = saved_file {
             self.env.insert("?FILE".to_string(), prev);
         } else {
@@ -777,38 +820,7 @@ impl Interpreter {
             // (`/home/me/EVAL_0`, while `$?FILE` stays `EVAL_0`); the report
             // and the exception's `.filename` name it so.
             let compile_name = self.absolutify_unit_name(&unit_name);
-            if e.source_text().is_none() {
-                e.set_source_file_text(compile_name.clone(), code.to_string());
-            }
-            if let Some(ValueView::Instance { attributes, .. }) =
-                e.exception.as_ref().map(|exc| exc.view())
-            {
-                attributes
-                    .insert_if_absent("filename".to_string(), Value::str(compile_name.clone()));
-                attributes.insert_if_absent("file".to_string(), Value::str(compile_name));
-                // It is a compile-time error, which `X::Comp.gist` reports as
-                // `===SORRY!===` with its position (#19994).
-                attributes.insert_if_absent("is-compile-time".to_string(), Value::TRUE);
-                // rakudo's compile failure carries the backtrace of the `EVAL`
-                // call that compiled it (under the compiler's own frames), so
-                // `.backtrace` is defined; it is not a runtime one (#19242).
-                if !attributes.contains_key("backtrace") {
-                    attributes.insert(
-                        "backtrace".to_string(),
-                        self.build_backtrace_value_with_runtime(false),
-                    );
-                }
-            } else if e.exception.is_none() {
-                // Not built yet (a typed `X::Syntax::...: ` message): build it
-                // now, with that backtrace, so every CATCH path sees one.
-                let exception = e.exception_value_with_backtrace(|| {
-                    Some(self.build_backtrace_value_with_runtime(false))
-                });
-                if let ValueView::Instance { attributes, .. } = exception.view() {
-                    attributes.insert_if_absent("is-compile-time".to_string(), Value::TRUE);
-                }
-                e.exception = Some(Box::new(exception));
-            }
+            self.name_compile_failure(e, compile_name, &code);
         }
         crate::parser::set_parser_source_file(saved_source_file);
         self.current_unit = saved_unit;
