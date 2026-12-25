@@ -85,12 +85,11 @@ impl Interpreter {
         let saved_when = self.topic_state.when_matched();
         let ended = self.spec_region_ops(
             run,
-            (pc + 1, usize::from(region.end_pc)),
+            ((pc + 1, usize::from(region.end_pc)), false),
             (&mut *stack, &mut *locals),
             stores,
             effected,
             lr,
-            false,
         );
         if let Some(saved) = side {
             self.routine_stack_side_mut().leave(saved);

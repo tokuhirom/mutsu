@@ -228,12 +228,11 @@ impl Interpreter {
         let ended = self.run_guarded_against_panic(|vm| {
             vm.spec_region_ops(
                 run,
-                (pc + 1, usize::from(region.end_pc)),
+                ((pc + 1, usize::from(region.end_pc)), true),
                 (&mut *stack, &mut *locals),
                 stores,
                 effected,
                 lr,
-                true,
             )
         });
         self.control.catch_handlers.pop();
@@ -298,16 +297,14 @@ impl Interpreter {
     /// The region's ops `from..to`; `in_try` for a `try`, where a Failure that
     /// is assigned or sunk throws.
     // Cost: O(n) plus the calls made, n = ops.
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn spec_region_ops(
         &mut self,
         run: &SpecRun<'_>,
-        (from, to): (usize, usize),
+        ((from, to), in_try): ((usize, usize), bool),
         (stack, locals): (&mut SpecStack, &mut [Value; MAX_SPEC_LOCALS]),
         stores: &mut SpecStores,
         effected: &mut bool,
         lr: &mut LoopRun,
-        in_try: bool,
     ) -> Result<TryEnd, RuntimeError> {
         let mut pc = from;
         while pc < to {
