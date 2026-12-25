@@ -38,8 +38,8 @@ impl Interpreter {
             ));
         }
         // `Failure.Int` throws, whatever the target is.
-        if !self.matches_coercion_target(target, &value)
-            && let Some(error) = self.failure_to_runtime_error_if_unhandled(value.descalarize())
+        if let Some(error) = self.failure_to_runtime_error_if_unhandled(value.descalarize())
+            && !self.matches_coercion_target(target, &value)
         {
             return Err(CoercionBindError::Impossible(error));
         }
