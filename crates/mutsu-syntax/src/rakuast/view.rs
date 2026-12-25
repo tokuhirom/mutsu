@@ -149,11 +149,7 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
             export_tags,
             ..
         } => {
-            if params.len() != param_defs.len() {
-                return Err(unsupported(
-                    "regex declaration with an unnamed parameter list",
-                ));
-            }
+            super::regex_declaration::check_params(params, param_defs)?;
             let scope = super::regex_declaration::scope(*is_my, *is_our)?;
             let Some(tree) = source_regex else {
                 return Err(unsupported("regex declaration without a source tree"));
@@ -227,11 +223,7 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
             is_our,
             ..
         } => {
-            if params.len() != param_defs.len() {
-                return Err(unsupported(
-                    "rule declaration with an unnamed parameter list",
-                ));
-            }
+            super::regex_declaration::check_params(params, param_defs)?;
             let scope = super::regex_declaration::scope(*is_my, *is_our)?;
             let Some(tree) = source_regex else {
                 return Err(unsupported("rule declaration without a source tree"));

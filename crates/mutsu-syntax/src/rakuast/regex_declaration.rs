@@ -113,6 +113,17 @@ pub(super) fn restore_source(
     Ok(value.with_declared_source(&source))
 }
 
+/// Refuse a declaration whose parameter names came without their definitions.
+// Cost: O(1).
+pub(super) fn check_params(params: &[String], defs: &[ParamDef]) -> Result<(), ParseFailure> {
+    if params.len() == defs.len() {
+        return Ok(());
+    }
+    Err(super::view::unsupported(
+        "regex declaration with an unnamed parameter list",
+    ))
+}
+
 /// The `scope` a `token`/`regex`/`rule` declaration was written with: `my`,
 /// `our` or none.
 // Cost: O(1).
