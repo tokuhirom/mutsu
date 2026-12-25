@@ -392,7 +392,7 @@ pub(in crate::parser) fn process_content_with_flags(
                     rest = r;
                     continue;
                 }
-                if let Some(r) = process_b_mode_escape(rest, &mut current, flags) {
+                if let Some(r) = process_b_mode_escape(rest, &mut current, flags)? {
                     rest = r;
                     continue;
                 }
@@ -645,55 +645,58 @@ fn parse_inline_quote<'a>(
 }
 
 /// Process a backslash escape in :b mode (full backslash + optional sigil escaping).
-/// Returns Some(remaining) on success.
+/// Returns `Some(remaining)` when the escape was handled, and the error of a
+/// malformed one.
 fn process_b_mode_escape<'a>(
     rest: &'a str,
     current: &mut String,
     flags: &QuoteFlags,
-) -> Option<&'a str> {
-    let (c, after_escape) = escaped_char(rest)?;
+) -> Result<Option<&'a str>, PError> {
+    let Some((c, after_escape)) = escaped_char(rest) else {
+        return Ok(None);
+    };
 
     // Handle backslash-escaped sigils that would otherwise trigger interpolation
     if flags.has_interpolation() {
         match c {
             '$' if flags.interp_scalar() => {
                 current.push('$');
-                return Some(after_escape);
+                return Ok(Some(after_escape));
             }
             '@' if flags.interp_array() => {
                 current.push('@');
-                return Some(after_escape);
+                return Ok(Some(after_escape));
             }
             '%' if flags.interp_hash() => {
                 current.push('%');
-                return Some(after_escape);
+                return Ok(Some(after_escape));
             }
             '&' if flags.interp_function() => {
                 current.push('&');
-                return Some(after_escape);
+                return Ok(Some(after_escape));
             }
             '{' if flags.interp_closure() => {
                 current.push('{');
-                return Some(after_escape);
+                return Ok(Some(after_escape));
             }
             _ => {}
         }
     }
 
     // Standard escape sequences via existing handler
-    if let Ok(Some((r, _needs_continue))) =
-        process_escape_sequence(rest, current, &['%', '&', '{', '}', '\'', '"'])
+    if let Some((r, _needs_continue)) =
+        process_escape_sequence(rest, current, &['%', '&', '{', '}', '\'', '"'])?
     {
-        return Some(r);
+        return Ok(Some(r));
     }
 
     // Non-word character: strip backslash (e.g. \| → |)
     if !c.is_alphanumeric() && c != '_' {
         current.push(c);
-        return Some(after_escape);
+        return Ok(Some(after_escape));
     }
 
-    None
+    Ok(None)
 }
 
 /// Handle q-mode escapes (\\ and \') within interpolating q content.
