@@ -333,8 +333,9 @@ impl Interpreter {
     }
 
     /// The code object the `&name(...)` site's own binding holds: its upvalue,
-    /// or its `&name` slot. `None` for a site with neither, and for a binding
-    /// that is unset or holds no plain code object; the name answers then.
+    /// its `&name` slot, or `self`'s attribute for `&!name(...)`. `None` for a
+    /// site with none of them, and for a binding that is unset or holds no
+    /// plain code object; the name answers then.
     // Cost: O(1).
     fn rw_arg_code_var_binding(
         &self,
@@ -346,17 +347,34 @@ impl Interpreter {
         let callee = match (upvalue, local_slot) {
             (Some(index), _) => self.code_var_upvalue(code, index, name_idx)?,
             (None, Some(slot)) => self.locals.get(slot as usize)?.clone().into_deref(),
-            (None, None) => return None,
+            (None, None) => self.own_code_attribute(code, name_idx)?.into_deref(),
         };
         matches!(callee.view(), ValueView::Sub(_)).then_some(callee)
     }
 
+    /// The code a `&!name(...)` site calls: `self`'s private attribute, read
+    /// from its own storage slot so a same-named `$!name` cannot answer for it
+    /// (#17272). `None` for any other name, and for an attribute not set.
+    // Cost: O(1), one attribute-cell read.
+    pub(super) fn own_code_attribute(&self, code: &CompiledCode, name_idx: u32) -> Option<Value> {
+        let attr = crate::vm::vm_value_helpers::const_str(code, name_idx).strip_prefix('!')?;
+        if attr.is_empty() || crate::qualified::is_qualified_str(attr) {
+            return None;
+        }
+        self.read_attr_cell_by_key(
+            self.attr_access_self(code),
+            None,
+            Symbol::intern(attr),
+            true,
+            '&',
+        )
+        .filter(|callable| !callable.is_nil())
+    }
+
     /// Resolve `&name` the way `exec_call_on_code_var_op` does: the env first,
     /// then this frame's own `&`-sigil local slot (which is how a `&`-sigil
-    /// named parameter binds). Deliberately without that function's `&!attr`
-    /// instance fallback — an attribute-held callable is not a shape this
-    /// producer can reach anyway, and re-deriving it here would be a second
-    /// copy of a rule with one owner.
+    /// named parameter binds). `&!attr` is not asked here:
+    /// [`Self::rw_arg_code_var_binding`] has read it already.
     fn resolve_rw_arg_code_var(&mut self, code: &CompiledCode, name: &str) -> Option<Value> {
         let target = loan_env!(self, resolve_code_var(name));
         if !target.is_nil() {
