@@ -1370,6 +1370,7 @@ impl Interpreter {
             ) {
                 return result;
             }
+            crate::runtime::methods_hyper_seq_rows::note_hyper_read(&target, method)?;
             let list = crate::runtime::methods_hyper_seq_rows::hyper_seq_as_list(&target).unwrap_or(Value::NIL);
             return self.call_method_with_values(list, method, args);
         }

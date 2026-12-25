@@ -5747,6 +5747,7 @@ impl Interpreter {
                 // a per-thread depth rather than an `Interpreter` field: a
                 // `whenever` callback often runs on a scheduler worker thread
                 // distinct from the one that started the react/supply.
+                self.note_control_raise();
                 if !crate::runtime::react_done_handler_depth::react_done_handler_in_scope() {
                     return Err(RuntimeError::react_done_signal());
                 }

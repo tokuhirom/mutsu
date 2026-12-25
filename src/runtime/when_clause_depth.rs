@@ -40,7 +40,8 @@ impl super::Interpreter {
     /// flattened ladder (`OpCode::GivenEnter`) runs its clause bodies inline,
     /// so its open scope record stands for the clause.
     // Cost: O(g), g = open inline `given` scopes; O(1) under a clause.
-    pub(crate) fn succeed_error(&self, value: Option<Value>) -> RuntimeError {
+    pub(crate) fn succeed_error(&mut self, value: Option<Value>) -> RuntimeError {
+        self.note_control_raise();
         if !self.runs_in_when_clause() {
             return RuntimeError::control_flow_illegal(Control::Succeed, "succeed", "when clause");
         }
@@ -52,7 +53,8 @@ impl super::Interpreter {
 
     /// What a `proceed` raises: as [`Self::succeed_error`].
     // Cost: O(g), g = open inline `given` scopes; O(1) under a clause.
-    pub(crate) fn proceed_error(&self) -> RuntimeError {
+    pub(crate) fn proceed_error(&mut self) -> RuntimeError {
+        self.note_control_raise();
         if self.runs_in_when_clause() {
             RuntimeError::proceed_signal()
         } else {
