@@ -46,6 +46,7 @@ impl Interpreter {
         // (`$s.substr-rw(1, $len) = "Z"`). Read through the container here,
         // where we know these are offsets.
         let method_args: Vec<Value> = method_args.iter().map(Value::deref_container).collect();
+        let method_args = self.substr_rw_positions(&Value::str(String::new()), method_args)?;
 
         // A read of `substr` returns a Failure for a start beyond either end,
         // but an lvalue assignment must throw X::OutOfRange. Clamping here

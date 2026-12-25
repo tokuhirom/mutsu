@@ -396,7 +396,11 @@ fn warn_statement_expr(expr: &Expr, nil_hint: bool, line: i64, span: SrcSpan) {
         Expr::ArrayLiteral(_) => 1,
         _ => 0,
     };
-    let at = if span.is_some() {
+    let at = if let Expr::WhateverCurry(body, _) = expr
+        && span.is_some()
+    {
+        span.from + text().map_or(0, |t| outer_postfix_at(body, &t))
+    } else if span.is_some() {
         // Several operands of a list infix: its last operator is pointed at.
         is_list_infix_expr(expr)
             .then(|| sunk_spans::last_infix_in(span))
@@ -411,6 +415,20 @@ fn warn_statement_expr(expr: &Expr, nil_hint: bool, line: i64, span: SrcSpan) {
         let last = super::primary::span_text::line_between(span.from, span.to);
         super::sink_bodies::sort_last_after(line + last.unwrap_or(0), span.to);
     }
+}
+
+/// Where the postfix a curried `body` ends with starts in its `text`
+/// (`*.foo.bar`: at `.bar`), which is where rakudo points. 0 for any other
+/// body.
+// Cost: O(n), n = length of `text`.
+fn outer_postfix_at(body: &Expr, text: &str) -> u32 {
+    let at = match body {
+        Expr::MethodCall { name, .. } => text.rfind(&format!(".{}", name.resolve())),
+        Expr::Index { .. } => text.rfind(['[', '{', '<', '«']),
+        Expr::PostfixOp { .. } => text.rfind('*').map(|star| star + 1),
+        _ => None,
+    };
+    at.unwrap_or(0) as u32
 }
 
 /// Warn for `expr`, written at `at` within the statement `whole` that starts
@@ -638,6 +656,12 @@ fn describe_useless(expr: &Expr) -> Option<String> {
             // it cannot render leaves an element of a list unreported.
             render_source(expr)
         }
+        // A curried expression makes a routine nobody calls (`.grep: * > 1
+        // and * < 5`).
+        Expr::WhateverCurry(body, source) => match source {
+            Some(source) => Some(source.to_string()),
+            None => render_source(body),
+        },
         Expr::Unary { op, .. } => {
             pure_prefix_symbol(op)?;
             // As for an infix: `-f()` is reported too (#18973).
@@ -660,6 +684,7 @@ fn render_source(expr: &Expr) -> Option<String> {
         Expr::LiteralSrc(_, src) => Some(src.to_string()),
         Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_) => expr.sigiled_var_name(),
         Expr::BareWord(s) => Some(s.clone()),
+        Expr::WhateverArg => Some("*".to_string()),
         // A call spelled with parentheses: `f()`, `f(1, 2)` (#18973).
         Expr::Call {
             name,

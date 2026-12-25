@@ -39,7 +39,7 @@ impl Interpreter {
         if depth == 0 {
             // Current frame: use current env, current file/line, current code
             let line = callsite_line.unwrap_or(0);
-            let code = self.current_routine_sub_value();
+            let code = self.current_frame_code();
             let my_hash = self.build_lexical_hash(&self.env, None, self.current_package_sym());
             let mut attrs = ValueMap::default();
             attrs.insert("line".to_string(), Value::int(line));
@@ -86,8 +86,13 @@ impl Interpreter {
         let env = self.caller_entry_env(entry);
         // `.my` is the frame's own lexpad, as in rakudo: an outer scope's
         // lexical is not visible through it (#21699).
-        let own = self.calling_frame_local_names(entry);
-        let my_hash = self.build_lexical_hash_in(&env, Some(depth), entry.package, own);
+        let own = self.calling_frame_local_names(entry).map(|names| {
+            let mut names = names.to_vec();
+            names.extend_from_slice(self.implicit_lexicals_of_frame(entry));
+            names
+        });
+        let my_hash =
+            self.build_lexical_hash_in(&env, Some(depth), entry.package, own.as_deref());
         let mut attrs = ValueMap::default();
         attrs.insert("line".to_string(), Value::int(entry.line));
         attrs.insert("file".to_string(), Value::str(crate::module_display_files::display_owned(entry.file.resolve())));
@@ -393,6 +398,46 @@ impl Interpreter {
         Value::make_instance(crate::sym!("CallFrame"), attrs)
     }
 
+
+    /// The code object of the running routine for `callframe(0)`. A routine
+    /// that pushed no code frame (a method, or one whose parameters are still
+    /// being bound) is found by its routine record: the innermost code frame
+    /// is then the caller's.
+    // Cost: O(b), b = code frames, plus one routine lookup by name.
+    fn current_frame_code(&self) -> Value {
+        let code = self.current_routine_sub_value();
+        let Some(frame) = self
+            .routine_stack
+            .last()
+            .filter(|f| !f.is_block && !f.is_inlined_block && !f.name.is_empty())
+        else {
+            return code;
+        };
+        let names_frame = match code.view() {
+            ValueView::Sub(data) => data.name == frame.name,
+            ValueView::Mixin(inner, _) => {
+                matches!(inner.view(), ValueView::Sub(data) if data.name == frame.name)
+            }
+            _ => false,
+        };
+        if names_frame {
+            return code;
+        }
+        self.routine_frame_code(&CallFrameEntry {
+            file: frame.file.unwrap_or_else(|| crate::sym!("")),
+            line: 0,
+            code: None,
+            env: self.env.clone(),
+            package: frame.package,
+            routine: Some(*frame),
+            synthetic: false,
+            eval_frame: false,
+            routine_depth: self.routine_stack.len(),
+            flushed: Vec::new(),
+            flushed_frame: None,
+            flush_deferred: false,
+        })
+    }
 
     fn current_routine_sub_value(&self) -> Value {
         // Try to find the current routine as a Sub value from the block stack

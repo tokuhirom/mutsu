@@ -514,6 +514,18 @@ fn blank_bracketed_comments(pattern: &str) -> String {
     out
 }
 
+/// The `message` a regex diagnostic was built with.
+// Cost: O(m), m = length of the message.
+fn diagnostic_text(diagnostic: &Value) -> Option<String> {
+    let ValueView::Instance { attributes, .. } = diagnostic.view() else {
+        return None;
+    };
+    attributes
+        .as_map()
+        .get("message")
+        .map(Value::to_string_value)
+}
+
 fn validate_regex_parse(pattern: &str) -> Result<(), RuntimeError> {
     PENDING_REGEX_ERROR.with(|e| *e.borrow_mut() = None);
     let _ = take_regex_sorrows();
@@ -537,13 +549,14 @@ fn validate_regex_parse(pattern: &str) -> Result<(), RuntimeError> {
         let panic = pending
             .and_then(|err| err.exception.map(|b| *b))
             .unwrap_or_else(regex_unparseable_panic_value);
-        let group = Value::make_comp_group(
-            "Regex compilation failed".to_string(),
-            Some(panic),
-            sorrows,
-            vec![],
-        );
-        let mut err = RuntimeError::new("X::Comp::Group");
+        let text = sorrows
+            .iter()
+            .chain([&panic])
+            .filter_map(diagnostic_text)
+            .collect::<Vec<_>>()
+            .join("\n");
+        let group = Value::make_comp_group(text.clone(), Some(panic), sorrows, vec![]);
+        let mut err = RuntimeError::new(text);
         err.exception = Some(Box::new(group));
         return Err(err);
     }
