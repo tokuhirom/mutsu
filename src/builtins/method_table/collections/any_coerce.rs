@@ -279,46 +279,16 @@ pub(crate) fn list_type(target: &Value, _args: &[Value]) -> Option<Result<Value,
                 .collect();
             Some(Ok(Value::array(vec)))
         }
-        ValueView::GenericRange {
-            start,
-            end,
-            excl_start,
-            excl_end,
-        } => {
+        // Cost: O(1) for the infinite arm, O(e) for the finite arm (as above).
+        ValueView::GenericRange { .. } => {
             if let Some(list) =
                 crate::builtins::methods_0arg::coercion::unbounded_range_list(target)
             {
                 return Some(Ok(list));
             }
-            // String range: expand using codepoint succession
-            if let (ValueView::Str(s), ValueView::Str(e)) = (start.view(), end.view()) {
-                if s.chars().count() == 1 && e.chars().count() == 1 {
-                    let sc = s.chars().next().unwrap() as u32;
-                    let ec = e.chars().next().unwrap() as u32;
-                    let start_cp = if excl_start { sc + 1 } else { sc };
-                    let items: Vec<Value> = if sc <= ec {
-                        let end_cp = if excl_end { ec } else { ec + 1 };
-                        (start_cp..end_cp)
-                            .filter_map(char::from_u32)
-                            .map(|c| Value::str(c.to_string()))
-                            .collect()
-                    } else {
-                        let end_cp = if excl_end { ec } else { ec.saturating_sub(1) };
-                        (end_cp + 1..=start_cp)
-                            .rev()
-                            .filter_map(char::from_u32)
-                            .map(|c| Value::str(c.to_string()))
-                            .collect()
-                    };
-                    Some(Ok(Value::array(items)))
-                } else {
-                    Some(Ok(Value::array(vec![target.clone()])))
-                }
-            } else {
-                // Numeric generic range
-                let items = crate::runtime::utils::value_to_list(target);
-                Some(Ok(Value::array(items)))
-            }
+            Some(Ok(Value::array(crate::runtime::utils::value_to_list(
+                target,
+            ))))
         }
         // Cost: O(1) for the infinite arm, O(e) for the finite arm (as above).
         ValueView::RangeExclStart(a, b) => {

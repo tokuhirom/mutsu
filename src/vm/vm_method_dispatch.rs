@@ -590,10 +590,10 @@ impl Interpreter {
                 if let ValueView::Str(source_name) = attr_val.view() {
                     // A sigilless attribute is in play — enable the cell-direct
                     // routing's alias-table lookup (Phase 3 Stage 2c (ii)), and
-                    // spoil the JIT's inline local read, which skips exactly
-                    // that lookup (`vm_jit::LOCAL_READ_SPOILERS`).
+                    // mark the name, whose slot is not all a read has to look
+                    // at (`crate::local_read_names`).
                     self.threads.sigilless_attrs_active = true;
-                    crate::vm::vm_jit::note_local_read_spoiler();
+                    crate::local_read_names::mark(source_name.as_str());
                     // Set up bidirectional alias: !x ↔ alias_name, and
                     // @!a ↔ @a / %!h ↔ %h for an array or hash attribute.
                     let attr_var = match source_name.as_bytes().first() {
@@ -754,7 +754,12 @@ impl Interpreter {
         self.record_bound_sigilless_verdicts(cc, &method_def.param_defs);
         // The names were interned when the chunk was built (`locals_sym`), so the
         // per-call seed is an array read, not an interner round trip per local.
+        // A `my` of this body (a fresh slot) or a `state` slot is not looked
+        // up, as on the routine paths (`vm_call_fast`).
         for i in 0..cc.locals.len() {
+            if cc.is_fresh_local(i) || crate::vm::vm_call_state_seed::is_state_slot(cc, i) {
+                continue;
+            }
             if let Some(sym) = cc.local_sym(i)
                 && let Some(val) = self.env().get_sym(sym)
             {

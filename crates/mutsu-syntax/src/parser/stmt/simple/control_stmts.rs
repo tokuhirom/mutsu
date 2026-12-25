@@ -287,9 +287,11 @@ pub fn die_stmt(input: &str) -> PResult<'_, Stmt> {
         let (r, _) = ws(after)?;
         let (r, args) = crate::parser::primary::parse_call_arg_list(r)?;
         let (r, _) = ws(r)?;
-        if let Some(r) = r.strip_prefix(')')
-            && !args.is_empty()
-        {
+        if let Some(r) = r.strip_prefix(')') {
+            if args.is_empty() {
+                let error = crate::ast::spelled::implicit_error("Failed");
+                return parse_statement_modifier(r, Stmt::Fail(error));
+            }
             let failed = match args.as_slice() {
                 [only] => only.clone(),
                 _ => Expr::ArrayLiteral(args.clone()),
@@ -309,8 +311,8 @@ pub fn die_stmt(input: &str) -> PResult<'_, Stmt> {
     if no_arg {
         let (rest, _) = opt_char(rest, ';');
         // `die`/`fail` with no argument should reuse current `$!` when present.
-        // A later runtime fallback handles Nil -> default text.
-        let error = crate::ast::spelled::implicit_error();
+        let default = if is_fail { "Failed" } else { "Died" };
+        let error = crate::ast::spelled::implicit_error(default);
         let stmt = if is_fail {
             Stmt::Fail(error)
         } else {
@@ -830,7 +832,7 @@ pub(in crate::parser::stmt) fn block_is_operand(rest: &str) -> bool {
     {
         return true;
     }
-    let r = rest.trim_start_matches([' ', '\t']);
+    let r = glued.trim_start_matches([' ', '\t']);
     starts_with_infix_operand_marker(r)
         || r.starts_with("??")
         || keyword("X", r).is_some()
@@ -904,9 +906,13 @@ pub fn block_stmt(input: &str) -> PResult<'_, Stmt> {
     // A `}` at the end of its line ends the statement, so a `.method` on the
     // next line is a new statement calling the method on `$_`
     // (`{ ... }\n.return with $no`), not a call on the block.
-    let has_postfix_dot = r_ws.starts_with('.')
-        && !r_ws.starts_with("..")
-        && !rest[..rest.len() - r_ws.len()].contains('\n');
+    // Unspace glues a method call to the block, across a line break too.
+    let glued = crate::parser::helpers::consume_unspace(rest);
+    let unspaced = glued.len() < rest.len();
+    let after_block = if unspaced { glued } else { r_ws };
+    let has_postfix_dot = after_block.starts_with('.')
+        && !after_block.starts_with("..")
+        && (unspaced || !rest[..rest.len() - r_ws.len()].contains('\n'));
     let has_immediate_call = rest.starts_with('(')
         || (rest.starts_with([' ', '\t'])
             && rest.trim_start_matches([' ', '\t']).starts_with('(')

@@ -256,25 +256,13 @@ impl Interpreter {
     }
 
     /// The name-decided half of the `GetLocal` fast path's condition (#8332,
-    /// `exec_get_local_op_inner`): the process latches, the chunk's static
-    /// `local_read_plain` verdict and, once an atomic variable exists, the
-    /// slot's own name. `unspoiled` is `vm_jit::local_read_unspoiled()`,
-    /// which the caller has already loaded.
-    // Cost: O(1) (an atomic-name probe only once an atomic exists).
+    /// `exec_get_local_op_inner`): the chunk's static `local_read_plain`
+    /// verdict, and the slot's own name is none whose value may live elsewhere
+    /// (`crate::local_read_names`).
+    // Cost: O(1) (a name probe only once such a name exists).
     #[inline(always)]
-    pub(super) fn local_fast_read_name_ok(
-        &self,
-        code: &CompiledCode,
-        idx: usize,
-        unspoiled: bool,
-    ) -> bool {
-        (unspoiled || crate::vm::vm_jit::local_read_unspoiled_by_any_name())
-            && code.local_read_plain(idx)
-            && (unspoiled
-                || code
-                    .locals
-                    .get(idx)
-                    .is_some_and(|name| !crate::runtime::atomic_names::atomic_name_possible(name)))
+    pub(super) fn local_fast_read_name_ok(&self, code: &CompiledCode, idx: usize) -> bool {
+        code.local_read_plain(idx) && crate::local_read_names::slot_is_whole(&code.locals, idx)
     }
 
     /// Whether `GetLocal(idx)` in `code` would push exactly a clone of the
@@ -303,8 +291,7 @@ impl Interpreter {
         {
             return None;
         }
-        let unspoiled = crate::vm::vm_jit::local_read_unspoiled();
-        if !self.local_fast_read_name_ok(code, idx, unspoiled) {
+        if !self.local_fast_read_name_ok(code, idx) {
             return None;
         }
         self.locals
@@ -331,16 +318,9 @@ impl Interpreter {
         {
             return None;
         }
-        let unspoiled = crate::vm::vm_jit::local_read_unspoiled();
-        if !(unspoiled || crate::vm::vm_jit::local_read_unspoiled_by_any_name())
-            || !code.local_read_plain_aggregate(idx)
-            || crate::runtime::shared_store::atomic_lane_entries_exist()
+        if !code.local_read_plain_aggregate(idx)
             || self.io.is_thread_clone()
-            || !(unspoiled
-                || code
-                    .locals
-                    .get(idx)
-                    .is_none_or(|name| !crate::runtime::atomic_names::atomic_name_possible(name)))
+            || !crate::local_read_names::slot_is_whole(&code.locals, idx)
         {
             return None;
         }

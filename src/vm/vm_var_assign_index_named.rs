@@ -952,9 +952,11 @@ impl Interpreter {
             ValueView::Array(items, crate::value::ArrayKind::ItemList) if is_positional => {
                 Value::int(items.len() as i64)
             }
+            ValueView::Scalar(inner) if is_positional && inner.is_range() => {
+                Self::itemized_range_index(inner)?
+            }
             ValueView::Scalar(inner)
-                if is_positional
-                    && (inner.is_range() || matches!(inner.view(), ValueView::Array(..))) =>
+                if is_positional && matches!(inner.view(), ValueView::Array(..)) =>
             {
                 Value::int(crate::runtime::utils::value_to_list(inner).len() as i64)
             }

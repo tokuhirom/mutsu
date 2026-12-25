@@ -475,6 +475,12 @@ fn call_arg_kinds(cc: &CompiledCode, is_param_slot: &dyn Fn(u32) -> bool) -> Opt
             }
             OpCode::Return | OpCode::SetLocalDecl { .. } => {
                 stack.pop()?;
+                // `$x or return $y`: the return leaves the frame (a rebound
+                // `&return` keeps the lean one), so only the jump carries a
+                // stack to the join behind it.
+                if matches!(op, OpCode::Return) && at_target.iter().any(|(t, _)| *t == i + 1) {
+                    live = false;
+                }
             }
             // A declaration's preparation: no stack effect.
             OpCode::SetVarDynamic { .. } => {}
@@ -568,20 +574,23 @@ fn attr_query_name(name: Symbol) -> bool {
     )
 }
 
-/// The atomic-name mask of `cc`'s local slots, for
+/// The name mask of `cc`'s local slots and upvalues, for
 /// [`Interpreter::slot_frame_entry_ok`]. An attribute slot (`$!x`) is entered
 /// under its bare name as well, the spelling an `atomicint` attribute could be
 /// registered under.
-// Cost: O(l·m), l = local slots, m = name bytes, once per plan.
-pub(super) fn slot_frame_atomic_names(
-    cc: &CompiledCode,
-) -> crate::runtime::atomic_names::AtomicNameMask {
-    crate::runtime::atomic_names::AtomicNameMask::of(cc.locals.iter().flat_map(|name| {
-        let bare = name
-            .strip_prefix('$')
-            .and_then(|rest| rest.strip_prefix(['!', '.']));
-        std::iter::once(name.as_str()).chain(bare)
-    }))
+// Cost: O(l·m), l = local slots and upvalues, m = name bytes, once per plan.
+pub(super) fn slot_frame_atomic_names(cc: &CompiledCode) -> crate::local_read_names::NameMask {
+    crate::local_read_names::NameMask::of(
+        cc.locals
+            .iter()
+            .flat_map(|name| {
+                let bare = name
+                    .strip_prefix('$')
+                    .and_then(|rest| rest.strip_prefix(['!', '.']));
+                std::iter::once(name.as_str()).chain(bare)
+            })
+            .chain(cc.upvalue_syms.iter().map(|name| name.as_str())),
+    )
 }
 
 /// Whether local slot `idx` of `cc` is a scalar attribute (`$!x`, `$.x`),
@@ -689,17 +698,15 @@ impl Interpreter {
     #[inline]
     pub(super) fn slot_frame_entry_ok(
         &self,
-        atomic_names: &crate::runtime::atomic_names::AtomicNameMask,
+        atomic_names: &crate::local_read_names::NameMask,
     ) -> bool {
-        // The `GetLocal` fast path's latches, in the per-name form its own
-        // arm uses (`local_fast_read_name_ok`, #20949): an atomic variable is
-        // a fact of its name, so one elsewhere in the program (Cro's `cas`
+        // The `GetLocal` fast path's question, as its own arm asks it
+        // (`local_fast_read_name_ok`, #20949): an atomic variable or a
+        // twigil-less attribute is a fact of its name, so one elsewhere in the program (Cro's `cas`
         // counters) refuses only a frame whose own slots could be it. The
         // mask covers every local, attribute slots included, so it also
         // stands for the attribute read below.
-        (crate::vm::vm_jit::local_read_unspoiled()
-            || (crate::vm::vm_jit::local_read_unspoiled_by_any_name()
-                && !atomic_names.any_possible()))
+        !atomic_names.any_possible()
             && self.lexicals.var_bindings.is_empty()
             // A `return` would look a rebound `&return` up by name.
             && !crate::env::return_rebound_possible()

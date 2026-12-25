@@ -207,6 +207,41 @@ impl Interpreter {
         )
     }
 
+    /// The `X::Multi::NoMatch` of a call no candidate of the user's `method`
+    /// took, when nothing else can answer it: no proto body, accessor or built-in
+    /// method of the name, no Junction to thread. `None` otherwise.
+    // Cost: O(m * c), m = MRO length, c = candidates per class.
+    pub(crate) fn refused_by_every_candidate(
+        &mut self,
+        cn: &str,
+        method: &str,
+        args: &[Value],
+        target: &Value,
+    ) -> Option<RuntimeError> {
+        if method == "new"
+            || !matches!(target.view(), ValueView::Instance { .. } | ValueView::Package(_))
+            || args.iter().any(holds_junction)
+            || !self.types.registry().classes.contains_key(cn)
+            || !self.types.has_visible_user_method(cn, method)
+            // A proto body with code of its own is the call's entry point.
+            || self
+                .lookup_proto_method(cn, method)
+                .is_some_and(|(_, proto)| !crate::runtime::lexical_imports::proto_body_only_dispatches(&proto.body))
+            || matches!(
+                self.resolve_user_method_or_accessor(cn, method),
+                Some(crate::runtime::UserMethodOrAccessor::Accessor)
+            )
+        {
+            return None;
+        }
+        let mro = self.types.class_mro(cn);
+        if crate::runtime::resolution_method_rank::builtin_method_level(&mro, method).is_some() {
+            return None;
+        }
+        self.instance_method_not_found(cn, method, args.to_vec(), target.clone(), None)
+            .err()
+    }
+
     /// The `resolved == None` leg of [`Self::run_instance_method_celled`],
     /// extracted (ADR-0019 E9c-2) so a proto `{*}` redispatch's own
     /// boundary-resolved no-match
@@ -844,5 +879,14 @@ impl crate::runtime::type_state::TypeState {
                         .any(|d| !d.is_private && (!d.is_my || !is_ancestor))
                 })
         })
+    }
+}
+
+/// Whether `arg` is a Junction, or a named argument whose value is one.
+// Cost: O(1).
+pub(crate) fn holds_junction(arg: &Value) -> bool {
+    match arg.view() {
+        ValueView::Pair(_, value) => value.is_junction_value(),
+        _ => arg.is_junction_value(),
     }
 }

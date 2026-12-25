@@ -586,18 +586,7 @@ impl Interpreter {
             && let Some(elem) = dt.strip_prefix("array[").and_then(|s| s.strip_suffix(']'))
             && crate::runtime::native_types::is_native_array_element_type(elem)
         {
-            return Err(RuntimeError::typed(
-                "X::Delete",
-                [(
-                    "message".to_string(),
-                    Value::str(format!(
-                        "Cannot delete from a native {} array",
-                        crate::runtime::native_types::native_family_name(elem)
-                    )),
-                )]
-                .into_iter()
-                .collect(),
-            ));
+            return Err(native_array_delete_error(elem));
         }
         // Note: Bag/Set immutability checks for :delete are intentionally
         // omitted here because Bag/BagHash and Set/SetHash share the same
@@ -1132,6 +1121,68 @@ fn names_positions(idx: &Value) -> bool {
         ValueView::Array(keys, ..) => keys.iter().all(|k| matches!(k.view(), ValueView::Int(_))),
         _ => false,
     }
+}
+
+/// Empty the slots `leaves` of the array `container`, for a `:delete` whose
+/// subscript is not on an `@` variable. The array's storage is shared, so its
+/// owner sees the change. Dies for a value whose elements cannot be removed.
+// Cost: O(k + n), k = `leaves`, n = array length (the first delete
+// materializes the `initialized` set; the trim walks the tail).
+pub(crate) fn delete_unnamed_array_slots(
+    container: &Value,
+    leaves: &[i64],
+) -> Result<(), RuntimeError> {
+    let mut container = container.deref_container().descalarize().clone();
+    let is_list = matches!(container.view(), ValueView::Array(_, kind) if !kind.is_real_array());
+    if is_list || has_unremovable_elements(&container) {
+        return Err(RuntimeError::new(format!(
+            "Can not remove elements from a {}",
+            crate::runtime::value_type_name(&container)
+        )));
+    }
+    container
+        .with_array_mut(|items, kind| {
+            // Container identity (§3): write through the shared node.
+            let data = crate::value::gc_data_mut(items);
+            let elem_type = data.value_type.as_deref().unwrap_or("Any").to_string();
+            if crate::runtime::native_types::is_native_array_element_type(&elem_type) {
+                return Err(native_array_delete_error(&elem_type));
+            }
+            let hole = Value::package(crate::symbol::Symbol::intern(&elem_type));
+            let len = data.len();
+            for i in leaves.iter().filter_map(|i| usize::try_from(*i).ok()) {
+                if i < len {
+                    data.replace_elem_raw(i, hole.clone());
+                    data.initialized
+                        .get_or_insert_with(|| (0..len).collect())
+                        .remove(&i);
+                }
+            }
+            // A shaped array is fixed-size: a delete never shortens it.
+            if *kind != ArrayKind::Shaped {
+                data.trim_trailing_holes();
+            }
+            Ok(())
+        })
+        .unwrap_or(Ok(()))
+}
+
+/// The `X::Delete` for a `:delete` on an array of the native type `elem`,
+/// which has no empty slots.
+// Cost: O(1).
+fn native_array_delete_error(elem: &str) -> RuntimeError {
+    RuntimeError::typed(
+        "X::Delete",
+        [(
+            "message".to_string(),
+            Value::str(format!(
+                "Cannot delete from a native {} array",
+                crate::runtime::native_types::native_family_name(elem)
+            )),
+        )]
+        .into_iter()
+        .collect(),
+    )
 }
 
 /// Whether `container` is a defined value with elements that `:delete` cannot

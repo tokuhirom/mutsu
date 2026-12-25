@@ -209,8 +209,10 @@ pub(crate) use vm_method_role_bindings::MethodRoleBindingsMemo;
 pub(crate) use vm_mixin_type_new::MixinDefaultNewVerdict;
 pub(crate) use vm_upvalue_unit_memo::UnitReadMemo;
 pub(crate) use vm_var_assign_coerce::hash_initializer_has_nil;
+pub(crate) use vm_var_delete_ops::delete_unnamed_array_slots;
 mod vm_call_light_named_prologue;
 mod vm_call_light_nominal;
+mod vm_call_light_prologue;
 mod vm_call_light_typed;
 mod vm_call_light_uint;
 mod vm_call_method_compiled;
@@ -303,6 +305,7 @@ mod vm_instance_method_front;
 mod vm_istype_branch;
 mod vm_lazy_named_args;
 mod vm_light_map_front;
+mod vm_list_assign_step;
 mod vm_list_row_front;
 mod vm_list_self_lane;
 mod vm_method_named_args;
@@ -351,6 +354,7 @@ mod vm_container_lane;
 mod vm_control_ops;
 mod vm_core_helpers;
 mod vm_data_io_ops;
+mod vm_lexsub_free_store;
 mod vm_set_upvalue;
 pub(crate) use vm_data_io_ops::{OutputKind, refuse_joined_junction};
 mod vm_array_share_mark;
@@ -407,6 +411,7 @@ mod vm_accessor_element_store;
 mod vm_bind_own_topic;
 mod vm_for_value_sequence;
 mod vm_gather_seq;
+mod vm_gist_prefix;
 mod vm_given_topic_alias;
 mod vm_given_topic_slot;
 mod vm_given_when_gather;
@@ -456,6 +461,8 @@ mod vm_jit_call_count;
 #[cfg(feature = "jit")]
 mod vm_jit_compile;
 #[cfg(feature = "jit")]
+mod vm_jit_compound_step;
+#[cfg(feature = "jit")]
 mod vm_jit_concat_step;
 #[cfg(feature = "jit")]
 mod vm_jit_dump;
@@ -463,6 +470,8 @@ mod vm_jit_dump;
 mod vm_jit_element_step;
 #[cfg(feature = "jit")]
 mod vm_jit_engine;
+#[cfg(feature = "jit")]
+mod vm_jit_heat;
 #[cfg(feature = "jit")]
 mod vm_jit_helpers;
 #[cfg(feature = "jit")]
@@ -545,6 +554,8 @@ mod vm_loop_kernel_call_emit;
 mod vm_loop_kernel_code_var;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_compile;
+#[cfg(feature = "jit")]
+mod vm_loop_kernel_decl;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_elems;
 #[cfg(feature = "jit")]

@@ -58,6 +58,87 @@ impl Interpreter {
         result
     }
 
+    /// The same handle as an instance of the built-in handle class its user
+    /// class derives from (the same cell), or `None` when it is no such handle.
+    /// A handle's row checks the class of its invocant and prints on the handle
+    /// it is given, so it cannot take the user's instance.
+    // Cost: O(m), m = MRO depth.
+    pub(super) fn handle_subclass_base_view(
+        &mut self,
+        invocant: &Value,
+    ) -> Option<Value> {
+        let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = invocant.view()
+        else {
+            return None;
+        };
+        let mro = self.types.class_mro(class_name.as_str());
+        let handle_class = *mro.iter().find(|class| {
+            super::builtins_dispatch_next::is_native_io_handle_class(class.as_str())
+        })?;
+        let id = attributes.instance_id();
+        Some(Value::instance_sharing_cell(&attributes, handle_class, id))
+    }
+
+    /// Run the row the nearest built-in ancestor of an instance of a user
+    /// class declares for `name`: a by-name call on the instance would find the
+    /// user's method again (#23749). `None` for any other receiver, or when no
+    /// ancestor has a row for the call.
+    // Cost: O(m + a), m = MRO depth, a = attributes (the handler works on a copy of
+    // the map), plus the handler's own cost.
+    pub(super) fn builtin_ancestor_row(
+        &mut self,
+        invocant: &Value,
+        receiver_class: &str,
+        name: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        let ValueView::Instance { attributes, .. } = invocant.view() else {
+            return None;
+        };
+        // `open` answers its invocant, so it keeps the user's class.
+        if name != "open"
+            && let Some(plain) = self.handle_subclass_base_view(invocant)
+        {
+            return Some(self.call_method_with_values(plain, name, args.to_vec()));
+        }
+        // These classes' handlers work on the attributes, whatever the
+        // instance's class is.
+        if self.is_native_method(receiver_class, name) {
+            return Some(
+                match self.call_native_instance_method_mut_in_place(
+                    &attributes,
+                    receiver_class,
+                    name,
+                    args.to_vec(),
+                ) {
+                    Err(err) if err.message.starts_with("No native mutable method") => self
+                        .call_native_instance_method(
+                            receiver_class,
+                            &attributes.as_map(),
+                            name,
+                            args.to_vec(),
+                        ),
+                    result => result,
+                },
+            );
+        }
+        // The rows of `Int`, `Str`, ... read the value the instance carries, not
+        // the instance (`run_core_type_builtin`).
+        if crate::builtins::native_base::redirect(invocant, name).is_some() {
+            return None;
+        }
+        let mro = self.types.class_mro(receiver_class);
+        let level = super::resolution_method_rank::builtin_method_level(&mro, name)?;
+        let owner = mro[level];
+        crate::builtins::method_table::invoke_owner(self, &[owner.as_str()], name, args, || {
+            invocant.clone()
+        })
+    }
+
     /// When a grammar's own `method ws` (or `alpha`, `ident`, ...) defers with
     /// `callsame`/`nextsame` and the user candidates are exhausted, the
     /// built-in rule is the next candidate, exactly as `Match`'s method is in

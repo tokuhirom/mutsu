@@ -1080,7 +1080,9 @@ impl Interpreter {
                 // (`{ [+] @_ } o *.map(* * 2)`) has to run its callback first.
                 self.reify_map_grep_seq(&right_result)?;
                 let (left_params, left_param_defs) = self.callable_signature(&left);
-                let left_variadic = left_param_defs.iter().any(|pd| pd.slurpy && !pd.named);
+                let left_variadic = left_param_defs
+                    .iter()
+                    .any(|pd| pd.slurpy && !pd.named && !pd.name.starts_with('%'));
                 let left_expects_single = match left.view() {
                     ValueView::Sub(left_data) if left_params.is_empty() => {
                         let (uses_positional, _) =
@@ -1304,7 +1306,7 @@ fn captured_match_live(live: &[Arc<FunctionDef>], captured: &[Value]) -> bool {
 /// Whether the captured candidate code value is the live candidate `live`:
 /// same package and name, and the same body when both are compiled.
 // Cost: O(1).
-fn is_same_candidate(captured: &Value, live: &FunctionDef) -> bool {
+pub(super) fn is_same_candidate(captured: &Value, live: &FunctionDef) -> bool {
     matches!(
         captured.view(),
         ValueView::Sub(data)
