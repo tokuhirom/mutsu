@@ -2894,9 +2894,15 @@ impl Interpreter {
             return false;
         }
         let name = constraint.strip_suffix(":D").unwrap_or(constraint);
+        // A block's `my subset` is bound to its storage name where it is in
+        // scope (#24157).
+        let bound = self.env.get(name).and_then(|value| match value.view() {
+            ValueView::Package(storage) if storage.as_str() != name => Some(storage),
+            _ => None,
+        });
         self.types.registry()
             .subsets
-            .get(name)
+            .get(bound.map_or(name, |storage| storage.as_str()))
             .is_some_and(|def| def.decl_unit == self.current_unit)
     }
 }

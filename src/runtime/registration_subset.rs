@@ -59,14 +59,16 @@ impl Interpreter {
         // Whether the spelling is taken by a package (`our`) subset, which a
         // `my subset` of the same name must not overwrite (#18217), or,
         // outside any routine, by an enclosing scope's `my subset` that a
-        // top-level routine still names (#22076).
+        // top-level routine still names (#22076). A core type's name is taken
+        // by the core type (#24157), except in a package body, whose routines
+        // are called where the env does not bind the package's own.
         let shadows_package_subset = is_my
             && decl_id != 0
-            && self
+            && ((Self::is_builtin_type(name) && self.current_package_is_global()) || self
                 .types.registry()
                 .subsets
                 .get(name)
-                .is_some_and(|existing| !existing.lexical || !self.enclosing_routine_exists());
+                .is_some_and(|existing| !existing.lexical || !self.enclosing_routine_exists()));
         // Drop any cached compiled predicate for this name so a redeclaration
         // recompiles against the new predicate (see `subset_predicate_cache`).
         self.types.subset_predicate_cache.remove(name);
