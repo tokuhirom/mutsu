@@ -605,7 +605,7 @@ impl SpecBody {
                         SOp::AttrStore(*idx)
                     }
                     // `%!h = e` (`vm_spec_exec_attr_hash`).
-                    Some(OpCode::SetGlobal(name_idx)) => {
+                    Some(OpCode::SetGlobal(name_idx, _)) => {
                         let k = super::vm_spec_exec_attr_hash::attr_hash_name(body, *name_idx)?;
                         i += 1;
                         SOp::AttrHashAssign(k)

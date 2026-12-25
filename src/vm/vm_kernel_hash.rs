@@ -19,6 +19,7 @@
 //! decimal `Str`, so the key is formatted on the stack (`DecimalKey`), as the
 //! read fast path does, never into a fresh `String` for a read.
 
+use super::vm_container_lane::LeanLane;
 use super::vm_decimal_key::DecimalKey;
 use super::vm_kernel_elem::{
     KERNEL_ELEM_DECLINE, KERNEL_ELEM_OK, array_node_served, with_plain_array_node,
@@ -27,6 +28,8 @@ use super::vm_var_assign_element_lean::LeanStoreNode;
 use super::*;
 use crate::opcode::kernel_slot::SlotKind;
 use crate::value::HashData;
+use crate::value::container_lane::LaneGuard;
+use crate::value::container_lock::{container_node_addr, multi_mutator_threads_live};
 
 /// Whether local slot `slot` of `code` can be a kernel hash slot: a plain user
 /// `%` lexical the chunk declares, not `our`/`state`, no attribute key.
@@ -55,12 +58,18 @@ pub(super) fn kernel_hash_entry_ok(
     if !super::vm_kernel_elem::local_read_unspoiled_for(code, idx) {
         return false;
     }
-    if !super::vm_kernel_elem::process_latches_clear(interp, false) {
+    if !super::vm_kernel_elem::core_subscript_answers(interp, false) {
         return false;
     }
-    let Some((LeanStoreNode::Hash(hash), cell)) = interp.lean_store_slot_node(idx) else {
+    let Some(LeanLane {
+        guard,
+        node: LeanStoreNode::Hash(hash),
+        cell,
+    }) = interp.lean_store_slot_lane(idx)
+    else {
         return false;
     };
+    drop(guard);
     if !store {
         return true;
     }
@@ -92,22 +101,41 @@ pub(super) fn kernel_hash_kind_hint(interp: &Interpreter, slot: u32) -> Option<S
 /// The hash node the slot holds, in its own word or inside its binding cell,
 /// when a read keyed by an `Int` string is plain there: no object-hash key
 /// type. A store (`store`) also needs what the lean store needs: no type meta,
-/// `is default`, bare values, storage cells or v6.e pseudo-stash.
+/// `is default`, bare values, storage cells or v6.e pseudo-stash. Every other
+/// thread is excluded from the node while the answer lives (ADR-23783 D3).
 // Cost: O(1) (no refcount move for the slot's own hash; one refcount bump
-// and one uncontended cell lock for a cell).
+// and one cell lock for a cell; one or two stripes once a second mutator
+// thread exists).
 #[inline(always)]
 fn plain_hash_node(interp: &Interpreter, slot: u32, store: bool) -> Option<HashNode<'_>> {
     let word = interp.locals.get(slot as usize)?;
     let hash = match word.view() {
         // The slot's own hash, borrowed: no reference count moves per call.
-        ValueView::Hash(hash) => HashNode::Slot(hash),
+        ValueView::Hash(hash) => HashNode {
+            guard: LaneGuard::node(crate::gc::Gc::as_ptr(&hash) as usize)?,
+            node: HashRef::Slot(hash),
+        },
         ValueView::ContainerRef(cell) => {
             if word.container_ref_is_itemized() {
                 return None;
             }
-            match cell.lock().ok()?.view() {
-                ValueView::Hash(hash) => HashNode::Cell(hash.clone()),
-                _ => return None,
+            if multi_mutator_threads_live() {
+                let (value, guard) = LaneGuard::load_cell(&cell)?;
+                match value.view() {
+                    ValueView::Hash(hash) => HashNode {
+                        guard,
+                        node: HashRef::Cell(hash.clone()),
+                    },
+                    _ => return None,
+                }
+            } else {
+                match cell.lock().ok()?.view() {
+                    ValueView::Hash(hash) => HashNode {
+                        guard: LaneGuard::FREE,
+                        node: HashRef::Cell(hash.clone()),
+                    },
+                    _ => return None,
+                }
             }
         }
         _ => return None,
@@ -127,21 +155,38 @@ fn plain_hash_node(interp: &Interpreter, slot: u32, store: bool) -> Option<HashN
     Some(hash)
 }
 
-/// A local slot's plain hash node: borrowed from the slot when the slot
-/// holds the hash itself, a clone when a container cell holds it (the
-/// cell's lock is not held across the caller's work).
-enum HashNode<'a> {
+/// A local slot's plain hash node and the guard over it, which is released
+/// first when this drops.
+struct HashNode<'a> {
+    guard: LaneGuard,
+    node: HashRef<'a>,
+}
+
+/// The node: borrowed from the slot when the slot holds the hash itself, a
+/// clone when a container cell holds it (the cell's lock is not held across
+/// the caller's work).
+enum HashRef<'a> {
     Slot(crate::value::RefGuard<'a, crate::gc::Gc<HashData>>),
     Cell(crate::gc::Gc<HashData>),
+}
+
+impl HashNode<'_> {
+    /// Release the guard, then drop what the access displaced.
+    // Cost: O(1), plus the value's own drop.
+    #[inline(always)]
+    fn release_then_drop(self, displaced: Option<Value>) {
+        drop(self.guard);
+        drop(displaced);
+    }
 }
 
 impl std::ops::Deref for HashNode<'_> {
     type Target = crate::gc::Gc<HashData>;
     // Cost: O(1).
     fn deref(&self) -> &Self::Target {
-        match self {
-            HashNode::Slot(hash) => hash,
-            HashNode::Cell(hash) => hash,
+        match &self.node {
+            HashRef::Slot(hash) => hash,
+            HashRef::Cell(hash) => hash,
         }
     }
 }
@@ -230,12 +275,11 @@ pub(super) fn store_value_keyed(interp: &Interpreter, slot: u32, key: &str, valu
     // SAFETY: audited aliased in-place container write (see
     // `value::aliased_mut`), the one the lean `%h{$k} = $v` store makes. No
     // borrow into this node is live across the write: `hash` is a `Gc` handle
-    // and the view and cell guard it came from are dropped; no second mutator
-    // thread exists (`kernel_hash_entry_ok` checked
-    // `multi_mutator_threads_live`, and only code the kernel does not run
-    // could start one), so this thread is the only writer of the node.
+    // and the view and cell guard it came from are dropped; its lane guard
+    // excludes every other thread from the node.
     let data: &mut HashData = unsafe { crate::value::gc_contents_mut(&hash) };
-    Value::hash_insert_through_str(&mut data.map, key, value);
+    let displaced = Value::hash_replace_through_str(&mut data.map, key, value);
+    hash.release_then_drop(displaced);
     KERNEL_ELEM_OK
 }
 
@@ -281,15 +325,15 @@ fn store_value_prefixed(
         None => false,
     };
     // SAFETY: as in `store_value`: the audited aliased in-place write the
-    // lean store makes, with no borrow into the node live across it and this
-    // thread the only writer (`kernel_hash_entry_ok` checked
-    // `multi_mutator_threads_live`).
+    // lean store makes, with no borrow into the node live across it and every
+    // other thread excluded by the lane guard.
     let data: &mut HashData = unsafe { crate::value::gc_contents_mut(&hash) };
-    if present {
-        Value::hash_insert_through_str(&mut data.map, text.as_str(), value);
+    let displaced = if present {
+        Value::hash_replace_through_str(&mut data.map, text.as_str(), value)
     } else {
-        data.map.insert(text, value.itemize_for_hash_element());
-    }
+        data.map.insert(text, value.itemize_for_hash_element())
+    };
+    hash.release_then_drop(displaced);
     KERNEL_ELEM_OK
 }
 
@@ -351,9 +395,8 @@ pub(super) fn incdec_value(interp: &Interpreter, slot: u32, key: &str, increment
         }
     };
     // SAFETY: as in `store_value`: the audited aliased in-place write the
-    // lean store makes, with no borrow into the node live across it and this
-    // thread the only writer (`kernel_hash_entry_ok` checked
-    // `multi_mutator_threads_live`). `key` borrows a list item or a stack
+    // lean store makes, with no borrow into the node live across it and every
+    // other thread excluded by the lane guard. `key` borrows a list item or a stack
     // buffer, never the node.
     let data: &mut HashData = unsafe { crate::value::gc_contents_mut(&hash) };
     match data.map.get_mut(key) {
@@ -542,11 +585,11 @@ fn delete_entry(interp: &Interpreter, slot: u32, key: &str) -> Option<()> {
     // SAFETY: audited aliased in-place container write (see
     // `value::aliased_mut`), the removal the lean delete makes. No borrow
     // into this node is live across the write: `hash` is a `Gc` handle and
-    // the view and cell guard it came from are dropped; no second mutator
-    // thread exists (`kernel_hash_entry_ok` checked
-    // `multi_mutator_threads_live`), so this thread is the only writer.
+    // the view and cell guard it came from are dropped; its lane guard
+    // excludes every other thread.
     let data: &mut HashData = unsafe { crate::value::gc_contents_mut(&hash) };
-    data.map.remove(key);
+    let displaced = data.map.remove(key);
+    hash.release_then_drop(displaced);
     Some(())
 }
 
@@ -609,13 +652,27 @@ fn read_element2_with<R>(
 ) -> Option<R> {
     let i = usize::try_from(i).ok()?;
     let j = usize::try_from(j).ok()?;
-    with_plain_array_node(interp, slot, |outer| match outer.get(i)?.view() {
+    if multi_mutator_threads_live() {
+        // One container at a time: the row is taken out under the outer
+        // array's guard, and read under its own.
+        let row = with_plain_array_node(interp, slot, |outer| outer.get(i).cloned())?;
+        let _guard = LaneGuard::node(container_node_addr(&row)?)?;
+        return row_element(&row, j, read);
+    }
+    with_plain_array_node(interp, slot, |outer| row_element(outer.get(i)?, j, read))
+}
+
+/// What `read` answers for element `j` of `row`, a plain `Array`.
+// Cost: O(1).
+#[inline(always)]
+fn row_element<R>(row: &Value, j: usize, read: impl FnOnce(&Value) -> Option<R>) -> Option<R> {
+    match row.view() {
         ValueView::Array(row, ArrayKind::Array | ArrayKind::ItemArray) => {
             array_node_served(&row).then_some(())?;
             read(row.get(j)?)
         }
         _ => None,
-    })
+    }
 }
 
 /// The kind of `@grid[0][0]`, which a kernel compiles its two-level reads of
@@ -752,9 +809,7 @@ mod tests {
         let interp = interp_with(&code, slot, plain_hash());
         // The process latches are shared by every test in this binary, so the
         // positive answer is only required while they are all clear.
-        let latches_clear = crate::vm::vm_jit::local_read_unspoiled()
-            && !crate::runtime::shared_store::atomic_lane_entries_exist()
-            && !crate::value::container_lock::multi_mutator_threads_live();
+        let latches_clear = crate::vm::vm_jit::local_read_unspoiled();
         if latches_clear {
             assert!(kernel_hash_entry_ok(&interp, &code, slot, name_idx, false));
             assert!(kernel_hash_entry_ok(&interp, &code, slot, name_idx, true));

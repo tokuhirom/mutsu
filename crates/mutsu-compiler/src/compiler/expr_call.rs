@@ -1030,7 +1030,7 @@ impl Compiler {
             );
             let tmp_idx = self.code.add_constant(Value::str(tmp_name.clone()));
             self.code.emit(OpCode::Dup);
-            self.code.emit(OpCode::SetGlobal(tmp_idx));
+            self.emit_store_by_name(tmp_idx);
             // SetGlobal preserves the value for expression context. The
             // assignment loop reads the snapshot through tmp_name, so the
             // duplicate must not remain below the later call arguments.
@@ -1063,7 +1063,7 @@ impl Compiler {
                 };
                 self.compile_expr(&slice);
                 self.code.emit(OpCode::DecontListElems);
-                self.code.emit(OpCode::SetGlobal(snap_idx));
+                self.emit_store_by_name(snap_idx);
             }
             // For each target variable, index into the RHS and assign.
             // `offset` is the running count of RHS items already consumed. Each
@@ -1109,7 +1109,7 @@ impl Compiler {
                             // Read the decontainerized value from the prefix
                             // snapshot (see the snapshot note above), not the raw
                             // aliased `tmp`.
-                            self.code.emit(OpCode::GetGlobal(snap_idx));
+                            self.emit_read_by_name(snap_idx);
                             let idx = self.code.add_constant(Value::int(offset as i64));
                             self.code.emit(OpCode::LoadConst(idx));
                             self.code.emit(OpCode::Index {
@@ -1384,9 +1384,9 @@ impl Compiler {
             let var_name_idx = self.code.add_constant(Value::str(var_name));
 
             self.compile_expr(call.invocant);
-            self.code.emit(OpCode::SetGlobal(tmp_target_idx));
+            self.emit_store_by_name(tmp_target_idx);
 
-            self.code.emit(OpCode::GetGlobal(tmp_target_idx));
+            self.emit_read_by_name(tmp_target_idx);
             self.compile_expr(call.method);
             self.compile_expr(call.method_args);
             self.compile_expr(call.value);
@@ -1398,9 +1398,9 @@ impl Compiler {
                 literal_native_args: 0,
                 static_arg_types: crate::opcode::StaticArgTypes::NONE,
             });
-            self.code.emit(OpCode::SetGlobal(tmp_result_idx));
+            self.emit_store_by_name(tmp_result_idx);
 
-            self.code.emit(OpCode::GetGlobal(tmp_target_idx));
+            self.emit_read_by_name(tmp_target_idx);
             self.compile_expr(index_key);
             // The element write-back must keep the subscript's own axis: an
             // associative target (`$r<baz>.text = v` on a class with both
@@ -1420,7 +1420,7 @@ impl Compiler {
             self.code
                 .mark_store(self.code.ops.len() - 1, CompoundStore::WriteBack);
             self.code.emit(OpCode::Pop);
-            self.code.emit(OpCode::GetGlobal(tmp_result_idx));
+            self.emit_read_by_name(tmp_result_idx);
             return;
         } else if let Some(crate::lvalue_call::LvalueCall::AssignMethod(call)) =
             crate::lvalue_call::classify(name.as_str(), args)
@@ -1449,9 +1449,9 @@ impl Compiler {
             let call_name_idx = self.code.add_constant(Value::str(name.resolve()));
 
             self.compile_expr(call.invocant);
-            self.code.emit(OpCode::SetGlobal(tmp_target_idx));
+            self.emit_store_by_name(tmp_target_idx);
 
-            self.code.emit(OpCode::GetGlobal(tmp_target_idx));
+            self.emit_read_by_name(tmp_target_idx);
             self.compile_expr(call.method);
             self.compile_expr(call.method_args);
             self.compile_expr(call.value);
@@ -1463,7 +1463,7 @@ impl Compiler {
                 literal_native_args: 0,
                 static_arg_types: crate::opcode::StaticArgTypes::NONE,
             });
-            self.code.emit(OpCode::SetGlobal(tmp_result_idx));
+            self.emit_store_by_name(tmp_result_idx);
 
             let start = self.code.ops.len();
             self.compile_expr(&crate::parser::assign_to_target_expr(
@@ -1472,7 +1472,7 @@ impl Compiler {
             ));
             self.code.mark_store(start, CompoundStore::WriteBack);
             self.code.emit(OpCode::Pop);
-            self.code.emit(OpCode::GetGlobal(tmp_result_idx));
+            self.emit_read_by_name(tmp_result_idx);
             return;
         } else if *name == crate::sym!("atomic-fetch")
             && args.len() == 1
@@ -2681,6 +2681,14 @@ impl Compiler {
                             arg,
                             escaping_args,
                         );
+                        // `pair($key, $value)` binds the value's container.
+                        if i == 1
+                            && *name == crate::sym!("pair")
+                            && Self::scalar_container_alias_name(arg).is_some()
+                            && !self.is_readonly_param_operand(arg)
+                        {
+                            self.code.emit(OpCode::CaptureRwArgCell);
+                        }
                         if matches!(arg, Expr::Call { .. })
                             && let Some(ip) = self.arg_call_func_ip()
                         {

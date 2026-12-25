@@ -112,10 +112,7 @@ impl Compiler {
     // Cost: O(1).
     fn publish_constant(&mut self, qualified: String) {
         let name_idx = self.code.add_constant(Value::str(qualified));
-        self.code.emit(OpCode::SetGlobalRaw {
-            name_idx,
-            constant: true,
-        });
+        self.emit_publish_by_name(name_idx, true);
     }
 
     /// The local slot of the in-scope sigil-less constant spelled `name`, when

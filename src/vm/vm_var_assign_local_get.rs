@@ -137,7 +137,13 @@ impl Interpreter {
                             // NB: a module sub's free read of its own compunit's
                             // file-scope `my` resolves inside `get_env_with_main_alias`,
                             // which does not consult `env` for such a name (`unit_lexicals`).
-                            self.get_env_with_main_alias_sym(name, code.const_sym(name_idx))
+                            // A routine of a package body reads the body's variable
+                            // from the package store first, as `GetGlobal` does: the
+                            // env may show the calling block's own of the name.
+                            self.package_body_routine_read(code, name)
+                                .or_else(|| {
+                                    self.get_env_with_main_alias_sym(name, code.const_sym(name_idx))
+                                })
                                 .or_else(|| {
                                     self.package_chain_var_fallback(code.const_sym(name_idx))
                                 })
