@@ -41,6 +41,11 @@ impl Interpreter {
             self.declare_type_complaint(package, argument);
             return Ok(());
         }
+        if name == crate::runtime::implementation_detail_types::TRAIT_NAME {
+            self.types
+                .set_implementation_detail(package.as_str(), argument.truthy());
+            return Ok(());
+        }
         let known_type = self.has_type(name)
             || self.types.has_class(name)
             || self.types.has_role(name)

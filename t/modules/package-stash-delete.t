@@ -3,7 +3,7 @@ use Test;
 # `:delete` on the stash of a package takes the symbol out of it; the code of
 # the package keeps the variable it declared (#23575).
 
-plan 41;
+plan 49;
 
 {
     package Vars {
@@ -80,4 +80,26 @@ plan 41;
     my $x = 3;
     throws-like { MY::<$x>:delete }, Exception, message => /'Can not remove values from a PseudoStash'/,
         'a lexical scope refuses';
+}
+
+{
+    module Kept {
+        our @list = 1, 2;
+        our $count = 3;
+        our sub grow { @list.push(9); @list.elems }
+        our sub refill { @list = 7, 8; @list.join(',') }
+        our sub up { $count++; $count }
+    }
+    my @list = <x y z>;
+    my $count = 100;
+    is Kept::grow(), 3, 'the package changes its array';
+    Kept::<@list>:delete;
+    Kept::<$count>:delete;
+    is Kept::grow(), 4, '... and the same one once it was deleted from the stash';
+    is Kept::refill(), '7,8', '... by an assignment too';
+    is Kept::grow(), 3, '... which it keeps';
+    is Kept::up(), 4, 'a deleted scalar is still written by its package';
+    is Kept::up(), 5, '... each time';
+    is-deeply @list, ['x', 'y', 'z'], "the caller's array of the name is not touched";
+    is $count, 100, '... nor its scalar';
 }
