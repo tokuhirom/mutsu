@@ -331,7 +331,7 @@ impl Interpreter {
     /// the call, with the state a specialized body it ran left off at.
     // Cost: O(p) binds plus the body, p = parameters.
     #[inline(never)]
-    fn call_compiled_function_positional_light_frame<const TRUST: u8>(
+    pub(super) fn call_compiled_function_positional_light_frame<const TRUST: u8>(
         &mut self,
         (site, cf): (&crate::runtime::call_site::CallSite, &CompiledFunction),
         args_base: usize,

@@ -138,6 +138,11 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         use crate::opcode::HeldCells;
         let held = self.stack.pop().unwrap_or(Value::NIL);
+        if matches!(cells, HeldCells::ListedSeq | HeldCells::ListedList) {
+            let read = self.builtin_array_cells(held, cells == HeldCells::ListedList)?;
+            self.stack.push(read);
+            return Ok(());
+        }
         let bare = held.deref_container();
         let bare = bare.descalarize();
         let read = match bare.view() {
@@ -148,7 +153,7 @@ impl Interpreter {
             }
             ValueView::Array(_, kind) if cells != HeldCells::Buf && kind.is_real_array() => {
                 Some(self.builtin_array_cells(
-                    vec![bare.clone()],
+                    bare.clone(),
                     matches!(cells, HeldCells::List | HeldCells::ArrayList),
                 )?)
             }

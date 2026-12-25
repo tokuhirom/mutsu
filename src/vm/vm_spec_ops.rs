@@ -391,7 +391,9 @@ pub(super) enum SOp {
     CallValue { at: u16, arity: u8 },
     /// `CallFunc` at body op `at` with `arity` positional arguments: the
     /// routine the name's light-call cache holds (an effect).
-    CallSub { at: u16, arity: u8 },
+    /// `marked`: the op starts at the `WrapVarRef` before the call, as
+    /// `ValueArg` would, and the callee has to bind the value.
+    CallSub { at: u16, arity: u8, marked: bool },
     /// The same under a `use`, for the `LexImportCall` at body op `at` and the
     /// `CallFunc` after it (`vm_spec_sub_import`).
     CallImport { at: u16, arity: u8 },

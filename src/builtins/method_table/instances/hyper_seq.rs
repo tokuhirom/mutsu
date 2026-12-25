@@ -107,13 +107,13 @@ pub(super) static RACE_ROWS: &[MethodRow] = &RACE;
 /// `RaceSeq` reach every other method through `self.List`, but these are
 /// `Mu`'s and see the sequence (`(1..3).hyper.isa(HyperSeq)` is `True`,
 /// `.isa(List)` is `False`).
-const ANSWERS_AS_ITSELF: [&str; 8] = [
-    "WHAT", "^name", "isa", "does", "defined", "DEFINITE", "WHICH", "WHERE",
+const ANSWERS_AS_ITSELF: [&str; 9] = [
+    "WHAT", "^name", "isa", "does", "defined", "DEFINITE", "WHICH", "WHERE", "item",
 ];
 
 /// Whether a call of `method` on a hyper or race sequence reads the sequence
 /// itself (see [`ANSWERS_AS_ITSELF`]) rather than its `List`.
-// Cost: O(n), n = 8 names.
+// Cost: O(n), n = 9 names.
 pub(crate) fn answers_as_itself(method: &str) -> bool {
     ANSWERS_AS_ITSELF.contains(&method)
 }

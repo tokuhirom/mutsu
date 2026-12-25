@@ -180,6 +180,12 @@ fn gist_route(v: &Value) -> GistRoute {
                     visit(&inner);
                 }
                 ValueView::Scalar(inner) => visit(inner),
+                // A finite lazy list (`$supply.list`) shows what was pulled.
+                ValueView::LazyList(list) => list
+                    .pulled_for_gist(GIST_ELEM_CAP)
+                    .iter()
+                    .flatten()
+                    .for_each(&mut visit),
                 _ => {}
             }
         }
