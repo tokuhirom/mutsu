@@ -190,9 +190,8 @@ impl Interpreter {
                 {
                     return None;
                 }
-                let crate::value::InstancePeek { attributes, .. } = target.as_instance()?;
-                if super::vm_method_call_attrs::CallAttrs::Cell(&attributes).has_alias_meta()
-                    || !self.slot_frame_entry_ok(&plan.slot_atomic_names)
+                target.as_instance()?;
+                if !self.slot_frame_entry_ok(&plan.slot_atomic_names)
                     || !self.lean_args_ok(&plan.def, args)
                 {
                     return None;

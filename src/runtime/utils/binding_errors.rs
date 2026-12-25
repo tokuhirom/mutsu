@@ -104,6 +104,7 @@ pub(crate) fn typecheck_binding_parameter_where(param: &str, value: &Value) -> R
     );
     let mut attrs = ValueMap::default();
     attrs.insert("parameter".to_string(), Value::str(param.to_string()));
+    attrs.insert("symbol".to_string(), Value::str(param.to_string()));
     attrs.insert(
         "expected".to_string(),
         Value::str("anonymous constraint".to_string()),
@@ -128,6 +129,7 @@ pub(crate) fn typecheck_binding_parameter_literal(expected: &Value, got: &Value)
     );
     let mut attrs = ValueMap::default();
     attrs.insert("parameter".to_string(), Value::str("<anon>".to_string()));
+    attrs.insert("symbol".to_string(), Value::str("<anon>".to_string()));
     attrs.insert("expected".to_string(), expected.clone());
     attrs.insert("got".to_string(), got.clone());
     attrs.insert("message".to_string(), Value::str(msg));

@@ -238,34 +238,38 @@ impl Interpreter {
 
     /// The missing element of a container that holds the type object `ty`:
     /// `Any`, or what a typed array starts its elements as.
-    // Cost: O(n), n = length of the type's name.
+    // Cost: O(n + c), n = length of the type's name, c = its parent classes.
     fn missing_element_of_type(&self, ty: &Value) -> Value {
-        if let Some(name) = ty.package_symbol()
-            && let Some(element) = name
-                .as_str()
-                .strip_prefix("Array[")
-                .and_then(|rest| rest.strip_suffix(']'))
-            && !element.contains(',')
-        {
-            return self.nominal_element_type_object(element);
-        }
-        Value::package(crate::symbol::wk::any())
+        self.missing_item_of_type(ty, "Array")
     }
 
     /// The value of a key a container that holds the type object `ty` lacks:
     /// `Any`, or what a typed hash starts its values as.
-    // Cost: O(n), n = length of the type's name.
+    // Cost: as `missing_element_of_type`.
     pub(super) fn missing_value_of_type(&self, ty: &Value) -> Value {
-        if let Some(name) = ty.package_symbol()
-            && let Some(params) = name
-                .as_str()
-                .strip_prefix("Hash[")
-                .and_then(|rest| rest.strip_suffix(']'))
-            && let Some(value) = crate::runtime::split_balanced_comma_list(params).first()
-        {
-            return self.nominal_element_type_object(value.trim());
+        self.missing_item_of_type(ty, "Hash")
+    }
+
+    /// The type argument of the container type `base` that `ty` is or inherits
+    /// from, as written (`Hash[Int:D]<a>` is `Int:D`), else `Any`.
+    // Cost: O(n + c), n = length of the type's name, c = its parent classes.
+    fn missing_item_of_type(&self, ty: &Value, base: &str) -> Value {
+        let Some(item) = ty
+            .package_symbol()
+            .and_then(|name| self.type_arguments_of(name.as_str(), base))
+            .and_then(|args| {
+                crate::runtime::split_balanced_comma_list(&args)
+                    .first()
+                    .map(|item| item.trim().to_string())
+            })
+        else {
+            return Value::package(crate::symbol::wk::any());
+        };
+        let bare = crate::type_smiley::strip_type_smiley(&item);
+        if bare.len() < item.len() {
+            return Value::package(Symbol::intern(&item));
         }
-        Value::package(crate::symbol::wk::any())
+        self.nominal_element_type_object(&item)
     }
 
     // Cost: O(k), k = indices, plus one call for a WhateverCode index.

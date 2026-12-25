@@ -144,7 +144,8 @@ impl Interpreter {
         // symbol, the call site's name symbol): re-interning their text cost
         // two string hashes per call of a routine with a `state` (#7573).
         debug_assert!(fn_name_sym == crate::symbol::Symbol::intern(fn_name));
-        let key = crate::meta_ns::MetaNs::CallableId.key_pair(cf.package_sym(), fn_name_sym);
+        let key =
+            crate::runtime::runtime_var_meta::called_routine_id_key(cf.package_sym(), fn_name_sym);
         let id = self
             .registration_callable_id(key)
             .map(|i| (i as u64).into());

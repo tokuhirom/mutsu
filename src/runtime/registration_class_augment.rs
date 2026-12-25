@@ -1217,7 +1217,6 @@ impl Interpreter {
                 (None, None) => super::sym_mro(&[role_name, "Any", "Mu"]),
             },
             wildcard_handles: all_wildcard_handles,
-            alias_attributes: HashSet::new(),
             class_level_attrs: ValueMap::default(),
         };
         self.types.registry_mut()
@@ -1767,6 +1766,10 @@ pub(crate) fn parametric_role_pun_name(
     (role_spelling, pun_name)
 }
 
+/// Whether the spelling of `arg` in `R[...]` says which value it is. A string
+/// is spelled bare, like the number or the type of that name (`R["2"]`,
+/// `R[2]`; `R["Int"]`, `R[Int]`), and `2.0` and `2e0` like `2` (#24026).
+// Cost: O(1).
 fn pun_arg_spelling_is_identity(arg: &Value) -> bool {
     matches!(
         arg.view(),
@@ -1776,11 +1779,8 @@ fn pun_arg_spelling_is_identity(arg: &Value) -> bool {
             | ValueView::ValuePair(..)
             | ValueView::Int(_)
             | ValueView::BigInt(_)
-            | ValueView::Num(_)
-            | ValueView::Str(_)
             | ValueView::Bool(_)
             | ValueView::Enum { .. }
-            | ValueView::Rat(..)
             | ValueView::Nil
     )
 }

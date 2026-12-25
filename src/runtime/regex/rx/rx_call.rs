@@ -155,7 +155,7 @@ impl Interpreter {
             let rule_self = self
                 .regex_state
                 .take_rule_self()
-                .unwrap_or(RuleSelf::EnteredAt(pos));
+                .unwrap_or(RuleSelf::EnteredAt { from: pos, pos });
             let self_mark = self.enter_rule_self(needs_self, rule_self, chars, pkg);
             let evaluated = self.eval_regex_call_args(&spec.arg_exprs, caps, chars, pos);
             if let Some(mark) = self_mark {
