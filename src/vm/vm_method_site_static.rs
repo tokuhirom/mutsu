@@ -9,7 +9,9 @@
 //! - whether the receiver variable is an `@!`/`%!` attribute;
 //! - whether every argument source is positional;
 //! - for an inline receiver, whether the name is one the full path treats
-//!   specially (`perl`, `throw`, ...).
+//!   specially (`perl`, `throw`, ...);
+//! - whether an element producer's list (`@a.sort`) goes where its element
+//!   containers matter, which only the full path hands out.
 //!
 //! Together these cost ~250 instructions per call (a constant-pool string
 //! compare per name, an argument-descriptor walk). They are a pure function of
@@ -84,8 +86,29 @@ fn compute_method_site_static(code: &CompiledCode, ip: usize) -> bool {
         && !target_name_idx
             .is_some_and(|t| crate::vm::vm_var_assign_computed_attr::is_array_hash_attr_twigil(crate::vm::vm_value_helpers::const_str(code, t)))
         && (target_name_idx.is_some() || !INLINE_RECEIVER_FULL_PATH.contains(&name))
+        && (arity != 0 || !matches!(name, "sort" | "reverse" | "Seq") || only_values_read(code, ip))
         && (arity == 0
             || arg_sources_idx.is_none_or(|idx| site_args_are_positional(code, idx)))
+}
+
+/// Whether the instruction after the call at `ip` reads only the values of the
+/// list it answers (`@a.sort.join(",")`, `say @a.reverse`). Anything else may
+/// write through its element containers (`@a.sort.map({ $_ = 9 })`).
+// Cost: O(1).
+fn only_values_read(code: &CompiledCode, ip: usize) -> bool {
+    let reader = match code.ops.get(ip + 1) {
+        Some(OpCode::Say(_) | OpCode::Put(_) | OpCode::Print(_)) => return true,
+        // The argument of `.join(",")`.
+        Some(OpCode::LoadConst(_)) => ip + 2,
+        _ => ip + 1,
+    };
+    let Some(OpCode::CallMethod { name_idx, .. }) = code.ops.get(reader) else {
+        return false;
+    };
+    matches!(
+        crate::vm::vm_value_helpers::const_str(code, *name_idx),
+        "join" | "elems" | "sum" | "Str" | "gist" | "raku" | "Int" | "Bool" | "fmt"
+    )
 }
 
 /// Whether a call site's argument-source descriptor (see

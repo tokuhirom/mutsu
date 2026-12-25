@@ -69,7 +69,7 @@ impl Interpreter {
         let dollar_topic = crate::sym!("$_");
         let saved_topic = self.env.get_sym(topic).cloned();
         let saved_dollar_topic = self.env.get_sym(dollar_topic).cloned();
-        // Shadow the parameter with its undefined type object (or Nil) so a
+        // Shadow the parameter with its undefined type object so a
         // self-reference in the default resolves to the parameter rather than
         // an outer symbol of the same name.
         // A named alias (`:d(:$dir)`) names a caller key only, not a body variable,
@@ -78,16 +78,14 @@ impl Interpreter {
         let storage_sym = (!pd.name.is_empty() && !pd.named_alias).then(|| Symbol::intern(&storage));
         let saved_self = if let Some(storage_sym) = storage_sym {
             let prev = self.env.get_sym(storage_sym).cloned();
-            // An `@`, `%` or `&` parameter starts as what its omission binds:
-            // an empty container or the `Callable` type object.
-            let shadow = if storage.starts_with(['@', '%', '&']) {
-                self.omitted_optional_param_value(pd)
+            // A parameter starts as what its omission without a default binds:
+            // its type object, or an empty `@` / `%` container.
+            // An untyped scalar is `Any` here also in a block's signature.
+            let untyped = pd.type_constraint.is_none() && !storage.starts_with(['@', '%', '&']);
+            let shadow = if untyped {
+                Value::package(crate::sym!("Any"))
             } else {
-                pd.type_constraint
-                    .as_deref()
-                    .filter(|c| !crate::qualified::is_type_capture(c))
-                    .and_then(|c| self.resolve_type_object(c))
-                    .unwrap_or(Value::NIL)
+                self.omitted_optional_param_value(pd)
             };
             self.env.insert_sym_noting(storage_sym, shadow);
             Some(prev)

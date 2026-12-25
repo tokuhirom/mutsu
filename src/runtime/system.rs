@@ -433,8 +433,12 @@ impl Interpreter {
         // A unit whose source spells no compile-time code cannot read its
         // `$*CU` while it compiles: it skips the retention.
         let unit_parse = crate::unit_source_text::UnitParseGuard::enter(may_read_compunit);
+        let outside_classes = src.contains('!') && !self.in_class_package();
         let (parse_result, already_run_begins) = self.parse_with_loader(|| {
             crate::parse_dispatch::parse_retaining_unit_syntax(src, || {
+                if outside_classes {
+                    crate::parser::set_eval_outside_classes();
+                }
                 crate::parser::parse_program_with_operators_and_user_subs(
                     src,
                     op_names,

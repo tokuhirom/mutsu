@@ -20,9 +20,39 @@ fn enclosing(
         .map(|(s, site)| (*s, site))
 }
 
+/// Whether offset `at`, after the start of `site`, is in the text of an enum
+/// or a subset. Either is declared at its end, so a `#=` before that does not
+/// document it.
+// Cost: O(1).
+fn in_undeclared_type(site: &Site, at: usize) -> bool {
+    matches!(
+        site.ident,
+        SiteIdent::Package {
+            container: false,
+            ..
+        }
+    ) && site.lines.hold(at)
+}
+
+/// The declaration a leading `#|` at `at` documents: the next one to start,
+/// or the enum or subset around the comment when none starts inside it.
+// Cost: O(s), s = declarations before the comment.
+fn leading_owner(t: &Table, at: usize, comment: &Comment) -> Option<usize> {
+    let next = t.sites.range(comment.next_token..).next().map(|(s, _)| *s);
+    let around = t
+        .sites
+        .range(..at)
+        .rev()
+        .find(|(_, site)| in_undeclared_type(site, at));
+    match around {
+        Some((owner, site)) if !next.is_some_and(|next| site.lines.hold(next)) => Some(*owner),
+        _ => next,
+    }
+}
+
 /// The declaration a trailing `#=` at `at` documents, if any: the one that
 /// started last before it among those whose extent (or the whitespace after
-/// it) it lies in, provided rakudo's line rule ([`super::lines`]) still lets
+/// it) it lies in, an enum or subset not declared yet left out, provided rakudo's line rule ([`super::lines`]) still lets
 /// it reach that far. `last_line` holds, per declaration, the start line of
 /// the last `#=` it took.
 fn trailing_owner(
@@ -35,7 +65,7 @@ fn trailing_owner(
         .sites
         .range(..at)
         .rev()
-        .find(|(_, site)| at < site.claim_end)?;
+        .find(|(_, site)| at < site.claim_end && !in_undeclared_type(site, at))?;
     if let Some(base) = site.lines.base_line(at) {
         let anchor = last_line.get(owner).map_or(base, |&l| l.max(base));
         if comment.line > anchor + 1 {
@@ -68,7 +98,7 @@ fn assign_comments(t: &Table) -> HashMap<usize, DeclDoc> {
             }
             owner
         } else {
-            t.sites.range(comment.next_token..).next().map(|(s, _)| *s)
+            leading_owner(t, at, comment)
         };
         if let Some(owner) = owner {
             let texts = if comment.trailing {

@@ -148,6 +148,8 @@ impl Interpreter {
         let class_name = match inner.view() {
             ValueView::Instance { class_name, .. } => class_name.resolve(),
             ValueView::Package(name) => name.resolve(),
+            // `Nil but R` without a `Str` warns as `Nil` does.
+            ValueView::Nil => return Some(self.call_method_with_values(value.clone(), "Str", vec![])),
             _ => return None,
         };
         for method in ["Stringy", "Str"] {
@@ -188,6 +190,8 @@ impl Interpreter {
         let class_name = match inner.view() {
             ValueView::Instance { class_name, .. } => class_name.resolve(),
             ValueView::Package(name) => name.resolve(),
+            // `Nil but R` without a `Str` warns as `Nil` does.
+            ValueView::Nil => return Some(self.call_method_with_values(value.clone(), "Str", vec![])),
             _ => return None,
         };
         if self.has_user_method(&class_name, "Str") {
@@ -1124,6 +1128,13 @@ impl Interpreter {
                 self.dispatch_classhow_method("shortname", vec![target.clone()])
                     .map(|name| Value::str(format!("({})", name.to_string_value()))),
             );
+        }
+        // What `.WHY` answers without documentation.
+        if method == "gist"
+            && args.is_empty()
+            && let Some(text) = super::why_suggestion::suggestion_text(mixins)
+        {
+            return Some(Ok(text.clone()));
         }
         // `Numeric.gist` and `Dateish.gist` stringify through the invocant's
         // virtual `.Str`. Keep that dispatch on the Mixin wrapper: delegating

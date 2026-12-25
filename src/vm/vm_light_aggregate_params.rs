@@ -165,7 +165,7 @@ impl Interpreter {
         );
         for pd in &cf.param_defs[first..] {
             if pd.sigilless {
-                self.pack_light_capture(start, caller_code);
+                self.pack_light_capture(start, caller_code, &cf.code);
                 return;
             }
             let container = if pd.name.starts_with('@') {

@@ -664,6 +664,22 @@ impl Compiler {
         self.code.patch_body_end(once_idx);
     }
 
+    /// The `once` sites compiled since op `from` are in a block inlined there,
+    /// which is cloned at each entry: each keeps its value in a slot of the
+    /// frame, which the entry clears, instead of the store of the routine's clone.
+    // Cost: O(n), n = ops from `from` on; O(1) in a chunk without a `once`.
+    pub(super) fn scope_once_sites(&mut self, from: usize) {
+        if !self.code.has_once {
+            return;
+        }
+        for ip in from..self.code.ops.len() {
+            if let OpCode::OnceExpr { body_end, .. } = self.code.ops[ip] {
+                let slot = self.alloc_local(&format!("__mutsu_once_{ip}"));
+                self.code.ops[ip] = OpCode::BlockOnceExpr { body_end, slot };
+            }
+        }
+    }
+
     /// Compile BracketArray expression ([...]).
     pub(super) fn compile_expr_bracket_array(&mut self, elems: &[Expr], trailing_comma: bool) {
         // Elements are stored into the array -> a closure element escapes.
@@ -1113,8 +1129,8 @@ impl Compiler {
         } else if let Expr::PseudoStash(stash) = target
             // A `CLIENT::` stash is a view of another frame, so even a bind's
             // read of it (`$p := CLIENT::LEXICAL::<$?PACKAGE>`) has no entry
-            // to vivify.
-            && (!use_autovivify || stash.starts_with("CLIENT::"))
+            // to vivify. `DYNAMIC::` is one of the callers' frames.
+            && (!use_autovivify || stash.starts_with("CLIENT::") || stash == "DYNAMIC::")
             && !is_positional
             && !Self::is_lexical_stash_name(stash)
         {

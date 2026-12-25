@@ -830,8 +830,9 @@ impl Interpreter {
             // AT-KEY hands back a Proxy) is assigned through what it returns.
             ValueView::Mixin(..) => {
                 // A `BagHash` weight has no cell of its own.
-                if let Some(element) =
-                    self.element_reference(&target, &method_args[0], method == "AT-POS")
+                if let Some(key) = method_args.first()
+                    && let Some(element) =
+                        self.element_reference(&target, key, method == "AT-POS")
                     && let Some(assigned) = self.assign_lvalue_container(&element, value.clone())
                 {
                     return assigned;
