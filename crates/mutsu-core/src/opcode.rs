@@ -3870,6 +3870,15 @@ pub enum OpCode {
     /// callable keeps the routine-lvalue rules of
     /// `Interpreter::assign_callable_lvalue_with_values`.
     AssignCallOnValue,
+    /// Run the call an assignment writes through before the value is
+    /// evaluated, as Raku does: `a() = b()` calls `a` first, and never `b`
+    /// when `a` dies. Sits between the call's operands and the value of a
+    /// `crate::lvalue_call` assignment.
+    /// Stack: `[routine, args] → [mark, answer]`, for a method
+    /// `[invocant, method, args] → [Nil, mark, answer]`. The assignment that
+    /// follows finds the mark and only stores
+    /// (`Interpreter::run_assigned_method` says when the operands stay).
+    RunAssignedCall(crate::lvalue_call::LvalueCallForm),
     /// Call a computed callee: `$f(1)`, `$f.(1)`, `{ ... }(7)`, `%h<k>()`.
     /// Stack: `[callee, a1, …, an] → [result]` (`n` = `arity`).
     ///

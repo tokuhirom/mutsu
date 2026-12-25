@@ -4,6 +4,27 @@
 use super::*;
 
 impl Interpreter {
+    /// The container `$_` is bound to (the variable, element or entry a `for`
+    /// or `given` handed it), for a call of `method` that vivifies an undefined
+    /// receiver: `.push(5) for @a[0]` stores the new array in the element.
+    // Cost: O(1).
+    pub(super) fn topic_to_vivify(
+        &self,
+        code: &CompiledCode,
+        slot: Option<u32>,
+        name: &str,
+        method: &str,
+    ) -> Option<Value> {
+        if name != "_" || !crate::compile_shared::writes_undefined_receiver_binding(method) {
+            return None;
+        }
+        let topic = match slot.filter(|slot| (*slot as usize) < code.locals.len()) {
+            Some(slot) => self.locals.get(slot as usize),
+            None => self.env().get_sym(crate::symbol::wk::topic()),
+        };
+        topic.filter(|topic| topic.is_container_ref()).cloned()
+    }
+
     /// The shared cell `$_` binds to for a `given`/`with` whose topic is the
     /// bare scalar variable `source` (the `TagContainerRef` name, with its
     /// compile-time `source_slot`), or `None` to keep binding the topic's
@@ -29,6 +50,19 @@ impl Interpreter {
             return None;
         }
         let source = source?;
+        // An enclosing topic that is a container already (`for @a { .push(5)
+        // without $_ }`) is the inner topic too.
+        let own_slot = source_slot.filter(|slot| *slot != u32::MAX);
+        if source == "_"
+            && let Some(outer) = match own_slot {
+                Some(slot) => self.locals.get(slot as usize),
+                None => self.env().get_sym(crate::symbol::wk::topic()),
+            }
+            && outer.is_container_ref()
+            && given_source_holds(outer, topic)
+        {
+            return Some(outer.clone());
+        }
         // A plain `$x` lexical: no sigil other than the scalar's (the
         // compiler stores scalars bare), no twigil. An outer topic counts when
         // it is a `$_` parameter, a local with a declared type (#24130).
@@ -165,13 +199,17 @@ impl Interpreter {
         path: &[(Value, bool)],
         observed: bool,
     ) -> Result<bool, RuntimeError> {
+        let one_item = path.iter().all(|(_, positional)| *positional) && {
+            let root = self.stack.last().cloned();
+            self.is_one_item_container(root.as_ref())
+        };
         let root = self.stack.last();
         // An element with a declared type is the topic as its container,
         // which checks what `$_` is assigned.
         let typed = path.len() == 1 && self.bound_container_element_constraint(root).is_some();
         let element =
             observed && root.is_some_and(holds_containers) && path.iter().all(names_one_element);
-        if !typed && !element && !root.is_some_and(holds_undefined_container) {
+        if !typed && !element && !one_item && !root.is_some_and(holds_undefined_container) {
             return Ok(false);
         }
         for (depth, (index, positional)) in path.iter().enumerate() {
