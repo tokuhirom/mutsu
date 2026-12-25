@@ -52,9 +52,17 @@ categories = ["compilers", "development-tools"]
 # What `cargo package` ships (ADR-22524 D8): the sources and the license. The
 # built-in core modules (D9) and the vendored `RakuAST::Deparse` ship in
 # `mutsu-core`, which embeds them. `t/`, `roast/`, docs and benchmarks stay out;
-# `make check-package-size` keeps the archive under the crates.io limit.
+# `make check-package-size` keeps the archive under the crates.io limit. Files
+# only `cargo test` compiles stay out too; the same check refuses a pattern here
+# that catches a file a normal build needs. The archive is made from a copy
+# whose `//` comments are stripped (`scripts/stage-packages`).
 include = [
     "/src/**/*",
+    "!/src/**/tests.rs",
+    "!/src/**/*_tests.rs",
+    "!/src/**/tests/",
+    "!/src/core_tests/",
+    "!/src/compiler_tests/",
     "/build.rs",
     "/examples/embed.rs",
     "/LICENSE",
@@ -119,22 +127,6 @@ jit = [
 mutsu-syntax = { path = "crates/mutsu-syntax", version = "=2.0.0" }
 mutsu-compiler = { path = "crates/mutsu-compiler", version = "=2.0.0" }
 mutsu-core = { path = "crates/mutsu-core", version = "=2.0.0" }
-# KEEP (a): resolves a `\p{..}` Unicode property class to its codepoint
-# ranges (`builtins::unicode_prop_class`), so property tests are a binary
-# search with no regex engine (#10439). It has no dependencies of its own.
-# TRIM: only the Unicode property tables are used. `unicode-case` (simple case
-# folding, for `(?i)` patterns this crate never parses) is off: its 2,938-row
-# `(char, &[char])` table was 70 KB of `.data.rel.ro` the loader relocated at
-# every start (#19798).
-regex-syntax = { version = "0.8", default-features = false, features = [
-    "std",
-    "unicode-age",
-    "unicode-bool",
-    "unicode-gencat",
-    "unicode-perl",
-    "unicode-script",
-    "unicode-segment",
-] }
 # KEEP (a): Int/Rat/FatRat big-integer arithmetic.
 num-bigint = { version = "0.5", features = ["serde"] }
 # KEEP: the numeric traits num-bigint is built on. Already a transitive dep.

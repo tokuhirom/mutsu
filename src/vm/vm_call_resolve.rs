@@ -27,7 +27,7 @@ impl Interpreter {
         (name, name_sym): (&str, Symbol),
         args: &[Value],
         memo: &mut Option<Arc<crate::ast::FunctionDef>>,
-        failed: &mut Option<RuntimeError>,
+        failed: &mut Option<crate::runtime::fallback_prefailed::NoWinner>,
         site: &CallSite,
     ) -> Option<&'a Arc<CompiledFunction>> {
         // Pseudo-package names need interpreter's special resolution
@@ -56,7 +56,7 @@ impl Interpreter {
         (name, name_sym): (&str, Symbol),
         args: &[Value],
         memo: &mut Option<Arc<crate::ast::FunctionDef>>,
-        failed: &mut Option<RuntimeError>,
+        failed: &mut Option<crate::runtime::fallback_prefailed::NoWinner>,
         site: &CallSite,
     ) -> Option<&'a Arc<CompiledFunction>> {
         // `lookup`, not `intern`: the assertion must not itself grow the symbol
@@ -104,15 +104,20 @@ impl Interpreter {
         // resolution itself is still cacheable whenever the candidates are
         // type+arity deterministic, and for a `multi` this call was otherwise a
         // full candidate walk on every single dispatch.
-        // A dispatch error is handed to the caller, which raises it where the
-        // fallback path would resolve the call a second time (#20035).
+        // A resolution without a winner is handed to the caller, so that the
+        // fallback path does not resolve the call a second time (#20035).
         let resolved_def = match loan_env!(
             self,
             resolve_function_multi_cached_sym(name, name_sym, args, site)
         ) {
-            Ok(def) => def,
+            Ok(def) => {
+                if is_multi && def.is_none() {
+                    *failed = Some(crate::runtime::fallback_prefailed::NoWinner::NoMatch);
+                }
+                def
+            }
             Err(e) => {
-                *failed = Some(e);
+                *failed = Some(crate::runtime::fallback_prefailed::NoWinner::Raised(e));
                 None
             }
         };

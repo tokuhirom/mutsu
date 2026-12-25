@@ -27,31 +27,14 @@ impl Interpreter {
         }
     }
 
-    fn runtime_error_from_exception_value(
+    /// The error `die VALUE` (or, with `is_fail`, `fail VALUE`) raises: `value`
+    /// itself when it is an exception, an `X::AdHoc` around it otherwise.
+    // Cost: O(m + n), m = MRO length of the value's class, n = the value's text.
+    pub(crate) fn runtime_error_from_exception_value(
         &mut self,
         value: Value,
-        default_message: &str,
         is_fail: bool,
     ) -> RuntimeError {
-        if value.is_nil() {
-            let mut attrs = std::collections::HashMap::new();
-            attrs.insert(
-                "payload".to_string(),
-                Value::str(default_message.to_string()),
-            );
-            attrs.insert(
-                "message".to_string(),
-                Value::str(default_message.to_string()),
-            );
-            let exception = Value::make_instance(crate::sym!("X::AdHoc"), attrs);
-            let mut err = RuntimeError::new(default_message.to_string());
-            if is_fail {
-                err.control = Some(crate::value::Control::Fail);
-            }
-            err.exception = Some(Box::new(exception));
-            return err;
-        }
-
         // `die $failure` re-throws the exception the Failure already carries
         // (raku: `open(...) or die $fh`), not a fresh X::AdHoc wrapping the
         // Failure itself -- which would stringify as the type repr
@@ -67,6 +50,21 @@ impl Interpreter {
             exc
         } else {
             value
+        };
+
+        // The type object of an exception class is no exception, and rakudo's
+        // message says so.
+        let value = match value.view() {
+            ValueView::Package(class)
+                if self
+                    .types
+                    .class_mro(class.as_str())
+                    .iter()
+                    .any(|p| *p == crate::sym!("Exception")) =>
+            {
+                Value::str(format!("Died with undefined {}", class.as_str()))
+            }
+            _ => value,
         };
 
         // See through a `but role` mixin (`X::Foo.new but role { … }`) to the
@@ -125,13 +123,18 @@ impl Interpreter {
             // Multi-arg die: concatenate .Str of each element
             let mut parts = Vec::new();
             for item in items.iter() {
-                let s = self
-                    .try_compiled_method_or_interpret(item.clone(), "Str", vec![])
-                    .map(|v| v.to_string_value())
-                    .unwrap_or_else(|_| item.to_string_value());
+                let s = if item.is_nil() || matches!(item.view(), ValueView::Package(_)) {
+                    self.type_object_text(item)
+                } else {
+                    self.try_compiled_method_or_interpret(item.clone(), "Str", vec![])
+                        .map(|v| v.to_string_value())
+                        .unwrap_or_else(|_| item.to_string_value())
+                };
                 parts.push(s);
             }
             parts.join("")
+        } else if value.is_nil() || matches!(value.view(), ValueView::Package(_)) {
+            self.type_object_text(&value)
         } else {
             value.to_string_value()
         };
@@ -173,6 +176,19 @@ impl Interpreter {
             )));
         }
         err
+    }
+
+    /// The `.Str` of a type object or `Nil` in an exception's message: empty,
+    /// unless its class has a `Str` of its own.
+    // Cost: O(m), m = MRO length, plus the user's method.
+    pub(crate) fn type_object_text(&mut self, value: &Value) -> String {
+        match value.view() {
+            ValueView::Package(class) if self.has_user_method(class.as_str(), "Str") => self
+                .try_compiled_method_or_interpret(value.clone(), "Str", vec![])
+                .map(|v| v.to_string_value())
+                .unwrap_or_default(),
+            _ => String::new(),
+        }
     }
 
     /// Execute the op at `ip`, for a loop that runs ops in sequence: an arm
@@ -251,7 +267,7 @@ impl Interpreter {
     // a resumable exception ([`Self::resume_op_raise`]).
     #[cold]
     #[inline(never)]
-    fn exec_one_failed(
+    pub(crate) fn exec_one_failed(
         &mut self,
         code: &CompiledCode,
         at: usize,
@@ -1827,12 +1843,11 @@ impl Interpreter {
                                 nominal_type_object_name_for_constraint(&constraint)
                             );
                             let reset_value = Value::package(Symbol::intern(&nominal));
-                            let err = runtime::utils::definite_type_check_assignment_error(
+                            return Err(self.type_check_assignment_failure(
                                 &name,
                                 &constraint,
                                 &reset_value,
-                            );
-                            return Err(self.with_complaint(err));
+                            ));
                         }
                         val = if constraint_from_cell {
                             self.typed_scalar_nil_seed_value_with_base(
@@ -3501,6 +3516,13 @@ impl Interpreter {
                     *ip += 1;
                     return Ok(());
                 }
+                if *slot == u32::MAX
+                    && matches!(code.ops.get(*ip + 1), Some(OpCode::MakePair))
+                    && self.try_capture_env_topic_for_pair(code, *name_idx)
+                {
+                    *ip += 1;
+                    return Ok(());
+                }
                 // A conditional's arm (`v => (c ?? $x !! 0)`) jumps to the op
                 // that takes what it chose.
                 let mut next = *ip + 1;
@@ -3677,6 +3699,11 @@ impl Interpreter {
                     self.accessor_ref().set(true);
                 }
                 self.item_arg_container().set(binds);
+                *ip += 1;
+            }
+            // Cost: O(1).
+            OpCode::EvalSite(scope) => {
+                self.eval.site = Some((std::ptr::from_ref(code) as usize, *scope));
                 *ip += 1;
             }
             // Cost: O(1) behind the program-wide filter; a method callee then resolves the
@@ -4519,6 +4546,11 @@ impl Interpreter {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
                 let val = self.list_assign_source(val)?;
                 self.stack.push(val);
+                *ip += 1;
+            }
+            // Cost: see `Interpreter::list_assign_step`.
+            OpCode::ListAssignStep(step) => {
+                self.list_assign_step(*step)?;
                 *ip += 1;
             }
             // Cost: O(1), or O(k) for a Seq of k stored elements.
@@ -6558,7 +6590,7 @@ impl Interpreter {
                 } else {
                     let val = spec.error.clone();
                     self.resume_ip = Some((crate::vm::vm_run_loop::resume_code_fp(code), *ip + 1));
-                    let mut err = self.runtime_error_from_exception_value(val, "Died", false);
+                    let mut err = self.runtime_error_from_exception_value(val, false);
                     self.attach_backtrace_to_error(&mut err);
                     return Err(err);
                 }
@@ -6614,17 +6646,17 @@ impl Interpreter {
                 let val = self.stack.pop().unwrap_or(Value::NIL);
                 // Store the resume point (instruction after Die) for .resume support
                 self.resume_ip = Some((crate::vm::vm_run_loop::resume_code_fp(code), *ip + 1));
-                // die() with empty array (from parsing die() with parens) should
-                // check $! first, falling back to "Died" default
-                let val = if matches!(val.view(), ValueView::Array(items, _) if items.is_empty()) {
-                    let current = self.env().get("!").map(Value::deref_container);
-                    if let Some(ref c) = current
-                        && !c.is_nil()
-                    {
-                        current.unwrap()
-                    } else {
-                        Value::NIL
-                    }
+                // `die |@parts` with no parts is a bare `die`: `$!`, or `Died`
+                // when there is no error. `die ()` has an argument, the empty
+                // List.
+                let val = if !list_arg
+                    && matches!(val.view(), ValueView::Array(items, _) if items.is_empty())
+                {
+                    self.env()
+                        .get("!")
+                        .map(Value::deref_container)
+                        .filter(|current| !current.is_nil())
+                        .unwrap_or_else(|| Value::str_from("Died"))
                 } else {
                     val
                 };
@@ -6634,7 +6666,7 @@ impl Interpreter {
                     val
                 };
                 self.types.forget_earlier_throw_site(&val);
-                let mut err = self.runtime_error_from_exception_value(val, "Died", false);
+                let mut err = self.runtime_error_from_exception_value(val, false);
                 self.attach_lazy_backtrace_to_error(&mut err, &["throw", "die"]);
                 // ADR-0072: a resume-capable CATCH several frames up handles this
                 // INLINE, here, with every Rust frame between still live — so a
@@ -6699,7 +6731,7 @@ impl Interpreter {
                 let failure_origin = self.build_backtrace_string();
                 let current_line = self.current_source_line();
                 let current_file = self.current_source_file();
-                let mut err = self.runtime_error_from_exception_value(val, "Failed", true);
+                let mut err = self.runtime_error_from_exception_value(val, true);
                 if !lexically_in_routine {
                     err.control = None;
                 } else if err.is_fail() {
@@ -7627,6 +7659,16 @@ impl Interpreter {
                     compiled_fns,
                 )?;
             }
+            // Cost: O(1) plus the wait for the lock and the body.
+            OpCode::ProtectRegion {
+                body_end,
+                end,
+                keep_receiver,
+            } => {
+                self.sync_source_line(code, *ip);
+                let region = (*body_end, *end, *keep_receiver);
+                self.exec_protect_region_op(code, region, ip, compiled_fns)?;
+            }
             // Cost: O(1) plus the body.
             OpCode::SucceedBarrier { body_end } => {
                 self.sync_source_line(code, *ip);
@@ -7675,9 +7717,12 @@ impl Interpreter {
                 )?;
             }
             // Cost: O(1) (a hashed once-store claim keyed by a formatted scope key) plus the body on first run.
-            OpCode::OnceExpr { body_end } => {
+            OpCode::OnceExpr {
+                body_end,
+                candidate,
+            } => {
                 self.sync_source_line(code, *ip);
-                self.exec_once_expr_op(code, *body_end, ip, compiled_fns)?;
+                self.exec_once_expr_op(code, *body_end, *candidate, ip, compiled_fns)?;
             }
             // Cost: O(1) (a hashed once-store claim keyed by the clone's state scope) plus the body on first run.
             OpCode::FirstPhaser { body_end } => {
@@ -8412,9 +8457,10 @@ impl Interpreter {
             OpCode::ShareLaterDecl {
                 key_idx,
                 type_idx,
+                name_idx,
                 rebinds,
             } => {
-                self.exec_share_later_decl_op(code, *key_idx, *type_idx, *rebinds);
+                self.exec_share_later_decl_op(code, *key_idx, *type_idx, *name_idx, *rebinds);
                 *ip += 1;
             }
             // Cost: O(1) for a scalar store; O(e) for an `@`/`%` list assignment (the RHS is copied, as in Rakudo).

@@ -626,6 +626,9 @@ impl Interpreter {
                 &mut code, origin,
             );
             code.package = origin.package;
+            // A closure the body creates freezes the callback's read-only
+            // `&` parameters, as one created by a call of the callback does.
+            code.readonly_code_params = origin.readonly_code_params.clone();
         }
         let code = std::sync::Arc::new(code);
         let fns = std::sync::Arc::new(fns);

@@ -813,6 +813,18 @@ impl Compiler {
             return;
         }
 
+        // `key => (my $n = 3)`: the declared variable's container.
+        if matches!(op, TokenKind::FatArrow)
+            && !self.suppress_pair_capture
+            && let Some(name) = self.scalar_decl_container_name(right.peel_parens())
+        {
+            self.compile_expr(left);
+            self.compile_expr(right);
+            self.emit_wrap_var_ref(name);
+            self.emit_make_pair(mint_named_pair, false);
+            return;
+        }
+
         // `key => ($c ?? $a !! $b)`, `key => $a // 3`, `key => $o.attr`: the
         // container of the operand chosen, or of the attribute.
         if matches!(op, TokenKind::FatArrow)

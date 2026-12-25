@@ -141,6 +141,15 @@ fn unterminated_regex_error(close_ch: char) -> PError {
     PError::comp_group_with_panic(sorrow, false, panic, SORROW.to_string())
 }
 
+/// The error for a substitution whose replacement half has no end:
+/// `s/abc/d`.
+// Cost: O(1).
+fn malformed_replacement_error(close_ch: char) -> PError {
+    PError::fatal(format!(
+        "X::Syntax::Malformed: Malformed Replacement part; couldn't find final {close_ch}"
+    ))
+}
+
 fn parse_topic_brace_index(input: &str) -> PResult<'_, Expr> {
     let (r, first) = expression(input)?;
     let mut current_dim = vec![first];
@@ -434,6 +443,9 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                     } else {
                         scan_to_delim_replacement(r2, open_ch, close_ch, is_paired)
                     };
+                    if replacement_scan.is_none() && !is_paired && delim_commits_to_regex(open_ch) {
+                        return Err(malformed_replacement_error(close_ch));
+                    }
                     if let Some((replacement, rest)) = replacement_scan {
                         let pattern_raw = pattern;
                         let pattern = apply_inline_match_adverbs(pattern.to_string(), &adverbs);
@@ -476,6 +488,13 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                             ));
                         }
                     }
+                    if is_paired && delim_commits_to_regex(open_ch) {
+                        return Err(PError::fatal(
+                            "X::Syntax::Missing: Missing assignment operator".to_string(),
+                        ));
+                    }
+                } else if delim_commits_to_regex(open_ch) {
+                    return Err(unterminated_regex_error(close_ch));
                 }
             }
         }
@@ -536,6 +555,9 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                     } else {
                         scan_to_delim_replacement(r2, open_ch, close_ch, is_paired)
                     };
+                    if replacement_scan.is_none() && !is_paired && delim_commits_to_regex(open_ch) {
+                        return Err(malformed_replacement_error(close_ch));
+                    }
                     if let Some((replacement, rest)) = replacement_scan {
                         if !is_paired
                             && open_ch == '-'
@@ -630,6 +652,13 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                             ),
                         ));
                     }
+                    if is_paired && delim_commits_to_regex(open_ch) {
+                        return Err(PError::fatal(
+                            "X::Syntax::Missing: Missing assignment operator".to_string(),
+                        ));
+                    }
+                } else if delim_commits_to_regex(open_ch) {
+                    return Err(unterminated_regex_error(close_ch));
                 }
             }
         }
@@ -680,6 +709,9 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                     } else {
                         scan_to_delim_replacement(r2, open_ch, close_ch, is_paired)
                     };
+                    if replacement_scan.is_none() && !is_paired && delim_commits_to_regex(open_ch) {
+                        return Err(malformed_replacement_error(close_ch));
+                    }
                     if let Some((replacement, rest)) = replacement_scan {
                         if !is_paired
                             && open_ch == '-'
@@ -735,56 +767,15 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                             ),
                         ));
                     }
+                    if is_paired && delim_commits_to_regex(open_ch) {
+                        return Err(PError::fatal(
+                            "X::Syntax::Missing: Missing assignment operator".to_string(),
+                        ));
+                    }
+                } else if delim_commits_to_regex(open_ch) {
+                    return Err(unterminated_regex_error(close_ch));
                 }
             }
-        }
-    }
-
-    if let Some(r) = input.strip_prefix("S/") {
-        let mut end = 0;
-        let bytes = r.as_bytes();
-        while end < bytes.len() {
-            if bytes[end] == b'/' {
-                break;
-            }
-            if bytes[end] == b'\\' && end + 1 < bytes.len() {
-                end += 2;
-            } else {
-                end += 1;
-            }
-        }
-        let pattern = &r[..end];
-        if end < bytes.len() {
-            let r = &r[end + 1..];
-            let mut rend = 0;
-            let rbytes = r.as_bytes();
-            while rend < rbytes.len() {
-                if rbytes[rend] == b'/' {
-                    break;
-                }
-                if rbytes[rend] == b'\\' && rend + 1 < rbytes.len() {
-                    rend += 2;
-                } else {
-                    rend += 1;
-                }
-            }
-            let replacement = &r[..rend];
-            let rest = if rend < rbytes.len() {
-                &r[rend + 1..]
-            } else {
-                &r[rend..]
-            };
-            return Ok((
-                rest,
-                subst_expr(
-                    false,
-                    pattern,
-                    pattern.to_string(),
-                    replacement.to_string(),
-                    &MatchAdverbs::default(),
-                    None,
-                ),
-            ));
         }
     }
 
@@ -798,7 +789,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
     {
         let TransHead {
             rest: r,
-            open: _open_ch,
+            open: open_ch,
             close: close_ch,
             is_paired,
             delete,
@@ -812,7 +803,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
             // For paired delimiters, skip optional whitespace and open delimiter of second part
             let r = if is_paired {
                 let r = r.trim_start();
-                if let Some(r2) = r.strip_prefix(|c: char| c == _open_ch) {
+                if let Some(r2) = r.strip_prefix(|c: char| c == open_ch) {
                     r2
                 } else {
                     r
@@ -820,13 +811,13 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
             } else {
                 r
             };
-            let rend = super::trans::trans_half_end(r, close_ch).unwrap_or(r.len());
-            let to = &r[..rend];
-            let rest = if rend < r.len() {
-                &r[rend + close_ch.len_utf8()..]
-            } else {
-                &r[rend..]
+            let Some(rend) = super::trans::trans_half_end(r, close_ch) else {
+                return Err(PError::fatal(format!(
+                    "X::Comp::AdHoc: Malformed replacement part; couldn't find final {close_ch}"
+                )));
             };
+            let to = &r[..rend];
+            let rest = &r[rend + close_ch.len_utf8()..];
             return Ok((
                 rest,
                 Expr::Transliterate {
@@ -839,6 +830,11 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                     adverbs,
                 },
             ));
+        }
+        if delim_commits_to_regex(open_ch) {
+            return Err(PError::fatal(format!(
+                "X::Comp::AdHoc: Couldn't find terminator {close_ch}"
+            )));
         }
     }
 
@@ -1065,7 +1061,10 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
     if let Some(after_colons) = r.strip_prefix("::")
         && !after_colons.starts_with(|c: char| c.is_alphanumeric() || c == '_')
     {
-        return Err(PError::malformed("class-qualified postfix call"));
+        return Err(PError::malformed(
+            "class-qualified postfix call",
+            after_colons,
+        ));
     }
     // Topic superscript powers use the same postfix syntax as explicit
     // invocants: `.³` means `$_ ** 3`, not a method named `³`. List::Divvy

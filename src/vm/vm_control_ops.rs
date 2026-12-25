@@ -253,7 +253,7 @@ impl Interpreter {
         // so a closure escaping the branch still reaches the routine (#21848).
         let routine_snapshot = facts
             .declares_routines
-            .then(|| self.snapshot_routine_registry());
+            .then(|| self.open_routine_region(code, *ip, resume_ip.is_some()));
         if routine_snapshot.is_some() {
             self.push_block_scope_depth();
         }
@@ -288,10 +288,13 @@ impl Interpreter {
             .block_declared_vars
             .push(crate::runtime::NameSet::default());
         let res = match resume_ip {
-            Some(at) => self
-                .reenter_suspended_block(code, body_start, at, owned_slots, compiled_fns)
-                .and_then(|()| self.run_range(code, at, body_end, compiled_fns)),
-            None => self.run_range(code, body_start, body_end, compiled_fns),
+            Some(at) => {
+                self.reenter_suspended_block(code, owned_slots);
+                self.as_resumable_construct(|vm| vm.run_range(code, at, body_end, compiled_fns))
+            }
+            None => self.as_resumable_construct(|vm| {
+                vm.run_range(code, body_start, body_end, compiled_fns)
+            }),
         };
         let suspension = match &res {
             Err(e) => self.block_suspension(e, code, stack_base, owned_slots),
@@ -403,7 +406,7 @@ impl Interpreter {
         self.pop_loop_local_scope(code);
         if let Some(snapshot) = routine_snapshot {
             self.pop_block_scope_depth();
-            self.restore_routine_registry(snapshot);
+            self.close_routine_region(code, *ip, snapshot, suspension.is_some());
         }
         // A branch is its own lexical scope: a `my $x` declared inside it that
         // does NOT shadow an outer binding must not leak out (Raku semantics).
@@ -627,6 +630,7 @@ impl Interpreter {
         #[cfg(feature = "jit")]
         let mut driver = super::vm_jit_while_driver::WhileDriver::new(
             release.is_none()
+                && !self.in_task_root_frame(code)
                 && !spec.collect
                 && !spec.isolate_topic
                 && code.state_locals.is_empty(),
@@ -736,10 +740,11 @@ impl Interpreter {
                     Some(r) => r,
                     None => {
                         self.async_state.lazy_take_boundary_defer = body_defer;
-                        let r = self.run_range(
+                        let start = body_entry.take().unwrap_or(body_start);
+                        let r = self.run_cond_loop_body(
                             code,
-                            body_entry.take().unwrap_or(body_start),
-                            loop_end,
+                            start..loop_end,
+                            spec.collect,
                             compiled_fns,
                         );
                         self.async_state.lazy_take_boundary_defer = true;
@@ -849,10 +854,7 @@ impl Interpreter {
                         }
                         break 'body_redo;
                     }
-                    Err(e)
-                        if e.message
-                            == crate::runtime::Interpreter::LAZY_GATHER_TAKE_LIMIT_SIGNAL =>
-                    {
+                    Err(e) if crate::vm::vm_try_catch_gather::is_suspension(&e) => {
                         // Gather coroutine suspend inside a `while`/`until` loop.
                         // Park a marker so the outer forcer keeps `*ip` on this
                         // loop opcode (it stays unchanged on this Err path),

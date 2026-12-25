@@ -415,6 +415,21 @@ impl Compiler {
                 self.code.emit(OpCode::SetLocalRaw(slot));
                 self.code.emit(OpCode::GetLocal(slot));
             }
+            // `(my $x := my $y = 3)`: the statement form binds to the variable
+            // declared on the right; the expression is that variable.
+            Stmt::VarDecl {
+                name,
+                expr: Expr::DoStmt(source),
+                bind: Some(crate::ast::bind_decl::BindKind::Scalar),
+                marks,
+                ..
+            } if !marks.sigilless_decl
+                && !name.starts_with(['@', '%', '&'])
+                && matches!(source.as_ref(), Stmt::VarDecl { .. }) =>
+            {
+                self.compile_stmt(stmt);
+                self.emit_get_named_var(name);
+            }
             // `(our $x = 5)`, `our $c++`: the package variable is one cell,
             // which the statement form installs under the lexical name and the
             // package's; the expression is that variable (#23620).
@@ -1610,8 +1625,34 @@ impl Compiler {
             // regardless of expression nesting. Scope-isolating it (the generic
             // arm below) would confine the binding to the synthetic block,
             // leaving the outer `@x` undeclared (read as Nil).
+            // A name that hides an outer one gets a slot of its own here, in the
+            // enclosing scope: inlined, it would live in the group's own scope,
+            // and what follows would read the outer variable again.
+            Stmt::BindGroup(inner)
+                if let [Stmt::VarDecl { name, marks, .. }] = inner.as_slice()
+                    && !marks.sigilless_decl
+                    && !name.starts_with('&')
+                    && self.shadows_outer_local(name) =>
+            {
+                self.compile_stmt(stmt);
+                self.compile_expr(&crate::ast::temporize::variable_expr(name));
+            }
             Stmt::BindGroup(inner) => {
                 self.compile_synthetic_block_inline(inner);
+            }
+            // `(my $x += 1)`: the declaration is the enclosing scope's too, and
+            // the value is the variable it declares, which the assignment
+            // just wrote.
+            Stmt::DeclCompoundGroup(_) => {
+                self.compile_stmt(stmt);
+                match crate::ast::decl_compound_assign::declared(stmt) {
+                    Some(Stmt::VarDecl { name, .. }) => {
+                        self.compile_expr(&crate::ast::temporize::variable_expr(name));
+                    }
+                    _ => {
+                        self.code.emit(OpCode::LoadNil);
+                    }
+                }
             }
             // A scalar bind to a readonly RHS used in expression position
             // (`f(my $c := "lit")`): the synthetic block is
@@ -1662,7 +1703,6 @@ impl Compiler {
             | Stmt::MethodAssignGroup(inner)
             | Stmt::LoopCondDeclGroup(inner)
             | Stmt::AttributeDeclGroup(inner)
-            | Stmt::DeclCompoundGroup(inner)
             | Stmt::PackageHeaderGroup(inner) => {
                 // Synthesized by a compile site, not written as braces, so it
                 // opens no scope a save could resolve at.
@@ -1884,6 +1924,11 @@ impl Compiler {
             // stack, but the code variable's NAME is a compile-time constant,
             // so the VM resolves it exactly as `CallOnCodeVar` does.
             let code_var_idx = self.code.add_constant(Value::str(name.clone()));
+            let code_var_callee = crate::opcode::RwArgCallee::CodeVar {
+                name_idx: code_var_idx,
+                upvalue: None,
+                local_slot: self.local_map.get(format!("&{name}").as_str()).copied(),
+            };
             let positional_indices = Self::arg_positional_indices(args);
             // A slip flattens once the arguments after it ran (#19135).
             let deferred_slips = Self::deferred_slips(args);
@@ -1917,9 +1962,7 @@ impl Compiler {
                 // `compile_gated_assigned_arg`).
                 if self.may_choose_container(arg)
                     && self.compile_choice_arg(
-                        &crate::opcode::RwArgCallee::CodeVar {
-                            name_idx: code_var_idx,
-                        },
+                        &code_var_callee,
                         positional_indices[i],
                         i as u32,
                         arg,
@@ -1929,9 +1972,7 @@ impl Compiler {
                     continue;
                 }
                 if Self::is_assigned_arg(arg, true) {
-                    let callee = crate::opcode::RwArgCallee::CodeVar {
-                        name_idx: code_var_idx,
-                    };
+                    let callee = code_var_callee.clone();
                     self.compile_gated_assigned_arg(
                         arg,
                         callee.clone(),
@@ -1951,9 +1992,7 @@ impl Compiler {
                     self.tag_scalar_arg_before_closure(args, i);
                     self.maybe_promote_attr_arg_read(arg);
                     self.mark_call_on_arg(
-                        crate::opcode::RwArgCallee::CodeVar {
-                            name_idx: code_var_idx,
-                        },
+                        code_var_callee.clone(),
                         positional_indices[i],
                         i as u32,
                         arg,
@@ -1964,11 +2003,7 @@ impl Compiler {
                 }
             }
             self.reread_late_written_args(None, args, &deferred_slips);
-            self.emit_deferred_slip_args(&deferred_slips, args, |_| {
-                crate::opcode::RwArgCallee::CodeVar {
-                    name_idx: code_var_idx,
-                }
-            });
+            self.emit_deferred_slip_args(&deferred_slips, args, |_| code_var_callee.clone());
             let name_idx = self.code.add_constant(Value::str(name.clone()));
             // A `&name` local in scope here is the callee's home, read through
             // ITS slot (see `OpCode::CallOnCodeVar::local_slot`).

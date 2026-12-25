@@ -422,7 +422,7 @@ fn attribute<'a>(
             }
             if (r2.starts_with('(') && !member) || r2.starts_with(['$', '@', '%', '&']) {
                 if crate::parser::stmt::sub_param::smiley_after_type_arguments(rest, r).is_some() {
-                    return Err(super::my_decl::malformed_scope("has"));
+                    return Err(super::my_decl::malformed_scope("has", rest));
                 }
                 crate::parser::stmt::sub_param::check_invalid_type_smiley(&tc, rest)?;
                 // Extract smiley suffix and strip it for the type_constraint name
@@ -605,10 +605,11 @@ fn attribute<'a>(
             };
             // `is default` without its argument is a no-op, and so is no trait.
             let is_container_type = (sigil == b'@' || sigil == b'%')
-                && trait_name
-                    .chars()
-                    .next()
-                    .is_some_and(|c| c.is_ascii_uppercase());
+                && (trait_name == "array"
+                    || trait_name
+                        .chars()
+                        .next()
+                        .is_some_and(|c| c.is_ascii_uppercase()));
             trait_order.extend(match trait_name.as_str() {
                 "rw" => Some(AttrTrait::Rw),
                 "readonly" => Some(AttrTrait::Readonly),

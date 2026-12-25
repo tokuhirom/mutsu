@@ -64,6 +64,8 @@ pub mod block_operator_set_id;
 #[doc(hidden)]
 pub mod builtin_enum_values;
 #[doc(hidden)]
+pub mod builtins;
+#[doc(hidden)]
 pub mod closure_entry_params;
 #[doc(hidden)]
 pub mod compile_hooks;
@@ -97,6 +99,8 @@ pub mod lex_scope;
 pub mod lexical_import_marks;
 #[doc(hidden)]
 pub mod light_closure_shape;
+#[doc(hidden)]
+pub mod local_read_names;
 #[doc(hidden)]
 pub mod map_grep_plan_data;
 #[doc(hidden)]
@@ -149,7 +153,6 @@ pub mod routine_frame;
 pub mod routine_scans;
 #[doc(hidden)]
 pub mod scheduler_host;
-#[doc(hidden)]
 pub mod sigilless_alias_index;
 #[doc(hidden)]
 pub mod spec_gate;

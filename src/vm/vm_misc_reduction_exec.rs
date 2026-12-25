@@ -162,6 +162,26 @@ impl Interpreter {
                 list = items;
             }
         }
+        // A Range in a `$` is one value, whose number is how many elements it
+        // has (`[+] $range`); `[~]` slurps its one operand flat, so it joins
+        // the elements of a Range or a list object, as `[~] $list` does.
+        if !scan
+            && op_callable.is_none()
+            && let [only] = list.as_slice()
+        {
+            if only.descalarize().is_range() {
+                let range = only.descalarize().clone();
+                list = if base_op == "~" && !input_is_lazy {
+                    runtime::value_to_list(&range)
+                } else {
+                    vec![range]
+                };
+            } else if base_op == "~"
+                && let Some(storage) = only.list_subclass_storage()
+            {
+                list = runtime::value_to_list(&storage);
+            }
+        }
         // The `R` (reverse) metaop on a reduction reverses the entire fold:
         // `[R op] @list` == `[op] @list.reverse` (and likewise for the scan form
         // `[\R op]`). Reversing the operand list and stripping the `R` yields the

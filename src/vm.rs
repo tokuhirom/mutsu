@@ -209,8 +209,10 @@ pub(crate) use vm_method_role_bindings::MethodRoleBindingsMemo;
 pub(crate) use vm_mixin_type_new::MixinDefaultNewVerdict;
 pub(crate) use vm_upvalue_unit_memo::UnitReadMemo;
 pub(crate) use vm_var_assign_coerce::hash_initializer_has_nil;
+pub(crate) use vm_var_delete_ops::delete_unnamed_array_slots;
 mod vm_call_light_named_prologue;
 mod vm_call_light_nominal;
+mod vm_call_light_prologue;
 mod vm_call_light_typed;
 mod vm_call_light_uint;
 mod vm_call_method_compiled;
@@ -223,6 +225,7 @@ mod vm_call_token_args;
 mod vm_caret_meta_dispatch;
 mod vm_light_closure_frame;
 mod vm_native_user_override;
+mod vm_protect_region;
 pub(crate) use vm_call_method_compiled_io::note_io_handle_user_method_declared;
 mod vm_attr_aggregate_slot;
 mod vm_attr_global_site;
@@ -302,6 +305,7 @@ mod vm_instance_method_front;
 mod vm_istype_branch;
 mod vm_lazy_named_args;
 mod vm_light_map_front;
+mod vm_list_assign_step;
 mod vm_list_row_front;
 mod vm_list_self_lane;
 mod vm_method_named_args;
@@ -310,6 +314,7 @@ mod vm_multi_light_call;
 mod vm_multi_light_note;
 mod vm_multi_trir_call;
 pub(crate) use vm_multi_trir_call::multi_trir_enabled;
+mod vm_gather_chain;
 pub(crate) mod vm_named_param_bind;
 mod vm_nqp_hash_key_ops;
 mod vm_nqp_istype_site;
@@ -321,6 +326,7 @@ mod vm_protocol_verdicts;
 mod vm_push_s_lexfree;
 mod vm_receiver_classify;
 mod vm_redeclare_our_container;
+mod vm_region_registry;
 mod vm_render_guards;
 mod vm_role_default_pun;
 mod vm_row_skip;
@@ -404,6 +410,7 @@ mod vm_accessor_element_store;
 mod vm_bind_own_topic;
 mod vm_for_value_sequence;
 mod vm_gather_seq;
+mod vm_gist_prefix;
 mod vm_given_topic_alias;
 mod vm_given_topic_slot;
 mod vm_given_when_gather;
@@ -427,6 +434,7 @@ mod vm_hoist_capture_cells;
 pub(crate) mod vm_hyper_func;
 mod vm_hyper_iterable_instance;
 mod vm_hyper_method_ops;
+mod vm_hyper_numeric;
 pub(crate) mod vm_hyper_ops;
 pub(crate) mod vm_hyper_quanthash;
 mod vm_hyper_race_parallel;
@@ -542,6 +550,8 @@ mod vm_loop_kernel_code_var;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_compile;
 #[cfg(feature = "jit")]
+mod vm_loop_kernel_decl;
+#[cfg(feature = "jit")]
 mod vm_loop_kernel_elems;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_emit;
@@ -580,6 +590,8 @@ mod vm_loop_kernel_types;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_typing;
 #[cfg(feature = "jit")]
+mod vm_loop_kernel_undo;
+#[cfg(feature = "jit")]
 mod vm_loop_kernel_val;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_virt;
@@ -602,6 +614,7 @@ mod vm_pair_accessor_lane;
 mod vm_plain_value_element_store;
 mod vm_positional_subclass_producers;
 mod vm_refused_element;
+mod vm_topic_pair_value;
 mod vm_topic_read_gate;
 mod vm_var_delete_lean;
 mod vm_var_incdec_lean;

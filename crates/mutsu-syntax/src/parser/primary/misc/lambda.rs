@@ -42,6 +42,19 @@ pub fn capture_literal(input: &str) -> PResult<'_, Expr> {
 /// Parse `-> $param { body }` or `-> $a, $b { body }` arrow lambda.
 /// Also handles `<-> $a, $b { body }` (rw pointy block) where all params get `is rw`.
 ///
+/// `-> $x 5 { }`: what follows the parameters is neither the block nor a
+/// return type.
+// Cost: O(1).
+fn refuse_after_parameter(rest: &str) -> Result<(), PError> {
+    if rest.is_empty() || rest.starts_with('{') || rest.starts_with("-->") {
+        return Ok(());
+    }
+    Err(PError::fatal_at(
+        "X::Syntax::Malformed: Malformed parameter".to_string(),
+        rest,
+    ))
+}
+
 /// A pointy block ALWAYS has an explicit signature — even `-> { … }`, which
 /// declares zero parameters — so a placeholder written directly in its body
 /// cannot become its parameter the way it would in a bare `{ … }` block.
@@ -259,6 +272,7 @@ fn arrow_lambda_written(input: &str) -> PResult<'_, Expr> {
             r = r2;
         }
         crate::parser::stmt::sub::validate_signature_params(&param_defs)?;
+        refuse_after_parameter(r)?;
         let (r, return_type) = skip_pointy_return_type(r)?;
         let (r, mut body) = parse_block_body_with_sigilless(&param_defs, r)?;
         if arrow_is_original {
@@ -293,6 +307,7 @@ fn arrow_lambda_written(input: &str) -> PResult<'_, Expr> {
             inject_rw_trait(std::slice::from_mut(&mut first));
         }
         crate::parser::stmt::sub::validate_signature_params(std::slice::from_ref(&first))?;
+        refuse_after_parameter(r)?;
         let (r, return_type) = skip_pointy_return_type(r)?;
         let (r, mut body) = parse_block_body_with_sigilless(std::slice::from_ref(&first), r)?;
         if arrow_is_original {
@@ -418,7 +433,7 @@ fn inject_rw_trait(params: &mut [crate::ast::ParamDef]) {
 /// * `{ my $x = 1; * + 1 }` and `{ * + 1; 2 }` — fine, more than one statement;
 /// * `-> $x { * + 1 }`, `sub { * + 1 }`, `if 1 { * + 1 }` — fine, those are not
 ///   bare `{ }` terms and never reach this parser.
-pub fn double_closure_error(stmts: &[crate::ast::Stmt]) -> Option<PError> {
+pub fn double_closure_error(stmts: &[crate::ast::Stmt], at: &str) -> Option<PError> {
     let mut body = stmts.iter().filter(|s| !is_line_marker(s));
     let only = body.next()?;
     if body.next().is_some() {
@@ -442,6 +457,7 @@ pub fn double_closure_error(stmts: &[crate::ast::Stmt]) -> Option<PError> {
         PError::malformed(
             "double closure; WhateverCode is already a closure without curlies, \
              so either remove the curlies or use valid parameter syntax instead of *",
+            at,
         )
     })
 }

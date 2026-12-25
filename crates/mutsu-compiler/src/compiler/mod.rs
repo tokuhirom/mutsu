@@ -957,7 +957,7 @@ mod declaration_plan_tests {
             .find(|op| matches!(&op.raw, Stmt::VarDecl { name, .. } if name == "y"))
             .expect("the `my $y = 1` deferred op");
         assert_eq!(var_op.kind, DeferredBodyOpKind::Plain);
-        assert!(var_op.chunk.is_none());
+        assert!(var_op.chunk.is_some());
         assert_eq!(
             var_op
                 .declared_vars
@@ -985,11 +985,11 @@ mod declaration_plan_tests {
         assert!(class_op.chunk.is_some());
         assert!(class_op.declared_vars.is_empty());
 
-        // Every other deferred op (the `SetLine` markers and the `say`
-        // statement) is `Plain` and keeps `chunk: None`.
+        // Every other deferred op here is a `Plain` statement that is
+        // compiled with the role.
         for op in &plan_r.deferred_body_ops {
             if op.kind == DeferredBodyOpKind::Plain {
-                assert!(op.chunk.is_none(), "unexpected chunk for {op:?}");
+                assert!(op.chunk.is_some(), "no chunk for {op:?}");
             }
         }
     }
@@ -1119,6 +1119,7 @@ mod dd_call;
 mod decl_plan;
 mod decl_reset;
 mod destructure_lane;
+mod elsif_condition_decls;
 mod enclosing_names;
 mod enter_phaser_exprs;
 mod expr;
@@ -1160,6 +1161,7 @@ mod helpers_dynamic;
 mod helpers_method_body;
 mod inner_routine_escape;
 mod junction_arg;
+mod list_assign_slices;
 mod list_item_cells;
 mod literal_index_assign;
 mod loop_condition_decls;
@@ -1189,11 +1191,13 @@ mod lazy_body_env_sync;
 mod lazy_body_reads;
 mod loop_last_state;
 mod phaser_import_scope;
+mod used_ahead;
 pub use mutsu_core::lex_scope;
 mod bind_local_scalar;
 mod caller_stash_store;
 mod lexical_stash;
 mod lexsub_aliases;
+mod method_sub_forms;
 mod method_values;
 mod mixin_rhs;
 mod module_unit_sets;
@@ -1216,6 +1220,7 @@ mod outer_ref;
 mod package_runtime_body;
 mod package_stash_assign;
 mod package_traits;
+mod protect_region;
 mod proto_decl;
 mod pseudo_stash_store;
 mod require_stubs;
@@ -1643,6 +1648,11 @@ pub struct Compiler {
     /// body's own declaration of the name gives a shared cell
     /// (`compile_class_body_plan`).
     pub type_body_method_writes: Option<(Vec<Symbol>, Vec<Symbol>)>,
+    /// The sigilless `constant`s a class, role or package body around this
+    /// code declares in another chunk, as spelled. This chunk must not take an
+    /// outer constant of the same name for one of them
+    /// (`Compiler::type_body_constant`).
+    pub type_body_constants: std::sync::Arc<HashMap<String, package_runtime_body::BodyConstant>>,
     /// The `my` lexicals a class or package body declares at its top level,
     /// in `VarDecl` naming (`x`, `@a`). A class-body statement compiles in a
     /// chunk of its own, and the run-time part of a body the BEGIN prologue
@@ -1699,6 +1709,13 @@ pub struct Compiler {
     /// One-shot: the next `push_dynamic_scope_lexical` enters a scope that
     /// does not own its declarations (see [`Self::decl_scope_depth`]).
     pub next_scope_decl_transparent: bool,
+    /// Compiling the ordinary call behind a `ProtectRegion`: a `.protect`
+    /// block literal in it gets no region of its own (ADR-15530 §3).
+    in_protect_fallback: bool,
+    /// Address of the expression whose value is only read where it stands, so
+    /// that a container it may be is not seen (`Compiler::note_value_only`);
+    /// 0 when there is none. Compared, never dereferenced.
+    value_only_expr: usize,
     /// One-shot, read with [`Self::next_scope_decl_transparent`]: that scope
     /// is a source block all the same, which `OUTER::` counts (the last
     /// `{ ... }` of a block or an `EVAL`).
@@ -2147,7 +2164,8 @@ pub struct Compiler {
     with_tmp_sources: std::collections::HashMap<String, String>,
     /// The scalar names the compilation unit rebinds with `:=` anywhere
     /// ([`rebound_scalars::rebound_scalars`], scanned once per unit and shared
-    /// by its nested compilers). A `my $x := <value>` declaration is readonly
+    /// by its nested compilers, each of which scans its own body when the unit
+    /// as a whole cannot tell). A `my $x := <value>` declaration is readonly
     /// as a call argument only while nothing rebinds `$x` (ADR-19693 D2).
     rebound_scalars: std::sync::Arc<rebound_scalars::ReboundScalars>,
     /// The variables the unit's routines and closures write without declaring
@@ -2695,6 +2713,7 @@ impl Compiler {
             class_body_static_code_vars: HashSet::new(),
             class_body_our_code_vars: HashSet::new(),
             type_body_method_writes: None,
+            type_body_constants: Default::default(),
             package_body_lexicals: HashSet::new(),
             enclosing_package_ours: HashSet::new(),
             package_runtime_our_names: None,
@@ -2707,6 +2726,8 @@ impl Compiler {
             decl_scope_depth: 0,
             in_real_loop_body: false,
             next_scope_decl_transparent: false,
+            in_protect_fallback: false,
+            value_only_expr: 0,
             next_scope_is_source_block: false,
             promoted_expr_decl_names: HashSet::new(),
             decl_initializer_aggregates: Vec::new(),
@@ -3617,6 +3638,10 @@ impl Compiler {
             if self.enclosing_local_names.contains(&key) && declared_here() {
                 return AmpBinding::ShadowedByRoutine;
             }
+            // A `my &name` another statement of the class body declares.
+            if self.class_body_static_code_vars.contains(&key) && !declared_here() {
+                return AmpBinding::Visible;
+            }
             return AmpBinding::None;
         }
         // A routine a nearer scope declares (`my &h = ...; { sub h {...}; h() }`)
@@ -3917,6 +3942,7 @@ impl Compiler {
         // Code nested in a closure body is still inside it (ADR-12529).
         sub.in_closure_body |= self.in_closure_body;
         sub.in_eval_lineage |= self.in_eval_lineage;
+        sub.type_body_constants = self.visible_type_body_constants();
         self.inherit_imported_terms(sub);
         sub.outer_write_names = std::sync::Arc::clone(&self.outer_write_names);
         sub.caller_scope_names = std::sync::Arc::clone(&self.caller_scope_names);
@@ -3974,6 +4000,10 @@ impl Compiler {
         // compiled under a loader routine's frame is no such routine (#18017).
         sub.routine_scoped_names
             .extend(self.routine_scoped_names_here().cloned());
+        // What the statement of a package body sees around it, a closure in
+        // the statement sees too.
+        sub.package_body_lexicals
+            .extend(self.package_body_lexicals.iter().cloned());
         sub.class_body_static_code_vars
             .extend(self.class_body_static_code_vars.iter().cloned());
         sub.class_body_our_code_vars
@@ -4476,7 +4506,7 @@ impl Compiler {
     /// which already models the same layout on the caller axis for `CALLER::`.
     /// Let this (EVAL) unit assign the `my &name` code variables the static
     /// scopes around its `EVAL` call declare (`names`, the calling chunk's
-    /// `CompiledCode::eval_scope_names`): `&h = { ... }` on such a name
+    /// `CompiledCode::eval_scopes`): `&h = { ... }` on such a name
     /// stores into the caller's container instead of being the read-only
     /// store a routine name gets (#13657).
     // Cost: O(n), n = `names`.
@@ -5379,6 +5409,17 @@ impl Compiler {
         })
     }
 
+    /// Whether a declaration of `name` in the current scope hides a local of an
+    /// enclosing one.
+    // Cost: O(d), d = open scopes.
+    fn shadows_outer_local(&self, name: &str) -> bool {
+        self.enclosing_local_names.contains(name)
+            || self
+                .local_scopes
+                .split_last()
+                .is_some_and(|(_, outer)| outer.iter().any(|scope| scope.contains_key(name)))
+    }
+
     fn add_arg_sources_constant(&mut self, args: &[Expr]) -> Option<u32> {
         let mut entries = Vec::with_capacity(args.len());
         // `f(:$x, y => 1)`: the call as a whole passes no bare named arguments
@@ -5415,15 +5456,9 @@ impl Compiler {
                     is_our: false,
                     ..
                 } = stmt.as_ref()
+                && self.shadows_outer_local(name)
             {
-                let shadows_outer = self.enclosing_local_names.contains(name)
-                    || self.local_scopes.len() >= 2
-                        && self.local_scopes[..self.local_scopes.len() - 1]
-                            .iter()
-                            .any(|scope| scope.contains_key(name));
-                if shadows_outer {
-                    self.declare_local(name);
-                }
+                self.declare_local(name);
             }
             let bare_named = matches!(arg, Expr::Binary { op: TokenKind::FatArrow, right, .. }
                 if self.reads_bare_binding(right));

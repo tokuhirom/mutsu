@@ -2,11 +2,9 @@
 //! `submethod` arm of the class-body walk. Pure mechanical extraction from
 //! `registration_class_decl.rs` — no behavior change.
 
-use super::registration_class::make_delegation_method;
 use super::registration_class_body::ClassBodyCx;
 use super::registration_class_body_method_forms::{method_sub_form_body, method_sub_form_params};
 use super::*;
-use crate::ast::HandleSpec;
 use crate::symbol::Symbol;
 
 impl Interpreter {
@@ -30,11 +28,12 @@ impl Interpreter {
             .cloned()
             .expect("method_decls misaligned with class body walk");
         self.validate_private_access_in_stmts(cx.name, &decl.body, &cx.type_aliases)?;
-        crate::runtime::registration_class_attr::validate_attr_declared_in_class(&cx.attr_ctx(), &decl.body)?;
-        let deprecated_message = self.declared_deprecated_message(
-            decl.deprecated_message.as_ref(),
-            &decl.custom_traits,
+        crate::runtime::registration_class_attr::validate_attr_declared_in_class(
+            &cx.attr_ctx(),
+            &decl.body,
         )?;
+        let deprecated_message = self
+            .declared_deprecated_message(decl.deprecated_message.as_ref(), &decl.custom_traits)?;
         // In BUILD/TWEAK submethods, :$!attr parameters must refer
         // to declared attributes; reject undeclared ones with
         // X::Attribute::Undeclared.
@@ -45,7 +44,12 @@ impl Interpreter {
                     if pd.name.starts_with('!') && pd.name != "!" {
                         let attr_name = &pd.name[1..]; // strip '!'
                         if !cx.class_own_attrs.contains(attr_name) {
-                            let err = crate::runtime::registration_class_attr::undeclared_attr_error(&cx.attr_ctx(), attr_name, "!");
+                            let err =
+                                crate::runtime::registration_class_attr::undeclared_attr_error(
+                                    &cx.attr_ctx(),
+                                    attr_name,
+                                    "!",
+                                );
                             self.set_current_package(cx.saved_package.clone());
                             self.env = cx.saved_env.clone();
                             return Err(err);
@@ -168,8 +172,7 @@ impl Interpreter {
         {
             self.register_nested_exported_subs(cf, cx.compiled_fns)?;
         }
-        let installed_compiled_code =
-            matched_compiled_fn.map(|cf| cf.code.clone());
+        let installed_compiled_code = matched_compiled_fn.map(|cf| cf.code.clone());
         let installed_compiled_fns = matched_compiled_fn.and_then(|cf| cf.compiled_fns.clone());
         // A method hoisted out of a nested block of the body closes over that
         // block's lexicals; the block filed the capture when it ran (see
@@ -192,8 +195,12 @@ impl Interpreter {
             deprecated_message.as_ref(),
         );
         let def = MethodDef {
-            value_prototype: decl.value_prototype.map(|site| std::sync::Arc::new(
-                crate::value::RoutinePrototype::new(site, method_cell.clone()))),
+            value_prototype: decl.value_prototype.map(|site| {
+                std::sync::Arc::new(crate::value::RoutinePrototype::new(
+                    site,
+                    method_cell.clone(),
+                ))
+            }),
             syms: Default::default(),
             lexical_package: crate::symbol::Symbol::intern(&cx.saved_package),
             lexical_import_chain: Default::default(),
@@ -262,7 +269,10 @@ impl Interpreter {
             let owner = Symbol::intern(cx.name);
             let method_sym = Symbol::intern(&resolved_method_name);
             if decl.multi {
-                candidate_idx = self.types.registry_mut().push_user_method(owner, method_sym, def);
+                candidate_idx = self
+                    .types
+                    .registry_mut()
+                    .push_user_method(owner, method_sym, def);
             } else {
                 // Check for duplicate non-multi method definition.
                 // Only error if the existing method was defined in
@@ -273,29 +283,34 @@ impl Interpreter {
                 // on `is_private`).
                 let new_is_private = def.is_private;
                 if let Some(existing) = self
-                    .types.registry()
+                    .types
+                    .registry()
                     .user_method_overloads(cx.name, &resolved_method_name)
                 {
                     let conflicts = existing
                         .iter()
                         .any(|m| m.role_origin.is_none() && m.is_private == new_is_private);
                     if conflicts {
-                        return Err(RuntimeError::new(format!(
-                            "Package '{}' already has a method '{}' (did you mean to declare a multi method?)",
-                            cx.name, resolved_method_name
-                        )));
+                        return Err(super::registration_class::already_has_method(
+                            cx.name,
+                            &resolved_method_name,
+                        ));
                     }
                 }
                 // A non-multi method replaces prior same-privacy
                 // candidates but must preserve methods of the OTHER
                 // privacy stored under the same name.
-                self.types.registry_mut()
+                self.types
+                    .registry_mut()
                     .retain_user_methods(owner, method_sym, |m| {
                         // A role's `multi` stays, for the class's conflict
                         // check to refuse beside this only method.
                         m.is_private != new_is_private || (m.is_multi && m.role_origin.is_some())
                     });
-                candidate_idx = self.types.registry_mut().push_user_method(owner, method_sym, def);
+                candidate_idx = self
+                    .types
+                    .registry_mut()
+                    .push_user_method(owner, method_sym, def);
             }
         }
         // A method declared `is export` is importable as a *sub* whose
@@ -331,13 +346,21 @@ impl Interpreter {
             &decl.body,
             decl.is_rw,
             decl.is_raw,
-            super::trait_dynamics::RoutineTraitDynamics::new(if decl.is_our { "our" } else { "" }, if decl.multi { "multi" } else { "" }),
+            super::trait_dynamics::RoutineTraitDynamics::new(
+                if decl.is_our { "our" } else { "" },
+                if decl.multi { "multi" } else { "" },
+            ),
             decl.return_type.as_deref(),
             &decl.custom_traits,
             &method_cell,
             candidate_idx,
         )?;
-        self.types.finish_method_value_prototype(prototype.as_deref(), cx.name, &resolved_method_name, candidate_idx)?;
+        self.types.finish_method_value_prototype(
+            prototype.as_deref(),
+            cx.name,
+            &resolved_method_name,
+            candidate_idx,
+        )?;
         // `handles` on a method: synthesize forwarder methods that
         // delegate to the return value of this method. E.g.
         //   method Str() handles 'uc' { 'x' }
@@ -348,46 +371,12 @@ impl Interpreter {
             // sites recognize this prefix and invoke the named
             // method on self to obtain the delegate.
             let source_attr_marker = format!("&{}", resolved_method_name);
-            let handles = self.expand_handle_specs(&decl.handles);
-            for spec in &handles {
-                match spec {
-                    HandleSpec::Name(target) => {
-                        let delegation = make_delegation_method(&source_attr_marker, target);
-                        self.types.registry_mut().push_user_method(
-                            Symbol::intern(cx.name),
-                            Symbol::intern(target),
-                            delegation,
-                        );
-                    }
-                    HandleSpec::Rename { exposed, target } => {
-                        let delegation = make_delegation_method(&source_attr_marker, target);
-                        self.types.registry_mut().push_user_method(
-                            Symbol::intern(cx.name),
-                            Symbol::intern(exposed),
-                            delegation,
-                        );
-                    }
-                    HandleSpec::Wildcard => {
-                        cx.class_def
-                            .wildcard_handles
-                            .push(source_attr_marker.clone());
-                    }
-                    HandleSpec::Regex(pattern) => {
-                        cx.class_def
-                            .wildcard_handles
-                            .push(format!("{}:regex:{}", source_attr_marker, pattern));
-                    }
-                    HandleSpec::Type(_) => {
-                        // Method-based delegation via a type name
-                        // is not yet supported; fall through.
-                    }
-                    // Expression-backed specs are expanded before this branch.
-                    HandleSpec::Expr(_) => {}
-                }
-            }
+            self.apply_handle_specs(cx.name, &decl.handles, &source_attr_marker, &mut cx.class_def)?;
         }
-        // `our method` also registers as a package-scoped sub
-        if decl.is_our {
+        // `our method` also registers as a package-scoped sub. The compiler
+        // declares that routine itself where the name is known and the method
+        // is no multi candidate (`compiler/method_sub_forms.rs`).
+        if decl.is_our && (decl.multi || decl.name_expr.is_some()) {
             let qualified_name = crate::qualified::qualified_text(cx.name, &resolved_method_name)
                 .as_str()
                 .to_string();
@@ -430,85 +419,6 @@ impl Interpreter {
             );
             // Invalidate name-keyed resolution caches.
             self.invalidate_fn_resolution();
-        }
-        // `my method` registers as a lexically-scoped function
-        // (callable as `name(invocant)` inside the class body). A submethod
-        // carries `is_my` too but is no function: registering it took the
-        // name from a same-named `our sub` in the class body (Monad::Result's
-        // `submethod ok` next to `our sub ok`).
-        if decl.is_my && !decl.is_submethod {
-            let (my_params, my_param_defs) =
-                method_sub_form_params(&effective_params, &effective_param_defs);
-            let mut func_def = crate::ast::FunctionDef {
-                is_cached: false,
-                package: Symbol::intern(cx.name),
-                name: Symbol::intern(&resolved_method_name),
-                params: my_params.into(),
-                param_defs: my_param_defs.into(),
-                body: method_sub_form_body(&effective_param_defs, &decl.body),
-                is_test_assertion: false,
-                is_hidden_from_backtrace: decl.is_hidden_from_backtrace,
-                is_implementation_detail: false,
-                is_rw: decl.is_rw,
-                is_raw: decl.is_raw,
-                declarator: crate::ast::RoutineDeclarator::Method,
-                empty_sig: false,
-                is_stub: crate::runtime::registration::is_stub_routine_body(&decl.body),
-                return_type: None,
-                is_default: decl.is_default_candidate,
-                deprecated_message: None,
-                op_prec: None,
-                source_file: self.current_source_file(),
-                source_line: None,
-                decl_order: crate::runtime::resolution::next_decl_order(),
-                scope_depth: 0,
-                parse_order: None,
-                compiled: Default::default(),
-                dispatchee_host: Default::default(),
-                body_fp_cache: std::sync::OnceLock::new(),
-                captured_readonly_host: Default::default(),
-                body_facts_cache: std::sync::OnceLock::new(),
-                routine_host: Default::default(),
-            };
-            // The sub form compiles like any routine, so a call of the value
-            // runs bytecode instead of recompiling the AST (#14572).
-            let compiled = self.otf_compile_function_def_in_sets(&func_def, &[]);
-            func_def.compiled = crate::ast::host_slot::HostSlot::new(std::sync::Arc::new(
-                crate::compiled_lazy::RoutineBody::plain(crate::compiled_lazy::LazyFn::owned(
-                    compiled,
-                )),
-            ));
-            // The class body's registry restore drops the short name, but the
-            // methods of the class are closures over this scope: carry the
-            // routine in the env under the reserved block-lexical key, the way
-            // a `my sub` of the body does, so `foo(self)` / `&foo` resolve from
-            // a sibling method (Proxy's `callwith :&FETCH, :&STORE`).
-            let lexical_sub = self.sub_value_from_function_def(func_def.clone());
-            self.env.insert(
-                format!("{}{resolved_method_name}", crate::env::CLASS_LEXICAL_METHOD_PREFIX),
-                lexical_sub.clone(),
-            );
-            self.env.insert(
-                format!("{}{resolved_method_name}", crate::env::BLOCK_LEXICAL_SUB_PREFIX),
-                lexical_sub,
-            );
-            // Register under the short name (lexical scope)
-            self.types.routines_mut().functions_mut().insert(
-                Symbol::intern(&resolved_method_name),
-                std::sync::Arc::new(func_def.clone()),
-            );
-            // Also register under the qualified name for consistency
-            let qualified_name = crate::qualified::qualified_text(cx.name, &resolved_method_name)
-                .as_str()
-                .to_string();
-            self.types.routines_mut().functions_mut().insert(
-                Symbol::intern(&qualified_name),
-                std::sync::Arc::new(func_def),
-            );
-            // Invalidate name-keyed resolution caches.
-            self.invalidate_fn_resolution();
-            // Mark as my-scoped so it doesn't appear in the package stash
-            self.types.mark_my_scoped_package_item(qualified_name);
         }
         Ok(())
     }

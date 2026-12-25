@@ -64,8 +64,18 @@ fn short_parse_message(msg: &str) -> String {
 /// Strip internal location details like "at line N (after M stmts)" from parse messages.
 fn strip_internal_location(msg: &str) -> String {
     let mut result = msg.to_string();
-    while let Some(start) = result.find(" at line ") {
+    let mut from = 0;
+    while let Some(start) = result[from..].find(" at line ").map(|at| from + at) {
+        // "(corresponding starter was at line 2)" is the diagnosis itself.
+        if result[..start].ends_with("starter was") {
+            from = start + 1;
+            continue;
+        }
         let rest = &result[start + " at line ".len()..];
+        // The line of the opening bracket is part of the message.
+        if result[..start].ends_with(" was") {
+            break;
+        }
         let digit_end = rest
             .find(|c: char| !c.is_ascii_digit())
             .unwrap_or(rest.len());

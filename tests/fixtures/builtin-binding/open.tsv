@@ -6,24 +6,7 @@
 ($set) Z (7, 8, 9)	#23782
 ($set).flat	#23782
 ($set).produce({ $^a ~ $^b })	#23782
-($sublist) X (7, 8)	#23782
-($sublist) Z (7, 8, 9)	#23782
-($sublist) cmp (3, 1, 2)	#23782
-((3, 1, 2).map({ $_ })) cmp (3, 1, 2)	#23782
 (3, 1, 2) ~~ (@native)	#23782
-(7).produce({ $^a ~ $^b })	#23782
-(@native).cache	#23782
-(@native).repeated	#23782
-(my $s = (3, 1, 2).map({ $_ }); flat($s); flat($s))	#23782
-(my $s = (3, 1, 2).map({ $_ }); max($s); max($s))	#23782
-(my $s = (3, 1, 2).map({ $_ }); min($s); min($s))	#23782
-(my $s = (3, 1, 2).map({ $_ }); sum($s); sum($s))	#23782
-(my @z = 0, 1; @z.splice(1, 0, $range); @z)	#23782
-(my @z = 0, 1; @z.splice(1, 0, $sublist); @z)	#23782
-(my @z = 0, 1; splice(@z, 1, 0, $range); @z)	#23782
-(my @z = 0, 1; splice(@z, 1, 0, $sublist); @z)	#23782
-(slip(3, 1, 2)) X (7, 8)	#23782
-(slip(3, 1, 2)) Z (7, 8, 9)	#23782
 (slip(3, 1, 2)).batch(2)	#23782
 (slip(3, 1, 2)).cache	#23782
 (slip(3, 1, 2)).list	#23782
@@ -39,26 +22,15 @@
 [,] $sublist	#23782
 [max] $sublist	#23782
 [|] $sublist	#23782
-[~] $range	#23782
 cross($set, (7, 8))	#23782
 hash($set)	#23782
 hash($set, 9)	#23782
-hash($sublist, 9)	#23782
-head(2, @native)	#23782
-item($sublist)	#23782
 join($set)	#23782
 join($set, 9)	#23782
-list($set)	#23782
-list($sublist)	#23782
-list(endless)[^2], $pulled	#23782
 map({ [$_] }, 1..3, 9)	#23782
-max($sublist, 9)	#23782
-min($sublist, 9)	#23782
 minmax($hash)	#23782
 minmax($set)	#23782
 minmax($set, 9)	#23782
-minmax($sublist)	#23782
-minmax($sublist, 9)	#23782
 minmax((3, 1, 2).map({ $_ }), 9)	#23782
 produce(&[+], endless)[^2], $pulled	#23782
 reverse(@native)	#23782
@@ -67,11 +39,11 @@ roundrobin(%hash, (7, 8))	#23782
 sort($sublist, 9)	#23782
 sort(@native)	#23782
 squish(@native)	#23782
-sum($range, 9)	#23782
 sum(endless)	#23782
 tail(2, @native)	#23782
 unique(@native)	#23782
 val($sublist)	#23782
 val($sublist, 9)	#23782
+sum($range, 9)	#23782
 zip($set, (7, 8, 9))	#23782
 zip(endless, (7, 8)).List, $pulled	#23782

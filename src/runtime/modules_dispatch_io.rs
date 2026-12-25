@@ -48,6 +48,7 @@ mod eval_routine_magicals;
 mod eval_type_scans;
 mod eval_var_scan;
 mod undeclared_decl_type;
+pub(crate) mod unknown_traits;
 mod rakuast_attributes;
 mod exception_control;
 mod exception_message;

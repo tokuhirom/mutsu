@@ -951,9 +951,11 @@ impl Interpreter {
             ValueView::Array(items, crate::value::ArrayKind::ItemList) if is_positional => {
                 Value::int(items.len() as i64)
             }
+            ValueView::Scalar(inner) if is_positional && inner.is_range() => {
+                Self::itemized_range_index(inner)?
+            }
             ValueView::Scalar(inner)
-                if is_positional
-                    && (inner.is_range() || matches!(inner.view(), ValueView::Array(..))) =>
+                if is_positional && matches!(inner.view(), ValueView::Array(..)) =>
             {
                 Value::int(crate::runtime::utils::value_to_list(inner).len() as i64)
             }
@@ -2954,7 +2956,7 @@ impl Interpreter {
                     );
                     let mut attrs = std::collections::HashMap::new();
                     attrs.insert("message".to_string(), Value::str(msg.clone()));
-                    attrs.insert("operation".to_string(), Value::str_from("bind"));
+                    attrs.insert("operation".to_string(), Value::str_from("binding"));
                     attrs.insert("got".to_string(), idx.clone());
                     attrs.insert(
                         "expected".to_string(),
