@@ -126,6 +126,11 @@ impl Interpreter {
                 },
             );
         }
+        // The rows of `Int`, `Str`, ... read the value the instance carries, not
+        // the instance (`run_core_type_builtin`).
+        if crate::builtins::native_base::redirect(invocant, name).is_some() {
+            return None;
+        }
         let mro = self.types.class_mro(receiver_class);
         let level = super::resolution_method_rank::builtin_method_level(&mro, name)?;
         let owner = mro[level];

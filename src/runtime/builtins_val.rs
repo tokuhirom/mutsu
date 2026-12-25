@@ -39,7 +39,12 @@ impl Interpreter {
                     _ => vec![converted],
                 }))
             }
-            ValueView::Array(items, _) => self.builtin_val_routine(&items.to_vec()),
+            // An array of a native type is no `List`: it comes back as it is.
+            ValueView::Array(items, _)
+                if !crate::builtins::method_table::native_array_result::is_native_array(&value) =>
+            {
+                self.builtin_val_routine(&items.to_vec())
+            }
             _ => self.val_of_one(
                 &value,
                 flag(args, "val-or-fail"),
