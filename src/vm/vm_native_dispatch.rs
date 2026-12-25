@@ -384,6 +384,9 @@ impl Interpreter {
             Ok(None) => {}
             Err(e) => return Some(Err(e)),
         }
+        if let Some(result) = self.core_routine_as_method(name_sym.as_str(), args) {
+            return Some(result);
+        }
         let args: &[Value] = args;
         if let Some(refused) = Self::core_named_refusal(name_sym.as_str(), args) {
             return Some(Err(refused));

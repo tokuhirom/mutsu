@@ -52,7 +52,9 @@ impl Interpreter {
             }
             ValueView::Array(_, kind) if kind.is_real_array() => left,
             ValueView::Hash(_) if hyper => left,
-            ValueView::Array(..)
+            // `%h X= 3`: a hash lists its Pairs, which take no assignment.
+            ValueView::Hash(_)
+            | ValueView::Array(..)
             | ValueView::Seq(_)
             | ValueView::HyperSeq(_)
             | ValueView::RaceSeq(_)
@@ -94,7 +96,7 @@ impl Interpreter {
                 // An empty right side pairs with nothing: no target is
                 // assigned, not even an immutable one.
                 if !crate::runtime::value_to_list(&results).is_empty() {
-                    self.store_through_targets(&targets, &top, false)?;
+                    self.store_meta_results(&targets, &top)?;
                 }
                 results
             }
@@ -116,6 +118,55 @@ impl Interpreter {
             }
         };
         self.stack.push(value);
+        Ok(())
+    }
+
+    /// Store the results of an `X`/`Z` assignment, one for each target: it is
+    /// assigned whole, as `=` assigns it (`@a X= [5, 6]` makes each element
+    /// that array, `($a, @b) X= 5` makes `@b` `[5]`).
+    // Cost: O(r), r = elements stored.
+    fn store_meta_results(&mut self, targets: &Value, result: &Value) -> Result<(), RuntimeError> {
+        use crate::runtime::utils::{is_shaped_array, shaped_array_leaves};
+        if is_shaped_array(targets) && is_shaped_array(result) {
+            self.check_aggregate_element_types(targets, &shaped_array_leaves(result))?;
+            targets.replace_container_contents(result);
+            return Ok(());
+        }
+        let cells = match targets.view() {
+            ValueView::Array(items, kind) if !kind.is_real_array() => items.to_vec(),
+            _ => return self.store_through_targets(targets, result, false),
+        };
+        let results = crate::runtime::value_to_list_for_receiver(result);
+        for (cell, item) in cells.iter().zip(results) {
+            // `Z+=` stops at the shorter side: a target it did not reach is
+            // still itself.
+            if is_same_cell(cell, &item) {
+                continue;
+            }
+            let stored = match cell.view() {
+                ValueView::ContainerRef(held) => {
+                    if matches!(
+                        held.readonly_kind(),
+                        Some(ReadonlyKind::Immutable | ReadonlyKind::ImmutableDeep)
+                    ) {
+                        return Err(self.assignment_ro_error_for(held.load()));
+                    }
+                    self.assign_lvalue_container(cell, item).transpose()?
+                }
+                ValueView::Array(_, kind) if kind.is_real_array() => {
+                    self.store_into_aggregate_lvalue(cell, item)?
+                }
+                ValueView::Hash(_) => self.store_into_aggregate_lvalue(cell, item)?,
+                ValueView::Array(..) | ValueView::Junction { .. } => {
+                    self.store_through_targets(cell, &item, false)?;
+                    continue;
+                }
+                _ => self.assign_lvalue_container(cell, item).transpose()?,
+            };
+            if stored.is_none() {
+                return Err(RuntimeError::assignment_ro_value(cell.clone()));
+            }
+        }
         Ok(())
     }
 

@@ -289,6 +289,9 @@ impl Interpreter {
         if let Some(refused) = Self::core_named_refusal(name, &args) {
             return Err(refused);
         }
+        if let Some(result) = self.core_routine_as_method(name, &args) {
+            return result;
+        }
         if let Some(result) = self.forward_cool_routine_to_method(name, &args) {
             return result;
         }
@@ -355,7 +358,6 @@ impl Interpreter {
             "__mutsu_zip_xx" => self.builtin_zip_xx(&args),
             "__mutsu_cross_xx" => self.builtin_cross_xx(&args),
             "__mutsu_zip_assign" => self.builtin_zip_assign(&args),
-            "__mutsu_cross_assign" => self.builtin_cross_assign(&args),
             "__mutsu_hyper_assign_merge" => self.builtin_hyper_assign_merge(&args),
             "__mutsu_hyper_assign_view" => self.builtin_hyper_assign_view(&args),
             "__mutsu_subscript_adverb" => self.builtin_subscript_adverb(&args),
@@ -1153,6 +1155,7 @@ impl Interpreter {
             return Ok(Value::seq(items));
         }
         self.call_method_with_values(list, method, count)
+            .map(Self::routine_seq)
     }
 
     // Reduce/produce/zip operations are in builtins_reduce.rs
