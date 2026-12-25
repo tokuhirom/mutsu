@@ -94,6 +94,7 @@ pub(crate) mod io_sysinfo_vm_config;
 pub(crate) mod iterator_map_grep_stream;
 pub(crate) mod iterator_protocol;
 mod iterator_protocol_call;
+mod squish_iterator;
 mod list_element_stringify;
 mod listop_functions;
 pub(crate) mod frame_facts;

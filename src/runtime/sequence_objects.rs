@@ -10,7 +10,12 @@ use std::cmp::Ordering;
 
 use super::methods_collection_ops::sort::dispatched_cmp_ordering;
 use super::*;
-use crate::value::ValueView;
+use crate::value::seq_gen::{EndpointKind, SeqGen, SeqGenOutcome, SeqMode};
+use crate::value::{ClosureSeqState, LazyList, SeqClosureCount, SeqGeneratorShape, ValueView};
+
+/// The terms computed at once. A class's own `cmp` need not get any closer to
+/// the endpoint, so a longer sequence is lazy.
+const OBJECT_PREFIX: usize = 100;
 
 /// The class of an object that is no number.
 // Cost: O(1).
@@ -45,8 +50,9 @@ impl Interpreter {
 
     /// The sequence from `seeds` to `endpoint`, or `None` when they are not
     /// objects of one class.
-    // Cost: O(n) steps, each a `.succ` or `.pred`, a `cmp` and an `ACCEPTS`, n
-    // = elements of the sequence.
+    // Cost: O(s + n) steps of `run_object_steps`, s = seeds, n = elements of
+    // the sequence, at most `OBJECT_PREFIX`; a longer one computes the rest on
+    // demand.
     pub(super) fn eval_object_sequence(
         &mut self,
         seeds: &[Value],
@@ -69,27 +75,80 @@ impl Interpreter {
             }
             items.push(seed.clone());
         }
-        let mut last = items[items.len() - 1].clone();
+        let last = items[items.len() - 1].clone();
         let side = dispatched_cmp_ordering(self, &last, endpoint)?;
-        let step = match side {
-            Ordering::Less => "succ",
-            Ordering::Greater => "pred",
+        if side == Ordering::Equal {
             // The same object for ever: the general code repeats it lazily.
-            Ordering::Equal => return Ok(None),
+            return Ok(None);
+        }
+        let generator_shape = SeqGeneratorShape::Closure(SeqClosureCount::Fixed(1));
+        let seq_gen = SeqGen {
+            mode: SeqMode::Objects(side),
+            endpoint_kind: Some(EndpointKind::Value(endpoint.clone())),
+            exclusive,
+            first_seed: seeds.first().cloned(),
+            is_string_seq: false,
+            use_codepoint: false,
+            string_steps: false,
+            digit_string_radix: None,
+            string_product: false,
+            rat_step: None,
+            generator: None,
+            generator_shape,
+            endpoint_count: SeqClosureCount::Fixed(1),
         };
-        loop {
-            last = self.call_method_with_values(last, step, Vec::new())?;
-            let reached = self.object_endpoint_accepts(&last, endpoint)?;
-            if !reached && dispatched_cmp_ordering(self, &last, endpoint)? != side {
+        // An error belongs to a reader that gets that far: the lazy
+        // continuation below meets it again.
+        let ended = self
+            .run_seq_gen(&seq_gen, &mut items, OBJECT_PREFIX)
+            .is_ok_and(|outcome| outcome.ended);
+        if ended {
+            return Ok(Some(Value::seq(items)));
+        }
+        let state = ClosureSeqState {
+            generator: Value::NIL,
+            generator_shape,
+            endpoint: Some(endpoint.clone()),
+            exclude_endpoint: exclusive,
+            post_endpoint: Vec::new(),
+            finished: false,
+            native: Some(Box::new(seq_gen)),
+        };
+        Ok(Some(Value::lazy_list(crate::gc::Gc::new(
+            LazyList::new_closure_sequence(items, state),
+        ))))
+    }
+
+    /// Append up to `max_gen` terms of a [`SeqMode::Objects`] sequence.
+    // Cost: O(max_gen) steps, each a `.succ` or `.pred`, an `ACCEPTS` and a
+    // `cmp`.
+    pub(super) fn run_object_steps(
+        &mut self,
+        g: &SeqGen,
+        side: Ordering,
+        result: &mut Vec<Value>,
+        max_gen: usize,
+    ) -> Result<SeqGenOutcome, RuntimeError> {
+        let mut outcome = SeqGenOutcome::default();
+        let Some(EndpointKind::Value(endpoint)) = &g.endpoint_kind else {
+            return Ok(outcome);
+        };
+        let step = if side == Ordering::Less { "succ" } else { "pred" };
+        for _ in 0..max_gen {
+            let Some(last) = result.last().cloned() else {
                 break;
+            };
+            let next = self.call_method_with_values(last, step, Vec::new())?;
+            outcome.endpoint_reached = self.object_endpoint_accepts(&next, endpoint)?;
+            outcome.ended = outcome.endpoint_reached
+                || dispatched_cmp_ordering(self, &next, endpoint)? != side;
+            if !outcome.ended || (outcome.endpoint_reached && !g.exclusive) {
+                result.push(next);
             }
-            if !(reached && exclusive) {
-                items.push(last.clone());
-            }
-            if reached {
+            if outcome.ended {
                 break;
             }
         }
-        Ok(Some(Value::seq(items)))
+        Ok(outcome)
     }
 }

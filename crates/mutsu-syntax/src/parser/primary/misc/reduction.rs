@@ -1,6 +1,6 @@
 use super::*;
 use crate::ast::Expr;
-use crate::parser::expr::expression;
+use crate::parser::expr::expression_no_word_logical;
 use crate::parser::helpers::{skip_balanced_parens, ws};
 use crate::parser::parse_result::{PError, PResult, parse_char};
 use crate::parser::primary::parse_call_arg_list;
@@ -537,11 +537,14 @@ pub fn reduction_op(input: &str) -> PResult<'_, Expr> {
     ))
 }
 
+/// One argument of a listop reduction (`[+] 1, 2`), which ends before the loose
+/// word logicals and the feed operators like any listop's.
+// Cost: O(n), n = length of the operand.
 fn parse_reduction_operand(input: &str) -> PResult<'_, Expr> {
     let (r, _) = ws(input)?;
     if let Some(r) = r.strip_prefix('|') {
         let (r, _) = ws(r)?;
-        let (r, expr) = expression(r)?;
+        let (r, expr) = expression_no_word_logical(r)?;
         // The prefix `|`, which the compiler emits as one `MakeSlip`; a
         // `slip(...)` call here ran the general function dispatch per
         // reduction (~15k instructions).
@@ -554,7 +557,7 @@ fn parse_reduction_operand(input: &str) -> PResult<'_, Expr> {
             },
         ));
     }
-    expression(r)
+    expression_no_word_logical(r)
 }
 
 fn merge_sequence_seeds(items: Vec<Expr>) -> Vec<Expr> {

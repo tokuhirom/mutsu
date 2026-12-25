@@ -821,8 +821,8 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
             return Ok((
                 rest,
                 Expr::Transliterate {
-                    from: process_trans_escapes(from),
-                    to: process_trans_escapes(to),
+                    from: process_trans_escapes(from)?,
+                    to: process_trans_escapes(to)?,
                     delete,
                     complement,
                     squash,

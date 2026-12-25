@@ -40,6 +40,8 @@ pub mod cache_files;
 #[doc(hidden)]
 pub mod chain_compare;
 #[doc(hidden)]
+pub mod char_escape;
+#[doc(hidden)]
 pub mod codepoint;
 #[doc(hidden)]
 pub mod compile_session;
