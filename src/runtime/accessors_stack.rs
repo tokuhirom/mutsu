@@ -1317,6 +1317,12 @@ impl Interpreter {
         if !self.async_state.gather_suspend_pending {
             return false;
         }
+        // A loop inside an op that defers its takes to its own end (the block
+        // of a `Lock.protect`) is no point to suspend at either: that op
+        // cannot be re-entered in the middle.
+        if self.async_state.take_defer_to_op_end {
+            return false;
+        }
         let outside_vm_call = self
             .async_state
             .lazy_pull_entry_call_depth

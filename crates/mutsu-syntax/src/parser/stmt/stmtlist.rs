@@ -901,23 +901,14 @@ fn stmt_list_inner(
                         r_ws,
                     ));
                 }
-                // The same, across a line break: a single-line expression
-                // statement with no `;` whose next line opens with a plain term
-                // (`$a ** 3` newline `$a ** 2`) is not two statements. Only a `;`
-                // or a closing `}` ends a statement (rakudo: "Two terms in a row
-                // across lines", #16975). Deliberately narrow: other statement
-                // shapes and next lines that could continue the expression are
-                // left alone.
-                if matches!(stmt, Stmt::Expr(_))
-                    && !consumed.ends_with(';')
-                    && !consumed.ends_with('}')
-                    && !consumed.contains(['\n', '\r'])
-                    && consumed_raw[consumed.len()..].contains(['\n', '\r'])
-                    && next_line_opens_with_plain_term(r_ws)
-                {
-                    return Err(PError::fatal(
+                // The same, across a line break: only a `;` or a closing `}` ends
+                // a statement, so `say 5` newline `say 6` is not two of them
+                // (#16975, #23712).
+                if super::statement_boundary::runs_into_next_line(consumed, r_ws) {
+                    return Err(PError::fatal_at(
                         "X::Syntax::Confused: Two terms in a row across lines (missing semicolon or comma?)"
                             .to_string(),
+                        &input_before_stmt[consumed.len()..],
                     ));
                 }
                 if matches!(

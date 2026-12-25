@@ -66,7 +66,7 @@ impl Compiler {
             });
             let stored = format!("__mutsu_call_result_value_{}", self.code.constants.len());
             let stored_idx = self.code.add_constant(Value::str(stored.clone()));
-            self.code.emit(OpCode::SetGlobal(stored_idx));
+            self.emit_store_by_name(stored_idx);
             self.compile_method_store(call, Expr::Var(stored));
             self.code.patch_jump(to_end);
             if let Some(to_end) = to_nil_end {
@@ -198,14 +198,14 @@ impl Compiler {
         let answer_idx = self.code.add_constant(Value::str(answer.clone()));
         self.compile_expr(&result);
         self.code.emit(OpCode::DerefContainer);
-        self.code.emit(OpCode::SetGlobal(stepped_idx));
+        self.emit_store_by_name(stepped_idx);
         self.code.emit(match (prefix, inc) {
             (true, true) => OpCode::PreIncrement(stepped_idx, None),
             (true, false) => OpCode::PreDecrement(stepped_idx, None),
             (false, true) => OpCode::PostIncrement(stepped_idx, None),
             (false, false) => OpCode::PostDecrement(stepped_idx, None),
         });
-        self.code.emit(OpCode::SetGlobal(answer_idx));
+        self.emit_store_by_name(answer_idx);
         self.compile_method_store(call, Expr::Var(stepped));
         self.code.emit(OpCode::Pop);
         self.compile_expr(&Expr::Var(answer));

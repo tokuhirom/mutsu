@@ -233,6 +233,7 @@ impl Interpreter {
                 e => e.is_some(),
             };
             super::vm_var_assign_element_lean::lean_hash_commit(
+                crate::value::container_lane::LaneGuard::FREE,
                 &map,
                 present,
                 key,

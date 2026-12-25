@@ -179,7 +179,7 @@ impl Compiler {
                     }
                     None => {
                         let name_idx = self.code.add_constant(Value::str(key));
-                        self.code.emit(OpCode::GetGlobal(name_idx));
+                        self.emit_read_by_name(name_idx);
                     }
                 }
             }
@@ -592,6 +592,7 @@ impl Compiler {
                     // such check, so an unslotted `(constant $ = EXPR)` got
                     // itemized like a plain `my $x = EXPR` — see the
                     // `is_constant_decl` comment above.
+                    self.keep_my_and_our_slots_apart(name, false);
                     Some(self.declare_local(name))
                 } else {
                     None
@@ -914,7 +915,7 @@ impl Compiler {
                     if let Some(slot) = decl_slot {
                         self.code.emit(OpCode::SetLocal(slot));
                     } else {
-                        self.code.emit(OpCode::SetGlobal(name_idx));
+                        self.emit_slotless_declaration_store(name_idx);
                     }
                     // Apply an `is default(...)` trait BEFORE reading the value back,
                     // so the container's embedded default travels with the value
@@ -1139,10 +1140,7 @@ impl Compiler {
                         // itemized like an ordinary `my $x = EXPR`.
                         if is_constant_decl {
                             let bare_idx = self.code.add_constant(Value::str(name.clone()));
-                            self.code.emit(OpCode::SetGlobalRaw {
-                                name_idx: bare_idx,
-                                constant: true,
-                            });
+                            self.emit_publish_by_name(bare_idx, true);
                         } else {
                             self.emit_set_named_var(name);
                         }
@@ -1155,12 +1153,9 @@ impl Compiler {
                         }
                         let idx = self.code.add_constant(Value::str(qualified));
                         if is_constant_decl {
-                            self.code.emit(OpCode::SetGlobalRaw {
-                                name_idx: idx,
-                                constant: true,
-                            });
+                            self.emit_publish_by_name(idx, true);
                         } else {
-                            self.code.emit(OpCode::SetGlobal(idx));
+                            self.emit_our_store(idx);
                         }
                     } else {
                         // For native int types, the value may be wrapped during
