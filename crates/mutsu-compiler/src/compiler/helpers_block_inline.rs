@@ -464,7 +464,9 @@ impl Compiler {
                         // A `given`/`when`/`default` statement leaves its value
                         // on the stack (ADR-0052) — that IS the block's value,
                         // so return before the trailing `LoadNil` buries it.
+                        self.rw_tail_branch = rw_branch;
                         self.compile_stmt(stmt);
+                        self.rw_tail_branch = false;
                         self.pop_dynamic_scope_lexical(saved);
                         return;
                     }

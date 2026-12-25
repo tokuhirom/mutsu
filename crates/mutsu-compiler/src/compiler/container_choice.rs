@@ -950,6 +950,14 @@ impl Compiler {
             self.compile_expr(&var_of(&source));
             return true;
         }
+        // `(do { $x }).VAR`: the container the block answers.
+        if Self::is_block_argument(target.peel_parens())
+            && self.compile_bind_through_block(target.peel_parens(), true, false)
+        {
+            self.code
+                .emit(OpCode::MopMacro(crate::opcode::MopMacroKind::Var));
+            return true;
+        }
         // `($o.attr // 3).VAR`: the accessor is called once, for its container.
         if let Some(Choice::ShortCircuit { left, .. }) = Choice::of(target)
             && Self::is_accessor_shaped_source(left.peel_parens())

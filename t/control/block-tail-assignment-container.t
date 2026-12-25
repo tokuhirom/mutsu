@@ -3,7 +3,7 @@ use Test;
 # The last statement of a block that a bind, a call or an assignment reads
 # answers its container: `my $y := do { $z = 4 }`, `f(try { $z })`,
 # `(do { $z }) = 9`, `{ if 1 { $z = 4 } }() = 7`. #23989
-plan 114;
+plan 118;
 
 is (do { my @o; my $z = 1; my $y := do { $z = 4 }; $y = 9; @o.push: ($z).gist; @o.join("|") }).raku,
     Q｢"9"｣;
@@ -21,11 +21,15 @@ is (do { my @o; my @a; my &f = { @a[0;1] //= 3 }; f() = 7; @o.push: (@a).gist; @
     Q｢"[[(Any) 7]]"｣;
 is (do { my @o; my $z = 1; my $y := do { $z }; $y = 9; @o.push: ($z).gist; @o.join("|") }).raku,
     Q｢"9"｣;
+is (do { my @o; my $z = 1; my $y := do { 1; $z += 4 }; $y = 9; @o.push: ($z).gist; @o.join("|") }).raku,
+    Q｢"9"｣;
 is (do { my @o; my @a = 1,2; my $y := do { @a[0] = 4 }; $y = 9; @o.push: (@a).gist; @o.join("|") }).raku,
     Q｢"[9 2]"｣;
 is (do { my @o; my $z = 1; my $y := do unless 0 { $z = 4 }; $y = 9; @o.push: ($z).gist; @o.join("|") }).raku,
     Q｢"9"｣;
 is (do { my @o; my $z = 1; my $y := do given 5 { $z = $_ }; $y = 9; @o.push: ($z).gist; @o.join("|") }).raku,
+    Q｢"9"｣;
+is (do { my @o; my $z = 1; my $y := do with 5 { $z = $_ }; $y = 9; @o.push: ($z).gist; @o.join("|") }).raku,
     Q｢"9"｣;
 is (do { my @o; my $z = 1; (do { $z = 4 }) = 9; @o.push: ($z).gist; @o.join("|") }).raku,
     Q｢"9"｣;
@@ -61,6 +65,8 @@ is (do { my @o; my $z = 1; my $y := do { $z++ }; try { $y = 9 }; @o.push: ($z).g
     Q｢"2"｣;
 is (do { my @o; my $z = 1; my $y := do { ($z = 4) }; $y = 9; @o.push: ($z).gist; @o.join("|") }).raku,
     Q｢"9"｣;
+is (do { my @o; my $z = 1; @o.push: ((do { $z = 4 }).VAR.^name).gist; @o.push: ((do { $z }) =:= $z).gist; @o.join("|") }).raku,
+    Q｢"Scalar|True"｣;
 is (do { my @o; my $z = 1; my $s = 0; for 1..3 { $s += do { $z = $_ } }; @o.push: ($s).gist; @o.push: ($z).gist; @o.join("|") }).raku,
     Q｢"6|3"｣;
 is (do { my @o; my @a = 1,2; my @b := do { @a = 3,4 }; @b[0] = 9; @o.push: (@a).gist; @o.join("|") }).raku,
@@ -223,6 +229,9 @@ is (do { my @o; my $z = 1; sub f(\x) { x = 3 }; f(do given 1 { $z }); @o.push: (
     Q｢"3"｣;
 is (do { my @o; my $n = 0; my @l; @l.push(do { $n = $n + 1 }) for ^3; push @l, do { $n }; my @m = do { $n }, 2; $n = 9; @o.push: (@l, @m).gist; @o.join("|") }).raku,
     Q｢"([1 2 3 3] [3 2])"｣;
+is (do { my @o; my $n = 5; @o.push: ((do { $n }).VAR.^name).gist; say(do { $n }); @o.push: (max(do { $n }, 3)).gist; @o.push: (abs(do { $n })).gist; @o.push: ("x" x do { $n }).gist; @o.join("|") }).raku,
+    Q｢5
+"Scalar|5|5|xxxxx"｣;
 is (do { my @o; my $n = 5; sub f($x) { $x.VAR.^name ~ $x.^name }; @o.push: (f(do { $n })).gist; sub g(*@a) { @a.raku }; @o.push: (g(do { $n }, 2)).gist; sub h($x is copy) { $x++; $x }; @o.push: (h(do { $n }), $n).gist; @o.join("|") }).raku,
     Q｢"ScalarInt|[5, 2]|(6 5)"｣;
 is (do { my @o; my @a = 1,2; sub f(@x) { @x.elems }; @o.push: (f(do { @a })).gist; sub g(*@x) { @x.elems }; @o.push: (g(do { @a })).gist; sub h(**@x) { @x.elems }; @o.push: (h(do { @a })).gist; my $s = [1,2,3]; @o.push: (g(do { $s })).gist; @o.join("|") }).raku,
