@@ -137,6 +137,7 @@ impl Interpreter {
                 && let Some(idx) = crate::runtime::dispatcher_wrap::method_sub_wrap_slot(data)
             {
                 let (cls, meth) = (cls.to_string(), meth.to_string());
+                self.dispatch.note_wrapped_name(Symbol::intern(&meth));
                 self.types.registry_mut()
                     .push_method_wrap(Some(&data.routine_cell), &cls, &meth, idx, handle_id, wrapper);
                 let attrs = method_wrap_handle_attrs(&cls, &meth, idx, handle_id, target);

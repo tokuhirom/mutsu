@@ -52,7 +52,7 @@ impl Interpreter {
             return None;
         }
         debug_assert!(
-            crate::vm::vm_call_eligibility::fast_return_spec_ok(cf),
+            crate::vm::vm_frame_needs::fast_return_spec_ok(cf),
             "a light path admitted a return type that is not capture-free"
         );
         Some(self.resolve_routine_return_spec(cf, &cf.package, cf.package_sym(), rt))

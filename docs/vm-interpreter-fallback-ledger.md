@@ -11,14 +11,15 @@ Individual fallback eliminations are now understood as preliminary steps toward 
 ## Terminology
 
 - **True fallback** = something that should be executed as bytecode but is currently delegated to the tree-walk Interpreter.
-  Marked in code with `// TODO: compile to bytecode`. Eliminating these is ①.
+  None is marked in the code any more, and `make check-slow-path` fails on a new
+  `TODO: compile to bytecode` marker. Eliminating these was ①.
 - **CARRIER** = essential delegation that is not an elimination target (reflection / MOP / EVAL sub-VM / metaprogramming hooks / mode state).
   It is a reference through which the Interpreter owns shared registries and execution state, not a tree-walk
   (to be "separated or made explicit" in ④). Marked in code with `// CARRIER:`. Once env/registry ownership moves to the VM in ③, these become mere shared references.
 
-Run `scripts/check-slow-path.py` for the static counts and
-`scripts/slow-path-survey.sh --sites` for observed by-name traffic. Some
-markers cover multiple paths. The tables below describe the dispatch families.
+`scripts/check-slow-path.py` bans new static sites (its `CARRIERS` are rows of
+section C), and `scripts/slow-path-survey.sh --sites` shows observed by-name
+traffic. The tables below describe the dispatch families.
 
 ## #20195 — Shared dispatch entries
 
@@ -109,7 +110,7 @@ markers cover multiple paths. The tables below describe the dispatch families.
 | `vm_var_get_ops.rs` pseudo-package | reflective scope resolution | `SETTING::`/`OUTER::`/`CALLER::`/`DYNAMIC::` |
 | `vm_var_get_ops.rs` test-function | mode state | Test harness dispatch for `make-temp-dir` etc. |
 | `vm_var_get_ops.rs` call-chain | MOP dispatch stack | `callsame`/`nextsame`/`callwith`/`nextwith`/`nextcallee`/`lastcall` |
-| `vm_call_method_compiled_interpret.rs` / `vm_call_method_compiled_mut_tail.rs` generic tails | reflection + compile-time machinery | The `vmw` and `todo` rows of the two generic tails (maintainer decision 2026-12-16, #20195). The traffic left there is reflection (`.^name` on containers, `Nil`, `Failure`, mixins and packages) and once-per-declaration compiler/MOP calls (`*HOW.new_type`, `Raku::Actions.new`, `Raku::Slang::CompLang.*`, `RakuAST::Name.from-identifier`, `CompUnit::*` constructors, `CX::Warn.resume`, `Str.EVAL`). Seq writeback shapes and per-class native constructors that still arrive here are rows for ADR-21132 (#21132) |
+| `vm_call_method_compiled_interpret.rs` / `vm_call_method_compiled_mut_tail.rs` generic tails | reflection + compile-time machinery | The two generic tails (maintainer decision 2026-12-16, #20195). The traffic left there is reflection (`.^name` on containers, `Nil`, `Failure`, mixins and packages) and once-per-declaration compiler/MOP calls (`*HOW.new_type`, `Raku::Actions.new`, `Raku::Slang::CompLang.*`, `RakuAST::Name.from-identifier`, `CompUnit::*` constructors, `CX::Warn.resume`, `Str.EVAL`). Seq writeback shapes and per-class native constructors that still arrive here are rows for ADR-21132 (#21132) |
 | `vm_call_func_ops.rs` / `vm_call_dispatch.rs` carrier branches | EVAL sub-VM | `EVAL`/`EVALFILE` are compile→sub-VM execution. Already runtime-detected via `is_interpreter_carrier_function` |
 
 ## Progress log

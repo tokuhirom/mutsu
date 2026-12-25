@@ -1,6 +1,7 @@
 use super::*;
 use crate::binding_desc::DeclaredConstraint;
 use crate::meta_ns::MetaNs;
+use crate::value::container_lane::LaneGuard;
 
 impl Interpreter {
     /// Fast lane for a single-element store into an `Array` that a `$` scalar
@@ -44,11 +45,7 @@ impl Interpreter {
         is_positional: bool,
         target_slot: Option<u32>,
     ) -> Option<Result<(), RuntimeError>> {
-        if !is_positional
-            || self.threads.shared_vars_active
-            || crate::value::container_lock::multi_mutator_threads_live()
-            || self.io.is_thread_clone()
-        {
+        if !is_positional {
             return None;
         }
         let stack_len = self.stack.len();
@@ -106,6 +103,9 @@ impl Interpreter {
                 }
             }
         };
+        // Every other thread stays out of the node from the first look at it to
+        // the store. Declared after `items`, so it is released first.
+        let guard = LaneGuard::node(crate::gc::Gc::as_ptr(&items) as usize)?;
         if !matches!(
             kind,
             crate::value::ArrayKind::Array | crate::value::ArrayKind::ItemArray
@@ -228,10 +228,14 @@ impl Interpreter {
         // `value::aliased_mut`), the same one the generic store makes for a
         // shared node (`use_inplace`): every holder of the node observes the
         // write. `items` is a `Gc` handle cloned out of the slot's view and no
-        // borrow into the node is live across the write; this lane runs on
-        // the executing thread only (no second mutator thread, checked above).
+        // borrow into the node is live across the write; `guard` excludes
+        // every other thread from it.
         let data: &mut crate::value::ArrayData = unsafe { crate::value::gc_contents_mut(&items) };
+        // The value the store replaces is released after the guard.
+        let displaced = data.items().get(i).cloned();
         data.store_element(i, element);
+        drop(guard);
+        drop(displaced);
         self.stack.push(Self::itemize_value(result));
         Some(Ok(()))
     }

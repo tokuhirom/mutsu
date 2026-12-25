@@ -228,7 +228,9 @@ impl Interpreter {
         if let Some(known) = self.caches.spec_builtin_names.get(generation, &key) {
             return *known;
         }
-        let builtin = !name.with_str(|n| self.has_function(n));
+        // A wrap moves the wrap tables' generation, part of the key's.
+        let builtin = !self.dispatch.routine_name_ever_wrapped(name)
+            && !name.with_str(|n| self.has_function(n));
         self.caches
             .spec_builtin_names
             .insert(generation, key, builtin);
