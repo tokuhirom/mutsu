@@ -5321,7 +5321,7 @@ fn surplus_positional_error(
 
 /// Whether the parameter `pd` takes the named argument `key`: a named
 /// parameter of that name, bare or behind a sigil/twigil (`:@l` is `@l`,
-/// `:$*x` is `*x`), or a colon placeholder of any sigil (`$:key`, `@:key`).
+/// `:@*A` answers to `A`), or a colon placeholder of any sigil (`$:key`, `@:key`).
 /// Compared by prefix, so checking a call's named arguments allocates
 /// nothing (it used to build eight candidate names per parameter).
 // Cost: O(len(name)).
@@ -5330,14 +5330,10 @@ fn named_param_consumes_key(pd: &ParamDef, key: &str) -> bool {
     if key.is_empty() {
         return pd.named && crate::ast::is_anonymous_param_name(name);
     }
-    (pd.named && name == key)
-        || [":", "@:", "%:", "&:"]
-            .iter()
-            .any(|prefix| name.strip_prefix(prefix) == Some(key))
-        || (pd.named
-            && ["*", "@", "%", "&"]
-                .iter()
-                .any(|prefix| name.strip_prefix(prefix) == Some(key)))
+    [":", "@:", "%:", "&:"]
+        .iter()
+        .any(|prefix| name.strip_prefix(prefix) == Some(key))
+        || (pd.named && crate::ast::named_param_external_key(name) == key)
 }
 
 /// The parameter a named argument's declared type is checked as. A named

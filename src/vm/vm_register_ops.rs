@@ -293,6 +293,9 @@ impl Interpreter {
                 );
             }
         }
+        if facts.names_package_rule {
+            self.capture_regex_types(base, &mut scope);
+        }
         // The defining frame's `$_` (see `RegexClosure::topic`): a set local
         // slot by value, otherwise the env `$_`'s container cell.
         let topic = topic.and_then(|slot| {

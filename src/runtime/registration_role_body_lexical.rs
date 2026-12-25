@@ -347,6 +347,7 @@ impl Interpreter {
                 self.set_current_package(saved_package);
                 return Err(error);
             }
+            self.note_body_lexical_type(Symbol::intern(role_name), &op.raw);
             // A non-parametric role's lexical `my constant` is initialised
             // here, once (#16255): record the binding so a composition reuses
             // it instead of running the initializer again.

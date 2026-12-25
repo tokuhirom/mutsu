@@ -7,19 +7,32 @@ impl Interpreter {
 
 
     /// `.hyper` / `.race` on a hyper or race sequence: the same elements as
-    /// the other flavour (or this one).
-    // Cost: O(1).
+    /// the other flavour, read with its one iterator, or this very sequence.
+    // Cost: O(1) for this flavour; else O(n), n = elements of the sequence.
     pub(crate) fn hyper_seq_rewrap(
         &mut self,
         target: &Value,
         hyper: bool,
     ) -> Result<Value, RuntimeError> {
-        let (items, _) = hyper_seq_body(target)
+        let (items, is_hyper) = hyper_seq_body(target)
             .ok_or_else(|| RuntimeError::new("hyper/race on a non-hyper sequence"))?;
+        if hyper == is_hyper {
+            return Ok(target.clone());
+        }
+        self.reify_map_grep_seq(target)?;
+        if !items.read_hyper(crate::value::HyperRead::Iterator) {
+            return Err(crate::builtins::method_table::hyper_seq_consumed_error(target));
+        }
+        let body = crate::value::SeqBody::reified(items.to_vec());
+        let (batch, degree) = items.hyper_config().unwrap_or((None, None));
+        body.set_hyper_config(batch, degree);
+        if let Some(source) = items.hyper_source() {
+            body.set_hyper_source(source);
+        }
         Ok(if hyper {
-            Value::hyper_seq_body(items)
+            Value::hyper_seq_body(body)
         } else {
-            Value::race_seq_body(items)
+            Value::race_seq_body(body)
         })
     }
 
@@ -41,12 +54,11 @@ impl Interpreter {
     /// to exactly one winner.
     // Cost: O(n), n = elements of the sequence.
     pub(crate) fn hyper_seq_iterator(&mut self, target: &Value) -> Result<Value, RuntimeError> {
-        let (items, is_hyper) = hyper_seq_body(target)
+        let (items, _) = hyper_seq_body(target)
             .ok_or_else(|| RuntimeError::new("iterator on a non-hyper sequence"))?;
         self.reify_map_grep_seq(target)?;
-        if items.claim_hyper_iterator_once().is_err() {
-            let type_name = if is_hyper { "HyperSeq" } else { "RaceSeq" };
-            return Err(crate::value::seq_consumed_error_for(type_name));
+        if !items.read_hyper(crate::value::HyperRead::Iterator) {
+            return Err(crate::builtins::method_table::hyper_seq_consumed_error(target));
         }
         let list = hyper_seq_as_list(target).unwrap_or(Value::NIL);
         Ok(crate::builtins::iterator_construct::build_iterator_instance(&list))

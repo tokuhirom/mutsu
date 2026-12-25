@@ -430,7 +430,7 @@ impl ParamDef {
 /// argument while `:h(:$hi)` accepted it.
 pub fn named_param_external_key(name: &str) -> &str {
     name.trim_start_matches(|c: char| "$@%&:".contains(c))
-        .trim_start_matches(['!', '.'])
+        .trim_start_matches(['!', '.', '*'])
 }
 
 /// The execution names of an anonymous `$` / `@` / `%` parameter.

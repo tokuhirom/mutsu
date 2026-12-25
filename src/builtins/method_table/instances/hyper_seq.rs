@@ -9,7 +9,7 @@
 use super::{Handler, MethodRow, RowFlags};
 use crate::builtins::method_table::Named;
 use crate::runtime::Interpreter;
-use crate::value::{RuntimeError, Value};
+use crate::value::{HyperRead, RuntimeError, Value};
 
 type Answer = Option<Result<Value, RuntimeError>>;
 
@@ -119,27 +119,61 @@ pub(crate) fn answers_as_itself(method: &str) -> bool {
     method.starts_with('^') || ANSWERS_AS_ITSELF.contains(&method)
 }
 
+/// How a call of `method` reads the elements of the sequence (measured with
+/// rakudo 2026.11 for each name, #24283); `None` for a method that leaves the
+/// one iterator alone.
+// Cost: O(1), a match on the name.
+fn read_by(method: &str) -> Option<HyperRead> {
+    Some(match method {
+        // `Sequence` answers these from `.cache`. The names after them are
+        // `Cool`'s, which rakudo's sequence does not have.
+        "cache" | "gist" | "Str" | "Stringy" | "Numeric" | "AT-POS" | "EXISTS-POS" | "fmt"
+        | "Int" | "Real" | "Num" | "Rat" | "Complex" | "chars" | "words" | "lines" | "comb"
+        | "contains" | "encode" => HyperRead::Cache,
+        "Array" | "Seq" | "eager" | "lazy" | "serial" | "flat" | "slice" | "sum" | "min"
+        | "max" | "minmax" | "sort" | "unique" | "repeated" | "squish" | "head" | "tail"
+        | "skip" | "first" | "batch" | "rotor" | "toggle" | "are" | "classify" | "any" | "all"
+        | "none" | "one" | "deepmap" | "duckmap" | "nodemap" | "Set" | "SetHash" | "Bag"
+        | "BagHash" | "Mix" | "MixHash" | "Hash" | "Map" => HyperRead::Iterator,
+        "sink" | "invert" | "Capture" | "tree" => return None,
+        _ => HyperRead::List,
+    })
+}
+
 /// The invocant a call of `method` on `target` reaches: the `List` of a hyper
 /// or race sequence for a method the sequence does not answer itself, also of
-/// one held in a `$`. The caller has run a pending stage.
+/// one held in a `$`. The caller has run a pending stage. A sequence whose
+/// one iterator is gone throws `X::Seq::Consumed`.
 // Cost: O(n), n = elements of the sequence; O(1) for any other target.
-pub(crate) fn invocant(target: Value, method: &str) -> Value {
+pub(crate) fn invocant(target: Value, method: &str) -> Result<Value, RuntimeError> {
     use crate::value::ValueView;
     let list = |held: &Value| match held.view() {
-        ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => Some(Value::array_with_kind(
-            Value::array_arc(items.to_vec()),
-            crate::value::ArrayKind::List,
-        )),
-        _ => None,
+        ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
+            if read_by(method).is_some_and(|read| !items.read_hyper(read)) {
+                return Err(consumed_error(held));
+            }
+            Ok(Some(Value::array_with_kind(
+                Value::array_arc(items.to_vec()),
+                crate::value::ArrayKind::List,
+            )))
+        }
+        _ => Ok(None),
     };
     let seen = match target.view() {
         ValueView::HyperSeq(_) | ValueView::RaceSeq(_) if !answers_as_itself(method) => {
-            list(&target)
+            list(&target)?
         }
-        ValueView::Scalar(held) if !answers_as_itself(method) && !declares(method) => list(held),
+        ValueView::Scalar(held) if !answers_as_itself(method) && !declares(method) => list(held)?,
         _ => None,
     };
-    seen.unwrap_or(target)
+    Ok(seen.unwrap_or(target))
+}
+
+/// The refusal to read the hyper or race sequence `target` again.
+// Cost: O(1).
+pub(crate) fn consumed_error(target: &Value) -> RuntimeError {
+    let hyper = matches!(target.view(), crate::value::ValueView::HyperSeq(_));
+    crate::value::seq_consumed_error_for(if hyper { "HyperSeq" } else { "RaceSeq" })
 }
 
 /// Whether `method` is one a hyper or race sequence declares itself: it reads
