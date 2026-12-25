@@ -1572,6 +1572,28 @@ impl Interpreter {
         }
     }
 
+    /// Switch to the package the closure `data` was written in, for its body.
+    /// `None` when that package is already current.
+    ///
+    /// `GLOBAL` counts: a block declared at file scope and *invoked from a
+    /// module* (`Test::Util`'s `group-of` calling the caller's block) must
+    /// still declare its classes in `GLOBAL`, not in the module's package.
+    /// Skipping the restore for GLOBAL left the callee's package in place, so
+    /// `group-of { … my class Foo {} … }` named the class `Test::Util::Foo`
+    /// and every message quoting it diverged from raku
+    /// (roast/integration/error-reporting.t).
+    // Cost: O(1).
+    pub(crate) fn enter_closure_package(
+        &mut self,
+        data: &crate::value::SubData,
+    ) -> Option<CurrentPackageGuard> {
+        let pkg = data.package.as_str();
+        (data.package != self.current_package_sym()
+            && !pkg.is_empty()
+            && !crate::runtime::utils::has_routine_scope_marker(pkg))
+        .then(|| self.enter_package_guarded_sym(data.package))
+    }
+
     /// The packages a *bare* (unqualified) routine name is looked up in. A
     /// method's declaring compunit package follows its owning class, before
     /// unrelated enclosing namespaces; the walk always ends at `GLOBAL`.
