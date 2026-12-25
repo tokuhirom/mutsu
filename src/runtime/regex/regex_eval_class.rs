@@ -3,6 +3,7 @@ use super::regex_helpers::{CaseFoldIter, map_pos, matches_named_builtin, strip_m
 use super::regex_prefilter::regex_scan_positions;
 use crate::builtins::cclass;
 use crate::core_ext::RegexCapturesRegexSpanFinishExt;
+use crate::ucd::gc::{GeneralCategory, general_category};
 
 impl Interpreter {
     pub(super) fn regex_match_class_ignorecase(
@@ -49,7 +50,12 @@ pub(super) fn class_matches_ignorecase(class: &CharClass, c: char, ignore_case: 
             if entry.is_ascii() {
                 entry.eq_ignore_ascii_case(&c)
             } else {
-                *entry == c || entry.to_lowercase().eq([c]) || entry.to_uppercase().eq([c])
+                *entry == c
+                    || entry.to_lowercase().eq([c])
+                    || entry.to_uppercase().eq([c])
+                    // `ǅ` is a third case of `ǆ`.
+                    || (general_category(c) == GeneralCategory::Lt
+                        && entry.to_lowercase().eq(c.to_lowercase()))
             }
         }
         _ => {
