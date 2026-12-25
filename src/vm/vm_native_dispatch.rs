@@ -385,6 +385,7 @@ impl Interpreter {
         if let Some(leaves) = Self::shaped_routine_args(name_sym.as_str(), args) {
             *args = leaves;
         }
+        Self::read_cool_routine_args(name_sym.as_str(), args);
         match self.bind_core_arguments(name_sym.as_str(), args) {
             Ok(Some(bound)) => *args = bound,
             Ok(None) => {}

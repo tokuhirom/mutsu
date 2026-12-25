@@ -346,6 +346,7 @@ impl Interpreter {
             self.stack.push(result);
             return Ok(());
         }
+        let (left, right) = (left.into_deref(), right.into_deref());
 
         // Warn on uninitialized type object used as repeat count
         if let ValueView::Package(name) = right.view()

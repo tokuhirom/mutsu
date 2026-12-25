@@ -47,6 +47,14 @@ impl Interpreter {
         // A Seq operand is iterated, consuming it; a gather under the
         // triangle form streams its coroutine list (ADR-11678).
         let list_value = self.stack.pop().unwrap_or(Value::NIL);
+        // The container of a `$` variable, handed back by a closure or an
+        // `is rw` accessor, is one item as the variable is (#24116).
+        let item_operand = spec.item_operand || list_value.is_container_ref();
+        let list_value = if list_value.is_container_ref() {
+            Self::itemize_value(list_value.into_deref())
+        } else {
+            list_value
+        };
         // `[+] |@lazy`: the elements of a lazy list that ends.
         let list_value = self.reify_lazy_slip_tail(list_value)?;
         // A lazy-tailed Array is reduced as its lazy view (ADR-19760).
@@ -91,7 +99,7 @@ impl Interpreter {
             vec![derefed_operand]
         } else if let ValueView::LazyList(ll) = list_value.view() {
             self.force_lazy_list_vm(&ll)?
-        } else if !spec.item_operand
+        } else if !item_operand
             && matches!(list_value.view(), ValueView::Instance { .. })
             && let Some(items) = self.try_iterable_instance_items(&list_value)?
         {
