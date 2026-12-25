@@ -760,6 +760,13 @@ impl AttrMap {
         self.slots[slot].replace(value)
     }
 
+    /// Room for `n` more undeclared attributes, for a caller about to insert
+    /// that many.
+    // Cost: O(u + n), u = undeclared attributes.
+    pub fn reserve_undeclared(&mut self, n: usize) {
+        self.extra.reserve(n);
+    }
+
     #[inline]
     pub fn insert<K: AttrKey>(&mut self, key: K, value: Value) -> Option<Value> {
         let sym = key.into_symbol();

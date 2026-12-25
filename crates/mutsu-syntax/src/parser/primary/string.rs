@@ -8,6 +8,7 @@
 mod escapes;
 mod helpers;
 mod heredoc;
+mod heredoc_margin;
 mod interp_args;
 mod interp_code_call;
 mod interp_content;

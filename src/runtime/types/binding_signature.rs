@@ -539,6 +539,7 @@ impl Interpreter {
         // HyperSeq binds again later (roast S06-signature/passing-arrays.t).
         self.reify_hyper_stage(&value)?;
         if let Some(list) = crate::runtime::methods_hyper_seq_rows::hyper_seq_as_list(&value) {
+            crate::runtime::methods_hyper_seq_rows::note_hyper_read(&value, "cache")?;
             return Ok(list);
         }
         // A lazy sequence (`1, *+1 ... 4`) is cached as its List view, which
@@ -5335,7 +5336,7 @@ fn named_param_consumes_key(pd: &ParamDef, key: &str) -> bool {
             .iter()
             .any(|prefix| name.strip_prefix(prefix) == Some(key))
         || (pd.named
-            && ["*", "@", "%", "&"]
+            && ["*", "@", "%", "&", "@*", "%*", "&*"]
                 .iter()
                 .any(|prefix| name.strip_prefix(prefix) == Some(key)))
 }

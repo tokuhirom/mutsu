@@ -927,6 +927,7 @@ impl Interpreter {
                     // A block with its own parameters runs its compiled body
                     // as any closure call does (see the rw twin of this loop).
                     let bare = super::callback_containers::bare_chunk(slot.immutable_source || slot.range_source, &chunk);
+                    let kept = callable.clone();
                     let called = if !data.assumed_positional.is_empty()
                         || !data.assumed_named.is_empty()
                         || super::resolution_map_grep::block_keeps_outer_topic(&data)
@@ -935,6 +936,8 @@ impl Interpreter {
                     } else {
                         self.with_bare_call(bare, |vm| vm.call_sub_value(callable, chunk))
                     };
+                    let called =
+                        called.map(|v| super::callback_containers::kept_result(&kept, v));
                     // `next`/`last` in a signature-bearing block (a destructuring
                     // `-> (:$key, :$value) { next if ... }`) ends this item/the map,
                     // as in the inline loop below; `next VALUE` / `last VALUE`
@@ -1238,7 +1241,7 @@ impl Interpreter {
                     // parameter marks nothing, so it opens no scope (#19323).
                     let _readonly_guard = (!lean_readonly).then(|| {
                         let guard = crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(vm);
-                        vm.lexicals.mark_placeholder_params_readonly(&data.params);
+                        vm.lexicals.enter_loop_params(&data.params, &plan.param_syms);
                         set_loop_topic_readonly(vm, immutable_topic, topic_per_element);
                         guard
                     });
@@ -1373,6 +1376,7 @@ impl Interpreter {
                     i = end;
                     out.consumed = consumed_base + i;
                     let value = self.vm_call_on_value(func.clone(), chunk, None)?;
+                    let value = super::callback_containers::kept_result(&func, value);
                     let value = self.reify_finite_pipe_value(value)?;
                     push_map_value(&mut out.produced, value);
                 }
@@ -1393,6 +1397,7 @@ impl Interpreter {
                 } else {
                     self.call_sub_value(func.clone(), vec![item])?
                 };
+                let value = super::callback_containers::kept_result(&func, value);
                 let value = self.reify_finite_pipe_value(value)?;
                 push_map_value(&mut out.produced, value);
             }
@@ -1632,7 +1637,7 @@ impl Interpreter {
                     // permanently (see the sibling comment in the grep loop).
                     let _readonly_guard =
                         crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(vm);
-                    vm.lexicals.mark_placeholder_params_readonly(&data.params);
+                    vm.lexicals.enter_loop_params(&data.params, &plan.param_syms);
                     set_loop_topic_readonly(vm, immutable_topic, topic_per_element);
                     let mut param_seeds = Vec::new();
                     vm.param_seeds_from_env(&plan, &mut param_seeds);
@@ -1797,7 +1802,7 @@ impl FirstMatcher for InterpFirstMatcher<'_> {
             }
             self.0.first_predicate_verdict(&pred, item)
         } else {
-            self.0.try_smart_match(item, pattern)
+            self.0.try_match_element(item, pattern)
         }
     }
 }

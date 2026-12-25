@@ -165,6 +165,7 @@ fn record(site: u32, pkg: Symbol, epochs: Epochs, target: CallTarget, window_fre
 /// list (by identity) under the same packages. Only the planned shapes
 /// compare equal.
 // Cost: O(1).
+#[cfg(debug_assertions)]
 fn same_target(a: &CallTarget, b: &CallTarget) -> bool {
     use std::sync::Arc;
     match (a, b) {

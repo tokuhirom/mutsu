@@ -5,6 +5,7 @@ use crate::parser::parse_result::{PError, PResult, parse_char};
 pub fn parse_single_param(input: &str) -> PResult<'_, ParamDef> {
     let anon_states_before = crate::parser::stmt::simple::current_scope_anon_state_count();
     let (mut rest, mut p) = parse_single_param_inner(input)?;
+    reject_shape_in_parens(input, rest, &p)?;
     crate::parser::stmt::decl::warn_repeated_traits(p.traits.iter().map(String::as_str), input);
     super::helpers::forget_anonymous_param_state(anon_states_before, &p);
     // A capture parameter (`|`, `|c`) takes no default, but rakudo parses one
@@ -30,6 +31,37 @@ pub fn parse_single_param(input: &str) -> PResult<'_, ParamDef> {
     crate::parser::decl_doc::attach_param(input, rest, &p);
     p.spans = param_spans(input, rest, &p);
     Ok((rest, p))
+}
+
+/// `@($a)`, `$x($a)`: a parenthesis glued to the variable is no subsignature
+/// to rakudo, which reserves it as a shape.
+/// `p` was read from `input` up to `rest`.
+// Cost: O(n), n = length of the source of `p`; O(1) without a subsignature.
+pub fn reject_shape_in_parens(input: &str, rest: &str, p: &ParamDef) -> Result<(), PError> {
+    let text = &input[..input.len() - rest.len()];
+    if p.sub_signature.is_none() && p.outer_sub_signature.is_none() {
+        return Ok(());
+    }
+    let sigil = |at: usize| text[at..].starts_with(['$', '@', '%', '&']);
+    let glued = target_offset(text, p)
+        .filter(|&(at, len)| sigil(at) && text[at + len..].starts_with('('))
+        .map(|(at, len)| at + len)
+        .or_else(|| {
+            // An anonymous parameter: the sigil in front of the parenthesis.
+            let at = text.find('(')?;
+            let head = &text[..at];
+            head.ends_with(['$', '@', '%', '&']).then_some(at)
+        });
+    match glued {
+        Some(at) => Err(PError::fatal_at(
+            "X::Comp::AdHoc: Shape declaration with () is reserved;\n  \
+             please use whitespace if you meant a subsignature for unpacking,\n  \
+             or use the :() form if you meant to add signature info to the function's type"
+                .to_string(),
+            &input[at..],
+        )),
+        None => Ok(()),
+    }
 }
 
 /// Where the parameter `p`, read from `input` up to `rest`, was written: all

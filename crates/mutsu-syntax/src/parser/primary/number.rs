@@ -817,6 +817,14 @@ pub(super) fn generic_radix(input: &str) -> PResult<'_, Expr> {
     } else {
         (body, 10_u32, 0_i64)
     };
+    // A prefix says the radix of its digits, whatever `base` is: `:8<0xFF>`.
+    let (base, digits_body) = match digits_body.get(..2) {
+        Some("0b") => (2, &digits_body[2..]),
+        Some("0o") => (8, &digits_body[2..]),
+        Some("0d") => (10, &digits_body[2..]),
+        Some("0x") => (16, &digits_body[2..]),
+        _ => (base, digits_body),
+    };
     if !is_radix_body(digits_body) {
         return Err(malformed_radix_number());
     }
