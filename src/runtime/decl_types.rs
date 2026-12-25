@@ -512,6 +512,9 @@ pub(crate) enum DeferralEntry {
         /// every other MRO-tail candidate, whose wrap chain (if any) is only
         /// checked when advancement actually reaches it.
         wraps_spliced: bool,
+        /// Whether this `multi` joined the frame without a match against the
+        /// call's arguments (`method_defer_parent_multis.rs`).
+        unmatched: bool,
     },
     /// An auto-generated attribute accessor. It has no `MethodDef`, but a
     /// wrapped accessor is still a real callsame candidate after its wrapper

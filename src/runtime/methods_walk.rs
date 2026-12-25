@@ -10,7 +10,7 @@
 //! Supported options for now:
 //! - `:name<methodname>` — the method name (also accepted as the first
 //!   positional argument)
-//! - `:roles` — also include each composed role in BFS order
+//! - `:roles` — also include each composed role, in the order of `.^mro(:roles)`
 //! - `:super` — include parent classes (default)
 //! - `:method` / `:submethod` — currently both are looked up via the same
 //!   per-class method table; this is enough for what roast tests exercise.
@@ -491,7 +491,7 @@ impl Interpreter {
         let mut visited_roles: HashSet<String> = HashSet::new();
 
         // Walk classes in the requested order. For each class, add the class
-        // itself and (if `:roles`) BFS over its composed roles.
+        // itself and (if `:roles`) its composed roles.
         let class_chain: Vec<String> = self.walk_class_order(class_name, order);
 
         // Every class ends in the levels each value has, which a walk from the
@@ -518,33 +518,16 @@ impl Interpreter {
             if !want_roles {
                 continue;
             }
-            // BFS over composed roles for this class.
-            let initial: Vec<String> = self
+            // The roles of this class, in the order of `.^mro(:roles)`.
+            let composed: Vec<String> = self
                 .types.registry()
                 .class_composed_roles
                 .get(cn)
                 .cloned()
                 .unwrap_or_default();
-            let mut queue: std::collections::VecDeque<String> = initial.into_iter().collect();
-            while let Some(role_name) = queue.pop_front() {
-                let base = role_name
-                    .split_once('[')
-                    .map(|(b, _)| b.to_string())
-                    .unwrap_or(role_name.clone());
-                if !visited_roles.insert(base.clone()) {
-                    continue;
-                }
-                out.push((WalkKind::Role, base.clone()));
-                if let Some(parents) = self.types.registry().role_parents.get(&base) {
-                    for p in parents {
-                        let p_base = p
-                            .split_once('[')
-                            .map(|(b, _)| b.to_string())
-                            .unwrap_or(p.clone());
-                        if !visited_roles.contains(&p_base) {
-                            queue.push_back(p_base);
-                        }
-                    }
+            for role in self.merged_role_line(cn, &composed) {
+                if visited_roles.insert(role.clone()) {
+                    out.push((WalkKind::Role, role));
                 }
             }
         }

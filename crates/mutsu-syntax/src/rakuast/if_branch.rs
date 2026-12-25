@@ -283,7 +283,12 @@ fn expand_else_binding(source_binding: &str, else_clause: ElseClause) -> Vec<Stm
     if param_defs.is_empty() {
         return else_clause.body;
     }
-    if param_defs.len() == 1 && is_simple_if_binding(&param_defs[0]) {
+    // An `@` or `%` parameter refuses a value that is not one, which the
+    // signature binder checks.
+    if param_defs.len() == 1
+        && is_simple_if_binding(&param_defs[0])
+        && !param_defs[0].name.starts_with(['@', '%'])
+    {
         if param_defs[0].name.trim_start_matches('$') == "_" && !param_defs[0].sigilless {
             // `else -> $_ { }` topicalizes through `given` for the same reason
             // as the then-branch form — see `lower_if_clause_binding`.
@@ -387,15 +392,17 @@ fn expand_unless_clause(
     // the *else* branch of an un-negated `if`, which is exactly the machinery
     // `if COND { } else -> $x { }` already uses to hand the else clause the
     // condition value — rather than negating the condition and binding that.
-    if let Some(params) = binding_params {
+    // A block that reads `@_` takes the same value.
+    if binding_params.is_some() || crate::ast::implicit_args::auto_signature_uses(&body).0 {
         let clauses = vec![IfChainClause {
             cond,
-            then_branch: Vec::new(),
+            // The value of an `unless` that does not run its block.
+            then_branch: vec![Stmt::Expr(Expr::BareWord("Empty".to_string()))],
             binding_var: None,
             with_kind: None,
         }];
         let else_clause = ElseClause {
-            binding_params: Some(params),
+            binding_params,
             body,
         };
         return lower_if_chain(clauses, Some(else_clause));
