@@ -30,7 +30,7 @@ impl Interpreter {
         ip: &mut usize,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
-        let cache_key = format!("BEGIN#{site_id}");
+        let cache_key = crate::runtime::once_store::OnceKey::Begin(site_id);
         let store = std::sync::Arc::clone(self.control.once_store());
         // A precompiled module's own BEGIN may be replayed from its log, or
         // recorded into it (ADR-18012 S1, `runtime::begin_replay`).
@@ -42,8 +42,8 @@ impl Interpreter {
                 inputs,
             } if self.begin_inputs_match(&inputs) => {
                 crate::runtime::begin_replay::trace(&format!("replayed BEGIN {site_id}"));
-                if let crate::runtime::once_store::OnceClaim::Claimed = store.claim(&cache_key) {
-                    store.fulfill(&cache_key, value.clone());
+                if let crate::runtime::once_store::OnceClaim::Claimed = store.claim(cache_key) {
+                    store.fulfill(cache_key, value.clone());
                 }
                 self.bind_replayed_locals(code, locals);
                 self.stack.push(value);
@@ -58,7 +58,7 @@ impl Interpreter {
             crate::runtime::begin_replay::SiteAction::Record => recording_wanted = true,
             crate::runtime::begin_replay::SiteAction::Run => {}
         }
-        match store.claim(&cache_key) {
+        match store.claim(cache_key) {
             crate::runtime::once_store::OnceClaim::Cached(value) => {
                 if recording_wanted {
                     crate::runtime::begin_replay::note_site_missed(site_id);
@@ -93,13 +93,13 @@ impl Interpreter {
                         if let Some(recording) = recording {
                             self.finish_begin_recording(recording, site_id, &value);
                         }
-                        store.fulfill(&cache_key, value.clone());
+                        store.fulfill(cache_key, value.clone());
                         self.stack.push(value);
                         *ip = end;
                         Ok(())
                     }
                     Err(e) => {
-                        store.abandon(&cache_key);
+                        store.abandon(cache_key);
                         Err(e)
                     }
                 }
@@ -121,7 +121,7 @@ impl Interpreter {
         let store = std::sync::Arc::clone(self.control.once_store());
         // Claim the site: get the cached result, or take ownership to run the body
         // (blocking until a peer thread that owns the claim publishes its result).
-        match store.claim(&cache_key) {
+        match store.claim(cache_key) {
             crate::runtime::once_store::OnceClaim::Cached(value) => {
                 self.stack.push(value);
                 *ip = body_end as usize;
@@ -138,7 +138,7 @@ impl Interpreter {
                         } else {
                             Value::NIL
                         };
-                        store.fulfill(&cache_key, value.clone());
+                        store.fulfill(cache_key, value.clone());
                         self.stack.push(value);
                         *ip = end;
                         Ok(())
@@ -146,7 +146,7 @@ impl Interpreter {
                     Err(e) => {
                         // The body threw: release the claim so a retry or a waiting
                         // peer can run it, then propagate the error.
-                        store.abandon(&cache_key);
+                        store.abandon(cache_key);
                         Err(e)
                     }
                 }

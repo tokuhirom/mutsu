@@ -45,7 +45,13 @@ impl PartialEq for Value {
                     excl_start: es2,
                     excl_end: ee2,
                 },
-            ) => es1 == es2 && ee1 == ee2 && s1 == s2 && e1 == e2,
+            ) => {
+                es1 == es2
+                    && ee1 == ee2
+                    && s1 == s2
+                    && e1 == e2
+                    && self.range_written_ends() == other.range_written_ends()
+            }
             (ValueView::Array(a, ..), ValueView::Array(b, ..)) => *a == *b,
             // Two buffers are equal when their bytes and their element type
             // are: a `Blob[int8]` and a `Blob[uint8]` over the same bytes read

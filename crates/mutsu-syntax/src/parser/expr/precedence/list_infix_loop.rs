@@ -95,7 +95,7 @@ fn parse_list_infix_loop_impl<'a>(
             && let Some(new_rest) = super::custom_infix::try_custom_infix_word(
                 r,
                 left,
-                i32::MIN,
+                crate::parser::stmt::simple::PREC_LOOSEST_WORD,
                 crate::parser::stmt::simple::PREC_COMMA,
                 &|s| operand.parse_single(s),
             )?
@@ -660,7 +660,7 @@ fn parse_list_infix_loop_impl<'a>(
             && let Some(new_rest) = super::custom_infix::try_custom_infix_word(
                 r,
                 left,
-                i32::MIN,
+                crate::parser::stmt::simple::PREC_LOOSEST_WORD,
                 // Up to the comma level: an operator declared `is equiv<,>`
                 // has no tighter layer to land in.
                 crate::parser::stmt::simple::PREC_COMMA,

@@ -16,10 +16,12 @@ impl Interpreter {
         }
     }
 
-    pub(super) fn run_react_close_callbacks(&mut self, react_subs: &[ReactSubscription]) {
+    /// Run the close callbacks that have not run yet.
+    // Cost: O(s + c) plus the callbacks, s = subscriptions, c = callbacks.
+    pub(super) fn run_react_close_callbacks(&mut self, react_subs: &mut [ReactSubscription]) {
         for sub in react_subs {
-            for callback in &sub.close_callbacks {
-                let _ = self.call_react_callback(&callback.clone(), Vec::new());
+            for callback in std::mem::take(&mut sub.close_callbacks) {
+                let _ = self.call_react_callback(&callback, Vec::new());
             }
         }
     }

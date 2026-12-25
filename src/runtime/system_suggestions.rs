@@ -31,7 +31,8 @@ fn core_scope_names() -> &'static [String] {
         let routines = crate::runtime::setting_routine_names::core_routine_names()
             .iter()
             .map(|name| format!("&{name}"));
-        let types = ["Mu", "Any"]
+        // The classes of `$*DISTRO` and its kin, which the catalog leaves out.
+        let types = ["Mu", "Any", "Distro", "Kernel", "VM", "Raku", "Compiler"]
             .into_iter()
             .chain(crate::builtin_types::catalog::all_builtin_type_names())
             .chain(CORE_TYPE_NAMES.iter().copied())
@@ -101,16 +102,21 @@ fn suggest_routines<'a>(name: &str, walk: impl IntoIterator<Item = &'a str>) -> 
 impl Interpreter {
     /// rakudo's `suggest-lexicals` for an undeclared variable `symbol`
     /// (sigiled, e.g. `$Foo`): every name in scope is a candidate, the
-    /// declared variables first, then the setting's routines (`&print`) and
-    /// types (`Int`). A differing sigil costs half an edit, so `$barf` finds
+    /// declared variables first, then the program's `types`, then the
+    /// setting's routines (`&print`) and types (`Int`). A differing sigil costs half an edit, so `$barf` finds
     /// `@barf` (#20056).
     // Cost: O(min(d + b, 1000) * l * m), d = declared names, b = setting names.
-    pub(in crate::runtime) fn suggest_declared_vars(symbol: &str, declared: &HashSet<String>) -> Vec<String> {
+    pub(in crate::runtime) fn suggest_declared_vars(
+        symbol: &str,
+        declared: &HashSet<String>,
+        types: &[String],
+    ) -> Vec<String> {
         // The declarations in a stable order: the set's own order is random.
         let mut vars: Vec<String> = declared.iter().map(|name| sigiled(name)).collect();
         vars.sort();
         let candidates = vars
             .iter()
+            .chain(types)
             .map(String::as_str)
             .chain(core_scope_names().iter().map(String::as_str));
         rakudo_suggest::suggest(symbol, candidates)

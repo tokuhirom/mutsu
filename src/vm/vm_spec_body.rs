@@ -35,7 +35,8 @@ use super::vm_spec_body_loop::{
     loop_param_local_ok, while_shape, while_test,
 };
 use super::vm_spec_body_nested::{
-    SpecTopic, lone_list_element, nested_op, steps_stay_in_type, sunk_step, topic_region,
+    SpecTopic, destructure, destructure_temp, item_of_container, lone_list_element, native_arith,
+    nested_op, steps_stay_in_type, sunk_step, topic_region,
 };
 pub(crate) use super::vm_spec_body_shape::SpecReturn;
 pub(super) use super::vm_spec_body_shape::kind_fixes_type_check;
@@ -105,6 +106,8 @@ impl SpecBody {
         let mut loops: Vec<SpecLoop> = Vec::new();
         // The loop whose body is being compiled, and its end.
         let mut open_loop: Option<(usize, usize)> = None;
+        // The loops around it, each with its first body op.
+        let mut outer_loops: Vec<((usize, usize), Option<usize>)> = Vec::new();
         // The loops' parameters, which are readonly: a store into one is the
         // frame's to refuse.
         let mut loop_params: Vec<u32> = Vec::new();
@@ -149,12 +152,14 @@ impl SpecBody {
             }
             // The end of a loop with no `RestoreForParam`: its `ForNext`, then
             // the op after the loop.
-            if let Some((l, end)) = open_loop
+            while let Some((l, end)) = open_loop
                 && end == i
                 && !loops.get(l)?.restore
             {
-                open_loop = None;
-                *in_loop = None;
+                (open_loop, *in_loop) = match outer_loops.pop() {
+                    Some((outer, at)) => (Some(outer), at),
+                    None => (None, None),
+                };
                 let next = close_loop(&mut loops, l, (depth, ops.len()))?;
                 ops.push(next);
                 src_ip.push(at);
@@ -296,6 +301,18 @@ impl SpecBody {
                     }
                     continue;
                 }
+                // The list of `my ($a, $b) = f()` is read once, by the
+                // `Destructure` that stores the variables.
+                OpCode::SetVarDynamic { .. } if destructure_temp(body, i).is_some() => {
+                    i += 1;
+                    continue;
+                }
+                OpCode::ListAssignRhs
+                    if let Some((s, w)) = destructure(body, i, (&declared, &typed)) =>
+                {
+                    width = w;
+                    s
+                }
                 // The same `my %h` or `my @x` in another branch, which shares
                 // its slot.
                 OpCode::SetVarDynamic { .. }
@@ -428,6 +445,7 @@ impl SpecBody {
                         first: u16::try_from(ops.len() + 1).ok()?,
                         next: 0,
                         source,
+                        outer: None,
                     });
                     open_loop = Some((l, end));
                     *in_loop = Some(i);
@@ -442,8 +460,8 @@ impl SpecBody {
                         takes,
                     }
                 }
-                OpCode::WhileLoop { .. }
-                    if open_loop.is_none()
+                OpCode::WhileLoop { .. } | OpCode::CStyleLoop { .. }
+                    if (open_loop.is_none() || !in_given)
                         && !skip.contains(&i)
                         && loops.len() < MAX_SPEC_LOOPS
                         && let Some((cond_end, end)) = while_shape(body, i)
@@ -460,8 +478,14 @@ impl SpecBody {
                         first: u16::try_from(ops.len() + 1).ok()?,
                         next: 0,
                         source: LoopSource::While { cond_end },
+                        outer: match open_loop {
+                            Some((o, _)) => Some(u8::try_from(o).ok()?),
+                            None => None,
+                        },
                     });
-                    open_loop = Some((l, end));
+                    if let Some(outer) = open_loop.replace((l, end)) {
+                        outer_loops.push((outer, *in_loop));
+                    }
                     *in_loop = Some(i);
                     SOp::WhileStart(u8::try_from(l).ok()?)
                 }
@@ -595,6 +619,7 @@ impl SpecBody {
                     accessors += 1;
                     SOp::Accessor(body.const_sym(*name_idx), accessors - 1, at)
                 }
+                OpCode::CallMethodMut { .. } if item_of_container(body, i) => SOp::ItemOf,
                 // The same on a variable (`$!right.rank` in the method's own
                 // code): a generated accessor writes nothing back.
                 OpCode::CallMethodMut {
@@ -791,6 +816,11 @@ impl SpecBody {
                 OpCode::Add => SOp::Arith(b'+'),
                 OpCode::Sub => SOp::Arith(b'-'),
                 OpCode::Mul => SOp::Arith(b'*'),
+                // Of `my int`s: it wraps where this one stops.
+                OpCode::NativeIntArithmetic {
+                    op: nop,
+                    unsigned: false,
+                } if let Some(sym) = native_arith(*nop) => SOp::Arith(sym),
                 OpCode::Div => SOp::Divide(DivOp::Div),
                 OpCode::IntDiv => SOp::Divide(DivOp::IntDiv),
                 OpCode::Pow => SOp::Divide(DivOp::Pow),
@@ -820,6 +850,13 @@ impl SpecBody {
                     SOp::ReplaceBelow(u8::try_from(*n).ok()?)
                 }
                 OpCode::Not => SOp::Not,
+                OpCode::Concat => SOp::Concat,
+                OpCode::GetHashVar(name_idx)
+                    if let Some(read) =
+                        super::vm_spec_free::hash_var_read(body, *name_idx, &target) =>
+                {
+                    read
+                }
                 OpCode::BoolCoerce => SOp::Truthy,
                 OpCode::Dup => SOp::Dup,
                 OpCode::Pop => SOp::Pop,
@@ -994,6 +1031,7 @@ impl SpecBody {
         super::vm_spec_body_finish::fuse_attr_index(&mut ops);
         let has_calls = ops_have_calls(&ops);
         let asks_names = super::vm_spec_body_finish::ops_ask_names(&ops);
+        let reads_package = ops.iter().any(|s| matches!(s, SOp::HashVar(_)));
         let rets = ops.iter().filter(|s| matches!(s, SOp::Ret)).count();
         let returns_self = jumps.is_empty()
             && match ops.as_slice() {
@@ -1036,6 +1074,7 @@ impl SpecBody {
             src_ip: src_ip.into_boxed_slice(),
             has_calls,
             asks_names,
+            reads_package,
             accessor_calls: AtomicBool::new(false),
             attr_code_memo: AtomicU64::new(0),
             #[cfg(feature = "jit")]

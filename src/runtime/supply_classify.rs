@@ -89,56 +89,62 @@ impl Interpreter {
             ));
         }
 
-        if squish {
-            let source_values = self.supply_get_values(attributes)?;
-            let squished = self.dispatch_squish(Value::array(source_values), args)?;
-            let items = match squished.view() {
-                ValueView::Array(items, ..) => items.to_vec(),
-                // With a callback the Seq squishes as it is read.
-                ValueView::Seq(items) => self.reify_seq_body(&items)?,
-                _ => vec![squished.clone()],
-            };
-            return Ok(self.make_supply_from_values(items, attributes));
-        }
-
         // For non-supplier or non-expires case, filter values directly
         let mut seen_keys: Vec<Value> = Vec::new();
         let mut unique_items: Vec<Value> = Vec::new();
+        let mut quit = None;
         for item in values {
-            let key = if let Some(ref func) = as_fn {
-                self.call_supply_callback(func.clone(), vec![item.clone()])?
-            } else {
-                item.clone()
-            };
-
-            let mut duplicate = false;
-            for seen in &seen_keys {
-                let is_same = if let Some(ref func) = with_fn {
-                    self.call_supply_callback(func.clone(), vec![seen.clone(), key.clone()])?
-                        .truthy()
-                } else {
-                    values_identical(seen, &key)
+            let checked = self.with_catch_marker(|this| {
+                let key = match &as_fn {
+                    Some(func) => this.call_supply_callback(func.clone(), vec![item.clone()])?,
+                    None => item.clone(),
                 };
-                if is_same {
-                    duplicate = true;
+                for seen in &seen_keys {
+                    let is_same = match &with_fn {
+                        Some(func) => this
+                            .call_supply_callback(func.clone(), vec![seen.clone(), key.clone()])?
+                            .truthy(),
+                        None => values_identical(seen, &key),
+                    };
+                    if is_same {
+                        return Ok((key, true));
+                    }
+                }
+                Ok((key, false))
+            });
+            match checked {
+                Ok((key, repeated)) => {
+                    // `squish` compares each value with the one right before
+                    // it, `unique` with every one kept.
+                    if squish {
+                        seen_keys.clear();
+                    }
+                    if squish || !repeated {
+                        seen_keys.push(key);
+                    }
+                    if !repeated {
+                        unique_items.push(item);
+                    }
+                }
+                Err(err) => {
+                    quit = Some(super::methods_supply_dispatch::supply_stage_quit_reason(err)?);
                     break;
                 }
             }
-
-            if !duplicate {
-                seen_keys.push(key);
-                unique_items.push(item);
-            }
         }
 
-        let mut new_attrs = HashMap::new();
-        new_attrs.insert("values".to_string(), Value::array(unique_items));
-        new_attrs.insert("taps".to_string(), Value::array(Vec::new()));
-        new_attrs.insert(
-            "live".to_string(),
-            attributes.get("live").cloned().unwrap_or(Value::FALSE),
+        let throws = quit.is_some() && !squish;
+        let supply = super::methods_supply_dispatch::static_supply_from_stage(
+            unique_items,
+            attributes,
+            quit,
         );
-        Ok(Value::make_instance(crate::sym!("Supply"), new_attrs))
+        // Rakudo's `unique` is a `supply` block, so its quit throws under a tap
+        // without a handler; the quit of any other static stage does not.
+        if throws && let ValueView::Instance { attributes, .. } = supply.view() {
+            attributes.insert("quit_throws".to_string(), Value::TRUE);
+        }
+        Ok(supply)
     }
 
     /// Supply.classify(mapper) — returns a Supply that emits Pair(key, Supply) for each

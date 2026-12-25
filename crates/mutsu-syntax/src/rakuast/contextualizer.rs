@@ -20,6 +20,7 @@ use super::lower::{lower_expr, named_child_or_positional, unsupported};
 use super::view::{node_field, statement_expression, view_expr};
 use super::{RakuAstClass, RakuAstNode};
 use crate::ast::parse_failure::ParseFailure;
+use crate::ast::spelled::Spelling;
 use crate::ast::{ContextKind, Expr, Stmt};
 use crate::scope::NameScope;
 
@@ -48,6 +49,20 @@ pub(super) fn view_node(
             fields: vec![node_field(None, view_expr(names, inner)?)],
         });
     }
+    // `@(1; 2)`: a sequence of statements.
+    if let Expr::DoBlock {
+        body,
+        label: None,
+        origin: crate::ast::DoBlockOrigin::Desugar,
+    } = inner
+    {
+        let sequence = view_sequence(names, body)?;
+        return Ok(RakuAstNode {
+            origin: Default::default(),
+            class: class_of(kind),
+            fields: vec![node_field(None, sequence)],
+        });
+    }
     // `$@(...)` / `$%(...)`: the inner contextualizer is the child itself;
     // otherwise the child is a `StatementSequence` of the parenthesized contents.
     let contents = match inner {
@@ -59,7 +74,21 @@ pub(super) fn view_node(
         },
         other => other,
     };
+    // `$(;)`: the statements it holds are empty ones.
+    let empties = match contents {
+        Expr::Spelled(spelled) => match spelled.spelling {
+            Spelling::OnlyEmptyStatements(count) => Some(count),
+            _ => None,
+        },
+        _ => None,
+    };
     let target = match contents {
+        Expr::Spelled(_) if empties.is_some() => RakuAstNode {
+            fields: (0..empties.unwrap_or(0))
+                .map(|_| node_field(None, super::spelled_nodes::statement_empty()))
+                .collect(),
+            ..sequence(None)
+        },
         Expr::Contextualizer { .. } if matches!(inner, Expr::Contextualizer { .. }) => {
             view_expr(names, contents)?
         }
@@ -119,21 +148,33 @@ pub(super) fn view_statements(
     names: &NameScope,
     stmts: &[Stmt],
 ) -> Result<RakuAstNode, ParseFailure> {
+    Ok(RakuAstNode {
+        origin: Default::default(),
+        class: RakuAstClass::ContextualizerItem,
+        fields: vec![node_field(None, view_sequence(names, stmts)?)],
+    })
+}
+
+/// The `StatementSequence` of `stmts`.
+// Cost: O(n), n = nodes of the statements.
+fn view_sequence(names: &NameScope, stmts: &[Stmt]) -> Result<RakuAstNode, ParseFailure> {
     let fields = super::view::block_statements(names, stmts)?
         .into_iter()
         .map(|statement| node_field(None, statement))
         .collect();
     Ok(RakuAstNode {
         origin: Default::default(),
-        class: RakuAstClass::ContextualizerItem,
-        fields: vec![node_field(
-            None,
-            RakuAstNode {
-                origin: Default::default(),
-                class: RakuAstClass::StatementSequence,
-                fields,
-            },
-        )],
+        class: RakuAstClass::StatementSequence,
+        fields,
+    })
+}
+
+/// Whether every statement of a sequence is a `Statement::Empty`.
+// Cost: O(n), n = statements.
+fn only_empty(fields: &[super::RakuAstField]) -> bool {
+    fields.iter().all(|field| {
+        super::lower::child_node(&field.value)
+            .is_ok_and(|child| child.class == RakuAstClass::StatementEmpty)
     })
 }
 
@@ -196,7 +237,7 @@ pub(super) fn lower(
         }
         RakuAstClass::StatementSequence => match target.fields.as_slice() {
             [] => Expr::Grouped(Box::new(Expr::ArrayLiteral(Vec::new()))),
-            [_] => {
+            [_] if !only_empty(&target.fields) => {
                 let statement = named_child_or_positional(target)?;
                 if statement.class != RakuAstClass::StatementExpression {
                     return Err(unsupported(node));
@@ -204,13 +245,16 @@ pub(super) fn lower(
                 let expression = super::lower::named_child(statement, "expression")?;
                 Expr::Grouped(Box::new(lower_expr(names, expression)?))
             }
+            // `$(;)`: no statement that runs.
+            fields if only_empty(fields) => Expr::Grouped(Box::new(Expr::ArrayLiteral(Vec::new()))),
             // `$(a; b)`: several statements.
-            _ if kind == ContextKind::Item => {
-                return Ok(crate::parser::item_statements_expr(
-                    super::lower::lower_statement_sequence(names, target)?,
-                ));
+            _ => {
+                let stmts = super::lower::lower_statement_sequence(names, target)?;
+                if kind == ContextKind::Item {
+                    return Ok(crate::parser::item_statements_expr(stmts));
+                }
+                Expr::desugar_block(stmts)
             }
-            _ => return Err(unsupported(node)),
         },
         // `@$s` / `@.m(...)`: the parser's sugared `.list` call, converted by
         // [`view_list_call`], holds the term itself rather than a

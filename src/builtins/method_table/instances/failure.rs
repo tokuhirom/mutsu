@@ -251,6 +251,12 @@ fn mess_text(target: &Value) -> String {
     format!("{handled}{}\n{backtrace}", message(target))
 }
 
+/// The `.Str` of a handled Failure, `None` for any other value.
+// Cost: O(1) for any other value; else as `mess_text`.
+pub(crate) fn handled_text(value: &Value) -> Option<Value> {
+    (is_failure(value) && value.is_failure_handled()).then(|| Value::str(mess_text(value)))
+}
+
 /// `Failure.Capture`: a handled Failure (or the type object) cannot be
 /// captured, and says so naming its `.gist` -- the `.mess`; an unhandled one
 /// throws its exception.

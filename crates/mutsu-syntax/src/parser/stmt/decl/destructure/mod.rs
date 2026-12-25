@@ -98,7 +98,9 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
                 break;
             };
             let (inner, _) = ws(inner)?;
+            let argument = inner;
             let (inner, default_expr) = expression(inner)?;
+            let default_expr = super::default_trait::value_at_parse(argument, default_expr)?;
             let (inner, _) = ws(inner)?;
             let inner = inner
                 .strip_prefix(')')

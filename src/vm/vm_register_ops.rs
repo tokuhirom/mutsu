@@ -886,11 +886,17 @@ impl Interpreter {
             // A variable the body only writes (`method inc { ++$x }`) is
             // captured like one it reads.
             let mut capture_syms = method_code.free_var_syms.clone();
+            // So is one a string the body `EVAL`s may name, unless the body
+            // declares that name itself.
+            let named_by_string = method_code
+                .eval_reachable_syms()
+                .filter(|sym| !sym.with_str(|name| method_code.locals.iter().any(|l| l == name)));
             for sym in method_code
                 .free_var_writes
                 .iter()
                 .copied()
                 .chain(signature_reads)
+                .chain(named_by_string)
             {
                 if !capture_syms.contains(&sym) {
                     capture_syms.push(sym);
@@ -2504,12 +2510,15 @@ pub(crate) fn capture_keeps(
 /// The outer lexicals a method signature's declaration-time expressions
 /// (defaults, `where` constraints) read. Most signatures have none, and then
 /// no compiler is built: a kept lexical class re-captures its methods on every
-/// entry of its declaring routine (#17639).
+/// entry of its declaring routine (#17639). What an `EVAL` in one of them may
+/// name counts as read.
 // Cost: O(p) for a signature without such expressions; otherwise a compile of
 // each of them.
 fn decl_time_signature_reads(param_defs: &[crate::ast::ParamDef]) -> Vec<Symbol> {
     if !crate::compiler::Compiler::has_decl_time_param_exprs(param_defs) {
         return Vec::new();
     }
-    crate::compiler::Compiler::new().decl_time_param_free_var_syms(param_defs)
+    let mut reads = crate::compiler::Compiler::new().decl_time_param_free_var_syms(param_defs);
+    reads.extend(crate::compiler::Compiler::param_chunk_eval_syms(param_defs));
+    reads
 }

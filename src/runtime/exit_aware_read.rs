@@ -151,6 +151,55 @@ pub(crate) fn slurp_pipe<R: Read + PollFd>(reader: R) -> Result<Vec<u8>, Runtime
     }
 }
 
+/// Read a child's two output pipes to their ends, both at once: a child that
+/// has filled one pipe does not go on, or close the other, until somebody
+/// reads it (#24040).
+// Cost: O(b), b = bytes read, plus a thread when there are two pipes.
+pub(crate) fn slurp_pipes<O, E>(out: Option<O>, err: Option<E>) -> Result<PipeContents, RuntimeError>
+where
+    O: Read + PollFd,
+    E: Read + PollFd + Send + 'static,
+{
+    let (out, mut err) = match (out, err) {
+        (Some(out), Some(err)) => (out, err),
+        (out, err) => {
+            return Ok((
+                out.map(slurp_pipe).transpose()?,
+                err.map(slurp_pipe).transpose()?,
+            ));
+        }
+    };
+    let (send, receive) = std::sync::mpsc::channel();
+    // Not joined: when a worker's `exit` is adopted, this read is given up and
+    // the thread ends with the pipe.
+    std::thread::Builder::new()
+        .name("mutsu-stderr".to_string())
+        .spawn(move || {
+            let mut bytes = Vec::new();
+            // A read error ends the content early, as in `slurp_pipe`.
+            let _ = err.read_to_end(&mut bytes);
+            let _ = send.send(bytes);
+        })
+        .map_err(|e| RuntimeError::new(format!("Failed to read a process's output: {e}")))?;
+    let out = slurp_pipe(out)?;
+    loop {
+        match receive.recv_timeout(crate::exit_handover::POLL) {
+            Ok(err) => return Ok((Some(out), Some(err))),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                return Ok((Some(out), Some(Vec::new())));
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                if crate::exit_handover::is_adopter_thread() && crate::exit_handover::requested() {
+                    return Err(RuntimeError::exit_handover_pending());
+                }
+            }
+        }
+    }
+}
+
+/// What a child wrote to its captured stdout and stderr.
+pub(crate) type PipeContents = (Option<Vec<u8>>, Option<Vec<u8>>);
+
 /// Whether std's stdin buffer is known to be empty, so the next read goes to
 /// fd 0. Written only while the stdin lock is held, by [`StdinReader`]; every
 /// runtime read of standard input goes through it.

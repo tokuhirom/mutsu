@@ -10,6 +10,7 @@ mod supply_preserving_derive;
 mod supply_live_recipe;
 mod supply_quit_drive;
 pub(crate) mod supply_tap_stream;
+pub(crate) mod supply_setup_queue;
 pub(crate) mod supply_whenever_prebuffer;
 pub(crate) use supply_emit_frame::EmitFrame;
 mod supply_promise;

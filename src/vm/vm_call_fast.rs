@@ -538,6 +538,7 @@ impl Interpreter {
                 None => Ok(explicit_return.unwrap_or(ret_val)),
                 Some(resolved) => self.finish_fast_return(
                     cf,
+                    fn_name_sym,
                     &resolved,
                     explicit_return.map(|v| (v, explicit_origin)),
                     ret_val,

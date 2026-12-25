@@ -438,51 +438,6 @@ impl Interpreter {
         }
         Ok(false)
     }
-
-    /// Run a Supply.start block in a background thread.
-    /// Immediately emits a live inner Supply to the output supplier's taps,
-    /// then spawns a thread that runs the block. When the block completes,
-    /// the result is emitted into the inner Supply.
-    pub(crate) fn run_start_call_in_thread(
-        &mut self,
-        callable: Value,
-        value: Value,
-        output_supplier_id: u64,
-    ) {
-        // Create a live inner Supply immediately
-        let inner_supplier_id = next_supplier_id();
-        let mut inner_attrs = HashMap::new();
-        inner_attrs.insert("values".to_string(), Value::array(Vec::new()));
-        inner_attrs.insert("taps".to_string(), Value::array(Vec::new()));
-        inner_attrs.insert(
-            "supplier_id".to_string(),
-            Value::int(inner_supplier_id as i64),
-        );
-        inner_attrs.insert("live".to_string(), Value::TRUE);
-        let supply_val = Value::make_instance(crate::sym!("Supply"), inner_attrs);
-
-        // Emit the inner Supply to the output supplier synchronously
-        supplier_emit(output_supplier_id, supply_val.clone());
-        let out_actions = supplier_emit_callbacks(output_supplier_id, &supply_val);
-        let _ = self.drive_supplier_emit_actions(output_supplier_id, out_actions);
-
-        // Run the block asynchronously. Pooled (ADR-0020 slice 3): fires per
-        // emitted value — the hottest supply spawner, warm reuse pays here.
-        self.cue_on_worker(move |mut thread_interp| {
-            let result_val = thread_interp
-                .call_supply_callback(callable, vec![value])
-                .unwrap_or(Value::NIL);
-            // Emit the result into the inner Supply
-            supplier_emit(inner_supplier_id, result_val.clone());
-            let inner_actions = supplier_emit_callbacks(inner_supplier_id, &result_val);
-            let _ = thread_interp.drive_supplier_emit_actions(inner_supplier_id, inner_actions);
-            // Mark the inner supply as done
-            supplier_done(inner_supplier_id);
-            for done_cb in take_supplier_done_callbacks(inner_supplier_id) {
-                let _ = thread_interp.invoke_done_callback(done_cb);
-            }
-        });
-    }
 }
 
 /// Emit the value `stable` holds into `out_sid` once its window ended.

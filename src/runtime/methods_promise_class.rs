@@ -2,7 +2,7 @@ use super::*;
 use crate::symbol::Symbol;
 
 impl Interpreter {
-    /// `Promise.start(&code, :$scheduler)`: a promise kept with the block's
+    /// `Promise.start(&code, :&catch, :$scheduler)`: a promise kept with the block's
     /// result, run on the scheduler.
     pub(crate) fn promise_class_start(
         &mut self,
@@ -20,7 +20,8 @@ impl Interpreter {
             return Some(Err(e));
         }
         let scheduler = self.promise_scheduler_binding(crate::runtime::call_helpers::named_value(args, "scheduler"));
-        Some(self.start_callable_promise(block, Symbol::intern(&cls), scheduler))
+        let catch = crate::runtime::call_helpers::named_value(args, "catch");
+        Some(self.start_callable_promise(block, Symbol::intern(&cls), scheduler, catch))
     }
 
 

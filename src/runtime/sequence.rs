@@ -366,6 +366,15 @@ impl Interpreter {
             return Ok(result);
         }
 
+        // Without an end the last two objects give the direction.
+        if generator.is_none()
+            && extra_rhs.is_empty()
+            && endpoint_kind.is_none()
+            && let Some(result) = self.eval_endless_object_sequence(&seeds)?
+        {
+            return Ok(result);
+        }
+
         // Pairs without an end fail in the same way.
         if generator.is_none()
             && extra_rhs.is_empty()

@@ -22,15 +22,28 @@ impl Compiler {
         self.fatalize_calls || self.fatal_pragma_active
     }
 
-    /// Whether a scope's own statements hold `use fatal`. The pragma covers
+    /// What a scope's own `use fatal` and `no fatal` leave in force, or `None`
+    /// for a scope with neither. The pragma covers
     /// its whole enclosing block, the statements before it included: rakudo
-    /// fatalizes `sub s { my $f = mk(); use fatal; 7 }`'s `mk()` (#19910).
-    /// A nested block's `use fatal` is that block's.
+    /// fatalizes `sub s { my $f = mk(); use fatal; 7 }`'s `mk()` (#19910). The
+    /// last of several `use fatal` and `no fatal` decides for the scope, and a
+    /// nested block's pragma is that block's.
     // Cost: O(s), s = the scope's top-level statements.
-    pub(super) fn scope_declares_use_fatal(stmts: &[Stmt]) -> bool {
-        stmts
-            .iter()
-            .any(|s| matches!(s, Stmt::Use { module, .. } if module == "fatal"))
+    pub(super) fn own_fatal_pragma(stmts: &[Stmt]) -> Option<bool> {
+        stmts.iter().rev().find_map(|s| match s {
+            Stmt::Use { module, .. } if module == "fatal" => Some(true),
+            Stmt::No { module, .. } if module == "fatal" => Some(false),
+            _ => None,
+        })
+    }
+
+    /// Start the body of a unit, routine, closure or package: its own
+    /// `use fatal` covers all of it.
+    // Cost: O(s), s = the body's top-level statements.
+    pub(super) fn enter_fatal_scope(&mut self, stmts: &[Stmt]) {
+        let own = Self::own_fatal_pragma(stmts);
+        self.fatalize_calls |= own == Some(true);
+        self.fatal_pragma_cancelled = own == Some(false);
     }
 
     /// Compile in a fatal scope: a carrier recompiling a closure body that
@@ -96,32 +109,55 @@ impl Compiler {
     }
 
     /// `fail` in a routine, a closure or a `try` block of a fatal scope is
-    /// `die`: rakudo renames the call while it fatalizes the others (#23524).
+    /// `die`: rakudo renames the call while it fatalizes the others (#23524),
+    /// a call of the program's own `fail` too (#23957).
     // Cost: O(1).
     pub(super) fn fatal_call_name(&self, name: Symbol) -> Symbol {
-        if self.fatalize_calls
-            && name == crate::sym!("fail")
-            && !self.user_listop_shadows.contains("fail")
-            && !self.amp_binding_in_active_scope("fail")
-        {
+        if self.fatalize_calls && name == crate::sym!("fail") {
             crate::sym!("die")
         } else {
             name
         }
     }
 
+    /// The call of the program's own `die` that a renamed `fail` makes, or
+    /// `None` where `die` is the built-in one.
+    // Cost: O(1), or O(a) for a call, a = size of the arguments.
+    pub(super) fn user_die_call(&self, error: &Expr) -> Option<Expr> {
+        self.has_own_die().then(|| Expr::UserRoutineCall {
+            name: crate::sym!("die"),
+            args: match error.peel_spelled() {
+                Expr::ArrayLiteral(args) => args.clone(),
+                _ => vec![error.clone()],
+            },
+            listop: false,
+        })
+    }
+
+    /// Whether the program declares a `die` that is visible here.
+    // Cost: O(1) expected.
+    fn has_own_die(&self) -> bool {
+        self.user_listop_shadows.contains("die") || self.amp_binding_in_active_scope("die")
+    }
+
     /// The call [`Self::fatal_call_name`] renames, or `None` for any other
     /// expression.
     // Cost: O(1); O(a) for a renamed call, a = size of its arguments.
     pub(super) fn fatal_call(&self, expr: &Expr) -> Option<Expr> {
-        let Expr::Call { name, args, listop } = expr else {
+        let (Expr::Call { name, args, listop } | Expr::UserRoutineCall { name, args, listop }) =
+            expr
+        else {
             return None;
         };
         let renamed = self.fatal_call_name(*name);
-        (renamed != *name).then(|| Expr::Call {
-            name: renamed,
-            args: args.clone(),
-            listop: *listop,
+        if renamed == *name {
+            return None;
+        }
+        let (name, args, listop) = (renamed, args.clone(), *listop);
+        Some(if self.has_own_die() {
+            Expr::UserRoutineCall { name, args, listop }
+        } else {
+            Expr::Call { name, args, listop }
         })
     }
 
@@ -244,6 +280,27 @@ impl Compiler {
         self.fatalize_exempt.push(operand as *const Expr as usize);
     }
 
+    /// Exempt the condition a statement is about to test, however the
+    /// statement reached its compile (`if f() -> $x`, `repeat { } while f()`).
+    // Cost: O(1).
+    pub(super) fn exempt_condition(&mut self, cond: &Expr) {
+        if self.fatalize_active() {
+            self.exempt_from_fatalize(cond);
+        }
+    }
+
+    /// The condition of a loop used as a value (`do while f() { }`), which
+    /// rakudo calls from the loop's iterator: no truth test sees the call
+    /// itself, so its Failure is thrown.
+    // Cost: O(1); O(n) for a call in a fatal scope, n = nodes of `cond`.
+    pub(super) fn value_loop_condition(&self, cond: &Expr) -> Expr {
+        if self.fatalize_active() && Self::is_fatalizable_call(cond) {
+            Expr::Grouped(Box::new(cond.clone()))
+        } else {
+            cond.clone()
+        }
+    }
+
     /// Whether `expr` is an exempt operand; drains its entry.
     // Cost: O(e), e = exempt operands pending (at most a few).
     pub(super) fn take_fatalize_exempt(&mut self, expr: &Expr) -> bool {
@@ -292,7 +349,36 @@ impl Compiler {
     pub(super) fn note_fatalize_exempt_condition(&mut self, stmt: &Stmt) {
         match stmt {
             Stmt::If { cond, .. } | Stmt::While { cond, .. } => self.exempt_from_fatalize(cond),
+            // `while f() -> $x { }`, parsed as `my $x; while $x = f() { }`.
+            Stmt::Block(stmts) => {
+                if let [
+                    ..,
+                    Stmt::VarDecl { name, marks, .. },
+                    Stmt::While { cond, .. },
+                ] = &stmts[..]
+                    && marks.pointy_readonly
+                    && let Expr::AssignExpr {
+                        name: target, expr, ..
+                    } = Self::unnegated(cond)
+                    && target == name
+                {
+                    self.exempt_from_fatalize(expr);
+                }
+            }
             _ => {}
+        }
+    }
+
+    /// The condition `until` negates.
+    // Cost: O(1).
+    fn unnegated(cond: &Expr) -> &Expr {
+        match cond {
+            Expr::Unary {
+                op: TokenKind::Bang,
+                expr,
+                ..
+            } => expr,
+            cond => cond,
         }
     }
 

@@ -443,7 +443,8 @@ impl LightClosureShape {
 
     /// The ops that take their operands from the stack and push a result,
     /// touching no variable, frame or control flow outside the body.
-    fn op_is_pure(op: &OpCode) -> bool {
+    // Cost: O(1).
+    pub(crate) fn op_is_pure(op: &OpCode) -> bool {
         matches!(
             op,
             OpCode::LoadConst(_)
