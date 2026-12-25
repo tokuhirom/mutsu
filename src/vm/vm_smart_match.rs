@@ -736,7 +736,7 @@ impl Interpreter {
 
     /// [`Self::vm_try_smart_match`], leaving the first exception raised while
     /// matching in `err`.
-    fn vm_smart_match_into(
+    pub(crate) fn vm_smart_match_into(
         &mut self,
         left: &Value,
         right: &Value,

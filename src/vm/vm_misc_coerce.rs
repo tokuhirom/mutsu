@@ -274,7 +274,7 @@ impl Interpreter {
         // further down still apply.
         let lazy_match = val.is_lazy_match_value();
         if !lazy_match {
-            self.reify_nested_map_grep_for_read(&val)?;
+            self.reify_nested_for_text(&val)?;
         }
         // Mu itself has no Str candidate — stringifying it is a hard
         // error (Rakudo dies with `Cannot resolve caller prefix:<~>(Mu:U)`).
