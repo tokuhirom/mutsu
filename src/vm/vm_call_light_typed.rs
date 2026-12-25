@@ -560,9 +560,16 @@ impl Interpreter {
                 if npb.required {
                     // Missing required named param => runtime X::AdHoc, unless
                     // the call has a positional too many: rakudo counts first.
+                    // The values the call site's named spec covers are named.
+                    let written: Vec<Value> = args
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, _)| !in_spec(*i))
+                        .map(|(_, arg)| deref_arg(arg).clone())
+                        .collect();
                     let err = crate::runtime::types::surplus_positional_error(
                         &cf.param_defs,
-                        args,
+                        &written,
                         false,
                     )
                     .unwrap_or_else(|| {
