@@ -300,6 +300,9 @@ pub(super) fn view_node(
     if let Some(list) = super::sequence_meta::view_sequential_comma(names, whole) {
         return list;
     }
+    if let Some(node) = super::meta_routine_term::view_node(names, meta, op, left, right, whole) {
+        return node;
+    }
     let Some(class) = meta_class(meta) else {
         return Err(unsupported_expr(&format!("{whole:?}")));
     };
@@ -549,6 +552,9 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Option<Result<Expr
     match node.class {
         RakuAstClass::ApplyListInfix | RakuAstClass::ApplyInfix => {}
         _ => return None,
+    }
+    if let Some(applied) = super::meta_routine_term::lower(names, node) {
+        return Some(applied);
     }
     let infix = named_child(node, "infix").ok()?;
     if node.class == RakuAstClass::ApplyListInfix
