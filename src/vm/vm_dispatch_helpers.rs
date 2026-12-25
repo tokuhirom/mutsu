@@ -1328,6 +1328,9 @@ impl Interpreter {
             {
                 return result;
             }
+            if !is_regex && let Some(result) = self.call_synonym_grown_candidate(name, &args) {
+                return result;
+            }
             let pkg = package.resolve();
             let name_str = name.resolve();
             // Junction autothreading of a core routine or operator called as a

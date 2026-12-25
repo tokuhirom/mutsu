@@ -749,7 +749,7 @@ impl Interpreter {
         let uses_capture_env = shape.uses_capture_env() || admitted.needs_names;
         // A routine owns its `$_`, `$/` and `$!`, which a callee can ask for.
         let owner = shape.routine && cc.has_calls;
-        let declares = shape.declares(cc) || uses_capture_env || owner;
+        let declares = shape.declares(cc) || shape.boxes_slots || uses_capture_env || owner;
         let _mark_context_guard =
             declares.then(|| crate::vm::vm_call_state_guard::MarkContextGuard::new(self));
         let caller_env = declares.then(|| {

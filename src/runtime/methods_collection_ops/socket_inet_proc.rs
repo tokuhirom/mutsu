@@ -130,6 +130,7 @@ impl Interpreter {
                     RuntimeError::new(format!("Failed to bind UNIX socket '{}': {}", path, e))
                 })?;
                 let state = IoHandleState {
+                    given_nl_in: None,
                     target: IoHandleTarget::Socket,
                     mode: IoHandleMode::ReadWrite,
                     path: Some(path.clone()),
@@ -177,6 +178,7 @@ impl Interpreter {
             })?;
             let actual_port = listener.local_addr().map(|a| a.port()).unwrap_or(localport);
             let state = IoHandleState {
+                given_nl_in: None,
                 target: IoHandleTarget::Socket,
                 mode: IoHandleMode::ReadWrite,
                 path: None,
@@ -234,6 +236,7 @@ impl Interpreter {
                     ))
                 })?;
                 let state = IoHandleState {
+                    given_nl_in: None,
                     target: IoHandleTarget::Socket,
                     mode: IoHandleMode::ReadWrite,
                     path: None,
