@@ -930,7 +930,9 @@ impl Interpreter {
             && let Some(bound_val) = self.type_name_binding(constraint)
             && let ValueView::Package(bound) = bound_val.view()
             && bound.as_str() != constraint
-            && crate::qualified::unqualified_part(bound).as_str() == constraint
+            // A lexical type's storage name is its name and a NUL-led mark.
+            && crate::qualified::unqualified_part(bound)
+                .with_str(|short| short.split('\u{0}').next() == Some(constraint))
             && self.has_type(bound.as_str())
         {
             return self.type_matches_value_why_core(bound.as_str(), value, why);
