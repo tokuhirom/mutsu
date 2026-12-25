@@ -782,6 +782,7 @@ impl Compiler {
         let verdicts_before = self.sigilless_bind_verdicts;
         let init_aggregate = self.begin_decl_initializer_aggregate(stmt);
         self.compile_stmt_inner(stmt);
+        self.note_implicit_slurpy_store(stmt);
         if init_aggregate {
             self.decl_initializer_aggregates.pop();
         }
