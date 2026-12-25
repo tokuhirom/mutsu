@@ -35,6 +35,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::AttrIndex { .. }
         | SOp::LocalGet(_)
         | SOp::BareWord(_)
+        | SOp::HashVar(_)
         | SOp::Capture(_)
         | SOp::AttrElems(_)
         | SOp::LocalMeta(..) => (0, 1),
@@ -82,6 +83,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::JumpIfFalse(_)
         | SOp::Ret => (1, 0),
         SOp::Arith(_)
+        | SOp::Concat
         | SOp::Divide(_)
         | SOp::NumCmp(_)
         | SOp::StrCmp(_)

@@ -288,7 +288,11 @@ impl Interpreter {
         // The body stores into no attribute, so nothing is ever buffered.
         let mut stores = SpecStores::new();
         // A type name in the body means what it does in the routine's unit.
-        let end = if spec.calls() || !spec.kind_memos.is_empty() || !spec.frees.is_empty() {
+        let end = if spec.calls()
+            || !spec.kind_memos.is_empty()
+            || !spec.frees.is_empty()
+            || spec.reads_package
+        {
             self.run_sub_spec_framed(cf, func_name_sym, value_only_result, &run, &mut stores)
         } else {
             self.run_spec_body(&run, &mut stores)
