@@ -88,8 +88,7 @@ impl Interpreter {
         if let Some(readonly) = self.light_sigilless_slot_mark(code, slot) {
             return readonly;
         }
-        code.local_sym(slot)
-            .is_none_or(crate::symbol::maybe_decl_cleared_meta)
+        crate::env::sigilless_readonly_keys_possible()
             && code.readonly_sym(slot).is_some_and(|key| {
                 crate::symbol::maybe_env_key(key)
                     && matches!(
