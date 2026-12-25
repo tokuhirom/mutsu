@@ -940,17 +940,20 @@ impl Interpreter {
             // Only delegate if the args don't already contain Date attrs
             // (prevents infinite recursion on second call)
             let has_date_named_args = args.iter().any(|a| {
-                matches!(a.view(), ValueView::Pair(k, _) if k == "year" || k == "month" || k == "day" || k == "days")
+                matches!(a.view(), ValueView::Pair(k, _) if k == "year" || k == "month" || k == "day")
             });
             if is_date_subclass && !has_date_named_args && !self.has_user_method(class_key, "new") {
-                // Build Date first to extract year/month/day/days/formatter
+                // Build Date first to extract year/month/day/formatter
                 let date =
                     self.dispatch_new(Value::package(crate::sym!("Date")), args.clone())?;
                 if let ValueView::Instance { attributes, .. } = date.view() {
                     // Now build the subclass instance with all Date attrs plus any custom named attrs
                     let mut new_args = Vec::new();
                     for (k, v) in attributes.as_map().iter() {
-                        new_args.push(Value::pair(k.resolve(), v.clone()));
+                        // The construction of the subclass marks it itself.
+                        if k.as_str() != crate::value::temporal_core::DATE_MARK {
+                            new_args.push(Value::pair(k.resolve(), v.clone()));
+                        }
                     }
                     // Add any non-Date named args from the original call
                     for arg in &args {

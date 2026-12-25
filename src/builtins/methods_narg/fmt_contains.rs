@@ -150,12 +150,14 @@ pub(crate) fn validate_one_fmt_argument(fmt: &str, value: &Value) -> Result<(), 
 /// throws the typed exception and writes `%d`.
 // Cost: O(m), m = length of the message.
 pub(crate) fn bare_directive(e: RuntimeError) -> RuntimeError {
-    match e.message.strip_prefix("Directive %") {
-        Some(rest) if rest.contains(" not applicable for value of type ") => {
-            RuntimeError::new(format!("Directive {rest}"))
-        }
-        _ => e,
-    }
+    const REFUSED: &str = " not applicable for value of type ";
+    let bare = e.message.strip_prefix("Directive %").and_then(|rest| {
+        let (directive, rest) = rest.split_once(REFUSED)?;
+        // `sprintf` goes on with its arguments and the format.
+        let type_name = rest.split([' ', '\n']).next()?;
+        Some(format!("Directive {directive}{REFUSED}{type_name}"))
+    });
+    bare.map_or(e, RuntimeError::new)
 }
 
 /// The check of a key and a value `.fmt` formats together: `sprintf`'s own.

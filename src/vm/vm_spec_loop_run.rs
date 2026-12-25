@@ -7,7 +7,8 @@ use super::*;
 
 impl Interpreter {
     /// The for-loop resume state for a frame that continues the body at
-    /// body op `ip`, when `ip` is inside a running loop of the body: the
+    /// body op `ip` with `held` values, when `ip` is inside a running loop of
+    /// the body: the
     /// state, the `ForLoop` op's ip to continue from, and the value-stack
     /// depth the loop runs above (the rest is the iteration's own stack).
     // Cost: O(l), l = the body's loops.
@@ -15,7 +16,7 @@ impl Interpreter {
         run_body: &CompiledCode,
         loops: &[SpecLoop],
         (locals, lr): (&[Value], &LoopRun),
-        ip: usize,
+        (ip, held): (usize, usize),
     ) -> Option<(Option<crate::value::ForLoopResumeState>, usize, usize)> {
         // The innermost running loop around `ip`; an outer one around it
         // would have to resume too, which the state's `inner` chain does
@@ -28,16 +29,20 @@ impl Interpreter {
         let (current, end_val) = lr.counters[usize::from(l)];
         let code_id = run_body.ops.as_ptr() as usize;
         if let LoopSource::While { cond_end } = lp.source {
-            // In the condition, or past the body: the frame's loop starts
-            // over with the condition, which has no effect.
-            let in_body = ip >= cond_end as usize && ip < lp.body_end as usize;
-            let state = in_body.then(|| crate::value::ForLoopResumeState::CStyleLoop {
-                inner: None,
-                in_body: true,
-                site: (code_id, lp.loop_ip as usize),
-                resume_body_ip: Some(ip),
-                body_stack: Vec::new(),
-            });
+            // Past the body, the frame's loop starts with the condition. In
+            // the condition, which may have made calls, it goes on where the
+            // body stopped; the condition's test is its end, reached with
+            // the value to test above the loop's own depth.
+            let cond_end = cond_end as usize;
+            let in_cond = ip < cond_end || (ip == cond_end && held > usize::from(lp.depth));
+            let state =
+                (ip < lp.body_end as usize).then(|| crate::value::ForLoopResumeState::CStyleLoop {
+                    inner: None,
+                    in_body: !in_cond,
+                    site: (code_id, lp.loop_ip as usize),
+                    resume_body_ip: Some(ip),
+                    body_stack: Vec::new(),
+                });
             return Some((state, lp.loop_ip as usize, usize::from(lp.depth)));
         }
         let state = if !lp.source.counts() {

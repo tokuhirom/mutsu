@@ -319,6 +319,11 @@ pub(crate) fn seed_native_subclass_payloads(
             })
         };
         attrs.insert(COMPLEX_PAYLOAD, Value::complex(part(0), part(1)));
+    } else if class_mro.contains(&crate::sym!("Date")) {
+        // What tells a `Date` from an object that merely has a `year`.
+        attrs.insert(crate::value::temporal_core::DATE_MARK, Value::TRUE);
+    } else if class_mro.contains(&crate::sym!("DateTime")) {
+        attrs.insert(crate::value::temporal_core::DATETIME_MARK, Value::TRUE);
     }
     if class_mro
         .iter()
