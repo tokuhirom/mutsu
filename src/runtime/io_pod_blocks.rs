@@ -13,11 +13,14 @@ impl Interpreter {
     pub(super) fn collect_pod_blocks(&mut self, input: &str) {
         let blocks = read_blocks(input).0;
         self.declarator_docs.pod_block_starts = blocks.iter().map(|block| block.from).collect();
-        self.declarator_docs.data_blocks = blocks
+        let entries = self.podify_all(&blocks);
+        // Last: a configuration value is evaluated as a unit of its own, which
+        // sets the field too.
+        let data_blocks = blocks
             .iter()
             .filter_map(|block| super::io_pod::data_block(self, &block.node))
             .collect();
-        let entries = self.podify_all(&blocks);
+        self.declarator_docs.data_blocks = data_blocks;
         self.env
             .insert("=pod".to_string(), Value::real_array(entries));
     }
