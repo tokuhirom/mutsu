@@ -224,6 +224,7 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::MarkLvalueInvocantRefContext(..)
             | OpCode::AttrContainerRef(..)
             | OpCode::PublicRwAttrContainerRef(..)
+            | OpCode::AssignedAccessorContainer(..)
             | OpCode::MarkRwArgRefContext { .. }
             | OpCode::MarkRwArgRefContextCallee(..)
             | OpCode::EvalSite(_)

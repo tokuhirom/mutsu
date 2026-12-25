@@ -36,9 +36,13 @@ impl Compiler {
             self.compile_expr(arg);
             return;
         }
+        if self.compile_accessor_assign_container(arg) {
+            return;
+        }
         let source = self
             .symbolic_container_source(arg)
-            .or_else(|| self.assigned_element_source(arg));
+            .or_else(|| self.assigned_element_source(arg))
+            .or_else(|| self.assigned_scalar_source(arg));
         let arg = source.as_ref().unwrap_or(arg);
         if matches!(arg.peel_parens(), Expr::Binary { .. })
             && self.compile_container_choice(arg, Self::compile_return_rw_arg)
@@ -125,11 +129,6 @@ impl Compiler {
                 self.code.emit(OpCode::Pop);
                 self.compile_return_rw_arg(target);
             }
-            Expr::AssignExpr { name, .. } if Self::rw_tail_attribute_name(name).is_some() => {
-                self.compile_expr(arg);
-                self.code.emit(OpCode::Pop);
-                self.compile_return_rw_arg(&Expr::Var(name.clone()));
-            }
             // `sub f() is rw { $obj.acc }`: a public `is rw` auto-accessor
             // names the attribute's Scalar, so the rw routine hands that
             // container back (raku: `f() = 4` writes `$obj.acc`). The request
@@ -145,6 +144,11 @@ impl Compiler {
             } if args.is_empty() && self.return_rw_container_name(arg).is_none() => {
                 self.compile_expr(arg);
                 self.mark_trailing_method_call_as_accessor_ref();
+            }
+            // `try { $z }`: the tail of the block.
+            Expr::Try { .. } => {
+                self.rw_return_operand = saved_rw;
+                self.compile_bind_through_block(arg, false, false);
             }
             _ => {
                 let cell_name = self.return_rw_container_name(arg);
@@ -240,6 +244,8 @@ impl Compiler {
         if let Some(name) = Self::scalar_container_alias_name(arg)
             && (Self::is_plain_lexical_name(name)
                 || Self::is_minted_anon_state_name(name)
+                // What `$o.a = 4` stored into (`assigned_scalar_source`).
+                || crate::ast::call_result::is_call_result_name(name)
                 // A Block's bare `{ $_ }` tail hands back the topic's container.
                 || (name == "_" && self.rw_tail_block))
         {
@@ -707,7 +713,11 @@ impl Compiler {
         };
         let outer = std::mem::replace(&mut self.anon_scalar_arg, declared);
         self.note_slip_argument(arg);
-        self.compile_expr(arg);
+        // `f(do { $x })`: the callee gets the container the last statement
+        // answers, as from a routine that returns one.
+        if !(Self::is_block_argument(arg) && self.compile_bind_through_block(arg, false, false)) {
+            self.compile_expr(arg);
+        }
         self.anon_scalar_arg = outer;
     }
 

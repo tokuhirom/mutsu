@@ -277,6 +277,7 @@ impl OpCode {
             | OpCode::MarkReadonlyRwTail
             | OpCode::AttrContainerRef(..)
             | OpCode::PublicRwAttrContainerRef(..)
+            | OpCode::AssignedAccessorContainer(..)
             | OpCode::ResolveAttrRwCandidate(..)
             | OpCode::MarkBindContext
             | OpCode::MarkScalarBindContext

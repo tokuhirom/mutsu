@@ -7272,7 +7272,7 @@ impl Compiler {
                         PhaserBlockResult::Push
                             if rw_branch
                                 && matches!(s, Stmt::Expr(expr)
-                                    if self.return_rw_container_name(expr).is_some()) =>
+                                    if self.names_tail_container(expr)) =>
                         {
                             if let Stmt::Expr(expr) = s {
                                 self.compile_return_rw_arg(expr);
@@ -7282,7 +7282,9 @@ impl Compiler {
                         // trailing `Pop` at the end of this function) so the
                         // LEAVE/KEEP/UNDO/POST sections below can still see it.
                         PhaserBlockResult::Push | PhaserBlockResult::Discard => {
-                            self.compile_last_stmt_as_value(s)
+                            self.rw_tail_branch = rw_branch;
+                            self.compile_last_stmt_as_value(s);
+                            self.rw_tail_branch = false;
                         }
                         // A routine body's tail (ADR-0059: an `is rw` routine
                         // with LEAVE/ENTER phasers still returns its tail's

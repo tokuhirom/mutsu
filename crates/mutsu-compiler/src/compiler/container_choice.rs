@@ -529,6 +529,14 @@ impl Compiler {
                 Self::choice_reads_twice(element)
                     && (matches!(index.as_ref(), Expr::Literal(_)) || Self::choice_reads_twice(rhs))
             }
+            Expr::MultiDimIndex {
+                target, dimensions, ..
+            } => {
+                (is_aggregate_var(target) || Self::choice_reads_twice(target))
+                    && dimensions.iter().all(Self::choice_reads_twice)
+                    && (dimensions.iter().all(|d| matches!(d, Expr::Literal(_)))
+                        || Self::choice_reads_twice(rhs))
+            }
             _ => false,
         }
     }

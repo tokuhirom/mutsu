@@ -91,6 +91,7 @@ impl Interpreter {
             | OpCode::Sub
             | OpCode::UnpackCheck { .. } => self.exec_ops_group_03(code, ip, compiled_fns),
             OpCode::ApproxEq
+            | OpCode::AssignedAccessorContainer(..)
             | OpCode::AttrContainerRef(..)
             | OpCode::BoolCoerce
             | OpCode::CaptureRwArgCell
