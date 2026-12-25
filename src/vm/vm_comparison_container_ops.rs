@@ -275,6 +275,17 @@ impl Interpreter {
         ) {
             return false;
         }
+        let source = self
+            .env()
+            .get_sym(crate::runtime::sigilless_alias_key(name))
+            .and_then(|src| src.as_str().map(str::to_string));
+        // An aggregate its frame boxed for a closure is no Scalar.
+        if source
+            .as_ref()
+            .is_some_and(|source| source.starts_with(['@', '%', '&']))
+        {
+            return false;
+        }
         let own_cell = match slot {
             Some(slot) => self.locals.get(slot).is_some_and(is_cell),
             None => self.env().get(name).is_some_and(is_cell),
@@ -282,10 +293,7 @@ impl Interpreter {
         // A raw parameter aliasing a caller's `$` variable: that variable's
         // cell is the container.
         own_cell
-            || self
-                .env()
-                .get_sym(crate::runtime::sigilless_alias_key(name))
-                .and_then(|src| src.as_str().map(str::to_string))
+            || source
                 .and_then(|src| self.env().get(&src).cloned())
                 .is_some_and(|v| is_cell(&v))
     }

@@ -48,7 +48,7 @@ impl crate::runtime::type_state::TypeState {
     /// consumer. A candidate of the other privacy already under the name
     /// survives, as for a class (mutsu keys public and private methods under
     /// one name). `role_id` names one declaration of a role group; without it
-    /// the group's own definition takes the method.
+    /// the one that stands for the group takes the method.
     // Cost: O(c + k), c = the group's declarations, k = candidates already
     // registered under `method_name`.
     pub(crate) fn add_methods_to_role(
@@ -71,7 +71,8 @@ impl crate::runtime::type_state::TypeState {
     }
 
     /// Run `edit` on every stored copy of a role definition: the group's own,
-    /// and, when `role_id` names one declaration, the candidate it is kept as.
+    /// and the candidate it is kept as. `role_id` names the declaration; the
+    /// one that stands for the group without it.
     // Cost: O(c) edits at most, c = the group's declarations.
     pub(crate) fn edit_role_definitions(
         &mut self,
@@ -80,6 +81,7 @@ impl crate::runtime::type_state::TypeState {
         mut edit: impl FnMut(&mut RoleDef),
     ) {
         let mut registry = self.registry_mut();
+        let role_id = role_id.or_else(|| registry.roles.get(role_name).map(|role| role.role_id));
         if let Some(role) = registry.roles.get_mut(role_name)
             && role_id.is_none_or(|id| role.role_id == id)
         {

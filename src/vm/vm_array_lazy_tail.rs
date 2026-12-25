@@ -52,7 +52,10 @@ impl Interpreter {
         let ValueView::LazyList(list) = source.view() else {
             return Ok(());
         };
-        let all = self.force_lazy_list_vm(&list)?;
+        self.async_state.next_gather_reads_values = list.coroutine.is_some();
+        let all = self.force_lazy_list_vm(&list);
+        self.async_state.next_gather_reads_values = false;
+        let all = all?;
         let fresh = all.get(pulled..).map(<[Value]>::to_vec).unwrap_or_default();
         // A generator that answers a Failure throws it when the array reaches
         // that element, as rakudo's sequence does (#19344).
@@ -117,7 +120,11 @@ impl Interpreter {
             || list.closure_seq.is_some()
             || list.cat_pull.is_some()
         {
-            return self.force_lazy_list_vm_window(list, from, needed);
+            // An array stores each element as it gets it (#24237).
+            self.async_state.next_gather_reads_values = list.coroutine.is_some();
+            let window = self.force_lazy_list_vm_window(list, from, needed);
+            self.async_state.next_gather_reads_values = false;
+            return window;
         } else {
             self.force_lazy_list_vm(list)?
         };

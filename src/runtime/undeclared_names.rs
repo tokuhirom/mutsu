@@ -46,7 +46,7 @@ impl<'ast> Visit<'ast> for DynamicDeclaration {
 
 /// Whether a `use` of `module` may import a bareword term.
 // Cost: O(1).
-fn use_imports_terms(module: &str) -> bool {
+pub(super) fn use_imports_terms(module: &str) -> bool {
     // `Test` exports routines only, which are never barewords terms.
     !(module_imports_no_names(module) || module == "Test")
 }
