@@ -178,7 +178,8 @@ impl Interpreter {
                 | ValueView::GenericRange { .. }
                 | ValueView::Hash(_)
         ) {
-            return Some(Ok(target));
+            // One value is a list of itself.
+            return Some(Ok(Value::seq(vec![target])));
         }
         Some(self.call_function("produce", vec![callable, target]))
     }

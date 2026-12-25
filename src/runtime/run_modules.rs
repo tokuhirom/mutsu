@@ -463,6 +463,7 @@ impl Interpreter {
             // so the CLI renders "at <module file>:<line>" with the correct
             // snippet instead of misattributing the failure to the
             // entry-point's file (see error_render::render_error).
+            name_the_module_file(&err, &source_path.to_string_lossy());
             err.set_source_file_text(
                 source_path.to_string_lossy().to_string(),
                 preprocessed.to_string(),
@@ -2993,5 +2994,13 @@ impl crate::runtime::module_state::ModuleState {
                 .map(|ext| base_path.join(format!("{base_name}{ext}")))
                 .find(|path| crate::bundle_paths::source_exists(path))
         })
+    }
+}
+
+/// `$!.filename` of a syntax error in a module is the module's file.
+// Cost: O(1).
+pub(super) fn name_the_module_file(err: &RuntimeError, file: &str) {
+    if let Some(ValueView::Instance { attributes, .. }) = err.exception.as_deref().map(Value::view) {
+        attributes.insert_if_absent("filename".to_string(), Value::str_from(file));
     }
 }

@@ -68,8 +68,14 @@ impl Interpreter {
         // these.
         self.dispatch
             .set_pending_call_arg_sources_shared(arg_sources);
-        let result =
-            self.compile_and_call_function_def_named(def, args, compiled_fns, None, name_sym, site);
+        let result = self.compile_and_call_function_def_named::<true>(
+            def,
+            args,
+            compiled_fns,
+            None,
+            name_sym,
+            site,
+        );
         self.dispatch.set_pending_call_arg_sources(None);
         let result = result?;
         loan_env!(self, maybe_fetch_rw_proxy(result, fetches_proxy))

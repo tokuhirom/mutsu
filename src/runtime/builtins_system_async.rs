@@ -170,28 +170,14 @@ impl Interpreter {
                 _ => None,
             })
             .unwrap_or_else(|| ex.to_string_value());
-        let role = Value::package(Symbol::intern(
-            crate::runtime::wrapper_role_gist::AWAIT_DIED_ROLE,
-        ));
-        let mixed = match self.eval_does_values(ex.clone(), role) {
+        use crate::runtime::wrapper_role_gist::{AWAIT_BACKTRACE_ATTR, AWAIT_DIED_ROLE};
+        let mixed = match self.mix_wrapper_role(ex.clone(), AWAIT_DIED_ROLE, AWAIT_BACKTRACE_ATTR) {
             Ok(mixed) => mixed,
             Err(_) => {
                 let mut err = RuntimeError::new(message);
                 err.exception = Some(Box::new(ex));
                 return err;
             }
-        };
-        let mixed = match mixed.view() {
-            ValueView::Mixin(base, mixins) => {
-                let mut mixins = (**mixins).clone();
-                mixins.insert(
-                    crate::meta_ns::MetaNs::Attr
-                        .owned_key_for_str(crate::runtime::wrapper_role_gist::AWAIT_BACKTRACE_ATTR),
-                    self.build_backtrace_value(),
-                );
-                Value::mixin_with_state(base.as_ref().clone(), mixins)
-            }
-            _ => mixed,
         };
         // An uncaught one reports its gist, as rakudo's top-level handler does.
         let text = match self.wrapper_role_gist(&mixed) {

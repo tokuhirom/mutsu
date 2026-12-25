@@ -172,10 +172,9 @@ impl Interpreter {
                         .get("__mutsu_in_eval")
                         .is_some_and(|v| v.truthy())
                     {
-                        return Err(RuntimeError::new(format!(
-                            "Can't use unknown trait 'is' -> '{}' in anonymous sub declaration.",
-                            trait_name
-                        )));
+                        return Err(crate::runtime::unknown_traits::unknown_trait_error(
+                            "is", trait_name, "sub",
+                        ));
                     }
                     continue;
                 }
@@ -219,10 +218,9 @@ impl Interpreter {
                                 .get("__mutsu_in_eval")
                                 .is_some_and(|v| v.truthy())
                         {
-                            return Err(RuntimeError::new(format!(
-                                "Can't use unknown trait 'is' -> '{}' in anonymous sub declaration.",
-                                trait_name
-                            )));
+                            return Err(crate::runtime::unknown_traits::unknown_trait_error(
+                                "is", trait_name, "sub",
+                            ));
                         }
                     }
                     Err(e) => return Err(e),

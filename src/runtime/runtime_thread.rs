@@ -20,14 +20,7 @@ impl Interpreter {
     // Cost: O(e), e = the env entries the fork copies; the shared tables are
     // refcount bumps.
     pub(super) fn spawn_clone(&mut self) -> Self {
-        // A worker has no mainline callframe of its own. Preserve the spawning
-        // source location separately so an anonymous callback can still expose
-        // a useful bottom backtrace frame without duplicating a located entry
-        // block (see `thread_origin_frame`).
         crate::runtime::note_thread_spawned();
-        let thread_spawn_origin = self
-            .current_source_file_sym()
-            .zip(self.current_source_line());
         // A thread spawned BEFORE the first test call must still share the TAP
         // counter: the first `ok` of the whole program can run on the spawned
         // thread (e.g. supply-tap check closures in Cro's HTTP/2 serializer
@@ -82,7 +75,6 @@ impl Interpreter {
             test_pending_callsite_line: None,
             nqp_arg_scratch: Vec::new(),
             cur_source_line: 1,
-            thread_spawn_origin,
             args_scratch_pool: Vec::new(),
             block_stack: Vec::new(),
             declarator_docs: declarator_docs::DeclaratorDocs::default(),

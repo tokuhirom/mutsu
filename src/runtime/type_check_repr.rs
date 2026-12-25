@@ -125,8 +125,16 @@ impl Interpreter {
         expected: &str,
         val: &Value,
     ) -> RuntimeError {
-        let repr = self.type_check_got_repr(val);
-        let err = utils::type_check_assignment_typed_error_with_repr(var_name, expected, val, &repr);
+        let kind = self.expected_container_kind(expected);
+        let hint = self.container_binding_hint(expected, kind, val);
+        // As for a binding, a value an Associative expectation refuses is
+        // named by its type alone.
+        let repr = if kind.associative {
+            String::new()
+        } else {
+            self.type_check_got_repr(val)
+        };
+        let err = utils::type_check_assignment_error_with_hint(var_name, expected, val, &repr, hint);
         self.with_complaint(err)
     }
 
