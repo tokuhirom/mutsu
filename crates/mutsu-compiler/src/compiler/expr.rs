@@ -871,7 +871,7 @@ impl Compiler {
                         }
                         // A list literal keeps the containers a list in it holds.
                         let cells = (!c.suppress_list_var_alias)
-                            .then(|| super::list_item_cells::kept_source(elem))
+                            .then(|| c.core_list_cells(elem, super::list_item_cells::kept_source))
                             .flatten();
                         let elem = cells.as_ref().unwrap_or(elem);
                         if is_root_list && Self::is_nqp_loop_call(elem) {
@@ -1215,7 +1215,9 @@ impl Compiler {
             Expr::LvalueCall { form, args } => {
                 if *form == crate::lvalue_call::LvalueCallForm::AssignMethod
                     && let [invocant, method, rest @ ..] = args.as_slice()
-                    && let Some(cells) = super::list_item_cells::picked_from(invocant, method)
+                    && let Some(cells) = self.core_list_cells(invocant, |list| {
+                        super::list_item_cells::picked_from(list, method)
+                    })
                 {
                     let mut args = vec![cells, method.clone()];
                     args.extend_from_slice(rest);
@@ -1275,7 +1277,9 @@ impl Compiler {
                 quoted: false,
                 sugar,
             } if matches!(name.as_str(), "map" | "flatmap")
-                && let Some(cells) = super::list_item_cells::cut_lists_written_by(target, args) =>
+                && let Some(cells) = self.core_list_cells(target, |list| {
+                    super::list_item_cells::cut_lists_written_by(list, args)
+                }) =>
             {
                 self.compile_expr(&Expr::MethodCall {
                     target: Box::new(cells),
@@ -1292,9 +1296,13 @@ impl Compiler {
             } if *name == crate::sym!("Slip")
                 && args.is_empty()
                 && matches!(target.peel_parens(), Expr::ArrayVar(_))
-                && super::list_item_cells::containers_source(expr).is_some() =>
+                && self
+                    .core_list_cells(expr, super::list_item_cells::containers_source)
+                    .is_some() =>
             {
-                if let Some(cells) = super::list_item_cells::containers_source(expr) {
+                if let Some(cells) =
+                    self.core_list_cells(expr, super::list_item_cells::containers_source)
+                {
                     self.compile_expr(&cells);
                 }
             }
@@ -1444,7 +1452,9 @@ impl Compiler {
                 ..
             } if *name == crate::sym!("VAR")
                 && args.is_empty()
-                && super::list_item_cells::element_of_containers(target).is_some() =>
+                && self
+                    .core_list_cells(target, super::list_item_cells::element_of_containers)
+                    .is_some() =>
             {
                 self.compile_index_element(target);
                 self.code

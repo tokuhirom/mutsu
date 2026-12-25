@@ -88,6 +88,14 @@ pub fn make_call_expr(name: String, input: &str, args: Vec<Expr>) -> Expr {
             name.as_str(),
             "say" | "put" | "print" | "note" | "die" | "fail"
         )
+        // What the compiler rewrites when the core routine is meant
+        // (`own_list_routines.rs`, `mop_macro_call.rs`).
+        || matches!(
+            name.as_str(),
+            "values" | "pairs" | "kv" | "list" | "reverse" | "sort" | "unique" | "squish"
+                | "slip" | "map"
+                | "WHAT" | "HOW" | "WHO" | "WHICH" | "WHERE" | "DEFINITE" | "REPR"
+        )
         // The built-in `item` takes one argument: any other call is a user's.
         || (name == "item" && call_args.len() == 1))
         && (crate::parser::stmt::simple::is_imported_function(&name)

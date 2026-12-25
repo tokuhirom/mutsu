@@ -569,7 +569,7 @@ impl Compiler {
         {
             // `for $x[0, 1] { $_ = 9 }`, `for ($o.list[1..2]) <-> $t { }`: the
             // same for a slice of anything else that holds elements (#23213).
-            let cells = super::list_item_cells::containers_source(target);
+            let cells = self.core_list_cells(target, super::list_item_cells::containers_source);
             match &cells {
                 Some(cells) => self.compile_expr(cells),
                 None => self.compile_slice_loop_root(target),
@@ -618,7 +618,12 @@ impl Compiler {
                     .as_ref()
                     .is_some_and(super::list_item_cells::has_writable_part));
             let cells = (writes_items || writes_cut_list)
-                .then(|| super::list_item_cells::containers_source(&normalized_iterable))
+                .then(|| {
+                    self.core_list_cells(
+                        &normalized_iterable,
+                        super::list_item_cells::containers_source,
+                    )
+                })
                 .flatten();
             // `for do { $x } { $_++ }`: the variable the block answers.
             let through_block = writes_items
