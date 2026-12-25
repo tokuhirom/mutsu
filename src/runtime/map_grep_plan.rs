@@ -62,6 +62,8 @@ fn prior_inline_binding(env: &Env, key: Symbol) -> PriorInlineBinding {
 /// and an inherent method has to live in its type's crate (ADR-22524 D2).
 pub(crate) trait MapGrepPlanSlotSourceExt: Sized {
     fn for_source(immutable: bool) -> Self;
+    fn over(self, source: &Value) -> Self;
+    fn item_decides_topic(&self, site_decided: bool) -> bool;
 }
 
 impl MapGrepPlanSlotSourceExt for MapGrepPlanSlot {
@@ -73,6 +75,25 @@ impl MapGrepPlanSlotSourceExt for MapGrepPlanSlot {
             immutable_source: immutable,
             ..Self::default()
         }
+    }
+
+    /// This slot for a loop over `source`; see
+    /// [`MapGrepPlanSlot::one_value_source`].
+    // Cost: O(1).
+    fn over(self, source: &Value) -> Self {
+        Self {
+            one_value_source: crate::vm::vm_multidim_level_read::is_core_scalar(
+                source.descalarize(),
+            ),
+            ..self
+        }
+    }
+
+    /// Whether each item says if the callback's implicit topic is writable:
+    /// `site_decided` when the call's spelling already answered it.
+    // Cost: O(1).
+    fn item_decides_topic(&self, site_decided: bool) -> bool {
+        self.one_value_source || self.immutable_source && !site_decided
     }
 }
 
@@ -218,7 +239,7 @@ impl Interpreter {
                 slot.pair_values_copied,
             );
         plan.topic_per_element =
-            slot.immutable_source && !plan.keeps_outer_topic && !site_decided;
+            slot.item_decides_topic(site_decided) && !plan.keeps_outer_topic;
         let plan = Arc::new(plan);
         slot.inline = Some(plan.clone());
         plan

@@ -711,6 +711,11 @@ impl Compiler {
             // hash (#19839): only the run time knows which it got.
             || matches!(target, Expr::MethodCall { name, args, .. }
                 if args.is_empty() && name.as_str() == "values")
+            // What a `$` variable lists: one value has no container there.
+            || matches!(target, Expr::MethodCall { target, name, args, .. }
+                if args.is_empty()
+                    && matches!(name.as_str(), "List" | "Seq" | "cache" | "flat")
+                    && matches!(target.peel_parens(), Expr::Var(_)))
     }
 
     /// A directly-written bare block argument (`{ ... }`), the only shape whose
