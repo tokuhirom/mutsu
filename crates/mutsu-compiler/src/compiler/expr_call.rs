@@ -2013,6 +2013,7 @@ impl Compiler {
         else if *name == crate::sym!("flat")
             && args.len() >= 2
             && !suppress_listop_rewrite
+            && self.flat_into_own_argument != args.as_ptr() as usize
             && args.iter().any(|arg| {
                 matches!(arg.peel_parens(), Expr::Var(_) | Expr::Index { .. })
                     || Self::may_hand_out_container(arg)

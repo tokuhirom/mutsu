@@ -29,6 +29,27 @@ impl ByNameRoute {
 }
 
 impl Interpreter {
+    /// The call of the core routine `name` through its code object, when a
+    /// `multi` on a synonym of it (`constant &j = &join; multi sub j(Int) {…}`)
+    /// takes `args`. `None` leaves the call to the core routine.
+    // Cost: O(1) unless a synonym gave the routine candidates; then one multi
+    // dispatch plus the call.
+    pub(crate) fn call_synonym_grown_candidate(
+        &mut self,
+        name: Symbol,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        if !self.dispatch.synonym_grown_families.contains(&name) {
+            return None;
+        }
+        let def = match self.resolve_function_with_types(name.as_str(), args) {
+            Ok(found) => found?,
+            Err(error) => return Some(Err(error)),
+        };
+        let compiled_fns = crate::opcode::CompiledFns::default();
+        Some(self.compile_and_call_function_def(&def, args.to_vec(), &compiled_fns))
+    }
+
     /// The by-name route of a call of the dispatcher `data` of the family
     /// `name`, which captured `candidates`, and whether a same-named `&name`
     /// of the caller's scope stood in its way.

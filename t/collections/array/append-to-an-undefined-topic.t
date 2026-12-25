@@ -2,7 +2,7 @@ use Test;
 
 # `.push` and its kin on an undefined `$_` or raw parameter store the new array in
 # the variable, element or entry it stands for; `for flat $a, $b` hands them out.
-plan 91;
+plan 92;
 
 # The value of `c`, or the name of the exception it throws.
 sub e(&c) { my $r = try c(); $! ?? $!.^name !! $r }
@@ -189,3 +189,10 @@ is (e({ my @log; my @a = [1],[2]; given @a[1] { .push(5) }; .push(7) for @a; @lo
     Q｢"[[1 7] [2 5 7]]"｣;
 is (e({ my @log; my %h; with %h<x><y> { @log.push(("no").gist) } else { .push(1) }; @log.push((%h).gist); @log.join("|") })).raku,
     Q｢"\{x => \{y => [1]}}"｣;
+
+# The list does not hold the variable it is stored in.
+{
+    my $l = (1, 2, 3);
+    $l = flat($l, 4);
+    is ~$l, '1 2 3 4', '$l = flat($l, 4) holds the old value of $l';
+}

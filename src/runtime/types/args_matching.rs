@@ -1686,10 +1686,13 @@ impl Interpreter {
     // Cost: as `written_param_constraint`.
     pub(crate) fn written_type_spelling(&self, registered: &str, constraint: &str) -> Option<String> {
         let (base, smiley) = strip_type_smiley(constraint);
-        if !crate::symbol::may_have_lexical_storage(crate::qualified::known_symbol(base))
-            // Asked of the registry too, whose generation the callers that
-            // cache this answer key it by.
-            || !self.types.registry().has_lexical_type_key_for(base)
+        // A `my` type of a package is indexed under its qualified name.
+        let of_package = registered.contains('\u{0}') && crate::qualified::is_qualified_str(registered);
+        if (!of_package
+            && (!crate::symbol::may_have_lexical_storage(crate::qualified::known_symbol(base))
+                // Asked of the registry too, whose generation the callers that
+                // cache this answer key it by.
+                || !self.types.registry().has_lexical_type_key_for(base)))
             || !self.has_type_direct(registered)
             || (crate::runtime::types::any_type_capture_seen()
                 && self.has_type_capture_binding(base))

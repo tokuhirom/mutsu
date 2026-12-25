@@ -694,6 +694,9 @@ impl Interpreter {
             {
                 return res;
             }
+            if !is_regex && let Some(result) = self.call_synonym_grown_candidate(name, &args) {
+                return result;
+            }
             // A Junction argument threads as in `vm_call_on_value_at`.
             if !is_regex
                 && let Some((kind, calls)) = self.core_routine_value_threads(package, name, &args)

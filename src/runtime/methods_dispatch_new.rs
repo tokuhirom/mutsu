@@ -1358,7 +1358,7 @@ impl Interpreter {
                 Some("num" | "num32" | "num64") => Value::num(0.0),
                 Some("str") => Value::str("".to_string()),
                 Some(tc) => {
-                    let nominal = self.nominal_type_object_name_for_constraint(tc);
+                    let nominal = self.attr_type_object_name(tc);
                     Value::package(crate::symbol::Symbol::intern(&nominal))
                 }
                 None if attr.sigil == '&' => Value::package(crate::sym!("Callable")),

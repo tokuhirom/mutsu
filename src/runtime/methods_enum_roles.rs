@@ -29,8 +29,20 @@ impl Interpreter {
                 .split_once('[')
                 .map_or(resolved.as_str(), |(base, _)| base)
                 .to_string();
-            if !self.types.has_role(&base) {
-                return Err(RuntimeError::new(format!("Unknown role: {resolved}")));
+            // The setting's `Real` and `Numeric` have `pred` and `succ` of their
+            // own, as `Enumeration`, the role of every enum, does.
+            if matches!(base.as_str(), "Real" | "Numeric") {
+                return Err(RuntimeError::new(format!(
+                    "Method 'pred' must be resolved by class {enum_type_name} because it exists \
+                     in multiple roles (Enumeration, {base})"
+                )));
+            }
+            if !self.types.has_role(&base) && !crate::compile_shared::is_builtin_role_name(&base) {
+                return Err(if self.has_type(&base) || self.is_resolvable_type(&base) {
+                    super::registration_class_parents::not_composable_error(&base, enum_type_name)
+                } else {
+                    self.types.unknown_role_error(role)
+                });
             }
             direct.push(resolved.clone());
             // Walk role parents so an enum doing `R2` (which does `R1`) also

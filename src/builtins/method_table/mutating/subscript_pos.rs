@@ -66,7 +66,11 @@ pub(super) fn assign_pos(
     let ValueView::Array(items, kind) = target.view() else {
         return None;
     };
-    let (idx, mut value) = (&args[0], std::borrow::Cow::Borrowed(&args[1]));
+    let idx = match interp.object_subscript(args[0].clone()) {
+        Ok(idx) => idx,
+        Err(e) => return Some(Err(e)),
+    };
+    let (idx, mut value) = (&idx, std::borrow::Cow::Borrowed(&args[1]));
     let shape = crate::runtime::utils::shaped_array_shape(&target);
     // A shaped array needs one index per dimension.
     if let Some(shape) = &shape

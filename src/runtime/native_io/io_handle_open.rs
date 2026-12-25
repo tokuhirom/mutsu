@@ -5,7 +5,33 @@ use super::*;
 /// which such a handle has no use for.
 const IN_PLACE_OPEN_OPTIONS: [&str; 6] = ["chomp", "nl-in", "nl-out", "out-buffer", "bin", "enc"];
 
+/// The value of the last `:nl-in` among `args`, as `.nl-in` answers it.
+// Cost: O(a), a = args.
+fn given_nl_in(args: &[Value]) -> Option<Value> {
+    args.iter().rev().find_map(|arg| match arg.view() {
+        ValueView::Pair(name, value) if name == "nl-in" => Some(value.deref_container().item()),
+        _ => None,
+    })
+}
+
 impl Interpreter {
+    /// Let `.nl-in` of the handle just opened answer the `:nl-in` of `args`.
+    // Cost: O(a), a = args.
+    pub(in crate::runtime) fn keep_given_nl_in(
+        &mut self,
+        handle: &Value,
+        args: &[Value],
+    ) -> Result<(), RuntimeError> {
+        let given = given_nl_in(args);
+        if given.is_some() {
+            self.with_handle_mut(handle, |state| {
+                state.given_nl_in = given;
+                Ok(())
+            })?;
+        }
+        Ok(())
+    }
+
     /// Re-open a handle that is already attached to a live stream (a standard
     /// handle, `$*ARGFILES`, a socket): there is nothing to open, so only the
     /// per-handle options the caller passed explicitly are applied, in place.
@@ -39,6 +65,7 @@ impl Interpreter {
             }
             if explicit.contains("nl-in") {
                 state.line_separators = line_separators;
+                state.given_nl_in = given_nl_in(args);
             }
             if explicit.contains("nl-out") {
                 state.nl_out = nl_out.unwrap_or_else(|| "\n".to_string());
@@ -184,7 +211,10 @@ impl Interpreter {
             truncate,
             Some(std::path::Path::new(&path_str)),
         ) {
-            Ok(handle) => Ok(handle),
+            Ok(handle) => {
+                self.keep_given_nl_in(&handle, &merged_args)?;
+                Ok(handle)
+            }
             // Like the `open` sub, `IO::Handle.open` returns a Failure
             // (wrapping the exception) on error rather than throwing.
             Err(err) => Ok(super::fs_errors::open_error_failure(err)),

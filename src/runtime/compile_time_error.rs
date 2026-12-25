@@ -28,4 +28,40 @@ impl Interpreter {
         }
         err
     }
+
+    /// A bind the compiler of an `EVAL` refused, or a method it saw twice, as
+    /// the compile error it is: rakudo throws `X::Bind::Rebind+{X::Comp}`,
+    /// with the position on the role. Classes that do `X::Comp` themselves,
+    /// and every other error, are kept as they are.
+    // Cost: O(1) besides the role mixin.
+    pub(super) fn refusal_as_compile_time(&mut self, err: &mut RuntimeError) {
+        let Some(exception) = err.exception.as_deref() else {
+            return;
+        };
+        let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = exception.view()
+        else {
+            return;
+        };
+        if !matches!(
+            class_name.as_str(),
+            "X::Bind" | "X::Bind::Rebind" | "X::Method::Duplicate"
+        ) {
+            return;
+        }
+        attributes.store_through_container("is-compile-time", Value::TRUE);
+        let file = attributes.as_map().get("filename").cloned();
+        let exception = exception.clone();
+        let comp = Value::package(crate::sym!("X::Comp"));
+        if let Ok(mixed) = self.eval_does_values(exception.clone(), comp)
+            && self
+                .set_comp_role_position(&exception, &mixed, file.as_ref())
+                .is_ok()
+        {
+            err.exception = Some(Box::new(mixed));
+        }
+    }
 }

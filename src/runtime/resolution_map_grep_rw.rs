@@ -168,7 +168,9 @@ impl Interpreter {
                         // does instead of the carrier, which re-evaluates the
                         // body from its AST under a rebuilt env per element.
                         let v = if keeps_outer_topic {
-                            self.vm_call_on_value(Value::sub_value(data.clone()), chunk, None)?
+                            let callable = Value::sub_value(data.clone());
+                            let v = self.vm_call_on_value(callable.clone(), chunk, None)?;
+                            super::callback_containers::kept_result(&callable, v)
                         } else {
                             self.call_sub_value(Value::sub_value(data.clone()), chunk)?
                         };
