@@ -1128,6 +1128,15 @@ impl Compiler {
                 self.compile_expr(&source);
             }
             Expr::LvalueCall { form, args } => {
+                if *form == crate::lvalue_call::LvalueCallForm::AssignMethod
+                    && let [invocant, method, rest @ ..] = args.as_slice()
+                    && let Some(cells) = super::list_item_cells::picked_from(invocant, method)
+                {
+                    let mut args = vec![cells, method.clone()];
+                    args.extend_from_slice(rest);
+                    self.compile_expr_call(&Symbol::intern(form.name()), &args);
+                    return;
+                }
                 self.compile_expr_call(&Symbol::intern(form.name()), args);
             }
             // A contextualizer is the `.item` / `.list` / `.hash` call rakudo
@@ -1156,6 +1165,25 @@ impl Compiler {
                     modifier: None,
                     quoted: false,
                     sugar: kind.method() == "list",
+                });
+            }
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier: None,
+                quoted: false,
+                sugar,
+            } if matches!(name.as_str(), "map" | "flatmap")
+                && let Some(cells) = super::list_item_cells::cut_lists_written_by(target, args) =>
+            {
+                self.compile_expr(&Expr::MethodCall {
+                    target: Box::new(cells),
+                    name: *name,
+                    args: args.clone(),
+                    modifier: None,
+                    quoted: false,
+                    sugar: *sugar,
                 });
             }
             // The Slip of an array holds the element containers (#23277).

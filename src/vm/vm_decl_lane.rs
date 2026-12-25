@@ -196,7 +196,9 @@ impl Interpreter {
         (lean_term, scalar_bind_ok): (bool, bool),
     ) -> bool {
         if (crate::opcode::non_eval_reflective_possible() && !lean_term)
-            || (self.threads.shared_vars_active && !lean_term)
+            || (!lean_term
+                && self.threads.shared_vars_active
+                && !crate::runtime::shared_store::is_user_lexical_key_with(name, None))
             || crate::runtime::atomic_names::atomic_name_possible(name)
         {
             return false;

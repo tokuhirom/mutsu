@@ -1585,6 +1585,22 @@ impl Expr {
         matches!(value.view(), LitView::Package(_))
     }
 
+    /// `target<>`. `Int<>` is the type itself, where `Int[]` gives the type
+    /// arguments, so a name is grouped: a tree without spellings tells the
+    /// two apart by that.
+    // Cost: O(1).
+    pub fn zen_angle(target: Expr) -> Expr {
+        let names_type = matches!(
+            target.peel_spelled(),
+            Expr::BareWord(_) | Expr::Literal(_) | Expr::ShadowableTermKeyword { .. }
+        );
+        Expr::ZenSlice(Box::new(if names_type {
+            Expr::Grouped(Box::new(target))
+        } else {
+            target
+        }))
+    }
+
     /// A priming-scope marker with no recorded source.
     pub fn curry(body: Expr) -> Expr {
         Expr::WhateverCurry(Box::new(body), None)

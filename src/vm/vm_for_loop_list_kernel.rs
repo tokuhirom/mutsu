@@ -24,6 +24,8 @@ use super::vm_loop_kernel::LoopOutcome;
 use super::vm_loop_kernel_types::{ListKind, LoopShape, LoopVar};
 use super::*;
 use crate::opcode::OpCode;
+use crate::value::container_lane::LaneGuard;
+use crate::value::container_lock::multi_mutator_threads_live;
 
 /// A list this long compiles the kernel at the loop's first entry. A shorter
 /// one runs a kernel only once its loop has been entered often
@@ -126,7 +128,8 @@ impl Interpreter {
     /// store, no push, no by-name element store and no sub call -- so the
     /// items it holds are the ones the generic loop would read, one by one, at
     /// each iteration (#7549). A bail resumes the live loop at its index.
-    // Cost: O(b) to scan the region, b = its ops, plus the list kernel's.
+    // Cost: O(b) to scan the region, b = its ops, plus the list kernel's; O(n)
+    // more once threads exist, n = items (the kernel itself reads them all).
     pub(super) fn try_live_list_loop_kernel(
         &mut self,
         code: &CompiledCode,
@@ -136,15 +139,42 @@ impl Interpreter {
         loop_end: usize,
         compiled_fns: &CompiledFns,
     ) -> Result<Option<usize>, RuntimeError> {
-        // Another thread could restructure the array under the kernel, and under
-        // the look at its first item below, so this check comes before any read
-        // of the items.
-        if !list_kernel_spec(spec) || crate::value::container_lock::multi_mutator_threads_live() {
+        if !list_kernel_spec(spec) {
             return Ok(None);
         }
         let ValueView::Array(items, _) = array.view() else {
             return Ok(None);
         };
+        // Another thread could restructure the array under the kernel, so a
+        // program that has run threads iterates a copy made under the array's
+        // stripe. The region runs no user code and takes no lock, so the copy
+        // is what one order of the threads' accesses would read. The scan of
+        // the region comes first here: it is what the copy must not precede.
+        if multi_mutator_threads_live() {
+            if region_may_change_an_array(code, body_start, loop_end) {
+                return Ok(None);
+            }
+            let copy: Vec<Value> = {
+                let Some(_guard) = LaneGuard::node(crate::gc::Gc::as_ptr(&items) as usize) else {
+                    return Ok(None);
+                };
+                if !items
+                    .first()
+                    .is_some_and(|v| v.as_int().is_some() || v.is_str_value())
+                {
+                    return Ok(None);
+                }
+                items.to_vec()
+            };
+            return self.try_list_loop_kernel(
+                code,
+                spec,
+                &copy,
+                body_start,
+                loop_end,
+                compiled_fns,
+            );
+        }
         // The scan of the region comes last: a short loop pays for it at every
         // entry.
         if !items
