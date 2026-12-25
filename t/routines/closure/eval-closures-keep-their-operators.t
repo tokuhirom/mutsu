@@ -1,0 +1,52 @@
+use Test;
+
+# A closure that an EVAL or a block returns calls the subs and operators
+# declared beside it, after that scope has ended (#23952).
+# Every expected value was checked against rakudo.
+
+plan 18;
+
+is (EVAL 'sub ff($a) { $a * 100 }; -> { ff 2 }')(), 200, 'listop call of a sub of the EVAL';
+is (EVAL 'sub infix:<§>($a, $b) { $a * 100 + $b }; -> { 1 § 2 }')(), 102, 'infix of the EVAL';
+is-deeply (EVAL 'sub infix:<§>($a, $b) { $a * 100 + $b }; (^2).map({ 1 § 2 })').List, (102, 102),
+    'infix of the EVAL in a lazy map';
+is (EVAL 'sub prefix:<§>($a) { $a * 100 }; -> { § 2 }')(), 200, 'prefix of the EVAL';
+is (EVAL 'sub postfix:<§>($a) { $a * 100 }; -> { 2§ }')(), 200, 'postfix of the EVAL';
+
+{
+    sub h { 1 }
+    my &k = EVAL 'sub h { 42 }; -> { h() }';
+    is k(), 42, 'the sub of the EVAL hides the outer one in its closure';
+    is h(), 1, 'and only there';
+}
+is (EVAL 'sub h { 42 }; sub g { h() }; &g')(), 42, 'a sub of the EVAL calls its sibling';
+is (EVAL 'my $n = 0; sub h { ++$n }; -> { h(); h() }')(), 2, 'the sub keeps its own variable';
+is (EVAL 'sub h { 42 }; class { method m { h() } }').m, 42, 'a method of a class of the EVAL';
+{
+    my &k = EVAL 'multi h(1) { "one" }; multi h($) { "any" }; -> $x { h($x) }';
+    is k(1) ~ k(2), 'oneany', 'a multi of the EVAL';
+}
+is (EVAL 'sub h { 42 }; gather { take h() }')[0], 42, 'a gather of the EVAL';
+lives-ok { (EVAL 'use Test; -> { is-deeply 1, 1, "called through the closure" }')() },
+    'a routine that the EVAL imports';
+
+{
+    my $d = do { sub infix:<§>($a, $b) { $a * 100 + $b }; -> { 1 § 2 } };
+    is $d(), 102, 'infix of a do block';
+}
+{
+    my $d;
+    { sub prefix:<¤>($a) { $a * 100 }; $d = -> { ¤2 } }
+    is $d(), 200, 'prefix of a block';
+}
+{
+    my $d;
+    { sub postfix:<¤>($a) { $a * 100 }; $d = -> { 2¤ } }
+    is $d(), 200, 'postfix of a block';
+}
+{
+    sub f($n) { sub infix:<§>($a, $b) { $n + $a * 100 + $b }; -> { 1 § 2 } }
+    my $d = f(5);
+    f(6);
+    is $d(), 107, 'infix of a sub, per activation';
+}
