@@ -209,6 +209,13 @@ impl Interpreter {
                 );
                 return Err(RuntimeError::typed("X::Inheritance::SelfInherit", attrs));
             }
+            if !does_parents.contains(parent)
+                && !hidden_parents.contains(parent)
+                && base_parent == resolved_parent_name
+                && let Some(refusal) = self.refused_parent("Class", base_parent, name.as_ref())
+            {
+                return Err(refusal);
+            }
             // A core role mutsu models natively rather than as a registered
             // `RoleDef` (`PositionalBindFailover`, `Sequence`, `QuantHash`) is a
             // legal `does` parent even though it appears in neither the class
