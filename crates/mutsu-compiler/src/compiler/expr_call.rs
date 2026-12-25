@@ -1042,10 +1042,10 @@ impl Compiler {
             // from one list that shrinks target by target.
             let run_time_widths = sized.has_run_time_width();
             let (tmp_name, snap_name, snap_idx) = if run_time_widths {
-                self.code.emit(OpCode::GetGlobal(tmp_idx));
+                self.emit_read_by_name(tmp_idx);
                 self.code
                     .emit(OpCode::ListAssignStep(ListAssignStep::Snapshot));
-                self.code.emit(OpCode::SetGlobal(tmp_idx));
+                self.emit_store_by_name(tmp_idx);
                 (tmp_name.clone(), tmp_name, tmp_idx)
             } else {
                 (tmp_name, snap_name, snap_idx)

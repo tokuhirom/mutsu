@@ -228,7 +228,7 @@ impl Compiler {
     pub(super) fn store_list_assign_temp(&mut self, sigil: &str, what: &str) -> (u32, String) {
         let name = format!("__mutsu_list_assign_{what}_{}", self.code.constants.len());
         let idx = self.code.add_constant(Value::str(format!("{sigil}{name}")));
-        self.code.emit(OpCode::SetGlobal(idx));
+        self.emit_store_by_name(idx);
         (idx, name)
     }
 
@@ -242,13 +242,13 @@ impl Compiler {
         width: u32,
         offset: usize,
     ) -> String {
-        self.code.emit(OpCode::GetGlobal(rest));
-        self.code.emit(OpCode::GetGlobal(width));
+        self.emit_read_by_name(rest);
+        self.emit_read_by_name(width);
         self.code.emit(OpCode::ListAssignStep(ListAssignStep::Take {
             offset: offset as u32,
         }));
         let (_, value) = self.store_list_assign_temp("", "value");
-        self.code.emit(OpCode::SetGlobal(rest));
+        self.emit_store_by_name(rest);
         value
     }
 }
