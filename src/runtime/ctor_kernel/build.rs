@@ -44,6 +44,10 @@ impl Interpreter {
                 .map(|&i| i as usize)
                 .filter(|&i| plan.attr_buildable[i])
             else {
+                // The general path builds a Match from its own arguments.
+                if plan.is_match_class && is_match_argument(key) {
+                    return None;
+                }
                 steps.push(ArgStep::Skip);
                 continue;
             };
@@ -208,6 +212,11 @@ impl Interpreter {
                     return None;
                 }
             }
+        }
+        // An object of a `Match` class, given none of `Match`'s own
+        // arguments, is an empty one.
+        if plan.is_match_class {
+            template.insert(crate::value::match_view::cursor_match_marker(), Value::FALSE);
         }
         Some(CtorKernel {
             steps: steps.into_boxed_slice(),

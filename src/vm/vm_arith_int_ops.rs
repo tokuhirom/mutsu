@@ -314,20 +314,16 @@ impl Interpreter {
         Ok(())
     }
 
+    /// Infix `min` / `max`; `chained` as in `OpCode::InfixMin`.
     // Cost: as `min_max_values`.
-    pub(super) fn exec_infix_min_op(&mut self) -> Result<(), RuntimeError> {
+    pub(super) fn exec_min_max_op(
+        &mut self,
+        is_min: bool,
+        chained: bool,
+    ) -> Result<(), RuntimeError> {
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
-        let result = self.min_max_values(true, left, right)?;
-        self.stack.push(result);
-        Ok(())
-    }
-
-    // Cost: as `min_max_values`.
-    pub(super) fn exec_infix_max_op(&mut self) -> Result<(), RuntimeError> {
-        let right = self.stack.pop().unwrap();
-        let left = self.stack.pop().unwrap();
-        let result = self.min_max_values(false, left, right)?;
+        let result = self.min_max_values(is_min, chained, left, right)?;
         self.stack.push(result);
         Ok(())
     }
