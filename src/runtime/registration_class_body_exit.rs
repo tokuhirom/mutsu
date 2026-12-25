@@ -128,6 +128,12 @@ impl Interpreter {
                 let qualified = crate::qualified::qualified_text(name, &bare)
                     .as_str()
                     .to_string();
+                // The qualified name is a nested scope's `our` variable of the
+                // same name: the static is the bare one (#23622).
+                if nested_decls.contains(bare.as_str()) && declared_statics.contains(bare.as_str())
+                {
+                    return Some((bare, v.clone()));
+                }
                 if declared_statics.contains(bare.as_str()) {
                     // A declared `my` static reassigned by a LATER body
                     // statement compiles the write package-qualified
@@ -181,6 +187,9 @@ impl Interpreter {
         // resolved to an unusable placeholder.
         for static_name in declared_static_names {
             let static_name = static_name.resolve();
+            if nested_decls.contains(static_name.as_str()) {
+                continue;
+            }
             let (sigil, bare_name) = match static_name.as_bytes().first() {
                 Some(b'$' | b'@' | b'%' | b'&') => static_name.split_at(1),
                 _ => ("", static_name.as_str()),

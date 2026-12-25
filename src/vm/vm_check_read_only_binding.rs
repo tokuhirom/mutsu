@@ -73,27 +73,28 @@ impl Interpreter {
 
     /// [`Self::readonly_mark_is_a_callers`] for a `my` variable of a package
     /// block the running code is in (`module M { my $x; sub f { $x = 1 } }`).
-    /// Its store records a read-only binding on the variable's cell, and no
-    /// decision for a writable one. The registry's mark is another variable's
-    /// when a routine still running made it, over a name that was not marked.
+    /// Its store records a read-only binding on the variable's cell, and a
+    /// writable one only while a statement of the body shadows the variable
+    /// (`share_shadowed_lexical`): the mark is then that statement's. Without a
+    /// decision, the registry's mark is another variable's when a routine still running made it, over a name that was not marked.
     /// A routine can also declare its own variable of that name in a block
     /// (`$x //= do { my $x; ... }`): the mark is a caller's once the running
     /// code's own marks are gone.
     // Cost: O(j), j = journal entries of the running frames; asked only once a
     // mark was found.
     fn package_lexical_mark_is_a_callers(&self, name: &str, sym: crate::symbol::Symbol) -> bool {
-        self.running_code().is_some_and(|code| {
+        let decision = self.running_code().and_then(|code| {
             (code.local_slots_of(sym).is_empty()
                 || (!code.param_locals.contains(&sym) && self.lexicals.marked_by_a_caller(sym)))
-                && self
-                    .package_scope_lexical_in(code, name)
-                    .is_some_and(|held| {
-                        !matches!(
-                            binding_chain_decision(held),
-                            Some(FreeVarBinding::Readonly(..))
-                        )
-                    })
-        }) && self.lexicals.unmarked_outside_routines(sym)
+            .then(|| self.package_scope_lexical_in(code, name))
+            .flatten()
+            .map(binding_chain_decision)
+        });
+        match decision {
+            None | Some(Some(FreeVarBinding::Readonly(..))) => false,
+            Some(Some(FreeVarBinding::Writable)) => true,
+            Some(None) => self.lexicals.unmarked_outside_routines(sym),
+        }
     }
 
     /// Why the variable `name` the running code binds from is read-only, or

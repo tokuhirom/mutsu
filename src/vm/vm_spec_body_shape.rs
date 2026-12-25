@@ -265,7 +265,7 @@ pub(super) fn guard_op(body: &CompiledCode, op: &OpCode, at: usize) -> Option<SO
             SOp::NoRwBind(u16::try_from(at).ok()?)
         }
         OpCode::ResolveAttrRwCandidate(_) => SOp::NoAttrRw,
-        OpCode::GetBareWord(idx) => {
+        OpCode::GetBareWord(idx, _) => {
             body.constants.get(*idx as usize)?;
             SOp::BareWord(*idx)
         }

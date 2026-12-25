@@ -304,6 +304,13 @@ impl Interpreter {
         let func = args.first().cloned().unwrap_or(Value::NIL);
         let values_list = Value::array(values);
         let result = self.eval_call_on_value(func, vec![values_list])?;
+        // `for` over the answer: a lazy one (`*.map(...)`) runs now.
+        let result = match result.view() {
+            ValueView::Seq(_) | ValueView::LazyList(_) => {
+                self.call_method_with_values(result.clone(), "eager", Vec::new())?
+            }
+            _ => result,
+        };
         let result_values = Self::value_to_list(&result);
         let mut attrs = HashMap::new();
         attrs.insert("values".to_string(), Value::array(result_values));

@@ -129,9 +129,15 @@ check-panic-surface:
 # the caller already holds, so it belongs in crates/mutsu-syntax/src/qualified.rs's memoizing
 # constructor, built once per pair. A ban since #11507 took the last of the
 # 577 original sites to zero: any match fails.
+#
+# The compiler's half: only crates/mutsu-compiler/src/compiler/resolve.rs builds
+# an instruction that looks a name up at run time, because it states the reason
+# (ADR-23781 D2).
 check-name-scans:
 	scripts/check-name-scans.sh --self-test
 	scripts/check-name-scans.sh
+	scripts/check-by-name-ops.sh --self-test
+	scripts/check-by-name-ops.sh
 
 # Ban on `Env` access under a fixed frame name (ADR-14843, #14843): `self`,
 # `?CLASS` and `?ROLE` live in the frame record, never in an `Env` key. An
