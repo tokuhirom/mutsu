@@ -5,7 +5,7 @@ mod calls_static_refute;
 mod static_refute_check;
 mod class;
 mod class_attr_table;
-mod class_dispatch;
+pub(crate) mod class_dispatch;
 mod class_introspection;
 #[cfg(unix)]
 pub(crate) mod cloexec_pipe;
