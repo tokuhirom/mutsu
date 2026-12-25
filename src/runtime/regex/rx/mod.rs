@@ -40,6 +40,7 @@ mod rx_levels;
 mod rx_ltm;
 mod rx_scan;
 mod rx_scope;
+mod rx_temporize;
 mod rx_vm;
 
 pub(super) use rx_entry::ignoremark_strips_subject;
@@ -295,9 +296,12 @@ pub(super) enum RxOp {
     /// returns (`regex_code_atom`). Fails when an assertion
     /// fails or the block dies.
     Code(u32),
-    /// A call-out: run the `:my` / `:our` / `:temp` / `:let` declaration
-    /// `atoms[i]` and merge the lexicals it declared (`regex_var_decl_atom`).
+    /// A call-out: run the `:my` / `:our` declaration `atoms[i]` and merge the
+    /// lexicals it declared (`regex_var_decl_atom`).
     VarDecl(u32),
+    /// A call-out: run the `:temp` / `:let` statement held by the code atom
+    /// `atoms[i]`, and keep what it saved until the rule ends (`rx_temporize`).
+    Temporize(u32),
     /// A call-out: run the `$( … )` / `@( … )` atom `atoms[i]`, whose code
     /// yields a pattern (or a list of them), and enter the ends it matches at
     /// `pos` highest priority first, each with its capture delta (as a frame

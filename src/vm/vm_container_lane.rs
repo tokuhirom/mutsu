@@ -31,7 +31,14 @@ impl Interpreter {
     // stripes once a second mutator thread exists).
     #[inline(always)]
     pub(super) fn lean_store_slot_lane(&self, slot: usize) -> Option<LeanLane> {
-        let word = &self.locals[slot];
+        Self::lean_store_word_lane(&self.locals[slot])
+    }
+
+    /// [`Self::lean_store_slot_lane`] for the word a place holds: a local's
+    /// slot, or the cell a closure captured.
+    // Cost: as `lean_store_slot_lane`.
+    #[inline(always)]
+    pub(super) fn lean_store_word_lane(word: &Value) -> Option<LeanLane> {
         let ValueView::ContainerRef(cell) = word.view() else {
             let guard = LaneGuard::node(container_node_addr(word)?)?;
             return Some(LeanLane {

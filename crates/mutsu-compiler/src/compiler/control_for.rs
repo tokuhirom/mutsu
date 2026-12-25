@@ -926,6 +926,12 @@ impl Compiler {
             self.local_map.insert("_".to_string(), slot);
             topic_local = Some(slot);
         }
+        let outer_bare_topic = self.bare_for_topic;
+        if topic_loop || param.as_deref() == Some("_") {
+            self.bare_for_topic =
+                (topic_loop && !has_rw && self.receiver_provably_yields_bare_items(iterable))
+                    .then_some(topic_local);
+        }
         let kv_mode = has_rw && Self::for_iterable_is_kv(iterable);
         // Names of the loop's multi-params whose value is written back to the
         // source each iteration. Only a *genuinely rw* param writes back: a
@@ -1382,6 +1388,7 @@ impl Compiler {
                 self.local_map.remove(name.as_str());
             }
         }
+        self.bare_for_topic = outer_bare_topic;
         // The loop's own topic slot ends with the body: a `$_` after the loop
         // is the enclosing topic, read by name again.
         if topic_slot_only || topic_mirror || topic_slot_alias {

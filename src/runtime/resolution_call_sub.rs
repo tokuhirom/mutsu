@@ -307,6 +307,7 @@ impl Interpreter {
         family_name: Option<&str>,
         call_args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        let bare = std::mem::take(&mut self.dispatch.value_call_bare_args);
         if let Some(threaded) =
             self.autothread_captured_candidates(func, candidates, family_name, &call_args)?
         {
@@ -325,7 +326,9 @@ impl Interpreter {
             candidates,
             &call_args,
         )?;
-        self.run_captured_pick(func, candidates, family_name, call_args, arg_sources, picked)
+        self.with_bare_call(bare, |vm| {
+            vm.run_captured_pick(func, candidates, family_name, call_args, arg_sources, picked)
+        })
     }
 
     /// Call `args` through `plan`, the plan an earlier call of the dispatcher
@@ -338,6 +341,7 @@ impl Interpreter {
         plan: &super::multi_dispatch_plan::BareMultiPlan,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        let bare = std::mem::take(&mut self.dispatch.value_call_bare_args);
         self.reify_map_grep_seq_args(&args)?;
         let family = data
             .env
@@ -357,7 +361,9 @@ impl Interpreter {
             Some(_) => Vec::new(),
             None => Self::captured_dispatch_candidates(data).unwrap_or_default(),
         };
-        self.run_captured_pick(func, &candidates, Some(&family), args, arg_sources, picked)
+        self.with_bare_call(bare, |vm| {
+            vm.run_captured_pick(func, &candidates, Some(&family), args, arg_sources, picked)
+        })
     }
 
     /// The call half of [`Self::call_captured_candidates`]: run the picked
@@ -622,6 +628,8 @@ impl Interpreter {
         func: Value,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        // For the call made below, not for what is run on the way to it.
+        let bare = std::mem::take(&mut self.dispatch.value_call_bare_args);
         // ADR-0058: a slurpy parameter FLATTENS a `Seq` argument
         // (`{ [+] @_ } o *.map(* * 2)` sums the mapped elements, not the Seq),
         // and the binder reads those elements through pure code. Pull a
@@ -672,6 +680,11 @@ impl Interpreter {
             ..
         } = func.view()
         {
+            // A core routine is wrapped by name: its code object runs the
+            // same chain a call by name does.
+            if !is_regex && let Some(wrapped) = self.wrapped_core_routine(package, name) {
+                return self.call_sub_value(wrapped, args);
+            }
             // A plain builtin operator's routine value (`&[cmp]` handed to
             // `min`/`max`/`sort` as a comparator) runs the operator body
             // directly when nothing overrides it, instead of re-resolving
@@ -829,6 +842,22 @@ impl Interpreter {
                 )
                 .map(|(pkg, name)| (pkg.to_string(), name.to_string()));
             if let Some((pkg, name)) = token_terminal {
+                // A wrapped regex matched through its code object.
+                if let Some((subject, regex)) = data
+                    .env
+                    .get_sym(crate::sym!("__mutsu_token_method_wrapper_match_subject"))
+                    .zip(
+                        data.env
+                            .get_sym(crate::sym!("__mutsu_token_method_wrapper_match_regex")),
+                    )
+                {
+                    let matched = self.run_wrapped_match_terminal(subject, regex)?;
+                    return Ok(crate::runtime::regex::regex_token_method::token_wrap_result_or_failure(
+                        "Match",
+                        args.first(),
+                        matched,
+                    ));
+                }
                 // A wrapped `.parse` start rule: re-run the whole parse.
                 if let Some(method) = data
                     .env
@@ -1013,19 +1042,23 @@ impl Interpreter {
                     // `call_function`.
                     match route {
                         Some(ByNameRoute::Live) => {
+                            self.dispatch.value_call_bare_args = bare;
                             return self.call_user_family_by_name(&name, call_args);
                         }
                         Some(ByNameRoute::Grown) => {
                             self.dispatch.grown_family_dispatch.push(data.id);
+                            self.dispatch.value_call_bare_args = bare;
                             let result = self.call_user_family_by_name(&name, call_args);
                             self.dispatch.grown_family_dispatch.pop();
                             return result;
                         }
                         Some(ByNameRoute::Named(qname)) => {
+                            self.dispatch.value_call_bare_args = bare;
                             return self.call_user_family_by_name(qname.as_str(), call_args);
                         }
                         Some(ByNameRoute::InUnit(unit)) => {
                             let saved_unit = std::mem::replace(&mut self.current_unit, unit);
+                            self.dispatch.value_call_bare_args = bare;
                             let result = self.call_user_family_by_name(&name, call_args);
                             self.current_unit = saved_unit;
                             return result;
@@ -1051,6 +1084,7 @@ impl Interpreter {
                         !shadowed && family_name.as_deref().is_some_and(|f| !f.contains(":<"))
                             && data.routine_cell.added_dispatchees().is_empty()
                     });
+                    self.dispatch.value_call_bare_args = bare;
                     return self.call_captured_candidates(
                         &func_for_family,
                         &candidates,
@@ -1141,6 +1175,7 @@ impl Interpreter {
                 // X::TypeCheck::Argument. One-shot; consumed at the callee's
                 // entry — see suppress_binding_error_enhance.
                 self.dispatch.suppress_binding_error_enhance = true;
+                self.dispatch.value_call_bare_args = bare;
                 return self.call_compiled_closure(&data, &cf.code, sanitized_args, fns);
             }
             // A `supply` block body keeps the carrier below, which hands it its
@@ -1148,6 +1183,7 @@ impl Interpreter {
             if let Some(cc) = data.compiled_code.clone() {
                 let empty_fns = CompiledFns::default();
                 let fns = data.compiled_fns.as_deref().unwrap_or(&empty_fns);
+                self.dispatch.value_call_bare_args = bare;
                 return self.call_compiled_closure(&data, &cc, sanitized_args, fns);
             }
             // Every code object carries compiled bytecode: a routine its
@@ -1160,6 +1196,7 @@ impl Interpreter {
             if !data.body.is_empty() {
                 let (cc, own_fns) = self.caches.value_call_compiled_body(&data);
                 self.dispatch.suppress_binding_error_enhance = true;
+                self.dispatch.value_call_bare_args = bare;
                 return self.call_compiled_closure(&data, &cc, sanitized_args, &own_fns);
             }
             return Err(RuntimeError::new(
