@@ -923,12 +923,16 @@ impl Interpreter {
 /// does: `"0.1234567890123456789012345"` is the exact Rat, not an f64, so
 /// `0.1234567890123456789012345 == "0.1234567890123456789012345"` holds
 /// (Math::Root compares a 20 000-digit FatRat with a digit string). An
-/// empty or blank string is 0. `None` for a non-Str operand.
+/// empty or blank string is 0. A Range is its number of elements, a Set, Bag
+/// or Mix its total. `None` for any other operand.
 ///
-// Cost: O(c), c = chars of the string.
+// Cost: O(c), c = chars of the string; O(e), e = entries of a Bag or Mix.
 pub(super) fn numeric_comparison_operand(v: &Value) -> Result<Option<Value>, RuntimeError> {
     if let Some(len) = range_numeric_len(v) {
         return Ok(Some(len));
+    }
+    if v.is_quanthash() {
+        return Ok(Some(runtime::coerce_to_numeric(v.clone())));
     }
     let ValueView::Str(s) = v.view() else {
         return Ok(None);
