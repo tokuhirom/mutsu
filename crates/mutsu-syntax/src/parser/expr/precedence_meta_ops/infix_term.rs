@@ -88,19 +88,24 @@ pub fn infix_term_call(op: InfixTermOp, left: Expr, mut right: Vec<Expr>) -> Exp
     } else {
         Expr::ArrayLiteral(right)
     };
-    match &op.callable {
-        Expr::CodeVar(name) if !op.metas.is_empty() => Expr::MetaOp {
-            meta: op.metas[..1].to_string(),
-            op: format!(
-                "{}&{name}{}",
-                &op.metas[1..],
-                if op.assigns { "=" } else { "" }
-            ),
-            left: Box::new(left),
-            right: Box::new(right),
-        },
-        callable => {
-            crate::rakuast::function_meta::apply(op.metas, callable, op.assigns, left, right)
-        }
+    let named = matches!(op.callable, Expr::CodeVar(_));
+    // An assignment through a term keeps its operands, whose containers it
+    // needs.
+    if op.metas.is_empty() || (op.assigns && !named) {
+        return crate::rakuast::function_meta::apply(
+            op.metas,
+            &op.callable,
+            op.assigns,
+            left,
+            right,
+        );
+    }
+    let (name, right) = crate::rakuast::function_meta::named_routine(op.callable, right);
+    let sign = if op.assigns { "=" } else { "" };
+    Expr::MetaOp {
+        meta: op.metas[..1].to_string(),
+        op: format!("{}&{name}{sign}", &op.metas[1..]),
+        left: Box::new(left),
+        right: Box::new(right),
     }
 }

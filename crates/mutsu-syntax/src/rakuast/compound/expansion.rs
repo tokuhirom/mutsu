@@ -1094,7 +1094,7 @@ pub fn build_meta_assign_expr(
             is_positional,
             spelling,
             ..
-        } if op != "=" => {
+        } if op != "=" && matches!(meta.as_str(), "X" | "Z") => {
             let lhs_expr = Expr::Index {
                 target: target.clone(),
                 index: index.clone(),

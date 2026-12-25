@@ -221,6 +221,38 @@ fn pointy(names: &[&str], body: Stmt) -> Expr {
     }
 }
 
+/// The name (no `&`) under which an operator node names `routine`, and the
+/// right operand to use with it. A term that is no plain name (`&($code)`) is
+/// declared under a name of its own, in front of the right operand.
+// Cost: O(1).
+pub fn named_routine(routine: Expr, right: Expr) -> (String, Expr) {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    if let Expr::CodeVar(name) = routine {
+        return (name, right);
+    }
+    let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let name = format!("{ROUTINE}_{id}");
+    let declaration = Stmt::VarDecl {
+        marks: Default::default(),
+        anonymous: true,
+        name: format!("&{name}"),
+        expr: routine,
+        type_constraint: None,
+        is_state: false,
+        is_our: false,
+        is_dynamic: false,
+        is_export: false,
+        export_tags: Vec::new(),
+        custom_traits: Vec::new(),
+        has_initializer: true,
+        constant: None,
+        bind: None,
+        where_constraint: None,
+    };
+    let right = Expr::desugar_block(vec![declaration, Stmt::Expr(right)]);
+    (name, right)
+}
+
 /// `FunctionInfix(Var::Lexical("&op"))`, the infix node of the routine `name`.
 // Cost: O(k), k = length of `name`.
 pub(super) fn infix_node(name: &str) -> RakuAstNode {
