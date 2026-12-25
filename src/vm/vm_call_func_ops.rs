@@ -2092,6 +2092,8 @@ impl Interpreter {
             source: Self::topic_alias_source(&args, arg_sources.as_ref()),
             written_call: true,
         };
+        let (mut args, mut arg_sources) = (args, arg_sources);
+        self.pass_containers_to_method_value(code, &target, &mut args, &mut arg_sources);
         self.dispatch.set_pending_call_arg_sources(arg_sources);
         let rw_callable = self.in_lvalue_assignment
             && matches!(

@@ -182,14 +182,22 @@ impl Interpreter {
     /// unaffected — it is not the generated accessor, and preserves whatever
     /// item-ness the store put there (`method y { $!x }` on a constructor-set
     /// `has $.x` sees the Scalar the store itemized).
+    ///
+    /// The read makes an empty `@` or `%` container exist, so that a later
+    /// `clone` shares it (#24051).
+    // Cost: O(1).
     pub(crate) fn accessor_read_value(attr_sigil: char, value: Value) -> Value {
         if attr_sigil != '$' {
+            value.note_read_empty();
             return value;
         }
         // Only an Array, a Hash, a Seq, a Slip or an iterable object changes: every
         // other kind passes through from the tag, and an Array takes its arm
         // through the typed peek (ADR-22594).
         let array_bare = value.as_array().map(|(items, kind)| {
+            if items.items().is_empty() {
+                items.which_id.note_vivified();
+            }
             kind.is_itemized()
                 .then(|| Value::array_with_kind(items.clone(), kind.decontainerize()))
         });
@@ -205,6 +213,7 @@ impl Interpreter {
         if !value.is_hash_view_value() && !value.is_seq_value() {
             return value;
         }
+        value.note_read_empty();
         match value.view() {
             ValueView::Array(items, kind) if kind.is_itemized() => {
                 Value::array_with_kind(items.clone(), kind.decontainerize())

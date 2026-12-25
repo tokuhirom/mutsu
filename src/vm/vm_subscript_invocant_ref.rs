@@ -715,6 +715,13 @@ impl Interpreter {
         let keys: Vec<Value> = match index.view() {
             _ if let Some(positions) = in_reach => positions.map(Value::int).collect(),
             ValueView::Array(items, _) => items.to_vec(),
+            // A native array gives a new native array for a Range, whose
+            // elements are its own.
+            ValueView::Range(..) | ValueView::RangeExcl(..)
+                if !bound && crate::builtins::method_table::is_native_array(&target) =>
+            {
+                return None;
+            }
             ValueView::Range(..)
             | ValueView::RangeExcl(..)
             | ValueView::RangeExclStart(..)

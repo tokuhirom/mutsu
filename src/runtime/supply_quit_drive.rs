@@ -15,7 +15,56 @@ use crate::runtime::native_methods::{
     take_supplier_quit_callbacks_via_group, take_supplier_tail_results,
     take_supplier_whenever_quit_callbacks,
 };
+use crate::runtime::native_methods::supplier_serialize_group;
 use crate::runtime::native_supply_methods::QuitOutcome;
+use crate::runtime::supply_setup_queue::{SetupEvent, wait_for_running_handler};
+
+thread_local! {
+    /// The quits this thread is inside of, and whether the exception on its
+    /// way out of them has left a `whenever` of a supply block already.
+    static QUIT_WAY_OUT: std::cell::Cell<(u32, bool)> = const { std::cell::Cell::new((0, false)) };
+}
+
+/// Marks one quit in progress on this thread; the outermost one forgets the
+/// exception that left it.
+pub(in crate::runtime) struct QuitInProgress;
+
+impl QuitInProgress {
+    // Cost: O(1).
+    pub(in crate::runtime) fn enter() -> Self {
+        QUIT_WAY_OUT.with(|way| {
+            let (depth, left) = way.get();
+            way.set((depth + 1, left));
+        });
+        Self
+    }
+
+    /// The quit handler of a supply block's `whenever` answered `result`. An
+    /// exception leaves one such handler, but not a second: rakudo's block
+    /// catches what its `quit` handler throws and calls it once more, and a
+    /// block listening to that block has quit by then and does nothing.
+    // Cost: O(1).
+    pub(in crate::runtime) fn leave_whenever(
+        result: Result<(), RuntimeError>,
+    ) -> Result<(), RuntimeError> {
+        result.or_else(|err| {
+            QUIT_WAY_OUT.with(|way| {
+                let (depth, left) = way.get();
+                way.set((depth, !left));
+                if left { Ok(()) } else { Err(err) }
+            })
+        })
+    }
+}
+
+impl Drop for QuitInProgress {
+    fn drop(&mut self) {
+        QUIT_WAY_OUT.with(|way| {
+            let (depth, left) = way.get();
+            way.set((depth - 1, left && depth > 1));
+        });
+    }
+}
 
 impl Interpreter {
     /// Propagate an already-published source quit to each derived transform.
@@ -26,8 +75,44 @@ impl Interpreter {
         supplier_id: u64,
         reason: Value,
     ) -> Result<(), RuntimeError> {
+        // A block's `whenever` hears of the quit when the handler that is
+        // running has returned.
+        let block = supplier_serialize_group(supplier_id);
+        if let Some(emitter_id) = block {
+            let event = SetupEvent::SourceQuit {
+                supplier_id,
+                reason: reason.clone(),
+            };
+            if wait_for_running_handler(emitter_id, event).is_ok() {
+                return Ok(());
+            }
+        }
+        self.run_block_handler(block, |interp| interp.propagate_marked_quit(supplier_id, reason, true))
+    }
+
+    /// Propagate a quit that waited for its turn. The source's own `quit` has
+    /// returned, and reset the state it left, since.
+    // Cost: O(t + d), t = taps on each visited supplier, d = derived stages.
+    pub(in crate::runtime) fn propagate_late_quit(
+        &mut self,
+        supplier_id: u64,
+        reason: Value,
+    ) -> Result<(), RuntimeError> {
+        self.run_block_handler(supplier_serialize_group(supplier_id), |interp| {
+            interp.propagate_marked_quit(supplier_id, reason, false)
+        })
+    }
+
+    // Cost: O(t + d), t = taps on each visited supplier, d = derived stages.
+    fn propagate_marked_quit(
+        &mut self,
+        supplier_id: u64,
+        reason: Value,
+        already_marked: bool,
+    ) -> Result<(), RuntimeError> {
+        let _quit = QuitInProgress::enter();
         let mut visited = Vec::new();
-        self.propagate_supplier_quit_stage(supplier_id, reason, true, &mut visited)
+        self.propagate_supplier_quit_stage(supplier_id, reason, already_marked, &mut visited)
     }
 
     /// Finish one stage's quit protocol, then visit its immediate transform
@@ -66,6 +151,7 @@ impl Interpreter {
         // and still reaches the tail stage's own downstream supplier below.
         let _discarded_tail_values = take_supplier_tail_results(supplier_id);
 
+        let mut thrown = None;
         let mut handled = false;
         let mut via_done = false;
         for phaser in take_supplier_whenever_quit_callbacks(supplier_id) {
@@ -91,16 +177,24 @@ impl Interpreter {
                 }
             }
         } else {
-            for callback in take_supplier_quit_callbacks_via_group(supplier_id) {
-                self.call_supply_quit_handler(callback, reason.clone())?;
+            let (own, of_block) = take_supplier_quit_callbacks_via_group(supplier_id);
+            let own_count = own.len();
+            for (i, callback) in own.into_iter().chain(of_block).enumerate() {
+                // A handler that throws -- the default one does -- ends the
+                // delivery; the stage is still torn down before it leaves.
+                let mut result = self.call_supply_quit_handler(callback, reason.clone());
+                if i >= own_count {
+                    result = QuitInProgress::leave_whenever(result);
+                }
+                if let Err(err) = result {
+                    thrown = Some(err);
+                    break;
+                }
             }
             // The blocks listening to this supplier have quit, and so has the
             // block whose emitter it is.
             for callback in take_supplier_done_callbacks(supplier_id) {
-                if let Some(block) =
-                    crate::runtime::whenever_end::forget_whenever_closers(&callback)
-                {
-                    self.tear_down_quit_block(block)?;
+                if self.quit_block_of_whenever(&callback)? {
                     continue;
                 }
                 // This supplier is a block's own emitter.
@@ -114,6 +208,9 @@ impl Interpreter {
         close_all_supplier_taps(supplier_id);
         if !already_marked {
             supplier_reset(supplier_id);
+        }
+        if let Some(err) = thrown {
+            return Err(err);
         }
 
         if !handled {

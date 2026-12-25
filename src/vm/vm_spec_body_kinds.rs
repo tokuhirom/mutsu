@@ -54,6 +54,8 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::JumpIfDefined(_)
         | SOp::Jump(_)
         | SOp::LocalStep(..)
+        | SOp::Destructure { .. }
+        | SOp::ItemOf
         | SOp::RealArray(_)
         | SOp::CommaList(_)
         | SOp::VarCell { .. }
@@ -64,6 +66,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::NoRwBind(_)
         | SOp::NoAttrRw
         | SOp::BareWord(_)
+        | SOp::HashVar(_)
         | SOp::Defined
         | SOp::Capture(_)
         | SOp::Made
@@ -101,6 +104,7 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::SlipRefill(_)
         | SOp::ReduceSlip { .. }
         | SOp::HyperScalar(_)
+        | SOp::Concat
         | SOp::ImportWord { .. }
         | SOp::IndexRecv(_)
         | SOp::Itemize
@@ -161,6 +165,8 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::JumpIfTrue(_)
             | SOp::JumpIfDefined(_)
             | SOp::LocalStep(..)
+            | SOp::Destructure { .. }
+            | SOp::ItemOf
             | SOp::RealArray(_)
             | SOp::CommaList(_)
             | SOp::VarCell { .. }
@@ -184,6 +190,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::NoRwBind(_)
             | SOp::NoAttrRw
             | SOp::BareWord(_)
+            | SOp::HashVar(_)
             | SOp::Defined
             | SOp::Capture(_)
             | SOp::Made
@@ -229,6 +236,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::SlipRefill(_)
             | SOp::ReduceSlip { .. }
             | SOp::HyperScalar(_)
+            | SOp::Concat
             | SOp::HashRowStore(_)
             | SOp::AttrElemStore(_)
     )

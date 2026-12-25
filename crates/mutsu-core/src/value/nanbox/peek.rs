@@ -804,6 +804,20 @@ impl NanBox {
         word_kind_in_mask(self.0.get(), RANGE_VIEW_KINDS)
     }
 
+    /// The ends a generic range was written with ([`GenericRangeBox::written`]).
+    // Cost: O(1).
+    pub(in crate::value) fn generic_range_written(&self) -> Option<&(Value, Value)> {
+        let bits = self.0.get();
+        if !matches!(classify(bits), Classified::Kind(Kind::GenericRange)) {
+            return None;
+        }
+        // SAFETY: the tag says that the word holds an `Arc<GenericRangeBox>`,
+        // which lives as long as the borrow of `self`.
+        unsafe { peek_arc::<GenericRangeBox>(bits) }
+            .written
+            .as_deref()
+    }
+
     /// Whether this word views as `ValueView::Array` — a tag probe.
     #[inline]
     pub(in crate::value) fn is_array_view(&self) -> bool {

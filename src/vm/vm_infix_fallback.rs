@@ -9,6 +9,12 @@ impl Interpreter {
         code: &CompiledCode,
         compiled_fns: &CompiledFns,
     ) -> Result<Value, RuntimeError> {
+        // No declared candidate took the call: the core operator runs the
+        // operand it was handed as a block (`Compiler::thunk_operand`).
+        if call_args.len() >= 2 && matches!(name, "andthen" | "orelse" | "notandthen" | "xx") {
+            let operands = call_args.into_iter().map(unwrap_operand_value).collect();
+            return self.core_thunking_infix(name, operands);
+        }
         // When an infix operator is called with a single Iterable argument,
         // flatten it into elements (like a +@foo slurpy) and reduce over them.
         let call_args = if call_args.len() == 1 {
@@ -75,14 +81,14 @@ impl Interpreter {
                     return self.eval_binary_with_junctions(
                         call_args[0].clone(),
                         call_args[1].clone(),
-                        Self::eval_set_elem_values,
+                        Self::set_elem_core_values,
                     );
                 }
                 "(cont)" | "∋" => {
                     return self.eval_binary_with_junctions(
                         call_args[0].clone(),
                         call_args[1].clone(),
-                        Self::eval_set_cont_values,
+                        Self::set_cont_core_values,
                     );
                 }
                 // The set relations: a user candidate that lost to the core
@@ -140,6 +146,9 @@ impl Interpreter {
             return self.cmp_value(left, right);
         }
         if let Some(value) = self.core_comparison_or_concat(name, &call_args)? {
+            return Ok(value);
+        }
+        if let Some(value) = self.core_spelled_arithmetic(name, &call_args)? {
             return Ok(value);
         }
         if call_args.len() == 2
@@ -405,6 +414,32 @@ impl Interpreter {
                 }
             }
         }
+    }
+
+    /// The core `andthen`, `orelse`, `notandthen` or `xx` over `operands`,
+    /// whose on-demand ones may be blocks.
+    // Cost: O(n) plus the blocks run, n = operands (`xx`: the repeat count).
+    fn core_thunking_infix(
+        &mut self,
+        name: &str,
+        operands: Vec<Value>,
+    ) -> Result<Value, RuntimeError> {
+        let mut operands = operands.into_iter();
+        let mut acc = operands.next().unwrap_or(Value::NIL);
+        for operand in operands {
+            if name == "xx" {
+                acc = self.list_repeat(&acc, &operand, false)?;
+                continue;
+            }
+            let defined = crate::runtime::types::value_is_defined(&acc);
+            match name {
+                "orelse" if defined => return Ok(acc),
+                "andthen" if !defined => return Ok(Value::slip(Vec::new())),
+                "notandthen" if defined => return Ok(Value::slip(Vec::new())),
+                _ => acc = self.builtin_andthen_finalize(&[acc, operand])?,
+            }
+        }
+        Ok(acc)
     }
 
     /// Apply the core Range arithmetic candidate to an `is Range` instance.

@@ -101,6 +101,7 @@ impl Interpreter {
     pub(super) fn finish_fast_return(
         &mut self,
         cf: &CompiledFunction,
+        name: Symbol,
         resolved: &super::vm_method_finalize::RoutineReturnSpec,
         explicit_return: Option<(Value, crate::value::ReturnOrigin)>,
         ret_val: Value,
@@ -118,10 +119,13 @@ impl Interpreter {
                 fetch_checked_proxy_return(ret_val, cf.returns_container())
             ),
         };
-        loan_env!(
+        let finished = loan_env!(
             self,
             finalize_return_resolved(base_result, spec, *memo, *definite)
-        )
+        );
+        self.with_returning_frame(finished, || {
+            super::vm_return_check_frame::ReturningRoutine::of_function(cf, name)
+        })
     }
 }
 

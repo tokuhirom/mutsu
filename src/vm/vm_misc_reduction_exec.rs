@@ -47,6 +47,8 @@ impl Interpreter {
         // A Seq operand is iterated, consuming it; a gather under the
         // triangle form streams its coroutine list (ADR-11678).
         let list_value = self.stack.pop().unwrap_or(Value::NIL);
+        // `[+] |@lazy`: the elements of a lazy list that ends.
+        let list_value = self.reify_lazy_slip_tail(list_value)?;
         // A lazy-tailed Array is reduced as its lazy view (ADR-19760).
         let list_value = Self::lazy_array_view(&list_value.deref_container()).unwrap_or(list_value);
         let list_value = self.reduction_operand(list_value, base_op, scan)?;
@@ -57,7 +59,13 @@ impl Interpreter {
         // For scan (triangle reduce) on infinite/lazy inputs, handle lazily
         // to avoid materializing the entire infinite range.
         if scan && input_is_lazy {
-            return self.exec_lazy_scan_reduction(base_op, negate, &list_value);
+            let callable = match op_callable {
+                None if base_op.starts_with('&') => {
+                    self.reduction_callable_for_op(base_op, Some(code))
+                }
+                callable => callable,
+            };
+            return self.exec_lazy_scan_reduction(base_op, negate, &list_value, callable);
         }
         let operand_is_buf = value_is_buf(&list_value);
         // Nor does a Set/SetHash/Bag/BagHash/Mix/MixHash — `Set ~~ Iterable`

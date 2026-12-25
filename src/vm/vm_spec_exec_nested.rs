@@ -18,7 +18,62 @@ fn plain_element(v: &Value) -> bool {
             || v.plain_instance_class().is_some())
 }
 
+/// An Array or a Hash in its own item container: one element of a list.
+// Cost: O(1).
+fn itemized_container(v: &Value) -> bool {
+    match v.view() {
+        ValueView::Array(items, ArrayKind::ItemArray) => !items.is_lazy(),
+        ValueView::Hash(_) => v.hash_is_itemized(),
+        _ => false,
+    }
+}
+
 impl Interpreter {
+    /// `Destructure`: the elements of `list` into the locals `to`. `None`,
+    /// with nothing changed, unless `list` is a plain List with a plain value
+    /// for each.
+    // Cost: O(e), e = the locals.
+    // Out of line, as `spec_small_list` is.
+    #[inline(never)]
+    pub(super) fn spec_destructure(list: &Value, to: &[u8], locals: &mut [Value]) -> Option<()> {
+        let ValueView::Array(items, ArrayKind::List) = list.view() else {
+            return None;
+        };
+        if items.is_lazy() || items.composition.is_composed() || items.len() < to.len() {
+            return None;
+        }
+        let mut values = [const { Value::NIL }; 4];
+        for (v, item) in values.iter_mut().zip(items.iter()).take(to.len()) {
+            let item = item.deref_container();
+            if !plain_element(&item) {
+                return None;
+            }
+            *v = item;
+        }
+        for (k, v) in to.iter().zip(values) {
+            *locals.get_mut(usize::from(*k))? = v;
+        }
+        Some(())
+    }
+
+    /// `ItemOf`: `container` as `Any.item` gives it, unless a user changed
+    /// that method.
+    // Cost: O(1), the override probes.
+    pub(super) fn spec_item_of(&mut self, container: &Value) -> Option<Value> {
+        let plain = match container.view() {
+            ValueView::Hash(h) => !h.composition.is_composed(),
+            ValueView::Array(a, ArrayKind::Array) => !a.composition.is_composed(),
+            _ => false,
+        };
+        if !plain
+            || self.types.wrap_chains_may_reach(container)
+            || self.native_lever_a_user_override_sym(container, crate::sym!("item"))
+        {
+            return None;
+        }
+        Some(Self::itemize_value(container.clone()))
+    }
+
     /// `RealArray`, `CommaList` and `VarCell` on the values on top of `stack`.
     /// `None`, with nothing changed, for a value the frame flattens or reads.
     // Cost: O(n), n = the list's elements.
@@ -52,7 +107,9 @@ impl Interpreter {
                 let n = usize::from(n);
                 let items = stack.top(n)?;
                 // `[$x]` of one object may list what it iterates.
-                if !items.iter().all(plain_element)
+                if !items
+                    .iter()
+                    .all(|v| plain_element(v) || itemized_container(v))
                     || n == 1 && items.iter().any(|v| v.as_instance().is_some())
                 {
                     return None;
