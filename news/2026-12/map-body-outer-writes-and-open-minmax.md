@@ -8,3 +8,5 @@
   that ends in `*` counts as one that ends in `Inf`.
 - `Deprecation.report` names a method of a lexical class by the class's name,
   and a method composed from a role by the role.
+- `$(Nil)`, `Nil.item` and `item(Nil)` are `Any`: the new container leaves Nil at
+  its default. `my @a = $(Nil), 1` no longer keeps a `Nil`.

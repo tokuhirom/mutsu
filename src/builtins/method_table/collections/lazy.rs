@@ -313,7 +313,16 @@ fn retag_lazy_list(list: &crate::value::LazyList) -> Value {
 pub(crate) fn item(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     match target.view() {
         ValueView::LazyList(_) => None,
-        _ => Some(Ok(target.clone().item())),
+        _ => Some(Ok(as_item(target.clone()))),
+    }
+}
+
+/// `value` in a new `$` container, which `Nil` leaves at its default, `Any`.
+// Cost: O(1).
+pub(crate) fn as_item(value: Value) -> Value {
+    match value.view() {
+        ValueView::Nil => Value::package(crate::sym!("Any")),
+        _ => value.item(),
     }
 }
 

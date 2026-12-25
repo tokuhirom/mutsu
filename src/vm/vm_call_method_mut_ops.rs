@@ -350,6 +350,19 @@ impl Interpreter {
                 self.stack.push(Value::NIL);
                 Ok(())
             }
+            // `$x.item` is the container `$x`, whose default is Nil.
+            Ok(())
+                if receiver_is_nil
+                    && name.raw == "item"
+                    && self
+                        .var_default(code.const_sym(target_name_idx).as_str())
+                        .is_some_and(Value::is_nil) =>
+            {
+                if let Some(answer) = self.stack.last_mut() {
+                    *answer = Value::NIL;
+                }
+                Ok(())
+            }
             other => other,
         };
         // The pending arg-source names/slots are scoped to THIS dispatch: a
