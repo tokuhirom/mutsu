@@ -241,6 +241,45 @@ impl Interpreter {
         ))
     }
 
+    /// What `|$x` slips for a value with a role or a value mixed in (`@list but
+    /// R`): the list, hash, Capture, ... below the mixin, or else what a `list`
+    /// method of the role or of the object's class gives. Every other value is
+    /// itself.
+    // Cost: O(1), a tag probe, unless a `list` method runs.
+    fn mixed_in_slip_operand(&mut self, val: Value) -> Result<Value, RuntimeError> {
+        if !val.is_mixin_value() {
+            return Ok(val);
+        }
+        let inner = crate::value::rat_parts::unwrap_mixin(val.clone())
+            .into_deref()
+            .into_descalarized();
+        let supplies_list = match inner.view() {
+            ValueView::Array(..)
+            | ValueView::Seq(_)
+            | ValueView::Slip(_)
+            | ValueView::LazyList(_)
+            | ValueView::Hash(_)
+            | ValueView::Set(..)
+            | ValueView::Bag(..)
+            | ValueView::Mix(..)
+            | ValueView::Pair(..)
+            | ValueView::ValuePair(..)
+            | ValueView::Capture { .. } => return Ok(inner),
+            _ if inner.is_range() => return Ok(inner),
+            ValueView::Instance { class_name, .. } => {
+                self.has_user_method(class_name.as_str(), "list")
+            }
+            _ => false,
+        };
+        if supplies_list || self.types.mixin_composes_method(&val, "list") {
+            return Ok(self
+                .try_compiled_method_or_interpret(val, "list", Vec::new())?
+                .into_deref()
+                .into_descalarized());
+        }
+        Ok(val)
+    }
+
     pub(super) fn exec_make_slip_op(&mut self) -> Result<(), RuntimeError> {
         let val = self.stack.pop().unwrap();
         // Slipping (`|EXPR`) always flattens through containers/itemization, e.g.
@@ -255,6 +294,7 @@ impl Interpreter {
         // throwing its exception, handled or not (rakudo), instead of being
         // wrapped as one slip item (#19958).
         crate::vm::vm_var_ops::throw_if_failure(&val)?;
+        let val = self.mixed_in_slip_operand(val)?;
         // A lazy-tailed Array slips as its lazy view (ADR-19760).
         let val = Self::lazy_array_view(&val).unwrap_or(val);
         // `|$member` of a `my Array enum` slips its base value's elements.

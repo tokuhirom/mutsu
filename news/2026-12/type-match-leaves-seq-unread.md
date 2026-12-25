@@ -16,3 +16,7 @@ Also fixed:
 - `<Out::In::rule>` finds the `our grammar In` of a `my class Out`.
 - `~~` between a fraction and a large number multiplied in 64 bits, so
   `4611686018427387904 ~~ <-4611686018427387904/3>` was true. It is now exact.
+- `|$x` flattens a list, hash, Range or Capture that has a role or a value mixed
+  in (`@list but Role`); it passed the whole value as one item.
+- A `.map`, `.grep` or `gather` with a role mixed in no longer reads as empty in
+  `say`, `.raku`, an assignment or a reduction.

@@ -631,10 +631,32 @@ impl Interpreter {
         // paths, and `view()` on a lazy `Match` materializes every capture
         // (ADR-0016 P5).
         if !value.holds_seq_body() {
-            return Ok(());
+            // `$seq but Role` reads the Seq below the mixin.
+            return match value.is_mixin_value() {
+                true => self.reify_mixed_in_seq(value),
+                false => Ok(()),
+            };
         }
         if let Some(body) = value.seq_body_of()
             && body.is_map_grep_source()
+        {
+            self.pull_seq_body(&body)?;
+        }
+        Ok(())
+    }
+
+    /// Run the not-yet-run `.map`/`.grep` or the plain gather that has a role
+    /// or a value mixed in (`$seq but Role`), so that pure code sees its
+    /// elements. A no-op for every other value; a lazy gather stays unread.
+    // Cost: the Seq's pull; O(1) for every other value.
+    fn reify_mixed_in_seq(&mut self, value: &Value) -> Result<(), RuntimeError> {
+        let ValueView::Mixin(inner, _) = value.view() else {
+            return Ok(());
+        };
+        let inner = inner.deref_container().into_descalarized();
+        if let Some(body) = inner.seq_body_of()
+            && (body.is_map_grep_source() || body.is_gather_source())
+            && !body.is_lazy()
         {
             self.pull_seq_body(&body)?;
         }
@@ -1167,6 +1189,24 @@ impl Interpreter {
                 let same_body = matches!(replaced.view(),
                     ValueView::Seq(b) if Arc::as_ptr(&b) as usize == inner_body);
                 return Ok(if same_body { target } else { replaced });
+            }
+            // `$seq but Role`: the rows for a mixin find the Seq in it, but not
+            // through the item container a loop topic adds, and the renderers
+            // read its elements in place.
+            let mixed_in = target.with_deref(|v| {
+                let v = v.descalarize();
+                match v.view() {
+                    ValueView::Mixin(inner, _) if inner.descalarize().is_seq_value() => {
+                        Some(v.clone())
+                    }
+                    _ => None,
+                }
+            });
+            if let Some(mixed_in) = mixed_in {
+                if matches!(method, "gist" | "raku" | "say" | "note") {
+                    self.reify_mixed_in_seq(&mixed_in)?;
+                }
+                return Ok(mixed_in);
             }
             return Ok(target);
         };
