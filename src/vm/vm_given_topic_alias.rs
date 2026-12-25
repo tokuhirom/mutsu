@@ -129,6 +129,17 @@ impl Interpreter {
         (pointy_rw && Self::holds_container(topic)).then(|| topic.clone())
     }
 
+    /// The value a read-only scalar parameter (`given %h<k> -> $v`) is bound to.
+    /// An element that is not there yet reads as the value it would have: the
+    /// parameter bound to the element itself would create it.
+    // Cost: O(k), k = the levels of a missing element's path; O(1) otherwise.
+    pub(super) fn pointy_topic_value(topic: &Value) -> Value {
+        match topic.view() {
+            ValueView::HashEntryRef { .. } => topic.hash_entry_read(),
+            _ => topic.clone().into_deref(),
+        }
+    }
+
     /// Whether `topic` is a location a parameter can be bound to: a cell, an
     /// element still to be made, or a `Proxy`.
     // Cost: O(1).
