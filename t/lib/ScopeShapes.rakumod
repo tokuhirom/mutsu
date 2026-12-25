@@ -3,7 +3,9 @@ use Test;
 
 #| Run every program of one file of the scope-shape table (ADR-23781 D8,
 #| scripts/scope-shapes.py) and compare the lines that differ from Rakudo with
-#| the list of known differences.
+#| the list of known differences. Only a difference that is not listed fails: a
+#| listed one that is gone is reported, so that a fix elsewhere need not know
+#| the list.
 sub scope-shapes-ok(Str $declaration) is export {
     my $file = "t/fixtures/scope-shapes/$declaration.txt".IO;
     my @shapes = $file.slurp.split(/^^ '=== '/).skip;
@@ -31,8 +33,10 @@ sub scope-shapes-ok(Str $declaration) is export {
         @differs.push: 'extra output' if @got > @expected;
         # Rakudo wrote the table: for it no difference is known.
         my @known = $*RAKU.compiler.name eq 'rakudo' ?? () !! $known.lines;
-        is-deeply @differs.List, @known.List, "$declaration / $scope"
-            or diag "Expected:\n$expected\nGot:\n$printed\n"
-                ~ 'If a known difference is gone: scripts/scope-shapes.py known MUTSU';
+        is-deeply @differs.grep(* ∉ @known).List, (), "$declaration / $scope"
+            or diag "Expected:\n$expected\nGot:\n$printed";
+        my @gone = @known.grep(* ∉ @differs);
+        diag "$declaration / $scope: no longer differs: @gone.join(', '). "
+            ~ 'Update the list: scripts/scope-shapes.py known MUTSU' if @gone;
     }
 }

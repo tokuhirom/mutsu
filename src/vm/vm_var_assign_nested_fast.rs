@@ -47,6 +47,8 @@
 //! semantics for everything it declines.
 
 use super::*;
+use crate::value::container_lane::LaneGuard;
+use crate::value::container_lock::container_node_addr;
 
 /// The destination reached by the FIRST subscript: the intermediate container
 /// the second subscript then indexes into.
@@ -69,7 +71,7 @@ impl Interpreter {
     /// top: `[value, outer_idx, inner_idx]`.
     ///
     /// Preconditions (all must hold):
-    /// - single-threaded, no shared-var env, no pending `=`-element share, and
+    /// - no name-keyed shared store that could own the root, no pending `=`-element share, and
     ///   neither element-index-metadata nor shaped-array latch set;
     /// - both subscripts plain: a non-negative `Int` for a positional one, a
     ///   plain `Int`/`Str` for an associative one;
@@ -98,20 +100,6 @@ impl Interpreter {
         inner_positional: bool,
         target_slot: Option<u32>,
     ) -> Option<Result<(), RuntimeError>> {
-        // The name-keyed cross-thread lanes own the store whenever a thread
-        // shares this env, and this is their own gate.
-        if self.threads.shared_vars_active {
-            return None;
-        }
-        // Once a second VM mutator thread exists, a chained store is ADR-0068 §4
-        // step 3's funnel: the body takes a `ContainerStructGuard` keyed on the
-        // outermost cell the descent stepped through, and taking that guard here
-        // would buy exclusion but not the name-keyed lanes' accumulate-instead-
-        // of-snapshot semantics. Stand down entirely, exactly as the
-        // single-subscript positional lane does, and let the audited path run.
-        if crate::value::container_lock::multi_mutator_threads_live() {
-            return None;
-        }
         let stack_len = self.stack.len();
         if stack_len < 3 {
             return None;
@@ -157,6 +145,9 @@ impl Interpreter {
             Some(b'%') => false,
             _ => return None,
         };
+        if self.named_store_may_own(var_name) {
+            return None;
+        }
         if root_is_array != inner_positional {
             return None;
         }
@@ -202,9 +193,12 @@ impl Interpreter {
             Array(crate::gc::Gc<crate::value::ArrayData>),
             Hash(crate::gc::Gc<crate::value::HashData>),
         }
-        let root = {
+        // Other threads stay out of the root while it is looked at, then out of
+        // the row while it is checked and written.
+        let (root, root_guard) = {
             let v = self.env().get_sym(var_sym)?;
-            match v.view() {
+            let guard = LaneGuard::node(container_node_addr(v)?)?;
+            let root = match v.view() {
                 ValueView::Array(items, kind) if root_is_array => {
                     // A `List`/`ItemList` is immutable as a container and
                     // `Shaped`/`Lazy` have their own store rules.
@@ -218,7 +212,8 @@ impl Interpreter {
                 }
                 ValueView::Hash(map) if !root_is_array => Root::Hash(map.clone()),
                 _ => return None,
-            }
+            };
+            (root, guard)
         };
         // A typed container (`my Int @a`, `my Str %h`) needs the body's
         // constraint check, and a natively-backed array (ADR-0015/ADR-0030)
@@ -264,17 +259,19 @@ impl Interpreter {
         // a whole-container store into the Pair's value, and a `Buf`/`Blob`
         // `Instance` keeps its elements in an attribute cell: three more of the
         // body's rules this lane does not reproduce.
+        let elem = match &root {
+            Root::Array(items) => {
+                let i = plain_index(&self.stack[stack_len - 1])?;
+                items.items().get(i)?.clone()
+            }
+            Root::Hash(map) => {
+                let key = self.stack[stack_len - 1].to_string_value();
+                map.get(&key)?.clone()
+            }
+        };
+        drop(root_guard);
+        let row_guard = LaneGuard::node(container_node_addr(&elem)?)?;
         let step = {
-            let elem = match &root {
-                Root::Array(items) => {
-                    let i = plain_index(&self.stack[stack_len - 1])?;
-                    items.items().get(i)?.clone()
-                }
-                Root::Hash(map) => {
-                    let key = self.stack[stack_len - 1].to_string_value();
-                    map.get(&key)?.clone()
-                }
-            };
             match elem.view() {
                 ValueView::Array(items, kind) if outer_positional => {
                     if !matches!(
@@ -353,7 +350,8 @@ impl Interpreter {
         // the stored value and the pushed rvalue are the same ones it would
         // have produced.
         let stored = val.itemize_for_element_store();
-        match step {
+        // The value the store replaces is released after the guard.
+        let displaced = match step {
             NestedStep::Array(items, j) => {
                 // Container identity (§3): an element write on a shared node
                 // mutates through it so every by-value holder observes it; COW
@@ -363,8 +361,8 @@ impl Interpreter {
                 // SAFETY: audited aliased in-place container write (see
                 // `value::aliased_mut`). No borrow into this node is live across
                 // the write -- `items` is a `Gc` handle, the `ValueView` it came
-                // from is not read again, and this lane runs on the executing
-                // thread only, having declined once a second mutator exists.
+                // from is not read again, and `row_guard` excludes every other
+                // thread from the node.
                 let data: &mut crate::value::ArrayData =
                     unsafe { crate::value::gc_contents_mut(&items) };
                 // The body reaches this same slot through `autoviv_resize_tracking`,
@@ -373,17 +371,23 @@ impl Interpreter {
                 // rather than reproducing that rule keeps the two in one place;
                 // the fill is unused because the index is in range, and this
                 // lane has already declined every typed container anyway.
+                let displaced = data.items().get(j).cloned();
                 Self::autoviv_resize_tracking(data, j, Self::native_fill_for_constraint(None))
                     .ok()?;
                 data.assign_elem_through_raw(j, stored.clone());
+                displaced
             }
             NestedStep::Hash(map, key) => {
                 // SAFETY: as above.
                 let data: &mut crate::value::HashData =
                     unsafe { crate::value::gc_contents_mut(&map) };
+                let displaced = data.map.get(&key).cloned();
                 Value::hash_insert_through(&mut data.map, key, stored.clone());
+                displaced
             }
-        }
+        };
+        drop(row_guard);
+        drop(displaced);
         self.stack.push(stored);
         Some(Ok(()))
     }
