@@ -263,6 +263,8 @@ impl Interpreter {
         if let Some(name) = decl.is_type.take_if(|name| {
             !name.contains('[')
                 && !crate::known_types::is_known_type_constraint(name)
+                && !crate::runtime::native_ctor::has_native_ctor(name)
+                && !self.is_type_alias_constant(name)
                 && self.resolve_type_object(name).is_none()
         }) {
             decl.unknown_traits.push(("is".to_string(), name, None));
