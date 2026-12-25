@@ -334,11 +334,8 @@ impl Interpreter {
             Err(e) => {
                 if let Some(cb) = callback("error") {
                     let errno = e.raw_os_error().unwrap_or(0);
-                    let message = format!(
-                        "Failed to spawn process {program}: {} (error code {})",
-                        crate::runtime::native_io::fs_errors::libuv_text(&e),
-                        -errno
-                    );
+                    let message =
+                        crate::runtime::native_io::fs_errors::spawn_failure_text(&program, &e);
                     queue.send(Value::vm_array(vec![
                         cb,
                         crate::runtime::boot_scalar::boot_str(&message),

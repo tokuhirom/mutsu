@@ -20,7 +20,7 @@ use crate::compiled_lazy::RoutineBodySlot;
 use crate::value::FunctionDefHostExt;
 
 /// The caller variable each argument was read from, where it is one.
-type SharedArgSources = Option<Arc<Vec<Option<String>>>>;
+type SharedArgSources = Option<Arc<crate::opcode::ArgSourceNames>>;
 
 impl Interpreter {
     /// Run `def`, the winner `vm_resolve_trivial_proto_candidate` picked for the

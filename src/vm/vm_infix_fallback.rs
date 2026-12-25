@@ -84,6 +84,19 @@ impl Interpreter {
                         Self::set_elem_core_values,
                     );
                 }
+                "~&" | "~|" | "~^" => {
+                    let bitwise: fn(&mut Interpreter, Value, Value) -> Result<Value, RuntimeError> =
+                        match name {
+                            "~&" => |_, l, r| Self::str_bitwise_op(&l, &r, |a, b| a & b, false),
+                            "~|" => |_, l, r| Self::str_bitwise_op(&l, &r, |a, b| a | b, true),
+                            _ => |_, l, r| Self::str_bitwise_op(&l, &r, |a, b| a ^ b, true),
+                        };
+                    return self.eval_binary_with_junctions(
+                        call_args[0].clone(),
+                        call_args[1].clone(),
+                        bitwise,
+                    );
+                }
                 "(cont)" | "∋" => {
                     return self.eval_binary_with_junctions(
                         call_args[0].clone(),
