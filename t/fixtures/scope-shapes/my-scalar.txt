@@ -647,8 +647,6 @@ after store in closure=set2 set2
 outside=outer
 after the scope=set2
 --- differs
-after store in closure
-after the scope
 === class body, role in the unit
 my @later;
 my $v = 'outer';
@@ -691,8 +689,6 @@ after store in closure=set2 set2
 outside=outer
 after the scope=set2
 --- differs
-after store in closure
-after the scope
 === role body
 my @later;
 my $v = 'outer';

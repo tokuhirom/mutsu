@@ -134,6 +134,12 @@ pub fn stmt_decl_storage_name(stmt: &crate::ast::Stmt) -> Option<String> {
 /// `\u{1}` cannot start a scalar, term or enum key.
 pub const LEXICAL_TYPE_PREFIX: char = '\u{1}';
 
+/// Whether `key` is a [`lexical_type_key`].
+// Cost: O(1).
+pub fn is_lexical_type_key(key: &str) -> bool {
+    key.starts_with(LEXICAL_TYPE_PREFIX)
+}
+
 /// The `env` key that holds the storage name of the lexical type spelled
 /// `name`. A `my class foo` is also bound under the bare `foo`, the very key a
 /// same-named `$foo` shares, so the bare binding alone cannot say which type
