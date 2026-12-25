@@ -28,6 +28,7 @@ impl Interpreter {
         if let Some(value) = self.try_user_infix("infix:<%%>", &left, &right)? {
             return Ok(value);
         }
+        let (left, right) = (left.into_deref(), right.into_deref());
         // Two plain `Int`s with a non-zero divisor: `coerce_numeric` and
         // `arith_mod` would land on this same floored modulus
         // (`int_mod_i64`, ADR-0118) after building and dispatching on

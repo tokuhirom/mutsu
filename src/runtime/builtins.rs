@@ -293,6 +293,7 @@ impl Interpreter {
         if let Some(result) = self.core_routine_as_method(name, &args) {
             return result;
         }
+        Self::read_cool_routine_args(name, &mut args);
         if let Some(result) = self.forward_cool_routine_to_method(name, &args) {
             return result;
         }
