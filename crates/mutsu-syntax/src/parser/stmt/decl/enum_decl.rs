@@ -199,10 +199,9 @@ fn parse_double_angle_enum_variants(input: &str) -> PResult<'_, Vec<(String, Opt
                 c.is_alphanumeric() || c == '_' || c == '-'
             })?;
             if negated {
-                // :!key => value is 0 (false)
                 variants.push((
                     key.to_string(),
-                    Some(Expr::Literal(crate::ast::Literal::int(0.into()))),
+                    Some(Expr::Literal(crate::ast::Literal::FALSE)),
                 ));
                 r = after_key;
             } else if let Some(after_open) = after_key.strip_prefix('<') {

@@ -404,14 +404,22 @@ pub(crate) fn mixin_step(target: &Value, method_sym: Symbol) -> Option<MixinStep
         return Some(MixinStep::Delegate(Value::truth(b)));
     }
     // An allomorph gists as its preserved source string (`<1e3>.gist` is
-    // `1e3`), and a `Str` mixed into any value (`5 but "x"`) wins for the
-    // stringifying methods too: `.gist` and `.raku`/`.perl` answer it.
+    // `1e3`). A `Str` mixed into another value (`5 but "x"`) is what `.gist`
+    // and `.raku` answer only where the value's own method calls `.Str`.
     if matches!(method, "gist" | "raku")
         && let Some(str_val) = mixins.get("Str")
         && matches!(str_val.view(), ValueView::Str(_))
-        && (method == "gist" || crate::value::types::allomorph_type_name(inner, mixins).is_none())
     {
-        return Some(MixinStep::Answer(Ok(str_val.clone())));
+        let allomorph = crate::value::types::allomorph_type_name(inner, mixins).is_some();
+        if method == "gist" && (allomorph || super::gist_str::gist_is_its_str(inner)) {
+            return Some(MixinStep::Answer(Ok(str_val.clone())));
+        }
+        if method == "raku"
+            && !allomorph
+            && let Some(text) = super::gist_str::raku_of_str(inner, &str_val.to_string_value())
+        {
+            return Some(MixinStep::Answer(Ok(Value::str(text))));
+        }
     }
     // An allomorph's `wordcase` reads the Str part but keeps the allomorph
     // type; its other string methods are `Str`'s and `Cool`'s rows on the Str
@@ -426,8 +434,23 @@ pub(crate) fn mixin_step(target: &Value, method_sym: Symbol) -> Option<MixinStep
     }
     // A role mixed into a value whose `gist` is its `Str` may declare `Str`:
     // the interpreter's mixin dispatch asks the mixin's `Str` (§9.237).
-    if method == "gist" && has_role() && super::gist_str::gist_is_its_str(inner) {
+    if has_role()
+        && (method == "gist" && super::gist_str::gist_is_its_str(inner)
+            || method == "raku"
+                && crate::value::types::allomorph_type_name(inner, mixins).is_none()
+                && super::gist_str::raku_of_str(inner, "").is_some())
+    {
         return Some(MixinStep::Decline);
+    }
+    // An enum value names the composed type in its source form (`E+{R}::a`).
+    if method == "raku"
+        && let ValueView::Enum { key, .. } = inner.view()
+        && crate::value::role_mixin_suffix(mixins).is_some()
+    {
+        let type_name = crate::value::what_type_name(target);
+        return Some(MixinStep::Answer(Ok(Value::str(
+            raku_repr::enum_raku_repr(&type_name, key.as_str()),
+        ))));
     }
     // An allomorph with something mixed in names the composed type in its
     // identity and its source form (`IntStr+{R}.new(5, "5")`).

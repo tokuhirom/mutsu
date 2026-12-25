@@ -980,7 +980,7 @@ impl Interpreter {
         // A type takes its arguments as they are (`R[%h]`).
         if !self.stack.last().is_some_and(Value::is_package_value) {
             index = if is_positional {
-                self.aggregate_index_to_int(index)?
+                self.converted_subscript(index)?
             } else {
                 crate::vm::vm_positional_index_key::hash_key_slice(index)
             };
@@ -1113,6 +1113,16 @@ impl Interpreter {
         // pays one relaxed check.
         if target.is_proxy_value() {
             target = loan_env!(self, auto_fetch_proxy(&target))?;
+        }
+        // A slice by strings (`(^10)["1", "2"]`) names elements by number; an
+        // object's own `AT-POS` is handed the strings as written.
+        if is_positional
+            && matches!(index.view(), ValueView::Array(..))
+            && (target.is_range()
+                || matches!(target.view(), ValueView::Array(..) | ValueView::Seq(..))
+                || Self::is_buf_value(&target))
+        {
+            index = self.positional_index_to_store(index)?;
         }
         // An array with a lazy tail reifies what the subscript reads
         // (ADR-19760); the arms below read the reified `items`.
@@ -1479,7 +1489,7 @@ impl Interpreter {
                     prefix_pulled = true;
                 }
                 None => {
-                    self.reify_seq_body(&body)?;
+                    self.pull_seq_body(&body)?;
                 }
             }
             // `body` is shared by `target` (both alias the same
@@ -3968,7 +3978,9 @@ impl Interpreter {
             // parametric-dispatch machinery treats `<...>` and `[...]`
             // identically, which is why the role arm above already runs first
             // and is unconditional on `is_positional`.
+            // `Hash[Int]<k>` is `Int`, what a missing element of one is.
             (ValueView::Package(_), idx) if !is_positional => {
+                let missing = self.missing_value_of_type(&target);
                 // A SLICE of keys answers a matching-length list of Any, exactly
                 // like the positional arm below: `my $h; $h<a b c>` is
                 // `(Any, Any, Any)` in raku, and collapsing it to a single `Any`
@@ -3976,13 +3988,10 @@ impl Interpreter {
                 // (`$h<a b c> »=» 42`) needs to know how many slots it is
                 // distributing over.
                 match idx {
-                    ValueView::Array(items, kind) if !kind.is_itemized() => Value::array(
-                        items
-                            .iter()
-                            .map(|_| Value::package(crate::symbol::wk::any()))
-                            .collect(),
-                    ),
-                    _ => Value::package(crate::symbol::wk::any()),
+                    ValueView::Array(items, kind) if !kind.is_itemized() => {
+                        Value::array(items.iter().map(|_| missing.clone()).collect())
+                    }
+                    _ => missing,
                 }
             }
             // Parameterizing a user-declared class / package / module that is NOT
@@ -4142,6 +4151,7 @@ impl Interpreter {
                 }
                 match i {
                     Some(0) => target.clone(),
+                    Some(i) if i < 0 => make_scalar_effective_index_failure(i),
                     _ => Value::NIL,
                 }
             }
@@ -4223,6 +4233,12 @@ pub(super) fn make_out_of_range_failure(effective_index: i64) -> Value {
 /// `what => "Index"`, `range => "0..0"` and the offending index as `got`.
 pub(super) fn make_scalar_index_out_of_range_failure(index: i64) -> Value {
     RuntimeError::out_of_range_failure("Index", Value::int(index), "0..0")
+}
+
+/// Create a Failure wrapping X::OutOfRange for a scalar value indexed from the
+/// end past its only item, e.g. `5[*-2]`.
+pub(super) fn make_scalar_effective_index_failure(index: i64) -> Value {
+    RuntimeError::out_of_range_failure("Effective index", Value::int(index), "0..0")
 }
 
 /// The first index a Range subscript addresses, without reifying it (the

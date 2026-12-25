@@ -7,9 +7,9 @@ use super::rat::{
     rat_sub_checked, to_big_rat_parts,
 };
 use super::temporal::{
-    instance_datetime_parts, instance_days, instance_duration_raw_value, instance_instant_raw,
-    instance_instant_value, make_duration_real, numify_beside_temporal, rebuild_date_like,
-    shift_datetime, value_add, value_sub,
+    daycount_of_date, instance_datetime_parts, instance_days, instance_duration_raw_value,
+    instance_instant_raw, instance_instant_value, make_duration_real, numify_beside_temporal,
+    rebuild_date_like, shift_datetime, value_add, value_sub,
 };
 use crate::value::temporal_second::{datetime_to_tai_nanos, nanos_of, seconds_of_nanos};
 use crate::value::{RuntimeError, Value, ValueView, make_big_fat_rat};
@@ -18,7 +18,7 @@ use num_bigint::BigInt as NumBigInt;
 /// An Instant holding `tai` seconds, stored as Rakudo stores them (see
 /// [`super::temporal::tai_rat`]).
 // Cost: O(d), see `tai_rat`.
-fn make_instant(tai: Value) -> Value {
+pub(crate) fn make_instant(tai: Value) -> Value {
     let mut attrs = std::collections::HashMap::new();
     attrs.insert("value".to_string(), super::temporal::tai_rat(&tai));
     Value::make_instance(crate::sym!("Instant"), attrs)
@@ -74,7 +74,7 @@ pub(crate) fn arith_add(left: Value, right: Value) -> Result<Value, RuntimeError
     // Instant + Instant is illegal
     if instance_instant_value(&left).is_some() && instance_instant_value(&right).is_some() {
         return Err(RuntimeError::new(
-            "Cannot add two Instants together".to_string(),
+            "Adding two Instant values has no meaning.\nDid you mean to subtract?  Perhaps you need to convert to .Numeric first?",
         ));
     }
     // Instant + Duration => Instant, exact when both hold Rats.
@@ -128,6 +128,7 @@ pub(crate) fn arith_add(left: Value, right: Value) -> Result<Value, RuntimeError
     {
         return Ok(shift_datetime(&right, &parts, nanos_of(&delta)));
     }
+    let (left, right) = (daycount_of_date(left), daycount_of_date(right));
     let (l, r) = crate::runtime::coerce_numeric(left, right);
     Ok(arith_add_coerced(l, r))
 }
@@ -290,6 +291,7 @@ pub(crate) fn arith_sub(left: Value, right: Value) -> Value {
     if let Some(range) = range_arith(&left, &right, &arith_sub) {
         return range;
     }
+    let (left, right) = (daycount_of_date(left), daycount_of_date(right));
     let (l, r) = crate::runtime::coerce_numeric(left, right);
     if matches!(l.view(), ValueView::Complex(_, _)) || matches!(r.view(), ValueView::Complex(_, _))
     {

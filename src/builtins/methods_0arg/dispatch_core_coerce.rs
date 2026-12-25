@@ -75,7 +75,11 @@ pub(crate) fn str_numeric_error(s: &str) -> RuntimeError {
 
 /// Render a Complex's literal form (`1+2i`, `1-2i`, `3.7+1e-20i`) for an
 /// `X::Numeric::Real` message: its `.Str`, as raku prints the source value.
-fn render_complex_literal(re: f64, im: f64) -> String {
+fn render_complex_literal(re: f64, im: f64, source: &Value) -> String {
+    // An allomorph (`<1i>`) is named by its text.
+    if matches!(source.view(), crate::value::ValueView::Mixin(..)) {
+        return source.to_string_value();
+    }
     crate::value::format_complex(re, im)
 }
 
@@ -96,7 +100,7 @@ pub(crate) fn complex_not_real_exception(
         "message".to_string(),
         Value::str(format!(
             "Cannot convert {} to {target_type}: imaginary part not zero",
-            render_complex_literal(re, im)
+            render_complex_literal(re, im, source)
         )),
     );
     attrs.insert(
@@ -117,7 +121,7 @@ pub(crate) fn complex_not_real_error(
 ) -> RuntimeError {
     let msg = format!(
         "Cannot convert {} to {target_type}: imaginary part not zero",
-        render_complex_literal(re, im)
+        render_complex_literal(re, im, source)
     );
     let mut err = RuntimeError::new(msg);
     err.exception = Some(Box::new(complex_not_real_exception(

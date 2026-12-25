@@ -168,30 +168,7 @@ pub(super) fn is_neg_inf(v: &Value) -> bool {
     }
 }
 
-/// Extract range components (start, end, excl_start, excl_end) from a range value.
-pub(super) fn extract_range_parts(v: &Value) -> Option<(Value, Value, bool, bool)> {
-    if !v.is_range() {
-        return None;
-    }
-    match v.view() {
-        ValueView::Range(a, b) => Some((Value::int(a), Value::int(b), false, false)),
-        ValueView::RangeExcl(a, b) => Some((Value::int(a), Value::int(b), false, true)),
-        ValueView::RangeExclStart(a, b) => Some((Value::int(a), Value::int(b), true, false)),
-        ValueView::RangeExclBoth(a, b) => Some((Value::int(a), Value::int(b), true, true)),
-        ValueView::GenericRange {
-            start,
-            end,
-            excl_start,
-            excl_end,
-        } => Some((
-            start.as_ref().clone(),
-            end.as_ref().clone(),
-            excl_start,
-            excl_end,
-        )),
-        _ => None,
-    }
-}
+pub(super) use crate::value::compare::extract_range_parts;
 
 /// Compare two ranges using Raku cmp semantics:
 /// min first, then excludes-min (False < True), then max, then excludes-max (True < False).

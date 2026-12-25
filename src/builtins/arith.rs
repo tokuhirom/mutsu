@@ -19,9 +19,10 @@ mod succ;
 mod temporal;
 
 // Core arithmetic operators — re-exported pub(crate) to match original visibility.
-pub(crate) use add_sub::{arith_add, arith_sub};
+pub(crate) use add_sub::{arith_add, arith_sub, make_instant};
 pub(crate) use mul_div_mod::{arith_div, arith_mod, arith_mod_op, arith_mul};
 pub(crate) use pow_negate::{arith_negate, arith_pow};
+pub(crate) use temporal::make_duration_from_value;
 
 // The one implementation of each integer operator and of succ/pred
 // (ADR-0118), shared by the VM opcodes, the reduction fold and the methods.

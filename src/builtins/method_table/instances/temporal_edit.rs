@@ -279,6 +279,13 @@ pub(crate) fn datetime_clone(
     ))
 }
 
+/// The refusal of a unit `truncated-to` does not have. A `Date` has none
+/// below the week: it is a whole day already.
+// Cost: O(n), n = length of the unit.
+fn cannot_truncate(owner: &str, unit: &str) -> RuntimeError {
+    RuntimeError::new(format!("Cannot truncate {owner} object to '{unit}'"))
+}
+
 /// Date.truncated-to
 fn date_truncated_to(
     year: i64,
@@ -291,20 +298,16 @@ fn date_truncated_to(
         .map(|v| v.to_string_value())
         .unwrap_or_default();
     match unit.as_str() {
-        "year" => Ok(temporal::make_date(year, 1, 1)),
-        "month" => Ok(temporal::make_date(year, month, 1)),
-        "week" => {
+        "year" | "years" => Ok(temporal::make_date(year, 1, 1)),
+        "month" | "months" => Ok(temporal::make_date(year, month, 1)),
+        "week" | "weeks" => {
             let days = temporal::civil_to_epoch_days(year, month, day);
             let dow = temporal::day_of_week(days); // 1=Mon..7=Sun
             let monday = days - (dow - 1);
             let (ny, nm, nd) = temporal::epoch_days_to_civil(monday);
             Ok(temporal::make_date(ny, nm, nd))
         }
-        "day" => Ok(temporal::make_date(year, month, day)),
-        _ => Err(RuntimeError::new(format!(
-            "Cannot truncate Date object to '{}'",
-            unit
-        ))),
+        _ => Err(cannot_truncate("Date", &unit)),
     }
 }
 
@@ -319,22 +322,19 @@ fn datetime_truncated_to(
         .map(|v| v.to_string_value())
         .unwrap_or_default();
     let ((year, month, day), hour, minute, second) = match unit.as_str() {
-        "year" => ((year, 1, 1), 0, 0, 0),
-        "month" => ((year, month, 1), 0, 0, 0),
-        "week" => {
+        "year" | "years" => ((year, 1, 1), 0, 0, 0),
+        "month" | "months" => ((year, month, 1), 0, 0, 0),
+        "week" | "weeks" => {
             let days = temporal::civil_to_epoch_days(year, month, day);
             let monday = days - (temporal::day_of_week(days) - 1);
             (temporal::epoch_days_to_civil(monday), 0, 0, 0)
         }
-        "day" => ((year, month, day), 0, 0, 0),
-        "hour" => ((year, month, day), hour, 0, 0),
-        "minute" => ((year, month, day), hour, minute, 0),
-        "second" => ((year, month, day), hour, minute, second.floor()),
+        "day" | "days" => ((year, month, day), 0, 0, 0),
+        "hour" | "hours" => ((year, month, day), hour, 0, 0),
+        "minute" | "minutes" => ((year, month, day), hour, minute, 0),
+        "second" | "seconds" => ((year, month, day), hour, minute, second.floor()),
         _ => {
-            return Err(RuntimeError::new(format!(
-                "Cannot truncate DateTime object to '{}'",
-                unit
-            )));
+            return Err(cannot_truncate("DateTime", &unit));
         }
     };
     Ok(temporal::make_datetime((

@@ -1178,7 +1178,7 @@ impl Interpreter {
             // Lexical to the unit that declared it: bareword visibility
             // (`module_name_hidden_here`) follows the executing unit, not the
             // unit of whoever calls `.build`.
-            let entered = self.enter_source_file(data.source_file.as_deref());
+            let entered = self.enter_source_file(data.source_file.map(|f| f.as_str()));
             // A frame of its own: the thunk is lexical to the unit that declared
             // it, so the calling routine's frame (a module's top-level sub) must
             // not hide that unit's block-scoped imports from it.

@@ -52,7 +52,12 @@ pub(super) fn generic_range_to_list(
         }
     };
     if let (ValueView::Str(a), ValueView::Str(b)) = (start.as_ref().view(), end.as_ref().view()) {
-        string_range_to_list(&a, &b, excl_start, excl_end)
+        // A string range that cannot go on (`.pred` of `"a"`) ends there.
+        super::string_range::string_range(&a, &b, excl_start, excl_end)
+            .map_while(Result::ok)
+            .take(MAX_RANGE_EXPAND as usize)
+            .map(Value::str)
+            .collect()
     } else if let (ValueView::Str(a), ValueView::HyperWhatever | ValueView::Whatever) =
         (start.as_ref().view(), end.as_ref().view())
     {
@@ -81,6 +86,11 @@ pub(super) fn generic_range_to_list(
             ValueView::Str(s) => s.to_string(),
             _ => end.as_ref().to_string_value(),
         };
+        // The endpoints are ordered as strings first: `"a"..3` and `"9"..10`
+        // have no element.
+        if end_is_numeric && a.as_str() > end_str.as_str() {
+            return Vec::new();
+        }
         let end_f64 = end.as_ref().to_f64();
         let mut result = Vec::new();
         let mut current = if excl_start {
@@ -243,94 +253,4 @@ pub(super) fn generic_range_to_list(
             result
         }
     }
-}
-
-/// The elements of a Range between two strings, as `Range.iterator` makes them.
-// Cost: O(e), e = elements (at most `MAX_RANGE_EXPAND`).
-fn string_range_to_list(a: &str, b: &str, excl_start: bool, excl_end: bool) -> Vec<Value> {
-    // Nothing to iterate over when the start is `after` the end.
-    if a > b {
-        return Vec::new();
-    }
-    let single = |s: &str| {
-        let mut chars = s.chars();
-        chars.next().filter(|_| chars.next().is_none())
-    };
-    if let (Some(from), Some(to)) = (single(a), single(b)) {
-        let from = u32::from(from) + u32::from(excl_start);
-        let to = u32::from(to) + u32::from(!excl_end);
-        return (from..to)
-            .filter_map(char::from_u32)
-            .map(|c| Value::str(c.to_string()))
-            .collect();
-    }
-    // From here on the Range is the sequence `a ... b`, from the successor of
-    // an excluded start -- which may be past the end.
-    let first = if excl_start {
-        crate::value::str_increment::string_succ(a)
-    } else {
-        a.to_string()
-    };
-    if first == b {
-        return if excl_end {
-            Vec::new()
-        } else {
-            vec![Value::str(first)]
-        };
-    }
-    if first.chars().count() == b.chars().count() {
-        return odometer(&first, b);
-    }
-    // Strings of different lengths: succession, up to the last one that is
-    // neither `after` the end nor longer. So `"1".."10"` is just `1`: `"2"` is
-    // `after` `"10"`.
-    let longest = b.chars().count();
-    let mut result = vec![Value::str(first.clone())];
-    let mut current = crate::value::str_increment::string_succ(&first);
-    while current.as_str() <= b
-        && !(excl_end && current == b)
-        && current.chars().count() <= longest
-        && result.len() < MAX_RANGE_EXPAND as usize
-    {
-        result.push(Value::str(current.clone()));
-        current = crate::value::str_increment::string_succ(&current);
-    }
-    result
-}
-
-/// The sequence between two strings of one length: each character position
-/// ranges from `a[i]` to `b[i]` (upwards or downwards) on its own, and the
-/// rightmost varies fastest. `"r2".."t3"` is `r2 r3 s2 s3 t2 t3`, not the
-/// succession `r2 r3 r4 …`. The end belongs to it even when the Range
-/// excludes it.
-// Cost: O(e), e = elements (at most `MAX_RANGE_EXPAND`).
-fn odometer(a: &str, b: &str) -> Vec<Value> {
-    let axes: Vec<Vec<char>> = a
-        .chars()
-        .zip(b.chars())
-        .map(|(lo, hi)| {
-            let (lo, hi) = (lo as u32, hi as u32);
-            if lo <= hi {
-                (lo..=hi).filter_map(char::from_u32).collect()
-            } else {
-                (hi..=lo).rev().filter_map(char::from_u32).collect()
-            }
-        })
-        .collect();
-    let mut result = Vec::new();
-    let mut idx = vec![0usize; axes.len()];
-    while result.len() < MAX_RANGE_EXPAND as usize {
-        let s: String = idx.iter().zip(axes.iter()).map(|(&i, ax)| ax[i]).collect();
-        result.push(Value::str(s));
-        // Advance the rightmost wheel that has not come round.
-        let Some(pos) = (0..axes.len())
-            .rev()
-            .find(|&pos| idx[pos] + 1 < axes[pos].len())
-        else {
-            break;
-        };
-        idx[pos] += 1;
-        idx[pos + 1..].fill(0);
-    }
-    result
 }

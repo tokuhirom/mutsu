@@ -333,7 +333,7 @@ impl Interpreter {
             let loop_end = spec.body_end as usize;
             self.exec_for_loop_lazy_gather(code, spec, &ll, body_start, loop_end, compiled_fns)?;
             if ll.gather_finished() {
-                self.reify_seq_body(&body)?;
+                self.pull_seq_body(&body)?;
             }
             *ip = loop_end;
             return Ok(());
