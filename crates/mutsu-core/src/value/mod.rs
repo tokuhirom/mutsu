@@ -4043,10 +4043,13 @@ pub struct MapGrepSpec {
 pub enum PipeAdaptor {
     /// `.skip(n)`: drop the first `remaining` source elements.
     Skip { remaining: usize },
-    /// `.map` with a callback taking `arity` (> 1) positionals per call.
-    /// The callback is the owning spec's `func`.
+    /// `.map` or `.grep` with a callback taking `arity` (> 1) positionals per
+    /// call. The callback is the owning spec's `func`.
     MultiMap {
         arity: usize,
+        /// A `.grep`: the elements themselves, as one list, when the callback
+        /// says so.
+        grep: bool,
         /// How many of the `arity` positionals are required: a final chunk
         /// shorter than `arity` still calls the callback when it covers them
         /// (`-> $a, $b? { }` over an odd number of elements).
@@ -4057,10 +4060,11 @@ pub enum PipeAdaptor {
     },
     /// `.rotor` / `.batch`: a cycle of `(count, gap)` chunk specs.
     Chunk {
-        specs: Vec<(usize, i64)>,
-        next_spec: usize,
+        cycle: RotorCycle,
+        /// How many specs were used, across all rounds of the cycle.
+        turn: usize,
         partial: bool,
-        emitted: bool,
+        window: list_gen_rotor::RotorWindow,
     },
     /// `.unique` / `.repeated` / `.squish`.
     Distinct(Box<DistinctState>),
@@ -4110,6 +4114,17 @@ pub enum PipeAdaptor {
     /// Placeholder left in the spec while a step runs (the real state is
     /// moved out for the step), so a re-entrant pull is detected.
     Busy,
+}
+
+/// The specs of a [`PipeAdaptor::Chunk`], used again from the first one after
+/// the last.
+#[derive(Debug, Clone)]
+pub enum RotorCycle {
+    /// Specs known beforehand (at least one).
+    Fixed(Vec<list_gen_rotor::RotorSpec>),
+    /// A list read one spec at a time, because it may not end
+    /// (`(1..*).map(* + 1)`). `len` is its length once its end was seen.
+    Pulled { list: Value, len: Option<usize> },
 }
 
 /// Which `unique`-family method a [`PipeAdaptor::Distinct`] implements.

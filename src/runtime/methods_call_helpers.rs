@@ -150,66 +150,7 @@ impl Interpreter {
             };
             return Ok(Some(Value::int(items.len().saturating_sub(index) as i64)));
         }
-
-        let Some(ValueView::Array(source, ..)) = attributes.get("squish_source").map(Value::view)
-        else {
-            return Ok(None);
-        };
-
-        let mut scan_index = match attributes.get("squish_scan_index").map(Value::view) {
-            Some(ValueView::Int(i)) if i >= 0 => i as usize,
-            _ => 0,
-        };
-        let mut prev_key = attributes
-            .get("squish_prev_key")
-            .cloned()
-            .unwrap_or(Value::NIL);
-        let initialized = matches!(
-            attributes.get("squish_initialized").map(Value::view),
-            Some(ValueView::Bool(true))
-        );
-        let as_func = attributes.get("squish_as").cloned().filter(|v| !v.is_nil());
-        let with_func = attributes
-            .get("squish_with")
-            .cloned()
-            .filter(|v| !v.is_nil());
-
-        let mut remaining = 0usize;
-
-        if !initialized {
-            let Some(first) = source.first().cloned() else {
-                return Ok(Some(Value::int(0)));
-            };
-            prev_key = if let Some(func) = as_func.clone() {
-                self.call_sub_value(func, vec![first])?
-            } else {
-                first
-            };
-            scan_index = 1;
-            remaining += 1;
-        }
-
-        while scan_index < source.len() {
-            let item = source[scan_index].clone();
-            let key = if let Some(func) = as_func.clone() {
-                self.call_sub_value(func, vec![item.clone()])?
-            } else {
-                item
-            };
-            let duplicate = if let Some(func) = with_func.clone() {
-                self.call_sub_value(func, vec![prev_key.clone(), key.clone()])?
-                    .truthy()
-            } else {
-                crate::runtime::values_identical(&prev_key, &key)
-            };
-            prev_key = key;
-            scan_index += 1;
-            if !duplicate {
-                remaining += 1;
-            }
-        }
-
-        Ok(Some(Value::int(remaining as i64)))
+        Ok(None)
     }
 
     /// Resolve `splice`'s start/elems arguments when they are `Callable`s —

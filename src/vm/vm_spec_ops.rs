@@ -114,6 +114,8 @@ pub(crate) struct SpecBody {
     pub(super) maps: Box<[super::vm_spec_map_decl::SpecMap]>,
     /// The body's `do given`s (`vm_spec_body_given`).
     pub(super) givens: Box<[super::vm_spec_body_given::SpecGiven]>,
+    /// The body's `try` regions (`vm_spec_try`).
+    pub(super) tries: Box<[super::vm_spec_try::SpecTry]>,
 }
 
 /// The specialization slot of one method-call plan: compiled at most once,
@@ -393,6 +395,13 @@ pub(super) enum SOp {
     /// `&!f(args)`: the private code attribute of `self`, called with the
     /// `arity` arguments on top of the stack (the `CallOnCodeVar` at `at`).
     CallAttrCode { at: u16, arity: u8 },
+    /// The `try` region `t` of the body, up to the op after it
+    /// (`vm_spec_try`).
+    Try(u8),
+    /// The top value, unless it is a Failure, which body op `at` throws: an
+    /// unhandled one, or with `any` every one (`ThrowIfFailure`,
+    /// `FatalizeCallResult`).
+    Fatalize { at: u16, any: bool },
     /// `for ^$n -> $i {`: loop `l` takes the range's end; an empty range
     /// jumps to `end` (`vm_spec_body_loop`).
     ForStart { l: u8, end: u16, takes: u8 },

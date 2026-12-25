@@ -1,7 +1,6 @@
 use super::*;
 use crate::ast::Expr;
 use crate::parser::parse_result::{PError, PResult, parse_char};
-use crate::token_kind::lookup_unicode_name_string;
 
 use super::helpers::literal_str;
 pub fn single_quoted_string(input: &str) -> PResult<'_, Expr> {
@@ -165,53 +164,6 @@ pub fn corner_bracket_string(input: &str) -> PResult<'_, Expr> {
     }
 }
 
-/// Parse `\c[NAME, NAME, ...]` Unicode character name escape.
-/// Returns the resulting string and the remaining input after the `]`.
-/// `rest` should point right after `\c[`.
-pub fn parse_backslash_c_bracket(rest: &str) -> Result<Option<(String, &str)>, String> {
-    let Some(end) = rest.find(']') else {
-        return Ok(None);
-    };
-    let names_str = &rest[..end];
-    let full_name = names_str.trim();
-
-    // First try the full content as a single name (handles emoji sequences)
-    if !full_name.contains(',')
-        && let Some(s) = lookup_unicode_name_string(full_name)
-    {
-        return Ok(Some((s, &rest[end + 1..])));
-    }
-
-    let mut result = String::new();
-    for part in names_str.split(',') {
-        let name = part.trim();
-        if name.is_empty() {
-            continue;
-        }
-        // Try as a Unicode character name, name alias or named sequence
-        if let Some(s) = lookup_unicode_name_string(name) {
-            result.push_str(&s);
-        } else {
-            // Try as hex codepoint (e.g. 0x0041)
-            let hex = name.strip_prefix("0x").or_else(|| name.strip_prefix("0X"));
-            if let Some(hex) = hex
-                && let Ok(n) = u32::from_str_radix(hex, 16)
-            {
-                result.push(super::escape_codepoint::scalar(i64::from(n))?);
-                continue;
-            }
-            // Try as decimal codepoint
-            if let Ok(n) = name.parse::<u32>() {
-                result.push(super::escape_codepoint::scalar(i64::from(n))?);
-                continue;
-            }
-            // Unknown name - skip
-            return Ok(None);
-        }
-    }
-    Ok(Some((result, &rest[end + 1..])))
-}
-
 /// Parse a double-quoted string with interpolation support.
 pub fn double_quoted_string(input: &str) -> PResult<'_, Expr> {
     let (input, _) = parse_char(input, '"')?;
@@ -282,9 +234,7 @@ pub fn double_quoted_string(input: &str) -> PResult<'_, Expr> {
                     let c = rest[1..].chars().next().unwrap();
                     return Err(unrecognized_backslash_perror(c));
                 }
-                Err(msg) => {
-                    return Err(PError::fatal(msg));
-                }
+                Err(error) => return Err(error),
             }
             continue;
         }
@@ -528,9 +478,7 @@ pub fn smart_double_quoted_string(input: &str) -> PResult<'_, Expr> {
                     let c = rest[1..].chars().next().unwrap();
                     return Err(unrecognized_backslash_perror(c));
                 }
-                Err(msg) => {
-                    return Err(PError::fatal(msg));
-                }
+                Err(error) => return Err(error),
             }
             continue;
         }

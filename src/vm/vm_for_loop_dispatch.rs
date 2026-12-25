@@ -248,7 +248,13 @@ impl Interpreter {
 
         // Fast path for integer range iteration: avoid materializing the entire range.
         // Applies when the range is simple (arity 1, not threaded, no writeback, no collect).
-        if !spec.threaded && !spec.collect && !spec.do_writeback && spec.arity <= 1 && !spec.kv_mode
+        if !spec.threaded
+            && !spec.collect
+            && !spec.do_writeback
+            && spec.arity <= 1
+            && !spec.kv_mode
+            // `-> *@a` takes its elements from the chunk.
+            && spec.chunk_local.is_none()
         {
             let int_range = match iterable.view() {
                 ValueView::Range(a, b) => Some((a, b, true)), // a..b (inclusive)
@@ -542,6 +548,14 @@ impl Interpreter {
             expanded
         } else {
             raw_items
+        };
+        // An Array holds its elements in containers, which a slurpy keeps
+        // whole; a List's elements are flattened into it.
+        let items = match iterable.view() {
+            ValueView::Array(_, kind) if spec.lone_slurpy && kind.is_real_array() => {
+                items.into_iter().map(Self::itemize_value).collect()
+            }
+            _ => items,
         };
         // A zero-positional-parameter signature (`-> { }`, `-> *%h { }`) still
         // receives one chunk per iteration, so the FIRST invocation already
