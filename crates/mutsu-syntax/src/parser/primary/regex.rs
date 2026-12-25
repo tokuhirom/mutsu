@@ -18,6 +18,7 @@ mod call_args;
 mod lit;
 mod rakuast_adverbs;
 mod scan;
+pub(in crate::parser) mod stray_closer;
 mod subst;
 mod subst_source;
 mod trans;
