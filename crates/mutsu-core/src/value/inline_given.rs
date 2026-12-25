@@ -23,4 +23,15 @@ pub struct TopicSource {
     pub var: Option<String>,
     pub owner: Option<std::sync::Arc<str>>,
     pub copied_pair_body: usize,
+    pub element: Option<TopicElement>,
+}
+
+/// The array element a `.map` block's `$_` was bound to by value.
+#[derive(Debug, Clone)]
+pub struct TopicElement {
+    pub array: super::Value,
+    pub index: usize,
+    /// The address of the `CompiledCode` of the block: another body's `$_`
+    /// is another topic.
+    pub code: usize,
 }

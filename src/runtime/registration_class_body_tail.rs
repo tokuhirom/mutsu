@@ -51,11 +51,10 @@ impl Interpreter {
             }
             let registered = deferred || {
                 let registry = self.types.routines();
-                registry.functions.keys_materialized().any(|k| {
-                    let ks = k.resolve();
-                    (ks == fq || ks.starts_with(&multi_prefix))
-                        && !saved_functions_keys.contains(&ks)
-                })
+                registry.functions.materialized_contains(fq_sym)
+                    || registry.functions.keys_materialized().any(|k| {
+                        k.with_str(|ks| ks.starts_with(multi_prefix.as_str()))
+                    })
             };
             if registered {
                 self.types.registry_mut()
@@ -118,15 +117,14 @@ impl Interpreter {
 }
 
 /// Whether [`crate::runtime::Interpreter::publish_class_body_op`] diffs the routine keys for
-/// `op`: a `sub`, or a `use`/`import` that may install class-scoped subs.
+/// `op`: a `use`/`import` that may install class-scoped subs.
 // Cost: O(1).
 pub(super) fn class_body_op_publishes_routines(op: &crate::opcode::ClassBodyOp) -> bool {
     matches!(
         op,
-        crate::opcode::ClassBodyOp::ClassSub { .. }
-            | crate::opcode::ClassBodyOp::Other {
-                raw: Stmt::Use { .. } | Stmt::Import { .. },
-                ..
-            }
+        crate::opcode::ClassBodyOp::Other {
+            raw: Stmt::Use { .. } | Stmt::Import { .. },
+            ..
+        }
     )
 }

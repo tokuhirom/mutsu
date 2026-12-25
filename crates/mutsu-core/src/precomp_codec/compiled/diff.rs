@@ -171,7 +171,7 @@ pub fn first_code_difference(a: &CompiledCode, b: &CompiledCode) -> Option<Strin
         lexsub_refs,
         code_var_upvalue_reads,
         lexical_subtree,
-        closures_name_inner_routines,
+        inner_routine_escape,
         nested_routine_free_reads,
         bounded_lazy_decl_plans,
         lazy_body_env_sync_slots,

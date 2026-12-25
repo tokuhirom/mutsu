@@ -623,21 +623,6 @@ fn bare_code_sigil_ends(after: &str) -> bool {
             && crate::parser::stmt::modifier::is_stmt_modifier_keyword(next))
 }
 
-/// The sigiled term a `.` calls (`$n.&(* + 1)`, `$n.$name`). The second group
-/// [`code_var`] puts around `&(* + 1)` ends the closure for the infix that may
-/// follow a term; a callee has no such infix, and shows as it is written.
-// Cost: that of the term.
-pub(in crate::parser) fn callee_term(input: &str) -> PResult<'_, Expr> {
-    let (rest, callee) = crate::parser::primary::primary(input)?;
-    let callee = match callee {
-        Expr::Grouped(inner) if input.starts_with("&(") && matches!(*inner, Expr::Grouped(_)) => {
-            *inner
-        }
-        callee => callee,
-    };
-    Ok((rest, callee))
-}
-
 /// Parse a &code variable reference.
 /// Handles `&foo`, twigil forms `&?BLOCK`, operator references like `&infix:<+>`,
 /// package-qualified code refs like `&SETTING::OUTER::name`, and indirect package
@@ -736,21 +721,9 @@ pub fn code_var(input: &str) -> PResult<'_, Expr> {
     if input.starts_with('&') {
         return code_var(input);
     }
-    // `&( ... )` is the callable contextualizer, whose operand is a *circumfix*
-    // — a whole parenthesized group, so it holds a comma list or a semilist
-    // (`&(1, 2)`, `&(;)`), not a single expression. Parsing only an expression
-    // stopped at the first comma and failed at the `)`.
+    // `&( ... )` is an item contextualizer, as `$( ... )` is: `&(1; 2)` is 2.
     if input.starts_with('(') {
-        let (rest, group) = crate::parser::primary::container::paren_expr(input)?;
-        // The contextualizer finishes the closure (`&(* == 42).^name` is
-        // WhateverCode), as a second pair of parentheses does.
-        let group = match group {
-            Expr::Grouped(_) if crate::parser::expr::curries_as_operand(&group) => {
-                Expr::Grouped(Box::new(group))
-            }
-            group => group,
-        };
-        return Ok((rest, group));
+        return crate::parser::primary::container::item_parens(input);
     }
     // Callable block literal dereference: &{ ... }
     if input.starts_with('{') {
@@ -1070,6 +1043,13 @@ pub fn code_var(input: &str) -> PResult<'_, Expr> {
         normalize_raku_identifier(name)
     } else {
         format!("{}{}", twigil, normalize_raku_identifier(name))
+    };
+    // A colonpair is part of the name (`&?ROUTINE:signature`), which then is
+    // that of no compiler variable.
+    let (rest, full_name) = if twigil == "?" {
+        super::adverb::parse_var_name_adverb_suffixes(rest, full_name)
+    } else {
+        (rest, full_name)
     };
     Ok((rest, Expr::CodeVar(full_name)))
 }

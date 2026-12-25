@@ -931,6 +931,10 @@ impl Value {
         // re-tagging, `set_hash_original_keys`), which all route back here.
         if !data.bare_values {
             for v in data.map.values_mut() {
+                // An itemized Array is what an element holds already.
+                if matches!(v.view(), ValueView::Array(_, kind) if kind.is_itemized()) {
+                    continue;
+                }
                 *v = std::mem::replace(v, Value::NIL).itemize_for_hash_element();
             }
         }
@@ -976,6 +980,28 @@ impl Value {
     /// `ValueView` hides; this reads the kind tag inside the seam.
     pub fn hash_is_itemized(&self) -> bool {
         self.0.is_hash_itemized()
+    }
+
+    /// Whether this is a `Hash` nobody else holds and that carries nothing but
+    /// its entries (and their original keys): no element, key or declared type,
+    /// default, name or role. Assigning such a value to an untyped `%` variable
+    /// need not build the hash again.
+    // Cost: O(1).
+    pub fn is_sole_plain_hash(&self) -> bool {
+        let ValueView::Hash(data) = self.view() else {
+            return false;
+        };
+        !self.hash_is_itemized()
+            && data.strong_count() == 1
+            && data.value_type.is_none()
+            && data.key_type.is_none()
+            && data.declared_type.is_none()
+            && data.default.is_none()
+            && data.descriptor_name.is_none()
+            && !data.bare_values
+            && !data.storage_cells
+            && !data.pseudo_stash_6e
+            && !data.composition.is_composed()
     }
 
     /// Whether this is an immutable `Map` — a hash whose `declared_type` says

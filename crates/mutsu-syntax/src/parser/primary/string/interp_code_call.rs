@@ -4,12 +4,13 @@ use crate::symbol::Symbol;
 
 use super::helpers::literal_str;
 use super::interp_args::interp_call_args;
-use super::interp_helpers::try_parse_interp_method_call;
+use super::interp_helpers::{try_parse_interp_call, try_parse_interp_method_call};
 
-/// Interpolate `&name(ARGS)` (or `&name.method(ARGS)`) at the head of `rest` (which starts at the `&`),
-/// followed by the same postfix chain an interpolated variable takes
-/// (`"&short-name($id).subst('::','-',:g)"` calls `.subst` on the result, as
-/// in raku). Without the parenthesized argument list `&name` is literal text.
+/// Interpolate `&name(ARGS)`, `&name.method(ARGS)` or `&name[INDEX]` at the
+/// head of `rest` (which starts at the `&`), followed by the same postfix chain
+/// an interpolated variable takes (`"&short-name($id).subst('::','-',:g)"`
+/// calls `.subst` on the result, as in raku). `&?ROUTINE` and `&?BLOCK` are
+/// such names too. Without a bracket at its end `&name` is literal text.
 pub(super) fn try_code_call_interp<'a, F>(
     rest: &'a str,
     parts: &mut Vec<Expr>,
@@ -20,16 +21,20 @@ where
     F: Fn(&'a str, Expr) -> (Expr, &'a str),
 {
     let var_rest = rest.strip_prefix('&')?;
-    let end = var_rest
+    let twigil = usize::from(var_rest.starts_with('?'));
+    let end = var_rest[twigil..]
         .find(|c: char| !c.is_alphanumeric() && c != '_' && c != '-')
-        .unwrap_or(var_rest.len());
+        .map_or(var_rest.len(), |end| twigil + end);
     let name = &var_rest[..end];
     let after_name = &var_rest[end..];
-    // `"&code.name()"`: a parenthesized method call on the code object itself
-    // interpolates too (a paren-less `&code.name` stays literal text).
-    if !name.is_empty() && after_name.starts_with('.') {
+    // `"&code.name()"`, `"&code[0]"`: the chain is on the code object itself (a
+    // paren-less `&code.name` stays literal text). `&?ROUTINE` is an object
+    // also where it is called.
+    if end > twigil && (twigil == 1 || !after_name.starts_with('(')) {
         let target = Expr::CodeVar(name.to_string());
-        let (expr, remainder) = try_parse_interp_method_call(after_name, target);
+        let (expr, remainder) = parse_postcircumfix_index(after_name, target);
+        let (expr, remainder) = try_parse_interp_call(remainder, expr);
+        let (expr, remainder) = try_parse_interp_method_call(remainder, expr);
         if remainder.len() == after_name.len() {
             return None;
         }

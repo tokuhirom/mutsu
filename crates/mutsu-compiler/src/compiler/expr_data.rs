@@ -1129,8 +1129,8 @@ impl Compiler {
         } else if let Expr::PseudoStash(stash) = target
             // A `CLIENT::` stash is a view of another frame, so even a bind's
             // read of it (`$p := CLIENT::LEXICAL::<$?PACKAGE>`) has no entry
-            // to vivify.
-            && (!use_autovivify || stash.starts_with("CLIENT::"))
+            // to vivify. `DYNAMIC::` is one of the callers' frames.
+            && (!use_autovivify || stash.starts_with("CLIENT::") || stash == "DYNAMIC::")
             && !is_positional
             && !Self::is_lexical_stash_name(stash)
         {

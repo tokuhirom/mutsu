@@ -149,7 +149,7 @@ impl Interpreter {
         if self
             .eval_scope_names()
             .iter()
-            .flatten()
+            .flat_map(|scope| &scope.names)
             .any(|name| name.starts_with('&') && name.contains(":<"))
         {
             return None;
@@ -281,6 +281,14 @@ impl Interpreter {
         compiler.enclosing_package = package.enclosing_package;
         compiler.set_current_package(package.scope);
         compiler.current_distribution = package.distribution;
+        // The unit calls only operators, so it needs no other routine's binding.
+        let operators: Vec<Symbol> = self
+            .eval_scope_names()
+            .iter()
+            .flat_map(|scope| scope.routines.iter().copied())
+            .filter(|name| name.with_str(|name| name.contains(":<")))
+            .collect();
+        compiler.reseed_enclosing_lexsubs(operators);
         let compiled = compiler.compile(stmts);
         COMPILER.with(|shared| *shared.borrow_mut() = Some(compiler));
         #[cfg(debug_assertions)]

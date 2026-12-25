@@ -23,6 +23,17 @@ pub(crate) fn expected_arguments(min: usize, max: Option<usize>) -> String {
     }
 }
 
+/// The positional parameters among `params` that a call must pass.
+// Cost: O(p), p = parameters.
+pub(crate) fn required_positionals(params: &[crate::ast::ParamDef]) -> usize {
+    let optional =
+        |param: &crate::ast::ParamDef| param.default.is_some() || param.optional_marker;
+    params
+        .iter()
+        .filter(|param| !param.named && !param.slurpy && !param.onearg && !optional(param))
+        .count()
+}
+
 /// The whole "Too few positionals passed" message.
 // Cost: O(1).
 pub(crate) fn too_few_positionals(min: usize, max: Option<usize>, got: usize) -> String {
