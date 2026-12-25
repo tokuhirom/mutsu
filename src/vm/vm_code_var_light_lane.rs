@@ -12,11 +12,13 @@ impl Interpreter {
     /// bind on the positional light path (`value_call_light_admits`). It skips
     /// what that chain does first for every target: draining the arguments
     /// into a vector, decoding the call site's argument sources, and probing
-    /// the target for the shapes that never apply to such a routine. `None`
-    /// (stack untouched) for anything else: a block or closure, a multi
-    /// dispatcher, a wrapped routine, a routine a CALL-ME role was composed
-    /// into, a call in lvalue context, a `|slip` or named argument, or
-    /// arguments the light bind does not take.
+    /// the target for the shapes that never apply to such a routine. A closure
+    /// the light closure call can run goes the same way
+    /// (`try_code_var_closure_light`), `|slip` arguments included. `None`
+    /// (stack untouched) for anything else: a multi dispatcher, a wrapped
+    /// routine, a routine a CALL-ME role was composed into, a call in lvalue
+    /// context, a named argument, a routine's `|slip`, or arguments the light
+    /// bind does not take.
     // Cost: O(a) probes plus the light call, a = arguments.
     pub(super) fn code_var_light_routine(
         &mut self,
@@ -26,10 +28,10 @@ impl Interpreter {
         arity: u32,
         compiled_fns: &CompiledFns,
     ) -> Option<Result<(), RuntimeError>> {
-        // A `|slip` position is spread by call-site syntax, and a named
-        // argument is bound by name: both are the general path's.
+        // A named argument is bound by name, and a routine's `|slip` position
+        // is spread by call-site syntax: both are the general path's.
         let kinds = crate::vm::vm_call_helpers::stack_arg_kinds(code, arg_sources_idx);
-        if self.in_lvalue_assignment || kinds.slip || kinds.named {
+        if self.in_lvalue_assignment || kinds.named {
             return None;
         }
         let target = match *binding {
@@ -41,7 +43,25 @@ impl Interpreter {
             return None;
         };
         let arity = arity as usize;
-        if self.stack.len() < arity || !self.code_var_target_is_plain_routine(&target) {
+        if self.stack.len() < arity {
+            return None;
+        }
+        // A block or closure whose body the light closure call can run.
+        if data.compiled_routine.is_none() {
+            let start = self.stack.len() - arity;
+            let result = self.try_code_var_closure_light(
+                code,
+                &target,
+                start,
+                arg_sources_idx,
+                compiled_fns,
+            )?;
+            return Some(result.map(|value| {
+                self.apply_pending_rw_writeback(code);
+                self.stack.push(value);
+            }));
+        }
+        if kinds.slip || !self.code_var_target_is_plain_routine(&target) {
             return None;
         }
         let cf = data.compiled_routine.as_ref()?;
