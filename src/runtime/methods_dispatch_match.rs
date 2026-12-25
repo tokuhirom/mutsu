@@ -257,7 +257,13 @@ impl Interpreter {
         }
         let mut call_args = Vec::with_capacity(args.len() + 1);
         call_args.extend(args.iter().cloned());
-        call_args.push(target);
+        // A `Blob` or a `Uni` is the list of its numbers.
+        call_args.push(
+            match crate::builtins::map_hash_coerce::number_string_items(&target) {
+                Some(numbers) => Value::array(numbers),
+                None => target,
+            },
+        );
         Some(self.builtin_classify(method, &call_args))
     }
 
@@ -593,6 +599,14 @@ impl Interpreter {
             // with `method cos($/)`, PDF::Grammar) is not asking for the
             // numeric coercion: leave it to ordinary method dispatch.
             if self.types.has_visible_user_method(class_name.as_str(), method) {
+                return None;
+            }
+            // `Cool` and the numeric roles declare these, `Any` does not: a
+            // `Date` numifies and still has no `sin`.
+            if !["Cool", "Numeric"]
+                .into_iter()
+                .any(|name| self.type_matches_value(name, &target))
+            {
                 return None;
             }
             // An `Int` subclass's `.Numeric` is the instance itself, so it

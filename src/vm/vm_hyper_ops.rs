@@ -654,6 +654,10 @@ impl Interpreter {
                 return Ok(v);
             }
         }
+        if let Some(name @ ("min" | "max")) = op.as_plain() {
+            let (left, right) = (left.deref_container(), right.deref_container());
+            return self.min_max_values(name == "min", false, left, right);
+        }
         self.eval_infix_shape(op, left, right)
     }
 

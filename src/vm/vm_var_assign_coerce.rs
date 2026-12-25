@@ -684,6 +684,10 @@ impl Interpreter {
                     // A type object is one (odd) element too: `my %h = Any`
                     // dies "Only saw: type object 'Any'" (#9774).
                     | ValueView::Package(_)
+                    // Code dies too, with its own message.
+                    | ValueView::Sub(_)
+                    | ValueView::WeakSub(_)
+                    | ValueView::Routine { .. }
             ) =>
             {
                 build_items(self, vec![value], nil_value)?

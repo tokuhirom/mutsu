@@ -190,7 +190,7 @@ impl Interpreter {
                 continue;
             }
             let coercion = crate::runtime::infix_operand_coercion(op);
-            crate::runtime::require_coercion_candidate(operand, coercion)?;
+            crate::runtime::require_infix_candidate(operand, op)?;
             if coercion != "Numeric" {
                 self.require_instance_number(operand, coercion)?;
             }
@@ -492,6 +492,9 @@ impl Interpreter {
             } else {
                 item
             };
+            // A string that is no number makes the sum a Failure, which the
+            // next addend throws.
+            Self::unhandled_failure_error(&total)?;
             total = self.eval_infix_leaf(plus.as_ref(), &total, item)?;
         }
         Ok(total)
