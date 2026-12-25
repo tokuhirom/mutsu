@@ -264,6 +264,21 @@ impl Interpreter {
             .functions_mut()
             .entry(Symbol::intern(&fq))
             .or_insert(arc);
+        // `is export` reaches every package around the declaration (#24161). A
+        // module being loaded gets its exports by `register_exported_sub`.
+        if self.module.module_load_stack.is_empty() {
+            let around = self.current_package();
+            let mut inner = class_name;
+            while let Some((outer, _)) = inner.rsplit_once("::") {
+                let encloses = around
+                    .strip_prefix(outer)
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with("::"));
+                if encloses {
+                    self.export_nested_sub_into(outer, class_name, op_name, &tags);
+                }
+                inner = outer;
+            }
+        }
         self.register_exported_sub(class_name.to_string(), op_name.to_string(), tags);
     }
 }

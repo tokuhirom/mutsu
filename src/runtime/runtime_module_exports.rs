@@ -50,6 +50,21 @@ impl Interpreter {
         crate::compile_shared::export_stash_tag(package)
     }
 
+    /// The module whose exports the stash `package` (`[M::]EXPORT::<tag>`)
+    /// holds: the one being loaded, else the inline package the stash is
+    /// written in (`module M { BEGIN EXPORT::DEFAULT::<&f> := ... }`, #24161).
+    // Cost: O(|package|).
+    fn exporting_module(&self, package: &str) -> Option<String> {
+        if let Some(loading) = self.module.module_load_stack.last() {
+            return Some(loading.clone());
+        }
+        if let Some((module, _)) = package.split_once("::EXPORT::") {
+            return Some(module.to_string());
+        }
+        let current = self.current_package_sym();
+        (!crate::qualified::is_global_package(current)).then(|| current.resolve())
+    }
+
     /// Publish a routine bound through an `OUR::` code stash entry.
     ///
     /// A binding such as `OUR::{'&trait_mod:<is>'} := &trait_mod:<is>` creates
@@ -96,9 +111,9 @@ impl Interpreter {
         // namespace `import_module` reads an export back out of.
         let export_target = match (
             Self::export_stash_tag(&current_pkg),
-            self.module.module_load_stack.last(),
+            self.exporting_module(&current_pkg),
         ) {
-            (Some(tag), Some(module)) => Some((module.clone(), tag.to_string())),
+            (Some(tag), Some(module)) => Some((module, tag.to_string())),
             _ => None,
         };
         if !is_multi && export_target.is_none() {
@@ -266,7 +281,7 @@ impl Interpreter {
         let Some(tag) = Self::export_stash_tag(&package).map(str::to_string) else {
             return;
         };
-        let Some(module) = self.module.module_load_stack.last().cloned() else {
+        let Some(module) = self.exporting_module(&package) else {
             return;
         };
         // `exported_var_value` reads the sigil-leading spelling, so the
@@ -339,7 +354,7 @@ impl Interpreter {
         {
             return;
         }
-        let Some(module) = self.module.module_load_stack.last().cloned() else {
+        let Some(module) = self.exporting_module(target) else {
             return;
         };
         self.env_mut().insert(
@@ -377,7 +392,7 @@ impl Interpreter {
             return;
         };
         let tag = tag.to_string();
-        let Some(module) = self.module.module_load_stack.last().cloned() else {
+        let Some(module) = self.exporting_module(&current_pkg) else {
             return;
         };
         let entries: Vec<(String, Arc<FunctionDef>)> = if multi {
@@ -457,7 +472,7 @@ impl Interpreter {
         if Self::export_stash_tag(&current_pkg).is_none() {
             return;
         }
-        let Some(module) = self.module.module_load_stack.last().cloned() else {
+        let Some(module) = self.exporting_module(&current_pkg) else {
             return;
         };
         let name_sym = Symbol::intern(name);
