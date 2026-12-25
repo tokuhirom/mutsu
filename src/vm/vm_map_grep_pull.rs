@@ -816,8 +816,8 @@ pub(crate) fn callback_positionals(func: &Value) -> usize {
 /// parameter takes its required positionals per call, at least one, as the
 /// eager loop's batch does. A grep takes as many as its inline loop binds.
 // Cost: O(p), p = parameters.
-pub(super) fn map_group_size(func: Option<&Value>, mode: &MapGrepMode) -> usize {
-    if mode.is_grep() {
+pub(crate) fn map_group_size(func: Option<&Value>, is_grep: bool) -> usize {
+    if is_grep {
         return match func.map(Value::view) {
             Some(ValueView::Sub(data)) => crate::runtime::map_grep_plan::inline_loop_arity(&data),
             _ => 1,

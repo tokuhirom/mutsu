@@ -216,7 +216,7 @@ impl Interpreter {
 }
 
 impl crate::runtime::type_state::TypeState {
-    pub(in crate::runtime) fn role_is_subtype(&self, lhs_role: &str, rhs_role: &str) -> bool {
+    pub(crate) fn role_is_subtype(&self, lhs_role: &str, rhs_role: &str) -> bool {
         if lhs_role == rhs_role {
             return true;
         }

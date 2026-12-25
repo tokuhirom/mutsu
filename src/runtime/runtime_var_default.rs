@@ -86,6 +86,21 @@ impl Interpreter {
         Value::array_with_kind(crate::gc::Gc::new(data), crate::value::ArrayKind::Lazy)
     }
 
+    /// [`Self::var_default`] for the scalar `name` of the frame that called
+    /// the running one: the binder runs in the callee, but an argument's
+    /// source variable is the caller's.
+    // Cost: O(1) expected.
+    pub(crate) fn caller_var_default(&self, name: &str) -> Option<Value> {
+        if !VAR_DEFAULT_SEEN.load(std::sync::atomic::Ordering::Relaxed) {
+            return None;
+        }
+        self.call_frames
+            .last()?
+            .saved_env
+            .get_sym(MetaNs::VarDefault.key(Symbol::intern(name)))
+            .cloned()
+    }
+
     pub(crate) fn var_default(&self, name: &str) -> Option<&Value> {
         if is_attr_twigil_name(name) {
             if self.types.attr_var_defaults.is_empty() {

@@ -52,7 +52,15 @@ impl Interpreter {
                     // the parametrized name followed by the base type's
                     // catalog chain, just as the registry and receiver
                     // classifier already model it.
+                    // `L[Int]` of a class `L is Array`: the chain of `L`.
                     if let Some((base, _)) = class_name.split_once('[')
+                        && class_name.ends_with(']')
+                        && self.types.registry().classes.contains_key(base)
+                    {
+                        std::iter::once(class_name.clone())
+                            .chain(self.types.class_mro(base).iter().map(|s| s.resolve()))
+                            .collect()
+                    } else if let Some((base, _)) = class_name.split_once('[')
                         && class_name.ends_with(']')
                         && let Some(info) = crate::builtin_types::catalog::builtin_type_info(base)
                     {
@@ -210,28 +218,57 @@ impl Interpreter {
                     // Rakudo lists a role once at each MRO level that composes
                     // it: `D does R; ($d but R).^mro(:roles)` is
                     // `D+{R},R,D,R,Any,Mu` (#17890).
-                    let mut level_seen: HashSet<String> = HashSet::new();
-                    for role_name in &composed {
-                        let base_role = role_name
-                            .split_once('[')
-                            .map(|(b, _)| b)
-                            .unwrap_or(role_name.as_str());
-                        if level_seen.insert(base_role.to_string()) {
-                            result.push(Value::package(Symbol::intern(base_role)));
-                            // Add role's sub-roles (from `does` inside the role)
-                            self.add_role_parents_to_mro(
-                                base_role,
-                                &base_mro,
-                                &mut result,
-                                &mut level_seen,
-                            );
-                        }
+                    for role in self.merged_role_line(entry, &composed) {
+                        result.push(Value::package(Symbol::intern(&role)));
+                        seen.insert(role);
                     }
-                    seen.extend(level_seen);
                 }
             }
         }
         Ok(result)
+    }
+
+    /// The roles of one MRO level, in the order `.^mro(:roles)` lists them:
+    /// the lines of the roles `composed` names, each followed by the roles it
+    /// does itself, merged as C3 merges the lines of parent classes (`role D
+    /// does B does C`, both doing `A`: `D B C A`). Roles that no such order
+    /// fits are listed as they are reached.
+    // Cost: O(n * k), n = roles of all the lines, k = `composed.len()`; each
+    // role is merged once for each role that does it.
+    pub(crate) fn merged_role_line(&self, owner: &str, composed: &[String]) -> Vec<String> {
+        let mut lines: Vec<Vec<String>> = Vec::with_capacity(composed.len());
+        for role in composed {
+            let base = role.split_once('[').map_or(role.as_str(), |(base, _)| base);
+            if lines.iter().any(|line| line.first().is_some_and(|first| first == base)) {
+                continue;
+            }
+            let parents: Vec<String> = {
+                let registry = self.types.registry();
+                registry
+                    .role_parents
+                    .get(base)
+                    .into_iter()
+                    .flatten()
+                    .map(|parent| parent.split_once('[').map_or(parent.as_str(), |(b, _)| b))
+                    .filter(|parent| *parent != base && registry.roles.contains_key(*parent))
+                    .map(str::to_string)
+                    .collect()
+            };
+            let mut line = vec![base.to_string()];
+            line.extend(self.merged_role_line(base, &parents));
+            lines.push(line);
+        }
+        match crate::runtime::registry::Registry::c3_merge(owner, lines.clone()) {
+            Ok(merged) => merged.into_iter().skip(1).collect(),
+            Err(_) => {
+                let mut seen = HashSet::new();
+                lines
+                    .into_iter()
+                    .flatten()
+                    .filter(|role| seen.insert(role.clone()))
+                    .collect()
+            }
+        }
     }
 
     /// Add a role's parent roles/classes to the MRO result.

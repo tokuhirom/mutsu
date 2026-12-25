@@ -49,7 +49,11 @@ impl Interpreter {
     }
 
     // Cost: as `refuse_mu_topic`, with the range as the matcher.
-    fn refuse_mu_range_topic(&mut self, topic: &Value, range: &Value) -> Result<(), RuntimeError> {
+    pub(crate) fn refuse_mu_range_topic(
+        &mut self,
+        topic: &Value,
+        range: &Value,
+    ) -> Result<(), RuntimeError> {
         if !matches!(
             topic.view(),
             ValueView::Instance { .. } | ValueView::Package(_)

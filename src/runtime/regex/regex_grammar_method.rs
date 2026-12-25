@@ -120,10 +120,9 @@ impl Interpreter {
         // `method mark(--> ::?CLASS:D) { $!invalid = True; self }` idiom work.
         // It is the calling rule invocation's own cursor (Rakudo's cursor is the
         // grammar instance), so the method's attribute writes land on it and
-        // travel onto the rule's Match (#9803). Its positional state moves to
-        // this call.
+        // travel onto the rule's Match (#9803). Its position moves to this
+        // call; its `from` stays where the calling rule began.
         if let ValueView::Instance { attributes, .. } = invocant.view() {
-            attributes.insert("from", Value::int(pos as i64));
             attributes.insert("pos", Value::int(pos as i64));
             attributes.insert("to", Value::int(pos as i64));
         }

@@ -201,7 +201,7 @@ impl Interpreter {
                 }),
         };
         let chosen_fp = winner.as_ref().map(|winner| winner.fingerprint);
-        let all_candidates = self.matched_deferral_candidates(
+        let (all_candidates, unmatched) = self.matched_deferral_candidates(
             receiver_class, method_name, &args, &invocant,
             winner.as_ref().map(|winner| (winner.owner, winner.fingerprint)),
         )?;
@@ -261,6 +261,7 @@ impl Interpreter {
             let mut remaining: Vec<super::DeferralEntry> = remaining
                 .into_iter()
                 .map(|(owner, def)| super::DeferralEntry::Candidate {
+                    unmatched: def.is_multi && unmatched.contains(&owner),
                     owner,
                     def,
                     wraps_spliced: false,

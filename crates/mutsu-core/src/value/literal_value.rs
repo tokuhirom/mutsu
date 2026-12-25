@@ -7,7 +7,7 @@ use crate::ast::HostValue;
 use crate::ast::literal::{Literal, Repr};
 use crate::value::HostValueExt;
 use crate::value::RegexLitValueExt;
-use crate::value::{Value, ValueMap, ValueView, make_rat};
+use crate::value::{EnumValue, Value, ValueMap, ValueView, make_rat};
 use std::sync::Arc;
 
 /// The runtime side of [`Literal`] (ADR-21905 slice 8: the syntax crate
@@ -113,6 +113,20 @@ impl PartialEq<Literal> for Value {
     fn eq(&self, other: &Literal) -> bool {
         match (&other.0, self.view()) {
             (Repr::Int(a), ValueView::Int(b)) => *a == b,
+            // Everything else that is an Int matches by its number: a Bool, an
+            // element of an Int enum, an instance of a subclass.
+            (Repr::Int(a), ValueView::Bool(b)) => *a == i64::from(b),
+            (
+                Repr::Int(a),
+                ValueView::Enum {
+                    value: EnumValue::Int(b),
+                    ..
+                },
+            ) => a == b,
+            (Repr::Int(a), ValueView::Instance { attributes, .. }) => attributes
+                .as_map()
+                .get(crate::symbol::wk::int_payload())
+                .is_some_and(|n| matches!(n.view(), ValueView::Int(b) if *a == b)),
             (Repr::Str(a), ValueView::Str(_)) if let Some(b) = self.as_str() => **a == *b,
             // An allomorph is a `Str` too: `multi f("5")` takes `<5>`.
             (Repr::Str(a), ValueView::Mixin(_, overrides))
