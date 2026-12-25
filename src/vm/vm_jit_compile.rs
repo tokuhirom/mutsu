@@ -1019,18 +1019,19 @@ fn build_in(
                     helpers::jump_if_true_cond as *const () as usize,
                 );
             }
-            OpCode::JumpIfNotNil(t) => {
-                // `//`'s condition shim answers with a status, because a
-                // `Proxy` operand's FETCH can throw (#19611): `JIT_STATUS_TAKEN`
-                // branches, `JIT_STATUS_OK` falls through, anything else is an
-                // error status the function returns.
+            OpCode::JumpIfNotNil(t) | OpCode::JumpIfFalse(t) | OpCode::JumpIfTrue(t) => {
+                // The condition shims answer with a status, because the test
+                // can throw (`//` in a `Proxy`'s FETCH (#19611), the others in
+                // the value's own `Bool`): `JIT_STATUS_TAKEN` branches,
+                // `JIT_STATUS_OK` falls through, anything else is an error
+                // status the function returns.
+                let cond_fn = match op {
+                    OpCode::JumpIfFalse(_) => helpers::jump_if_false_cond as *const () as usize,
+                    OpCode::JumpIfTrue(_) => helpers::jump_if_true_cond as *const () as usize,
+                    _ => helpers::jump_if_not_nil_cond as *const () as usize,
+                };
                 let t = *t as usize;
-                let status = call_helper(
-                    &mut b,
-                    sigs.s1,
-                    helpers::jump_if_not_nil_cond as *const () as usize,
-                    &[interp],
-                )?;
+                let status = call_helper(&mut b, sigs.s1, cond_fn, &[interp])?;
                 let taken = b.ins().icmp_imm_u(
                     cranelift_codegen::ir::condcodes::IntCC::Equal,
                     status,
@@ -1048,32 +1049,6 @@ fn build_in(
                 }
                 b.switch_to_block(fall);
                 check_status(&mut b, status);
-            }
-            OpCode::JumpIfFalse(t) | OpCode::JumpIfTrue(t) => {
-                // Conditional branch: the cond helper answers whether the jump
-                // must be taken, or the error the tested value's `Bool` raised
-                // (JumpIfFalse pops the tested value; JumpIfTrue peeks,
-                // mirroring their interpreter arms).
-                let cond_fn = match op {
-                    OpCode::JumpIfFalse(_) => helpers::jump_if_false_cond as *const () as usize,
-                    _ => helpers::jump_if_true_cond as *const () as usize,
-                };
-                let t = *t as usize;
-                let status = call_helper(&mut b, sigs.s1, cond_fn, &[interp])?;
-                let next = b.create_block();
-                let poll = (t <= i).then(|| b.create_block());
-                super::vm_jit_tier_b_flow::branch_on_cond_status(
-                    &mut b,
-                    status,
-                    poll.unwrap_or(block_at[&t]),
-                    next,
-                );
-                if let Some(poll) = poll {
-                    b.switch_to_block(poll);
-                    let _ = emit_safepoint(&mut b, safepoint_fn, i as u32);
-                    b.ins().jump(block_at[&t], &[]);
-                }
-                b.switch_to_block(next);
             }
             OpCode::StateVarInitGuard(_, jump_to)
                 if (*jump_to as usize) > i && block_at.contains_key(&(*jump_to as usize + 1)) =>

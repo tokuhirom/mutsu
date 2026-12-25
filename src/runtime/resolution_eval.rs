@@ -163,6 +163,23 @@ impl Interpreter {
         Some(unsafe { &*(self.current_code as *const crate::opcode::CompiledCode) })
     }
 
+    /// The names the static scopes around the running `EVAL` call declare
+    /// (`CompiledCode::eval_scopes`): those of the call's own scope, or of
+    /// every scope the chunk calls `EVAL` in when the call did not say which.
+    // Cost: O(1).
+    pub(crate) fn eval_scope_names(&self) -> &[Vec<String>] {
+        let Some(code) = self.running_code() else {
+            return &[];
+        };
+        match self.eval.site {
+            Some((chunk, scope)) if chunk == self.current_code => {
+                let scope = scope as usize;
+                code.eval_scopes.get(scope..=scope).unwrap_or(&[])
+            }
+            _ => &code.eval_scopes,
+        }
+    }
+
     /// A compiler for code nothing compiled owns, set up for the package and
     /// routine running now.
     // Cost: O(1), plus `carrier_package_context` and, for an EVAL unit, its
@@ -261,7 +278,9 @@ impl Interpreter {
                 compiler.seed_import_region(region);
             }
             if let Some(code) = self.running_code() {
-                compiler.seed_eval_caller_code_vars(code.eval_scope_names.iter().map(String::as_str));
+                compiler.seed_eval_caller_code_vars(
+                    self.eval_scope_names().iter().flatten().map(String::as_str),
+                );
                 // The routines around the `EVAL` call are around the unit too:
                 // their bindings shadow a same-named class/package `my`, in the
                 // unit's own code and in the closures it makes (#21673).

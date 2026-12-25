@@ -2447,6 +2447,10 @@ pub enum OpCode {
     /// branch) must stay one code path, or the container a `:=` bind gets and
     /// the container an argument gets could drift apart.
     MarkRwArgRefContextCallee(Box<RwArgCalleeMark>),
+    /// Stands right before the call of an `EVAL` (or of a method that
+    /// compiles in its caller's scope): the index into
+    /// [`CompiledCode::eval_scopes`] of the names in scope at that call.
+    EvalSite(u32),
     /// Slice 2a/2b (`docs/scalar-array-sharing.md`): signal that the next
     /// SetLocal/AssignExpr assigns to a `$` scalar via plain `=` and that the
     /// named source variable's container should be shared by reference. The
@@ -3683,7 +3687,11 @@ pub enum OpCode {
     /// (`c<callable id>`) or the once-scope id, so each closure clone runs its
     /// own `once`. An error in the body abandons the claim, so a later execution
     /// runs it again.
-    OnceExpr { body_end: u32 },
+    ///
+    /// `candidate` tells the candidates of a multi apart, which share the name
+    /// the scope is made from ([`CompiledCode::mark_once_sites`]); 0 in code
+    /// that is no routine body.
+    OnceExpr { body_end: u32, candidate: u64 },
     /// A block's `FIRST` phasers, compiled inline as `[ip+1, body_end)` at the
     /// block's entry: they run on the first call of each closure clone and are
     /// skipped ever after (rakudo's `p6takefirstflag`). The flag is the one a
@@ -9233,13 +9241,15 @@ pub struct CompiledCode {
     /// not as terms holding a value: `Pointer[$_]` parameterizes the type
     /// (#23159).
     pub type_term_names: std::collections::HashSet<String>,
-    /// The lexicals the static scopes around this chunk's `EVAL` calls
-    /// declare, including those declared later in the source (#10511):
+    /// For each scope this chunk calls `EVAL` in, the sorted names of the
+    /// lexicals the static scopes around the call declare, including those
+    /// declared later in the source (#10511):
     /// rakudo's pads are static, so `EVAL '$y'` before `my $y` in the same
     /// block names a declared variable. The `EVAL` undeclared-variable check
     /// consults it; the run-time env only knows names already declared.
-    /// Empty unless the chunk calls `EVAL`.
-    pub eval_scope_names: std::collections::HashSet<String>,
+    /// `OpCode::EvalSite` tells which one a call is in (#23883). Empty unless
+    /// the chunk calls `EVAL`.
+    pub eval_scopes: Vec<Vec<String>>,
     /// The lexicals that the routines around this chunk's `EVAL` calls declare
     /// (their parameters and `my`s, and what routines further out declare).
     /// The `EVAL`'d unit reads them as `routine_scoped_free`: a method's
@@ -10628,7 +10638,7 @@ impl CompiledCode {
             captures_own_declaration: Vec::new(),
             outer_code_var_names: std::collections::HashSet::new(),
             type_term_names: std::collections::HashSet::new(),
-            eval_scope_names: std::collections::HashSet::new(),
+            eval_scopes: Vec::new(),
             eval_routine_scoped_names: Vec::new(),
             unscoped_amp_reads: Vec::new(),
             bound_amp_reads: Vec::new(),
@@ -14536,7 +14546,7 @@ impl CompiledCode {
         // cell) like any other free variable it writes (ADR-12529 §3, slice
         // 35). Without this the chunk reached `$log` by name through the
         // caller chain, and only the sub's return merge carried the write.
-        for chunk in self.class_body_chunk_codes() {
+        for chunk in self.type_body_chunk_codes() {
             for sym in &chunk.free_var_syms {
                 if !sym.with_str(|s| own.contains(s)) {
                     free.insert(*sym);
@@ -15475,15 +15485,41 @@ impl CompiledCode {
         if any_rewrite {
             self.fuse_upvalue_index_reads();
         }
-        for (op_pos, uv) in code_rewrites {
-            if let OpCode::CallOnCodeVar { upvalue, .. } = &mut self.ops[op_pos] {
-                *upvalue = Some(uv);
-            }
-        }
+        self.bind_code_var_calls(&code_rewrites);
         code_var_reads.sort_unstable();
         code_var_reads.dedup();
         self.code_var_upvalue_reads = code_var_reads;
         self.upvalue_syms = syms;
+    }
+
+    /// Give each `CallOnCodeVar` at `calls`' positions its upvalue index, and
+    /// the same index to the ops that ask that callee's signature about an
+    /// argument.
+    // Cost: O(n) when `calls` is not empty, plus O(m * c), n = ops, m = marks
+    // of a code variable, c = calls.
+    pub fn bind_code_var_calls(&mut self, calls: &[(usize, u32)]) {
+        if calls.is_empty() {
+            return;
+        }
+        let mut names = Vec::with_capacity(calls.len());
+        for &(op_pos, uv) in calls {
+            if let OpCode::CallOnCodeVar {
+                upvalue, name_idx, ..
+            } = &mut self.ops[op_pos]
+            {
+                *upvalue = Some(uv);
+                names.push((*name_idx, uv));
+            }
+        }
+        for op in &mut self.ops {
+            if let Some(RwArgCallee::CodeVar {
+                name_idx, upvalue, ..
+            }) = op.rw_arg_callee_mut()
+                && let Some((_, uv)) = names.iter().find(|(name, _)| name == name_idx)
+            {
+                *upvalue = Some(*uv);
+            }
+        }
     }
 
     /// Whether an op of this code reads the raw container of the captured
@@ -16095,6 +16131,21 @@ impl CompiledCode {
         match &mut self.ops[idx] {
             OpCode::RepeatLoop { cond_end, .. } => *cond_end = target,
             _ => panic!("patch_repeat_cond_end on non-RepeatLoop opcode"),
+        }
+    }
+
+    /// Put the identity of the routine candidate this code is the body of on
+    /// its `once` sites.
+    // Cost: O(n) in the ops of a body that holds a `once`, else O(1).
+    pub fn mark_once_sites(&mut self, candidate_of: impl FnOnce() -> u64) {
+        if !self.has_once {
+            return;
+        }
+        let id = candidate_of();
+        for op in &mut self.ops {
+            if let OpCode::OnceExpr { candidate, .. } = op {
+                *candidate = id;
+            }
         }
     }
 
@@ -17129,6 +17180,21 @@ pub struct IndexArgRefMark {
     pub is_positional: bool,
 }
 
+impl OpCode {
+    /// The callee of an op that asks a callee's signature about one argument.
+    // Cost: O(1).
+    fn rw_arg_callee_mut(&mut self) -> Option<&mut RwArgCallee> {
+        match self {
+            OpCode::MarkRwArgRefContextCallee(mark) | OpCode::RwArgCalleeBindsContainer(mark) => {
+                Some(&mut mark.callee)
+            }
+            OpCode::SlipArgCells(slip) => Some(&mut slip.mark.callee),
+            OpCode::IndexArgRef(index) => Some(&mut index.mark.callee),
+            _ => None,
+        }
+    }
+}
+
 /// Where [`RwArgCalleeMark`]'s callee comes from.
 #[derive(Clone, Debug, bincode::Encode, bincode::Decode)]
 #[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
@@ -17140,8 +17206,13 @@ pub enum RwArgCallee {
     /// `$code(...)` / `$code.(...)` — the stack value *is* the code object.
     Code,
     /// `&g(...)` — nothing is pushed; the callee is the code variable this
-    /// constant names, resolved exactly as `CallOnCodeVar` resolves it.
-    CodeVar { name_idx: u32 },
+    /// constant names, resolved exactly as `CallOnCodeVar` resolves it:
+    /// `upvalue` and `local_slot` are that op's.
+    CodeVar {
+        name_idx: u32,
+        upvalue: Option<u32>,
+        local_slot: Option<u32>,
+    },
     /// `g(...)` — a named routine call (`CallFunc` / `CallFuncNamed`, or a
     /// user-defined operator's `CallFunc`-shaped dispatch); nothing is pushed
     /// for the callee. Answered over every registered candidate of the name,

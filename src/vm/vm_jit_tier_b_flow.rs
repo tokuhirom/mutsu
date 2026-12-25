@@ -3,6 +3,7 @@
 //! purely by file size. See that module's header for the fast-path
 //! correctness contract.
 
+use super::vm_jit::JIT_STATUS_TAKEN;
 use super::vm_jit_tier_b::TierB;
 use crate::value::jit_words as w;
 use cranelift_codegen::ir::condcodes::IntCC;
@@ -61,13 +62,23 @@ impl TierB {
         let callee = b.ins().iconst(self.ptr_ty, cond_fn as i64);
         let call = b.ins().call_indirect(self.s1, callee, &[self.interp]);
         let status = b.inst_results(call)[0];
-        let poll = backedge.then(|| b.create_block());
-        branch_on_cond_status(b, status, poll.unwrap_or(target), fall);
-        if let Some(poll) = poll {
-            b.switch_to_block(poll);
+        let set = b.create_block();
+        b.ins().brif(status, set, &[], fall, &[]);
+        // Taken, or the tested value's own `Bool` raised.
+        b.switch_to_block(set);
+        let taken = b
+            .ins()
+            .icmp_imm_u(IntCC::Equal, status, i64::from(JIT_STATUS_TAKEN));
+        let jump = b.create_block();
+        let err = b.create_block();
+        b.ins().brif(taken, jump, &[], err, &[]);
+        b.switch_to_block(err);
+        b.ins().return_(&[status]);
+        b.switch_to_block(jump);
+        if backedge {
             self.call_safepoint(b, safepoint_fn, site);
-            b.ins().jump(target, &[]);
         }
+        b.ins().jump(target, &[]);
 
         b.switch_to_block(fall);
     }
@@ -111,37 +122,24 @@ impl TierB {
         let callee = b.ins().iconst(self.ptr_ty, cond_fn as i64);
         let call = b.ins().call_indirect(self.s1, callee, &[self.interp]);
         let status = b.inst_results(call)[0];
-        let poll = backedge.then(|| b.create_block());
-        branch_on_cond_status(b, status, poll.unwrap_or(target), fall);
-        if let Some(poll) = poll {
-            b.switch_to_block(poll);
+        let set = b.create_block();
+        b.ins().brif(status, set, &[], fall, &[]);
+        // Taken, or the tested value's own `Bool` raised.
+        b.switch_to_block(set);
+        let taken = b
+            .ins()
+            .icmp_imm_u(IntCC::Equal, status, i64::from(JIT_STATUS_TAKEN));
+        let jump = b.create_block();
+        let err = b.create_block();
+        b.ins().brif(taken, jump, &[], err, &[]);
+        b.switch_to_block(err);
+        b.ins().return_(&[status]);
+        b.switch_to_block(jump);
+        if backedge {
             self.call_safepoint(b, safepoint_fn, site);
-            b.ins().jump(target, &[]);
         }
+        b.ins().jump(target, &[]);
 
         b.switch_to_block(fall);
     }
-}
-
-/// Branch on the answer of a condition shim: to `taken` on
-/// [`JIT_STATUS_TAKEN`](super::vm_jit::JIT_STATUS_TAKEN), to `fall` on
-/// `JIT_STATUS_OK`; any other answer is the status of an error the tested
-/// value's `Bool` raised, which the generated function returns.
-// Cost: O(1).
-pub(super) fn branch_on_cond_status(
-    b: &mut FunctionBuilder,
-    status: cranelift_codegen::ir::Value,
-    taken: cranelift_codegen::ir::Block,
-    fall: cranelift_codegen::ir::Block,
-) {
-    let is_taken = b
-        .ins()
-        .icmp_imm_u(IntCC::Equal, status, super::vm_jit::JIT_STATUS_TAKEN as i64);
-    let not_taken = b.create_block();
-    let raised = b.create_block();
-    b.ins().brif(is_taken, taken, &[], not_taken, &[]);
-    b.switch_to_block(not_taken);
-    b.ins().brif(status, raised, &[], fall, &[]);
-    b.switch_to_block(raised);
-    b.ins().return_(&[status]);
 }

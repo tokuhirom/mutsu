@@ -45,7 +45,7 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
             // #22962): read it with the routine signature parser.
             Err(err) if !err.is_fatal() => {
                 let (rest, (group, written)) = general_group(input).map_err(|_| err)?;
-                for param in &written {
+                for param in written.iter().filter(|param| param.named) {
                     refuse_optional_rw(param)?;
                 }
                 params = Some(written);
@@ -54,11 +54,13 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
             Err(err) => return Err(err),
         };
 
-    for var in &vars {
+    // A positional element is a variable of its own, so `my ($x? is rw)` and
+    // `my ($x is rw = 1)` are fine; a named one is bound as a parameter is.
+    for var in vars.iter().filter(|var| var.is_named) {
         if matches!(var.param_trait, Some(crate::ast::ParamTrait::Rw)) {
             let mut param = ParamDef::plain_positional(&var.name);
-            param.named = var.is_named;
-            param.required = !var.is_named;
+            param.named = true;
+            param.required = false;
             param.optional_marker = var.is_optional;
             param.default = var.default.clone();
             param.traits.push("rw".to_string());
