@@ -3,7 +3,7 @@ use Test;
 # A sigilless parameter of `while`, `until` and `repeat` is the value of the
 # condition itself: not itemized, and writable when it is a container.
 
-plan 14;
+plan 16;
 
 {
     my @a = 1, 2;
@@ -75,4 +75,16 @@ throws-like { while 1 -> \y { y = 2; last } }, X::Assignment::RO, 'a value refus
     my $n = 0;
     repeat while $n++ < 2 -> \x { }
     is x, 9, 'repeat: an outer sigilless of the same name is left alone';
+}
+{
+    my $v = 5;
+    my $n = 0;
+    repeat while $v -> \x { x = 0 if $n++ }
+    is $v, 0, 'repeat: an assignment writes the variable of the condition';
+}
+{
+    my @a = 1, 2;
+    my $n = 0;
+    repeat while @a -> \x { x = () if $n++ }
+    is @a.elems, 0, 'repeat: an assignment writes the array of the condition';
 }
