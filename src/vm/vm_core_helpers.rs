@@ -298,9 +298,13 @@ impl Interpreter {
         self.loan_env_for(|i| i.set_var_type_constraint_for(name, name_sym, constraint))
     }
 
-    pub(crate) fn last_stack_value(&self) -> Option<&Value> {
+    /// The value a finished inline callback body left on the stack, moved out:
+    /// a copy left behind would be dropped by the next run while the first one
+    /// lives, which makes the value a cycle-collection candidate.
+    // Cost: O(1).
+    pub(crate) fn take_last_stack_value(&mut self) -> Option<Value> {
         if self.stack.len() == 1 {
-            self.stack.last()
+            self.stack.pop()
         } else {
             None
         }
@@ -331,6 +335,7 @@ impl crate::runtime::topic_state::TopicState {
         crate::value::TopicSource {
             var: self.topic_source_var.take(),
             owner: self.topic_owner.take(),
+            copied_pair_body: std::mem::take(&mut self.copied_pair_body),
         }
     }
 
@@ -340,5 +345,6 @@ impl crate::runtime::topic_state::TopicState {
     pub(crate) fn restore_topic_source(&mut self, saved: crate::value::TopicSource) {
         self.topic_source_var = saved.var;
         self.topic_owner = saved.owner;
+        self.copied_pair_body = saved.copied_pair_body;
     }
 }

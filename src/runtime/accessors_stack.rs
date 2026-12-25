@@ -518,7 +518,7 @@ impl Interpreter {
                 outer_id: data.env.callable_id().unwrap_or(0) as u64,
             }
         };
-        let def_file = data.source_file_sym();
+        let def_file = data.source_file;
         self.push_block_frame(data.package, name, line, file, def_file, kind);
     }
 

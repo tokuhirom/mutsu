@@ -3541,7 +3541,8 @@ impl Interpreter {
                 }
                 if *slot == u32::MAX
                     && matches!(code.ops.get(*ip + 1), Some(OpCode::MakePair))
-                    && self.try_capture_env_topic_for_pair(code, *name_idx)
+                    && (self.pair_takes_copied_topic(code, *ip, *name_idx)
+                        || self.try_capture_env_topic_for_pair(code, *name_idx))
                 {
                     *ip += 1;
                     return Ok(());
