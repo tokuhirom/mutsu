@@ -824,9 +824,29 @@ impl Env {
         env
     }
 
+    /// A flat env holding just `bindings`: the capture of a closure that can
+    /// observe nothing else. Each name is a plain user lexical or the topic, so
+    /// none of the latches [`Self::insert_sym`] looks after is concerned.
+    // Cost: O(n), n = bindings.
+    pub fn capture_of(bindings: SymMap) -> Self {
+        debug_assert!(
+            !bindings.contains_key(&file_key())
+                && !bindings.contains_key(&crate::symbol::wk::rebound_return()),
+            "a system name in a plain capture"
+        );
+        Self::flat(Tier::new(bindings))
+    }
+
     pub fn new() -> Self {
+        Self::flat(Tier::default())
+    }
+
+    /// A flat env over `tier`.
+    // Cost: O(1).
+    #[inline]
+    fn flat(tier: Tier) -> Self {
         Self {
-            inner: Arc::new(Tier::default()),
+            inner: Arc::new(tier),
             parent: None,
             tombstones: None,
             depth: 0,

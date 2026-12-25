@@ -912,11 +912,7 @@ impl Interpreter {
                 {
                     return Ok(val.clone());
                 }
-                return Err(make_method_not_found_error(
-                    pm_name,
-                    class_name.as_str(),
-                    true,
-                ));
+                return Err(self.private_method_miss(pm_name, class_name.as_str()));
             }
 
             // IO::Spec methods — delegate to the Package-based handler (the
@@ -1524,7 +1520,7 @@ impl Interpreter {
                     )?;
                     return Ok(result);
                 }
-                return Err(make_method_not_found_error(pm_name, name.as_str(), true));
+                return Err(self.private_method_miss(pm_name, name.as_str()));
             }
             // Package (type object) dispatch -- check user-defined methods.
             // Not while a no-match of the user's candidates is running the

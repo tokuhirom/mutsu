@@ -1333,11 +1333,6 @@ impl Interpreter {
         // loses its own body scope.
         let mut declared: HashSet<String> = HashSet::new();
         collect_role_body_declared_names(&role_def.deferred_body, &mut declared);
-        for ancestor in self.types.role_ancestor_names(role_name) {
-            if let Some(parent) = self.types.registry().roles.get(&ancestor).cloned() {
-                collect_role_body_declared_names(&parent.deferred_body, &mut declared);
-            }
-        }
         let saved_constants = self.save_role_body_constant_bindings(&role_def.deferred_body);
         self.run_role_body_for_composition(
             role_name,
@@ -1345,8 +1340,9 @@ impl Interpreter {
             &role_def.deferred_body,
             decl_file.as_deref(),
         )?;
-        self.run_composed_role_ancestor_bodies(role_name, role_name)?;
+        // An ancestor's body keeps its own.
         self.persist_role_body_lexicals(role_name, &declared);
+        self.run_composed_role_ancestor_bodies(role_name, role_name)?;
         self.restore_role_body_constant_bindings(saved_constants);
         Ok(())
     }
@@ -1405,7 +1401,8 @@ impl Interpreter {
             // next role body run must not overwrite them in the env.
             let mut declared: HashSet<String> = HashSet::new();
             collect_role_body_declared_names(ops, &mut declared);
-            self.persist_role_body_lexicals(regex_owner, &declared);
+            let home = self.role_body_lexicals_home(regex_owner, &ancestor, &[], &declared);
+            self.persist_role_body_lexicals(home.as_str(), &declared);
             self.restore_role_body_constant_bindings(saved_constants);
         }
         Ok(())

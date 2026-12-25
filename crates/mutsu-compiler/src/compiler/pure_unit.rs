@@ -71,7 +71,9 @@ impl Compiler {
             }
             None => self.hoist_sub_decls(stmts, false),
         }
-        if self.top_level_is_block_body {
+        // The routines of an `EVAL`'s unit go when the `EVAL` ends, so what
+        // outlives it reads them as bindings too (#23952).
+        if self.top_level_is_block_body || self.in_eval_unit {
             self.note_block_lexsubs(stmts);
         }
         // Pre-register declaration-only shells of class/role declarations so a

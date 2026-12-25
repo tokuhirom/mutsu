@@ -133,6 +133,10 @@ impl Compiler {
         // declared-method capture closes over the enclosing `my &k` instead of
         // resolving the name against whichever frame calls the method (#11046).
         self.inherit_outer_code_var_names(&mut method_compiler);
+        // A routine of the block or routine body around the type is that
+        // scope's `&name` binding for the method, as for a closure there.
+        method_compiler.enclosing_lexsubs = self.lexsubs_for_methods();
+        Self::note_param_chunk_lexsubs(&mut method_compiler, param_defs);
         // An enclosing `my &infix:<op>` is the operator a method body's `op`
         // resolves to (#22172).
         method_compiler.lexical_infix_ops = self.lexical_infix_ops.clone();

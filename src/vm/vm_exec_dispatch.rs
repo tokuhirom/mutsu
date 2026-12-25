@@ -2490,9 +2490,18 @@ impl Interpreter {
                         // Preserve the inner container's identity (§3): a boxed
                         // captured `@a`/`%h` whole-reassigned here must keep its
                         // backing `Gc` so by-value holders observe the update.
-                        crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
-                            &name, &arc, &val,
-                        );
+                        if name == "_" {
+                            crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
+                                &name, &arc, &val,
+                            );
+                            // A `$_` boxed for a regex literal's topic capture
+                            // (`topic_container_cell`, #9396) is still the topic:
+                            // keep its assignment side effects.
+                            self.note_rw_map_topic(&val);
+                            self.write_topic_to_source_var(code, &val);
+                        } else {
+                            crate::vm::vm_var_assign_ops::cell_store_giving_up(&name, &arc, val);
+                        }
                         // A unit-level `our @a`/`our %h` that a closure captured
                         // is written through its cell, but it is a package
                         // variable too: the store the block-exit refresh of
@@ -2502,13 +2511,6 @@ impl Interpreter {
                             && code.our_locals.iter().any(|(_, q)| q.as_str() == name)
                         {
                             self.set_our_var(name.clone(), arc.load().into_deref());
-                        }
-                        // A `$_` boxed for a regex literal's topic capture
-                        // (`topic_container_cell`, #9396) is still the topic:
-                        // keep its assignment side effects.
-                        if name == "_" {
-                            self.note_rw_map_topic(&val);
-                            self.write_topic_to_source_var(code, &val);
                         }
                         *ip += 1;
                         return Ok(());
@@ -2642,10 +2644,8 @@ impl Interpreter {
                         (Some(ValueView::Hash(old_gc)), ValueView::Hash(new_gc))
                             if !crate::gc::Gc::ptr_eq(&old_gc, &new_gc) =>
                         {
-                            let (old_gc, new_gc) = (old_gc.clone(), new_gc.clone());
-                            val = crate::vm::vm_var_assign_ops::hash_inplace_reassign(
-                                &old_gc, &new_gc,
-                            );
+                            let old_gc = old_gc.clone();
+                            val = crate::vm::vm_var_assign_ops::hash_inplace_refill(&old_gc, val);
                         }
                         // No reusable same-typed container already stored under this
                         // name (a first assignment): the `@`/`%` var must own a
@@ -3712,8 +3712,9 @@ impl Interpreter {
                 self.item_arg_container().set(binds);
                 *ip += 1;
             }
-            // Cost: O(1).
+            // Cost: O(1), plus a capture per routine the code declares in the scope.
             OpCode::EvalSite(scope) => {
+                self.bind_eval_site_lexsubs(code, *scope);
                 self.eval.site = Some((std::ptr::from_ref(code) as usize, *scope));
                 *ip += 1;
             }
@@ -5298,6 +5299,7 @@ impl Interpreter {
                 bare_args,
                 upvalue,
                 local_slot,
+                static_arg_types,
             } => {
                 self.sync_source_line(code, *ip);
                 self.arm_task_root_call(code);
@@ -5306,7 +5308,10 @@ impl Interpreter {
                     *name_idx,
                     *arity,
                     *arg_sources_idx,
-                    *bare_args,
+                    super::vm_call_func_ops::CodeVarSite {
+                        bare_args: *bare_args,
+                        static_arg_types: *static_arg_types,
+                    },
                     match (upvalue, local_slot) {
                         (Some(index), _) => {
                             super::vm_call_func_ops::CodeVarBinding::Upvalue(*index)

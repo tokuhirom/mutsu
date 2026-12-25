@@ -232,8 +232,9 @@ impl UndeclaredVars<'_> {
         if let Some(names) = &self.interp.module.eval_context_lexicals {
             return names.contains(&crate::symbol::Symbol::intern(name));
         }
-        self.eval_scopes().iter().any(|names| {
-            names
+        self.eval_scopes().iter().any(|scope| {
+            scope
+                .names
                 .binary_search_by(|known| known.as_str().cmp(name))
                 .is_ok()
         })
@@ -241,7 +242,7 @@ impl UndeclaredVars<'_> {
 
     /// The names in scope at the `EVAL` call ([`Interpreter::eval_scope_names`]).
     // Cost: O(1).
-    fn eval_scopes(&self) -> &[Vec<String>] {
+    fn eval_scopes(&self) -> &[crate::opcode::EvalScope] {
         // The compunit mode runs at CHECK time, outside any `EVAL` call: the
         // running code may still name a chunk of an earlier run.
         if self.forward.is_some() {
