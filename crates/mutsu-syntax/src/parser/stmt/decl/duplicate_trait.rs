@@ -2,9 +2,19 @@
 //! (`my $x is default(1) is default(2)`, `has $.x is rw is rw`): the later one
 //! wins, which is rarely what was meant (#23084).
 
+use crate::parser::parse_result::PError;
+
 /// Report `is TRAIT` as a duplicate on the name that `declared` starts with.
 // Cost: O(l), l = the length of the line the name is on.
 pub(in crate::parser) fn warn(trait_name: &str, declared: &str) {
+    if crate::parser::stmt::simple::fatal_pragma() {
+        // `use fatal` makes an error of the worry (`parser::fatal_worries`).
+        crate::parser::soft_sorry::push(
+            PError::comp_adhoc(format!("Duplicate 'is {trait_name}' trait")),
+            declared.len(),
+        );
+        return;
+    }
     let at = crate::parser::primary::source_span(declared, declared).from;
     crate::parser::add_parse_worry(
         format!("Duplicate 'is {trait_name}' trait"),

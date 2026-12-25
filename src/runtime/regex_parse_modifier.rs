@@ -124,14 +124,8 @@ impl Interpreter {
                 if let Some(declarator) = mutsu_syntax::regex_source_scan::regex_declarator(&rest)
                 {
                     let decl_start = i;
-                    while i < chars.len() {
-                        let c = chars[i];
-                        out.push(c);
-                        i += 1;
-                        if c == ';' {
-                            break;
-                        }
-                    }
+                    i = crate::regex_code_nested::decl_clause_end(&chars, i);
+                    out.extend(&chars[decl_start..i]);
                     // Record the scalar names this declaration introduces so a
                     // later bare `$name` is preserved for match-time interpolation.
                     // `:my`/`:let` introduce a fresh regex-local lexical outright.

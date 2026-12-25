@@ -306,6 +306,8 @@ impl Interpreter {
         if let Some(result) = self.try_user_infix(name, &left, &right)? {
             return Ok(result);
         }
+        let left = self.settle_item_list(left)?;
+        let right = self.settle_item_list(right)?;
         self.min_max_values_core(is_min, left, right)
     }
 

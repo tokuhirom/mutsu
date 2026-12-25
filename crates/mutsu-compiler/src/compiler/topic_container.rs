@@ -1,0 +1,167 @@
+//! The topic of `given $!a { ... }` / `with $!a { ... }`: `$_` is the
+//! attribute's own container, as it is a lexical's for `given $x`.
+//!
+//! A method frame reads `$!a` out of a seeded local slot, so the slot's cell is
+//! not the attribute's: the topicalizer has to take the container out of
+//! `self`, which promotes the attribute's value to a shared cell
+//! (`OpCode::AttrContainerRef`). Every later read of that attribute then goes
+//! through the cell. A body that cannot tell a container from a copy of the
+//! value (`attribute_topic_unobservable`) keeps the plain value, so the common
+//! `given $!state { when 1 { ... } }` leaves the attribute as it is.
+
+use super::*;
+use crate::ast::var_marks::TermMark;
+
+/// Whether `body` cannot observe that its topic is a container: no statement
+/// writes, captures or passes `$_`, and none reads it after something else may
+/// have written the attribute.
+// Cost: O(n), n = AST nodes of the body.
+fn attribute_topic_unobservable(body: &[Stmt]) -> bool {
+    let plain = |stmts: &[Stmt]| {
+        for_topic_alias::topic_alias_unobservable(stmts) || given_topic_slot::topic_unused(stmts)
+    };
+    plain(body)
+        || body.iter().all(|stmt| match stmt {
+            Stmt::When { cond, body, .. } => plain_matcher(cond) && plain(body),
+            Stmt::Default(body) => plain(body),
+            Stmt::SetLine(..) => true,
+            _ => false,
+        })
+}
+
+/// The scalar pointy parameter declared writable at the head of `body`. `is
+/// copy`, a native type and a destructuring parameter hold no container of the
+/// topic. Second, whether it needs a container: `-> \x` takes a bare value too.
+// Cost: O(1).
+fn writable_scalar_param(body: &[Stmt]) -> Option<(&str, bool)> {
+    let Some(Stmt::BindGroup(group)) = body.first() else {
+        return None;
+    };
+    match group.first() {
+        Some(Stmt::VarDecl { name, marks, .. })
+            if marks.bound
+                && !marks.pointy_readonly
+                && !marks.pointy_native_param
+                && !name.starts_with(['@', '%', '&', '!', '.'])
+                && name != crate::ast::PARENS_PARAM =>
+        {
+            Some((name, marks.term == TermMark::No))
+        }
+        _ => None,
+    }
+}
+
+/// A `when` matcher that runs no user code: a literal or a type name.
+fn plain_matcher(cond: &Expr) -> bool {
+    match cond.peel_parens() {
+        Expr::Literal(_) => true,
+        Expr::BareWord(name) => name.starts_with(|c: char| c.is_uppercase()),
+        _ => false,
+    }
+}
+
+impl Compiler {
+    /// Whether `body` starts by declaring a writable scalar parameter.
+    // Cost: O(1).
+    pub(super) fn has_writable_pointy_param(body: &[Stmt]) -> bool {
+        writable_scalar_param(body).is_some()
+    }
+
+    /// The scalar parameter `body` declares as writable (`-> $v is rw`, `<->
+    /// $v`), which the topicalizer binds to the container of `topic`. A
+    /// read-only parameter holds the value. Second, the parameter's name when
+    /// a topic without a container is refused.
+    // Cost: O(|name| + d), d = the grouping depth of `topic`.
+    pub(super) fn writable_pointy_param(
+        &mut self,
+        topic: &Expr,
+        body: &[Stmt],
+    ) -> (bool, Option<u32>) {
+        let Some((param, needs_container)) = writable_scalar_param(body) else {
+            return (false, None);
+        };
+        let must_hold = needs_container
+            && match topic.peel_parens() {
+                Expr::Var(name) if crate::with_desugar::is_tmp_name(name) => {
+                    self.with_value_temps.contains(name)
+                }
+                // An attribute that holds an aggregate, and a dynamic variable, are
+                // written back by name.
+                Expr::Var(name) => {
+                    crate::value::attr_twigil_base(name).is_none() && !name.starts_with('*')
+                }
+                Expr::Itemize(inner) => {
+                    matches!(&**inner, Expr::Var(name) if self.with_value_temps.contains(name))
+                }
+                Expr::Literal(_)
+                | Expr::ArrayVar(_)
+                | Expr::HashVar(_)
+                | Expr::Index { .. }
+                | Expr::PostfixOp { .. }
+                | Expr::Unary { .. } => true,
+                other => Self::is_choice_topic(other),
+            };
+        let name = must_hold.then(|| self.code.add_constant(Value::str(param.to_string())));
+        (true, name)
+    }
+
+    /// A `with`'s once-evaluated condition as the topic of a writable
+    /// parameter: the temp's raw content, a container included.
+    // Cost: O(1).
+    pub(super) fn with_temp_topic(topic: &Expr, pointy_rw: bool) -> &Expr {
+        match topic {
+            Expr::Itemize(inner)
+                if pointy_rw
+                    && matches!(&**inner, Expr::Var(name) if crate::with_desugar::is_tmp_name(name)) =>
+            {
+                inner
+            }
+            _ => topic,
+        }
+    }
+
+    /// `topic` without the parentheses around a variable: `given ($x)` is
+    /// `given $x`.
+    // Cost: O(d), d = the grouping depth.
+    pub(super) fn topic_variable(topic: &Expr) -> &Expr {
+        match topic.peel_parens() {
+            var @ Expr::Var(_) => var,
+            _ => topic,
+        }
+    }
+
+    /// After the read of the topic `source`: tag it as what `$_` writes back
+    /// to, and answer whether it was tagged. The scalar attribute whose
+    /// container `body` can observe (or a parameter is bound to) is replaced
+    /// on the stack by that container; one that holds an aggregate has none to
+    /// give, and keeps the write back by name. `$.a` is `self.a`: a container
+    /// when it is `is rw`, else a value nothing is written back from.
+    // Cost: O(n), n = AST nodes of the body.
+    pub(super) fn tag_topic_source(
+        &mut self,
+        source: &str,
+        body: &[Stmt],
+        bound_to_param: bool,
+    ) -> bool {
+        let accessor = source
+            .strip_prefix('.')
+            .filter(|_| Self::is_dot_twigil_scalar(source));
+        let attr = accessor.map(str::to_string);
+        if let Some(attr) = attr.or_else(|| Self::rw_tail_attribute_name(source))
+            && (bound_to_param || !attribute_topic_unobservable(body))
+        {
+            let idx = self.code.add_constant(Value::str(attr));
+            self.code.emit(match accessor {
+                Some(_) => OpCode::PublicRwAttrContainerRef(idx),
+                None => OpCode::AttrContainerRef(idx),
+            });
+        }
+        if accessor.is_some() {
+            return false;
+        }
+        let slot = self.local_map.get(source).copied();
+        let name_idx = self.code.add_constant(Value::str(source.to_string()));
+        self.code.emit(OpCode::TagContainerRef(name_idx, slot));
+        true
+    }
+}
