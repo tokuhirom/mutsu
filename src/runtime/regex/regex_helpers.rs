@@ -132,6 +132,16 @@ pub(crate) fn grammar_dynvar_scope_active(name: &str) -> bool {
         .with(|stack| stack.borrow().iter().rev().any(|keys| keys.contains(name)))
 }
 
+/// Whether the innermost live rule frame that owns `name` lists `mark` too.
+// Cost: O(f) hash probes, f = the live rule frames.
+pub(crate) fn grammar_dynvar_scope_also(name: &str, mark: &str) -> bool {
+    GRAMMAR_DYNVAR_SCOPE_KEYS.with(|stack| {
+        let stack = stack.borrow();
+        let owner = stack.iter().rev().find(|keys| keys.contains(name));
+        owner.is_some_and(|keys| keys.contains(mark))
+    })
+}
+
 /// Does this atom's sub-pattern contain a backreference anywhere inside it?
 /// Only such an atom needs to pay for snapshotting the enclosing captures.
 pub(crate) fn atom_contains_backref(atom: &RegexAtom) -> bool {

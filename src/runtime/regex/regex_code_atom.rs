@@ -237,7 +237,7 @@ impl Interpreter {
                         continue;
                     };
                     if !crate::env::is_dynamic_var_name(name)
-                        || !self.grammar_dynvar_is_deferred(name)
+                        || !crate::runtime::methods_grammar::grammar_dynvar_is_deferred(name)
                     {
                         continue;
                     }

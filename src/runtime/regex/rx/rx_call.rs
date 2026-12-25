@@ -22,9 +22,11 @@ use crate::runtime::regex::regex_dynparams::{
     ANY_DYNAMIC_TOKEN_PARAM, ANY_RULE_READS_ROUTINE, SavedDynParams, regex_args_need_window,
 };
 use crate::runtime::regex::regex_helpers::{
+    CODE_ATOMS_INERT, LTM_DECLARATIVE_MODE,
     grammar_dynvar_scope_pop, grammar_dynvar_scope_push, strip_marks_keep_exact_or_all,
 };
-use crate::runtime::regex_types::{NamedAtom, RegexAtom, RegexCaptures};
+use crate::runtime::methods_grammar::GrammarDynvarFrame;
+use crate::runtime::regex_types::{NamedAtom, RegexAtom, RegexCaptures, RegexPattern};
 use crate::symbol::Symbol;
 use crate::value::Value;
 use crate::vm::vm_stats_regex_vm::record_regex_eager;
@@ -234,13 +236,17 @@ impl Interpreter {
         // installs its own.
         let window = match (&verdict, window) {
             (CallTarget::Plain(..) | CallTarget::Proto(_), window) => {
-                self.rx_call_rule_frame(name, (chars, pos, pkg), window, any_wraps)
+                let own = match &verdict {
+                    CallTarget::Plain(program, ..) => &program.dynvar_decls[..],
+                    _ => &[],
+                };
+                self.rx_call_rule_frame(name, (chars, pos, pkg), own, window, any_wraps)
             }
             // An eager call holds the window around its evaluation only; the
             // seed loop pushes the routine frame itself, around each
             // candidate's evaluation (`subrule_candidate_ends_with_frame`).
             (CallTarget::Eager(..) | CallTarget::Wrapped | CallTarget::CustomHow(_), window) => {
-                self.rx_call_rule_frame(name, (chars, pos, pkg), window, any_wraps)
+                self.rx_call_rule_frame(name, (chars, pos, pkg), &[], window, any_wraps)
                     .map(|w| CallWindow { routine: None, ..w })
             }
             (_, Some(saved)) => {
@@ -321,11 +327,47 @@ impl Interpreter {
         })
     }
 
+    /// Enter the declarations `decls` of a regex the grammar's table does not
+    /// list ([`RxProgram::dynvar_decls`]), under the conditions of
+    /// `enter_grammar_rule_dynvars`.
+    // Cost: O(1) without declarations; else O(d), d = the declarations, plus
+    // their initializers.
+    fn enter_own_dynvars(
+        &mut self,
+        decls: &[String],
+        entry: RuleEntry<'_>,
+    ) -> Option<GrammarDynvarFrame> {
+        if decls.is_empty()
+            || LTM_DECLARATIVE_MODE.with(std::cell::Cell::get)
+            || CODE_ATOMS_INERT.with(std::cell::Cell::get)
+        {
+            return None;
+        }
+        self.enter_grammar_dynvar_decls(decls, entry)
+    }
+
+    /// [`Self::enter_own_dynvars`] for an eagerly evaluated call of the rule
+    /// `name` whose candidate is `parsed`.
+    // Cost: as `enter_own_dynvars`, plus one hash probe.
+    pub(in crate::runtime::regex) fn enter_candidate_own_dynvars(
+        &mut self,
+        name: &str,
+        parsed: &RegexPattern,
+        entry: RuleEntry<'_>,
+    ) -> Option<GrammarDynvarFrame> {
+        let program = program_for(parsed)?;
+        if program.dynvar_decls.is_empty() || self.grammar_rule_declares_dynvars(name) {
+            return None;
+        }
+        self.enter_own_dynvars(&program.dynvar_decls, entry)
+    }
+
     /// The whole window of a call that runs as a frame (`any_wraps`: whether
     /// any method wrap is installed, as the caller asked): `params` (what
     /// [`Self::rx_call_window`] installed) and then the callee's own `:my $*x`
     /// declarations, initialized for this invocation as the walk does at rule
-    /// entry (`enter_grammar_rule_dynvars`). The declarations are entered only
+    /// entry (`enter_grammar_rule_dynvars`), or, for a regex the grammar's table
+    /// does not list, `own_decls`. The declarations are entered only
     /// once the call is known to be a frame, so a bridged call, whose producer
     /// enters its own, never runs an initializer twice.
     // Cost: O(1) when the program's grammar declares no `:my $*x`; else one
@@ -335,6 +377,7 @@ impl Interpreter {
         &mut self,
         name: &NamedAtom,
         (chars, pos, pkg): (&[char], usize, Symbol),
+        own_decls: &[String],
         params: Option<SavedDynParams>,
         any_wraps: bool,
     ) -> Option<CallWindow> {
@@ -345,7 +388,8 @@ impl Interpreter {
                 RuleEntry::cursor((chars, pos, pkg)),
             )
         } else {
-            None
+            // A regex that is no rule of the grammar being parsed.
+            self.enter_own_dynvars(own_decls, RuleEntry::cursor((chars, pos, pkg)))
         };
         let routine = (any_wraps
             || ANY_RULE_READS_ROUTINE.load(std::sync::atomic::Ordering::Relaxed))
