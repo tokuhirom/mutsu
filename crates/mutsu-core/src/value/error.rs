@@ -930,6 +930,8 @@ impl RuntimeError {
                 Some(Control::Next)
                     | Some(Control::Last)
                     | Some(Control::Redo)
+                    // With an exception, a `proceed` under no `when`.
+                    | Some(Control::Proceed)
                     // `take` only ever becomes an Err when there is no enclosing
                     // `gather` to consume it (both raise sites test
                     // `gather_items_len()` first), so it is in the same position:

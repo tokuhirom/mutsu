@@ -38,6 +38,7 @@ fn parse_pointy_param_noted(input: &str) -> PResult<'_, ParamDef> {
             return Ok((after, param));
         }
     }
+    crate::parser::stmt::sub_param::reject_shape_in_parens(input, r, &param)?;
     // A parameter one of the hand-written branches below read (`-> *@a`)
     // records where it was written, as one the signature parser read does.
     if !param.spans.param.is_some() {
