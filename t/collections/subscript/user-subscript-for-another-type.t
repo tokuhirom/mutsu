@@ -3,7 +3,7 @@
 # t/lang/operators/user-postcircumfix-index-assign.t.)
 use Test;
 
-plan 10;
+plan 16;
 
 class Grid {
     has @.cells = 1, 2, 3;
@@ -53,3 +53,22 @@ sub hash-row() {
 }
 is-deeply hash-row(), [57, 58, 59], 'stores into a row of a hash';
 is Grid.new[2], 30, 'the user candidate still answers';
+
+# Loops over arrays run to the same result with the candidate in reach.
+sub dot(@a, @b, $n) { my $s = 0; for ^$n -> $i { for ^$n -> $j { $s += @a[$i] * @b[$j] } }; $s }
+is dot((1 .. 60).Array, (1 .. 60).Array, 60), 1830 ** 2, 'reads in a nested loop';
+sub grid($n) { my @g = [1, 2, 3] xx $n; my $s = 0; for ^$n -> $i { for ^3 -> $j { $s += @g[$i][$j] } }; $s }
+is grid(200), 1200, 'reads of rows';
+sub squares($n) { my @a; my $i = 0; while $i < $n { @a[$i] = $i * $i; $i++ }; @a }
+is squares(300).sum, (^300).map(* ** 2).sum, 'stores in a while loop';
+
+# A role composed onto an array is a type a candidate can name.
+role Tenfold { }
+multi sub postcircumfix:<[ ]>(Tenfold:D $t, Int:D $i) { $t.AT-POS($i) * 10 }
+sub total(@a, $n) { my $s = 0; for ^$n -> $i { $s += @a[$i] }; $s }
+my @plain = 1 .. 100;
+my @tens = 1 .. 100;
+@tens does Tenfold;
+is total(@plain, 100), 5050, 'a plain array';
+is total(@tens, 100), 50500, 'an array with the role';
+is total(@plain, 100), 5050, 'the plain array again';

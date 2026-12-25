@@ -217,7 +217,13 @@ impl Interpreter {
     // Cost: O(s) with s = open operator scopes, once the memo is filled.
     #[inline]
     pub(super) fn plain_list_skips_user_subscript(&self, target: &Value) -> Option<bool> {
-        let bit = plain_list_gate_bit(target)?;
+        self.list_kind_skips_user_subscript(plain_list_gate_bit(target)?)
+    }
+
+    /// [`Self::plain_list_skips_user_subscript`] for the list kind `bit`.
+    // Cost: O(s) with s = open operator scopes, once the memo is filled.
+    #[inline]
+    fn list_kind_skips_user_subscript(&self, bit: u8) -> Option<bool> {
         if let Some(dispatcher) =
             self.lexical_operator_dispatcher(positional_subscript_sym().as_str())
         {
@@ -226,7 +232,7 @@ impl Interpreter {
         if self.module.export_amp_overrides_subscript {
             return Some(false);
         }
-        let answer = self.user_subscript_list_rejected_cached(target)?;
+        let answer = self.list_kind_rejected_cached(bit)?;
         Some(
             answer
                 && self
@@ -254,6 +260,31 @@ impl Interpreter {
         self.unit_visible_captured_family(positional_subscript_sym())
             .is_none()
             && self.user_subscript_list_rejected(target)
+    }
+
+    /// Whether CORE answers the `[ ]` of every untyped `Array` with no role
+    /// composed onto it: no user `postcircumfix:<[ ]>` is in reach, or none
+    /// takes such an array. `false` while the memo is not computed
+    /// ([`Self::settle_plain_array_subscript`]).
+    // Cost: O(1) with an unchanged function table, plus O(s) with s = open
+    // operator scopes when a candidate is in reach.
+    #[inline]
+    pub(super) fn core_subscripts_plain_arrays(&self) -> bool {
+        !self.user_subscript_routine_may_answer(true)
+            || self.list_kind_skips_user_subscript(PLAIN_ARRAY_GATE_BIT) == Some(true)
+    }
+
+    /// Compute the memo [`Self::core_subscripts_plain_arrays`] reads, when a
+    /// user `postcircumfix:<[ ]>` is in reach.
+    // Cost: as `core_subscripts_plain_arrays` once the memo is filled.
+    pub(super) fn settle_plain_array_subscript(&mut self) {
+        if self.user_subscript_routine_may_answer(true)
+            && self
+                .list_kind_skips_user_subscript(PLAIN_ARRAY_GATE_BIT)
+                .is_none()
+        {
+            self.plain_list_skips_user_subscript_filled(&Value::real_array(Vec::new()));
+        }
     }
 
     /// Whether the plain array in local `slot` (in its own word, or inside its
@@ -327,7 +358,13 @@ impl Interpreter {
     // Cost: O(1).
     #[inline]
     pub(super) fn user_subscript_list_rejected_cached(&self, target: &Value) -> Option<bool> {
-        let bit = plain_list_gate_bit(target)?;
+        self.list_kind_rejected_cached(plain_list_gate_bit(target)?)
+    }
+
+    /// [`Self::user_subscript_list_rejected_cached`] for the list kind `bit`.
+    // Cost: O(1).
+    #[inline]
+    fn list_kind_rejected_cached(&self, bit: u8) -> Option<bool> {
         let (version, known, reject) = self.caches.user_subscript_list_gate.get();
         (version == self.functions_version_lock_free() && known & bit != 0)
             .then_some(reject & bit != 0)
@@ -565,6 +602,9 @@ fn lexical_family_memo_id(dispatcher: &Value) -> Option<u64> {
     Some(data.id)
 }
 
+/// The bit of [`plain_list_gate_bit`] for an untyped `Array`.
+const PLAIN_ARRAY_GATE_BIT: u8 = 2;
+
 /// The bit of [`crate::runtime::resolution_caches`]'s
 /// `user_subscript_list_gate` for `target`'s list kind, when `target` is a
 /// plain built-in list: an untyped, unshaped, eager `List`/`Array` (or its
@@ -575,14 +615,21 @@ pub(super) fn plain_list_gate_bit(target: &Value) -> Option<u8> {
     let ValueView::Array(data, kind) = target.view() else {
         return None;
     };
-    if data.value_type.is_some() || data.declared_type.is_some() || data.has_native_backing() {
+    if data.value_type.is_some()
+        || data.declared_type.is_some()
+        || data.has_native_backing()
+        // A role composed onto the node is a type a candidate may name.
+        || data.composition.is_composed()
+    {
         return None;
     }
     match kind {
         crate::value::ArrayKind::List => Some(1),
-        crate::value::ArrayKind::Array => Some(2),
+        // An itemized Array has the nominal type of the Array.
+        crate::value::ArrayKind::Array | crate::value::ArrayKind::ItemArray => {
+            Some(PLAIN_ARRAY_GATE_BIT)
+        }
         crate::value::ArrayKind::ItemList => Some(4),
-        crate::value::ArrayKind::ItemArray => Some(8),
         _ => None,
     }
 }

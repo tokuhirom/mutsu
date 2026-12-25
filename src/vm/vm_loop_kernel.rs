@@ -242,6 +242,9 @@ impl Interpreter {
         } else {
             ElemShape::Array
         };
+        if elems.iter().any(|e| !e.hash) {
+            self.settle_plain_array_subscript();
+        }
         for (i, e) in elems.iter().enumerate() {
             use super::vm_kernel_elem::{
                 kernel_elem_entry_ok, kernel_elem_kind_hint, kernel_elem_node_id,
