@@ -1484,14 +1484,17 @@ impl Interpreter {
                 Value::seq_body(body.as_item_list_view())
             }
             ValueView::Seq(body) => Value::scalar(Value::seq_body(body.clone())),
+            ValueView::HyperSeq(_) | ValueView::RaceSeq(_) => Value::scalar(val),
             ValueView::Instance { .. } => val.with_instance_itemized(true),
             // `{ ... } but R` is a Mixin wrapping the container, and the
             // itemization the `$` confers belongs to the container inside it:
             // `my $h = { a => 1 } but R; $h.raku` is `${:a(1)}`, exactly as it
             // is without the role. Itemize through the wrapper rather than
-            // letting the Mixin hide the container from this match.
+            // letting the Mixin hide the container from this match. A Seq takes
+            // its item view: a `Scalar` box would hide it from the rows a mixin
+            // looks up for what it wraps (#24280).
             ValueView::Mixin(inner, overrides) => Value::mixin_parts(
-                std::sync::Arc::new(Self::itemize_value((**inner).clone())),
+                std::sync::Arc::new(Self::itemize_value_for_element_store((**inner).clone())),
                 overrides.clone(),
             ),
             // The cell an attribute was `:=`-bound to (`$!rc := Thing`) as an

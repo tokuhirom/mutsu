@@ -362,6 +362,7 @@ impl Interpreter {
             RuntimeError::new("Interpreter stack underflow in HyperMethodCall target")
         })?;
         let (target, target_was_itemized) = hyper_target(target);
+        let target = self.types.mixed_in_elements(&target).unwrap_or(target);
         self.reify_hyper_stage(&target)?;
         if arity == 0 && !quoted && method_raw == "__mutsu_hyper_zen" {
             let items = hyper_source_items(&target);
@@ -1518,7 +1519,7 @@ impl Interpreter {
             body.store_taken_elements(items);
             return Ok(());
         }
-        self.reify_hyper_stage(target)
+        self.read_hyper_seq(target.descalarize(), crate::value::HyperRead::Iterator)
     }
 
     /// `OpCode::HyperMethodCallDynamic` (`@a>>."$name"()`, `@a>>.&f`). Owns
@@ -1628,6 +1629,7 @@ impl Interpreter {
             RuntimeError::new("Interpreter stack underflow in HyperMethodCallDynamic target")
         })?;
         let (target, _target_was_itemized) = hyper_target(target);
+        let target = self.types.mixed_in_elements(&target).unwrap_or(target);
         let target = self.hyper_self_list(target)?;
         self.consume_hyper_seq_target(&target)?;
         // Force a not-yet-cached lazy list before reading its items (mirrors

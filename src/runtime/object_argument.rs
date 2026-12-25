@@ -235,10 +235,29 @@ impl Interpreter {
         Ok(read.unwrap_or(args))
     }
 
+    /// An `Iterable` object used as a subscript is the slice of what it
+    /// iterates, unless a `$` keeps it: then it is one index or key. Any other
+    /// subscript passes unchanged, and so does every one in a program whose own
+    /// `postcircumfix` candidates may want the object.
+    // Cost: O(1) unless `index` is such an object, then O(n), n = its elements.
+    pub(crate) fn iterable_object_slice(&mut self, index: Value) -> Result<Value, RuntimeError> {
+        if !index.is_iterable_instance()
+            || index.instance_is_itemized()
+            || [true, false].into_iter().any(|positional| {
+                self.user_subscript_candidate_possible(
+                    crate::lexical_builtin_op::postcircumfix_of_subscript(positional),
+                    positional,
+                )
+            })
+        {
+            return Ok(index);
+        }
+        self.elements_of_object(index)
+    }
+
     /// A `[ ]` subscript with each object, alone or in a slice, read as its
-    /// `Int`. That also holds for an `Iterable` one kept in a `$`, and whether
-    /// the subscript itself was written with a `$` is not known here: it is the
-    /// list it iterates only when it has no `Int`.
+    /// `Int`; an `Iterable` one that no `$` keeps is the slice of what it
+    /// iterates.
     // Cost: O(n), n = elements of a list subscript, plus the methods called;
     // else O(1).
     pub(crate) fn object_subscript(&mut self, index: Value) -> Result<Value, RuntimeError> {
@@ -250,7 +269,7 @@ impl Interpreter {
                 let read: Result<Vec<Value>, RuntimeError> = items
                     .iter()
                     .map(|item| {
-                        let kept = item.is_container_ref();
+                        let kept = item.is_container_ref() || item.instance_is_itemized();
                         let item = item.deref_container();
                         let item = if kept {
                             item
@@ -269,13 +288,14 @@ impl Interpreter {
                 if !self.type_matches_value("Iterable", &index) {
                     return self.number_of_object(&index, &["Int"]);
                 }
+                let sliced = index.is_iterable_instance() && !index.instance_is_itemized();
                 let has_int = match index.view() {
                     ValueView::Instance { class_name, .. } => {
                         self.has_user_method_memo(class_name, crate::sym!("Int"))
                     }
                     _ => false,
                 };
-                if has_int || self.type_matches_value("Cool", &index) {
+                if !sliced && (has_int || self.type_matches_value("Cool", &index)) {
                     return self.call_reader(&index, "Int");
                 }
                 let elements = self.elements_of_object(index)?;

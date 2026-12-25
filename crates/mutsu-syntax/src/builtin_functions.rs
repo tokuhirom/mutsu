@@ -16,6 +16,7 @@ pub const BUILTIN_FUNCTION_NAMES: &[&str] = &[
     "die",
     "fail",
     "succeed",
+    "proceed",
     "next",
     "last",
     "redo",

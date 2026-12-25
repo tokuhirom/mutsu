@@ -9,7 +9,7 @@
 use super::{Handler, MethodRow, RowFlags};
 use crate::builtins::method_table::Named;
 use crate::runtime::Interpreter;
-use crate::value::{RuntimeError, Value};
+use crate::value::{HyperRead, RuntimeError, Value};
 
 type Answer = Option<Result<Value, RuntimeError>>;
 
@@ -119,18 +119,161 @@ pub(crate) fn answers_as_itself(method: &str) -> bool {
     method.starts_with('^') || ANSWERS_AS_ITSELF.contains(&method)
 }
 
+/// How a call of `method` reads the elements of the sequence (measured with
+/// rakudo 2026.11 for each name, #24283); `None` for a method that leaves the
+/// one iterator alone.
+// Cost: O(1), a match on the name.
+fn read_by(method: &str) -> Option<HyperRead> {
+    Some(match method {
+        // `Sequence` answers these from `.cache`.
+        "cache" | "gist" | "Str" | "Stringy" | "Numeric" | "AT-POS" | "EXISTS-POS" | "fmt"
+        | "Int" | "Real" => HyperRead::Cache,
+        "Array" | "Seq" | "eager" | "lazy" | "serial" | "flat" | "slice" | "sum" | "min"
+        | "max" | "minmax" | "sort" | "unique" | "repeated" | "squish" | "head" | "tail"
+        | "skip" | "first" | "batch" | "rotor" | "toggle" | "are" | "classify" | "any" | "all"
+        | "none" | "one" | "deepmap" | "duckmap" | "nodemap" | "Set" | "SetHash" | "Bag"
+        | "BagHash" | "Mix" | "MixHash" | "Hash" | "Map" => HyperRead::Iterator,
+        "sink" | "invert" | "Capture" | "tree" => return None,
+        _ => HyperRead::List,
+    })
+}
+
+/// Whether `method` is one of `Cool` that `HyperSeq` and `RaceSeq`, which are
+/// not `Cool`, do not have (`Cool.^methods` without `HyperSeq.^can`, rakudo
+/// 2026.11).
+// Cost: O(1), a match on the name.
+fn only_cool_has(method: &str) -> bool {
+    matches!(
+        method,
+        "abs"
+            | "acos"
+            | "acosec"
+            | "acosech"
+            | "acosh"
+            | "acotan"
+            | "acotanh"
+            | "asec"
+            | "asech"
+            | "asin"
+            | "asinh"
+            | "atan"
+            | "atan2"
+            | "atanh"
+            | "ceiling"
+            | "chars"
+            | "chomp"
+            | "chop"
+            | "chr"
+            | "cis"
+            | "codes"
+            | "comb"
+            | "Complex"
+            | "conj"
+            | "contains"
+            | "cos"
+            | "cosec"
+            | "cosech"
+            | "cosh"
+            | "cotan"
+            | "cotanh"
+            | "encode"
+            | "ends-with"
+            | "EVAL"
+            | "exp"
+            | "FatRat"
+            | "fc"
+            | "flip"
+            | "floor"
+            | "indent"
+            | "index"
+            | "indices"
+            | "IO"
+            | "is-prime"
+            | "lc"
+            | "lines"
+            | "log"
+            | "log10"
+            | "log2"
+            | "NFC"
+            | "NFD"
+            | "NFKC"
+            | "NFKD"
+            | "Num"
+            | "ord"
+            | "ords"
+            | "parse-names"
+            | "path"
+            | "rand"
+            | "Rat"
+            | "rindex"
+            | "roots"
+            | "round"
+            | "samecase"
+            | "samemark"
+            | "samespace"
+            | "sec"
+            | "sech"
+            | "sign"
+            | "sin"
+            | "sinh"
+            | "sprintf"
+            | "sqrt"
+            | "starts-with"
+            | "subst"
+            | "subst-mutate"
+            | "substr"
+            | "substr-eq"
+            | "substr-rw"
+            | "tan"
+            | "tanh"
+            | "tc"
+            | "tclc"
+            | "trans"
+            | "trim"
+            | "trim-leading"
+            | "trim-trailing"
+            | "truncate"
+            | "uc"
+            | "UInt"
+            | "unimatch"
+            | "uniname"
+            | "uninames"
+            | "uniparse"
+            | "uniprop"
+            | "uniprops"
+            | "unival"
+            | "univals"
+            | "unpolar"
+            | "Version"
+            | "wordcase"
+            | "words"
+    )
+}
+
 /// The invocant a call of `method` on `target` reaches: the `List` of a hyper
 /// or race sequence for a method the sequence does not answer itself, also of
-/// one held in a `$`. The caller has run a pending stage. `X::Seq::Consumed`
-/// when the method reads a sequence an earlier read consumed.
+/// one held in a `$`. The caller has run a pending stage. A sequence whose
+/// one iterator is gone throws `X::Seq::Consumed`.
 // Cost: O(n), n = elements of the sequence; O(1) for any other target.
 pub(crate) fn invocant(target: Value, method: &str) -> Result<Value, RuntimeError> {
     use crate::value::ValueView;
-    let list = |held: &Value| -> Result<Option<Value>, RuntimeError> {
-        crate::runtime::methods_hyper_seq_rows::note_hyper_read(held, method)?;
-        Ok(crate::runtime::methods_hyper_seq_rows::hyper_seq_as_list(
-            held,
-        ))
+    let list = |held: &Value| match held.view() {
+        ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
+            if only_cool_has(method) {
+                let class = crate::value::types::what_type_name(held);
+                return Err(crate::runtime::did_you_mean::method_not_found(
+                    method, &class,
+                ));
+            }
+            if read_by(method).is_some_and(|read| !items.read_hyper(read)) {
+                return Err(consumed_error(held));
+            }
+            Ok(Some(Value::array_with_kind(
+                Value::array_arc(items.to_vec()),
+                crate::value::ArrayKind::List,
+            )))
+        }
+        _ => Ok(None),
     };
     let seen = match target.view() {
         ValueView::HyperSeq(_) | ValueView::RaceSeq(_) if !answers_as_itself(method) => {
@@ -140,6 +283,13 @@ pub(crate) fn invocant(target: Value, method: &str) -> Result<Value, RuntimeErro
         _ => None,
     };
     Ok(seen.unwrap_or(target))
+}
+
+/// The refusal to read the hyper or race sequence `target` again.
+// Cost: O(1).
+pub(crate) fn consumed_error(target: &Value) -> RuntimeError {
+    let hyper = matches!(target.view(), crate::value::ValueView::HyperSeq(_));
+    crate::value::seq_consumed_error_for(if hyper { "HyperSeq" } else { "RaceSeq" })
 }
 
 /// Whether `method` is one a hyper or race sequence declares itself: it reads

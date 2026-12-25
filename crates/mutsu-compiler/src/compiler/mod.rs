@@ -4740,7 +4740,9 @@ impl Compiler {
         let (Expr::ArrayVar(name), Expr::Literal(lit)) = (target.as_ref(), index.as_ref()) else {
             return None;
         };
-        if name != "__destructure_tmp__" || !matches!(lit.view(), crate::ast::LitView::Int(_)) {
+        if !crate::ast::signature_decl::is_staging_name(name)
+            || !matches!(lit.view(), crate::ast::LitView::Int(_))
+        {
             return None;
         }
         Some(Expr::Ternary {

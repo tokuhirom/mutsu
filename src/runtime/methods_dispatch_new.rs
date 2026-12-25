@@ -37,7 +37,7 @@ impl Interpreter {
             return Err(err);
         }
         let (excl_min, excl_max) = (adverb("excludes-min"), adverb("excludes-max"));
-        if positional.iter().any(|end| end.as_allomorph().is_some()) {
+        if positional.iter().any(|end| end.as_mixed_in_number().is_some()) {
             return crate::vm::vm_misc_typed_range::range_of_endpoints(
                 positional[0].clone(),
                 positional[1].clone(),

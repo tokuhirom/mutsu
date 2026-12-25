@@ -5732,7 +5732,7 @@ impl Interpreter {
             }
 
             // -- Given/When control --
-            // Cost: O(1).
+            // Cost: O(g), g = open inline `given` scopes.
             OpCode::Proceed => {
                 return Err(self.proceed_error());
             }
@@ -7528,7 +7528,6 @@ impl Interpreter {
                 tc_idx,
                 var_name_idx,
                 has_explicit_initializer,
-                smiley_from_pragma,
                 nil_takes_default,
             ) => {
                 if *nil_takes_default && self.stack.last().is_some_and(Value::is_nil) {
@@ -7550,7 +7549,6 @@ impl Interpreter {
                     *tc_idx,
                     *var_name_idx,
                     *has_explicit_initializer,
-                    *smiley_from_pragma,
                     feeds_decl_store,
                 )?;
                 *ip += 1;
