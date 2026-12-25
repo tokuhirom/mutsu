@@ -198,6 +198,7 @@ pub(crate) use vm_for_loop_items::for_live_array_item;
 use vm_frame_lexical::FrameLexicalCallSite;
 pub(crate) use vm_frame_lexical::{FrameLexicalClosureBodies, FrameLexicalTarget};
 pub(crate) use vm_helpers_lazy_adaptor::{is_infinite_operand, is_unbounded_operand};
+pub(crate) use vm_helpers_lazy_adaptor_build::rotor_stage;
 pub(crate) use vm_hoist_capture_cells::HoistPendingCell;
 pub(crate) use vm_lexsub_aliases::{
     EscapedOurSubs, LexSubAliasOwners, LexSubAliasTable, LexSubLatestCells, foreign_owner,

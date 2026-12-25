@@ -3,6 +3,7 @@
 //! `count-only` instead of reifying: `%h.keys.elems` copies no key.
 
 use super::{SeqBody, SeqSource};
+use crate::value::Value;
 
 impl SeqBody {
     /// The element count of a body still holding its unread
@@ -11,7 +12,7 @@ impl SeqBody {
     /// any `.elems` does, so later reads keep working. `None`, and nothing
     /// changes, for every other body.
     // Cost: O(1), one lock.
-    pub fn unread_known_count(&self) -> Option<usize> {
+    pub fn unread_known_count(&self) -> Option<Value> {
         if !self
             .core
             .pure_pending

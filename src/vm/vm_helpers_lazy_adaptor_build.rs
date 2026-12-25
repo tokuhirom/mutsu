@@ -7,8 +7,9 @@ use super::vm_helpers_lazy_adaptor::{is_infinite_operand, is_unbounded_operand, 
 use super::*;
 use crate::core_ext::DistinctStateUniqueSquishExt;
 use crate::core_ext::LazyListLazyPipeCtorsExt;
+use crate::value::list_gen_rotor::{RotorCount, RotorSpec, RotorWindow};
 use crate::value::{
-    DistinctMode, DistinctState, IndexTransform, PipeAdaptor, PullOperand, RowCombine,
+    DistinctMode, DistinctState, IndexTransform, PipeAdaptor, PullOperand, RotorCycle, RowCombine,
 };
 
 impl Interpreter {
@@ -170,17 +171,24 @@ impl Interpreter {
     /// `.rotor(...)` streamed: the stream of `Any.rotor`.
     // Cost: O(a), a = arguments.
     pub(crate) fn stream_rotor(&mut self, target: &Value, args: &[Value]) -> Option<Value> {
-        let (specs, partial) = lazy_rotor_specs(args)?;
-        Some(adaptor_pipe_value(
-            target.clone(),
-            Value::NIL,
-            PipeAdaptor::Chunk {
-                specs,
-                next_spec: 0,
-                partial,
-                emitted: false,
-            },
-        ))
+        let (cycle, partial) = match Self::rotor_cycle_of(args) {
+            Ok(cycle) => cycle?,
+            // The eager implementation reports it.
+            Err(_) => return None,
+        };
+        let cycle = match cycle {
+            // The counts of a range, one after another.
+            RotorCycle::Fixed(specs) if matches!(specs.as_slice(), [spec] if matches!(spec.count, RotorCount::Range { .. })) =>
+            {
+                let list = args.iter().find(|arg| arg.is_range())?.clone();
+                RotorCycle::Pulled { list, len: None }
+            }
+            // A cycle that never advances would go on forever; the eager
+            // implementation stops it, so leave it to that.
+            RotorCycle::Fixed(specs) if !advances(&specs) => return None,
+            other => other,
+        };
+        Some(rotor_stage(target.clone(), cycle, partial))
     }
 
     /// `.batch($n)` / `.batch(:elems($n))` streamed: the stream of `Any.batch`.
@@ -201,10 +209,13 @@ impl Interpreter {
             target.clone(),
             Value::NIL,
             PipeAdaptor::Chunk {
-                specs: vec![(n as usize, 0)],
-                next_spec: 0,
+                cycle: RotorCycle::Fixed(vec![RotorSpec {
+                    count: RotorCount::Fixed(n as usize),
+                    gap: 0,
+                }]),
+                turn: 0,
                 partial: true,
-                emitted: false,
+                window: RotorWindow::default(),
             },
         ))
     }
@@ -293,42 +304,26 @@ fn distinct_pipe(target: &Value, mode: DistinctMode, args: &[Value]) -> Value {
     )
 }
 
-/// The `(count, gap)` cycle of a `.rotor` call a lazy stage can run: Int
-/// counts and `count => gap` Pairs, with an optional `:partial`. `None`
-/// for anything else (`*`, `Inf`, Range counts, a bad count), which the
-/// eager implementation handles or reports.
-fn lazy_rotor_specs(args: &[Value]) -> Option<(Vec<(usize, i64)>, bool)> {
-    let mut partial = false;
-    let mut raw: Vec<Value> = Vec::new();
-    for arg in args {
-        match arg.view() {
-            ValueView::Pair(k, v) if k == "partial" => partial = v.truthy(),
-            ValueView::Array(items, kind) if !kind.is_itemized() => {
-                raw.extend(items.iter().cloned())
-            }
-            ValueView::Seq(items) => raw.extend(items.iter().cloned()),
-            _ => raw.push(arg.clone()),
-        }
-    }
-    let count_of = |v: &Value| match v.view() {
-        ValueView::Int(n) if n >= 0 => Some(n as usize),
-        _ => None,
-    };
-    let mut specs = Vec::with_capacity(raw.len());
-    for spec in &raw {
-        specs.push(match spec.view() {
-            ValueView::Int(_) => (count_of(spec)?, 0),
-            ValueView::ValuePair(k, v) => match v.view() {
-                ValueView::Int(gap) => (count_of(k)?, gap),
-                _ => return None,
-            },
-            _ => return None,
-        });
-    }
-    // A cycle that never advances would emit empty chunks forever; the
-    // eager implementation stops such a cycle, so leave it to that.
-    if specs.is_empty() || specs.iter().all(|&(c, g)| c as i64 + g <= 0) {
-        return None;
-    }
-    Some((specs, partial))
+/// Whether a round of `specs` uses up some element.
+// Cost: O(s), s = specs.
+fn advances(specs: &[RotorSpec]) -> bool {
+    specs.iter().any(|spec| match spec.count {
+        RotorCount::Fixed(n) => (n as i64).saturating_add(spec.gap) > 0,
+        _ => true,
+    })
+}
+
+/// A lazy `.rotor` of `source`.
+// Cost: O(1).
+pub(crate) fn rotor_stage(source: Value, cycle: RotorCycle, partial: bool) -> Value {
+    adaptor_pipe_value(
+        source,
+        Value::NIL,
+        PipeAdaptor::Chunk {
+            cycle,
+            turn: 0,
+            partial,
+            window: RotorWindow::default(),
+        },
+    )
 }

@@ -125,6 +125,53 @@ fn compare_temporal(a: &Value, b: &Value) -> Option<i32> {
     }
 }
 
+/// Extract range components (start, end, excl_start, excl_end) from a range value.
+// Cost: O(1).
+pub fn extract_range_parts(v: &Value) -> Option<(Value, Value, bool, bool)> {
+    if !v.is_range() {
+        return None;
+    }
+    match v.view() {
+        ValueView::Range(a, b) => Some((Value::int(a), Value::int(b), false, false)),
+        ValueView::RangeExcl(a, b) => Some((Value::int(a), Value::int(b), false, true)),
+        ValueView::RangeExclStart(a, b) => Some((Value::int(a), Value::int(b), true, false)),
+        ValueView::RangeExclBoth(a, b) => Some((Value::int(a), Value::int(b), true, true)),
+        ValueView::GenericRange {
+            start,
+            end,
+            excl_start,
+            excl_end,
+        } => Some((
+            start.as_ref().clone(),
+            end.as_ref().clone(),
+            excl_start,
+            excl_end,
+        )),
+        _ => None,
+    }
+}
+
+/// The order of a Range and a Range or a number: by the first element, then by
+/// the last one, a number being a range of itself, as `cmp` does. `None` for
+/// any other pair.
+// Cost: O(1) comparisons of ends.
+fn compare_range(a: &Value, b: &Value) -> Option<i32> {
+    if !a.is_range() && !b.is_range() {
+        return None;
+    }
+    let ends = |v: &Value| match extract_range_parts(v) {
+        None if v.is_numeric() => Some((v.clone(), v.clone(), false, false)),
+        ends => ends,
+    };
+    let (a_min, a_max, a_after, a_before) = ends(a)?;
+    let (b_min, b_max, b_after, b_before) = ends(b)?;
+    let order = |order: i32| (order != 0).then_some(order);
+    order(compare_values(&a_min, &b_min))
+        .or_else(|| order(a_after.cmp(&b_after) as i32))
+        .or_else(|| order(compare_values(&a_max, &b_max)))
+        .or(Some(b_before.cmp(&a_before) as i32))
+}
+
 pub fn compare_values(a: &Value, b: &Value) -> i32 {
     fn compare_infinite_num_against_nonnumeric_str(num: f64, s: &str) -> Option<i32> {
         if !num.is_infinite() || s.trim().parse::<f64>().is_ok() {
@@ -183,6 +230,9 @@ pub fn compare_values(a: &Value, b: &Value) -> i32 {
         if al.is_some() || bl.is_some() {
             return compare_values(al.as_ref().unwrap_or(a), bl.as_ref().unwrap_or(b));
         }
+    }
+    if let Some(order) = compare_range(a, b) {
+        return order;
     }
     // An undefined value compares as `.Stringy`, which is `""`.
     let undefined = |v: &Value| v.is_package_value() || v.is_nil();

@@ -319,7 +319,7 @@ Big-bang is impossible. Like Phase 3 Stage 0, **"establish the chokepoints first
     - **The 2 hash original-keys tables (`hash_object_keys`, `hash_original_keys_registry`) are deliberately out of scope**:
       object-hash construction depends on the in-place pointer stability of repeated make_mut (putting the guard on regresses
       .antipairs/.invert of S09-typed-arrays/hashes.t); the right fix is (1) the HashData embedding of Stage 2.
-    - **Remaining (unguarded)**: the Seq-family ptr keys (`predictive_seq_iters`, `squish_iterator_meta`,
+    - **Remaining (unguarded)**: the Seq-family ptr keys (`predictive_seq_iters`,
       the `__mutsu_predictive_seq_iter::` env key) and the `{:p}` embedding in WHICH strings are a separate subsystem where the same hazard remains (small).
     - Verification: cargo test 466 (including 5 PtrKeyedMap unit tests, deterministic tests of stale-inheritance impossibility), make test 727/6588,
       whitelist S09×17 + perl.t×3 + map.t + S02-types/hash.t + let.t + 3467 typed-hash canary tests, int.t 0.163s.

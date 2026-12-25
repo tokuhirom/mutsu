@@ -296,7 +296,11 @@ impl Interpreter {
         let mut positional = args
             .iter()
             .filter(|a| !matches!(a.view(), ValueView::Pair(..)));
-        if positional.nth(1).is_some_and(Self::is_lazy_for_coerce) {
+        // A list held by a `$` or by an element is as endless as a bare one.
+        if positional
+            .nth(1)
+            .is_some_and(|list| Self::is_lazy_for_coerce(list.descalarize()))
+        {
             // Rakudo's own spelling of the two actions.
             let action = if classify_name == "classify" {
                 "classify"
@@ -315,6 +319,13 @@ impl Interpreter {
         let result_mutable = set_result_mutability(&target);
         let mut call_args = Vec::with_capacity(args.len() + 1);
         call_args.extend(args.iter().cloned());
+        // The one list of a call is read as a list whatever holds it.
+        let mut values = (0..args.len())
+            .filter(|&at| !matches!(args[at].view(), ValueView::Pair(..)))
+            .skip(1);
+        if let (Some(list), None) = (values.next(), values.next()) {
+            call_args[list] = args[list].descalarize().clone();
+        }
         call_args.push(Value::pair("into".to_string(), target));
         self.builtin_classify(classify_name, &call_args)
             .map(|r| with_set_mutability(r, result_mutable))
