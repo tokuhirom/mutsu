@@ -129,8 +129,11 @@ impl Interpreter {
 
     /// `target{index}` of an entry that sits in its own container: the value
     /// the container holds, a plain scalar or object, or (`rows`) an itemized
-    /// Array, which the frame's read gives as it is.
+    /// Array, which the frame's read gives as it is. Of an absent key: `Any`,
+    /// when nothing gives the hash another default.
     // Cost: O(1) expected (one hash probe).
+    // Out of line: its buffers would sit in every level of a recursive call.
+    #[inline(never)]
     pub(super) fn spec_index_cell_key(
         &self,
         target: &Value,
@@ -152,18 +155,33 @@ impl Interpreter {
         {
             return None;
         }
-        let _guard = LaneGuard::node(container_node_addr(target)?)?;
-        super::vm_decimal_key::with_plain_key_text(index, |key| {
-            let e = map.get(key)?;
-            if !e.is_container_ref() {
-                return None;
-            }
-            let v = e.deref_container();
-            (v.is_inert_scalar_store_payload()
-                || v.plain_instance_class().is_some()
-                || (rows && matches!(v.view(), ValueView::Array(_, ArrayKind::ItemArray))))
-            .then_some(v)
-        })
+        let found = {
+            let _guard = LaneGuard::node(container_node_addr(target)?)?;
+            super::vm_decimal_key::with_plain_key_text(index, |key| {
+                let Some(e) = map.get(key) else {
+                    return Some(None);
+                };
+                if !e.is_container_ref() {
+                    return None;
+                }
+                let v = e.deref_container();
+                (v.is_inert_scalar_store_payload()
+                    || v.plain_instance_class().is_some()
+                    || (rows && matches!(v.view(), ValueView::Array(_, ArrayKind::ItemArray))))
+                .then_some(Some(v))
+            })?
+        };
+        if found.is_some() {
+            return found;
+        }
+        // An absent key of an untyped Hash reads as `Any`
+        // (`typed_container_default`); a declared default, an element type, a
+        // `Map` and a stash answer otherwise.
+        (map.declared_type.is_none()
+            && !target.is_immutable_map()
+            && self.container_default(target).is_none()
+            && self.types.container_type_metadata(target).is_none())
+        .then(|| Value::package(crate::symbol::wk::any()))
     }
 
     /// The value a plain `@x` or `%x` parameter (`light_aggregate_sigil`)
