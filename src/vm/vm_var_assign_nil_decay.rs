@@ -48,6 +48,9 @@ impl Interpreter {
         } else {
             container
         };
+        // The defaults of an `is Array` instance are its backing array's.
+        let backing = crate::vm::vm_storage_backed_instance::backing_container(container);
+        let container = backing.as_ref().unwrap_or(container);
         if let Some(def) = self.container_default(container) {
             return Ok(def);
         }

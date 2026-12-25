@@ -1,12 +1,17 @@
 use super::*;
 
 /// Whether a proto's signature refuses some values of its parameters' types: a
-/// `where`, or a literal parameter.
+/// `where`, a literal parameter, or a sub-signature (`|c(Int $x)`), which rakudo
+/// binds at run time.
 // Cost: O(p), p = parameters.
 pub(crate) fn proto_constrains_a_value(param_defs: &[ParamDef]) -> bool {
     param_defs
         .iter()
-        .any(|param| param.where_constraint.is_some() || param.literal_value.is_some())
+        .any(|param| {
+            param.where_constraint.is_some()
+                || param.literal_value.is_some()
+                || param.sub_signature.is_some()
+        })
 }
 
 /// A routine body `{*}` (or `{ * }`): only a bare `*` besides line markers.

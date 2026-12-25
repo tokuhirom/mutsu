@@ -72,18 +72,15 @@ pub(super) fn sub_call_op(body: &CompiledCode, at: usize) -> Option<SOp> {
             ..
         } => {
             let kinds = super::vm_call_helpers::stack_arg_kinds(body, *arg_sources_idx);
-            if *arity == 0
-                || kinds.named
-                || kinds.slip
-                || static_arg_types.owed_arg_consumer()
-                || body.lexical_routine_at(*name_idx).is_some()
-            {
+            if *arity == 0 || kinds.named || kinds.slip || static_arg_types.owed_arg_consumer() {
                 return None;
             }
             let at = u16::try_from(at).ok()?;
             let arity = u8::try_from(*arity).ok()?;
             Some(
-                if pure_builtin(body.const_sym(*name_idx), usize::from(arity)) {
+                if pure_builtin(body.const_sym(*name_idx), usize::from(arity))
+                    && body.lexical_routine_at(*name_idx).is_none()
+                {
                     SOp::CallPure { at, arity }
                 } else {
                     SOp::CallSub { at, arity }
@@ -241,10 +238,13 @@ impl Interpreter {
         if let Some(OpCode::LexImportCall { .. }) = run.body.ops.get(usize::from(at)) {
             return self.spec_import_value_arg(run, at);
         }
-        if let Some(OpCode::CallFunc { name_idx, .. }) = run.body.ops.get(usize::from(at))
-            && self.spec_name_is_builtin(run.body, *name_idx)
-        {
-            return Some(());
+        if let Some(OpCode::CallFunc { name_idx, .. }) = run.body.ops.get(usize::from(at)) {
+            if let Some(r) = run.body.lexical_routine_at(*name_idx) {
+                return self.spec_lexical_binds_values(r);
+            }
+            if self.spec_name_is_builtin(run.body, *name_idx) {
+                return Some(());
+            }
         }
         let no_fns = CompiledFns::default();
         let fns = run.fns.unwrap_or(&no_fns);
@@ -343,6 +343,7 @@ impl Interpreter {
         let no_fns = CompiledFns::default();
         let fns = run.fns.unwrap_or(&no_fns);
         let OpCode::CallFunc {
+            name_idx,
             arg_sources_idx,
             literal_native_args,
             static_arg_types,
@@ -351,6 +352,9 @@ impl Interpreter {
         else {
             return self.spec_call_by_name(run, at, fns, (stack, n), (stores, effected));
         };
+        if let Some(r) = run.body.lexical_routine_at(*name_idx) {
+            return self.spec_call_lexical(run, (at, r), fns, (stack, n), (stores, effected));
+        }
         let Some((cf, name, package)) = self.spec_sub_callee(run, at, fns) else {
             return self.spec_call_by_name(run, at, fns, (stack, n), (stores, effected));
         };

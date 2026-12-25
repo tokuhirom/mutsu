@@ -3,10 +3,20 @@ use crate::ast::CallArg;
 use std::sync::Arc;
 
 impl Compiler {
-    /// Whether `body` has a sigiled `@_` / `%_` assignment, `temp` or
-    /// declaration target.
-    pub(super) fn body_writes_legacy_args(body: &[Stmt]) -> bool {
-        crate::ast_visit::legacy_arg_writes(body)
+    /// Whether a routine without a signature and with the body `body` takes an
+    /// implicit `*@_` or `*%_`: it reads or writes one itself that is not a
+    /// variable around it, or redeclares it (`sub f { my @_ }`, which rakudo
+    /// calls a redeclaration of the parameter).
+    // Cost: O(n), n = size of the body outside nested blocks.
+    pub(super) fn takes_implicit_slurpy(
+        body: &[Stmt],
+        outer_args: crate::ast::parsed::OuterArgs,
+    ) -> bool {
+        let (positional, named) = crate::ast::implicit_args::auto_signature_uses(body);
+        (positional && !outer_args.array)
+            || (named && !outer_args.hash)
+            || crate::ast::implicit_args::declares_args(body, "@_")
+            || crate::ast::implicit_args::declares_args(body, "%_")
     }
 
     /// Bind the duplicated `if` condition on the stack as the branch's own

@@ -1067,6 +1067,7 @@ mod amp_scope;
 mod assign_operator_routine;
 mod attr_aggregate_slot;
 mod class_body_inline;
+mod class_body_order;
 mod code_var_direct_call;
 mod deferred_slip;
 mod expr_call_result;
@@ -4672,6 +4673,10 @@ impl Compiler {
                 } else {
                     self.local_map.insert(name, outer_slot);
                 }
+            } else if matches!(name.as_str(), "@_" | "%_") {
+                // No undeclared-variable check speaks for these two: a block
+                // that reads one after the scope takes it as its own slurpy.
+                self.local_map.remove(&name);
             }
         }
     }

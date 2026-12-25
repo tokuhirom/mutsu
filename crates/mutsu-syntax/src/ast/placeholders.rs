@@ -168,6 +168,12 @@ pub fn walk_stmt_placeholder_scope<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, stm
 /// `{}` value, a `do {}` block.
 // Cost: O(n), n = size of the part of `expr` in the enclosing placeholder scope.
 pub fn walk_expr_placeholder_scope<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, expr: &'ast Expr) {
+    if let Some(body) = super::placeholder_kind::blockless_start_body(expr) {
+        for stmt in body {
+            v.visit_stmt(stmt);
+        }
+        return;
+    }
     if opens_own_scope(expr) && placeholder_body_kind_expr(expr) != PlaceholderBodyKind::Transparent
     {
         return;
@@ -496,6 +502,12 @@ impl<'ast> Visit<'ast> for UnattachedCollector {
                 ..
             }
         );
+        if let Some(body) = super::placeholder_kind::blockless_start_body(expr) {
+            for stmt in body {
+                self.visit_stmt(stmt);
+            }
+            return;
+        }
         if opens_own_scope(expr) && !whatever_code && !is_blockless_prefix(expr) {
             return;
         }
@@ -516,6 +528,11 @@ impl<'ast> Visit<'ast> for UnattachedCollector {
             NameKind::CodeVar => '&',
             NameKind::ArrayVar => '@',
             NameKind::HashVar => '%',
+            // A write names the variable with its sigil.
+            NameKind::AssignTarget | NameKind::TempTarget if matches!(name, "@_" | "%_") => {
+                push_unique(name.to_string(), &mut self.out);
+                return;
+            }
             NameKind::VarDecl if is_bound_placeholder(name) => {
                 return push_unique(placeholder_display_name(name.to_string()), &mut self.bound);
             }

@@ -58,7 +58,18 @@ impl Interpreter {
                     self.spec_ensure_frame(run)?;
                     return self.spec_call_builtin_value(run, (at, n), stack, stores, effected);
                 }
-                _ => return None,
+                // A built-in method of a string or a number: a pure row.
+                _ => {
+                    let v = self.spec_scalar_row_args(
+                        run.body,
+                        usize::from(at),
+                        stack.top(n + 1)?,
+                        method,
+                    )?;
+                    stack.truncate(stack.len.checked_sub(n)?);
+                    stack.set_top(v)?;
+                    return Some(Step::Next);
+                }
             },
         };
         // A renderer reads through the Proxies its receiver holds, which the

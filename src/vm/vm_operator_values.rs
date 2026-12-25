@@ -320,6 +320,8 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
+        Self::unhandled_failure_error(&left)?;
+        Self::unhandled_failure_error(&right)?;
         if !crate::runtime::types::value_is_defined(&left) {
             if crate::runtime::types::value_is_defined(&right) {
                 return Ok(right);

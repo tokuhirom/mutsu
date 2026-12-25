@@ -72,7 +72,7 @@ pub(crate) use conditional::defer_past_check_phase;
 use args::{
     static_arg, static_call_args, static_expr_args, typed_param, typed_var_decl, typed_vars,
 };
-use callees::callees;
+use callees::{callees, never_binds_array};
 use rules::Rules;
 use report::{call_offset, refutation_error, written_with_word_quote};
 
@@ -409,6 +409,10 @@ impl Interpreter {
                         core = (Rules::Core, Vec::new(), Vec::new());
                         (&core.0, &core.1, &core.2)
                     }
+                    None if self.core_array_routine(&survey, site) => {
+                        core = (Rules::CoreArray, Vec::new(), Vec::new());
+                        (&core.0, &core.1, &core.2)
+                    }
                     None => continue,
                 },
             };
@@ -419,6 +423,7 @@ impl Interpreter {
                     .iter()
                     .all(|declared| self.proto_refutes(declared.params, &args, &survey.type_decls)),
                 Rules::Multi if unit_proto.as_ref().is_some_and(|proto| !proto.only_star) => true,
+                Rules::CoreArray => args.first().is_some_and(never_binds_array),
                 Rules::Only => candidates
                     .iter()
                     .all(|declared| self.only_refutes(declared.params, &args, &survey.type_decls)),

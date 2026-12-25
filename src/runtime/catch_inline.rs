@@ -294,6 +294,9 @@ impl Interpreter {
         let scope_view = installing_scope.map(|scope| scope.visible_locals.as_ref());
         self.env_mut().assign_error_var(Value::NIL);
         self.env_mut().insert("_".to_string(), err_val.clone());
+        // The handler's `$_` is its own: the declared type of a `$_` parameter
+        // of a routine the throw is leaving is not a constraint on it.
+        let topic_type = self.take_topic_constraint();
         let saved_when = self.topic_state.when_matched();
         self.topic_state.set_when_matched(false);
 
@@ -318,6 +321,9 @@ impl Interpreter {
         if let Some(frame) = frame {
             let on_installing = handler_env.as_ref().is_some_and(|h| h.on_installing);
             self.leave_installing_frame(code, frame, on_installing, scope_view);
+        }
+        if let Some(record) = topic_type {
+            self.put_topic_constraint(record);
         }
         if let Some(st) = handler_env {
             self.leave_installing_env(code, installing_call_depth, st, scope_view);

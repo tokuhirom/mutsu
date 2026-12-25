@@ -1,6 +1,34 @@
 use super::proto_method_lookup::ProtoMethodCall;
 use super::*;
 
+/// The refusal of a call whose literal arguments the signature of its `proto`
+/// can never take, worded as the CHECK-time pass does.
+// Cost: O(a + p), a = arguments, p = parameters.
+fn proto_refusal(name: &str, def: &FunctionDef, args: &[Value]) -> RuntimeError {
+    let types = Interpreter::arg_type_names(args);
+    let signature =
+        Interpreter::build_signature_string(&def.param_defs, def.return_type.as_deref(), None);
+    let message = format!(
+        "Calling {name}({}) will never work with signature of the proto {signature}",
+        types.join(", ")
+    );
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert("message".to_string(), Value::str(message.clone()));
+    attrs.insert("objname".to_string(), Value::str(name.to_string()));
+    attrs.insert("signature".to_string(), Value::str(signature));
+    attrs.insert(
+        "arguments".to_string(),
+        Value::array(types.into_iter().map(Value::str).collect()),
+    );
+    attrs.insert("protoguilt".to_string(), Value::TRUE);
+    let mut err = RuntimeError::new(message);
+    err.exception = Some(Box::new(Value::make_instance(
+        crate::sym!("X::TypeCheck::Argument"),
+        attrs,
+    )));
+    err
+}
+
 impl Interpreter {
     /// Whether any `trait_mod:<is>` candidate is registered anywhere, visible
     /// to the running code or not. A class declared inside a module loaded
@@ -203,8 +231,10 @@ impl Interpreter {
         let refuted = all_literal
             && self.proto_refutes(&def.param_defs, args, &std::collections::HashSet::new())
             && !self.has_declared_function(proto_name);
-        let only_star = !refuted
-            && !super::dispatch_proto_rewrite::proto_constrains_a_value(&def.param_defs)
+        if refuted {
+            return Err(proto_refusal(proto_name, def, args));
+        }
+        let only_star = !super::dispatch_proto_rewrite::proto_constrains_a_value(&def.param_defs)
             && (def.body.is_empty()
                 || super::dispatch_proto_rewrite::is_only_star_block(&def.body));
         if only_star
@@ -246,78 +276,14 @@ impl Interpreter {
             Err(e) => {
                 self.env = saved_env;
                 self.lexicals.exit_readonly_frame(saved_readonly);
-                // Convert binding type-check errors to X::TypeCheck::Argument for proto calls
-                let is_binding_param = e.exception.as_ref().is_some_and(|ex| {
-                    if let ValueView::Instance { class_name, .. } = ex.as_ref().view() {
-                        class_name.as_str() == "X::TypeCheck::Binding::Parameter"
-                    } else {
-                        false
-                    }
-                }) || e
-                    .message
-                    .contains("X::TypeCheck::Binding::Parameter: Type check failed");
-                if is_binding_param {
-                    let type_names: Vec<String> = args
-                        .iter()
-                        .filter(|a| !a.is_string_pair_value())
-                        .map(|a| super::value_type_name(a).to_string())
-                        .collect();
-                    let mut err = RuntimeError::new(format!(
-                        "X::TypeCheck::Argument: Calling {}({}) will never work with proto signature ({})",
-                        proto_name,
-                        type_names.join(", "),
-                        def.param_defs
-                            .iter()
-                            .map(|p| {
-                                if let Some(tc) = &p.type_constraint {
-                                    format!("{} {}", tc, p.name)
-                                } else {
-                                    p.name.clone()
-                                }
-                            })
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    ));
-                    let signature = format!(
-                        "({})",
-                        def.param_defs
-                            .iter()
-                            .map(|p| {
-                                // Type-only params (`Str`) carry a synthetic name;
-                                // render just the type constraint.
-                                if p.name.starts_with("__") {
-                                    return p
-                                        .type_constraint
-                                        .as_deref()
-                                        .unwrap_or("Any")
-                                        .to_string();
-                                }
-                                if let Some(tc) = &p.type_constraint {
-                                    format!("{} {}", tc, p.name)
-                                } else {
-                                    p.name.clone()
-                                }
-                            })
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    );
-                    let mut attrs = std::collections::HashMap::new();
-                    attrs.insert("message".to_string(), Value::str(err.message.to_string()));
-                    attrs.insert("objname".to_string(), Value::str(proto_name.to_string()));
-                    attrs.insert("signature".to_string(), Value::str(signature));
-                    attrs.insert(
-                        "arguments".to_string(),
-                        Value::array(type_names.iter().cloned().map(Value::str).collect()),
-                    );
-                    // This dispatch failure is against a `proto` signature.
-                    attrs.insert("protoguilt".to_string(), Value::TRUE);
-                    err.exception = Some(Box::new(Value::make_instance(
-                        crate::sym!("X::TypeCheck::Argument"),
-                        attrs,
-                    )));
-                    return Err(err);
-                }
-                return Err(e);
+                return Err(self.enhance_binding_error_at_site(
+                    e,
+                    &CallSite::none(),
+                    def.package,
+                    proto_name,
+                    &def.param_defs,
+                    args,
+                ));
             }
         };
         let invocation_id = self.async_state.take_invocation_id();

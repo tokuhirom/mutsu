@@ -5,7 +5,7 @@ use Test;
 # its family's `proto` before anything runs, wherever the proto is declared,
 # and an EVAL'd unit's calls against the routine around it (#24135).
 
-plan 29;
+plan 32;
 
 sub refused($code, $signature, $what) {
     try EVAL $code;
@@ -77,3 +77,13 @@ is EVAL(q[my proto f(Int $x) { * }; my multi f($x) { 'outer' }; { my proto f($x)
 }
 is EVAL(q[my $r = 'a'; my proto f(Int $x) { * }; my multi f($x) { 'default' }; f($r)]), 'default',
     'an untyped argument';
+
+# A sub-signature is bound at run time.
+{
+    my proto g(|c(Int $x)) { * }
+    my multi g(|c($)) { 'default' }
+    is g(1), 'default', 'a proto sub-signature takes the call';
+    throws-like { g('a') }, X::TypeCheck::Binding::Parameter, 'a proto sub-signature refuses it';
+    my $s = 'a';
+    dies-ok { g($s) }, '... and an untyped variable';
+}
