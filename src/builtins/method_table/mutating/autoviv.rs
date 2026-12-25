@@ -286,9 +286,9 @@ pub(crate) fn containerless_type_object(
     // A sigilless binding is stored under its term key; a bare type word
     // (`Hash.ASSIGN-KEY(...)`) is its own spelling and names no binding. A `$`
     // scalar arrives without its sigil, so neither test can mistake it.
-    let sigilless = name.starts_with(crate::term_names::TERM_PREFIX);
-    let bare_type_word = name == type_name && interp.env().get(name).is_none();
-    ((sigilless && !interp.var_has_container(name))
+    let term = name.strip_prefix(crate::term_names::TERM_PREFIX);
+    let bare_type_word = term.unwrap_or(name) == type_name && interp.env().get(name).is_none();
+    ((term.is_some() && !interp.var_has_container(name))
         || bare_type_word
         || interp
             .lexicals
