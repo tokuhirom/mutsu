@@ -309,7 +309,7 @@ impl Interpreter {
             if let ValueView::Sub(data) = candidate.view()
                 && (data.source_line.is_some() || data.source_file.is_some())
             {
-                return (data.source_line, data.source_file.clone());
+                return (data.source_line, data.source_file.map(|file| file.resolve()));
             }
         }
         // A top-level `my token`/`my regex`/`my rule` (or one declared `our`)

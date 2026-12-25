@@ -106,7 +106,7 @@ pub(super) fn list(
             }
         }));
     }
-    Some(interp.reify_seq_body(body).map(|_| target.clone()))
+    Some(interp.pull_seq_body(body).map(|_| target.clone()))
 }
 
 /// `.iterator` builds its final result, an `Iterator`, here.
@@ -115,9 +115,7 @@ pub(super) fn list(
 /// outer pre-check layers may run the guard more than once for one call, so
 /// they pass the receiver through untouched, not even peeking. Building the
 /// final `Iterator` here makes a redundant later layer see a non-`Seq`
-/// receiver and do nothing, and keeps the body's identity, which
-/// `squish_iterator_meta` (a lazy `.squish(:as, :with)` replay) is keyed by
-/// (`roast/S32-list/squish.t`).
+/// receiver and do nothing.
 ///
 /// - a `Seq.new($iterator)` hands out that iterator;
 /// - a plain gather resumes its coroutine per `pull-one` (ADR-11678 §2.4);
@@ -143,12 +141,7 @@ pub(super) fn iterator(
     if let Some(stream) = gather_stream(interp, target, body) {
         return Some(interp.dispatch_iterator_method(stream));
     }
-    if !interp
-        .types
-        .squish_iterator_meta
-        .contains_key(&body.identity())
-        && let Some((prefix, source)) = body.take_map_grep_stream_source()
-    {
+    if let Some((prefix, source)) = body.take_map_grep_stream_source() {
         return Some(Ok(
             crate::runtime::iterator_map_grep_stream::map_grep_stream_iterator(
                 prefix,

@@ -649,8 +649,7 @@ impl Interpreter {
                         ) {
                             Ok(()) => {
                                 let pred = vm
-                                    .last_stack_value()
-                                    .cloned()
+                                    .take_last_stack_value()
                                     .or_else(|| seed_topic.clone())
                                     .or_else(|| {
                                         vm.env().get_sym(crate::symbol::wk::topic()).cloned()

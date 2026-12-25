@@ -67,6 +67,17 @@ impl Generation {
         }
     }
 
+    /// The buffer put back together.
+    // Cost: O(1).
+    fn into_vec(self) -> Vec<Value> {
+        let mut this = std::mem::ManuallyDrop::new(self);
+        let (cap, len) = (this.cap, *this.len.get_mut());
+        // SAFETY: the parts are those of the `Vec` `from_vec` took apart, with
+        // exactly `len` slots initialized. `self` is owned, so no reader is
+        // left, and its `Drop`, which would free them again, does not run.
+        unsafe { Vec::from_raw_parts(*this.ptr.get_mut(), len, cap) }
+    }
+
     /// The initialized prefix as of this call.
     // Cost: O(1).
     fn items(&self) -> &[Value] {
@@ -166,6 +177,16 @@ impl Generations {
         // to, and the `Acquire` load pairs with the `Release` store in
         // `install`, so the generation is fully constructed.
         unsafe { &*ptr }.items()
+    }
+
+    /// The elements, moved out, when the store only ever had one generation;
+    /// `None` (nothing touched) otherwise. The store is empty afterwards.
+    // Cost: O(1).
+    pub(super) fn take_only(&mut self) -> Option<Vec<Value>> {
+        if !self.graveyard.get_mut().is_ok_and(|g| g.is_empty()) {
+            return None;
+        }
+        self.first.take().map(Generation::into_vec)
     }
 
     // Cost: O(1) amortized.
@@ -366,6 +387,20 @@ mod tests {
             }
         });
         assert_eq!(first, &[Value::int(1), Value::int(2), Value::int(3)]);
+    }
+
+    #[test]
+    fn take_only_moves_a_single_generation_out() {
+        let mut generations = Generations::with(vec![Value::int(1), Value::int(2)]);
+        assert_eq!(
+            generations.take_only(),
+            Some(vec![Value::int(1), Value::int(2)])
+        );
+        assert!(generations.live().is_empty());
+        generations.publish(vec![Value::int(3)]);
+        generations.publish(vec![Value::int(4)]);
+        assert_eq!(generations.take_only(), None);
+        assert_eq!(generations.live(), &[Value::int(4)]);
     }
 
     #[test]

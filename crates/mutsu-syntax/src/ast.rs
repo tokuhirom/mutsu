@@ -2866,6 +2866,10 @@ pub enum Stmt {
         is_export: bool,
         /// Tags named by `is export(:TAG)`; `["DEFAULT"]` for a bare `is export`.
         export_tags: Vec<String>,
+        /// The `is` traits a user `trait_mod:<is>` may take, with their
+        /// arguments, as on a `SubDecl`.
+        #[serde(default)]
+        custom_traits: Vec<(String, Option<Expr>)>,
     },
     RuleDecl {
         name: Symbol,
@@ -2881,6 +2885,10 @@ pub enum Stmt {
         is_export: bool,
         /// Tags named by `is export(:TAG)`; `["DEFAULT"]` for a bare `is export`.
         export_tags: Vec<String>,
+        /// The `is` traits a user `trait_mod:<is>` may take, with their
+        /// arguments, as on a `SubDecl`.
+        #[serde(default)]
+        custom_traits: Vec<(String, Option<Expr>)>,
         /// The scope as written (`my rule foo`, `our rule foo`): the RakuAST
         /// boundary shows it, as for a `TokenDecl`.
         #[serde(default)]

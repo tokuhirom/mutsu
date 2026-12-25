@@ -151,6 +151,17 @@ pub(crate) fn unwrap_contained_pair(v: &Value) -> Value {
     }
 }
 
+/// [`unwrap_contained_pair`] of an item the caller owns, which is handed back
+/// as it is when nothing contains it.
+// Cost: O(1).
+pub(crate) fn into_contained_pair(v: Value) -> Value {
+    if matches!(v.view(), ValueView::Scalar(_) | ValueView::ContainerRef(_)) {
+        unwrap_contained_pair(&v)
+    } else {
+        v
+    }
+}
+
 /// A Pair's value as the element of a freshly built Hash: read out of the
 /// Pair's Scalar cell (if it aliases one) and itemized as any Hash element
 /// store does, so the new Hash does not share the source variable's container.

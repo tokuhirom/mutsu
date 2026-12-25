@@ -135,6 +135,12 @@ fn render_param(p: &SigParam, home: SigHome, interp: Option<&dyn SubsetBases>) -
     {
         return crate::value::raku_repr::raku_value(lit);
     }
+    if p.target == ParamTarget::TypeOnly
+        && let Some(name) = p.type_constraint.as_deref()
+        && let Some(value) = interp.and_then(|interp| interp.enum_param(name))
+    {
+        return crate::value::raku_repr::raku_value(&value);
+    }
     let mut out = String::new();
     if !p.is_capture && !p.sigilless && !p.is_invocant {
         out.push_str(if p.double_slurpy {

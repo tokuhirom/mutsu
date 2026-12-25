@@ -187,7 +187,7 @@ impl Interpreter {
                 let mut def = dispatchee_function_def(code, family)?;
                 // Its `where` clauses and defaults run in its declaring unit.
                 if let ValueView::Sub(data) = code.view() {
-                    def.source_file = data.source_file.clone();
+                    def.source_file = data.source_file.map(|file| file.resolve());
                 }
                 Some((family.to_string(), std::sync::Arc::new(def)))
             })
@@ -507,10 +507,10 @@ fn dispatchee_row_key(proto_key: &str, def: &FunctionDef) -> String {
 /// cache carries no body to differ by (two modules that export `multi
 /// f(Int)`, #23099).
 // Cost: O(n), n = AST nodes of the signature and the body.
-pub(super) fn captured_declaration_key(data: &crate::value::SubData) -> (u64, Option<String>) {
+pub(super) fn captured_declaration_key(data: &crate::value::SubData) -> (u64, Option<crate::symbol::Symbol>) {
     (
         crate::ast::function_body_fingerprint(&data.params, &data.param_defs, &data.body),
-        data.source_file.as_deref().map(str::to_string),
+        data.source_file,
     )
 }
 

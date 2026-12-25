@@ -486,7 +486,7 @@ impl Interpreter {
         // built by name with no compiled body behind it, so it answers from
         // its first candidate the way Rakudo does.
         let (line, file) = if data.source_line.is_some() || data.source_file.is_some() {
-            (data.source_line, data.source_file.clone())
+            (data.source_line, data.source_file.map(|file| file.resolve()))
         } else {
             self.routine_decl_location(data.package.as_str(), data.name.as_str())
         };
