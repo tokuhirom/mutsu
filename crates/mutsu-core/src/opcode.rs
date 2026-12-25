@@ -3587,6 +3587,17 @@ pub enum OpCode {
     /// `ip+1 .. body_end` and absorbs a succeed signal, resetting the
     /// `when_matched` flag so an enclosing `given` does not break out of its body.
     SucceedBarrier { body_end: u32 },
+    /// `RECV.protect: { BODY }` with the block's code in place (ADR-15530).
+    /// Stack: `[receiver]`. When the receiver is a plain lock, pops it, runs
+    /// `ip+1 .. body_end` holding the lock, and continues at `end` with the
+    /// block's value on the stack. For anything else it continues at
+    /// `body_end`, where the ordinary method call is compiled; the receiver
+    /// stays on the stack for it when `keep_receiver` is set.
+    ProtectRegion {
+        body_end: u32,
+        end: u32,
+        keep_receiver: bool,
+    },
     /// Drop the `state` variables initialized in `ip+1 .. body_end` from the
     /// state store, so their declarations re-run their initializers.
     ///
@@ -10886,27 +10897,6 @@ impl CompiledCode {
         }
     }
 
-    /// The shared body of the closure declaration at `stmt_pool[idx]`, built
-    /// once per slot. `Stmt::SubDecl`/`Stmt::Block` bodies live in the pool and
-    /// are never mutated through the `SubData` that carries them, so every
-    /// closure created from this slot can share one `Arc` instead of deep-cloning
-    /// the `Vec<Stmt>`. That clone was O(body size) on a path that runs once per
-    /// `.map({...})` CALL: ~5.9us per creation for a 29-statement block.
-    ///
-    /// `extract` yields the body for the two closure-declaring statement kinds;
-    /// any other pool entry (never asked for here) shares an empty body.
-    /// Whether `body` is the shared body of a closure literal of this chunk
-    /// (one [`Self::closure_body_arc`] handed out), i.e. whether a code object
-    /// with that body was written inside this chunk's source.
-    // Cost: O(p), p = `stmt_pool` slots.
-    pub fn owns_closure_body(&self, body: &std::sync::Arc<Vec<Stmt>>) -> bool {
-        self.stmt_pool_bodies.get().is_some_and(|slots| {
-            slots
-                .iter()
-                .any(|slot| slot.get().is_some_and(|b| std::sync::Arc::ptr_eq(b, body)))
-        })
-    }
-
     /// The decoded argument-source descriptor at `constants[idx]`, built once
     /// per slot by `decode` (`None` when the constant is no descriptor).
     // Cost: O(1) after the first call for a slot; O(a) for it, a = arguments.
@@ -10958,6 +10948,15 @@ impl CompiledCode {
         })
     }
 
+    /// The shared body of the closure declaration at `stmt_pool[idx]`, built
+    /// once per slot. `Stmt::SubDecl`/`Stmt::Block` bodies live in the pool and
+    /// are never mutated through the `SubData` that carries them, so every
+    /// closure created from this slot can share one `Arc` instead of deep-cloning
+    /// the `Vec<Stmt>`. That clone was O(body size) on a path that runs once per
+    /// `.map({...})` CALL: ~5.9us per creation for a 29-statement block.
+    ///
+    /// `extract` yields the body for the two closure-declaring statement kinds;
+    /// any other pool entry (never asked for here) shares an empty body.
     pub fn closure_body_arc(&self, idx: usize) -> std::sync::Arc<Vec<Stmt>> {
         let extract = |i: usize| -> std::sync::Arc<Vec<Stmt>> {
             match self.stmt_pool.get(i) {
@@ -15978,6 +15977,28 @@ impl CompiledCode {
         match &mut self.ops[idx] {
             OpCode::SucceedBarrier { body_end } => *body_end = target,
             _ => panic!("patch_succeed_barrier_body_end on non-SucceedBarrier opcode"),
+        }
+    }
+
+    /// Set where the in-place body of the `ProtectRegion` at `idx` ends.
+    // Cost: O(1).
+    pub fn patch_protect_region_body_end(&mut self, idx: usize) {
+        let target = self.ops.len() as u32;
+        let op = self.ops.get_mut(idx);
+        debug_assert!(matches!(op, Some(OpCode::ProtectRegion { .. })));
+        if let Some(OpCode::ProtectRegion { body_end, .. }) = op {
+            *body_end = target;
+        }
+    }
+
+    /// Set where the ordinary call of the `ProtectRegion` at `idx` ends.
+    // Cost: O(1).
+    pub fn patch_protect_region_end(&mut self, idx: usize) {
+        let target = self.ops.len() as u32;
+        let op = self.ops.get_mut(idx);
+        debug_assert!(matches!(op, Some(OpCode::ProtectRegion { .. })));
+        if let Some(OpCode::ProtectRegion { end, .. }) = op {
+            *end = target;
         }
     }
 
