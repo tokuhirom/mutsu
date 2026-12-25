@@ -31,7 +31,7 @@ impl Interpreter {
         let attrs = attributes.as_map();
         let mut rendered = format!("{}{}", " ".repeat(level), class_name.resolve());
         let mut pairs = Vec::new();
-        for name in ["config", "name", "level", "caption", "type", "term"] {
+        for name in ["caption", "config", "level", "name", "term", "type"] {
             let Some(value) = attrs.get(name) else {
                 continue;
             };
@@ -40,7 +40,11 @@ impl Interpreter {
             }
             let value =
                 if value.as_list_items().is_some() || matches!(value.view(), ValueView::Hash(..)) {
-                    crate::builtins::methods_0arg::raku_repr::raku_value(value)
+                    // Rakudo reads it from an attribute, which itemizes it.
+                    format!(
+                        "${}",
+                        crate::builtins::methods_0arg::raku_repr::raku_value(value)
+                    )
                 } else {
                     value.to_string_value()
                 };
@@ -54,14 +58,15 @@ impl Interpreter {
             rendered.push_str(&format!("{{{}}}", pairs.join(", ")));
         }
         let is_table = class_name.as_str() == "Pod::Block::Table";
+        rendered.push('\n');
         if let Some(contents) = attrs.get("contents").and_then(Value::as_list_items) {
             for content in contents {
-                rendered.push('\n');
                 if self.types.is_pod_block_instance(content) {
                     rendered.push_str(&self.pod_gist(content, level + 2));
                 } else {
                     let text = if is_table && content.as_list_items().is_some() {
-                        crate::builtins::methods_0arg::raku_repr::raku_value(content)
+                        let row = crate::builtins::methods_0arg::raku_repr::raku_value(content);
+                        row.strip_prefix('$').map_or(row.clone(), str::to_string)
                     } else {
                         content.to_string_value()
                     };
@@ -73,6 +78,7 @@ impl Interpreter {
                             .collect::<Vec<_>>()
                             .join("\n"),
                     );
+                    rendered.push('\n');
                 }
             }
         }
@@ -365,6 +371,18 @@ impl Interpreter {
             && let Some(src) = attributes.as_map().get(crate::sym!("__mutsu_regex_source"))
         {
             return Some(Ok(src.clone()));
+        }
+        if matches!(method, "raku" | "perl") && self.types.is_method_object_class(class_name.as_str()) {
+            let class = match mixin {
+                Some((_, name)) => name.to_string(),
+                None => self.code_class_name(target),
+            };
+            return Some(Ok(Value::str(Self::method_object_raku(
+                class_name,
+                &class,
+                &attributes,
+                target_id,
+            ))));
         }
         // A declarator block's `gist` is its row (`method_table::runtime_objects`),
         // which answers before this renderer.
@@ -1275,27 +1293,6 @@ impl Interpreter {
             }
         }
 
-        // `Cool`'s numeric methods are `self.Numeric.METHOD` (Rakudo's
-        // `Cool.abs` and kin), so an instance of a `Cool` subclass computes
-        // them through its own `Numeric` (`class C is Cool { method Numeric
-        // {...} }; C.new.abs`, `roast/S32-num/cool-num.t`). A `Real` class
-        // has the role's rows instead (ADR-11276 §9.179).
-        // TODO: compile to bytecode -- a `Cool` row reached through the
-        // instance's MRO walk (`shapeless_row`) with an interpreter twin that
-        // calls the instance's `Numeric`.
-        if let ValueView::Instance { class_name, .. } = target.view()
-            && crate::value::cool_numeric_method(method)
-            && self.has_user_method(class_name.as_str(), "Numeric")
-            && self
-                .types.class_mro(class_name.as_str())
-                .iter()
-                .any(|c| *c == crate::sym!("Cool"))
-            && let Ok(numeric) = self.call_method_with_values(target.clone(), "Numeric", vec![])
-            && numeric != target
-        {
-            return self.call_method_with_values(numeric, method, args);
-        }
-
         // A subclass of a built-in type (`class P is Pair`, `class B is Bag`,
         // `class I is Int`) inherits every method of its base: a method the
         // class does not declare runs on the base value it carries
@@ -2041,21 +2038,6 @@ impl Interpreter {
                     return Err(RuntimeError::new(
                         super::types::arity_message::too_many_positionals(max + 1, max + 1, got + 1),
                     ));
-                }
-                // `Any`'s `invert` (`self.list.invert`) reaches a `Capture` and a
-                // `Version`, which have no row of their own for it.
-                // TODO: compile to bytecode -- give `Any` a real `invert` row
-                // and let `DispatchShape::reaches` open it.
-                match (method, target.view()) {
-                    ("invert", ValueView::Capture { positional, .. }) if args.is_empty() => {
-                        let items = Value::real_array(positional.to_vec());
-                        return self.call_method_with_values(items, method, args);
-                    }
-                    ("invert", ValueView::Version { .. }) if args.is_empty() => {
-                        let items = Value::real_array(vec![target.clone()]);
-                        return self.call_method_with_values(items, method, args);
-                    }
-                    _ => {}
                 }
                 // A subset's type object answers the methods of its base
                 // (`my subset S of R; S.COERCE(..)` reaches `R`'s).

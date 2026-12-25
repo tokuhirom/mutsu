@@ -39,7 +39,9 @@ pub(super) const ATTR_CLASS_ROWS: &str = concat!(
     "Pod::Block::Code\t\t\n",
     "Pod::Block::Comment\t\t\n",
     "Pod::Block::Declarator\t\t\n",
+    "Pod::Block::Input\t\t\n",
     "Pod::Block::Named\t\t\n",
+    "Pod::Block::Output\t\t\n",
     "Pod::Block::Para\t\t\n",
     "Pod::Block::Table\t\t\n",
     "Pod::Config\t\t\n",
@@ -464,7 +466,7 @@ fn build_all() -> rustc_hash::FxHashMap<String, ClassDef> {
     // `config`/`contents` reproduces rakudo's order exactly.
     // A `%`/`@` sigil also keeps the rendered value un-itemized
     // (`config => {}`, not `config => ${}`).
-    /// `(class name, parent names, declared `(attribute, sigil)` pairs)`.
+    /// `(class name, ancestors from the parent on, declared `(attribute, sigil)` pairs)`.
     type PodClassDecl = (
         &'static str,
         &'static [&'static str],
@@ -482,11 +484,20 @@ fn build_all() -> rustc_hash::FxHashMap<String, ClassDef> {
             &["Pod::Block"],
             &[("config", '%'), ("contents", '@')],
         ),
+        (
+            "Pod::Block::Input",
+            &["Pod::Block::Code", "Pod::Block"],
+            &[("config", '%'), ("contents", '@')],
+        ),
+        (
+            "Pod::Block::Output",
+            &["Pod::Block::Code", "Pod::Block"],
+            &[("config", '%'), ("contents", '@')],
+        ),
         // `leading`/`trailing` are `$`-sigil here because that is what the
         // accessors return in rakudo too (`.leading` is the joined text,
-        // not the private `@!leading` buffer), and `contents` likewise
-        // holds the newline-joined doc text the `.WHY` consumers compare
-        // against (roast S26 `is $thing.WHY.contents, "$leading\n$trailing"`).
+        // not the private `@!leading` buffer), and `contents` holds
+        // the newline-joined text as its one element.
         (
             "Pod::Block::Declarator",
             &["Pod::Block"],
@@ -495,7 +506,7 @@ fn build_all() -> rustc_hash::FxHashMap<String, ClassDef> {
                 ("leading", '$'),
                 ("trailing", '$'),
                 ("config", '%'),
-                ("contents", '$'),
+                ("contents", '@'),
             ],
         ),
         (
@@ -551,7 +562,8 @@ fn build_all() -> rustc_hash::FxHashMap<String, ClassDef> {
         classes.insert(
             (*name).to_string(),
             ClassDef {
-                parents: parents.iter().map(|p| (*p).to_string()).collect(),
+                // The rest of `parents` is inherited through the first.
+                parents: parents.iter().take(1).map(|p| (*p).to_string()).collect(),
                 attributes: attrs
                     .iter()
                     .map(|(attr, sigil)| ClassAttributeDef {

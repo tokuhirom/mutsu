@@ -267,6 +267,9 @@ impl Interpreter {
         // One object per declaration, so `Array.^find_method('pick') ===
         // List.^find_method('pick')` and `.WHERE` agree.
         let method = self.make_native_method_object_ex(name, owner, false);
+        if let ValueView::Instance { attributes, .. } = method.view() {
+            attributes.insert(super::methods_code_render::BUILT_IN_METHOD, Value::TRUE);
+        }
         super::methods_classhow_private_methods::stable_method_object(
             method,
             &format!("native:{owner}"),
@@ -461,6 +464,27 @@ impl Interpreter {
         }
     }
 
+    /// The parameters of the dispatcher of the multi method `name` that `owner`
+    /// declares: those of its `proto`, or of the one Rakudo generates, whose
+    /// signature is `(::T  $:: |)`.
+    // Cost: O(p), p = the proto's parameters.
+    fn method_dispatcher_param_defs(&self, owner: Option<&str>, name: &str) -> Vec<ParamDef> {
+        let proto = owner.and_then(|owner| self.types.registry().method_entry_proto(owner, name));
+        if let Some(proto) = proto {
+            return crate::method_signature_shared::effective_method_param_defs(&proto.param_defs, false);
+        }
+        let invocant = ParamDef {
+            type_capture: Some("T".to_string()),
+            type_constraint: None,
+            ..crate::runtime::methods_classhow_lookup::make_invocant_param("")
+        };
+        let capture = ParamDef {
+            slurpy: true,
+            ..super::methods_format::positional_param("_capture")
+        };
+        vec![invocant, capture]
+    }
+
     /// `is_multi_candidate`: this object is one entry of a multi family's
     /// `.candidates` array (real Raku: `.multi` answers `True` there, `False`
     /// on a plain single method and on the dispatcher itself -- see the
@@ -605,17 +629,20 @@ impl Interpreter {
         // `.signature.params[N]` was off by one against the invocant-carrying
         // `Sub`-shaped signature `.^lookup`/`.^find_method` used to return
         // directly (roast S06-signature/introspection.t).
-        let has_explicit_invocant = method_def
-            .param_defs
-            .iter()
-            .any(|pd| pd.is_invocant);
-        let mut full_param_defs = Vec::with_capacity(method_def.param_defs.len() + 1);
+        // A dispatcher's signature is its proto's, never a candidate's.
+        let declared = if is_dispatcher {
+            self.method_dispatcher_param_defs(owner_class, name)
+        } else {
+            method_def.param_defs.to_vec()
+        };
+        let has_explicit_invocant = declared.iter().any(|pd| pd.is_invocant);
+        let mut full_param_defs = Vec::with_capacity(declared.len() + 1);
         if let Some(owner) = owner_class
             && !has_explicit_invocant
         {
             full_param_defs.push(crate::runtime::methods_classhow_lookup::make_invocant_param(owner));
         }
-        full_param_defs.extend(method_def.param_defs.iter().cloned());
+        full_param_defs.extend(declared);
         // Cache the materialized Signature under a stable per-(owner, name,
         // candidate) key when one is available (a real candidate, not the
         // synthetic multi dispatcher -- mirrors the `__mutsu_lookup_
@@ -1301,17 +1328,7 @@ impl crate::runtime::type_state::TypeState {
                 .contains(&key)
                 .then(|| format!("token {name} {{*}}"));
         };
-        let lit = first.body.first().and_then(crate::ast::Stmt::expr_constant)?;
-        if let Some(src) = lit.regex_declared_source() {
-            return Some(src.to_string());
-        }
-        let tree = lit.regex_source_tree()?;
-        let kind = match tree.declaration_kind? {
-            crate::regex_tree::RegexDeclKind::Token => "token",
-            crate::regex_tree::RegexDeclKind::Rule => "rule",
-            crate::regex_tree::RegexDeclKind::Regex => "regex",
-        };
-        Some(format!("{kind} {name} {{ {} }}", tree.to_source().trim()))
+        token_def_source(first, name)
     }
 
     /// A role composed onto a method at declaration (`multi sub
@@ -1343,4 +1360,20 @@ impl crate::runtime::type_state::TypeState {
             None => method_obj,
         }
     }
+}
+
+/// The declaration of the `token`/`rule`/`regex` `def`, spelled `name`.
+// Cost: O(n), n = size of the declaration's source tree.
+pub(super) fn token_def_source(def: &FunctionDef, name: &str) -> Option<String> {
+    let lit = def.body.first().and_then(crate::ast::Stmt::expr_constant)?;
+    if let Some(src) = lit.regex_declared_source() {
+            return Some(src.to_string());
+        }
+        let tree = lit.regex_source_tree()?;
+        let kind = match tree.declaration_kind? {
+            crate::regex_tree::RegexDeclKind::Token => "token",
+            crate::regex_tree::RegexDeclKind::Rule => "rule",
+            crate::regex_tree::RegexDeclKind::Regex => "regex",
+        };
+        Some(format!("{kind} {name} {{ {} }}", tree.to_source().trim()))
 }
