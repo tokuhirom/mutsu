@@ -127,9 +127,12 @@ impl Interpreter {
                 }
                 let slot = arg.varref_slot()?;
                 if slot == u32::MAX {
-                    // A bareword type object: a value, not a variable.
-                    return matches!(value.view(), ValueView::Package(_))
-                        .then_some(LightSigillessBind::Readonly);
+                    // A term for a type object is a value; a captured `$`
+                    // variable may hold one (`my Int $s`).
+                    return matches!(value.view(), ValueView::Package(package)
+                        if crate::runtime::term_names::term_spelling(source).is_some()
+                            || package_names_its_source(package.as_str(), source))
+                    .then_some(LightSigillessBind::Readonly);
                 }
                 if let ValueView::Package(package) = value.view()
                     && package_names_its_source(package.as_str(), source)

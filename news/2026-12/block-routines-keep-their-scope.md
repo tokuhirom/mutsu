@@ -17,3 +17,6 @@
   same name.
 - A block called where it is written (`{ step($n) }()`) hands its variable to
   an `is rw` parameter; the write was lost.
+- An undefined variable that a closure hands to a sub's `\x` parameter can be
+  assigned through it, and `X::Assignment::RO` names the type object an element
+  store into a typed read-only parameter cannot modify.

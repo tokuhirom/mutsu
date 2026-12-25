@@ -4927,6 +4927,16 @@ impl Compiler {
                     .note_declared_constraint_text(&name, tc_idx, true, false);
             } else {
                 self.code.note_declared_local(&name);
+                let below_any = pd.type_constraint.as_deref().is_some_and(|tc| {
+                    !matches!(tc.split(':').next(), Some("Any" | "Mu"))
+                });
+                if below_any
+                    && !pd.traits.iter().any(|t| t == "copy")
+                    && let Some(&slot) = self.local_map.get(name.as_ref() as &str)
+                    && let Some(desc) = self.code.binding_descs.get_mut(slot as usize)
+                {
+                    desc.flags.note_typed_readonly_param();
+                }
             }
         } else {
             self.note_declared_local(&name);

@@ -3639,7 +3639,12 @@ impl Interpreter {
                         args[positional_idx].unwrap_varref().view(),
                     ) {
                         (Some(source_name), ValueView::Package(package)) => {
-                            args[positional_idx].varref_slot() == Some(u32::MAX) || {
+                            // A term of an outer frame; a captured `$` variable
+                            // may hold a type object too (`my Int $s`).
+                            (args[positional_idx].varref_slot() == Some(u32::MAX)
+                                && crate::runtime::term_names::term_spelling(source_name)
+                                    .is_some())
+                                || {
                                 let package_name = package.as_str();
                                 package_name
                                     .strip_prefix(source_name)
