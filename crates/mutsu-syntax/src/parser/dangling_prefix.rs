@@ -1,0 +1,93 @@
+//! A prefix operator with nothing to apply to (`say + ;`, `(-)`, `f(!)`):
+//! rakudo's "Prefix + requires an argument, but no valid term found.". The
+//! operand parsers fail with the list of every kind of term there is, and at
+//! the operator or behind it, so the diagnosis is read off the source around
+//! the failure.
+
+use super::parse_result::PError;
+
+/// Every prefix rakudo names here, a longer one before its own beginning.
+const SYMBOLS: [&str; 12] = [
+    "++", "--", "+^", "~^", "?^", "⚛", "+", "-", "~", "?", "!", "^",
+];
+const WORDS: [&str; 2] = ["so", "not"];
+
+/// The symbolic prefix at the start of `text`, `|` included.
+// Cost: O(1).
+fn symbol_at(text: &str) -> Option<&'static str> {
+    SYMBOLS
+        .iter()
+        .chain(&["|"])
+        .copied()
+        .find(|op| text.starts_with(op))
+}
+
+/// Whether nothing at the start of `text` (after whitespace) can be an operand.
+// Cost: O(w), w = whitespace at the start of `text`.
+fn ends_here(text: &str) -> bool {
+    let text = text.trim_start();
+    text.is_empty() || text.starts_with([';', ')', ']', '}', ','])
+}
+
+/// The error for the prefix without operand that a parse of `source` stopped
+/// at, `at` bytes in: in front of the operator, or behind it. `None` when that
+/// is not what stopped it.
+// Cost: O(w + p), w = the whitespace around, p = operators in a row there.
+pub(super) fn error_at(source: &str, at: usize) -> Option<PError> {
+    let (before, tail) = source.split_at_checked(at)?;
+    let (start, operator) = operator_ahead(source, at + (tail.len() - tail.trim_start().len()))
+        .or_else(|| ends_here(tail).then(|| operator_behind(before)).flatten())?;
+    // `1 ||`, `1 ?? 2 !!`: the end of an infix, which misses its own operand.
+    if super::source_ends_with_term(&source[..start])
+        || super::source_ends_with_infix(&source[..start + operator.len()])
+    {
+        return None;
+    }
+    let after = &source[start + operator.len()..];
+    let space = &after[..after.len() - after.trim_start().len()];
+    Some(PError::fatal_at(
+        format!(
+            "X::Comp::AdHoc: Prefix {operator}{space} requires an argument, but no valid term found.\n\
+             Did you mean {operator}{space} to be an opening bracket for a declarator block?"
+        ),
+        // rakudo reads the whitespace after a word as part of it.
+        if WORDS.contains(&operator) {
+            after.trim_start()
+        } else {
+            after
+        },
+    ))
+}
+
+/// The last of the symbolic prefixes in a row at `at`, with its offset, when no
+/// operand follows it.
+// Cost: O(p), p = operators in the row.
+fn operator_ahead(source: &str, mut at: usize) -> Option<(usize, &'static str)> {
+    loop {
+        let operator = symbol_at(source.get(at..)?)?;
+        let after = &source[at + operator.len()..];
+        if ends_here(after) {
+            return Some((at, operator));
+        }
+        at = source.len() - after.trim_start().len();
+    }
+}
+
+/// The prefix `before` ends with, and its offset.
+// Cost: O(w), w = whitespace at the end of `before`.
+fn operator_behind(before: &str) -> Option<(usize, &'static str)> {
+    let before = before.trim_end();
+    if let Some(operator) = SYMBOLS
+        .iter()
+        .chain(&["|"])
+        .copied()
+        .find(|op| before.ends_with(op))
+    {
+        return Some((before.len() - operator.len(), operator));
+    }
+    WORDS.iter().copied().find_map(|word| {
+        let head = before.strip_suffix(word)?;
+        let glued = head.ends_with(|c: char| c.is_alphanumeric() || "_-'$@%&.:!<«".contains(c));
+        (!glued).then_some((head.len(), word))
+    })
+}

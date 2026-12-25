@@ -3,6 +3,7 @@
 
 use super::scalar::compiler_var;
 use crate::ast::{Expr, Literal};
+use crate::parser::parse_result::PError;
 
 /// The bits of a native `int`: `$?BITS`.
 const BITS: i64 = 64;
@@ -54,4 +55,18 @@ pub(in crate::parser) fn folded(name: &str, at: &str) -> Option<Expr> {
         _ => return None,
     };
     Some(compiler_var(Expr::Literal(literal), &written))
+}
+
+/// `$~nope`: a slang variable names one of the language's own grammars.
+// TODO: `$*LANG.define_slang` ignores its name argument today, so only the
+// built-in slangs exist; a module-defined one needs recording at parse time.
+// Cost: O(1).
+pub(super) fn reject_unknown_slang(slang: &str, input: &str) -> Result<(), PError> {
+    if matches!(slang, "MAIN" | "Quote" | "Regex") {
+        return Ok(());
+    }
+    Err(PError::fatal_at(
+        format!("X::Comp::AdHoc: No grammar is known for slang '{slang}'"),
+        input,
+    ))
 }
