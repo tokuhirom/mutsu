@@ -296,6 +296,12 @@ impl Interpreter {
         {
             return Ok(failure);
         }
+        // A `Seq` operand is its element count, which a `.map` that has not
+        // run yet does not know (`[+] 1, @a.map(...)`).
+        if Interpreter::reduction_op_is_numeric(normalized_op) {
+            self.reify_map_grep_seq(left)?;
+            self.reify_map_grep_seq(right)?;
+        }
         // A reduction or meta-op reaches the pure arithmetic table without
         // passing through the plain infix opcode's strict operand bridge.
         // Values without a Numeric candidate (Pair, Code and Whatever) must fail
@@ -368,6 +374,8 @@ impl Interpreter {
         let value = value.into_deref();
         // A plain gather numifies to its element count (ADR-11678).
         self.reify_gather_seq(&value)?;
+        // A `.map`/`.grep` that has not run yet numifies to its element count too.
+        self.reify_map_grep_seq(&value)?;
         // Slice F (compiled-method redispatch coherence): a user `Numeric`/`Bridge`
         // method run by this internal coercion can mutate a captured-outer caller
         // lexical (`my $c; method Numeric { $c++; ... }`). `call_compiled_method`
@@ -1305,6 +1313,10 @@ impl Interpreter {
             ..
         } = target.view()
         {
+            // A wrapped core routine runs its chain, as a call by name does.
+            if !is_regex && let Some(wrapped) = self.wrapped_core_routine(package, name) {
+                return self.call_sub_value(wrapped, args);
+            }
             // A plain builtin operator on two operands (#15847).
             if !is_regex
                 && let Some(result) = self.try_plain_infix_routine_value(package, name, &args)

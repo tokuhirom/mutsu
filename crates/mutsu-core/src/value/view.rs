@@ -1079,6 +1079,28 @@ impl Value {
         self.0.is_seq()
     }
 
+    /// Whether this is a `Seq`, a `HyperSeq` or a `RaceSeq`, whose elements
+    /// may still have to be pulled. A pure tag probe.
+    // Cost: O(1).
+    #[inline]
+    pub fn holds_seq_body(&self) -> bool {
+        self.0.holds_seq_body()
+    }
+
+    /// The body of a `Seq`, a `HyperSeq` or a `RaceSeq`.
+    // Cost: O(1).
+    pub fn seq_body_of(&self) -> Option<Arc<SeqBody>> {
+        if !self.holds_seq_body() {
+            return None;
+        }
+        match self.view() {
+            ValueView::Seq(body) | ValueView::HyperSeq(body) | ValueView::RaceSeq(body) => {
+                Some(Arc::clone(&body))
+            }
+            _ => None,
+        }
+    }
+
     /// Whether this is a List over a deferred `.map`/`.grep`/`gather` that
     /// still has elements to pull (`$seq.list`): a direct read of its stored
     /// elements misses them. A lazy one never ends and is not reported.

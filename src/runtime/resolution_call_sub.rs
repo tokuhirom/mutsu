@@ -680,6 +680,11 @@ impl Interpreter {
             ..
         } = func.view()
         {
+            // A core routine is wrapped by name: its code object runs the
+            // same chain a call by name does.
+            if !is_regex && let Some(wrapped) = self.wrapped_core_routine(package, name) {
+                return self.call_sub_value(wrapped, args);
+            }
             // A plain builtin operator's routine value (`&[cmp]` handed to
             // `min`/`max`/`sort` as a comparator) runs the operator body
             // directly when nothing overrides it, instead of re-resolving

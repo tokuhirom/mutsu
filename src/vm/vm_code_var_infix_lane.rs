@@ -11,7 +11,8 @@ impl Interpreter {
     /// collecting the arguments into a fresh vector and re-deriving the call
     /// site's argument shape. `None` (stack untouched) for anything else: a
     /// user routine, a routine a CALL-ME role was composed into, a pair
-    /// argument, or an operator a user candidate or `proto` overrides.
+    /// argument, a wrapped operator, or one a user candidate or `proto`
+    /// overrides.
     // Cost: O(1) probes plus the operator body.
     pub(super) fn code_var_local_plain_infix(
         &mut self,
@@ -33,6 +34,7 @@ impl Interpreter {
                 .iter()
                 .any(|v| matches!(v.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
             || self.routine_call_me_view(&target).is_some()
+            || self.wrapped_core_routine(package, name).is_some()
         {
             return None;
         }
