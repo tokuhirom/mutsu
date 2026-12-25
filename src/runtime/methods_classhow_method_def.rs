@@ -47,8 +47,11 @@ impl Interpreter {
         let takes_positional_invocant = !is_method_code;
         // A multi candidate keeps a method's own invocant parameter: its type
         // and smiley (`(::T Mu:U:)` vs `(Mu:D:)`) take part in choosing the
-        // candidate, where a single method has nothing to choose between.
-        let keep_invocant = multi && is_method_code;
+        // candidate, where a single method has nothing to choose between. An
+        // invocant that declares a name (`method ($s: $k)`, `\SELF:`) stays a
+        // parameter too: the binder gives the name the receiver.
+        let keep_invocant = is_method_code
+            && (multi || sub_data.param_defs.iter().any(crate::parser::names_receiver));
         let filtered_param_defs: Vec<ParamDef> = if takes_positional_invocant {
             let mut defs: Vec<ParamDef> = sub_data.param_defs.to_vec();
             // Code with a names-only signature (a one-parameter pointy
@@ -96,21 +99,6 @@ impl Interpreter {
                 .cloned()
                 .collect()
         };
-        // A NAMED invocant other than `self` (`anon method (Mu \SELF:
-        // |) {...}` — OO::Monitors' POPULATE hook) is dropped from the
-        // params like any invocant, but the body refers to it by name,
-        // so prepend a `SELF := self` binding and let the dispatch
-        // recompile the adjusted body on demand.
-        let named_invocant: Option<String> = (!takes_positional_invocant && !keep_invocant)
-            .then(|| {
-                sub_data
-                    .param_defs
-                    .iter()
-                    .find(|pd| pd.is_invocant)
-                    .map(|pd| pd.name.trim_start_matches(['$', '\\']).to_string())
-                    .filter(|n| !n.is_empty() && n != "self")
-            })
-            .flatten();
         // A `sub` (not a method) refers to the `self` of the scope that
         // created it, never to the receiver it is later installed on:
         // PDF::COS::Tie's `my &accessor = sub (\obj) is rw {
@@ -123,8 +111,8 @@ impl Interpreter {
             .then(|| sub_data.fixtures.as_ref().and_then(|f| f.invocant.clone()))
             .flatten()
             .filter(|_| !sub_data.body.is_empty());
-        let (method_body, method_compiled) = match (named_invocant, lexical_self) {
-            (None, Some(outer_self)) => {
+        let (method_body, method_compiled) = match lexical_self {
+            Some(outer_self) => {
                 let mut body = vec![crate::ast::Stmt::VarDecl { marks: Default::default(),
                     anonymous: false,
                     name: "self".to_string(),
@@ -144,32 +132,7 @@ impl Interpreter {
                 body.extend(sub_data.body.iter().cloned());
                 (std::sync::Arc::new(body), None)
             }
-            (Some(inv_name), _) => {
-                let mut body = vec![
-                    crate::ast::Stmt::VarDecl { marks: crate::ast::var_marks::VarMarks {
-                            term: crate::ast::var_marks::TermMark::Readonly,
-                            ..Default::default()
-                        },
-                        anonymous: false,
-                        name: inv_name.clone(),
-                        expr: crate::ast::Expr::BareWord("self".to_string()),
-                        type_constraint: None,
-                        is_state: false,
-                        is_our: false,
-                        is_dynamic: false,
-                        is_export: false,
-                        export_tags: Vec::new(),
-                        custom_traits: Vec::new(),
-                        has_initializer: false,
-                        constant: None,
-                        bind: None,
-                        where_constraint: None,
-                    },
-                ];
-                body.extend(sub_data.body.iter().cloned());
-                (std::sync::Arc::new(body), None)
-            }
-            (None, None) => (sub_data.body.clone(), sub_data.compiled_code.clone()),
+            None => (sub_data.body.clone(), sub_data.compiled_code.clone()),
         };
         // A Sub built from a DECLARED routine (`my method m() {...}`,
         // `my sub a() {...}`, `&foo` -- anything read back through

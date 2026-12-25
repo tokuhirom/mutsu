@@ -268,6 +268,17 @@ impl Interpreter {
         }
         let class_name = raw_invocant_class_name(target);
         // A probe: as in `method_returns_raw_invocant`.
+        if method.starts_with('!') {
+            return self
+                .resolve_private_method_for_vm_sym(
+                    Symbol::intern(&class_name),
+                    Symbol::intern(method),
+                    method_args,
+                )
+                .ok()
+                .flatten()
+                .is_some_and(|(_, def)| method_def_has_raw_invocant(&def));
+        }
         self.resolve_method(&class_name, method, method_args, target)
             .ok()
             .flatten()
