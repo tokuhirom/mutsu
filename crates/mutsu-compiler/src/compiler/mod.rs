@@ -1740,6 +1740,9 @@ pub struct Compiler {
     /// that a container it may be is not seen (`Compiler::note_value_only`);
     /// 0 when there is none. Compared, never dereferenced.
     value_only_expr: usize,
+    /// The address of the arguments of the `flat` call in `$x = flat($x, 4)`,
+    /// 0 for none: it reads the value of each ([`Self::note_copied_list`]).
+    flat_into_own_argument: usize,
     /// One-shot, read with [`Self::next_scope_decl_transparent`]: that scope
     /// is a source block all the same, which `OUTER::` counts (the last
     /// `{ ... }` of a block or an `EVAL`).
@@ -2777,6 +2780,7 @@ impl Compiler {
             next_scope_decl_transparent: false,
             in_protect_fallback: false,
             value_only_expr: 0,
+            flat_into_own_argument: 0,
             next_scope_is_source_block: false,
             promoted_expr_decl_names: HashSet::new(),
             decl_initializer_aggregates: Vec::new(),
