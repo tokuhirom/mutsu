@@ -19,3 +19,5 @@
 - A debug build stopped with an internal error at `our &alias = &routine` in a
   module read from the precompilation cache, when `routine` calls another
   routine of that module (Math::Trig).
+- `&[=~=]` and `infix:<=~=>(...)` compare again. The routine was taken for an
+  assignment form of `=~` (Iter::Able).
