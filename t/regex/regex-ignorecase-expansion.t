@@ -3,7 +3,7 @@ use Test;
 # Under `:i` the subject keeps its own characters: only the comparison of a
 # literal folds case (#24151).
 
-plan 23;
+plan 25;
 
 ok  "ß" ~~ /:i ^ \w $/,   'a character that folds to two is still one \w';
 ok  "ß" ~~ /:i ^ . $/,    '... and one .';
@@ -28,6 +28,12 @@ ok  "Σ" ~~ /:i <[ς]>/,    'a class entry stands for its cases';
 {
     my $v = "ss";
     ok "aß" ~~ /:i a$v/,  'an interpolated string';
+}
+{
+    my $v = "fi";
+    ok "ﬁ" ~~ /:i ^ "$v" $/, 'a string in double quotes';
+    my $w = "ﬁ";
+    ok "fi" ~~ /:i ^ "$w"/,  '... that expands';
 }
 {
     my $w = "ß";

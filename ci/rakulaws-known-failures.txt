@@ -97,8 +97,6 @@ both	S03-feeds/double	and a second feed with ==>> adds to it
 both	S03-feeds/double	f(<== LIST) is f with the elements as its arguments
 #23535	S03-junctions/calls	junctions in named arguments: every combination once, of a sub, a multi and a method
 #23505	S03-metaops/hyper-calls	prefix and postfix operators go down to the numbers too
-#23505	S03-metaops/infix	the sub of op= assigns op(a, b) to a and returns it
-#23505	S03-metaops/infix	x= and ** = as subs
 #23505	S03-metaops/reduce-edges	[\X~] and [\Z~] give what the first one, two and three lists come to; one list is joined by itself
 both	S03-operators/assign-forms	an assignment to ($a, *) gives back every value
 #23516	S03-operators/assign-forms	x .= method puts the result of the method back in x
@@ -214,18 +212,12 @@ both	S05-metasyntax/angle-calls	<~~0> is the pattern of the first group again
 both	S05-metasyntax/angle-calls	behind a space the rest is a pattern, and the sub gets it as a Regex
 both	S05-metasyntax/angle-calls	the same with quantifiers: <*ab+c>, and with a quoted piece: <*"ab"+c>
 both	S05-metasyntax/cases	angle-brackets.t: <!!!> dies as <...> does
-#23498	S05-metasyntax/charset	white space and comments in a class are nothing
 both	S05-metasyntax/class-lookahead	a look at a sum, a difference or an empty class holds where the class does, and takes nothing
-#23498	S05-metasyntax/lookaround	<at(n)> matches at n
 both	S05-metasyntax/patterns	an anchor in <?after > or <?before > holds where the anchor does
 both	S05-modifier/cases	:let keeps its value after a match and gives it back after none
 both	S05-modifier/cases	a group with :!ratchet gives nothing back once it is left
 #23498	S05-modifier/cases	m:ex:i finds every way, with its captures, twice
 both	S05-modifier/combined	and gives the old one back when it does not
-#23498	S05-modifier/letters	a bar through a letter is no mark
-#23498	S05-modifier/letters	a code that joins the one before it is passed over too
-both	S05-modifier/letters	and in double quotes
-#23498	S05-modifier/letters	under :i a letter in a class is itself in any case, and no part of what it folds to
 both	S05-modifier/our-and-pos	s:global:pos replaces the matches that follow on one another, from the position on
 both	S05-substitution/cases	s:i(1) is a constant and allowed
 both	S05-syntactic-categories/slang	augment slang Regex adds a backslash sequence, which then matches its pattern
@@ -361,8 +353,6 @@ both	S13-overloading/one-engine	there is one body: its state variable counts the
 both	S14-roles/one-engine	what stands behind ;; in the parameters of a role is no part of its type
 both	S14-roles/parameterized	a role that names itself with its parameter
 #23529	S14-traits/traits	a trait that wraps a routine changes every call
-#23512	S15-literals/numbers	a vulgar fraction after a whole number is added to it
-#23512	S15-literals/numbers	it cannot be used as a digit, not even beside another
 both	S15-nfg/graphemes	and with a combining mark between the two
 both	S15-nfg/graphemes	emoji, flags, conjuncts, Hangul and prepended marks break as UAX #29 says
 both	S15-nfg/graphemes	every pair of classes breaks, or does not, as UAX #29 says
@@ -450,7 +440,6 @@ both	S32-io/chdir-indir	indir with any checks runs its block there and gives its
 both	S32-io/child-secure	a child that is there or could be made is the path, cleaned
 both	S32-io/io-path	a basename with nothing to count stays as it is
 both	S32-io/io-path	succ and pred change the basename only
-#23514	S32-io/io-path-win	absolute is rel2abs from the path's own CWD or the base given, relative is abs2rel of it
 both	S32-io/io-path-win	succ and pred change the basename only
 both	S32-io/io-spec-unix	abs2rel of a path from itself is "."
 #23513	S32-io/open-modes	chomp, nl-in, nl-out and encoding given to open are what the handle says, whatever it was made with
