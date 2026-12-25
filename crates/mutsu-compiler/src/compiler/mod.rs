@@ -3706,6 +3706,15 @@ impl Compiler {
         self.local_map.insert("_".to_string(), slot);
     }
 
+    /// Tell the chunk that whoever reads the Pair it ends with copies the
+    /// Pair's value: no Pair takes its value's container. Only for a body
+    /// whose one Pair is that one
+    /// ([`for_topic_alias::copied_pair_topic_unobservable`]).
+    // Cost: O(1).
+    pub fn seed_copied_pairs(&mut self) {
+        self.suppress_pair_capture = true;
+    }
+
     /// Tell the chunk it is the body of an inline map/grep callback with these
     /// parameters. `topic_is_element`: `$_` is the element itself (the implicit
     /// topic, a `WhateverCode`'s `*`), not a readonly parameter.

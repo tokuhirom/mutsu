@@ -44,6 +44,53 @@ pub fn topic_alias_unobservable(body: &[Stmt]) -> bool {
         element_stores: false,
         calls_for: None,
         named_args: Vec::new(),
+        copied_pair: std::ptr::null(),
+    };
+    for stmt in body {
+        scan.visit_stmt(stmt);
+        if !scan.ok {
+            return false;
+        }
+    }
+    true
+}
+
+/// Whether `body`, a `.map` callback that ends in a Pair (`{ $_[0] => $_ }`)
+/// whose value the reader copies and which it then drops
+/// (`MapGrepPlanSlot::pair_values_copied`), cannot observe whether its implicit
+/// topic is the element's container or a copy of its value: the allow-list
+/// above, plus that Pair and reads of the topic's own elements (`$_[0]`). An
+/// element read writes nothing; an `AT-POS` of a user class that changes the
+/// source is one of the accepted limits above.
+// Cost: O(n), n = AST nodes of the body.
+pub fn copied_pair_topic_unobservable(body: &[Stmt]) -> bool {
+    let Some(tail) = crate::ast::last_value_stmt_index(body, crate::ast::TailSkip::Markers) else {
+        return false;
+    };
+    let Stmt::Expr(value) = &body[tail] else {
+        return false;
+    };
+    // The parser marks a Pair in a block's value position (`PositionalPair`).
+    let pair = match value {
+        Expr::PositionalPair(inner) => &**inner,
+        other => other,
+    };
+    if !matches!(
+        pair,
+        Expr::Binary {
+            op: TokenKind::FatArrow,
+            ..
+        }
+    ) {
+        return false;
+    }
+    let mut scan = AliasScan {
+        ok: true,
+        index_target: std::ptr::null(),
+        element_stores: false,
+        calls_for: None,
+        named_args: Vec::new(),
+        copied_pair: pair,
     };
     for stmt in body {
         scan.visit_stmt(stmt);
@@ -96,6 +143,7 @@ pub fn param_alias_unobservable(body: &[Stmt], param: &str) -> bool {
         element_stores: true,
         calls_for: Some(param),
         named_args: Vec::new(),
+        copied_pair: std::ptr::null(),
     };
     let mut writes = ParamWrites {
         param,
@@ -220,6 +268,10 @@ struct AliasScan<'p> {
     /// The `key => value` call arguments `admit_call_args` admitted, by
     /// address.
     named_args: Vec<*const Expr>,
+    /// The Pair the body ends with, where whoever reads it copies its value
+    /// ([`copied_pair_topic_unobservable`]), by address; null otherwise. Such
+    /// a body may also read the topic's elements, `$_[0]`.
+    copied_pair: *const Expr,
 }
 
 /// A method or routine name a call on the loop's parameter, or with it in
@@ -468,6 +520,16 @@ impl<'ast> Visit<'ast> for AliasScan<'_> {
                 ..
             } if self.named_args.contains(&(expr as *const Expr)) => true,
             Expr::BareWord(_) => std::ptr::eq(expr, self.index_target),
+            expr if !self.copied_pair.is_null() && std::ptr::eq(expr, self.copied_pair) => true,
+            Expr::PositionalPair(inner) if !self.copied_pair.is_null() => {
+                std::ptr::eq(&**inner, self.copied_pair)
+            }
+            // `$_[0]`: reads an element of the topic's value.
+            Expr::Index {
+                target,
+                is_positional: true,
+                ..
+            } if !self.copied_pair.is_null() => matches!(&**target, Expr::Var(n) if n == "_"),
             Expr::Binary { op, .. } => safe_binary(op),
             Expr::Unary { op, expr, .. } => {
                 safe_unary(op)
@@ -512,6 +574,20 @@ mod tests {
 
     fn unobservable(src: &str) -> bool {
         topic_alias_unobservable(&body_of(src))
+    }
+
+    #[test]
+    fn a_copied_tail_pair_hides_the_topic() {
+        let copied = |src: &str| copied_pair_topic_unobservable(&body_of(src));
+        assert!(copied("for @a { $_[0] => $_ }"));
+        assert!(copied("for @a { my $k = $_ ~ 'x'; $k => $_[1] }"));
+        // Not the Pair the reader gets.
+        assert!(!copied("for @a { $_[0] }"));
+        assert!(!copied("for @a { my $p = (a => $_); b => $_ }"));
+        assert!(!copied("for @a { a => (b => $_) }"));
+        assert!(!copied("for @a { $_++; a => $_ }"));
+        assert!(!copied("for @a { f($_) => $_ }"));
+        assert!(!unobservable("for @a { $_[0] => $_ }"));
     }
 
     #[test]

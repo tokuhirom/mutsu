@@ -337,7 +337,7 @@ impl Interpreter {
         };
         // Upvalue snapshot (single-store Slice E); see `capture_closure_env`.
         let mut env = params_name_nothing
-            .then(|| self.capture_upvalue_only_env(code, compiled_code))
+            .then(|| self.capture_upvalue_only_env(code, compiled_code, &upvalues))
             .flatten()
             .unwrap_or_else(|| {
                 let mut env = self.capture_closure_env(code, compiled_code);
@@ -385,39 +385,53 @@ impl Interpreter {
     /// The captured env of a body that can observe nothing of it but its
     /// upvalues' bindings and the topic
     /// ([`CompiledCode::upvalue_only_closure`], #23858): those bindings alone,
-    /// each variable from the creating frame's own slot, as
-    /// [`Self::capture_closure_env`] would record them. `None` when the body is
-    /// not of that kind, or a captured variable has no slot in this frame: the
+    /// each variable as `upvalues` froze it, else from the creating frame's own
+    /// slot. `None` when the body is not of that kind, or a captured variable
+    /// is not frozen and has no slot in this frame: the
     /// ordinary capture then decides which enclosing scope binds it.
     // Cost: O(c), c = captured names.
     fn capture_upvalue_only_env(
         &self,
         code: &CompiledCode,
         compiled_code: &Option<std::sync::Arc<CompiledCode>>,
+        upvalues: &[Option<Value>],
     ) -> Option<crate::env::Env> {
         let cc = compiled_code
             .as_ref()
             .filter(|cc| cc.upvalue_only_closure())?;
-        let mut env = crate::env::Env::new();
         let topic = crate::symbol::wk::topic();
+        let mut bindings = crate::env::SymMap::with_capacity_and_hasher(
+            cc.free_var_syms.len(),
+            Default::default(),
+        );
         if cc.reads_outer_topic() {
             // `share_topic_with_closure` has just put it in a cell.
             let cell = self.env().get_sym(topic).filter(|v| v.is_container_ref())?;
-            env.insert_sym(topic, cell.clone());
+            bindings.insert(topic, cell.clone());
         }
         for (i, sym) in cc.free_var_syms.iter().enumerate() {
             if *sym == topic {
                 continue;
             }
-            let slot = self.resolve_capture_slot(
-                code,
-                &cc.free_var_parent_slots,
-                &cc.captures_own_declaration,
-                i,
-                *sym,
-            )?;
-            env.insert_sym(*sym, self.locals.get(slot)?.clone());
+            // What the upvalue array froze is what the body reads.
+            let frozen = cc
+                .upvalue_syms
+                .iter()
+                .position(|s| s == sym)
+                .and_then(|j| upvalues.get(j)?.as_ref());
+            let value = match frozen {
+                Some(value) => value,
+                None => self.locals.get(self.resolve_capture_slot(
+                    code,
+                    &cc.free_var_parent_slots,
+                    &cc.captures_own_declaration,
+                    i,
+                    *sym,
+                )?)?,
+            };
+            bindings.insert(*sym, value.clone());
         }
+        let mut env = crate::env::Env::capture_of(bindings);
         self.inject_mainline_lexical_captures(cc, &mut env);
         if self.env().runs_in_activation_frame() {
             env.mark_activation_capture();
