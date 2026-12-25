@@ -190,6 +190,7 @@ pub fn parse_anon_sub_rest(
     let (r, _) = ws(r)?;
     let at = r;
     let (r, mut traits) = crate::parser::stmt::parse_sub_traits_pub(at)?;
+    crate::parser::stmt::decl::warn_repeated_routine(&traits.source_traits, at);
     let declaring = match declarator {
         crate::ast::RoutineDeclarator::Method => "method",
         crate::ast::RoutineDeclarator::Submethod => "submethod",

@@ -29,6 +29,8 @@ impl Interpreter {
         } else {
             v
         };
+        // `"$channel.list()"`, also inside a list.
+        self.pull_lists_for_str(&v)?;
         if v.is_seq_value()
             && let ValueView::Seq(body) = v.view()
             && body.needs_touch()

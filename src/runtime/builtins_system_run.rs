@@ -261,7 +261,21 @@ impl Interpreter {
                     && let Some(mut stdin) = child.stdin.take()
                 {
                     use std::io::Write;
-                    let _ = stdin.write_all(content);
+                    // More than any pipe is sure to hold: the child may have to
+                    // be read before it takes the rest.
+                    if content.len() > 4096 {
+                        let content = content.clone();
+                        std::thread::Builder::new()
+                            .name("mutsu-stdin".to_string())
+                            .spawn(move || {
+                                let _ = stdin.write_all(&content);
+                            })
+                            .map_err(|e| {
+                                RuntimeError::new(format!("Failed to write a process's input: {e}"))
+                            })?;
+                    } else {
+                        let _ = stdin.write_all(content);
+                    }
                 }
 
                 let needs_live =
@@ -319,19 +333,15 @@ impl Interpreter {
                     return Ok(proc);
                 }
 
-                let captured_out = if let Some(reader) = merged_output_reader.as_mut() {
-                    Some(super::exit_aware_read::slurp_pipe(reader)?)
-                } else if opts.capture_out {
-                    child.stdout.take().map(super::exit_aware_read::slurp_pipe).transpose()?
+                let wants_err =
+                    opts.capture_err || (merge_to_capture && merged_output_reader.is_none());
+                let stderr = if wants_err { child.stderr.take() } else { None };
+                let (captured_out, captured_err) = if let Some(reader) = merged_output_reader.as_mut() {
+                    super::exit_aware_read::slurp_pipes(Some(reader), stderr)?
                 } else {
-                    None
+                    let stdout = if opts.capture_out { child.stdout.take() } else { None };
+                    super::exit_aware_read::slurp_pipes(stdout, stderr)?
                 };
-                let captured_err =
-                    if opts.capture_err || (merge_to_capture && merged_output_reader.is_none()) {
-                        child.stderr.take().map(super::exit_aware_read::slurp_pipe).transpose()?
-                    } else {
-                        None
-                    };
                 let (captured_err, captured_out) =
                     if merge_to_capture && merged_output_reader.is_none() {
                         (
@@ -402,16 +412,11 @@ impl Interpreter {
                         }
                         if let Ok(mut child) = retry.spawn() {
                             let pid = child.id() as i64;
-                            let captured_out = if opts.capture_out {
-                                child.stdout.take().map(super::exit_aware_read::slurp_pipe).transpose()?
-                            } else {
-                                None
-                            };
-                            let captured_err = if opts.capture_err {
-                                child.stderr.take().map(super::exit_aware_read::slurp_pipe).transpose()?
-                            } else {
-                                None
-                            };
+                            // Both are pipes only when they are captured.
+                            let (captured_out, captured_err) = super::exit_aware_read::slurp_pipes(
+                                child.stdout.take(),
+                                child.stderr.take(),
+                            )?;
                             return match super::builtins_system_proc_wait::wait_child(&mut child)? {
                                 Ok(status) => {
                                     let (exitcode, signal) =

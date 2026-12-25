@@ -54,7 +54,10 @@ pub(crate) fn build_iterator_instance(target: &Value) -> Value {
     // is pulled through its `.succ`-stepping LazyList, so `(1..*).iterator` and
     // `("a"..*).iterator` are O(1) to build and never hit a reification cap
     // (#10782).
-    let pull_source = if lazy {
+    // A list pulled from a channel, a supply or a handle waits for its values,
+    // so it is no more read here than a lazy one, though `.is-lazy` is False.
+    let on_demand = lazy || matches!(target.view(), ValueView::LazyList(ll) if ll.is_cat_pull());
+    let pull_source = if on_demand {
         match target.view() {
             ValueView::LazyList(_) => Some(target.clone()),
             _ => crate::runtime::unbounded_range::lazy_list(target)
@@ -101,7 +104,7 @@ pub(crate) fn build_iterator_instance(target: &Value) -> Value {
     let mut attrs = HashMap::new();
     attrs.insert("items".to_string(), Value::array(items));
     attrs.insert("index".to_string(), Value::int(0));
-    if lazy {
+    if on_demand {
         // The iterator's own `is-lazy` (which a `Seq` built from it reports)
         // asks its source: a gather is pulled on demand here but is not
         // `is-lazy` in Rakudo (Grammar::Extractor's `gather`-backed

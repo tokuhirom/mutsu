@@ -49,6 +49,22 @@ impl Drop for KeepSpellings {
     }
 }
 
+/// Whether `stmt` is a `;` that ends no statement ([`Spelling::EmptyStatement`]).
+// Cost: O(w), w = spellings around the expression.
+pub fn is_empty_statement(stmt: &super::Stmt) -> bool {
+    let super::Stmt::Expr(expr) = stmt else {
+        return false;
+    };
+    let mut expr = expr;
+    while let Expr::Spelled(spelled) = expr {
+        if matches!(spelled.spelling, Spelling::EmptyStatement) {
+            return true;
+        }
+        expr = &spelled.expr;
+    }
+    false
+}
+
 /// How a term was written, when that is not recoverable from its value.
 #[derive(Debug, Clone, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Spelling {
@@ -122,6 +138,9 @@ pub enum Spelling {
     /// A `;` that terminates no statement (`1;; 2`): rakudo's
     /// `Statement::Empty`, which the statement list otherwise drops.
     EmptyStatement,
+    /// `$(;)`, `@(;;)`: the parentheses of a contextualizer that hold this many
+    /// empty statements and no other, executed as `$()`.
+    OnlyEmptyStatements(u32),
     /// `a ^... b`, `a ^…^ b`: a left-exclusive sequence, which rakudo keeps as
     /// one list infix with the written spelling. The parser evaluates it as
     /// the plain sequence followed by `.skip(1)`.

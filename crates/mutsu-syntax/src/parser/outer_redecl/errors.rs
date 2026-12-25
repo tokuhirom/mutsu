@@ -29,6 +29,10 @@ pub fn scope_diagnostic_error(diag: ScopeDiagnostic) -> ParseFailure {
             let message = format!("Redeclaration of symbol '{symbol}'.");
             build_redeclaration_error(&symbol, "symbol", message, line)
         }
+        ScopeDiagnostic::RedeclaredMethod(name, line) => {
+            let message = format!("Redeclaration of method '{name}'.");
+            build_redeclaration_error(&name, "method", message, line)
+        }
         ScopeDiagnostic::RedeclaredRoutine(name, line) => {
             let message =
                 format!("Redeclaration of routine '{name}'. Did you mean to declare a multi-sub?");

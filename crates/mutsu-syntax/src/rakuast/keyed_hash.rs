@@ -53,7 +53,7 @@ pub(super) fn split<'a>(
     type_constraint: Option<&'a str>,
     marks: &VarMarks,
 ) -> Option<(Option<&'a str>, &'a str)> {
-    if !name.starts_with('%') {
+    if !name.starts_with('%') || marks.type_from_trait {
         return None;
     }
     let (value, key) = crate::ast::keyed_hash::split(type_constraint?)?;

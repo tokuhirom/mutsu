@@ -65,7 +65,7 @@ impl Interpreter {
                 }
             }
             let coerced = if let Some(type_name) = plan.attr_is_types.get(key.as_str()) {
-                match self.coerce_value_to_is_type(type_name, attr.sigil, value.clone()) {
+                match self.coerce_value_to_is_type(type_name, attr.sigil, value.clone(), true) {
                     Ok(v) => v,
                     Err(_) => continue,
                 }
@@ -171,7 +171,7 @@ impl Interpreter {
             .then(|| self.types.attribute_is_type_in_mro(class_key, key))
             .flatten();
         let coerced = if let Some(type_name) = is_type {
-            self.coerce_value_to_is_type(&type_name, sigil, value)?
+            self.coerce_value_to_is_type(&type_name, sigil, value, true)?
         } else {
             let value = self.attr_assignment_source(class_key, key, sigil, value)?;
             let coerced =

@@ -3,31 +3,81 @@
 //! elements one by one, so `1, 2 and 3, 4` reaches it as `1`, `2 and 3` and `4`.
 
 use crate::ast::{BinaryForm, Expr};
+use crate::parser::stmt::simple::{
+    PREC_WORD_AND, PREC_WORD_OR, is_user_defined_infix, lookup_custom_infix_precedence,
+};
 use crate::token_kind::TokenKind;
 
-/// One loose infix: its operator, form and whether `!` negates it.
-type LooseInfix = (TokenKind, BinaryForm, bool);
+/// One loose infix, with its level and associativity.
+struct LooseInfix {
+    operator: Operator,
+    /// `!` negates it.
+    negated: bool,
+    level: i32,
+    assoc: Assoc,
+}
 
-/// Whether `expr` applies a word logical written without parentheses (which
-/// stay an `Expr::Grouped`). A tight `^^` shares its operator with `xor`, and
-/// is told from it by the form.
+enum Operator {
+    /// The compiler's own.
+    Core(TokenKind, BinaryForm),
+    /// A declared routine (`sub infix:<andthen>`), by its name.
+    Declared(String),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Assoc {
+    Left,
+    Right,
+    /// One call takes the whole run of operands.
+    List,
+}
+
+/// The infix application `expr` is, without the `!` that negates it.
 // Cost: O(1).
-fn is_loose(expr: &Expr) -> bool {
-    let applied = match expr {
+fn applied(expr: &Expr) -> &Expr {
+    match expr {
         Expr::Unary {
             op: TokenKind::Bang,
             expr,
             word: false,
-        } => expr.as_ref(),
+        } => expr,
         expr => expr,
-    };
-    match applied {
+    }
+}
+
+/// Whether `expr` applies a word logical, or an operator declared at their
+/// level, written without parentheses (which stay an `Expr::Grouped`). A tight
+/// `^^` shares its operator with `xor`, and is told from it by the form.
+// Cost: O(1) unless `expr` applies a declared operator; then O(s), s =
+// enclosing parser scopes.
+fn is_loose(expr: &Expr) -> bool {
+    match applied(expr) {
         Expr::Binary { op, form, .. } => match op {
             TokenKind::XorXor => *form == BinaryForm::LooseXor,
             op => is_and_level(op) || matches!(op, TokenKind::OrWord | TokenKind::OrElse),
         },
+        Expr::InfixFunc {
+            name,
+            modifier: None,
+            ..
+        } => declared_level(name).is_some(),
         _ => false,
     }
+}
+
+/// The level of the declared infix `name` when it is one of the word logicals'.
+// Cost: O(s), s = enclosing parser scopes.
+fn declared_level(name: &str) -> Option<i32> {
+    if !is_user_defined_infix(name) {
+        return None;
+    }
+    lookup_custom_infix_precedence(name)
+        .or(match name {
+            "andthen" | "notandthen" => Some(PREC_WORD_AND),
+            "orelse" => Some(PREC_WORD_OR),
+            _ => None,
+        })
+        .filter(|level| *level <= PREC_WORD_AND)
 }
 
 // Cost: O(1).
@@ -67,20 +117,52 @@ impl LooseChain {
                     operand.push(expr);
                     continue;
                 }
-                let (negated, binary) = match expr {
+                let (negated, application) = match expr {
                     Expr::Unary { expr, .. } => (true, *expr),
-                    binary => (false, binary),
+                    application => (false, application),
                 };
-                if let Expr::Binary {
-                    left,
-                    op,
-                    right,
-                    form,
-                } = binary
-                {
-                    pending.push(Ok(*right));
-                    pending.push(Err((op, form, negated)));
-                    pending.push(Ok(*left));
+                match application {
+                    Expr::Binary {
+                        left,
+                        op,
+                        right,
+                        form,
+                    } => {
+                        let level = if is_and_level(&op) {
+                            PREC_WORD_AND
+                        } else {
+                            PREC_WORD_OR
+                        };
+                        pending.push(Ok(*right));
+                        pending.push(Err(LooseInfix {
+                            operator: Operator::Core(op, form),
+                            negated,
+                            level,
+                            assoc: Assoc::Left,
+                        }));
+                        pending.push(Ok(*left));
+                    }
+                    Expr::InfixFunc {
+                        name, left, right, ..
+                    } => {
+                        let level = declared_level(&name).unwrap_or(PREC_WORD_AND);
+                        let assoc = match super::custom_infix::declared_assoc(&name).as_str() {
+                            "right" => Assoc::Right,
+                            "list" => Assoc::List,
+                            _ => Assoc::Left,
+                        };
+                        for right in right.into_iter().rev() {
+                            pending.push(Ok(right));
+                            pending.push(Err(LooseInfix {
+                                operator: Operator::Declared(name.clone()),
+                                negated,
+                                level,
+                                assoc,
+                            }));
+                        }
+                        pending.push(Ok(*left));
+                    }
+                    other => operand.push(other),
                 }
             }
         }
@@ -88,8 +170,7 @@ impl LooseChain {
         Self { operands, infixes }
     }
 
-    /// The chain with its precedence restored: the `and` level is tighter than
-    /// the `or` level, and both are left-associative.
+    /// The chain with its precedence restored.
     // Cost: O(n), n = operands, apart from `finish`.
     fn build(self, finish: impl Fn(Vec<Expr>) -> Expr) -> Option<Expr> {
         let mut operands = self.operands.into_iter().map(|mut operand| {
@@ -99,39 +180,67 @@ impl LooseChain {
                 finish(operand)
             }
         });
-        let mut current = operands.next()?;
-        // The `or`-level application whose right operand is being read.
-        let mut outer: Option<(Expr, LooseInfix)> = None;
+        let mut done = vec![operands.next()?];
+        // The infixes whose right operand is being read, the loosest first.
+        let mut open: Vec<LooseInfix> = Vec::new();
         for (infix, operand) in self.infixes.into_iter().zip(operands) {
-            if is_and_level(&infix.0) {
-                current = apply(current, infix, operand);
-                continue;
+            while open.last().is_some_and(|last| {
+                last.level > infix.level
+                    || (last.level == infix.level && infix.assoc != Assoc::Right)
+            }) {
+                close_last(&mut open, &mut done);
             }
-            let left = match outer.take() {
-                Some((left, outer_infix)) => apply(left, outer_infix, current),
-                None => current,
-            };
-            outer = Some((left, infix));
-            current = operand;
+            open.push(infix);
+            done.push(operand);
         }
-        Some(match outer {
-            Some((left, infix)) => apply(left, infix, current),
-            None => current,
-        })
+        while !open.is_empty() {
+            close_last(&mut open, &mut done);
+        }
+        done.pop()
     }
 }
 
-// Cost: O(1).
-fn apply(left: Expr, (op, form, negated): LooseInfix, right: Expr) -> Expr {
-    crate::parser::expr::operators::negate_word_logical(
-        negated,
-        Expr::Binary {
+/// Apply the last infix of `open` to the last two operands of `done`.
+// Cost: O(1) amortized.
+fn close_last(open: &mut Vec<LooseInfix>, done: &mut Vec<Expr>) {
+    if let (Some(infix), Some(right), Some(left)) = (open.pop(), done.pop(), done.pop()) {
+        done.push(apply(left, infix, right));
+    }
+}
+
+// Cost: O(1) amortized.
+fn apply(left: Expr, infix: LooseInfix, right: Expr) -> Expr {
+    let application = match infix.operator {
+        Operator::Core(op, form) => Expr::Binary {
             left: Box::new(left),
             op,
             right: Box::new(right),
             form,
         },
-    )
+        Operator::Declared(name) => match left {
+            Expr::InfixFunc {
+                name: run,
+                left,
+                right: mut operands,
+                modifier: None,
+            } if infix.assoc == Assoc::List && !infix.negated && run == name => {
+                operands.push(right);
+                Expr::InfixFunc {
+                    name,
+                    left,
+                    right: operands,
+                    modifier: None,
+                }
+            }
+            left => Expr::InfixFunc {
+                name,
+                left: Box::new(left),
+                right: vec![right],
+                modifier: None,
+            },
+        },
+    };
+    crate::parser::expr::operators::negate_word_logical(infix.negated, application)
 }
 
 /// Give the word logicals of a comma list their real operands, the lists
@@ -180,7 +289,7 @@ pub(in crate::parser) fn first_loose_operand(mut expr: &Expr) -> &Expr {
     while is_loose(expr) {
         expr = match expr {
             Expr::Unary { expr, .. } => expr,
-            Expr::Binary { left, .. } => left,
+            Expr::Binary { left, .. } | Expr::InfixFunc { left, .. } => left,
             _ => return expr,
         };
     }
@@ -198,6 +307,10 @@ pub(in crate::parser) fn end_with_comma(items: &mut [Expr]) {
         last = match last {
             Expr::Unary { expr, .. } => expr,
             Expr::Binary { right, .. } => right,
+            Expr::InfixFunc { right, .. } => match right.last_mut() {
+                Some(right) => right,
+                None => return,
+            },
             _ => return,
         };
     }

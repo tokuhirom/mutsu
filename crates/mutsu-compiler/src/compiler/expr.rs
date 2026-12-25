@@ -477,7 +477,10 @@ impl Compiler {
                 // todo/tickets/code-lexical-does-not-shadow-a-builtin.md.
                 self.code.emit(OpCode::ReactDone);
             }
-            Expr::BareWord(name) => {
+            Expr::BareWord(written) => {
+                // `my Hash[Num, Str] $x .= new` calls the type by its name.
+                let canonical = crate::ast::keyed_hash::canonical_name(written);
+                let name = &canonical.into_owned();
                 if self.emit_my_stash_read("", name)
                     || self.emit_core_revision_name(name)
                     || self.emit_pseudo_chain_bareword(name)
@@ -786,6 +789,9 @@ impl Compiler {
                 let rw_arg_callee = self.pending_rw_arg_list_callee.take();
                 let named_arg_list = std::mem::take(&mut self.pending_named_arg_list);
                 let is_arg_list = named_arg_list || rw_arg_callee.is_some();
+                if !is_arg_list && let Some(call) = self.lexical_comma_call(elems) {
+                    return self.compile_expr(&call);
+                }
                 let is_root_list = self.expr_depth <= 1;
                 // Elements are stored into the list -> a closure element escapes.
                 let deferred_slips = Self::deferred_slips(elems);
@@ -1888,6 +1894,12 @@ impl Compiler {
                     crate::rakuast::function_meta::declared_around_reduction(op, expr) =>
             {
                 self.compile_expr(&declared);
+            }
+            Expr::Reduction { op, expr } if let Some(op) = self.routine_operator_in_scope(op) => {
+                self.compile_expr(&Expr::Reduction {
+                    op,
+                    expr: expr.clone(),
+                });
             }
             Expr::Reduction { op, expr } if self.reduction_without_nameds(op, expr) => {}
             Expr::Reduction { op, expr } => {

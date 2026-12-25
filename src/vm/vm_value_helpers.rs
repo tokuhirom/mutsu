@@ -405,6 +405,13 @@ pub(crate) fn wrap_native_int_arithmetic_for_constraint(constraint: &str, value:
     use num_traits::ToPrimitive;
 
     let (base, _) = crate::runtime::types::strip_type_smiley(constraint);
+    if base == "num32" {
+        // As every other store into a `num32`: rounded to single precision.
+        return match value.view() {
+            ValueView::Num(f) => Value::num(f64::from(f as f32)),
+            _ => value,
+        };
+    }
     if !native_types::is_native_int_type(base) {
         return value;
     }

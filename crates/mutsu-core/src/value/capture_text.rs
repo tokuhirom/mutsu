@@ -46,10 +46,11 @@ pub fn capture_raku(positional: &[Value], named: &ValueMap) -> String {
     named_keys.sort();
     for k in named_keys {
         let v = &named[k].deref_container();
-        // No colonpair spells an empty name.
-        if k.is_empty() {
+        // No colonpair spells a name that is no identifier (`k-5`, or none).
+        if !crate::value::raku_repr::is_adverbial_pair_key(k) {
             parts.push(format!(
-                "\"\" => {}",
+                "{} => {}",
+                crate::value::raku_repr::raku_value(&Value::str(k.clone())),
                 crate::value::raku_repr::raku_value(v)
             ));
         } else if let ValueView::Bool(true) = v.view() {

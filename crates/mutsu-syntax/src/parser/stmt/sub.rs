@@ -6,7 +6,6 @@ use crate::token_kind::{TokenKind, lookup_unicode_char_by_name};
 use crate::ast::{Expr, ParamDef, Stmt};
 use crate::symbol::Symbol;
 
-use super::super::add_parse_warning;
 use super::{block_inner, ident, keyword, parse_raku_ident, routine_block};
 
 mod also_traits;
@@ -39,7 +38,7 @@ pub use param_validate::{
     placeholder_overrides_signature_error, placeholder_signature_exception,
 };
 pub(super) use param_validate::{
-    literal_value_from_expr, typed_slurpy_error, validate_param_trait, validate_param_trait_pub,
+    literal_value_from_expr, param_trait_argument, typed_slurpy_error, validate_param_trait_pub,
 };
 pub use routine_spans::{
     mark_only, note_written_name, note_written_spans, package_spans, routine_spans,
@@ -51,10 +50,10 @@ pub use colonpair_value::{
     DEFERRED_NAME_MARK, declared_paren_name, parse_colonpair_paren_value, resolve_deferred_name,
 };
 pub use op_name::parse_bracket_op_name;
-pub use sub_name::validate_categorical_parts;
 pub(super) use sub_name::{
     null_operator_group_error, parse_method_sub_name, parse_sub_name, parse_sub_name_inner,
 };
+pub use sub_name::{refuse_special_form, validate_categorical_parts};
 
 // Sub declaration parsing (sub_decl.rs).
 pub(super) use sub_decl::{

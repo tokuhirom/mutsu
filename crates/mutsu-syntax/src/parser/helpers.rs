@@ -414,6 +414,13 @@ fn pod_block<'a>(input: &'a str, margin: &str) -> PResult<'a, &'a str> {
             // Skip a continuation line
             rest = &rest[line.len()..];
         }
+        // A part of a table right after `=table`, which is no `=begin`, is
+        // refused before the table is asked for its rows.
+        if matches!(keyword, "table" | "numtable")
+            && let Some(error) = super::pod_delimited::outside_table_error(rest)
+        {
+            return Err(error);
+        }
         Ok((rest, ""))
     }
 }

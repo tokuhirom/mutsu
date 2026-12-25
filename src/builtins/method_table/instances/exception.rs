@@ -367,7 +367,8 @@ fn gist(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> 
     Some(Ok(Value::str(if backtrace.is_empty() {
         msg
     } else {
-        format!("{msg}\n{backtrace}")
+        // `Backtrace.Str` ends each frame with a newline.
+        format!("{msg}\n{}\n", backtrace.trim_end_matches('\n'))
     })))
 }
 

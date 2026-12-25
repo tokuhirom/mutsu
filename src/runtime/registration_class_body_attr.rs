@@ -318,7 +318,13 @@ impl Interpreter {
             // Evaluate the default value if present
             let initial_value = if let Some(arg) = &decl.default {
                 let value = self.eval_decl_trait_arg(arg)?;
-                if decl.default_is_bind {
+                if let Some(container) = &decl.is_type
+                    && !decl.default_is_bind
+                {
+                    // `my @.x is List = 1, 2`: the declared container takes
+                    // the values as they are.
+                    self.coerce_value_to_is_type(container, decl.sigil, value, true)?
+                } else if decl.default_is_bind {
                     // `our @.x := @c` BINDS: the accessor hands back the very
                     // container on the right, so a later push to `@c` shows
                     // through it (Math::Symbolic's `our @.operations :=
@@ -353,14 +359,16 @@ impl Interpreter {
                 // their declaration onward.  Besides matching the ordinary
                 // `my @a`/`my %h` default, this gives a typed declaration an
                 // object on which its element constraint can be carried.
-                match decl.sigil {
-                    '@' => Value::real_array(Vec::new()),
-                    '%' => Value::hash(ValueMap::default()),
+                match (decl.sigil, &decl.is_type) {
+                    (sigil, Some(container)) => self.build_is_type_container(container, sigil),
+                    ('@', None) => Value::real_array(Vec::new()),
+                    ('%', None) => Value::hash(ValueMap::default()),
                     _ => Value::NIL,
                 }
             };
             let initial_value = if let Some(type_constraint) = &decl.type_constraint
                 && matches!(decl.sigil, '@' | '%')
+                && decl.is_type.is_none()
             {
                 let type_constraint = type_constraint.replace("::?CLASS", cx.name);
                 self.finalize_typed_container_attr(
@@ -519,40 +527,15 @@ impl Interpreter {
                         self.type_matches_value(tc, &val)
                     };
                     if !type_ok {
-                        let mut attrs = std::collections::HashMap::new();
-                        attrs.insert(
-                            "message".to_string(),
-                            Value::str(format!(
-                                "Type check failed in assignment to attribute; expected {} but got {}",
-                                tc, super::utils::value_type_name(&val)
-                            )),
-                        );
-                        attrs.insert(
-                            "expected".to_string(),
-                            Value::package(crate::symbol::Symbol::intern(tc)),
-                        );
-                        attrs.insert(
-                            "got".to_string(),
-                            if val.is_nil() {
-                                Value::NIL
-                            } else {
-                                val.clone()
-                            },
-                        );
-                        let err = Value::make_instance(
-                            crate::sym!("X::TypeCheck::Attribute::Default"),
-                            attrs,
-                        );
-                        let mut runtime_err = RuntimeError::new(format!(
-                            "X::TypeCheck::Attribute::Default: Type check failed for default value of attribute '{}'; expected {}, got {}",
-                            attr_name_str,
+                        let err = crate::runtime::utils::attribute_default_never_assign_error(
+                            &attr_name_str,
                             tc,
-                            super::utils::value_type_name(&val)
-                        ));
-                        runtime_err.exception = Some(Box::new(err));
+                            &val,
+                            true,
+                        );
                         self.set_current_package(cx.saved_package.clone());
                         self.env = cx.saved_env.clone();
-                        return Err(runtime_err);
+                        return Err(err);
                     }
                 }
                 // `is default(X)` without `= value` also gives each instance

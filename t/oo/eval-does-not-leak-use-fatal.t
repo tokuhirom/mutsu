@@ -37,9 +37,13 @@ use MONKEY-SEE-NO-EVAL;
     isa-ok $f, Failure, 'nor does a nested EVAL leak it outward';
 }
 
-# LAST, because it turns the pragma on for the rest of the file: the caller's
-# own `use fatal` is untouched by an EVAL that does not set it.
-use fatal;
-EVAL q{1 + 1};
-throws-like { my $f = "bar"[5]; $f }, X::OutOfRange,
+# The caller's own `use fatal` is untouched by an EVAL that does not set it. In a
+# routine of its own, because the pragma covers the whole scope it is written in.
+sub fatal-caller {
+    use fatal;
+    EVAL q{1 + 1};
+    my $f = "bar"[5];
+    $f
+}
+throws-like { fatal-caller }, X::OutOfRange,
     'an EVAL does not clear the caller\'s own use fatal';

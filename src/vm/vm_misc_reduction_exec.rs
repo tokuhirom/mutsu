@@ -59,7 +59,13 @@ impl Interpreter {
         // For scan (triangle reduce) on infinite/lazy inputs, handle lazily
         // to avoid materializing the entire infinite range.
         if scan && input_is_lazy {
-            return self.exec_lazy_scan_reduction(base_op, negate, &list_value);
+            let callable = match op_callable {
+                None if base_op.starts_with('&') => {
+                    self.reduction_callable_for_op(base_op, Some(code))
+                }
+                callable => callable,
+            };
+            return self.exec_lazy_scan_reduction(base_op, negate, &list_value, callable);
         }
         let operand_is_buf = value_is_buf(&list_value);
         // Nor does a Set/SetHash/Bag/BagHash/Mix/MixHash — `Set ~~ Iterable`
