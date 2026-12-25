@@ -138,14 +138,11 @@ both	S02-types/quanthash-cases-2	nothing can be grabbed from an empty one: Nil
 #23510	S02-types/shaped	a native shaped array starts at zero and wraps like its type
 #23510	S02-types/shaped	assigning a list of rows fills a 2-D array
 both	S02-types/subset	a Capture is both Positional and Associative
-#23529	S02-types/subset	a role with a type parameter checks with the type it was given
-#23529	S02-types/subset	a typed variable takes a value iff the value is of the type
 #23522	S02-types/type-cases	a deprecated sub and method are run, and the report names them
 #23522	S02-types/type-cases	a sub as the right operand is called, once
 #23522	S02-types/type-cases	what a star makes, and what it gives
 both	S02-types/types-more	a Capture does Associative
 both	S02-types/types-more	a Capture does Positional
-#23529	S02-types/types-more	an attribute that is an Array or a Hash of the types a role was given
 #23516	S02-types/undefined-more	the one-argument forms of =:=, eqv and === are True
 #23527	S02-types/whatever	xx with a star repeats for ever, lazily; a star as a count or a bound means no limit
 #23505	S02-types/whatever-more	a starred block inside use fatal throws
@@ -346,7 +343,6 @@ both	S04-blocks-and-statements/temp-phaser	temp sub() gives what the sub gives, 
 both	S04-declarations/cases	COMPILING:: finds the constants of the code being compiled
 both	S04-declarations/cases	a constant can be a type: only its value fits
 both	S04-declarations/cases	use variables :D leaves a variable without a type alone
-#23529	S04-declarations/constant	a constant with @ made from a list is a List; one made from a Map is that Map; neither can be changed
 both	S04-declarations/constant-forms	a constant made from a variable keeps its value when the variable changes
 #23529	S04-declarations/declarations	in packages inside packages, the short name of an our variable is known from its package inwards and nowhere else
 #23520	S04-declarations/my-scope	a my in the head of if, unless, given, with, while, until, for or loop is seen in the block and after the statement
@@ -354,11 +350,6 @@ both	S04-declarations/constant-forms	a constant made from a variable keeps its v
 #23520	S04-declarations/my-scope	an our variable is known by its short name in its own block only, and by its full name everywhere
 both	S04-declarations/will	the block has the variable as its topic, and sees it by its name too
 #23524	S04-exceptions/cases	a failure remembers where it was made: its gist names the sub that failed
-#23524	S04-exceptions/cases	a typed variable that cannot hold a Failure throws its exception
-#23524	S04-exceptions/cases	all the tests of a Failure under use fatal, and the one use that throws
-#23524	S04-exceptions/fail	an unhandled Failure used as a value throws the very exception it holds
-#23524	S04-exceptions/fail	under use fatal a Failure that is only tested does not throw
-#23524	S04-exceptions/fail	using an unhandled Failure as a value throws its exception
 both	S04-exceptions/pending	at the end of a block those that are left are thrown together
 both	S04-exceptions/pending	whatever is no failure is handled
 both	S04-phasers/cases	$! in a LEAVE is that of the block, not of a try inside it that is over
@@ -396,7 +387,6 @@ both	S04-statements/leave-in-full	the LEAVE phasers run
 #23520	S04-statements/misc	once runs its block the first time only: min(n, 1) runs in n iterations
 #23520	S04-statements/misc	two once blocks in one loop are apart
 #23521	S04-statements/programs	loops that are refused, with the type of the exception
-#23524	S04-statements/return	return outside a routine is an error
 #23520	S04-statements/takes-and-returns	the neighbours of a cell, gathered with take-rw, are the cells themselves
 both	S05-capture/alias	@x= puts the matches into a variable, declared with my or our, and captures nothing
 #23498	S05-capture/captures	$0, $1 are $/[0], $/[1]
@@ -684,7 +674,6 @@ both	S12-class/one-engine	use oo :closed :final closes them, even with the pragm
 #23534	S12-class/six-e	a class that hides its parent leaves it and its roles out of .^mro_unhidden, not out of .^mro
 #23534	S12-class/six-e	parents on roles, parameters and hiding: the very types, in the order of the table
 #23534	S12-class/six-e	without its roles it is .^mro
-#23529	S12-coercion/more	a coercive parameter of a sub, a method, a multi method, a block and a name makes its type of a list and of one value
 #23534	S12-construction/one-engine	DESTROY runs for what nobody has any more, once for each object, the class before its parent, and not for what is kept
 both	S12-construction/one-engine	a class declared inside class C with the name C::D is C::C::D, and there is no C::D
 both	S12-construction/one-engine	a method BUILD, which should be a submethod, makes the compiler say so
@@ -751,7 +740,6 @@ both	S14-roles/parameterized	a role that names itself with its parameter
 #23534	S14-roles/six-e	WALK with :roles calls the submethods of the class and of all its roles, which share one attribute
 #23534	S14-roles/six-e	a call with the name of the role finds it, through every role the class does
 #23534	S14-roles/six-e	a submethod of the class is called on it, and the ones of the roles by their full names still
-#23529	S14-traits/traits	a trait that wraps a routine changes every call
 #23512	S15-literals/numbers	a string in any digits is that number
 #23512	S15-literals/numbers	a string that is a vulgar fraction is its value, and rounds down to an Int
 #23512	S15-literals/numbers	a vulgar fraction after a whole number is added to it
@@ -899,8 +887,6 @@ both	S26-documentation/why-more	a comment after the parameters, on their line, i
 #23532	S26-documentation/whys	each of several things has its own comment, or none
 #23534	S29-any/isa	also a role of one's own, unless a class is nearer
 #23534	S29-any/isa	are with a type is True where every element is of it, and otherwise a Failure with the first that is not
-#23524	S29-context/eval	$?FILE and a backtrace name the file
-#23524	S29-context/eval	the file in a backtrace is named exactly as it was given
 #23513	S29-os/system	the encoding of the pipes is utf8 unless :enc says another
 #23513	S29-os/system	the output of a program can be split at a separator, as the text can
 #23513	S29-os/system	with :bin as bytes
@@ -1007,7 +993,6 @@ both	S32-io/io-path	succ and pred change the basename only
 #23514	S32-io/path-tables	the paths of every kind are what .IO of them gives
 #23514	S32-io/path-tables	two strings make no path, and the failure does not say that only names are taken
 #23514	S32-io/path-tables	volume, dirname, basename, and the string itself
-#23533	S32-io/sockets	what was accepted in one thread is received and answered in another, for one client and for many at once
 #23533	S32-io/sockets-async	a datagram tells where it is from, and can be answered
 #23533	S32-io/sockets-async	a port that is bound cannot be bound again, and once closed it can
 #23533	S32-io/sockets-async	a port that is held cannot be listened on: the supply quits with an exception
