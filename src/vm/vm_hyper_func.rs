@@ -1,3 +1,4 @@
+use super::vm_hyper_ops::{hash_refuses_scalar, hyperop_nondwim_error};
 use super::*;
 use crate::value::ValueMap;
 
@@ -85,7 +86,7 @@ impl Interpreter {
             let mutated = self.exec_hyper_func_op_hash(
                 left,
                 right,
-                &name,
+                (&name, op_name),
                 func_value.as_ref(),
                 dwim_left,
                 dwim_right,
@@ -119,12 +120,7 @@ impl Interpreter {
             }
             return Ok(false);
         }
-        let length_mismatch = || {
-            RuntimeError::new(format!(
-                "Non-dwimmy hyper operator: left has {} elements, right has {}",
-                left_len, right_len
-            ))
-        };
+        let length_mismatch = || hyperop_nondwim_error(left_len, right_len, op_name);
         let result_len = if !dwim_left && !dwim_right {
             if left_len != right_len {
                 return Err(length_mismatch());
@@ -263,7 +259,8 @@ impl Interpreter {
         &mut self,
         left: Value,
         right: Value,
-        name: &str,
+        // The function as called, and the operator's own spelling.
+        (name, op_name): (&str, &str),
         func_value: Option<&Value>,
         dwim_left: bool,
         dwim_right: bool,
@@ -319,22 +316,16 @@ impl Interpreter {
                 // `%hash OP scalar`: the scalar (right) must be on a dwim side
                 // to broadcast over the hash's keys; otherwise the lengths
                 // mismatch (N vs 1) and it is a non-dwimmy error.
-                if !dwim_right {
-                    return Err(RuntimeError::new(
-                        "Non-dwimmy hyper operator: cannot apply a hash against a non-dwim scalar"
-                            .to_string(),
-                    ));
+                if hash_refuses_scalar(la.len(), dwim_left, dwim_right) {
+                    return Err(hyperop_nondwim_error(la.len(), 1, op_name));
                 }
                 let keys: Vec<String> = la.keys().cloned().collect();
                 (keys, Some(la.clone()), None, Some(right.clone()))
             }
             (_, ValueView::Hash(ra)) => {
                 // `scalar OP %hash`: the scalar (left) must be on a dwim side.
-                if !dwim_left {
-                    return Err(RuntimeError::new(
-                        "Non-dwimmy hyper operator: cannot apply a non-dwim scalar against a hash"
-                            .to_string(),
-                    ));
+                if hash_refuses_scalar(ra.len(), dwim_right, dwim_left) {
+                    return Err(hyperop_nondwim_error(1, ra.len(), op_name));
                 }
                 let keys: Vec<String> = ra.keys().cloned().collect();
                 (keys, None, Some(ra.clone()), None)
