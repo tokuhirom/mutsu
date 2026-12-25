@@ -4,7 +4,7 @@ use Test;
 # its own scope however it is called: through a closure, through `&name`, or
 # from a frame that has a variable of the same name.
 
-plan 23;
+plan 28;
 
 {
     my $x = 'outer';
@@ -110,4 +110,19 @@ is EVAL(q[sub mk { 1 }; my $in = do { sub mk { 2 }; mk() }; $in ~ mk()]), '21',
         'a sub called from a closure gets the containers of its arguments';
     is EVAL(q[sub same2(\a, \b) { a =:= b }; -> { same2($c, $c) ~ same2($c, $d) }()]),
         'TrueFalse', 'also a sub of the EVAL';
+}
+{
+    my $s;
+    my Int $i;
+    sub fill(\x) { x[0] = 1 }
+    sub set(\x, $v) { x = $v }
+    { fill($s) }();
+    is-deeply $s, $[1], 'an undefined variable handed to a `\x` parameter takes an element';
+    { set($i, 3) }();
+    is $i, 3, 'and a value';
+    $i = Int;
+    throws-like { set($i, 'a') }, X::TypeCheck::Assignment, 'of its declared type';
+    my &k = { set($i, 4); $i };
+    is k(), 4, 'from a stored closure too';
+    throws-like { set(Int, 4) }, X::Assignment::RO, 'a type object is no variable';
 }

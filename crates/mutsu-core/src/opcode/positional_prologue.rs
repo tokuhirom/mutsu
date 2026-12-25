@@ -10,7 +10,9 @@
 use std::sync::OnceLock;
 
 use super::CompiledFunction;
-use super::default_prologue_scan::{reads_no_later_parameter, scalar_param_shape_ok};
+use super::default_prologue_scan::{
+    named_where_shape_ok, reads_no_later_parameter, scalar_param_shape_ok,
+};
 use crate::ast::ParamDef;
 use crate::param_code::ParamCode;
 
@@ -36,6 +38,11 @@ pub struct PositionalPrologue {
     /// The parameters (by index, the first 64) an expression of `steps` reads:
     /// it finds them by name, so the bind has to put them in the env.
     pub reads_params: u64,
+    /// The parameters of either kind (indices, in binding order) whose `where`
+    /// clause a light named call runs.
+    pub named_call_wheres: Box<[u32]>,
+    /// Whether a clause of `named_call_wheres` may read a parameter by name.
+    pub named_call_where_reads: bool,
 }
 
 impl PositionalPrologue {
@@ -95,9 +102,21 @@ pub fn positional_default_deferrable(param_defs: &[ParamDef]) -> Box<[bool]> {
 /// write back to the caller; a regex match keeps it for the body's `$/`.
 // Cost: O(w + p), w = size of the clause, p = parameters.
 pub fn positional_where_deferrable(param_defs: &[ParamDef], i: usize) -> bool {
+    where_deferrable(param_defs, i, positional_shape_ok)
+}
+
+/// [`positional_where_deferrable`] for a named parameter of a light named
+/// call.
+// Cost: as `positional_where_deferrable`.
+pub fn named_where_deferrable(param_defs: &[ParamDef], i: usize) -> bool {
+    where_deferrable(param_defs, i, named_where_shape_ok)
+}
+
+// Cost: O(w + p), w = size of the clause, p = parameters.
+fn where_deferrable(param_defs: &[ParamDef], i: usize, shape_ok: fn(&ParamDef) -> bool) -> bool {
     let pd = &param_defs[i];
     pd.where_constraint.as_ref().is_some_and(|clause| {
-        positional_shape_ok(pd)
+        shape_ok(pd)
             && !pd.where_is_regex_match()
             && pd
                 .code
@@ -130,6 +149,7 @@ fn may_read_parameter(code: &super::CompiledCode, pd: &ParamDef) -> bool {
 // Cost: O(t + len(tc)), t = traits, tc = the constraint's spelling.
 fn positional_shape_ok(pd: &ParamDef) -> bool {
     !pd.named
+        && !pd.required
         && !pd.named_alias
         && pd.sub_signature.is_none()
         && match pd.name.strip_prefix('&') {
@@ -198,9 +218,29 @@ impl CompiledFunction {
                 }
             }
         }
+        let named_call_wheres: Box<[u32]> = (0..defs.len())
+            .filter(|&i| positional_where_deferrable(defs, i) || named_where_deferrable(defs, i))
+            .map(|i| i as u32)
+            .collect();
+        let named_call_where_reads = named_call_wheres.iter().any(|&i| {
+            defs[i as usize]
+                .code
+                .chunks()
+                .and_then(|chunks| chunks.where_chunk.as_ref())
+                .is_none_or(|chunk| {
+                    chunk.code.needs_reflective_capture
+                        || !chunk.code.stmt_pool.is_empty()
+                        // A rename binds names of its own.
+                        || defs.iter().any(|pd| {
+                            pd.sub_signature.is_some() || may_read_parameter(&chunk.code, pd)
+                        })
+                })
+        });
         PositionalPrologue {
             steps: steps.into(),
             reads_params,
+            named_call_wheres,
+            named_call_where_reads,
         }
     }
 }

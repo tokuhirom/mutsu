@@ -55,7 +55,8 @@ pub fn interpolate_string_content_with_modes(
                         continue;
                     }
                 }
-                Ok(None) | Err(_) => {
+                Err(error) => return Err(error),
+                Ok(None) => {
                     let escaped = rest.chars().nth(1).map_or(1, |c| 1 + c.len_utf8());
                     current.push_str(&rest[..escaped]);
                     rest = &rest[escaped..];

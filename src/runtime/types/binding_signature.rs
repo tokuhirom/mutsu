@@ -746,6 +746,11 @@ impl Interpreter {
         {
             value = read;
         }
+        // The invocant of a `Proxy` subclass's `my method FETCH` is the proxy
+        // itself: reading it for a check would run that FETCH again.
+        if pd.is_invocant && value.deref_container().is_proxy_value() {
+            return Ok(value);
+        }
         // A `Proxy` argument is type-checked by what its FETCH answers
         // (`sub f(Str $s is raw)` accepts a Proxy over a Str). An `is rw` /
         // `is raw` parameter that must keep the caller's Proxy re-binds it from
@@ -765,6 +770,12 @@ impl Interpreter {
                     value = self.auto_fetch_proxy(&inner)?;
                 }
             }
+        }
+        if !predicate_verified
+            && !nominal_verified
+            && let Some(err) = self.enum_param_mismatch(pd, &value)
+        {
+            return Err(err);
         }
         if let Some(constraint) = &pd.type_constraint
             && (!pd.is_type_only()
@@ -2284,6 +2295,15 @@ impl Interpreter {
                             pd_name_sym(),
                             pd.assignment_type_constraint(),
                         );
+                        // A Capture is a value: `c = 5` has nothing to store
+                        // into, as for a `\x` bound to a value.
+                        self.lexicals.sigilless_alias_seen = true;
+                        self.env.insert_sym_noting(
+                            crate::runtime::runtime_var_meta::sigilless_readonly_key_for_sym(
+                                pd_name_sym(),
+                            ),
+                            Value::TRUE,
+                        );
                     }
                     if let Some(sub_params) = &pd.sub_signature {
                         self.bind_param_parts(pd, sub_params, &capture_value)?;
@@ -3628,7 +3648,12 @@ impl Interpreter {
                         args[positional_idx].unwrap_varref().view(),
                     ) {
                         (Some(source_name), ValueView::Package(package)) => {
-                            args[positional_idx].varref_slot() == Some(u32::MAX) || {
+                            // A term of an outer frame; a captured `$` variable
+                            // may hold a type object too (`my Int $s`).
+                            (args[positional_idx].varref_slot() == Some(u32::MAX)
+                                && crate::runtime::term_names::term_spelling(source_name)
+                                    .is_some())
+                                || {
                                 let package_name = package.as_str();
                                 package_name
                                     .strip_prefix(source_name)

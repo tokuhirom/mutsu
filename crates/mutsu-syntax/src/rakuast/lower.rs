@@ -447,6 +447,11 @@ pub(super) fn lower_stmt_kept(names: &NameScope, node: &RakuAstNode) -> Result<S
     // A feed keeps declarations as operands until compiler lowering. The
     // loose-tail declaration splitter would turn a leftwards sink into an
     // initializer executed on every modifier iteration.
+    if super::decl_tail::feeds_will_declaration(node)
+        && let Some(stmt) = super::decl_tail::lower(names, node)
+    {
+        return stmt;
+    }
     if let Some(feed) = super::feed_op::lower(names, node) {
         return Ok(Stmt::Expr(feed?));
     }
@@ -1884,12 +1889,7 @@ fn lower_regex_declaration(names: &NameScope, node: &RakuAstNode) -> Result<Stmt
         Some(tags) => (true, tags),
     };
     let node = &node_without_header;
-    if node.fields.iter().any(|field| {
-        field.name == Some("traits")
-            && matches!(&field.value, RakuAstFieldValue::List(items) if !items.is_empty())
-    }) {
-        return Err(unsupported(node));
-    }
+    let custom_traits = super::regex_declaration::lower_traits(names, node)?;
     let name = call_name_str(node)?;
     let body = named_child(node, "body")?;
     let declaration_kind = match node.class {
@@ -1907,7 +1907,7 @@ fn lower_regex_declaration(names: &NameScope, node: &RakuAstNode) -> Result<Stmt
     }
     // `proto token t {*}`: only the dispatcher, whose body is `{*}`.
     if multiness == "proto" {
-        if body.class != RakuAstClass::OnlyStar {
+        if body.class != RakuAstClass::OnlyStar || !custom_traits.is_empty() {
             return Err(unsupported(node));
         }
         let (is_my, is_our) = regex_declaration_scope(node)?;
@@ -1964,6 +1964,7 @@ fn lower_regex_declaration(names: &NameScope, node: &RakuAstNode) -> Result<Stmt
             is_our,
             is_export,
             export_tags,
+            custom_traits,
         }),
         RakuAstClass::RuleDeclaration => Ok(Stmt::RuleDecl {
             name: crate::symbol::Symbol::intern(&name),
@@ -1974,6 +1975,7 @@ fn lower_regex_declaration(names: &NameScope, node: &RakuAstNode) -> Result<Stmt
             multi,
             is_export,
             export_tags,
+            custom_traits,
             is_my,
             is_our,
         }),

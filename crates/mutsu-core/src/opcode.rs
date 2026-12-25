@@ -23,8 +23,8 @@ mod compile_latches;
 mod control_reflection;
 mod env_free_decl_slots;
 pub use env_free_decl_slots::{
-    ENV_FREE_DECL_ARRAY, ENV_FREE_DECL_ARRAY_SYNCED, ENV_FREE_DECL_HASH, ENV_FREE_DECL_HASH_SYNCED,
-    ENV_FREE_DECL_LEAN_BOUND, ENV_FREE_DECL_LEAN_TERM, ENV_FREE_DECL_OK,
+    ENV_FREE_DECL_ARRAY, ENV_FREE_DECL_ARRAY_SYNCED, ENV_FREE_DECL_CELLED, ENV_FREE_DECL_HASH,
+    ENV_FREE_DECL_HASH_SYNCED, ENV_FREE_DECL_LEAN_BOUND, ENV_FREE_DECL_LEAN_TERM, ENV_FREE_DECL_OK,
 };
 mod fixed_container_locals;
 #[cfg(feature = "jit")]
@@ -709,6 +709,10 @@ pub struct ForLoopSpec {
     pub topic_alias_unobservable: bool,
     /// What a `Failure` in place of the source does.
     pub failed_source: FailedSource,
+    /// The only parameter is a positional slurpy (`-> *@a`, a block's own
+    /// `@_`): it flattens or keeps the element by whether a container holds
+    /// it, so the body gets a chunk array and never the bare element.
+    pub lone_slurpy: bool,
 }
 
 impl ForLoopSpec {
@@ -723,7 +727,7 @@ impl ForLoopSpec {
     /// itself a list — `for (1,2),(3,4) -> $a, *@rest` must bind `$a` to the
     /// whole `(1,2)`, not to `1`.
     pub fn chunks_items(&self) -> bool {
-        self.arity > 1 || self.multi_param_names.len() > 1
+        self.arity > 1 || self.multi_param_names.len() > 1 || self.lone_slurpy
     }
 }
 
@@ -3372,8 +3376,10 @@ pub enum OpCode {
     /// Build a Hash from `count` Pair values on the stack (from `%(k=>v, ...)` syntax).
     MakeHashFromPairs(u32),
     /// Create a Capture from `count` items on stack. Pair values become named args,
-    /// non-Pair values become positional args. Slip values are flattened.
-    MakeCapture(u32),
+    /// non-Pair values become positional args. `slips` has bit `i` set when item
+    /// `i` is a `|EXPR`, whose Slip is flattened; one past the 32nd item is
+    /// flattened whatever it is.
+    MakeCapture { count: u32, slips: u32 },
 
     // -- I/O --
     /// The `say` statement. Stack: `[a1, …, an] → []` (`n` = the operand, the
@@ -8092,6 +8098,9 @@ pub struct CompiledTokenDeclPlan {
     /// `regex_captures` instead), so registration runs these chunks and puts
     /// the thunks on the body's regex value. Empty everywhere else.
     pub qq_thunk_chunks: Vec<(Symbol, CompiledDeclExpr)>,
+    /// The declaration's user `is` traits, with their arguments.
+    #[bincode(with_serde)]
+    pub custom_traits: Vec<(String, Option<Expr>)>,
 }
 
 /// Build a [`CompiledTokenDeclPlan`] from a `Stmt::TokenDecl`/`RuleDecl`.
@@ -8125,12 +8134,13 @@ fn build_token_decl_plan(
         } => (name, params, param_defs, body, *multi),
         _ => panic!("build_token_decl_plan expects TokenDecl/RuleDecl"),
     };
-    let (is_export, export_tags, is_our, is_my) = match stmt {
+    let (is_export, export_tags, is_our, is_my, custom_traits) = match stmt {
         Stmt::TokenDecl {
             is_export,
             export_tags,
             is_our,
             is_my,
+            custom_traits,
             ..
         }
         | Stmt::RuleDecl {
@@ -8138,8 +8148,15 @@ fn build_token_decl_plan(
             export_tags,
             is_our,
             is_my,
+            custom_traits,
             ..
-        } => (*is_export, export_tags.clone(), *is_our, *is_my),
+        } => (
+            *is_export,
+            export_tags.clone(),
+            *is_our,
+            *is_my,
+            custom_traits,
+        ),
         _ => unreachable!("build_token_decl_plan expects TokenDecl/RuleDecl"),
     };
     CompiledTokenDeclPlan {
@@ -8155,6 +8172,7 @@ fn build_token_decl_plan(
         is_my,
         regex_captures,
         qq_thunk_chunks: Vec::new(),
+        custom_traits: custom_traits.clone(),
     }
 }
 
@@ -9876,6 +9894,14 @@ impl CallIcSlot {
     pub const PLAIN_KERNEL: u8 = 1;
     /// The callee's TRIR body may run directly.
     pub const PLAIN_TRIR: u8 = 2;
+    /// The callee's light bind may run directly.
+    pub const PLAIN_LIGHT: u8 = 3;
+
+    /// The `fns_id` of a slot whose body the name-keyed cache owns (compiled on
+    /// the fly) rather than a table: the slot holds no address, only the plain
+    /// verdict, and the front asks that cache for the body. No table has this
+    /// id, so no other reader of the slot takes it for a filled one.
+    pub const CACHE_OWNED: u64 = u64::MAX;
 
     /// Which way of the table a callee name maps to.
     #[inline]
@@ -17869,7 +17895,7 @@ impl FastParamCheck {
 
     /// How many slurpies end the signature `defs` in a shape the
     /// positional-light bind fills itself: a plain `*@r`, a plain `*%o`, or
-    /// both in that order, after required positionals only. `None` when the
+    /// both in that order, or a plain `|c`, after required positionals only. `None` when the
     /// signature has a slurpy of any other kind or place.
     ///
     /// Plain means what it does for [`Self::light_aggregate_sigil`].
@@ -17885,10 +17911,27 @@ impl FastParamCheck {
         }
         let plain = Self::is_plain_slurpy;
         match tail {
-            [one] if plain(one, '@') || plain(one, '%') => Some(1),
+            [one] if plain(one, '@') || plain(one, '%') || Self::is_plain_capture(one) => Some(1),
             [list, hash] if plain(list, '@') && plain(hash, '%') => Some(2),
             _ => None,
         }
+    }
+
+    /// Whether `pd` is a named `|c` with nothing attached: no type, trait,
+    /// `where` or sub-signature.
+    // Cost: O(1).
+    pub fn is_plain_capture(pd: &ParamDef) -> bool {
+        pd.is_plain_capture()
+            && pd.no_traits()
+            && pd.name.starts_with(|c: char| c.is_alphabetic())
+            && !pd.optional_marker
+            && pd.default.is_none()
+            && pd.type_constraint.is_none()
+            && pd.type_capture.is_none()
+            && pd.where_constraint.is_none()
+            && pd.literal_value.is_none()
+            && pd.outer_sub_signature.is_none()
+            && pd.code_signature.is_none()
     }
 
     /// Whether `pd` is a slurpy `*@x` / `*%x` (its `sigil`) that is plain as

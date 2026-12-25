@@ -29,14 +29,54 @@ pub(crate) fn zip_operand_list(v: &Value) -> Vec<Value> {
     match v.view() {
         ValueView::Nil => vec![Value::NIL],
         _ if is_item_seq(v) => vec![v.clone()],
+        // The mark of a Set in a `$` variable stays out of the row.
+        ValueView::Scalar(inner) if inner.is_quanthash() => vec![inner.clone()],
         _ => crate::runtime::value_to_list(v),
     }
 }
 
 impl Interpreter {
+    /// `raw_args` as the core routine `name` takes them: each variable
+    /// reference as its value. `zip` reads a Set, a Bag or a Mix in a `$`
+    /// variable as one item, which only the reference tells from a bare one:
+    /// it is marked with a `Scalar`, as `@a = $set` marks it.
+    // Cost: O(a), a = arguments.
+    pub(super) fn plain_call_args(&self, name: Symbol, raw_args: &[Value]) -> Vec<Value> {
+        let marks_sets = raw_args.len() > 1 && name == crate::sym!("zip");
+        raw_args
+            .iter()
+            .map(|arg| {
+                marks_sets
+                    .then(|| self.item_of_set_variable(arg))
+                    .flatten()
+                    .unwrap_or_else(|| super::vm_call_helpers::unwrap_var_ref_arg(arg.clone()))
+            })
+            .collect()
+    }
+
+    /// The marked item of [`Self::plain_call_args`], or `None` when `arg` is
+    /// no reference to a `$` variable that holds a Set, a Bag or a Mix in a
+    /// container of its own.
+    // Cost: O(1): one slot read or one env probe.
+    fn item_of_set_variable(&self, arg: &Value) -> Option<Value> {
+        let (name, value, slot) = arg.as_varref()?;
+        let value = value.deref_container();
+        if !value.is_quanthash() || name.as_str().starts_with(['@', '%', '&', '\\']) {
+            return None;
+        }
+        let is_bound = match slot.and_then(|slot| self.locals.get(slot as usize)) {
+            Some(holder) => Self::binding_reads_bound_decont(holder),
+            None => self
+                .env()
+                .get(name.as_str())
+                .is_some_and(Self::binding_reads_bound_decont),
+        };
+        (!is_bound).then(|| Value::scalar(value))
+    }
+
     /// The first `rows` rows of a zip whose shortest column is the finite one
     /// (at least one column is a plain list): finite columns are read whole,
-    /// unbounded ones pulled only as far as the rows need. Fewer rows come
+    /// unbounded ones pulled once more than there are rows. Fewer rows come
     /// back when a lazy column turns out shorter.
     // Cost: O(sum f_i + n * r) pulls, f_i = elements of each finite column,
     // n = columns, r = rows.
@@ -44,7 +84,18 @@ impl Interpreter {
         &mut self,
         columns: &[Value],
     ) -> Result<Vec<Vec<Value>>, RuntimeError> {
+        self.reify_zip_columns(columns)?;
         self.zip_column_rows(columns.iter().map(ZipColumn::of).collect())
+    }
+
+    /// Runs the callback of each finite column that is a still-deferred `.map`
+    /// or `.grep`: [`zip_operand_list`] reads such a Seq as empty.
+    // Cost: O(sum e_i) callback calls, e_i = elements of each such column.
+    fn reify_zip_columns(&mut self, columns: &[Value]) -> Result<(), RuntimeError> {
+        for column in columns {
+            self.reify_map_grep_seq(column)?;
+        }
+        Ok(())
     }
 
     /// The rows of `columns` ([`Self::zip_rows_bounded`]).
@@ -57,19 +108,22 @@ impl Interpreter {
             ZipColumn::Finite(items) => Some(items.len()),
             ZipColumn::Pulled(_) => None,
         };
-        let rows = columns.iter().filter_map(finite_len).min().unwrap_or(0);
+        let Some(rows) = columns.iter().filter_map(finite_len).min() else {
+            return Ok(Vec::new());
+        };
         let mut out: Vec<Vec<Value>> = Vec::with_capacity(rows);
-        'rows: for i in 0..rows {
+        // The round after the last row reads every column once more, as
+        // rakudo's does: an endless column is pulled `rows + 1` times.
+        for i in 0..=rows {
             let mut row = Vec::with_capacity(columns.len());
             for column in &mut columns {
-                let item = match column {
+                row.extend(match column {
                     ZipColumn::Finite(items) => items.next(),
                     ZipColumn::Pulled(operand) => self.pull_operand(operand, i)?,
-                };
-                match item {
-                    Some(v) => row.push(v),
-                    None => break 'rows,
-                }
+                });
+            }
+            if row.len() < columns.len() {
+                break;
             }
             out.push(row);
         }
@@ -87,6 +141,7 @@ impl Interpreter {
         &mut self,
         columns: &[Value],
     ) -> Result<Vec<Vec<Value>>, RuntimeError> {
+        self.reify_zip_columns(columns)?;
         let columns = columns
             .iter()
             .map(|c| match Self::zip_column_element_cells(c) {

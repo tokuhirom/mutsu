@@ -137,6 +137,7 @@ pub fn walk_stmt<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, s: &'ast Stmt) {
             is_our: _,
             is_export: _,
             export_tags,
+            custom_traits,
         }
         | Stmt::RuleDecl {
             name,
@@ -149,6 +150,7 @@ pub fn walk_stmt<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, s: &'ast Stmt) {
             is_our: _,
             is_export: _,
             export_tags,
+            custom_traits,
         } => {
             v.visit_name(name.as_str(), NameKind::Decl);
             names(v, flat, NameKind::BlockParam);
@@ -158,6 +160,7 @@ pub fn walk_stmt<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, s: &'ast Stmt) {
             }
             names(v, export_tags, NameKind::Module);
             v.visit_stmts(body);
+            traits(v, custom_traits);
         }
         Stmt::ProtoToken { name, .. } => v.visit_name(name.as_str(), NameKind::Decl),
         Stmt::TrustsDecl { name } => v.visit_name(name.as_str(), NameKind::Type),

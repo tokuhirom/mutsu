@@ -782,6 +782,11 @@ impl Compiler {
         let verdicts_before = self.sigilless_bind_verdicts;
         let init_aggregate = self.begin_decl_initializer_aggregate(stmt);
         self.compile_stmt_inner(stmt);
+        if (self.implicit_underscore || self.implicit_named_underscore)
+            && let Stmt::Assign { name, .. } = stmt
+        {
+            self.note_implicit_slurpy_store(name);
+        }
         if init_aggregate {
             self.decl_initializer_aggregates.pop();
         }
@@ -1917,7 +1922,14 @@ impl Compiler {
                         && !name.starts_with('%')
                         && matches!(expr, Expr::Literal(lit) if lit.is_nil())
                     {
-                        default_trait_expr.unwrap_or(expr)
+                        // A computed default is evaluated once, by the trait,
+                        // which replaces the `Nil` stored here (#23939). A `&`
+                        // variable does not hold a `Nil` the trait could find.
+                        default_trait_expr
+                            .filter(|default| {
+                                matches!(default, Expr::Literal(_)) || name.starts_with('&')
+                            })
+                            .unwrap_or(expr)
                     } else if name.starts_with('&')
                         && !has_explicit_initializer
                         && !scalar_bind_decont
@@ -3004,6 +3016,7 @@ impl Compiler {
                 // compiled as usual.
                 if binding_var.is_none()
                     && !needs_cond_value
+                    && (*is_statement_modifier || !self.block_takes_own_args(else_branch))
                     && let Some(taken) = self.const_condition(cond)
                 {
                     let (live, dead) = if taken {
@@ -3047,6 +3060,11 @@ impl Compiler {
                 // topic restoration which relies on `body_mutates_topic` for isolation.
                 // So does a body with a `my $x` while the condition names an
                 // enclosing `$x` (#23440).
+                // The block takes the condition value as its `@_`.
+                let binds_args = !*is_statement_modifier
+                    && !Self::inlined_body_binds_supplied_value(&loop_body)
+                    && self.branch_takes_own_args(cond, &loop_body);
+                let outer_args = binds_args.then(|| self.begin_own_args());
                 let own_block = Self::body_rebinds_topic(&loop_body)
                     || !*is_statement_modifier
                         && super::body_scans::header_names_body_decl(&[Some(cond)], &loop_body);
@@ -3075,6 +3093,13 @@ impl Compiler {
                     self.compile_condition_expr(Self::loop_supplied_condition(cond, *is_until));
                     self.code.emit(OpCode::Dup);
                     self.emit_inlined_body_placeholder_bind_value(&loop_body, ArgSupply::Condition);
+                    if *is_until {
+                        self.code.emit(OpCode::Not);
+                    }
+                } else if binds_args {
+                    self.compile_condition_expr(Self::loop_supplied_condition(cond, *is_until));
+                    self.code.emit(OpCode::Dup);
+                    self.emit_block_args_bind();
                     if *is_until {
                         self.code.emit(OpCode::Not);
                     }
@@ -3115,6 +3140,9 @@ impl Compiler {
                     self.compile_scope_restored_loop_body(&loop_body, body, *is_statement_modifier);
                 }
                 self.code.patch_loop_end(loop_idx);
+                if let Some(outer) = outer_args {
+                    self.end_own_args(outer);
+                }
                 for s in &post_stmts {
                     self.compile_stmt(s);
                 }
@@ -3525,6 +3553,11 @@ impl Compiler {
                 // `Given`; it changes nothing about how one executes.
                 with_kind,
             } => {
+                if self.given_with_own_args(topic, body, *is_statement_modifier, |c| {
+                    c.compile_stmt(stmt)
+                }) {
+                    return;
+                }
                 let topic = Self::topic_variable(topic);
                 // A `with`/`without` whose body cannot observe that `$_`
                 // aliases the topic's container (`with_topic_alias.rs`) needs
@@ -3541,7 +3574,7 @@ impl Compiler {
                 // none: the block runs as an `if` branch's does.
                 if !rw_branch
                     && *with_kind == Some(crate::ast::GivenWithKind::BlockTopic)
-                    && matches!(topic, Expr::Var(name) if crate::with_desugar::is_tmp_name(name))
+                    && matches!(topic, Expr::Var(_))
                     && self.compile_topicless_with_block(body, element_tagged)
                 {
                     return;
@@ -3793,6 +3826,7 @@ impl Compiler {
                         self.code.emit(OpCode::Dup);
                     }
                     self.emit_inlined_body_placeholder_binds(body, ArgSupply::Topic);
+                    self.emit_given_args();
                 }
                 self.pointy_param_must_hold = pointy_must_hold;
                 let restore_outer_topic = body

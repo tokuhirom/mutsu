@@ -167,6 +167,7 @@ mod vm_decimal_key;
 pub(crate) mod vm_dispatch_protocol;
 mod vm_eval_unit_capture;
 mod vm_frame_lexical;
+mod vm_frame_lexical_front;
 mod vm_frame_type_aliases;
 mod vm_get_aggregate_var;
 mod vm_get_global;
@@ -183,6 +184,7 @@ mod vm_lexsub_capture;
 mod vm_lexsub_free_cache;
 mod vm_lexsub_free_slot;
 pub(crate) mod vm_light_aggregate_params;
+mod vm_light_capture_param;
 mod vm_light_named_copy;
 mod vm_light_named_slurpy;
 mod vm_light_sigilless_marks;
@@ -197,6 +199,7 @@ pub(crate) use vm_for_loop_items::for_live_array_item;
 use vm_frame_lexical::FrameLexicalCallSite;
 pub(crate) use vm_frame_lexical::{FrameLexicalClosureBodies, FrameLexicalTarget};
 pub(crate) use vm_helpers_lazy_adaptor::{is_infinite_operand, is_unbounded_operand};
+pub(crate) use vm_helpers_lazy_adaptor_build::rotor_stage;
 pub(crate) use vm_hoist_capture_cells::HoistPendingCell;
 pub(crate) use vm_lexsub_aliases::{
     EscapedOurSubs, LexSubAliasOwners, LexSubAliasTable, LexSubLatestCells, foreign_owner,
@@ -571,6 +574,8 @@ mod vm_loop_kernel_emit_live;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_emit_str;
 #[cfg(feature = "jit")]
+mod vm_loop_kernel_free_read;
+#[cfg(feature = "jit")]
 mod vm_loop_kernel_k;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_nqp_attr;
@@ -632,7 +637,7 @@ mod vm_var_incdec_lean;
 mod vm_when_body;
 mod vm_when_match;
 mod vm_zip_rows;
-pub(crate) use vm_map_grep_pull::callback_positionals;
+pub(crate) use vm_map_grep_pull::{callback_positionals, map_group_size};
 mod vm_assign_targets;
 mod vm_bareword_alias;
 pub(crate) mod vm_begin_replay;
@@ -778,6 +783,7 @@ mod vm_code_var_light_lane;
 mod vm_decl_array_lane;
 mod vm_decl_hash_lane;
 mod vm_decl_lane;
+mod vm_decl_mirrored_lane;
 mod vm_deferred_import_alias;
 mod vm_deferred_registration;
 mod vm_exec_front;
@@ -879,6 +885,7 @@ mod vm_spec_leaf_call;
 #[cfg(feature = "jit")]
 mod vm_spec_leaf_closure;
 mod vm_spec_loop_run;
+mod vm_spec_map_decl;
 #[cfg(feature = "jit")]
 mod vm_spec_native;
 #[cfg(feature = "jit")]
@@ -888,13 +895,17 @@ mod vm_spec_native_ops;
 #[cfg(feature = "jit")]
 mod vm_spec_native_reads;
 #[cfg(feature = "jit")]
+mod vm_spec_native_str;
+#[cfg(feature = "jit")]
 mod vm_spec_native_words;
 mod vm_spec_ops;
 mod vm_spec_run;
 mod vm_spec_stack;
+mod vm_spec_str_cmp;
 mod vm_spec_sub;
 mod vm_spec_sub_call;
 mod vm_spec_sub_named;
+mod vm_spec_try;
 pub(crate) use vm_spec_sub::SubSpec;
 mod vm_spec_target;
 pub(crate) mod vm_spec_tier;
@@ -918,6 +929,7 @@ mod vm_trait_mod_export_ops;
 mod vm_trait_mod_of_ops;
 mod vm_try_catch_gather;
 mod vm_try_catch_ops;
+mod vm_try_region;
 pub(crate) mod vm_type_default_param;
 mod vm_type_object_concreteness;
 mod vm_type_subscript;

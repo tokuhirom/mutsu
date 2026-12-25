@@ -136,7 +136,7 @@ impl Interpreter {
         };
         let left = values_of(left);
         // The endpoint is the first of a list (`1, 2 ... $end, 7`).
-        let right = values_of(right);
+        let right = crate::runtime::seq_helpers::allomorph_number(&values_of(right));
         // A genuinely-INFINITE lazy left operand IS itself the generator: iterate
         // it against the endpoint instead of deducing a new pattern from its
         // realized prefix (`@primes ...^ * > sqrt $n`, where `@primes` is the lazy
@@ -246,6 +246,13 @@ impl Interpreter {
             // treat as if seeds = [] and generator produces values from scratch
         }
 
+        // `<1>, <3> ... <9>` steps by its numbers; only the first element
+        // keeps its text.
+        let written_first = seeds.first().cloned();
+        for seed in seeds.iter_mut().filter(|v| matches!(v.view(), ValueView::Mixin(..))) {
+            *seed = crate::runtime::seq_helpers::allomorph_number(seed);
+        }
+
         // Parse endpoint: could be scalar, Inf/Whatever (None), closure (predicate),
         // regex, or array (first is limit, rest are extra)
         let (endpoint, endpoint_kind, extra_rhs) = match right.view() {
@@ -317,6 +324,20 @@ impl Interpreter {
                 vec![],
             ),
         };
+
+        // Two longer strings of one length step position by position, as their
+        // range does, and like it reach the end whatever the `^` says
+        // (`"aa" ...^ "ac"` is `aa ab ac`).
+        let exclusive = exclusive
+            && !matches!(
+                (seeds.as_slice(), endpoint.as_ref().map(Value::view)),
+                ([seed], Some(ValueView::Str(end)))
+                    if generator.is_none()
+                        && matches!(seed.view(), ValueView::Str(from)
+                            if **from != **end
+                                && from.chars().count() > 1
+                                && from.chars().count() == end.chars().count())
+            );
 
         // A lone enum member steps through the members of its enum.
         if generator.is_none()
@@ -786,6 +807,9 @@ impl Interpreter {
 
         // Generate values
         let mut result: Vec<Value> = seeds.clone();
+        if let (Some(first), Some(written)) = (result.first_mut(), written_first) {
+            *first = written;
+        }
         let longer_string_seed = crate::runtime::sequence_gen_run::sequence_longer_string_seed(&seeds, endpoint.as_ref());
         if longer_string_seed && matches!(mode, SeqMode::Arithmetic(step) if step > 0.0) {
             result.extend(extra_rhs);
@@ -914,7 +938,7 @@ impl Interpreter {
             Ok(outcome) => outcome,
             // `"a".pred` fails only for a reader that gets that far: the
             // lazy continuation below meets it again.
-            Err(_) if string_steps => Default::default(),
+            Err(_) if is_string_seq => Default::default(),
             Err(e) => return Err(e),
         };
         // Tracks whether a closure generator signalled termination (`last`)
@@ -1005,6 +1029,7 @@ impl Interpreter {
                     Some(crate::value::SequenceSpec::Geometric { ratio: *ratio })
                 }
                 SeqMode::Closure
+                | SeqMode::Objects(_)
                 | SeqMode::Undeducible(_)
                 | SeqMode::ExactStep(_)
                 | SeqMode::ExactRatio(_) => None,

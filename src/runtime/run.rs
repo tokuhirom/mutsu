@@ -848,7 +848,8 @@ impl Interpreter {
         crate::ast::prefix_phaser_decls::enter_first(&mut body_main, prologue_len);
         self.update_raku_version_from_parser();
         self.check_eval_param_type_constraints(&body_main)?;
-        self.check_type_capture_inheritance(&body_main)?;
+        self.check_type_capture_inheritance(&body_main)
+            .map_err(crate::error_render::untyped_compile_error)?;
         self.preregister_top_level_subs(&body_main)?;
         self.preregister_inline_package_subs(&body_main)?;
         self.types.preregister_routine_enums(
@@ -1836,8 +1837,10 @@ impl Interpreter {
         self.run_pending_instance_destroys()?;
         // Print deprecation report to stderr at program exit
         if let Some(report) = super::deprecation::take_report() {
-            self.io.output_sink_mut().stderr_output.push_str(&report);
-            self.io.output_sink_mut().stderr_output.push('\n');
+            let stderr = &mut self.io.output_sink_mut().stderr_output;
+            stderr.push_str(&report);
+            stderr.push('\n');
+            stderr.push_str(super::deprecation::REPORT_REQUEST);
         }
         mainline_leave
     }

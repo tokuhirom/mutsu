@@ -373,6 +373,13 @@ impl Interpreter {
                         if plan.is_export {
                             self.export_token_decl(plan.name.as_str(), &plan.export_tags, plan.is_my);
                         }
+                        self.apply_regex_is_traits(super::regex_traits::TraitedRegex {
+                            name: plan.name.as_str(),
+                            param_defs: &plan.param_defs,
+                            body: &plan.raw_body,
+                            source_line: plan.source_line,
+                            traits: &plan.custom_traits,
+                        })?;
                     }
                     crate::opcode::ClassBodyOp::ClassSub {
                         chunk: Some(chunk),

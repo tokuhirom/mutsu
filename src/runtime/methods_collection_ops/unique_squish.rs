@@ -296,113 +296,45 @@ impl Interpreter {
         Ok(Value::seq(repeated_items))
     }
 
-    /// Cost: O(e), e = elements of the invocant (one `===` or one `:with` call per
-    /// adjacent pair), plus, with `:as`/`:with`, O(f + A_f) for the env snapshot,
-    /// f = free variables of the callbacks, A_f = elements of the Array/Hash
-    /// lexicals among them (see `squish_env_snapshot`); O(V), V = env entries,
-    /// only when a callback rebinds a lexical.
+    /// `.squish`. With a callback it is a Seq over an iterator that runs the
+    /// callback as each element is pulled, so once per element however the Seq
+    /// is read (`squish_iterator.rs`).
+    // Cost: O(e), e = elements of the invocant, one `===` per adjacent pair;
+    // with a callback, O(e) to list them and the comparisons as they are read.
     pub(crate) fn dispatch_squish(
         &mut self,
         target: Value,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {
         let (as_func, with_func) = distinct_adverbs(args);
-
         let items: Vec<Value> = if let Some(list_items) = target.as_list_items() {
             list_items.to_vec()
         } else if let ValueView::LazyList(ll) = target.view() {
             self.force_lazy_list_bridge(&ll)?
-        } else if matches!(
-            target.view(),
-            ValueView::Range(..)
-                | ValueView::RangeExcl(..)
-                | ValueView::RangeExclStart(..)
-                | ValueView::RangeExclBoth(..)
-                | ValueView::GenericRange { .. }
-        ) {
+        } else if target.is_range() {
             Self::value_to_list(&target)
         } else {
             vec![target]
         };
-        let source_items = items.clone();
-
-        if items.is_empty() {
-            return Ok(Value::seq(Vec::new()));
+        if as_func.is_some() || with_func.is_some() {
+            return Ok(super::super::squish_iterator::squish_seq(
+                items, as_func, with_func,
+            ));
         }
-
-        // Snapshot the env BY VALUE (container contents detached): the eager
-        // pass below runs the user callbacks whose side effects (`@with.push`)
-        // now mutate containers IN PLACE through the shared backing node
-        // (container identity §3) — a plain `env.clone()` would share those
-        // nodes, making the changed-value diff below blind and the revert a
-        // no-op, so the lazy iterator's re-run would double the side effects.
-        // See `squish_env_snapshot` for which containers are detached.
-        let env_before_callbacks = if as_func.is_some() || with_func.is_some() {
-            Some(self.squish_env_snapshot(&[as_func.as_ref(), with_func.as_ref()]))
-        } else {
-            None
-        };
-
-        let mut squished_items: Vec<Value> = Vec::new();
-        squished_items.push(items[0].clone());
-
-        let mut prev_key = if let Some(func) = as_func.clone() {
-            self.call_sub_value(func, vec![items[0].clone()])?
-        } else {
-            items[0].clone()
-        };
-
-        for item in items.iter().skip(1) {
-            let key = if let Some(func) = as_func.clone() {
-                self.call_sub_value(func, vec![item.clone()])?
-            } else {
-                item.clone()
-            };
-
-            let duplicate = if let Some(func) = with_func.clone() {
-                self.call_sub_value(func, vec![prev_key.clone(), key.clone()])?
-                    .truthy()
-            } else {
+        let mut squished: Vec<Value> = Vec::with_capacity(items.len());
+        let mut previous: Option<Value> = None;
+        for item in items {
+            let duplicate = previous.as_ref().is_some_and(|previous| {
                 // `===` is `.WHICH`; resolve a user `WHICH` (see `runtime::which_identity`).
-                self.warm_which_identity_for_identity(&prev_key);
-                self.warm_which_identity_for_identity(&key);
-                values_identical(&prev_key, &key)
-            };
-
+                self.warm_which_identity_for_identity(previous);
+                self.warm_which_identity_for_identity(&item);
+                values_identical(previous, &item)
+            });
             if !duplicate {
-                squished_items.push(item.clone());
+                squished.push(item.clone());
             }
-            prev_key = key;
+            previous = Some(item);
         }
-
-        let result = Value::seq(squished_items);
-        if (as_func.is_some() || with_func.is_some())
-            && let ValueView::Seq(items) = result.view()
-        {
-            let mut revert_values = ValueMap::default();
-            let mut revert_remove = Vec::new();
-            if let Some(before) = env_before_callbacks {
-                self.squish_env_diff(before, &mut revert_values, &mut revert_remove);
-            }
-            let seq_id = items.identity();
-            // Entries of Seqs nobody holds any more (never `.iterator`ed) go
-            // when the table doubles, so the sweep is amortized O(1).
-            let table = &mut self.types.squish_iterator_meta;
-            if table.len() >= 16 && table.len().is_power_of_two() {
-                table.retain(|_, meta| meta.life.is_alive());
-            }
-            table.insert(
-                seq_id,
-                super::super::SquishIteratorMeta {
-                    life: items.life(),
-                    source_items,
-                    as_func,
-                    with_func,
-                    revert_values,
-                    revert_remove,
-                },
-            );
-        }
-        Ok(result)
+        Ok(Value::seq(squished))
     }
 }

@@ -5,6 +5,9 @@
 //! `sub f { for 1, 2 { say @_ } }` prints `[1]` and `[2]`, and `f` itself takes
 //! no argument. [`declare`] writes that parameter into the tree, so such a block
 //! runs exactly as `for 1, 2 -> *@_ { say @_ }` does.
+//!
+//! A tree lowered from a RakuAST node does not come through here: there the
+//! compiler binds the block's `@_` (`Compiler::branch_takes_own_args`).
 
 use std::collections::HashMap;
 

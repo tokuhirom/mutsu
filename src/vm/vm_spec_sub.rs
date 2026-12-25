@@ -69,6 +69,12 @@ impl SubEntry {
         }
     }
 
+    /// The compiled body, when one was compiled.
+    // Cost: O(1).
+    pub(super) fn compiled_body(&self) -> Option<&super::vm_spec_body::SpecBody> {
+        self.cell.get().flatten()
+    }
+
     /// The body of code `cc`, compiled now for `args` when it was not tried
     /// before; `None` when it is outside the tier.
     // Cost: O(1); O(n) the first time, n = body ops.
@@ -319,7 +325,11 @@ impl Interpreter {
         let made = Arc::new(SubSpec {
             _code: cf.code.clone(),
             entry: def
-                .filter(|def| self.sub_spec_shape_ok(cf, &def.param_defs))
+                // A stopped run hands its slots to the light frame, over the
+                // `state` variables that frame loaded.
+                .filter(|def| {
+                    cf.code.state_locals.is_empty() && self.sub_spec_shape_ok(cf, &def.param_defs)
+                })
                 .map(|def| SubEntry {
                     def,
                     package: cf.package_sym(),

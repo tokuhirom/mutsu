@@ -6,7 +6,6 @@ use crate::ast_visit::{VisitMut, walk_expr_mut, walk_stmts_mut};
 struct ReadOuter;
 
 impl VisitMut for ReadOuter {
-    // ast-walkers: allow -- rewrites one frame's reads through the shared walker
     fn visit_expr_mut(&mut self, expr: &mut Expr) {
         if let Expr::Var(name) | Expr::ArrayVar(name) | Expr::HashVar(name) | Expr::CodeVar(name) =
             expr

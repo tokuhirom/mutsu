@@ -81,10 +81,23 @@ pub fn lower_parsed(
             name,
             phasers,
         } => Ok(super::will_decl::wrap(*decl, &name, phasers)),
-        ParsedStmt::DeclTail { head, tail } => Ok(crate::ast::decl_tail::expand(
-            super::signature_expand::lower_pending(*head)?,
-            tail,
-        )),
+        ParsedStmt::DeclTail { head, tail } => {
+            let head = match *head {
+                Stmt::Ast(node) => match *node {
+                    ParsedStmt::WillDecl {
+                        decl,
+                        name,
+                        phasers,
+                    } => super::will_decl::wrap(*decl, &name, phasers),
+                    other => Stmt::Ast(Box::new(other)),
+                },
+                other => other,
+            };
+            Ok(crate::ast::decl_tail::expand(
+                super::signature_expand::lower_pending(head)?,
+                tail,
+            ))
+        }
         ParsedStmt::DeclCompound { decl, op, source } => {
             super::decl_compound_assign::lower_parsed(*decl, op, source)
         }

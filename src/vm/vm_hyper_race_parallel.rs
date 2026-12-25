@@ -256,6 +256,10 @@ impl Interpreter {
                 ),
             ),
         };
+        // A callback of several parameters takes its elements in groups, which
+        // no batch splits.
+        let group = self.callback_group(Some(&block), !is_map);
+        let batch_size = batch_size.next_multiple_of(group);
         let in_flight = user_degree.map(|d| usize::try_from(d).unwrap_or(1).max(1));
         let batches: Vec<Vec<Value>> = items
             .chunks(batch_size)
@@ -283,7 +287,7 @@ impl Interpreter {
             handles.push_back(self.cue_on_worker_joinable(move |mut vm| {
                 let mut results = Vec::with_capacity(batch.len());
                 let mut error: Option<RuntimeError> = None;
-                for item in &batch {
+                for chunk in batch.chunks(group) {
                     if error.is_some() {
                         break;
                     }
@@ -300,7 +304,10 @@ impl Interpreter {
                         // not a named one (`pair_as_positional`, as `map`).
                         vm.vm_call_on_value(
                             block_clone.clone(),
-                            vec![crate::runtime::utils::pair_as_positional(item)],
+                            chunk
+                                .iter()
+                                .map(crate::runtime::utils::pair_as_positional)
+                                .collect(),
                             None,
                         )
                     });
@@ -319,7 +326,10 @@ impl Interpreter {
                                     results.push(val);
                                 }
                             } else if val.truthy() {
-                                results.push(item.clone());
+                                results.push(match chunk {
+                                    [item] if group == 1 => item.clone(),
+                                    _ => Value::array(chunk.to_vec()),
+                                });
                             }
                         }
                         Err(e) => {
@@ -427,7 +437,11 @@ impl Interpreter {
             },
             |d| d.max(1),
         );
-        let window = usize::try_from(batch.saturating_mul(degree)).unwrap_or(usize::MAX);
+        let group = self.callback_group(Some(&func), is_grep);
+        let window = usize::try_from(batch.saturating_mul(degree))
+            .ok()
+            .and_then(|window| window.checked_next_multiple_of(group))
+            .unwrap_or(usize::MAX);
         let mut items = Vec::new();
         let mut exhausted = false;
         while items.len() < window {

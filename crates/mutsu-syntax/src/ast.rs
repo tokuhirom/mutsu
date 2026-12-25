@@ -2865,6 +2865,10 @@ pub enum Stmt {
         is_export: bool,
         /// Tags named by `is export(:TAG)`; `["DEFAULT"]` for a bare `is export`.
         export_tags: Vec<String>,
+        /// The `is` traits a user `trait_mod:<is>` may take, with their
+        /// arguments, as on a `SubDecl`.
+        #[serde(default)]
+        custom_traits: Vec<(String, Option<Expr>)>,
     },
     RuleDecl {
         name: Symbol,
@@ -2880,6 +2884,10 @@ pub enum Stmt {
         is_export: bool,
         /// Tags named by `is export(:TAG)`; `["DEFAULT"]` for a bare `is export`.
         export_tags: Vec<String>,
+        /// The `is` traits a user `trait_mod:<is>` may take, with their
+        /// arguments, as on a `SubDecl`.
+        #[serde(default)]
+        custom_traits: Vec<(String, Option<Expr>)>,
         /// The scope as written (`my rule foo`, `our rule foo`): the RakuAST
         /// boundary shows it, as for a `TokenDecl`.
         #[serde(default)]
@@ -4554,7 +4562,7 @@ pub fn body_reads_args_hash(stmts: &[Stmt]) -> bool {
 /// The parameter a block without a signature takes for the `@_` or `%_` it
 /// reads.
 // Cost: O(1).
-fn legacy_slurpy_param(name: &str) -> ParamDef {
+pub fn legacy_slurpy_param(name: &str) -> ParamDef {
     ParamDef {
         implicit_invocant: Default::default(),
         does_target: Default::default(),

@@ -99,6 +99,33 @@ impl Interpreter {
             || (name.starts_with('!') && slot.is_some_and(Value::container_ref_is_itemized))
     }
 
+    /// Whether the declared type of the scalar in slot `idx` accepts the
+    /// aggregate `val` as it is, so that `$n = @a` may share it. A type that
+    /// refuses it, or coerces it, leaves the store to the ordinary path, which
+    /// raises `X::TypeCheck::Assignment` or runs the coercion.
+    // Cost: O(1) for an untyped scalar, else one type check.
+    pub(super) fn scalar_type_takes_share(
+        &mut self,
+        code: &CompiledCode,
+        idx: usize,
+        val: &Value,
+    ) -> Result<bool, RuntimeError> {
+        let name = &code.locals[idx];
+        if name.starts_with(['@', '%', '&']) {
+            return Ok(true);
+        }
+        let Some(constraint) = self
+            .slot_type_constraint(code, idx, name, code.local_sym(idx))
+            .or_else(|| self.scalar_attr_type_constraint(name))
+        else {
+            return Ok(true);
+        };
+        if constraint.contains('(') {
+            return Ok(false);
+        }
+        val.with_deref(|v| self.declared_type_accepts(&constraint, v))
+    }
+
     /// The source half of an array share (Slice 2a/2c): build (or reuse) the
     /// shared `ContainerRef` cell for `val` and promote the SOURCE container
     /// variable `resolved_source` to it — in this frame's slot, in `env`, and

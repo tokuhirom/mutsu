@@ -991,7 +991,16 @@ impl Compiler {
                         }
                     }
                 });
-                self.code.emit(OpCode::MakeCapture(items.len() as u32));
+                let slips = items
+                    .iter()
+                    .take(32)
+                    .enumerate()
+                    .filter(|(_, item)| super::deferred_slip::slip_operand(item).is_some())
+                    .fold(0, |mask, (i, _)| mask | (1 << i));
+                self.code.emit(OpCode::MakeCapture {
+                    count: items.len() as u32,
+                    slips,
+                });
             }
             // `$_ .= meth` / `.=meth`: compile the method result, then
             // `TopicDotAssign` (assigns `$_` bypassing the whole-container
