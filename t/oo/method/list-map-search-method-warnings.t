@@ -56,8 +56,8 @@ is $result, True, 'Map.contains keeps its stringified-search result';
 
 ($message, $result) = warned-result { %(a => 1).contains('a') };
 is $message,
-    q[Applying '.contains' to a Hash will look at its .Str representation. Did] ~
-        "\n" ~ q[you mean 'Hash{needle}:exists'?],
+    q[Applying '.contains' to a Hash will look at its .Str representation.] ~
+        "\n" ~ q[Did you mean 'Hash{needle}:exists'?],
     'Hash.contains warns with the Hash lookup suggestion';
 is $result, True, 'Hash.contains keeps its stringified-search result';
 

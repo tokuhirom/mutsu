@@ -486,12 +486,14 @@ impl Interpreter {
                 }
             }
             PipeAdaptor::Zip { operands, combine } => {
+                // Every column is read in each round, also in the one that
+                // ends the zip, as rakudo does.
                 let mut row = Vec::with_capacity(operands.len());
                 for op in operands.iter() {
-                    match self.pull_operand(op, idx)? {
-                        Some(v) => row.push(v),
-                        None => return Ok(AdaptorStep::finished(idx)),
-                    }
+                    row.extend(self.pull_operand(op, idx)?);
+                }
+                if row.len() < operands.len() {
+                    return Ok(AdaptorStep::finished(idx));
                 }
                 let combine = combine.clone();
                 Ok(one(vec![self.combine_row(&combine, row)?], idx + 1))

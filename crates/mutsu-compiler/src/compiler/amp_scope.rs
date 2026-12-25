@@ -138,8 +138,10 @@ impl Compiler {
     pub(super) fn routine_operator_in_scope(&mut self, op: &str) -> Option<String> {
         let at = op.find('&')?;
         let (metas, name) = op.split_at(at);
+        // `\\&&` scans with the operator `&&`, not with a routine.
+        let names_routine = name[1..].starts_with(|c: char| c.is_alphabetic() || c == '_');
         if !metas.chars().all(|c| matches!(c, '\\' | 'R'))
-            || name.len() == 1
+            || !names_routine
             || name.starts_with(META_ROUTINE)
         {
             return None;

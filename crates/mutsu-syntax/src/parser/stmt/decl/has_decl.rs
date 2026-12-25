@@ -608,7 +608,7 @@ fn attribute<'a>(
             };
             // `is default` without its argument is a no-op, and so is no trait.
             let is_container_type = (sigil == b'@' || sigil == b'%')
-                && super::helpers::names_attribute_container(&trait_name);
+                && super::helpers::names_attribute_container(&trait_name, r);
             trait_order.extend(match trait_name.as_str() {
                 "rw" => Some(AttrTrait::Rw),
                 "readonly" => Some(AttrTrait::Readonly),
