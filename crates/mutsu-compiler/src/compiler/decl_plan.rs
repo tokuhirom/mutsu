@@ -1247,6 +1247,8 @@ impl Compiler {
     /// `sub`, a `package`, a `use`, a `constant`) registers something for each
     /// composition and is compiled then.
     // Cost: O(n), n = the statements of a declaration group.
+    // ast-walkers: allow -- it asks what a statement is, through its groups; an
+    // unknown statement keeps running from its AST.
     fn role_statement_compiles_at_declaration(stmt: &Stmt) -> bool {
         match stmt {
             Stmt::VarDecl { constant, .. } => constant.is_none(),

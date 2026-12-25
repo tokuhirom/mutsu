@@ -99,6 +99,7 @@ impl Interpreter {
             | OpCode::ContainerEqDeconted { .. }
             | OpCode::ContainerEqIndexed { .. }
             | OpCode::ContainerEqNamed { .. }
+            | OpCode::EvalSite(..)
             | OpCode::FlattenSlurpy
             | OpCode::MarkAccessorRefContext
             | OpCode::MarkArrayShareSource(..)
@@ -111,7 +112,6 @@ impl Interpreter {
             | OpCode::MarkRebindContext
             | OpCode::MarkRwArgRefContext { .. }
             | OpCode::MarkRwArgRefContextCallee(..)
-            | OpCode::EvalSite(_)
             | OpCode::MarkScalarBindContext
             | OpCode::MarkShapedDeclContext
             | OpCode::MarkValuesReadContext

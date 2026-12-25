@@ -22,6 +22,7 @@ pub(crate) fn compile_time_rest(stmts: Vec<Stmt>) -> Vec<Stmt> {
 /// The declaration `class` without the statements its body runs: what a copy of
 /// it that only declares the type is made of.
 // Cost: O(n), n = the statements of the body.
+// ast-walkers: allow -- the class half of `compile_time_part`.
 pub(crate) fn declaration_only(mut class: Stmt) -> Stmt {
     if let Stmt::ClassDecl { body, .. } = &mut class {
         *body = std::mem::take(body)
