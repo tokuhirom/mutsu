@@ -834,8 +834,7 @@ impl RuntimeError {
     // Cost: O(m), m = length of the message.
     pub fn is_dispatch_miss(&self, name: &str) -> bool {
         self.is_method_not_found_for(name)
-            || (self.is_multi_no_match()
-                && self.message.contains(&format!("caller {name}(")))
+            || (self.is_multi_no_match() && self.message.contains(&format!("caller {name}(")))
     }
 
     /// Create a RuntimeError from an exception Value.

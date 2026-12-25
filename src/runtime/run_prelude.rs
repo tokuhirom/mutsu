@@ -229,6 +229,7 @@ pub(super) fn inject_unit_preludes(code: &CodeText<'_>, stmts: &mut Vec<Stmt>) {
     crate::runtime::run_prelude_iterator::inject_iterator_role_prelude(code, stmts);
     crate::runtime::run_prelude_array_typed::inject_array_typed_role_prelude(code, stmts);
     crate::runtime::run_prelude_hash_ordered::inject_hash_ordered_prelude(code, stmts);
+    crate::runtime::run_prelude_rakudoc_data::inject_rakudoc_data_prelude(code, stmts);
     inject_x_wrapper_prelude(code, stmts);
     crate::runtime::run_prelude_tappable::inject_tappable_prelude(code, stmts);
     crate::runtime::run_prelude_scheduler::inject_scheduler_prelude(code, stmts);

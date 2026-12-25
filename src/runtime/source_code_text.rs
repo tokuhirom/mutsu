@@ -112,6 +112,7 @@ impl<'a> CodeText<'a> {
                     // (`use Hash::Ordered`) key on it.
                     NameKind::Module => write!(self.0, "use {name} need {name} "),
                     NameKind::Decl => write!(self.0, "role {name} class {name} "),
+                    NameKind::Var if name.starts_with('=') => write!(self.0, "${name} "),
                     NameKind::Call
                     | NameKind::UserRoutineCall
                     | NameKind::CodeVar
@@ -228,7 +229,10 @@ fn strip_prose(source: &str) -> String {
         }
         if is_pod_directive(trimmed) {
             if let Some(rest) = trimmed.strip_prefix("=begin ") {
-                in_delimited_pod = Some(rest.trim().to_string());
+                // The configuration after the name (`=begin data :key<k>`) is
+                // not part of what `=end` repeats.
+                let name = rest.split_whitespace().next().unwrap_or_default();
+                in_delimited_pod = Some(name.to_string());
             } else if trimmed == "=finish" || trimmed.starts_with("=finish ") {
                 // Everything after `=finish` is the `$=finish` data section,
                 // not code at all.
@@ -369,6 +373,14 @@ mod tests {
         let src = "=begin pod\nuse NativeCall in prose\n=end pod\nsay 1;\n";
         assert!(!CodeText::from_source(src).contains("NativeCall"));
         assert!(CodeText::from_source(src).contains("say 1;"));
+    }
+
+    #[test]
+    fn code_after_a_pod_block_with_a_configuration_is_kept() {
+        let src = "=begin data :key<k>\nprose\n=end data\nuse NativeCall;\n";
+        let code = CodeText::from_source(src);
+        assert!(!code.contains("prose"));
+        assert!(code.contains("use NativeCall"));
     }
 
     #[test]

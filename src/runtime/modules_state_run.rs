@@ -40,6 +40,7 @@ mod lexical_type_docs;
 mod run_pod_declarants;
 mod run_prelude;
 mod run_prelude_hash_ordered;
+mod run_prelude_rakudoc_data;
 mod run_prelude_repository_role;
 mod run_prelude_array_typed;
 mod run_prelude_iterator;

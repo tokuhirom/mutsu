@@ -372,6 +372,7 @@ impl Interpreter {
             )),
             "__mutsu_multidim_subscript_adverb" => self.builtin_multidim_subscript_adverb(&args),
             "__mutsu_multidim_exists_adverb" => self.builtin_multidim_exists_adverb(&args),
+            "__mutsu_rakudoc_data" => Ok(self.builtin_rakudoc_data()),
             "__mutsu_multidim_delete" => self.builtin_multidim_delete(&args),
             "__mutsu_multidim_delete_assoc" => self.builtin_multidim_delete_assoc(&args),
             "__mutsu_multidim_subscript_adverb_dyn" => {

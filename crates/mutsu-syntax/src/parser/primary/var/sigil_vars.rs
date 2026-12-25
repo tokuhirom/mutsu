@@ -202,7 +202,30 @@ pub(super) fn empty_package_var_error(sigil: char, input: &str) -> Option<PError
     ))
 }
 
+/// The name of a RakuDoc variable at `input`, after its sigil: `=data`.
+// Cost: O(l), l = length of the name.
+fn rakudoc_var_name(input: &str) -> Option<String> {
+    let name = input.strip_prefix('=')?;
+    name.starts_with(is_raku_identifier_start)
+        .then(|| parse_ident_with_hyphens(name).ok())
+        .flatten()
+        .map(|(_, name)| name.to_string())
+}
+
+/// Rakudo's refusal of a RakuDoc variable it does not have (`$=foo`, `@=data`)
+/// at `input`, the sigil included.
+// Cost: O(l), l = length of the name.
+pub(in crate::parser) fn rakudoc_var_refused(input: &str) -> Option<PError> {
+    let sigil = input.chars().next()?;
+    let name = rakudoc_var_name(input.strip_prefix(['$', '@', '%', '&'])?)?;
+    let known = sigil == '$' && matches!(name.as_str(), "pod" | "data" | "finish" | "rakudoc");
+    (!known).then(|| PError::fatal(format!("RakuDoc variable {sigil}={name} NYI")))
+}
+
 pub fn array_var(input: &str) -> PResult<'_, Expr> {
+    if let Some(error) = rakudoc_var_refused(input) {
+        return Err(error);
+    }
     let (input, _) = parse_char(input, '@')?;
     // Detect Perl 5 special array variables (@-, @+) and throw X::Syntax::Perl5Var.
     if let Some(err) = detect_perl5_sigil_var('@', input) {
@@ -415,6 +438,9 @@ pub fn array_var(input: &str) -> PResult<'_, Expr> {
 
 /// Parse a %hash variable reference.
 pub fn hash_var(input: &str) -> PResult<'_, Expr> {
+    if let Some(error) = rakudoc_var_refused(input) {
+        return Err(error);
+    }
     let (input, _) = parse_char(input, '%')?;
     // Detect Perl 5 special hash variables (%-, %+, %!) and throw X::Syntax::Perl5Var.
     if let Some(err) = detect_perl5_sigil_var('%', input) {
@@ -628,6 +654,9 @@ fn bare_code_sigil_ends(after: &str) -> bool {
 /// package-qualified code refs like `&SETTING::OUTER::name`, and indirect package
 /// lookups like `&::($expr)::name` or `&CALLER::($expr)::name`.
 pub fn code_var(input: &str) -> PResult<'_, Expr> {
+    if let Some(error) = rakudoc_var_refused(input) {
+        return Err(error);
+    }
     let (input, _) = parse_char(input, '&')?;
     // A bare `&` is an anonymous `state` callable, as a bare `$` is a scalar
     // (`{ say & }` says `(Callable)`, #22962). A `&` with a term after it is the

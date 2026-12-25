@@ -40,6 +40,7 @@ pub use sigil_vars::is_known_word_infix;
 //    and all its descendants via `crate::parser::primary::var::` paths ──────
 pub(super) use scalar::{parse_var_name_from_str, statement_sequence};
 pub use sigil_vars::fresh_anon_array_name;
+pub(in crate::parser) use sigil_vars::rakudoc_var_refused;
 
 macro_rules! source_variable {
     ($name:ident, $module:ident) => {

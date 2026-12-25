@@ -201,6 +201,9 @@ pub fn parse_var_name_from_str(input: &str) -> (&str, String) {
 
 /// Parse a $variable reference.
 pub fn scalar_var(input: &str) -> PResult<'_, Expr> {
+    if let Some(error) = super::sigil_vars::rakudoc_var_refused(input) {
+        return Err(error);
+    }
     let (input, _) = parse_char(input, '$')?;
     // Detect Perl 5 special variables and throw X::Syntax::Perl5Var errors.
     if let Some(err) = detect_perl5_scalar_var(input) {
