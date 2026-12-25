@@ -100,13 +100,23 @@ impl Interpreter {
             || attributes.contains_key("list")
             || target.is_match_instance()
             || crate::runtime::utils::is_native_elems_class(class)
-            || matches!(
-                class,
-                "IO::Path::Parts" | "Capture" | "Uni" | "Failure" | "Proxy"
-            )
+            || self.class_has_native_at_pos(class_name)
             || self.has_user_method_including_role(class, "AT-POS")
             || self.type_matches_value("Positional", target)
             || self.type_matches_value("Iterable", target)
             || self.is_iterator_sequence_instance(target))
+    }
+    /// Whether `class` or a class it inherits from, other than `Any`, has an
+    /// `AT-POS` row of its own (`Backtrace`, `Uni`, `IO::Path::Parts`, ...).
+    // Cost: O(c), c = classes in the MRO.
+    fn class_has_native_at_pos(&self, class: Symbol) -> bool {
+        self.types
+            .mro_syms_readonly(class.as_str())
+            .iter()
+            .chain(std::iter::once(&class))
+            .take_while(|owner| **owner != crate::symbol::wk::any())
+            .any(|owner| {
+                crate::builtins::method_table::owner_row(*owner, crate::sym!("AT-POS"), 1).is_some()
+            })
     }
 }

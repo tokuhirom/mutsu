@@ -5,7 +5,7 @@ use Test;
 # Positional: the code gets the value's own `.elems`, and the value is then
 # read as a list of one item, itself.
 
-plan 23;
+plan 24;
 
 {
     my %h = a => 1;
@@ -59,4 +59,8 @@ is Buf.new(1, 2, 3)[*-1], 3, 'a Buf still counts its elements';
 {
     'abc' ~~ /(.)(.)/;
     is $/[*-1], 'b', 'a Match still counts its captures';
+}
+{
+    try die 'x';
+    isa-ok $!.backtrace[*-1], Backtrace::Frame, 'a Backtrace still counts its frames';
 }
