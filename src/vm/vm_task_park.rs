@@ -286,6 +286,7 @@ impl Interpreter {
         let loop_resume = self.async_state.gather_for_loop_resume.take();
         self.keep_frame_routines(code);
         let registries = std::mem::take(&mut self.async_state.suspended_registries);
+        let loop_scopes = std::mem::take(&mut self.async_state.suspended_loop_scopes);
         let (given_base, routine_frames) = self
             .async_state
             .task_park
@@ -308,6 +309,7 @@ impl Interpreter {
             env: self.env().clone(),
             loop_resume,
             registries,
+            loop_scopes,
         };
         self.async_state.task_park.parked_frames.push(frame);
     }

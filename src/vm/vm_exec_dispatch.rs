@@ -7124,6 +7124,11 @@ impl Interpreter {
                 )?;
                 *ip += 1;
             }
+            // Cost: O(1), plus one name lookup of the handler in a shell.
+            OpCode::ClaimTypeTraits { site_idx, shell } => {
+                self.exec_claim_type_traits_op(code, *site_idx, *shell);
+                *ip += 1;
+            }
             // Cost: O(m), m = bytes of the name (copied and interned), plus O(1) avg table inserts
             // and one probe of the chunk's name index. One-shot per declaration.
             OpCode::RegisterPackageMy { name_idx } => {

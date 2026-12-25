@@ -660,7 +660,19 @@ impl Compiler {
             body_end: 0,
             candidate: 0,
         });
+        // A `my $*x` is found by name, so the block has to take it away.
+        let scope = (!super::require_stubs::is_prefix_try_body(body)
+            && super::body_scans::declares_dynamic_local(body))
+        .then(|| {
+            self.code.emit(OpCode::BlockLocalScope {
+                body_end: 0,
+                succeed_boundary: false,
+            })
+        });
         self.compile_block_inline(body);
+        if let Some(scope) = scope {
+            self.code.patch_block_local_body_end(scope);
+        }
         self.code.patch_body_end(once_idx);
     }
 
