@@ -222,6 +222,14 @@ impl Interpreter {
         if !((method == "raku" || gist_default) && args.is_empty()) {
             return None;
         }
+        // `Mu.gist` of an object is its `.raku`, so a user `raku` renders both.
+        // A container subclass has the `gist` of its contents.
+        if method == "gist"
+            && !crate::runtime::method_dispatch_lazy::invocant_carries_native_storage(target)
+            && self.has_user_method(class_name.as_str(), "raku")
+        {
+            return Some(self.call_method_with_values(target.clone(), "raku", vec![]));
+        }
         // Rakudo's `Mu.raku` answers a user `perl` (kept for code written
         // before `raku`): a class or role that declares only `perl` renders
         // through it under `.raku`, the default `.gist` and as a nested

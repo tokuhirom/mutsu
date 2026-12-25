@@ -1364,25 +1364,6 @@ impl Interpreter {
         {
             index = Value::int(i64::from(b));
         }
-        // An object used as a positional subscript coerces via its `.Int`
-        // method. This includes native Cool objects such as Match as well as
-        // user-defined Int methods. Associative keys retain the object itself.
-        // Slice F: this op-level redispatch has no surrounding
-        // CallMethod op, so drain the captured-outer writeback (`my $i; method Int
-        // { $i++; ... }`) into the caller's slot via `current_code` +
-        // `reconcile_caller_after_internal_dispatch` (retain-on-miss).
-        if matches!(index.view(), ValueView::Instance { .. })
-            && is_positional
-            && matches!(
-                target.view(),
-                ValueView::Array(..) | ValueView::Seq(_) | ValueView::Slip(_)
-            )
-        {
-            let caller_code = self.current_code;
-            let coerced = self.try_compiled_method_or_interpret(index.clone(), "Int", vec![]);
-            self.reconcile_caller_after_internal_dispatch(caller_code);
-            index = coerced?;
-        }
         // If target is a Failure, propagate it (// will catch it as undefined)
         if crate::value::failure_class::is_failure_value(&target) {
             self.stack.push(target);
