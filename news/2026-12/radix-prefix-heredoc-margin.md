@@ -14,3 +14,6 @@
   warning.
 - A curried expression whose value nobody uses, such as the right side of
   `.grep: * > 1 and * < 5`, gets the "Useless use" warning.
+- `do given 5 { when 3 { } when 4 { } }` on one line says "Strange text after
+  block" at the block, as the statement without `do` does. Any error inside a
+  control statement read as a term is now reported where it is.
