@@ -33,7 +33,7 @@
 //! visible to the scan, so a body that uses one names every type. An `EVAL` may
 //! also change a type through its metaobject, so a body that uses one is not
 //! lifted from a scope that declares a type. Nor is a body that calls a routine
-//! it does not know (which may evaluate a string where it is called from), as
+//! that is neither the unit's own nor known (which may evaluate a string where it is called from), as
 //! for a scope that declares a routine ([`super::routines`]).
 
 use super::pragmas::{Guard, Repeat};
@@ -75,6 +75,57 @@ fn has_full_shell(decl: &Stmt) -> bool {
         } => !*is_my && predicate.is_none(),
         _ => false,
     }
+}
+
+/// Whether `decl` declares, in full, a named type of its scope and not of a
+/// package.
+// Cost: O(1).
+fn is_lexical_type(decl: &Stmt) -> bool {
+    match decl {
+        Stmt::ClassDecl {
+            name_expr: None,
+            is_unit: false,
+            is_lexical,
+            marks,
+            body,
+            // An exported one has a copy ahead of its scope already
+            // (`super::super::nested_exports`), and so has such an enum.
+            export_tags: None,
+            ..
+        }
+        | Stmt::RoleDecl {
+            is_lexical,
+            marks,
+            body,
+            ..
+        } => {
+            *is_lexical
+                && !marks.anon
+                && !crate::compiler::Compiler::is_stub_class_body(body)
+        }
+        Stmt::SubsetDecl { name, is_my, .. }
+        | Stmt::EnumDecl {
+            name,
+            is_my,
+            is_export: false,
+            ..
+        } => *is_my && !name.as_str().is_empty(),
+        _ => false,
+    }
+}
+
+/// `decl` without its traits.
+// Cost: O(n), n = size of `decl`.
+fn without_traits(decl: &Stmt) -> Stmt {
+    let mut plain = decl.clone();
+    if let Stmt::ClassDecl { custom_traits, .. }
+    | Stmt::RoleDecl { custom_traits, .. }
+    | Stmt::SubsetDecl { custom_traits, .. }
+    | Stmt::EnumDecl { custom_traits, .. } = &mut plain
+    {
+        custom_traits.clear();
+    }
+    plain
 }
 
 /// The names a type or package declaration installs, or `None` when they are
@@ -333,15 +384,65 @@ impl Walker<'_> {
                 .iter()
                 .flat_map(|f| &f.types)
                 .any(|t| !t.installed && t.names.iter().any(|n| mentions.names(n)));
-        let copy = (!installed && !mentions.has_begin && !reads_inner_scope)
+        let mut copy = (!installed && !mentions.has_begin && !reads_inner_scope)
             .then(|| declaration_copy(decl))
             .flatten();
+        if traited
+            && !installed
+            && !mentions.has_begin
+            && !reads_inner_scope
+            && let Some(early) = self.declared_early(decl, mentions)
+        {
+            self.lifted.effects.extend(early);
+            copy = Some(decl.clone());
+        }
         let frame = self.frames.last_mut().expect("checked above");
         frame.types.push(TypeDecl {
             names,
             copy,
             installed,
         });
+    }
+
+    /// The declaration `decl` of a lexical type with a user trait, to run among
+    /// the lifted BEGINs: rakudo runs the trait where it compiles the
+    /// declaration. The types and imports of the scopes around it are repeated,
+    /// as for a BEGIN that names the type. The declaration in place finds the
+    /// trait done. `None` when it has to stay there.
+    // Cost: O(n + f * t), n = size of `decl`, f = the scopes around it, t =
+    // their types.
+    fn declared_early(&self, decl: &Stmt, mentions: Mentions) -> Option<Vec<Stmt>> {
+        let known_scopes = self.frames.iter().all(|f| {
+            !f.blocked
+                && f.package.is_none()
+                && f.role.is_none()
+                // A handler of an inner scope exists once the scope runs.
+                && !f.declared.iter().any(|name| name.as_str() == "trait_mod:<is>")
+        });
+        // A stub and its definition are one type, which the definition fills in.
+        let names = declared_names(decl)?;
+        let known_name = self.frames.last().is_some_and(|f| {
+            f.types.iter().any(|t| t.names.iter().any(|n| names.contains(n)))
+        });
+        if !known_scopes || known_name || !is_lexical_type(decl) || !is_pure_declaration(&without_traits(decl)) {
+            return None;
+        }
+        let mut blocks = BTreeMap::new();
+        for (index, frame) in self.frames.iter().enumerate() {
+            if !frame.imports.is_empty() {
+                let block: &mut FrameBlock = blocks.entry(index).or_default();
+                block.imports = frame.imports.clone();
+            }
+        }
+        self.add_types(mentions, &mut blocks)?;
+        let mut early = decl.clone();
+        if let Stmt::ClassDecl { custom_traits, .. } | Stmt::RoleDecl { custom_traits, .. } =
+            &mut early
+        {
+            custom_traits.push((crate::ast::DECLARED_EARLY_MARKER.to_string(), None));
+        }
+        // The innermost block, so that the name stays inside.
+        Some(FrameBlock::nest(blocks, vec![Stmt::Block(vec![early])]))
     }
 
     /// Note that the current scope declares a type a lifted body cannot be
