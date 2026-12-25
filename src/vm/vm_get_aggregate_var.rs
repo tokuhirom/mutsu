@@ -331,7 +331,7 @@ impl Interpreter {
             // is still `env`-live (mutated in place across calls)
             // keeps resolving through that live binding instead of
             // this store's one-time declaration-time snapshot.
-            .or_else(|| self.package_scope_lexical(name));
+            .or_else(|| self.package_scope_lexical_in(code, name));
         match val {
             // Decontainerize a top-level `ContainerRef` cell from a
             // whole-container `:=` bind (`my %h2 := %h`); the read

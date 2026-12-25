@@ -2495,6 +2495,21 @@ impl Interpreter {
                 // (a caller's `Str $str is rw` parameter aliases `$str` to its
                 // argument's variable, #13007).
                 if !is_rebind && !raw_mode && !fresh_binding_decl {
+                    // A package block's own `my`, which a read finds in the
+                    // package's store ahead of the env: a statement of the body
+                    // or a caller may hold its own variable of the name there
+                    // (#24036).
+                    if !is_bind_ctx
+                        && bind_source.is_none()
+                        && let Some(arc) = self.package_lexical_store_cell(code, name_sym)
+                    {
+                        let val = self.coerce_container_cell_store(&arc, val)?;
+                        crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
+                            &name, &arc, &val,
+                        );
+                        *ip += 1;
+                        return Ok(());
+                    }
                     // Check env directly (not through alias resolution to avoid circular lookups)
                     if !is_attr_twigil
                         && let Some(cell_val) = self.env().get(&name).cloned()

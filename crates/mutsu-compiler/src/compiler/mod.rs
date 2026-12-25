@@ -4104,6 +4104,7 @@ impl Compiler {
     // Cost: O(f), f = the code's free variables.
     pub fn record_routine_scoped_free(&mut self) {
         self.record_my_over_our();
+        self.record_writable_free_scalars();
         if self.routine_scoped_names.is_empty() {
             return;
         }

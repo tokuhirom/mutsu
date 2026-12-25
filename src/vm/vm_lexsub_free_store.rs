@@ -23,13 +23,25 @@ impl Interpreter {
         if self.lexicals.lexsub_call_cells.is_empty() {
             return None;
         }
+        self.lexsub_frame_cell_of(code, code.const_sym(name_idx))
+    }
+
+    /// [`Self::lexsub_frame_cell`] for the scalar named `sym`.
+    // Cost: as `lexsub_frame_cell`.
+    pub(super) fn lexsub_frame_cell_of(
+        &self,
+        code: &CompiledCode,
+        sym: crate::symbol::Symbol,
+    ) -> Option<&Value> {
+        if self.lexicals.lexsub_call_cells.is_empty() {
+            return None;
+        }
         let frame = self.routine_stack().last()?;
         if frame.is_block || frame.code != std::ptr::from_ref(code) as usize {
             return None;
         }
-        let sym = code.const_sym(name_idx);
         let cell = self.lexsub_call_cell(sym)?;
-        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        let name = sym.as_str();
         (cell.is_container_ref()
             && !name.starts_with(['@', '%', '&'])
             && code.local_slots_of(sym).is_empty()

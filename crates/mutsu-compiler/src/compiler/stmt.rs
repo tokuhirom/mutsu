@@ -2086,6 +2086,7 @@ impl Compiler {
                     None => self.declare_local(name),
                 };
                 self.record_scalar_decl_readonly(name, readonly_scalar_bind);
+                self.record_scalar_decl_writable(name, is_plain_my && !is_scalar_colon_bind);
                 // What an integer atomic on this scalar needs to know about its
                 // declaration (#11834). A `:=` bind takes the bound container,
                 // so its type is whatever that container's is: leave it unrecorded

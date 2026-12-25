@@ -9298,6 +9298,11 @@ pub struct CompiledCode {
     /// a read must not resolve to the package store (`package_scope_lexical`)
     /// ahead of the enclosing routine's own binding (#15986).
     pub routine_scoped_free: Vec<Symbol>,
+    /// The free variables of this code whose declaration, in a scope around
+    /// it, is a `my $x` that nothing rebinds. A read-only mark under such a
+    /// name is that of another variable: a parameter of a calling routine
+    /// (#24036).
+    pub writable_free_scalars: Vec<Symbol>,
     /// The names that mean an enclosing `my` in this code although its unit
     /// declares a package variable of the name too: a by-name access must not
     /// resolve to that one (#23622).
@@ -10737,6 +10742,7 @@ impl CompiledCode {
             needs_cell_regex: Vec::new(),
             authoritative_free_vars: Vec::new(),
             routine_scoped_free: Vec::new(),
+            writable_free_scalars: Vec::new(),
             my_over_our: Vec::new(),
             our_over_my: Vec::new(),
             shadowed_body_lexicals: Vec::new(),

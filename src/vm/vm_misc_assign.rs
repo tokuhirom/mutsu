@@ -1257,6 +1257,12 @@ impl Interpreter {
             && let Some(cell) = self.outer_store_lexical_cell(code, sym)
         {
             value = cell;
+        } else if slot == u32::MAX
+            // The variable of the routine around the running sub, not a
+            // parameter of its name in a calling routine (#24036).
+            && let Some(cell) = self.lexsub_frame_cell_of(code, sym)
+        {
+            value = Self::bound_container(cell.clone());
         } else if let Some(Some(cell)) = self.upvalues.get(upvalue as usize)
             && cell.is_container_ref()
         {
