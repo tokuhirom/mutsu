@@ -845,13 +845,13 @@ impl Interpreter {
         (cell, true)
     }
 
-    pub(super) fn exec_make_capture_op(&mut self, code: &CompiledCode, n: u32) {
+    pub(super) fn exec_make_capture_op(&mut self, code: &CompiledCode, n: u32, slips: u32) {
         let n = n as usize;
         let start = self.stack.len() - n;
         let raw: Vec<Value> = self.stack.drain(start..).collect();
         let mut positional = Vec::new();
         let mut named = ValueMap::default();
-        for val in raw {
+        for (i, val) in raw.into_iter().enumerate() {
             // A `WrapVarRef`-tagged scalar variable positional (`\($a)`): capture
             // the variable's *container* so `$c[0]` aliases `$a` and `$c[0]++`
             // writes through. Box the named local into a shared `ContainerRef`
@@ -908,7 +908,8 @@ impl Interpreter {
                 // silently dissolved every nested capture literal -- XML's
                 // `make-xml('rss', \('channel', \('title', 'x')))` built one
                 // flat element instead of a tree.)
-                ValueView::Slip(items) => {
+                // A Slip that is an item of its own (`\(slip(1, 2))`) stays one.
+                ValueView::Slip(items) if i >= 32 || slips & (1 << i) != 0 => {
                     for item in items.iter() {
                         match item.view() {
                             ValueView::Pair(k, v) => {

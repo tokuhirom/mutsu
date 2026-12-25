@@ -99,7 +99,7 @@ pub(super) fn step_supported(op: &OpCode) -> bool {
             | OpCode::CallMethodDynamicMut { .. }
             | OpCode::MakeListSlip(_)
             | OpCode::MakeSlip
-            | OpCode::MakeCapture(_)
+            | OpCode::MakeCapture { .. }
             | OpCode::SlipArgCells(_)
             | OpCode::RestoreForParam
             // `True`/`False`/`Nil`/... in a compunit that imported through a
