@@ -541,6 +541,8 @@ mod vm_loop_kernel_code_var;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_compile;
 #[cfg(feature = "jit")]
+mod vm_loop_kernel_decl;
+#[cfg(feature = "jit")]
 mod vm_loop_kernel_elems;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_emit;

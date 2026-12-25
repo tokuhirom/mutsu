@@ -333,6 +333,10 @@ impl Interpreter {
                 return Ok(LoopOutcome::Declined);
             }
         }
+        // A user type may have taken the name of a built-in one since.
+        if !self.kernel_types_plain(code, &info.type_consts, &info.param_types) {
+            return Ok(LoopOutcome::Declined);
+        }
         // A `"prefix$i"` key is built as the built-in interpolation builds
         // it, which a user `^find_method` could intercept (the plain-piece
         // fast path of `exec_string_concat_plain` asks the same).
@@ -678,6 +682,8 @@ impl Interpreter {
                         .map(|&(dip, slot)| (dip, slot, typed.slot_kind[&slot]))
                         .collect(),
                     readonly_checks: typed.readonly_checks.clone().into_boxed_slice(),
+                    type_consts: typed.type_consts.clone().into_boxed_slice(),
+                    param_types: typed.param_types.clone().into_boxed_slice(),
                     num_sites: typed.num_sites.clone().into_boxed_slice(),
                     elems_sites: typed.elems_sites.clone().into_boxed_slice(),
                     calls: typed.calls.clone().into_boxed_slice(),
