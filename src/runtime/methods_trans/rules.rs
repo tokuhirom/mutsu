@@ -43,15 +43,6 @@ impl Interpreter {
     }
 
     pub(super) fn parse_trans_pair(&self, key: &str, value: &Value) -> TransRule {
-        // Detect regex keys: when a Regex value is used as a Pair key,
-        // it gets stringified to `/pattern/` by MakePair.
-        if let Some(pattern) = extract_regex_pattern(key) {
-            return TransRule::Regex {
-                pattern: pattern.to_string(),
-                replacement: value.to_string_value(),
-            };
-        }
-
         let to_list = value_to_string_list(value);
         let from_list = value_to_string_list(&Value::str(key.to_string()));
 

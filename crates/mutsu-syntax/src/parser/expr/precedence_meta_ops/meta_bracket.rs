@@ -336,8 +336,18 @@ pub fn cannot_meta_error(
     dba: &str,
     remaining_len: usize,
 ) -> crate::parser::parse_result::PError {
-    let message =
-        format!("Cannot {meta_word} {operand_text} because {dba} operators are too fiddly");
+    cannot_meta_because(meta_word, operand_text, dba, "too fiddly", remaining_len)
+}
+
+/// [`cannot_meta_error`] with the reason the metaoperator is refused for.
+pub fn cannot_meta_because(
+    meta_word: &str,
+    operand_text: &str,
+    dba: &str,
+    reason: &str,
+    remaining_len: usize,
+) -> crate::parser::parse_result::PError {
+    let message = format!("Cannot {meta_word} {operand_text} because {dba} operators are {reason}");
     let mut attrs = crate::ast::compile_error::ErrAttrs::new();
     attrs.insert(
         "message",
@@ -353,7 +363,7 @@ pub fn cannot_meta_error(
     );
     attrs.insert(
         "reason",
-        crate::ast::compile_error::ErrAttr::str("too fiddly".to_string()),
+        crate::ast::compile_error::ErrAttr::str(reason.to_string()),
     );
     attrs.insert(
         "dba",
