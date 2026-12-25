@@ -1,49 +1,9 @@
 # Cells of `expected.tsv` where mutsu differs from rakudo for now (ADR-23782, D5).
 # expression<TAB>issue. Only a pull request that adds a routine or a shape to
 # scripts/gen-builtin-binding.raku may add entries, and only for the new cells.
-%hash{%hash}	#23782
-($set) X (7, 8)	#23782
 ($set) Z (7, 8, 9)	#23782
-($set).flat	#23782
-($set).produce({ $^a ~ $^b })	#23782
-(3, 1, 2) ~~ (@native)	#23782
 (slip(3, 1, 2)).batch(2)	#23782
-(slip(3, 1, 2)).cache	#23782
-(slip(3, 1, 2)).list	#23782
 (slip(3, 1, 2)).skip(2)	#23782
-@var[$hash]	#23782
-@var[$hash]:p	#23782
-@var[$set]	#23782
-@var[$set]:p	#23782
-@var[%hash]	#23782
-@var[%hash]:p	#23782
-@var[slip(3, 1, 2)]:p	#23782
-[+] $sublist	#23782
-[,] $sublist	#23782
-[max] $sublist	#23782
-[|] $sublist	#23782
-cross($set, (7, 8))	#23782
-hash($set)	#23782
-hash($set, 9)	#23782
-join($set)	#23782
-join($set, 9)	#23782
 map({ [$_] }, 1..3, 9)	#23782
-minmax($hash)	#23782
-minmax($set)	#23782
-minmax($set, 9)	#23782
-minmax((3, 1, 2).map({ $_ }), 9)	#23782
-produce(&[+], endless)[^2], $pulled	#23782
-reverse(@native)	#23782
-reverse(endless)	#23782
-roundrobin(%hash, (7, 8))	#23782
-sort($sublist, 9)	#23782
-sort(@native)	#23782
-squish(@native)	#23782
-sum(endless)	#23782
-tail(2, @native)	#23782
-unique(@native)	#23782
-val($sublist)	#23782
-val($sublist, 9)	#23782
-sum($range, 9)	#23782
 zip($set, (7, 8, 9))	#23782
 zip(endless, (7, 8)).List, $pulled	#23782

@@ -218,6 +218,11 @@ impl Interpreter {
             return Fit::Fits;
         }
         if let ValueView::Package(name) = arg.view() {
+            // `Junction` is no `Any`, yet a junction binds one value at a
+            // time: the binder decides (`f(Junction)`).
+            if name.as_str() == "Junction" {
+                return Fit::Unsure;
+            }
             let param_type = Value::package(crate::symbol::Symbol::intern(ty));
             if self.type_matches_value(name.as_str(), &param_type) {
                 return Fit::Unsure;
