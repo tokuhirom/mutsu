@@ -188,10 +188,14 @@ impl Interpreter {
             ) => *idx,
             // No argument names a source: the frame's call passes none
             // either.
-            Some(OpCode::CallMethodMut { .. } | OpCode::CallMethod { .. }) => return plan.lean,
+            Some(OpCode::CallMethodMut { .. } | OpCode::CallMethod { .. }) => {
+                return plan.lean || plan.lean_but_slurpy;
+            }
             _ => return false,
         };
-        plan.lean && !plan.container_params && arg_sources_plain_locals(body, idx)
+        (plan.lean || plan.lean_but_slurpy)
+            && !plan.container_params
+            && arg_sources_plain_locals(body, idx)
     }
 
     /// The fresh Array `my @x = v` stores in the body's `my` `k`, as the

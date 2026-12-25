@@ -3577,7 +3577,7 @@ impl Compiler {
                 // none: the block runs as an `if` branch's does.
                 if !rw_branch
                     && *with_kind == Some(crate::ast::GivenWithKind::BlockTopic)
-                    && matches!(topic, Expr::Var(name) if crate::with_desugar::is_tmp_name(name))
+                    && matches!(topic, Expr::Var(_))
                     && self.compile_topicless_with_block(body, element_tagged)
                 {
                     return;

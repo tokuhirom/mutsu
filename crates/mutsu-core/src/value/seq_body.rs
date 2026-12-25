@@ -939,9 +939,7 @@ impl SeqBody {
     /// `take` deliberately hands the pulled elements to the caller instead of
     /// storing them — a consuming touch steals the single read. But
     /// `.iterator` is the one consumer that must keep operating on the SAME
-    /// `Arc<SeqBody>` afterwards (`reify_or_consume_seq_target_inner`'s
-    /// `.iterator` arm explains why: `dispatch_iterator_method` looks up
-    /// `squish_iterator_meta` by this body's address), and it reads the
+    /// `Arc<SeqBody>` afterwards: `dispatch_iterator_method` reads the
     /// elements back through `Deref`. Without this the elements a genuinely
     /// deferred source produced were pulled and then dropped, and the iterator
     /// was built over the still-empty seed — invisible while only

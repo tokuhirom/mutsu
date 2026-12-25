@@ -6,11 +6,12 @@ pub(in crate::runtime) use first_polymod_tree::polymod_temporal_types;
 mod grep;
 mod grep_no_matcher;
 mod minmax_extrema;
+mod rotor;
+pub(crate) use rotor::rotor_gap_out_of_range;
 mod socket_inet_proc;
 mod socket_thread;
 pub(crate) mod sort;
 mod sort_merge;
-mod squish_env;
 mod tail_rotate;
 mod thread_ops;
 // The browser build has no OS threads to reap: its tasks run when joined.

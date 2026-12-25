@@ -41,6 +41,10 @@ pub(super) fn parse_if_binding_params(input: &str) -> PResult<'_, Option<Vec<Par
     } else {
         (rest, ())
     };
+    // `if 1 -> $x 5 { }`; a `;` is a missing block, which the caller reports.
+    if !rest.starts_with(';') {
+        crate::parser::primary::misc::refuse_after_parameter(rest)?;
+    }
     let params = params
         .into_iter()
         .map(|p| super::conditionals::rw_block_param(p, rw_block))

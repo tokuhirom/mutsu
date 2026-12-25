@@ -27,6 +27,7 @@ impl Interpreter {
         // An explicit Mu::perl selects Mu's body even when the receiver has
         // its own perl; that body delegates to the receiver's raku.
         if method == crate::sym!("Mu::perl") {
+            self.record_mu_perl();
             return wk::raku();
         }
         // Rakudo's `Mu.raku` answers a user `perl`. An instance reaches that
@@ -48,8 +49,16 @@ impl Interpreter {
         {
             method
         } else {
+            self.record_mu_perl();
             wk::raku()
         }
+    }
+
+    /// `Mu.perl` is deprecated in favour of `raku`: note the call for the
+    /// report at the end of the program.
+    // Cost: O(d), d = deprecations and call sites noted so far.
+    fn record_mu_perl(&self) {
+        self.check_deprecation_for_method("perl", "Mu", "raku");
     }
 
 

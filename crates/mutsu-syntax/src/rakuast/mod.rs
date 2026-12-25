@@ -203,6 +203,7 @@ mod loop_setup_origins;
 pub mod lower;
 mod match_vars;
 mod meta_infix;
+mod meta_routine_term;
 mod method_assign_decl;
 mod modifier_lower;
 pub use modifier_lower::is_compile_time_declaration;

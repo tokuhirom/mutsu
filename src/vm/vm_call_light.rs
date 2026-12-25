@@ -298,7 +298,12 @@ impl Interpreter {
         let param_slots = cf.param_local_slots.as_ref().unwrap();
         let positional_count = param_slots.len();
         if cf.aggregate_positional_params != 0 {
-            self.pack_light_slurpies(cf, args_base, site.static_args.bare_args.positional);
+            self.pack_light_slurpies(
+                cf,
+                args_base,
+                site.static_args.bare_args.positional,
+                caller_code,
+            );
         }
         let actual_count = self.stack.len() - args_base;
         // PRECONDITION: `stack[args_base..]` holds arguments only. The parser
@@ -582,7 +587,10 @@ impl Interpreter {
             // slot. Not entering them also means the frame may still be empty.
         } else if cf.code.locals_sym.len() == num_locals {
             for (i, sym) in cf.code.locals_sym.iter().enumerate() {
-                if param_slots.contains(&i) || cf.code.is_fresh_local(i) {
+                if param_slots.contains(&i)
+                    || cf.code.is_fresh_local(i)
+                    || crate::vm::vm_call_state_seed::is_state_slot(&cf.code, i)
+                {
                     continue;
                 }
                 if let Some(val) = self.env().get_sym(*sym) {
@@ -1234,6 +1242,7 @@ impl Interpreter {
         if outer_is_unit && caller_env.is_some() {
             self.link_frame_to_code_unit(&cf.code);
         }
+        let light_steps = self.enter_light_steps(cf, func_name_sym);
         let entry_given_depth = self.topic_state.inline_given_scopes.len();
         let entry_call_depth = self.call_frames.len();
         // Set when the prologue failed: the call's error is a binding error.
@@ -1394,6 +1403,7 @@ impl Interpreter {
                 self.unwind_inline_given_scopes(entry_given_depth);
                 self.pop_routine();
                 self.pop_light_call_caller_frame(pushed_caller_frame);
+                self.unwind_light_steps(light_steps);
                 if cf.code.is_routine {
                     self.topic_state.set_when_matched(saved_when_matched);
                 }
@@ -1451,6 +1461,7 @@ impl Interpreter {
         // above (explicit return / fail / error / natural fall-through)
         // reaches this point, there is no early `return` between push and
         // here.
+        self.leave_light_steps(cf, light_steps);
         self.pop_routine();
         self.pop_light_call_caller_frame(pushed_caller_frame);
 
