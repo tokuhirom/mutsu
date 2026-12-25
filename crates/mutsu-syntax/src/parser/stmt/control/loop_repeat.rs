@@ -373,7 +373,7 @@ fn repeat_condition_first(r: &str, until: bool) -> PResult<'_, Stmt> {
     let (r, cond) = condition_expr(r)?;
     let (r, _) = ws(r)?;
     let start = r;
-    let (r, (param, _param_def, params, _params_def, _rw_block, _explicit_zero)) =
+    let (r, (param, param_def, params, params_def, _rw_block, _explicit_zero)) =
         parse_for_params(r)?;
     let (r, _) = ws(r)?;
     let (r, mut block) = super::parsed_block::parsed_block(start, r, BlockParams::None)?;
@@ -384,13 +384,17 @@ fn repeat_condition_first(r: &str, until: bool) -> PResult<'_, Stmt> {
     // matching guard in `while_until.rs`.
     if repeat_param.is_some()
         && let Some(err) =
-            crate::parser::stmt::sub::placeholder_overrides_signature_error(&block.body, &[])
+            crate::parser::stmt::sub::placeholder_overrides_pointy_error(&block.body, &[])
     {
         return Err(err);
     }
     if let Some(name) = repeat_param {
         block.params = BlockParams::Topic {
-            def: Some(Box::new(ParamDef::plain_positional(&name))),
+            def: Some(Box::new(
+                param_def
+                    .or_else(|| params_def.into_iter().next())
+                    .unwrap_or_else(|| ParamDef::plain_positional(&name)),
+            )),
             name: Some(name),
         };
     } else {
@@ -422,13 +426,17 @@ pub fn repeat_stmt(input: &str) -> PResult<'_, Stmt> {
     // repeat { BODY } while/until COND, also with a pointy block
     // (`repeat -> $x { } until COND`, #22962).
     let start = rest;
-    let (rest, (param, _param_def, params, _params_def, _rw_block, _explicit_zero)) =
+    let (rest, (param, param_def, params, params_def, _rw_block, _explicit_zero)) =
         parse_for_params(rest)?;
     let (rest, _) = ws(rest)?;
     let (rest, mut block) = super::parsed_block::parsed_block(start, rest, BlockParams::None)?;
     if let Some(name) = param.or_else(|| params.into_iter().next()) {
         block.params = BlockParams::Topic {
-            def: Some(Box::new(ParamDef::plain_positional(&name))),
+            def: Some(Box::new(
+                param_def
+                    .or_else(|| params_def.into_iter().next())
+                    .unwrap_or_else(|| ParamDef::plain_positional(&name)),
+            )),
             name: Some(name),
         };
     } else {

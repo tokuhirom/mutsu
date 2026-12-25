@@ -1,0 +1,52 @@
+//! A bare block that reads its implicit `$_`, called with one argument
+//! (`my &f = { $_ + 1 }; f(1)`): the light closure call runs the twin of its
+//! body that holds the topic in a slot
+//! (`CompiledCode::derive_topic_param_code`), as a `.map` loop does.
+
+use super::*;
+use crate::light_closure_shape::LightClosureShape;
+use crate::value::SubData;
+
+/// The topic-in-a-slot twin of the block `data`, whose body is `own`, when
+/// the body cannot tell the argument's container from its value.
+// Cost: O(1); the block's first question adds a scan and a copy of its body.
+pub(super) fn topic_twin<'c>(
+    data: &SubData,
+    own: &'c CompiledCode,
+) -> Option<&'c Arc<CompiledCode>> {
+    own.topic_param_code
+        .get_or_init(|| {
+            crate::compiler::for_topic_alias::topic_alias_unobservable(&data.body)
+                .then(|| own.derive_topic_param_code())
+                .flatten()
+        })
+        .as_ref()
+}
+
+/// Whether an argument of `data` becomes its `$_`: a bare block without
+/// placeholders. A pointy block names its parameters, or has none.
+// Cost: O(1).
+pub(super) fn takes_topic(data: &SubData, own: &CompiledCode) -> bool {
+    data.is_bare_block
+        && !own.is_pointy_block
+        && !own.is_whatever_code
+        && crate::runtime::resolution_map_grep::implicit_topic_block(data)
+}
+
+/// The code a light call of `data`, which [`takes_topic`], runs with one
+/// argument.
+// Cost: O(1) after the block's first call.
+pub(super) fn topic_call_code(data: &SubData, own: &CompiledCode) -> Option<Arc<CompiledCode>> {
+    // A user operator is handed the variable, and may write it.
+    if crate::vm::vm_jit::USER_INFIX_DECLS.load(std::sync::atomic::Ordering::Relaxed) != 0 {
+        return None;
+    }
+    let twin = topic_twin(data, own)?;
+    let shape = twin
+        .light_closure_shape
+        .get_or_init(|| LightClosureShape::of(twin))
+        .as_ref()?;
+    // A callee that is looked up by name, or reads this frame's names, finds
+    // `$_` in the env, where the twin does not keep it.
+    (!shape.uses_capture_env() && shape.lexical_calls.is_empty()).then(|| twin.clone())
+}

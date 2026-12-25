@@ -339,6 +339,7 @@ impl crate::runtime::type_state::TypeState {
             Some(v) => v,
             None => return Ok(None),
         };
+        super::Interpreter::unhandled_failure_error(&shape_val)?;
         let dims_vals = if let Some(items) = shape_val.as_list_items() {
             items.to_vec()
         } else {
@@ -378,6 +379,7 @@ impl crate::runtime::type_state::TypeState {
             // `shape => [...]` Pair falls through to being a stray array element
             // and native-array element type-checking dies "Cannot unbox a Pair").
             let dim = dim.deref_container();
+            super::Interpreter::unhandled_failure_error(&dim)?;
             let dim = super::count_argument::count_as_real(&dim)?.unwrap_or(dim);
             let n = match dim.view() {
                 ValueView::Int(i) if i > 0 => i as usize,

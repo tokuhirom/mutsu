@@ -11,6 +11,7 @@
 use super::if_branch::{
     ElseClause, IfChainClause, if_pointy_clause, lower_if_chain, unless_clause,
 };
+use super::loop_bind::collects;
 use super::placeholder_block::with_placeholder_params;
 use super::with_branch::with_then_branch;
 use crate::ast::parse_failure::ParseFailure;
@@ -350,9 +351,6 @@ type TopicParam = (Option<String>, Option<ParamDef>);
 /// value as rakudo's does.
 // Cost: O(p), p = size of the parameters (the body is moved).
 fn topic_parts(block: ParsedBlock) -> (TopicParam, Vec<Stmt>) {
-    // A slurpy parameter collects the tested value, which only the signature
-    // binder does.
-    let collects = |def: &ParamDef| def.slurpy || def.double_slurpy || def.onearg;
     match block.params {
         BlockParams::None => ((None, None), block.body),
         BlockParams::Topic { def: Some(def), .. } if collects(&def) => (
@@ -397,8 +395,9 @@ fn lower_loop(l: crate::ast::parsed::LoopStmt) -> Result<Stmt, ParseFailure> {
         BlockParams::Topic { name, def } => (name, def.map(|def| *def)),
         _ => (None, None),
     };
+    let collecting = def.as_ref().is_some_and(collects);
     let (param, body) = super::loop_bind::repeat_pointy_body(param, def, block.body);
-    let (init, step) = super::loop_bind::repeat_param_clause(param);
+    let (init, step) = super::loop_bind::repeat_param_clause(param, collecting);
     let cond = l.condition.map(|cond| {
         if until {
             Expr::Unary {

@@ -5,6 +5,7 @@
 
 use super::pointy_bind::simple_pointy_bind;
 use crate::ast::parse_failure::ParseFailure;
+use crate::ast::var_marks::TermMark;
 use crate::ast::{Expr, ParamDef, ReadonlyKind, Stmt, WithBlockKind};
 use crate::token_kind::TokenKind;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -49,12 +50,27 @@ pub(super) fn is_simple_if_binding(param: &ParamDef) -> bool {
         && param.code_signature.is_none()
 }
 
+/// The declaration of the parameter `name` from `source`, the hidden scalar
+/// bound to the condition. A sigilless one is what the condition denotes: its
+/// container, or the bare value (`my \\w := COND`).
+// Cost: O(n), n = AST nodes of `source`.
+fn condition_param_bind(name: &str, source: &Expr, sigilless: bool) -> Stmt {
+    let mut decl = simple_pointy_bind(name, source, sigilless);
+    if !sigilless {
+        return decl;
+    }
+    if let Stmt::VarDecl { marks, .. } = &mut decl {
+        marks.term = TermMark::Bound;
+    }
+    crate::ast::var_marks::bound_decl_group(decl)
+}
+
 /// `body` with the plain parameter `param` declared in front from `source`,
 /// and marked read-only if the body may write it.
 // Cost: O(n), n = AST nodes of the body.
 fn declared_param_branch(param: &ParamDef, source: &Expr, body: Vec<Stmt>) -> Vec<Stmt> {
     let mut branch = Vec::with_capacity(body.len() + 2);
-    branch.push(simple_pointy_bind(&param.name, source, param.sigilless));
+    branch.push(condition_param_bind(&param.name, source, param.sigilless));
     if !param.sigilless && crate::ast::scalar_writes::writes_scalar(&body, &param.name) {
         let name = param.name.trim_start_matches('$').to_string();
         branch.push(Stmt::MarkReadonly(name, ReadonlyKind::Alias));
@@ -121,19 +137,7 @@ fn expand_if_pointy(
     param_defs: Vec<ParamDef>,
     then_branch: Vec<Stmt>,
 ) -> (Option<String>, Vec<Stmt>) {
-    // A term the branch assigns is the condition's own container, which the
-    // signature binder below hands over.
-    let assigned_term = |p: &ParamDef| {
-        p.sigilless && crate::ast::scalar_writes::writes_scalar(&then_branch, &p.name)
-    };
-    if param_defs.len() == 1
-        && is_simple_if_binding(&param_defs[0])
-        && !assigned_term(&param_defs[0])
-    {
-        // A sigilless pointy (`if EXPR -> \r { }`) is marked with a leading
-        // `\` so the compiler binds the value itself (no scalar itemization)
-        // and resolves the name as a bare word — see
-        // `Compiler::compile_if_binding_decl`.
+    if param_defs.len() == 1 && is_simple_if_binding(&param_defs[0]) {
         let p = &param_defs[0];
         if !p.sigilless && p.name.trim_start_matches('$') == "_" {
             // `if COND -> $_ { BODY }` binds a FRESH topic for the block, not an
@@ -155,20 +159,16 @@ fn expand_if_pointy(
                 }],
             );
         }
-        let name = if p.sigilless {
-            format!("\\{}", p.name)
-        } else {
-            p.name.clone()
-        };
-        if !p.sigilless && crate::ast::scalar_writes::writes_scalar(&then_branch, &p.name) {
+        if p.sigilless || crate::ast::scalar_writes::writes_scalar(&then_branch, &p.name) {
             // The branch declares the parameter itself, so the read-only mark
-            // ends with the branch's own scope.
+            // ends with the branch's own scope, and a term is the condition's
+            // own container.
             let source_binding = next_if_bind_arg_name();
             let source = binding_var_read(&source_binding);
             let branch = declared_param_branch(p, &source, then_branch);
             return (Some(source_binding), branch);
         }
-        return (Some(name), then_branch);
+        return (Some(p.name.clone()), then_branch);
     }
 
     let source_binding = next_if_bind_arg_name();
@@ -249,7 +249,7 @@ pub fn hide_if_param(param: &str, then_branch: &mut Vec<Stmt>) -> Option<String>
     let sigilless = param.starts_with('\\');
     let user_name = if sigilless { bare } else { param };
     let hidden = next_if_bind_arg_name();
-    let bind = simple_pointy_bind(user_name, &binding_var_read(&hidden), sigilless);
+    let bind = condition_param_bind(user_name, &binding_var_read(&hidden), sigilless);
     then_branch.insert(0, bind);
     Some(hidden)
 }

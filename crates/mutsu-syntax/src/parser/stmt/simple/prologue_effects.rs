@@ -106,11 +106,21 @@ impl<'ast> Visit<'ast> for Finder {
                         && (self.depth > 0
                             || super::begin_at_parse::plain_dynamic_var_decl_name(stmt).is_none()))
             }
-            Stmt::EnumDecl { variants, .. } => variants.iter().any(|(_, value)| {
-                value
-                    .as_ref()
-                    .is_some_and(|v| !matches!(v, Expr::Literal(_)))
-            }),
+            Stmt::EnumDecl {
+                variants,
+                custom_traits,
+                ..
+            } => {
+                !custom_traits.is_empty()
+                    || variants.iter().any(|(_, value)| {
+                        value
+                            .as_ref()
+                            .is_some_and(|v| !matches!(v, Expr::Literal(_)))
+                    })
+            }
+            Stmt::SubsetDecl { custom_traits, .. } => custom_traits
+                .iter()
+                .any(|(name, _)| !crate::ast::will_complain::is_entry(name)),
             // The installation order a candidate's parse stamped on it is no
             // trait the program wrote (`install_order::note_multi_installed`),
             // nor is an operator's precedence, which its registration only

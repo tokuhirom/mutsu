@@ -613,15 +613,12 @@ impl Interpreter {
         }
         let type_name = crate::value::types::what_type_name(first);
         Some(Err(match name {
-            // Their catch-all candidate is `a.Numeric.NAME`.
+            // Their catch-all candidate is `a.Numeric.NAME`, and a set, a bag, a
+            // `Date` and a `DateTime` do have a `.Numeric`.
+            "abs" | "atan2" | "floor" | "ceiling" | "round" if has_core_numeric(first) => {
+                return Some(self.numify_defined_then_call(first, name, &args[1..]));
+            }
             "abs" | "atan2" | "floor" | "ceiling" => {
-                // A set or a bag does have a `.Numeric`.
-                if matches!(
-                    first.view(),
-                    ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
-                ) {
-                    return Some(self.numify_defined_then_call(first, name, &args[1..]));
-                }
                 crate::runtime::numeric_no_match_error(&type_name)
             }
             "round" => RuntimeError::typed_msg(
@@ -743,5 +740,18 @@ impl Interpreter {
             self.numify_undefined_operand(first.clone(), "Numeric", operand)
                 .and_then(|number| self.call_method_with_values(number, name, rest.to_vec())),
         )
+    }
+}
+
+/// Whether `value`, which is neither `Numeric` nor `Cool`, has a `.Numeric` of
+/// the core.
+// Cost: O(1), O(l) for a `DateTime`, l = leap seconds (a table of 28).
+fn has_core_numeric(value: &Value) -> bool {
+    match value.view() {
+        ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => true,
+        ValueView::Instance { attributes, .. } => {
+            crate::value::temporal_core::temporal_number(&attributes.as_map()).is_some()
+        }
+        _ => false,
     }
 }

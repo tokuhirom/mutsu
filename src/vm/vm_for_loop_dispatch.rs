@@ -155,15 +155,17 @@ impl Interpreter {
                 } => {
                     self.async_state.gather_for_loop_resume = inner.map(|b| *b);
                     self.async_state.gather_resume_body_ip = resume_body_ip;
-                    self.exec_for_loop_lazy_gather_from(
-                        code,
-                        spec,
-                        &lazy_list,
-                        next_index,
-                        body_start,
-                        loop_end,
-                        compiled_fns,
-                    )?;
+                    self.in_lazy_loop_scope(code, spec, body_start - 1, |vm| {
+                        vm.exec_for_loop_lazy_gather_from(
+                            code,
+                            spec,
+                            &lazy_list,
+                            next_index,
+                            body_start,
+                            loop_end,
+                            compiled_fns,
+                        )
+                    })?;
                     *ip = loop_end;
                     return Ok(());
                 }
@@ -227,16 +229,18 @@ impl Interpreter {
         {
             let body_start = *ip + 1;
             let loop_end = spec.body_end as usize;
-            let result = self.exec_for_loop_lazy_io_lines(
-                code,
-                spec,
-                &handle,
-                kv,
-                words,
-                body_start,
-                loop_end,
-                compiled_fns,
-            );
+            let result = self.in_lazy_loop_scope(code, spec, body_start - 1, |vm| {
+                vm.exec_for_loop_lazy_io_lines(
+                    code,
+                    spec,
+                    &handle,
+                    kv,
+                    words,
+                    body_start,
+                    loop_end,
+                    compiled_fns,
+                )
+            });
             // The loop claimed the Seq, so once it is left (`last`, an
             // exception, or EOF) nothing can read the handle again: close it
             // if it is the private one `IO::Path.lines` opened (#9257).

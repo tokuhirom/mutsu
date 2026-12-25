@@ -162,6 +162,7 @@ pub fn finish_unit_in(names: &NameScope, stmts: Vec<Stmt>) -> Result<Vec<Stmt>, 
     // A slang's overrides of core actions see the parsed unit before it is
     // finalized (ADR-15762 slice 3).
     super::slang_bridge::apply_action_overrides(&mut stmts)?;
+    crate::ast::block_slurpies::declare(&mut stmts);
     // The unit's own statement list has closed: its statements are finalized
     // in source order, each with the lists nested in it (ADR-15760 §7.2 (b),
     // Amendment 3). The finalization also qualifies the type names of each

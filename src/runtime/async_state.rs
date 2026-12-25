@@ -87,6 +87,9 @@ pub(crate) struct AsyncState {
     /// The routine tables of the suspended regions of the frame that is being
     /// parked or resumed (`vm::vm_region_registry`).
     pub(crate) suspended_registries: Vec<crate::value::SuspendedRegistry>,
+    /// The same for the dynamic variables of suspended loop bodies
+    /// (`vm::vm_loop_scope_suspend`).
+    pub(crate) suspended_loop_scopes: Vec<crate::value::SuspendedLoopScope>,
     /// Transient hand-off from a consumed `ForLoopResumeState` to its loop
     /// executor: the mid-body ip the resumed iteration's first body run
     /// starts at (see `ForLoopResumeState::resume_body_ip`).
