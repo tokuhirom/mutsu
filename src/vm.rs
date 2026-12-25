@@ -831,6 +831,7 @@ mod vm_spec_body_loop;
 mod vm_spec_body_make;
 mod vm_spec_body_shape;
 mod vm_spec_body_typed;
+pub(crate) mod vm_spec_call_memo;
 mod vm_spec_call_resolve;
 mod vm_spec_closure;
 mod vm_spec_exec;

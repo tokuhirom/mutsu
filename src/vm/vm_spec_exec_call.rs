@@ -20,6 +20,23 @@ impl Interpreter {
         effected: &mut bool,
     ) -> Option<Step> {
         let n = usize::from(arity);
+        let key = (run.body as *const CompiledCode as usize, u32::from(at));
+        let site_named = matches!(
+            run.body.ops.get(usize::from(at)),
+            Some(OpCode::CallMethodMut {
+                named_spec_idx: Some(_),
+                ..
+            })
+        );
+        // The leaf this site ran last. (Stores the body still holds back may
+        // be to a callee's own receiver.)
+        let mut leaf_ok = stores.len == 0 && !site_named;
+        if leaf_ok && let Some(plan) = self.spec_call_memo_get(key, method, n, stack) {
+            if self.spec_run_leaf(run, (&plan, method), n, stack, effected) {
+                return Some(Step::Next);
+            }
+            leaf_ok = false;
+        }
         if n == 1
             && method == crate::sym!("isa")
             && let Some(answer) = self.spec_builtin_isa(stack.peek(1)?, stack.peek(0)?)
@@ -46,7 +63,6 @@ impl Interpreter {
         {
             return None;
         }
-        let key = (run.body as *const CompiledCode as usize, u32::from(at));
         // The Pairs of the site's out-of-band named arguments, as the frame
         // builds them before anything reads the arguments.
         let named = Self::spec_named_args(run.body, at, stack.top(n)?)?;
@@ -97,17 +113,15 @@ impl Interpreter {
             return None;
         }
         // A callee that only computes a value from its operands, or stores
-        // into its receiver. (Stores the body still holds back may be to the
-        // callee's own receiver.)
-        if named.is_none()
-            && stores.len == 0
-            && let Some((v, stored)) =
-                self.spec_leaf_call(run, (&plan, method), stack.peek(n)?, stack.top(n)?)
-        {
-            stack.truncate(stack.len.checked_sub(n)?);
-            *effected |= stored;
-            stack.set_top(Self::hllize_value(v))?;
-            return Some(Step::Next);
+        // into its receiver.
+        if leaf_ok && super::vm_spec_leaf_call::leaf_callee(&plan, true).is_some() {
+            let kept = self.spec_call_memo_entry(method, stack.peek(n)?, stack.top(n)?, &plan);
+            if self.spec_run_leaf(run, (&plan, method), n, stack, effected) {
+                if let Some(entry) = kept {
+                    self.spec_call_memo_set(key, entry);
+                }
+                return Some(Step::Next);
+            }
         }
         self.spec_ensure_frame(run)?;
         if !*effected && !self.commit_spec_stores(run.body, run.receiver, stores) {
@@ -150,6 +164,30 @@ impl Interpreter {
                 None
             }
         }
+    }
+
+    /// Run the call of `method` on the operands on top of `stack` (the
+    /// receiver under `n` arguments) through `plan` as a leaf
+    /// (`spec_leaf_call`), leaving its value in their place. `false`: it is
+    /// not one, or gave up, and nothing changed.
+    // Cost: O(n) beyond the callee.
+    fn spec_run_leaf(
+        &mut self,
+        run: &SpecRun<'_>,
+        (plan, method): (&super::vm_method_call_plan::MethodCallPlan, Symbol),
+        n: usize,
+        stack: &mut SpecStack,
+        effected: &mut bool,
+    ) -> bool {
+        let (Some(target), Some(args)) = (stack.peek(n), stack.top(n)) else {
+            return false;
+        };
+        let Some((v, stored)) = self.spec_leaf_call(run, (plan, method), target, args) else {
+            return false;
+        };
+        *effected |= stored;
+        stack.truncate(stack.len - n);
+        stack.set_top(Self::hllize_value(v)).is_some()
     }
 
     /// `v.isa(T)` of a plain scalar, Array or Hash and an unparameterized

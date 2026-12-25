@@ -515,6 +515,10 @@ pub(crate) struct ResolutionCaches {
     /// the next call builds its key without allocating (see
     /// `vm_call_method_plain_lane`).
     pub(crate) plain_method_lane_scratch: Vec<crate::symbol::Symbol>,
+    /// The leaf callees of compiled bodies' call sites
+    /// (`vm_spec_call_memo`), each valid for the registry write generation it
+    /// holds.
+    pub(crate) spec_call_memo: crate::vm::vm_spec_call_memo::SpecCallMemo,
     /// Resolved qualified method calls (`self.A::m`) by receiver class and
     /// qualified name, for `vm_qualified_method_lane`. Valid for the
     /// registry write generation in [`Self::qualified_method_memo_generation`].

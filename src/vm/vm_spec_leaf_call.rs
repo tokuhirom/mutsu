@@ -65,7 +65,7 @@ impl<'a> LazyFrame<'a> {
 
 /// What a leaf callee does.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Leaf {
+pub(super) enum Leaf {
     /// Computes a value.
     Pure,
     /// Also stores into its receiver's attributes, all of them or none.
@@ -75,7 +75,7 @@ enum Leaf {
 /// Whether `plan`'s callee is a leaf, and which. With `nest`, a body that may
 /// run light counts as one.
 // Cost: O(1).
-fn leaf_callee(plan: &MethodCallPlan, nest: bool) -> Option<Leaf> {
+pub(super) fn leaf_callee(plan: &MethodCallPlan, nest: bool) -> Option<Leaf> {
     if !plan.lean || plan.container_params || plan.named_slurpy || plan.array_slurpy.is_some() {
         return None;
     }
