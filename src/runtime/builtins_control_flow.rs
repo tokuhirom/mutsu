@@ -473,12 +473,7 @@ impl Interpreter {
     /// The three value shapes a `Regex` can take: an anonymous `/.../`, one
     /// carrying adverbs, and a named `regex`/`token`/`rule` routine.
     pub(crate) fn is_regex_like_value(v: &Value) -> bool {
-        matches!(
-            v.view(),
-            ValueView::Regex(_)
-                | ValueView::RegexWithAdverbs(..)
-                | ValueView::Routine { is_regex: true, .. }
-        )
+        v.is_regex_shape()
     }
 
     /// Raise a resumable warning from an arbitrary raise site: print-and-resume

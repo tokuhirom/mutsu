@@ -90,9 +90,8 @@ pub(super) fn check_time_routine(
     // The unit's own package: a `unit module X` file declares its
     // routines in `X`, as the restarted unit's copy does (#17886).
     routine.package = Symbol::intern(unit_package().as_deref().unwrap_or("GLOBAL"));
-    routine.source_file = crate::unit_source_file::current().map(|file| file.resolve().to_string());
+    routine.source_file = crate::unit_source_file::current();
     routine.source_line = line;
-    routine.source_file_sym_cache = Default::default();
     Some(Ok(Value::sub_value(crate::gc::Gc::new(routine))))
 }
 
