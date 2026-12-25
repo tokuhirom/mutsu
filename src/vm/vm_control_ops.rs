@@ -480,6 +480,7 @@ impl Interpreter {
         &mut self,
         code: &CompiledCode,
         body_end: u32,
+        has_value: bool,
         ip: &mut usize,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
@@ -488,9 +489,14 @@ impl Interpreter {
         let stack_base = self.stack.len();
         let saved_when_matched = self.topic_state.when_matched();
         match self.run_range(code, body_start, body_end, compiled_fns) {
-            Err(e) if e.is_succeed() => {
-                // Statement position: drop whatever the aborted body had pushed.
+            Err(mut e) if e.is_succeed() => {
+                // Drop whatever the aborted body had pushed; the clause's value
+                // takes its place where the block's value is wanted.
                 self.stack.truncate(stack_base);
+                if has_value {
+                    let value = self.take_succeed_value(&mut e, code);
+                    self.stack.push(value.unwrap_or(Value::NIL));
+                }
                 // Reset the match flag too — an enclosing `given` breaks its body
                 // on it after every op, which would skip the rest of the given
                 // (the same reset `exec_do_block_expr_op` does).

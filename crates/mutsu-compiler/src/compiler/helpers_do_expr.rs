@@ -242,6 +242,20 @@ impl Compiler {
         use crate::ast::{AssignOp, Expr as AExpr, Stmt as AStmt, TakeKind};
         let mut stmts = body.to_vec();
         crate::ast_visit::VisitMut::visit_stmts_mut(&mut TakeLoopControlValues, &mut stmts);
+        // Any `when`/`default` may end the iteration with its value, so the
+        // body is taken whole (see `compile_take`). What belongs to the loop's
+        // block itself, a phaser or a handler, stays directly in it.
+        if Self::body_has_toplevel_when(&stmts) {
+            let (mut own, value): (Vec<_>, Vec<_>) = stmts.into_iter().partition(|stmt| {
+                matches!(
+                    stmt,
+                    AStmt::Phaser { .. } | AStmt::Catch(_) | AStmt::Control(_)
+                )
+            });
+            let value = AExpr::DoStmt(Box::new(AStmt::SyntheticBlock(value)));
+            own.push(AStmt::Take(value, TakeKind::LoopValue));
+            return own;
+        }
         let last_idx = stmts.iter().rposition(|s| !s.is_marker());
         if let Some(idx) = last_idx {
             match stmts[idx].clone() {

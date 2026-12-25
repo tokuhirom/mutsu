@@ -7649,9 +7649,12 @@ impl Interpreter {
                 self.exec_protect_region_op(code, region, ip, compiled_fns)?;
             }
             // Cost: O(1) plus the body.
-            OpCode::SucceedBarrier { body_end } => {
+            OpCode::SucceedBarrier {
+                body_end,
+                has_value,
+            } => {
                 self.sync_source_line(code, *ip);
-                self.exec_succeed_barrier_op(code, *body_end, ip, compiled_fns)?;
+                self.exec_succeed_barrier_op(code, *body_end, *has_value, ip, compiled_fns)?;
             }
             // Cost: O(t), t = state locals of the chunk (indexed StateVarInit lookup per state).
             OpCode::ResetStateLocals { body_end } => {

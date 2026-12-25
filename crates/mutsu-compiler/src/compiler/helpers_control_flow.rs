@@ -804,9 +804,8 @@ impl Compiler {
         self.code.patch_block_local_body_end(idx);
     }
 
-    /// Bracket an if-branch value with the save frame owned by the branch.
-    /// `body` supplies the position-specific branch lowering while the frame
-    /// consistently reads the value stack, preserving the enclosing topic.
+    /// Compile the value of an `if` branch: the save frame and the succeed
+    /// barrier the branch owns, around `body`, its position-specific lowering.
     pub(super) fn compile_if_value_branch(&mut self, stmts: &[Stmt], body: impl FnOnce(&mut Self)) {
         self.compile_if_value_branch_scoped(stmts, false, body)
     }
@@ -815,14 +814,26 @@ impl Compiler {
     /// a STATEMENT MODIFIER's body rather than a block. A modifier opens no
     /// `let`/`temp` scope of its own -- see
     /// [`Compiler::compile_if_statement_branch_scoped`], which makes the same
-    /// distinction for the statement position.
+    /// distinction for the statement position -- and is no block for a clause
+    /// to end.
     pub(super) fn compile_if_value_branch_scoped(
         &mut self,
         stmts: &[Stmt],
         is_statement_modifier: bool,
         body: impl FnOnce(&mut Self),
     ) {
-        let let_frame = (Self::has_let_deep(stmts) && !is_statement_modifier).then(|| {
+        if is_statement_modifier {
+            body(self);
+            return;
+        }
+        self.with_value_let_frame(stmts, |c| c.with_succeed_barrier(stmts, true, body));
+    }
+
+    /// Bracket `body`, which leaves the value of the block `stmts` on the
+    /// stack, with the `let`/`temp` save frame the block owns. The frame reads
+    /// the value stack, preserving the enclosing topic.
+    pub(super) fn with_value_let_frame(&mut self, stmts: &[Stmt], body: impl FnOnce(&mut Self)) {
+        let let_frame = Self::has_let_deep(stmts).then(|| {
             self.code.emit(OpCode::LetBlock {
                 body_end: 0,
                 value_on_stack: true,
@@ -1151,12 +1162,23 @@ impl Compiler {
     /// for `if`/`unless` branches and loop bodies; `Stmt::Block`'s own
     /// `SucceedBarrier` (`stmt.rs`) is the twin for a bare `{ ... }`, and
     /// `run()` (`runtime/run.rs`) is the twin for the mainline.
-    pub(super) fn with_succeed_barrier(&mut self, stmts: &[Stmt], f: impl FnOnce(&mut Self)) {
+    ///
+    /// `has_value`: `body` leaves the block's value on the stack, and so does a
+    /// succeed.
+    pub(super) fn with_succeed_barrier(
+        &mut self,
+        stmts: &[Stmt],
+        has_value: bool,
+        f: impl FnOnce(&mut Self),
+    ) {
         if !Self::body_has_toplevel_when(stmts) {
             f(self);
             return;
         }
-        let idx = self.code.emit(OpCode::SucceedBarrier { body_end: 0 });
+        let idx = self.code.emit(OpCode::SucceedBarrier {
+            body_end: 0,
+            has_value,
+        });
         f(self);
         self.code.patch_succeed_barrier_body_end(idx);
     }
@@ -1165,7 +1187,7 @@ impl Compiler {
     /// CATCH or CONTROL blocks. This should be used for any block context (bare blocks,
     /// if branches, loop bodies, sub bodies) to ensure CATCH/CONTROL are not silently ignored.
     pub(super) fn compile_body_with_implicit_try(&mut self, stmts: &[Stmt]) {
-        self.with_succeed_barrier(stmts, |c| {
+        self.with_succeed_barrier(stmts, false, |c| {
             c.compile_body_with_implicit_try_inner(stmts, false)
         });
     }
@@ -1212,7 +1234,7 @@ impl Compiler {
             self.compile_body_with_implicit_try(stmts);
             return;
         }
-        self.with_succeed_barrier(stmts, |c| {
+        self.with_succeed_barrier(stmts, false, |c| {
             for stmt in stmts {
                 c.compile_stmt(stmt);
                 if Self::stmt_nets_a_stack_value(stmt) {
@@ -1230,7 +1252,7 @@ impl Compiler {
     /// sink context, so the tail statement has to be compiled for value to
     /// produce one. The caller balances the stack.
     pub(super) fn compile_body_with_implicit_try_value(&mut self, stmts: &[Stmt]) {
-        self.with_succeed_barrier(stmts, |c| {
+        self.with_succeed_barrier(stmts, true, |c| {
             c.compile_body_with_implicit_try_inner(stmts, true)
         });
     }

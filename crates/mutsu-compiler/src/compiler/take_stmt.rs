@@ -99,6 +99,14 @@ impl Compiler {
                 self.scalar_bind_autovivify = saved_av;
                 self.bind_terminal = saved_term;
             }
+        } else if kind == crate::ast::TakeKind::LoopValue
+            && let Expr::DoStmt(body) = expr
+            && let Stmt::SyntheticBlock(body) = body.as_ref()
+            && Self::body_has_toplevel_when(body)
+        {
+            // A loop body with a `when`: the clause that matches ends the
+            // iteration, and its value is the iteration's (#23983).
+            self.with_succeed_barrier(body, true, |c| c.compile_synthetic_block_inline(body));
         } else {
             self.compile_expr(expr);
         }

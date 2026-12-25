@@ -239,9 +239,12 @@ impl Compiler {
         // does a `when` with no topicalizer at all reached through a nested
         // expression (`{ $a = do when .so { "x" } }`). Emitted after the
         // placeholder bail-out above so the barrier is never left unpatched.
-        let succeed_barrier_idx = plan
-            .succeed_barrier
-            .then(|| self.code.emit(OpCode::SucceedBarrier { body_end: 0 }));
+        let succeed_barrier_idx = plan.succeed_barrier.then(|| {
+            self.code.emit(OpCode::SucceedBarrier {
+                body_end: 0,
+                has_value: false,
+            })
+        });
         // A lexical scope frame is what `OUTER::` counts, so exactly one may be
         // pushed per block. The statement position pushes it here; the value
         // position's is pushed by the body emitter it delegates to

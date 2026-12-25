@@ -3612,7 +3612,11 @@ pub enum OpCode {
     /// `BlockLocalScope` (when there is one) still does that. It runs
     /// `ip+1 .. body_end` and absorbs a succeed signal, resetting the
     /// `when_matched` flag so an enclosing `given` does not break out of its body.
-    SucceedBarrier { body_end: u32 },
+    ///
+    /// `has_value`: the block stands where its value is wanted (`do if`), so a
+    /// succeed leaves the clause's value on the stack (#23983). Otherwise it
+    /// leaves nothing.
+    SucceedBarrier { body_end: u32, has_value: bool },
     /// `RECV.protect: { BODY }` with the block's code in place (ADR-15530).
     /// Stack: `[receiver]`. When the receiver is a plain lock, pops it, runs
     /// `ip+1 .. body_end` holding the lock, and continues at `end` with the
@@ -16020,7 +16024,7 @@ impl CompiledCode {
     pub fn patch_succeed_barrier_body_end(&mut self, idx: usize) {
         let target = self.ops.len() as u32;
         match &mut self.ops[idx] {
-            OpCode::SucceedBarrier { body_end } => *body_end = target,
+            OpCode::SucceedBarrier { body_end, .. } => *body_end = target,
             _ => panic!("patch_succeed_barrier_body_end on non-SucceedBarrier opcode"),
         }
     }

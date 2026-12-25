@@ -329,7 +329,8 @@ impl Compiler {
                     matches!(super::topic_choice::peel_grouped(topic), Expr::Literal(_)),
                 );
                 let is_statement_modifier = *is_statement_modifier;
-                self.compile_if_value_branch(body, |c| {
+                // The `given` op itself is where a clause of the body ends.
+                self.with_value_let_frame(body, |c| {
                     if is_statement_modifier {
                         c.compile_modifier_body_value(body)
                     } else {
