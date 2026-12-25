@@ -42,6 +42,7 @@ impl Interpreter {
             .get_or_init(|| LightClosureShape::of(cc))
             .as_ref()?;
         if shape.params as usize != arity
+            || shape.framed_methods
             || data.is_decl_expr_thunk
             || data.fixtures.is_some()
             || self.has_wrap_chain(data)
@@ -103,11 +104,14 @@ impl Interpreter {
                 | OpCode::IndexUpvalue { .. }
                 | OpCode::KeyUpvalue { .. }
                 | OpCode::KeyUpvalueAt { .. } => subscripts = true,
+                // Hands back the element's container, not its value.
+                OpCode::IndexTailElem { .. } => return None,
                 _ => {}
             }
         }
         if (branches && subscripts)
             || shape.params as usize != arity
+            || shape.framed_methods
             || data.is_decl_expr_thunk
             || data.fixtures.is_some()
             || self.has_wrap_chain(data)
@@ -168,7 +172,13 @@ impl Interpreter {
                     {
                         None
                     } else {
-                        self.try_call_closure_light(&block.data, &block.cc, &[topic], &block.fns)
+                        self.try_call_closure_light(
+                            &block.data,
+                            &block.cc,
+                            &[topic],
+                            &block.fns,
+                            true,
+                        )
                     }
                 }
                 _ => None,
@@ -182,7 +192,7 @@ impl Interpreter {
         {
             None
         } else {
-            self.try_call_closure_light(&block.data, &block.cc, items, &block.fns)
+            self.try_call_closure_light(&block.data, &block.cc, items, &block.fns, true)
         };
         block.live = out.is_some();
         out
