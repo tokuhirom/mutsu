@@ -224,12 +224,17 @@ pub(super) fn assumed_signature_param_defs(
     assumed_positional: &[Value],
     assumed_named: &ValueMap,
 ) -> Option<Vec<ParamDef>> {
-    if data.param_defs.is_empty() {
+    if data.param_defs.is_empty() && data.params.is_empty() {
         return None;
     }
+    let declared = if data.param_defs.is_empty() {
+        crate::ast::placeholder_params(&data.params, data.is_bare_block)
+    } else {
+        data.param_defs.to_vec()
+    };
     // Owned: this builds the *primed* signature of an `.assuming` wrapper
     // by editing the copy, so it cannot share the `SubData`'s `Arc`.
-    let mut param_defs = data.param_defs.to_vec();
+    let mut param_defs = declared;
     // Build type capture mappings from assumed positional args
     let mut type_captures: std::collections::HashMap<String, String> =
         std::collections::HashMap::new();

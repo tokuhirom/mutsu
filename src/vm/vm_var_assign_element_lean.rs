@@ -22,11 +22,9 @@
 //!   or a private aggregate attribute slot the op's prologue has just
 //!   refreshed from the instance's cell (ADR-18356 D2,
 //!   `try_lean_attr_element_store`);
-//! - the process latches the place rule already uses (no cross-thread lane,
-//!   not a thread clone, no second mutator thread, no user `postcircumfix`
-//!   that could answer) and no `:=` pair recorded on the variable; a sigilless
-//!   alias record on the name only when it names a variable bound to the same
-//!   node;
+//! - no user `postcircumfix` that could answer, and no `:=` pair recorded on
+//!   the variable; a sigilless alias record on the name only when it names a
+//!   variable bound to the same node;
 //! - the container's embedded metadata (an ordinary `Array` / `Hash`, no type
 //!   meta, default or native backing; an array slot that takes a plain store,
 //!   or an index a little past the end of an untyped array,
@@ -34,10 +32,15 @@
 //! - the value and index on the stack (a non-negative `Int` index, or a `Str`
 //!   or `Int` key; a plain scalar value).
 //!
+//! The container is looked at and written under its lane guard
+//! (`vm_container_lane`), so the lane serves a program that has run threads.
+//!
 //! Anything else returns `false` with the stack untouched, and the caller runs
 //! the unchanged general store, which stays the authority on semantics.
 
+use super::vm_container_lane::LeanLane;
 use super::*;
+use crate::value::container_lane::LaneGuard;
 
 /// The most holes a lean array store opens past the end.
 const MAX_LEAN_GAP: usize = 1024;
@@ -52,7 +55,7 @@ pub(super) enum LeanStoreNode {
 impl LeanStoreNode {
     // Cost: O(1).
     #[inline]
-    fn of(value: &Value) -> Option<Self> {
+    pub(super) fn of(value: &Value) -> Option<Self> {
         match value.view() {
             ValueView::Array(
                 items,
@@ -124,6 +127,9 @@ impl Interpreter {
         if slot >= self.locals.len() || !code.is_private_aggregate_attr_slot(slot) {
             return false;
         }
+        if self.named_container_may_be_shared() {
+            return false;
+        }
         if is_positional {
             self.try_lean_local_array_store(code, slot, name_idx, false)
         } else {
@@ -150,7 +156,13 @@ impl Interpreter {
         let Ok(i) = usize::try_from(i) else {
             return false;
         };
-        let Some((LeanStoreNode::Array(items), slot_cell)) = self.lean_store_slot_node(slot) else {
+        // The checks below and the write run under the container's guard.
+        let Some(LeanLane {
+            guard,
+            node: LeanStoreNode::Array(items),
+            cell: slot_cell,
+        }) = self.lean_store_slot_lane(slot)
+        else {
             return false;
         };
         // A jagged array's element store makes a row (#19282).
@@ -191,11 +203,12 @@ impl Interpreter {
         // `value::aliased_mut`), the same one `try_fast_array_element_assign`
         // makes. No borrow into this node is live across the write: `items` is
         // a `Gc` handle, the `ValueView` and any cell guard it came from are
-        // dropped above, and no second mutator thread exists
-        // (`multi_mutator_threads_live` was false), so this thread is the only
-        // writer of the node.
+        // dropped above, and `guard` excludes every other thread from the
+        // node.
         let data: &mut crate::value::ArrayData = unsafe { crate::value::gc_contents_mut(&items) };
-        data.store_element(i, stored);
+        let displaced = data.replace_element(i, stored);
+        drop(guard);
+        drop(displaced);
         self.stack.push(Self::itemize_value(val));
         true
     }
@@ -231,23 +244,37 @@ impl Interpreter {
                 _ => return false,
             }
         };
-        let Some((hash, present)) = target else {
+        let Some((lane, hash, present)) = target else {
             return false;
         };
         // ---- commit ----
         let (val, key_value) = self.lean_store_take_value_and_index(&ops);
         let result = match int_key {
-            Some(key) => lean_hash_commit(&hash, present, key.as_str(), None, val),
+            Some(key) => lean_hash_commit(lane, &hash, present, key.as_str(), None, val),
             None if present => match key_value.view() {
-                ValueView::Str(key) => lean_hash_commit(&hash, true, key.as_str(), None, val),
+                ValueView::Str(key) => lean_hash_commit(lane, &hash, true, key.as_str(), None, val),
                 // The key was a `Str` above; any other word is stored by its
                 // text, which replaces the same plain entry.
-                _ => lean_hash_commit(&hash, false, "", Some(key_value.into_owned_string()), val),
+                _ => lean_hash_commit(
+                    lane,
+                    &hash,
+                    false,
+                    "",
+                    Some(key_value.into_owned_string()),
+                    val,
+                ),
             },
             // A new `Str` key: its buffer moves into the map when the key word
             // was its only holder (`"key-$i"` just built by the
             // interpolation), instead of being copied and then freed.
-            None => lean_hash_commit(&hash, false, "", Some(key_value.into_owned_string()), val),
+            None => lean_hash_commit(
+                lane,
+                &hash,
+                false,
+                "",
+                Some(key_value.into_owned_string()),
+                val,
+            ),
         };
         self.stack.push(result);
         true
@@ -256,8 +283,8 @@ impl Interpreter {
     /// The container checks of the hash lane, run with the key's text: the
     /// slot holds an ordinary `Hash` node with no type meta, typed keys,
     /// default, bare or cell storage, the entry at `key` is absent or a plain
-    /// value, and no sigilless alias redirects the store. `Some((node,
-    /// present))` = accepted; `None` = decline.
+    /// value, and no sigilless alias redirects the store. `Some((guard, node,
+    /// present))` = accepted, the node held under the guard; `None` = decline.
     // Cost: O(1) expected (one hash probe), plus O(k) to hash the key.
     #[inline(always)]
     fn lean_hash_store_target(
@@ -267,8 +294,13 @@ impl Interpreter {
         name_idx: u32,
         ops: &LeanStoreOperands,
         key: &str,
-    ) -> Option<(crate::gc::Gc<crate::value::HashData>, bool)> {
-        let Some((LeanStoreNode::Hash(hash), slot_cell)) = self.lean_store_slot_node(slot) else {
+    ) -> Option<(LaneGuard, crate::gc::Gc<crate::value::HashData>, bool)> {
+        let Some(LeanLane {
+            guard,
+            node: LeanStoreNode::Hash(hash),
+            cell: slot_cell,
+        }) = self.lean_store_slot_lane(slot)
+        else {
             return None;
         };
         if !lean_container_type_agrees(
@@ -304,7 +336,7 @@ impl Interpreter {
         if !self.lean_store_alias_agrees(code.const_sym(name_idx), node, slot_cell.as_ref()) {
             return None;
         }
-        Some((hash, present))
+        Some((guard, hash, present))
     }
 
     /// The conditions both lanes share, settled before the container is
@@ -321,12 +353,7 @@ impl Interpreter {
         is_positional: bool,
         index_first: bool,
     ) -> Option<LeanStoreOperands> {
-        if self.io.is_thread_clone()
-            || crate::runtime::shared_store::atomic_lane_entries_exist()
-            || crate::value::container_lock::multi_mutator_threads_live()
-            || self.threads.shared_vars_active
-            || self.user_subscript_routine_may_answer(is_positional)
-        {
+        if self.user_subscript_routine_may_answer(is_positional) {
             return None;
         }
         let n = self.stack.len();
@@ -437,31 +464,6 @@ impl Interpreter {
         }
     }
 
-    /// The container node the slot holds -- in its own word, or inside its
-    /// binding cell (a non-itemized `ContainerRef`) -- with that cell. Only the
-    /// node's `Gc` handle is cloned, never the slot's word.
-    // Cost: O(1) (one refcount bump; one uncontended cell lock).
-    #[inline(always)]
-    pub(super) fn lean_store_slot_node(
-        &self,
-        slot: usize,
-    ) -> Option<(
-        LeanStoreNode,
-        Option<crate::gc::Gc<crate::value::ContainerCell>>,
-    )> {
-        let word = &self.locals[slot];
-        match word.view() {
-            ValueView::ContainerRef(cell) => {
-                if word.container_ref_is_itemized() {
-                    return None;
-                }
-                let node = LeanStoreNode::of(&*cell.lock().ok()?)?;
-                Some((node, Some(crate::gc::Gc::clone(&cell))))
-            }
-            _ => Some((LeanStoreNode::of(word)?, None)),
-        }
-    }
-
     /// Pop the index and the value of an accepted store; the value is
     /// returned.
     // Cost: O(1).
@@ -523,7 +525,10 @@ impl Interpreter {
             Some(bound) => match bound.view() {
                 ValueView::ContainerRef(cell) => {
                     slot_cell.is_some_and(|own| crate::gc::Gc::ptr_eq(own, &cell))
-                        || holds_node(&cell.load())
+                        // Another cell cannot be read safely under the guard
+                        // of this one: the general store asks it.
+                        || (!crate::value::container_lock::ContainerStructGuard::held()
+                            && holds_node(&cell.load()))
                 }
                 _ => holds_node(bound),
             },
@@ -538,12 +543,14 @@ impl Interpreter {
 }
 
 /// Write `val` at `key` of the accepted hash node and return the store's
-/// result (what the caller pushes). A present entry is replaced in place (`key` names it); an
-/// absent one is inserted under `owned` when the caller has the key as an
+/// result (what the caller pushes). `guard` is the one the node was accepted
+/// under; it is released before the displaced value drops. A present entry is
+/// replaced in place (`key` names it); an absent one is inserted under `owned` when the caller has the key as an
 /// owned `String` already, else under a copy of `key`.
 // Cost: O(1) expected, plus O(k) to copy a borrowed new key.
 #[inline(always)]
 pub(super) fn lean_hash_commit(
+    guard: LaneGuard,
     hash: &crate::gc::Gc<crate::value::HashData>,
     present: bool,
     key: &str,
@@ -554,17 +561,16 @@ pub(super) fn lean_hash_commit(
     // `value::aliased_mut`), the one the general hash store makes for a
     // shared node (`use_inplace`). No borrow into this node is live across
     // the write: `hash` is a `Gc` handle, the `ValueView` and any cell
-    // guard it came from are dropped by the caller, and no second mutator
-    // thread exists (`multi_mutator_threads_live` was false), so this
-    // thread is the only writer of the node.
+    // guard it came from are dropped by the caller, and `guard` excludes
+    // every other thread from the node.
     let data: &mut crate::value::HashData = unsafe { crate::value::gc_contents_mut(hash) };
     let stored = crate::runtime::Interpreter::itemize_value_for_element_store(val.clone());
-    match owned {
-        Some(owned) if !present => {
-            data.map.insert(owned, stored.itemize_for_hash_element());
-        }
-        _ => Value::hash_insert_through_str(&mut data.map, key, stored),
-    }
+    let displaced = match owned {
+        Some(owned) if !present => data.map.insert(owned, stored.itemize_for_hash_element()),
+        _ => Value::hash_replace_through_str(&mut data.map, key, stored),
+    };
+    drop(guard);
+    drop(displaced);
     crate::runtime::Interpreter::itemize_value(val)
 }
 

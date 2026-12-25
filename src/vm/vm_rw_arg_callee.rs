@@ -90,6 +90,19 @@ impl Interpreter {
                 {
                     return true;
                 }
+                // `Pair.new($key, @a[0])` keeps the element's container as its
+                // value (rakudo's `\value` is raw).
+                if positional == 1
+                    && code.const_sym(*name_idx) == crate::symbol::wk::new_method()
+                    && self
+                        .rw_arg_callee_stack_value(stack_offset)
+                        .is_some_and(|invocant| {
+                            invocant.package_symbol() == Some(crate::sym!("Pair"))
+                        })
+                    && !self.has_user_method_sym("Pair", crate::symbol::wk::new_method())
+                {
+                    return true;
+                }
                 // The MRO walk below is the only expensive branch, and a
                 // container-binding method parameter is rare; skip it whole
                 // when no program-wide declaration could satisfy it. The filter
@@ -193,8 +206,15 @@ impl Interpreter {
                     return answer;
                 }
                 let name = name.to_string();
-                self.resolve_rw_arg_code_var(code, &name)
-                    .is_some_and(|callee| code_value_binds_container_at(&callee, positional))
+                match self.resolve_rw_arg_code_var(code, &name) {
+                    Some(callee) if matches!(callee.view(), ValueView::Sub(_)) => {
+                        code_value_binds_container_at(&callee, positional)
+                    }
+                    // The core `pair($key, \value)` keeps the container.
+                    _ if name == "pair" => positional == 1,
+                    Some(callee) => code_value_binds_container_at(&callee, positional),
+                    None => false,
+                }
             }
         }
     }

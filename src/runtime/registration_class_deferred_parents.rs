@@ -146,6 +146,11 @@ impl Interpreter {
                 );
                 return Err(RuntimeError::typed("X::Inheritance::SelfInherit", attrs));
             }
+            if base == resolved
+                && let Some(refusal) = self.refused_parent("Class", base, &user_facing)
+            {
+                return Err(refusal);
+            }
             // A name that is a role and not also a class puns R exactly like
             // the header `is R` form does: R is composed, and its pun stays in
             // the parent list, so it takes its place in the MRO (rakudo:

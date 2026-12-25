@@ -1088,6 +1088,7 @@ mod topicless_with;
 mod typed_scalar_container;
 mod unit_hidden_names;
 use unit_hidden_names::routine_may_name;
+mod assigned_element;
 mod atomic_elem_forms;
 mod atomic_target;
 pub mod begin_use;
@@ -1164,10 +1165,12 @@ mod literal_index_assign;
 mod loop_condition_decls;
 mod loop_param_slots;
 mod method_body_captures;
+mod my_over_our;
 mod pending_dynamics;
 pub mod readonly_return_params;
 mod routine_block_return;
 mod scalar_source_callback;
+mod scope_phasers;
 mod self_reading_container_decl;
 mod short_circuit;
 mod stash_entry_var;
@@ -1216,6 +1219,7 @@ mod package_traits;
 mod proto_decl;
 mod pseudo_stash_store;
 mod require_stubs;
+mod resolve;
 mod runtime_key_store;
 mod static_info;
 mod static_outer;
@@ -1795,6 +1799,10 @@ pub struct Compiler {
     /// throws, a failed `shell` dies and a user `sink` method runs. Unset for
     /// an `EVAL`, a REPL line and a routine body, whose tail is their value.
     pub unit_tail_sinks: bool,
+    /// Whether the unit is one statement of a class or role body. The body goes
+    /// on after it, so a tail block or branch keeps a scope of its own: inlined
+    /// as a unit's tail is, its `my $q` would write the body's `$q` (#23622).
+    pub body_statement_unit: bool,
     /// Whether the enclosing lexical scope contains a routine (sub/method).
     /// Used to decide whether `return` in a non-routine block should perform
     /// a non-local return (via CX::Return) or throw X::ControlFlow::Return.
@@ -1802,6 +1810,25 @@ pub struct Compiler {
     /// Names declared by the routines (method/sub bodies) enclosing the code
     /// being compiled; see `CompiledCode::routine_scoped_free`.
     pub routine_scoped_names: std::collections::HashSet<String>,
+    /// The own level of the package body being compiled inline
+    /// (`publish_slots_stmt_shadows`).
+    package_body_level: Option<body_scans::PackageBodyLevel>,
+    /// That body is the run-time part of one the BEGIN prologue split. The
+    /// package store holds its variables already, though not their values, and
+    /// keeps what a statement publishes.
+    package_body_split: bool,
+    /// The slots a declaration of this chunk took (`declare_local`).
+    declared_slots: HashSet<u32>,
+    /// The names this unit declares with `our` anywhere (`my_over_our.rs`);
+    /// `None` until the unit's statements were scanned.
+    unit_our_names: Option<std::sync::Arc<std::collections::HashSet<String>>>,
+    /// Those of `unit_our_names` that mean an enclosing `my` in this body.
+    my_over_our: std::collections::HashSet<String>,
+    /// Those that mean the `our` while a `my` further out has the name too.
+    our_over_my: std::collections::HashSet<String>,
+    /// What the class body being compiled declares at its own level
+    /// (`my_over_our.rs`).
+    class_body_names: Option<my_over_our::ClassBodyNames>,
     /// ADR-0037 §2.3: set only for an EVAL unit whose `context => $ctx` named
     /// a routine that had already exited the dynamic call stack when the
     /// `EVAL` ran (decided once, at EVAL entry, by `builtin_eval`). Only
@@ -2127,6 +2154,9 @@ pub struct Compiler {
     /// them ([`late_writes`]), scanned once per unit and shared with every
     /// nested compiler.
     unit_writes: std::sync::Arc<late_writes::UnitWrites>,
+    /// The operands [`Self::expect_late_writes`] noted, by address, until they
+    /// are compiled.
+    late_cells: Vec<*const Expr>,
     /// The enclosing routines' [`Self::readonly_scalar_params`], seen by a nested
     /// closure body: a captured readonly parameter stays one there (#14209).
     enclosing_readonly_scalar_params: std::collections::HashSet<String>,
@@ -2699,9 +2729,17 @@ impl Compiler {
             unit_tail_on_stack: false,
             parse_time_begin_unit: false,
             unit_tail_sinks: false,
+            body_statement_unit: false,
             in_closure_body: false,
             lexically_in_routine: false,
             routine_scoped_names: std::collections::HashSet::new(),
+            package_body_level: None,
+            package_body_split: false,
+            declared_slots: HashSet::new(),
+            unit_our_names: None,
+            my_over_our: Default::default(),
+            our_over_my: Default::default(),
+            class_body_names: None,
             eval_context_dead_routine: false,
             lexically_in_block: false,
             lexically_in_method: false,
@@ -2751,6 +2789,7 @@ impl Compiler {
             with_tmp_sources: std::collections::HashMap::new(),
             rebound_scalars: Default::default(),
             unit_writes: Default::default(),
+            late_cells: Vec::new(),
             enclosing_readonly_scalar_params: std::collections::HashSet::new(),
             constant_vars_in_scope: std::collections::HashSet::new(),
             lexical_type_shadows: std::collections::HashSet::new(),
@@ -3082,33 +3121,35 @@ impl Compiler {
     /// bare name) is what makes `our $x = ...;` inside ANY sub/method/closure/regex-
     /// token body actually write through to `$Pkg::x`, not just a same-named local.
     pub fn qualify_our_variable_name(&self, name: &str) -> String {
-        if self.current_package.contains("::&") {
-            let pkg = self
-                .enclosing_package
+        // A `my` of the package's body, a loop parameter or another lexical of
+        // the name says nothing about where the package variable lives
+        // (`class C { my $q; { our $q = 5 } }`, #23622).
+        let pkg = if self.current_package.contains("::&") {
+            self.enclosing_package
                 .as_deref()
-                .unwrap_or(&self.current_package);
-            if pkg == "GLOBAL" || name.contains("::") || name.is_empty() {
-                return name.to_string();
-            }
-            let first = name.chars().next().unwrap();
-            if matches!(first, '_' | '/' | '!' | '?' | '*' | '.' | '=')
-                || (first.is_ascii_digit() && name.chars().all(|c| c.is_ascii_digit()))
-            {
-                return name.to_string();
-            }
-            if let Some(sigil) = name.chars().next()
-                && matches!(sigil, '$' | '@' | '%' | '&')
-                && name.len() > 1
-            {
-                let twigil = name[1..].chars().next();
-                if matches!(twigil, Some('_' | '/' | '!' | '?' | '*' | '.' | '=')) {
-                    return name.to_string();
-                }
-                return format!("{sigil}{pkg}::{}", &name[1..]);
-            }
-            return format!("{pkg}::{name}");
+                .unwrap_or(&self.current_package)
+        } else if name.starts_with(crate::term_names::TERM_PREFIX) {
+            return name.to_string();
+        } else {
+            &self.current_package
+        };
+        if pkg == "GLOBAL" || name.contains("::") || name.is_empty() {
+            return name.to_string();
         }
-        self.qualify_variable_name(name)
+        let first = name.chars().next().unwrap();
+        if matches!(first, '_' | '/' | '!' | '?' | '*' | '.' | '=')
+            || (first.is_ascii_digit() && name.chars().all(|c| c.is_ascii_digit()))
+        {
+            return name.to_string();
+        }
+        if matches!(first, '$' | '@' | '%' | '&') && name.len() > 1 {
+            let twigil = name[1..].chars().next();
+            if matches!(twigil, Some('_' | '/' | '!' | '?' | '*' | '.' | '=')) {
+                return name.to_string();
+            }
+            return format!("{first}{pkg}::{}", &name[1..]);
+        }
+        format!("{pkg}::{name}")
     }
 
     /// Record a `my`/`state` declaration name for the innermost active
@@ -3871,6 +3912,7 @@ impl Compiler {
             }
         }
         sub.enclosing_scopes = self.full_scope_chain();
+        self.inherit_my_over_our(sub);
         sub.enclosing_unit_root = self.unit_root_index();
         // Code nested in a closure body is still inside it (ADR-12529).
         sub.in_closure_body |= self.in_closure_body;
@@ -4011,6 +4053,7 @@ impl Compiler {
     /// (`routine_scoped_names`). Run once the code's free variables are final.
     // Cost: O(f), f = the code's free variables.
     pub fn record_routine_scoped_free(&mut self) {
+        self.record_my_over_our();
         if self.routine_scoped_names.is_empty() {
             return;
         }
@@ -4196,6 +4239,7 @@ impl Compiler {
         if !is_ancestor_shadow && prev == Some(slot) {
             self.code.multi_scope_slots.insert(slot);
         }
+        self.declared_slots.insert(slot);
         let shadows_enclosing_frame = prev.is_none()
             && (self.enclosing_scope_may_declare(name)
                 || self.by_name_for_params.iter().any(|p| p == name));
@@ -4650,10 +4694,7 @@ impl Compiler {
             self.code.emit(OpCode::SetLocal(slot));
         } else {
             self.note_shadowed_outer_capture(name, true);
-            let idx = self
-                .code
-                .add_constant(Value::str(self.qualify_variable_name(name)));
-            self.code.emit(OpCode::SetGlobal(idx));
+            self.emit_variable_store_by_name(name);
         }
     }
 
@@ -4934,10 +4975,7 @@ impl Compiler {
         if let Some(&slot) = self.local_map.get(name) {
             self.code.emit(OpCode::GetLocal(slot));
         } else {
-            let idx = self
-                .code
-                .add_constant(Value::str(self.qualify_variable_name(name)));
-            self.code.emit(OpCode::GetGlobal(idx));
+            self.emit_variable_read_by_name(name);
         }
     }
 
@@ -6517,6 +6555,7 @@ impl Compiler {
         self.seed_type_aliases(stmts);
         self.seed_outer_write_names(stmts);
         self.rebound_scalars = std::sync::Arc::new(rebound_scalars::rebound_scalars(stmts));
+        self.note_unit_our_names(stmts);
         self.unit_writes = std::sync::Arc::new(late_writes::unit_writes(stmts));
         if !self.fold_root {
             return self.compile_unit(stmts);
@@ -6660,6 +6699,7 @@ impl Compiler {
         // line for `use` to find it (`apply_module_export` looks up
         // `GLOBAL::EXPORT`); hoisting the prefix under the package registered
         // it as `Foo::EXPORT` and the export sub was silently never called.
+        let body_slots = self.seed_shadowed_body_lexicals(stmts);
         if !self.pure_expression_unit {
             self.hoist_unit_declarations(stmts);
         }
@@ -6714,7 +6754,9 @@ impl Compiler {
             let tail_index =
                 crate::ast::last_value_stmt_index(stmts, crate::ast::TailSkip::Markers);
             for (i, stmt) in stmts.iter().enumerate() {
-                let is_last = Some(i) == tail_index;
+                let is_last = Some(i) == tail_index
+                    && !(self.body_statement_unit
+                        && matches!(stmt, Stmt::Block(_) | Stmt::If { .. }));
                 // A sunk tail expression or call compiles exactly as any other
                 // statement, `SinkPop` included (`unit_tail_sinks`).
                 // A tail bare `{ ... }` is sunk the same way: compiled as a
@@ -6935,6 +6977,16 @@ impl Compiler {
         // routines.
         self.trir_forward_finish();
         self.code.compute_needs_env_sync();
+        // The statement after this one is another chunk: it reads the body's
+        // variable from the env.
+        if self.body_statement_unit {
+            self.record_my_over_our();
+        }
+        for slot in body_slots {
+            self.code.needs_env_sync[slot as usize] = true;
+            let name = Symbol::intern(&self.code.locals[slot as usize]);
+            self.code.shadowed_body_lexicals.push(name);
+        }
         self.take_compiled()
     }
 
@@ -7078,6 +7130,7 @@ impl Compiler {
             if let Stmt::Phaser {
                 kind: PhaserKind::Enter,
                 body,
+                bare,
                 ..
             } = s
             {
@@ -7090,34 +7143,10 @@ impl Compiler {
                     continue;
                 }
                 if last_is_enter && i == last_idx {
-                    // Compile so the body's final statement leaves its value on the
-                    // stack, then move it onto the ENTER-result stack.
-                    if body.is_empty() {
-                        self.compile_expr(&Expr::Literal(crate::ast::Literal::NIL));
-                    } else {
-                        for (j, inner) in body.iter().enumerate() {
-                            if j == body.len() - 1 {
-                                match inner {
-                                    Stmt::Expr(expr) => {
-                                        self.with_stmt_root(|c| c.compile_expr(expr))
-                                    }
-                                    _ => {
-                                        self.compile_stmt(inner);
-                                        self.compile_expr(&Expr::Literal(
-                                            crate::ast::Literal::TRUE,
-                                        ));
-                                    }
-                                }
-                            } else {
-                                self.compile_stmt(inner);
-                            }
-                        }
-                    }
+                    self.compile_phaser_body_value(body, *bare);
                     self.code.emit(OpCode::PushEnterResult);
                 } else {
-                    for inner in body {
-                        self.compile_stmt(inner);
-                    }
+                    self.compile_sunk_phaser_body(body, *bare);
                 }
             }
         }
@@ -7256,65 +7285,9 @@ impl Compiler {
         self.record_block_scope_protected_slots(idx);
         self.code.patch_block_body_end(idx);
         self.code.patch_block_keep_start(idx);
-        {
-            let mut prev_guard: Option<usize> = None;
-            for s in stmts.iter().rev() {
-                if let Stmt::Phaser { kind, body, .. } = s
-                    && matches!(kind, PhaserKind::Leave | PhaserKind::Keep)
-                {
-                    if let Some(pg) = prev_guard {
-                        self.code.patch_leave_guard_next(pg);
-                    }
-                    let guard_idx = self.code.emit(OpCode::LeaveGuard { next: 0 });
-                    // ADR-0048 Phase 2: `LEAVE {}`/`KEEP {}` do not take a
-                    // signature in raku.
-                    if !self.emit_block_placeholder_die(body) {
-                        for inner in body {
-                            self.compile_stmt(inner);
-                            // A statement `given` nets a stack value; a phaser
-                            // body is sunk (#15613).
-                            if Compiler::stmt_nets_a_stack_value(inner) {
-                                self.code.emit(OpCode::Pop);
-                            }
-                        }
-                    }
-                    prev_guard = Some(guard_idx);
-                }
-            }
-            if let Some(pg) = prev_guard {
-                self.code.patch_leave_guard_next(pg);
-            }
-        }
+        self.compile_exit_phasers(stmts, PhaserKind::Keep);
         self.code.patch_block_undo_start(idx);
-        {
-            let mut prev_guard: Option<usize> = None;
-            for s in stmts.iter().rev() {
-                if let Stmt::Phaser { kind, body, .. } = s
-                    && matches!(kind, PhaserKind::Leave | PhaserKind::Undo)
-                {
-                    if let Some(pg) = prev_guard {
-                        self.code.patch_leave_guard_next(pg);
-                    }
-                    let guard_idx = self.code.emit(OpCode::LeaveGuard { next: 0 });
-                    // ADR-0048 Phase 2: `LEAVE {}`/`UNDO {}` do not take a
-                    // signature in raku.
-                    if !self.emit_block_placeholder_die(body) {
-                        for inner in body {
-                            self.compile_stmt(inner);
-                            // A statement `given` nets a stack value; a phaser
-                            // body is sunk (#15613).
-                            if Compiler::stmt_nets_a_stack_value(inner) {
-                                self.code.emit(OpCode::Pop);
-                            }
-                        }
-                    }
-                    prev_guard = Some(guard_idx);
-                }
-            }
-            if let Some(pg) = prev_guard {
-                self.code.patch_leave_guard_next(pg);
-            }
-        }
+        self.compile_exit_phasers(stmts, PhaserKind::Undo);
         self.code.patch_block_post_start(idx);
         Self::compile_post_phasers(self, stmts);
         self.code.patch_loop_end(idx);

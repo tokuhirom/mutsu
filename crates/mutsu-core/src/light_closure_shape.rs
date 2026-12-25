@@ -168,7 +168,7 @@ impl LightClosureShape {
                 | OpCode::KeyUpvalue { index, .. }
                 | OpCode::KeyUpvalueAt { index, .. } => upvalues.push(*index),
                 OpCode::LexImportBuiltinOp { .. } => lex_import_ops = true,
-                OpCode::GetBareWord(idx) if cc.const_sym(*idx).with_str(plain_bare_word) => {
+                OpCode::GetBareWord(idx, _) if cc.const_sym(*idx).with_str(plain_bare_word) => {
                     bare_words.push(*idx);
                 }
                 OpCode::GetLocal(idx) if (*idx as usize) < cc.locals.len() => {

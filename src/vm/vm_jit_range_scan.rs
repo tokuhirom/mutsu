@@ -65,7 +65,7 @@ pub(super) fn scan_range(
                         OpCode::CallFunc { .. }
                             | OpCode::CallOnCodeVar { .. }
                             | OpCode::GetCodeVar(_)
-                            | OpCode::GetBareWord(_)
+                            | OpCode::GetBareWord(..)
                     )
                 ) && i + 2 <= end =>
             {

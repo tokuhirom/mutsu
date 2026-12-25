@@ -107,4 +107,14 @@ my &by-value = &chain;
 each-call 'a sub in a variable', { by-value(1) ~ by-value(1, 2) }, '112123';
 is (^3).map({ chain($_) }).join(','), '001,112,223', 'in a map';
 
+# An expression names an earlier parameter without a sigil.
+{
+    sub term(\n, $k where { $k < n }) { "$k of {n}" }
+    is term(5, 3), '3 of 5', 'a where clause reads a term parameter';
+    dies-ok { term(2, 3) }, 'and rejects by it';
+    sub code(&c, $x where { c($x) }, $y = c($x)) { "$x $y" }
+    is code(* + 1, 2), '2 3', 'a where clause and a default call a code parameter';
+    dies-ok { code({ $_ > 5 }, 2) }, 'and reject by it';
+}
+
 done-testing;
