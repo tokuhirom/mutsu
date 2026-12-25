@@ -12,8 +12,22 @@ pub fn is_supported_variable_trait(trait_name: &str) -> bool {
         return true;
     }
     // Native typed buffer traits (e.g. `my @a is buf8`, `my @a is blob16`)
-    if matches!(
-        trait_name,
+    if is_lowercase_buffer_type(trait_name) {
+        return true;
+    }
+    // Type-ish variable traits are accepted in roast (e.g. `is List`, `is Map`).
+    trait_name
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_uppercase())
+}
+
+/// Whether `name` is one of the buffer types whose names are lowercase
+/// (`buf8`, `blob16`, `utf8`).
+// Cost: O(1).
+pub(super) fn is_lowercase_buffer_type(name: &str) -> bool {
+    matches!(
+        name,
         "buf"
             | "blob"
             | "buf8"
@@ -25,14 +39,50 @@ pub fn is_supported_variable_trait(trait_name: &str) -> bool {
             | "blob32"
             | "blob64"
             | "utf8"
-    ) {
-        return true;
+    )
+}
+
+/// Whether `is NAME` on an `@`/`%` attribute names its container type: a
+/// capitalized name (the class registration refuses one that is no type),
+/// `array`, a lowercase buffer type, or a lowercase type this unit declares.
+// Cost: O(1) lookups.
+pub(super) fn names_attribute_container(name: &str) -> bool {
+    name == "array"
+        || name.starts_with(|c: char| c.is_ascii_uppercase())
+        || is_lowercase_buffer_type(name)
+        || crate::parser::stmt::simple::is_user_declared_type(name)
+}
+
+/// The rest of the container type an attribute's `is` trait names, after its
+/// first segment `first`: `::`-qualified segments, a `[...]` parameterization
+/// (`Array[Int]`, `R::G::A`) and a definedness smiley, which changes nothing.
+// Cost: O(n), n = length of the type's spelling.
+pub(super) fn attribute_container_type<'a>(first: &str, rest: &'a str) -> (String, &'a str) {
+    let mut full = first.to_string();
+    let mut tr = rest;
+    while let Some((r2, seg)) = tr.strip_prefix("::").and_then(|after| crate::parser::stmt::ident(after).ok()) {
+        full.push_str("::");
+        full.push_str(&seg);
+        tr = r2;
     }
-    // Type-ish variable traits are accepted in roast (e.g. `is List`, `is Map`).
-    trait_name
-        .chars()
-        .next()
-        .is_some_and(|c| c.is_ascii_uppercase())
+    if tr.starts_with('[') {
+        let mut depth = 0u32;
+        for (i, ch) in tr.char_indices() {
+            match ch {
+                '[' => depth += 1,
+                ']' => depth -= 1,
+                _ => {}
+            }
+            if depth == 0 {
+                full.push('[');
+                full.push_str(tr[1..i].trim());
+                full.push(']');
+                return (full, &tr[i + 1..]);
+            }
+        }
+        return (full, tr);
+    }
+    (full, strip_variable_trait_smiley(tr))
 }
 
 /// Consume a definedness smiley attached to a variable-trait type name.

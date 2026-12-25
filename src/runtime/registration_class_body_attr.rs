@@ -318,7 +318,13 @@ impl Interpreter {
             // Evaluate the default value if present
             let initial_value = if let Some(arg) = &decl.default {
                 let value = self.eval_decl_trait_arg(arg)?;
-                if decl.default_is_bind {
+                if let Some(container) = &decl.is_type
+                    && !decl.default_is_bind
+                {
+                    // `my @.x is List = 1, 2`: the declared container takes
+                    // the values as they are.
+                    self.coerce_value_to_is_type(container, decl.sigil, value, true)?
+                } else if decl.default_is_bind {
                     // `our @.x := @c` BINDS: the accessor hands back the very
                     // container on the right, so a later push to `@c` shows
                     // through it (Math::Symbolic's `our @.operations :=
@@ -353,14 +359,16 @@ impl Interpreter {
                 // their declaration onward.  Besides matching the ordinary
                 // `my @a`/`my %h` default, this gives a typed declaration an
                 // object on which its element constraint can be carried.
-                match decl.sigil {
-                    '@' => Value::real_array(Vec::new()),
-                    '%' => Value::hash(ValueMap::default()),
+                match (decl.sigil, &decl.is_type) {
+                    (sigil, Some(container)) => self.build_is_type_container(container, sigil),
+                    ('@', None) => Value::real_array(Vec::new()),
+                    ('%', None) => Value::hash(ValueMap::default()),
                     _ => Value::NIL,
                 }
             };
             let initial_value = if let Some(type_constraint) = &decl.type_constraint
                 && matches!(decl.sigil, '@' | '%')
+                && decl.is_type.is_none()
             {
                 let type_constraint = type_constraint.replace("::?CLASS", cx.name);
                 self.finalize_typed_container_attr(

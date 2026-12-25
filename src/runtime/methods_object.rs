@@ -1026,11 +1026,24 @@ impl Interpreter {
         type_name: &str,
         sigil: char,
         value: Value,
+        initialize: bool,
     ) -> Result<Value, RuntimeError> {
         // The attribute stores its caller's value, not a `Proxy` standing for
         // it (ADR-0040): a value class's `clone` hands over the `get_value` of
         // attributes it holds behind a `Proxy`.
         let value = self.fetch_proxy_for_store(value)?;
+        // A buffer copies what it is given, another buffer included.
+        if crate::known_types::is_known_type_constraint(type_name)
+            && crate::runtime::utils::is_buf_or_blob_class(type_name)
+        {
+            // `utf8` is a class of its own; `buf8` is a spelling of `Buf[uint8]`.
+            let class = match crate::known_types::buf_type_alias(type_name) {
+                Some(canonical) if !type_name.starts_with("utf") => canonical,
+                _ => type_name,
+            };
+            let elems = self.buf_new_elements(class, std::slice::from_ref(&value))?;
+            return Ok(crate::value::value_buf::make_buf(Symbol::intern(class), elems));
+        }
         // A parameterized `Array[T]` is handled below even when the provided
         // value leniently matches (an untyped array whose current elements
         // happen to be `T`): it must be rebuilt as a genuinely typed array so
@@ -1051,6 +1064,9 @@ impl Interpreter {
         };
         if array_subclass.is_none() && !is_parametric_array && already_declared_container {
             return Ok(value);
+        }
+        if let Some(stored) = self.store_into_user_container(type_name, &value, initialize) {
+            return stored;
         }
         // The declared container name (for `.^name`) and the element type: a
         // literal `Array[T]`, or a resolved subclass of `Array[T]`.
@@ -1153,6 +1169,52 @@ impl Interpreter {
             let type_obj = Value::package(crate::symbol::Symbol::intern(type_name));
             self.call_method_with_values(type_obj, "new", vec![arg])
         }
+    }
+
+    /// `value` stored into a new container of the user's class or role
+    /// `type_name` (`has @.b is Lines`) through its own `STORE`, as a variable
+    /// declared `is Lines` stores its initializer. A class with no `STORE`
+    /// anywhere is immutable. `None` for a container whose storage is built in.
+    // Cost: O(m) for the MRO probe, m = its length, plus `new` and `STORE`.
+    fn store_into_user_container(
+        &mut self,
+        type_name: &str,
+        value: &Value,
+        initialize: bool,
+    ) -> Option<Result<Value, RuntimeError>> {
+        if !self.types.registry().classes.contains_key(type_name)
+            && !self.types.registry().roles.contains_key(type_name)
+        {
+            return None;
+        }
+        let own_store = self.has_user_method_including_role(type_name, "STORE");
+        if !own_store {
+            let user_only = self.types.class_mro(type_name).iter().all(|name| {
+                *name == crate::sym!("Any")
+                    || *name == crate::sym!("Mu")
+                    || self.types.registry().classes.contains_key(name.as_str())
+                        && !crate::known_types::is_known_type_constraint(name.as_str())
+            });
+            if !user_only || !self.types.registry().classes.contains_key(type_name) {
+                return None;
+            }
+        }
+        let type_obj = Value::package(Symbol::intern(type_name));
+        let container = match self.call_method_with_values(type_obj, "new", Vec::new()) {
+            Ok(container) => container,
+            Err(err) => return Some(Err(err)),
+        };
+        if !own_store {
+            return Some(Err(self.assignment_ro_error_for(container)));
+        }
+        let mut args = vec![value.clone()];
+        if initialize {
+            args.push(Value::pair("INITIALIZE".to_string(), Value::TRUE));
+        }
+        Some(
+            self.call_method_with_values(container.clone(), "STORE", args)
+                .map(|_| container),
+        )
     }
 }
 

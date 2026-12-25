@@ -82,7 +82,7 @@ impl Interpreter {
                     return Err(self.typecheck_binding_parameter_failure(name, role, &value));
                 }
                 if let Some(type_name) = self.types.attribute_is_type_in_mro(class, bare) {
-                    return self.coerce_value_to_is_type(&type_name, sigil, value);
+                    return self.coerce_value_to_is_type(&type_name, sigil, value, false);
                 }
                 let value = self.attr_assignment_source(class, bare, sigil, value)?;
                 let shape = self

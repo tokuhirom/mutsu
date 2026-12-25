@@ -764,22 +764,8 @@ fn parse_variable_traits<'a>(
                 continue;
             }
             let (r2, _) = ws(r2)?;
-            let is_buf_trait = matches!(
-                trait_name.as_str(),
-                "Buf"
-                    | "Blob"
-                    | "buf"
-                    | "blob"
-                    | "buf8"
-                    | "buf16"
-                    | "buf32"
-                    | "buf64"
-                    | "blob8"
-                    | "blob16"
-                    | "blob32"
-                    | "blob64"
-                    | "utf8"
-            );
+            let is_buf_trait = matches!(trait_name.as_str(), "Buf" | "Blob")
+                || super::helpers::is_lowercase_buffer_type(&trait_name);
             let is_list_trait = is_array && trait_name == "List";
             let is_uppercase_start = trait_name
                 .chars()

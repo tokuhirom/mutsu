@@ -767,7 +767,7 @@ impl Interpreter {
                             // assignment. In particular, `has @.x is List`
                             // must keep a supplied List as a List when
                             // `self.bless(|%args)` is used by a custom `new`.
-                            self.coerce_value_to_is_type(type_name, sigil, value.clone())?
+                            self.coerce_value_to_is_type(type_name, sigil, value.clone(), true)?
                         } else {
                             let value =
                                 self.attr_assignment_source(cn_resolved, key, sigil, value.clone())?;
