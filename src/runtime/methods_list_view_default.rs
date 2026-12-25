@@ -14,9 +14,6 @@ impl Interpreter {
     /// not `method` itself; `None` when the default does not apply.
     // Cost: O(1) to decline (a memoized method probe); otherwise the user
     // `list` call plus O(n), n = elements of the list it returns.
-    // TODO: compile to bytecode -- this reaches the user `list` through
-    // `call_method_with_values`, like the neighbouring `iterator` routing of
-    // `.map`/`.grep`; a compiled `Any` default would dispatch it directly.
     pub(crate) fn try_any_list_view_method(
         &mut self,
         target: &Value,
@@ -69,25 +66,25 @@ impl Interpreter {
             // that declares its own `iterator` (JsonC's `JSON-A does
             // Iterable`) answers its pairs.
             if method == "hash" && self.has_user_method(&cn, "iterator") {
-                let seq = self.call_method_with_values(target.clone(), "Seq", Vec::new())?;
+                let seq = self.try_compiled_method_or_interpret(target.clone(), "Seq", Vec::new())?;
                 return self
-                    .call_method_with_values(seq, "hash", Vec::new())
+                    .try_compiled_method_or_interpret(seq, "hash", Vec::new())
                     .map(Some);
             }
             if method == "hash" && self.types.is_plain_user_class(&cn) {
                 let one = Value::array(vec![target.clone()]);
                 return self
-                    .call_method_with_values(one, "hash", Vec::new())
+                    .try_compiled_method_or_interpret(one, "hash", Vec::new())
                     .map(Some);
             }
             return Ok(None);
         }
-        let list = self.call_method_with_values(target.clone(), "list", Vec::new())?;
+        let list = self.try_compiled_method_or_interpret(target.clone(), "list", Vec::new())?;
         // A `list` that hands the instance back unchanged would recurse.
         if matches!(list.view(), ValueView::Instance { .. }) {
             return Ok(None);
         }
-        self.call_method_with_values(list, method, Vec::new())
+        self.try_compiled_method_or_interpret(list, method, Vec::new())
             .map(Some)
     }
 
