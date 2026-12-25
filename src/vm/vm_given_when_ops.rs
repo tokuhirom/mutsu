@@ -117,6 +117,11 @@ impl Interpreter {
                 || element_source.is_some()
                 || (topic_readonly && !sigilless_source),
         );
+        if container_binding.as_deref() == Some("_")
+            && let Some(cell) = &alias_cell
+        {
+            self.type_outer_topic_cell(cell, saved_topic_type.as_ref());
+        }
         // A bare scalar source may itself be a read-only parameter. The
         // compiler recognizes its variable shape, but only this binding
         // lookup can tell whether its topic is writable (#19597).

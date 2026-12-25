@@ -2032,6 +2032,11 @@ pub struct Compiler {
     /// as a call's own argument list would. Read and cleared at entry, like
     /// `pending_rw_arg_list_callee`.
     pending_named_arg_list: bool,
+    /// When true, the next `Expr::ArrayLiteral` compiled is the argument list
+    /// of `$code(...) = v`: a `$` variable in it is its Scalar whatever it
+    /// holds, as for a named routine. Read and cleared at entry, like
+    /// `pending_rw_arg_list_callee`.
+    pending_code_arg_list: bool,
     /// When true, the *immediate* upcoming `compile_call_arg` call compiles a
     /// `:=` bind/rebind target (`my $x := @a[$i]`), not a genuine function-call
     /// argument. `compile_call_arg` reads this once at entry and clears it
@@ -2807,6 +2812,7 @@ impl Compiler {
             readonly_return_param_types: std::collections::HashMap::new(),
             rw_tail_branch: false,
             pending_rw_arg_list_callee: None,
+            pending_code_arg_list: false,
             pending_named_arg_list: false,
             bind_target_direct: false,
             call_arg_direct: false,

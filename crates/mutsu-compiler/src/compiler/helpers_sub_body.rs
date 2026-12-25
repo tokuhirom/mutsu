@@ -1051,10 +1051,14 @@ impl Compiler {
                     Expr::MethodCall { .. } => true,
                     _ => Self::assigns_to_variable_element(expr),
                 },
+                // `{ ($_) }` is `{ $_ }`.
+                Expr::Grouped(inner) => self.rw_tail_shape_is_container(inner),
                 _ => {
                     Self::assigns_to_variable_element(expr)
                         || Self::assigns_to_container(expr)
-                        || matches!(expr, Expr::Try { .. })
+                        || matches!(expr, Expr::Try { .. } | Expr::DoBlock { label: None, .. })
+                        || self.is_container_choice(expr)
+                        || self.sigilless_local_container_name(expr).is_some()
                 }
             };
         }

@@ -1025,7 +1025,16 @@ impl Interpreter {
                 && (code.locals_sym.get(idx as usize).is_some_and(|sym| {
                     code.needs_cell_named_sub.contains(sym)
                         || code.dynamic_declared_sym.contains(sym)
-                }) || code.needs_cell_ref_capture_slots.contains(&idx))
+                }) || (code.needs_cell_ref_capture_slots.contains(&idx)
+                    // A term bound to a value (`given 1 -> \v`) has no container
+                    // for the nested code to capture.
+                    && !(decl_is_bind
+                        && code
+                            .locals
+                            .get(idx as usize)
+                            .is_some_and(|name| {
+                                crate::runtime::term_names::term_spelling(name).is_some()
+                            }))))
                 && !(decl_is_bind
                     && self
                         .locals

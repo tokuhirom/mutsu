@@ -1458,7 +1458,9 @@ impl Compiler {
             // (#21349). The argument array and the evaluation order are the
             // runtime builtin's.
             self.compile_expr(call.callable);
+            self.pending_code_arg_list = true;
             self.compile_expr(&args[1]);
+            self.pending_code_arg_list = false;
             self.compile_expr(call.value);
             self.code.emit(OpCode::AssignCallOnValue);
             return;

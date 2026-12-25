@@ -89,6 +89,15 @@ impl Compiler {
                 self.bind_terminal = saved_terminal;
                 self.raw_list_elem_terminal = saved_raw_list_elem;
             }
+            Expr::Grouped(inner) => {
+                self.rw_return_operand = saved_rw;
+                self.compile_return_rw_arg(inner);
+            }
+            // `{ $c ?? $_ !! 0 }`, `{ $_ || 0 }`: each arm is a tail of its own.
+            choice if self.rw_tail_block && self.is_container_choice(choice) => {
+                self.rw_return_operand = saved_rw;
+                self.compile_container_choice(choice, |c, arm| c.compile_routine_tail_expr(arm));
+            }
             // `$flag ?? c<x> !! c<y>`: the condition is an ordinary value read;
             // each arm is itself a location the routine may hand back, so both
             // compile in container mode (raku: an `is rw` routine whose tail is
@@ -145,8 +154,8 @@ impl Compiler {
                 self.compile_expr(arg);
                 self.mark_trailing_method_call_as_accessor_ref();
             }
-            // `try { $z }`: the tail of the block.
-            Expr::Try { .. } => {
+            // `try { $z }`, `do { $z }`: the tail of the block.
+            Expr::Try { .. } | Expr::DoBlock { label: None, .. } => {
                 self.rw_return_operand = saved_rw;
                 self.compile_bind_through_block(arg, false, false);
             }
@@ -157,7 +166,9 @@ impl Compiler {
                 let readonly_param = Self::scalar_container_alias_name(arg)
                     .is_some_and(|n| self.is_readonly_scalar_param(n));
                 self.compile_expr(arg);
-                if let Some(name) = cell_name {
+                // The parameter is a value also where a closure that outlives
+                // its routine hands it out, and nothing there would say so.
+                if let Some(name) = cell_name.filter(|_| !readonly_param) {
                     self.emit_wrap_var_ref(&name);
                     self.code.emit(OpCode::CaptureVarCell);
                 }
