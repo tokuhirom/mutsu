@@ -229,9 +229,8 @@ is (do { my @o; my $z = 1; sub f(\x) { x = 3 }; f(do given 1 { $z }); @o.push: (
     Q｢"3"｣;
 is (do { my @o; my $n = 0; my @l; @l.push(do { $n = $n + 1 }) for ^3; push @l, do { $n }; my @m = do { $n }, 2; $n = 9; @o.push: (@l, @m).gist; @o.join("|") }).raku,
     Q｢"([1 2 3 3] [3 2])"｣;
-is (do { my @o; my $n = 5; @o.push: ((do { $n }).VAR.^name).gist; say(do { $n }); @o.push: (max(do { $n }, 3)).gist; @o.push: (abs(do { $n })).gist; @o.push: ("x" x do { $n }).gist; @o.join("|") }).raku,
-    Q｢5
-"Scalar|5|5|xxxxx"｣;
+is (do { my @o; my $n = 5; @o.push: ((do { $n }).VAR.^name).gist; @o.push: (max(do { $n }, 3)).gist; @o.push: (abs(do { $n })).gist; @o.push: ("x" x do { $n }).gist; @o.join("|") }).raku,
+    Q｢"Scalar|5|5|xxxxx"｣;
 is (do { my @o; my $n = 5; sub f($x) { $x.VAR.^name ~ $x.^name }; @o.push: (f(do { $n })).gist; sub g(*@a) { @a.raku }; @o.push: (g(do { $n }, 2)).gist; sub h($x is copy) { $x++; $x }; @o.push: (h(do { $n }), $n).gist; @o.join("|") }).raku,
     Q｢"ScalarInt|[5, 2]|(6 5)"｣;
 is (do { my @o; my @a = 1,2; sub f(@x) { @x.elems }; @o.push: (f(do { @a })).gist; sub g(*@x) { @x.elems }; @o.push: (g(do { @a })).gist; sub h(**@x) { @x.elems }; @o.push: (h(do { @a })).gist; my $s = [1,2,3]; @o.push: (g(do { $s })).gist; @o.join("|") }).raku,
