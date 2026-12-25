@@ -106,6 +106,9 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::WhileStart(_)
         | SOp::WhileTest(_)
         | SOp::CallAttrCode { .. }
+        // Their errors name the routine.
+        | SOp::Try(_)
+        | SOp::Fatalize { .. }
         | SOp::New { .. }
         | SOp::Make { .. }
         | SOp::AttrPush(_)
@@ -151,6 +154,8 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::WhileStart(_)
             | SOp::WhileTest(_)
             | SOp::CallAttrCode { .. }
+            | SOp::Try(_)
+            | SOp::Fatalize { .. }
             | SOp::New { .. }
             | SOp::PosArg
             | SOp::Sink
