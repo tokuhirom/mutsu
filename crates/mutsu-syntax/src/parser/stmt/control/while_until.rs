@@ -50,12 +50,6 @@ fn finish_loop(
     is_until: bool,
     label: Option<String>,
 ) -> PResult<'_, Stmt> {
-    if block.is_pointy()
-        && let Some(err) =
-            crate::parser::stmt::sub::placeholder_overrides_signature_error(&block.body, &[])
-    {
-        return Err(err);
-    }
     let node = crate::ast::parsed::ParsedStmt::WhileLoop(crate::ast::parsed::WhileLoop {
         until: is_until,
         condition: cond,

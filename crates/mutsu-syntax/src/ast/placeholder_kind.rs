@@ -123,6 +123,14 @@ pub enum PlaceholderBodyKind {
     NoSignature,
 }
 
+/// Whether `body` is the block the parser puts around a `while COND -> $v {}`
+/// to declare `$v`. It is no block of the source, so the condition's
+/// placeholders belong to the block around the loop.
+// Cost: O(1).
+pub fn is_loop_param_scope(body: &[Stmt]) -> bool {
+    matches!(body.first(), Some(Stmt::VarDecl { marks, .. }) if marks.loop_param)
+}
+
 /// ADR-0048 D2 oracle for `Stmt`. See [`PlaceholderBodyKind`] for the
 /// per-variant rationale (moved here from the individual match arms below,
 /// per the ADR: "move them, do not duplicate them").
@@ -260,6 +268,7 @@ pub fn placeholder_body_kind(stmt: &Stmt) -> PlaceholderBodyKind {
         // `RoleDecl` stays `Transparent` too (a deliberate Phase-1
         // over-reject via its own `emit_block_placeholder_die` call site —
         // correcting it is Phase 5/D7, not here).
+        Stmt::Block(body) if is_loop_param_scope(body) => PlaceholderBodyKind::Transparent,
         Stmt::Block(_) | Stmt::When { .. } => PlaceholderBodyKind::Signature(ArgSupply::None),
         // ADR-0048 D7/Phase 5: a `role` body IS signature-capable in raku
         // (`role R { $^c }; class D does R {}` compiles and runs at

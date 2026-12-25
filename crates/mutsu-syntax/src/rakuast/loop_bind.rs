@@ -245,6 +245,7 @@ fn expand_loop(
             .map(|name| Stmt::VarDecl {
                 marks: crate::ast::var_marks::VarMarks {
                     pointy_readonly: readonly,
+                    loop_param: true,
                     ..Default::default()
                 },
                 anonymous: false,

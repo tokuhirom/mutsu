@@ -39,7 +39,9 @@ use visit_mut::{walk_call_arg_mut, walk_handle_spec_mut};
 pub use walk_expr::walk_expr;
 pub use walk_mut_expr::walk_expr_mut;
 pub use walk_mut_stmt::{walk_stmt_mut, walk_stmts_mut};
-pub use walk_parsed::{walk_parsed, walk_parsed_expr, walk_parsed_expr_mut, walk_parsed_mut};
+pub use walk_parsed::{
+    walk_parsed, walk_parsed_block, walk_parsed_expr, walk_parsed_expr_mut, walk_parsed_mut,
+};
 pub use walk_stmt::{walk_stmt, walk_stmts};
 
 use crate::ast::host_value::HostName;
@@ -143,6 +145,11 @@ pub trait Visit<'ast> {
     /// body. Every body the default recursion reaches arrives here as the
     /// sibling list it is, so an analysis that judges statements against
     /// their siblings (a duplicate declaration in one scope) overrides this.
+    /// A block of a [`crate::ast::parsed::ParsedStmt`], its parameters included.
+    fn visit_parsed_block(&mut self, block: &'ast crate::ast::parsed::ParsedBlock) {
+        walk_parsed::walk_parsed_block(self, block);
+    }
+
     fn visit_stmts(&mut self, body: &'ast [Stmt]) {
         walk_stmts(self, body);
     }
