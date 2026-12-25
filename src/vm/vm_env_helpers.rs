@@ -1833,12 +1833,6 @@ impl Interpreter {
         if let Some(v) = self.threads.get_shared_var(name) {
             return Some(v);
         }
-        // Follow binding aliases ($CALLER::target := $source)
-        if let Some(resolved) = self.lexicals.resolve_binding(name)
-            && let Some(val) = self.env().get(resolved)
-        {
-            return Some(val.clone());
-        }
         if let Some(alias) = twigil_dynamic_alias(name) {
             return self
                 .env()

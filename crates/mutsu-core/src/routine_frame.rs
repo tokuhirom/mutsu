@@ -65,8 +65,13 @@ pub struct RoutineFrame {
     /// this frame, for a frame whose id is not its routine's registration id:
     /// a method invocation binds a fresh id per call. `0` = none recorded (the
     /// registration id identifies the frame). Read by
-    /// `Interpreter::return_target_is_live`.
+    /// `Interpreter::return_target_is_live`. For a called block it is the
+    /// block's own id, and `0` for a block that is no code object.
     pub callable_id: u64,
+    /// For a called block: the id of the callable (block or routine) that was
+    /// running where the block was written, `0` when that was a unit's
+    /// mainline. A backtrace names the block by it (#23911).
+    pub outer_id: u64,
     /// The call that pushed this frame reads its result only for its value
     /// (`StaticArgTypes::value_only_result`, set by the positional light call
     /// path): a parameter returned bare by THIS frame's own code needs no

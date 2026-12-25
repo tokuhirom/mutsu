@@ -4,6 +4,7 @@ use super::regex_eval_class::{
     class_matches_cluster_base, class_matches_crlf, composite_item_matches,
     composite_probe_chars,
 };
+use super::regex_grammar_cursor::RuleEntry;
 use super::regex_helpers::{
     LTM_DECLARATIVE_MODE, grapheme_end, is_grapheme_boundary, is_word_char, matches_named_builtin,
 };
@@ -69,7 +70,11 @@ impl Interpreter {
                 if !LTM_DECLARATIVE_MODE.with(std::cell::Cell::get)
                     && self.grammar_rule_declares_dynvars(&name.spec().lookup_name) =>
             {
-                self.enter_grammar_rule_dynvars(&name.spec().lookup_name, None)
+                self.enter_grammar_rule_dynvars(
+                    &name.spec().lookup_name,
+                    None,
+                    RuleEntry::cursor((chars, pos, pkg)),
+                )
             }
             _ => None,
         };
@@ -440,7 +445,11 @@ impl Interpreter {
                     let candidate_frame = if LTM_DECLARATIVE_MODE.with(std::cell::Cell::get) {
                         None
                     } else {
-                        self.enter_grammar_candidate_dynvars(&spec.lookup_name, sym_key.as_deref())
+                        self.enter_grammar_candidate_dynvars(
+                            &spec.lookup_name,
+                            sym_key.as_deref(),
+                            RuleEntry::cursor((chars, pos, pkg)),
+                        )
                     };
                     let matched =
                         self.regex_match_len_at_start_in_pkg(&sub_pat, &remaining, sub_pkg, owner_pkg);
