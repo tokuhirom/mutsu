@@ -73,4 +73,80 @@ impl Interpreter {
         }
         Ok(None)
     }
+
+    /// The core `*`, `/` or `-`, in either spelling, over two operands; `None`
+    /// for every other operator. A declaration of one spelling leaves the
+    /// other one, and what its own candidates decline, to the core routine,
+    /// which coerces and threads as the opcode does: an object without a
+    /// `.Numeric` throws, a non-numeric string is a Failure.
+    // Cost: the operation's own cost, times the eigenstates of a Junction;
+    // O(1) to decline.
+    pub(super) fn core_spelled_arithmetic(
+        &mut self,
+        name: &str,
+        call_args: &[Value],
+    ) -> Result<Option<Value>, RuntimeError> {
+        let operation: CoreBinary = match name {
+            "*" | "\u{00D7}" => Self::mul_core_values,
+            "/" | "\u{00F7}" => Self::div_core_values,
+            "-" | "\u{2212}" => Self::sub_core_values,
+            _ => return Ok(None),
+        };
+        let [left, right] = call_args else {
+            return Ok(None);
+        };
+        let left = self.fetch_proxy_for_store(
+            crate::vm::vm_infix_fallback::unwrap_operand_value(left.clone()),
+        )?;
+        let right = self.fetch_proxy_for_store(
+            crate::vm::vm_infix_fallback::unwrap_operand_value(right.clone()),
+        )?;
+        self.eval_binary_with_junctions(left, right, operation)
+            .map(Some)
+    }
+
+    // Cost: O(d), d = digits of the operands (O(1) for machine numbers).
+    fn mul_core_values(&mut self, left: Value, right: Value) -> Result<Value, RuntimeError> {
+        let _overflow = self.rat_overflow_scope_for(&left, &right);
+        if let Some(result) = self.range_instance_arithmetic("*", &left, &right)? {
+            return Ok(result);
+        }
+        Ok(
+            match self.coerce_numeric_bridge_pair_strict("*", left, right)? {
+                Ok((l, r)) => crate::builtins::arith_mul(l, r),
+                Err(failure) => failure,
+            },
+        )
+    }
+
+    // Cost: O(d²), d = digits of the operands (O(1) for machine numbers).
+    fn div_core_values(&mut self, left: Value, right: Value) -> Result<Value, RuntimeError> {
+        let _overflow = self.rat_overflow_scope_for_div(&left, &right);
+        if let Some(result) = self.range_instance_arithmetic("/", &left, &right)? {
+            return Ok(result);
+        }
+        match self.coerce_numeric_bridge_pair_strict("/", left, right)? {
+            Ok((l, r)) => crate::builtins::arith_div(l, r),
+            Err(failure) => Ok(failure),
+        }
+    }
+
+    // Cost: O(d), d = digits of the operands (O(1) for machine numbers).
+    fn sub_core_values(&mut self, left: Value, right: Value) -> Result<Value, RuntimeError> {
+        let _overflow = self.rat_overflow_scope_for(&left, &right);
+        if let Some(result) = self.range_instance_arithmetic("-", &left, &right)? {
+            return Ok(result);
+        }
+        if crate::builtins::arith::is_temporal_operand(&left)
+            || crate::builtins::arith::is_temporal_operand(&right)
+        {
+            return Ok(crate::builtins::arith_sub(left, right));
+        }
+        Ok(
+            match self.coerce_numeric_bridge_pair_strict("-", left, right)? {
+                Ok((l, r)) => crate::builtins::arith_sub(l, r),
+                Err(failure) => failure,
+            },
+        )
+    }
 }

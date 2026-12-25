@@ -148,6 +148,9 @@ impl Interpreter {
         if let Some(value) = self.core_comparison_or_concat(name, &call_args)? {
             return Ok(value);
         }
+        if let Some(value) = self.core_spelled_arithmetic(name, &call_args)? {
+            return Ok(value);
+        }
         if call_args.len() == 2
             && let Some(result) = self.range_instance_arithmetic(
                 name,
