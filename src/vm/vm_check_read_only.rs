@@ -605,7 +605,8 @@ pub(super) fn readonly_binding_error(
         ReadonlyKind::Immutable | ReadonlyKind::ImmutableDeep => RuntimeError::immutable_value(),
         ReadonlyKind::ImmutableValue => RuntimeError::assignment_ro_value(bound.clone()),
         ReadonlyKind::TypeObject => {
-            let type_name = match bound.view() {
+            // A closure that captured the variable holds it in a cell.
+            let type_name = match bound.deref_container().view() {
                 ValueView::Package(sym) => sym.to_string(),
                 _ => "Any".to_string(),
             };

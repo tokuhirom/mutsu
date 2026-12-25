@@ -23,3 +23,4 @@ A sweep found ten distributions that had stopped passing. Nine needed a fix
   things in different tags; `use Module :tag` imports its own tag's.
 - `$p<c>[0] = 9` stores into the array a Pair in `$p` holds also when a closure
   uses `$p`; the store was lost.
+- `my @a is default(1) will enter { .push(42) }` keeps what the phaser pushed.
