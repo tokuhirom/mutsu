@@ -32,6 +32,7 @@ use super::call_args::{
 };
 use super::rakuast_adverbs::rakuast_regex_adverbs;
 use super::scan::{scan_to_delim, scan_to_delim_replacement};
+use super::stray_closer::RegexHome;
 use super::subst::{subst_compound_thunk, try_strip_subst_compound_assign};
 use super::subst_source::{dynamic_match_expr, subst_expr};
 use super::trans::{TransHead, parse_trans_adverbs, process_trans_escapes, refuse_hyphen_range};
@@ -246,7 +247,12 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
         let r = &spec[open_ch.len_utf8()..];
         let scan_result = scan_to_delim(r, open_ch, close_ch, is_paired);
         if let Some((pattern, rest)) = scan_result {
-            validate_regex_pattern_or_perror(pattern, r)?;
+            validate_regex_pattern_or_perror(
+                pattern,
+                pattern,
+                r,
+                RegexHome::Quote(open_ch, close_ch),
+            )?;
             // Rakudo keeps the outer adverbs on the `QuotedRegex` node
             // (`rx:i/a/` is `adverbs => (ColonPair::True("i"),)` around the
             // plain body), so the tree is parsed from the written body. The
@@ -430,7 +436,12 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                     if let Some((replacement, rest)) = replacement_scan {
                         let pattern_raw = pattern;
                         let pattern = apply_inline_match_adverbs(pattern.to_string(), &adverbs);
-                        validate_regex_pattern_or_perror(&pattern, r)?;
+                        validate_regex_pattern_or_perror(
+                            &pattern,
+                            pattern_raw,
+                            r,
+                            RegexHome::Substitution(close_ch),
+                        )?;
                         return Ok((
                             rest,
                             subst_expr(
@@ -455,7 +466,12 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                             let (rest, replacement_expr) = expression_no_word_logical(after_eq_ws)?;
                             let pattern_raw = pattern;
                             let pattern = apply_inline_match_adverbs(pattern.to_string(), &adverbs);
-                            validate_regex_pattern_or_perror(&pattern, r)?;
+                            validate_regex_pattern_or_perror(
+                                &pattern,
+                                pattern_raw,
+                                r,
+                                RegexHome::Substitution(close_ch),
+                            )?;
                             return Ok((
                                 rest,
                                 subst_expr(
@@ -552,7 +568,12 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                         reject_trailing_p5_modifiers(rest)?;
                         let pattern_raw = pattern;
                         let pattern = apply_inline_match_adverbs(pattern.to_string(), &adverbs);
-                        validate_regex_pattern_or_perror(&pattern, r)?;
+                        validate_regex_pattern_or_perror(
+                            &pattern,
+                            pattern_raw,
+                            r,
+                            RegexHome::Substitution(close_ch),
+                        )?;
                         return Ok((
                             rest,
                             subst_expr(
@@ -576,7 +597,12 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                         let (rest, rhs_expr) = expression_no_word_logical(after_eq_ws)?;
                         let pattern_raw = pattern;
                         let pattern = apply_inline_match_adverbs(pattern.to_string(), &adverbs);
-                        validate_regex_pattern_or_perror(&pattern, r)?;
+                        validate_regex_pattern_or_perror(
+                            &pattern,
+                            pattern_raw,
+                            r,
+                            RegexHome::Substitution(close_ch),
+                        )?;
                         // Each match is replaced by `$/ OP EXPR`, evaluated
                         // per match like the thunk of `s[...] = EXPR`.
                         let thunk = SubstThunk {
@@ -616,7 +642,12 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                         // `$/` to a List under `:g`.
                         let pattern_raw = pattern;
                         let p = apply_inline_match_adverbs(pattern.to_string(), &adverbs);
-                        validate_regex_pattern_or_perror(&p, r)?;
+                        validate_regex_pattern_or_perror(
+                            &p,
+                            pattern_raw,
+                            r,
+                            RegexHome::Substitution(close_ch),
+                        )?;
                         let pattern = p;
                         // Carry the RHS expression itself: it is compiled as a
                         // thunk evaluated once per match with `$/`, `$0`, ...
@@ -703,6 +734,12 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                         }
                         let pattern_raw = pattern;
                         let pattern = apply_inline_match_adverbs(pattern.to_string(), &adverbs);
+                        validate_regex_pattern_or_perror(
+                            &pattern,
+                            pattern_raw,
+                            r,
+                            RegexHome::Substitution(close_ch),
+                        )?;
                         return Ok((
                             rest,
                             subst_expr(
@@ -735,7 +772,12 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                         // the destructive `s[pattern] = expr` path above.
                         let pattern_raw = pattern;
                         let pattern = apply_inline_match_adverbs(pattern.to_string(), &adverbs);
-                        validate_regex_pattern_or_perror(&pattern, r)?;
+                        validate_regex_pattern_or_perror(
+                            &pattern,
+                            pattern_raw,
+                            r,
+                            RegexHome::Substitution(close_ch),
+                        )?;
                         return Ok((
                             rest,
                             subst_expr(
@@ -881,7 +923,12 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
                     let source_pattern = pattern.to_string();
                     let unit_base = crate::parser::primary::fragment_attempts::unit_offset(pattern);
                     let pattern = apply_inline_match_adverbs(source_pattern.clone(), &adverbs);
-                    validate_regex_pattern_or_perror(&pattern, r)?;
+                    validate_regex_pattern_or_perror(
+                        &pattern,
+                        &source_pattern,
+                        r,
+                        RegexHome::Quote(open_ch, close_ch),
+                    )?;
                     // m// always matches against $_ (unlike rx//)
                     let regex_val = if adverbs_need_value(&adverbs) {
                         build_regex_with_adverbs(pattern, &adverbs)
@@ -941,7 +988,7 @@ pub(in crate::parser) fn regex_lit(input: &str) -> PResult<'_, Expr> {
     if let Some(r) = input.strip_prefix('/') {
         match scan_to_delim(r, '/', '/', false) {
             Some((pattern, rest)) if !pattern.is_empty() => {
-                validate_regex_pattern_or_perror(pattern, r)?;
+                validate_regex_pattern_or_perror(pattern, pattern, r, RegexHome::Slashes)?;
                 let value = RegexLit::plain(pattern.to_string());
                 return Ok((rest, static_regex_expr(value, pattern, pattern, r)?));
             }

@@ -190,7 +190,7 @@ impl Interpreter {
                 ValueView::Seq(items) => {
                     let body = std::sync::Arc::clone(&items);
                     if body.needs_touch() {
-                        self.pull_seq_body(&body)?;
+                        self.pull_seq_values(&body)?;
                     }
                     Value::real_array(body.to_vec())
                 }

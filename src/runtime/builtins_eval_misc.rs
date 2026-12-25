@@ -831,6 +831,7 @@ impl Interpreter {
             // and the exception's `.filename` name it so.
             let compile_name = self.absolutify_unit_name(&unit_name);
             self.name_compile_failure(e, compile_name, &code);
+            self.refusal_as_compile_time(e);
         }
         crate::parser::set_parser_source_file(saved_source_file);
         self.current_unit = saved_unit;

@@ -1001,7 +1001,6 @@ after store in closure=set2 set2
 outside=outer
 after the scope=set2
 --- differs
-named sub
 === LEAVE phaser
 my @later;
 my $v = 'outer';

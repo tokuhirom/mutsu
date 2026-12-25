@@ -410,7 +410,9 @@ impl SortCaller for InterpCaller<'_> {
             .iter()
             .map(crate::runtime::utils::pair_as_positional)
             .collect();
-        self.0.vm_call_on_value(callable.clone(), args, None)
+        // Two keys are extracted before they are compared.
+        let key = self.0.vm_call_on_value(callable.clone(), args, None)?;
+        Ok(crate::runtime::callback_containers::kept_result(callable, key))
     }
 
     fn call_method(&mut self, recv: Value, name: &str) -> Result<Value, RuntimeError> {

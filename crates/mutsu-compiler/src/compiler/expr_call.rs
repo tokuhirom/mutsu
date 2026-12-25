@@ -3,6 +3,7 @@ use super::list_assign_slices::{
     target_width,
 };
 use super::*;
+use crate::lvalue_call::LvalueCallForm;
 use crate::opcode::ListAssignStep;
 use crate::opcode::compound_store_sites::CompoundStore;
 use crate::symbol::Symbol;
@@ -241,6 +242,45 @@ impl Compiler {
         match call.routine {
             Expr::Literal(lit) => lit.as_str().map(|s| s.to_string()),
             _ => None,
+        }
+    }
+
+    /// Emit [`OpCode::RunAssignedCall`] between the operands of the call on
+    /// the left of an assignment and the assigned `value`, when evaluating
+    /// `value` early or late can tell the two apart.
+    // Cost: O(1).
+    fn emit_run_assigned_call(&mut self, form: LvalueCallForm, value: &Expr) {
+        if Self::call_order_shows(form, value) {
+            self.code.emit(OpCode::RunAssignedCall(form));
+        }
+    }
+
+    /// For the assignment `name(args)`: its form and the position of the
+    /// assigned value, when the call on the left must run before the value is
+    /// evaluated.
+    // Cost: O(1).
+    fn call_run_before_value(name: Symbol, args: &[Expr]) -> Option<(LvalueCallForm, usize)> {
+        use crate::lvalue_call::LvalueCall;
+        let (form, value) = match crate::lvalue_call::classify(name.as_str(), args)? {
+            LvalueCall::AssignMethod(_) => (
+                LvalueCallForm::AssignMethod,
+                crate::lvalue_call::ASSIGN_METHOD_VALUE_ARG_INDEX,
+            ),
+            LvalueCall::AssignNamedSub(_) => (LvalueCallForm::AssignNamedSub, 2),
+            _ => return None,
+        };
+        Self::call_order_shows(form, args.get(value)?).then_some((form, value))
+    }
+
+    /// Whether a program can tell if `value` was evaluated before or after
+    /// the call it is assigned through. A method's call is an attribute's
+    /// accessor most of the time, so a plain variable assigned through one is
+    /// read first (`$obj.attr = $v` stays one step).
+    // Cost: O(1).
+    fn call_order_shows(form: LvalueCallForm, value: &Expr) -> bool {
+        match form {
+            LvalueCallForm::AssignMethod => !Self::cannot_write_variables(value),
+            _ => !matches!(value, Expr::Literal(_)),
         }
     }
 
@@ -1416,6 +1456,7 @@ impl Compiler {
             self.pending_code_arg_list = true;
             self.compile_expr(&args[1]);
             self.pending_code_arg_list = false;
+            self.emit_run_assigned_call(LvalueCallForm::AssignCallable, call.value);
             self.compile_expr(call.value);
             self.code.emit(OpCode::AssignCallOnValue);
             return;
@@ -1450,6 +1491,7 @@ impl Compiler {
             self.emit_read_by_name(tmp_target_idx);
             self.compile_expr(call.method);
             self.compile_expr(call.method_args);
+            self.emit_run_assigned_call(LvalueCallForm::AssignMethod, call.value);
             self.compile_expr(call.value);
             self.code.emit(OpCode::LoadConst(tmp_target_idx));
             self.code.emit(OpCode::CallFunc {
@@ -1515,6 +1557,7 @@ impl Compiler {
             self.emit_read_by_name(tmp_target_idx);
             self.compile_expr(call.method);
             self.compile_expr(call.method_args);
+            self.emit_run_assigned_call(LvalueCallForm::AssignMethod, call.value);
             self.compile_expr(call.value);
             self.code.emit(OpCode::LoadConst(tmp_target_idx));
             self.code.emit(OpCode::CallFunc {
@@ -1910,6 +1953,35 @@ impl Compiler {
                 sugar: false,
             };
             self.compile_expr(&method_call);
+        }
+        // `flat $a, @b[0]` hands on the containers of its arguments, as
+        // `($a, @b[0]).flat` does (#24265).
+        else if *name == crate::sym!("flat")
+            && args.len() >= 2
+            && !suppress_listop_rewrite
+            && self.flat_into_own_argument != args.as_ptr() as usize
+            && args.iter().any(|arg| {
+                matches!(arg.peel_parens(), Expr::Var(_) | Expr::Index { .. })
+                    || Self::may_hand_out_container(arg)
+            })
+            && !args.iter().any(|arg| {
+                matches!(
+                    arg,
+                    Expr::Binary {
+                        op: TokenKind::FatArrow,
+                        ..
+                    }
+                )
+            })
+        {
+            self.compile_expr(&Expr::MethodCall {
+                target: Box::new(Expr::Grouped(Box::new(Expr::ArrayLiteral(args.to_vec())))),
+                name: *name,
+                args: Vec::new(),
+                modifier: None,
+                quoted: false,
+                sugar: false,
+            });
         }
         // Rewrite shift(@arr)/pop(@arr) -> @arr.shift()/@arr.pop() for mutability
         else if matches!(name.resolve().as_str(), "shift" | "pop")
@@ -2687,8 +2759,18 @@ impl Compiler {
                 // (`$c.v.snitch = 9`) must hand the callee the attribute's
                 // container, not a copy of its value.
                 let accessor_ref_invocant = Self::lvalue_invocant_wants_accessor_ref(*name, args);
-                self.expect_late_writes_in(args);
+                // `f(...) = v`: the call runs before `v`, so `v` changes none
+                // of its operands.
+                let assigned_call = Self::call_run_before_value(*name, args);
+                if assigned_call.is_none() {
+                    self.expect_late_writes_in(args);
+                }
                 for (i, arg) in args.iter().enumerate() {
+                    if let Some((form, value)) = assigned_call
+                        && i == value
+                    {
+                        self.code.emit(OpCode::RunAssignedCall(form));
+                    }
                     // `start` keeps marking EVERY argument escaping, exactly as
                     // before; other calls mark only a closure literal.
                     let value_expr = Self::unwrap_named_arg_value(arg);
@@ -2828,8 +2910,12 @@ impl Compiler {
                         }
                     }
                 }
-                let operands: Vec<&Expr> = args.iter().collect();
-                self.reread_late_written_operands(&operands, |c, arg, _| c.compile_call_arg(arg));
+                if assigned_call.is_none() {
+                    let operands: Vec<&Expr> = args.iter().collect();
+                    self.reread_late_written_operands(&operands, |c, arg, _| {
+                        c.compile_call_arg(arg)
+                    });
+                }
                 let name_idx = self.code.add_constant(Value::str(name.resolve()));
                 if let Some(chain_idx) = lex_import_chain {
                     self.code.emit(OpCode::LexImportCall { chain_idx });

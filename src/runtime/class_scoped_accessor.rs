@@ -10,15 +10,6 @@ pub(crate) struct ClassLevelScalar {
     pub(crate) is_default: Option<crate::opcode::DeclTraitArg>,
 }
 
-/// A class-level attribute a role declares, kept until a class composes it.
-#[derive(Clone)]
-pub(crate) struct RoleClassLevelAttr {
-    pub(crate) sigil: char,
-    pub(crate) scalar: ClassLevelScalar,
-    /// The written initializer.
-    pub(crate) initializer: Option<crate::opcode::DeclTraitArg>,
-}
-
 impl Interpreter {
     /// The container of the class-level attribute `$.name`: it checks what it
     /// is assigned against the declared type, and a `Nil` resets it to its
@@ -59,7 +50,7 @@ impl Interpreter {
     pub(crate) fn role_class_level_value(
         &mut self,
         name: &str,
-        decl: &RoleClassLevelAttr,
+        decl: &super::decl_types::RoleClassLevelAttr,
         owner: &str,
     ) -> Result<Value, RuntimeError> {
         let initial = match &decl.initializer {

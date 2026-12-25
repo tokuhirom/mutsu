@@ -1,3 +1,5 @@
+//! The parameters of a `for` loop's block that its binder does not know.
+//!
 //! A `for` loop whose pointy signature has a capture parameter (`-> |c`,
 //! `-> $a, |c`): the capture binds a `Capture` of the iteration's arguments
 //! that no other parameter took (#22777).
@@ -10,6 +12,11 @@
 //! the block one element per iteration and binds the whole signature to it
 //! (`-> $a, $b, |c` dies "Too few positionals"): the body becomes a call of
 //! the pointy block with the original signature on that element.
+//!
+//! A named parameter (`-> $a, :$b = 1`, `$:b`) takes no element: the body
+//! becomes a call, without arguments, of a pointy block that has the named
+//! parameters alone. Without positionals beside it the block still gets one
+//! element, which its signature refuses.
 
 use crate::ast::{Expr, ParamDef, Stmt};
 
@@ -61,7 +68,7 @@ pub fn desugar(stmt: &Stmt) -> Option<Stmt> {
         return Some(out);
     }
     if !params_def.iter().any(is_capture) {
-        return None;
+        return named_params(stmt, out);
     }
     // `-> $a, |c`: the signature's count is Inf, so each iteration hands the
     // block one element and the whole signature binds against it (rakudo:
@@ -73,8 +80,75 @@ pub fn desugar(stmt: &Stmt) -> Option<Stmt> {
     *out_body = super::loop_bind::call_pointy(
         params_def.clone(),
         body.clone(),
-        Expr::BareWord(CAPTURE_ELEM.to_string()),
+        vec![Expr::BareWord(CAPTURE_ELEM.to_string())],
     );
+    Some(out)
+}
+
+/// Whether `def` is a named parameter, but no slurpy.
+// Cost: O(1).
+fn is_named(def: &ParamDef) -> bool {
+    def.named && !def.slurpy && !def.double_slurpy
+}
+
+/// `out`, a copy of the `for` loop `stmt`, without the named parameters of its
+/// block, which its body binds; `None` when there are none.
+// Cost: O(p + n), p = parameters, n = size of the body if one is `$:a`.
+fn named_params(stmt: &Stmt, mut out: Stmt) -> Option<Stmt> {
+    let Stmt::For {
+        param,
+        param_def,
+        params,
+        params_def,
+        body,
+        ..
+    } = &mut out
+    else {
+        return None;
+    };
+    let written = param_def.is_some() || !params_def.is_empty();
+    let defs: Vec<ParamDef> = if written {
+        param_def.iter().chain(params_def.iter()).cloned().collect()
+    } else {
+        // The placeholders of a block without a signature.
+        let names: Vec<String> = param.iter().chain(params.iter()).cloned().collect();
+        let is_named = |name: &String| name.trim_start_matches(['@', '%', '&']).starts_with(':');
+        if !names.iter().any(is_named) {
+            return None;
+        }
+        let Stmt::For { body, .. } = stmt else {
+            return None;
+        };
+        crate::ast::placeholders::placeholder_param_defs(names, body).1
+    };
+    if !defs.iter().any(is_named) {
+        return None;
+    }
+    let block = std::mem::take(body);
+    params.clear();
+    params_def.clear();
+    if super::loop_bind::takes_no_positional(&defs) {
+        *param = Some(CAPTURE_ELEM.to_string());
+        **param_def = Some(hidden_elem());
+        let elem = Expr::BareWord(CAPTURE_ELEM.to_string());
+        *body = super::loop_bind::call_pointy(defs, block, vec![elem]);
+        return Some(out);
+    }
+    let (named, mut positional): (Vec<_>, Vec<_>) = defs.into_iter().partition(is_named);
+    *body = super::loop_bind::call_pointy(named, block, Vec::new());
+    // A lone slurpy stays in the list, which is where the loop binds one.
+    if positional.len() == 1 && !positional[0].slurpy && !positional[0].onearg {
+        let def = positional.remove(0);
+        *param = Some(def.name.clone());
+        **param_def = written.then_some(def);
+    } else {
+        *param = None;
+        **param_def = None;
+        *params = positional.iter().map(|def| def.name.clone()).collect();
+        if written {
+            *params_def = positional;
+        }
+    }
     Some(out)
 }
 

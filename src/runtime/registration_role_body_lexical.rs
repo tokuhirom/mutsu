@@ -116,7 +116,13 @@ impl Interpreter {
             if !matches!(op.kind, crate::opcode::DeferredBodyOpKind::TypeDecl) {
                 continue;
             }
-            for name in &op.declared_vars {
+            // `declared_vars` names a nested role; a nested class or enum is
+            // named by its declaration (#24286).
+            let own_name = match &op.raw {
+                Stmt::ClassDecl { name, .. } | Stmt::EnumDecl { name, .. } => Some(name),
+                _ => None,
+            };
+            for name in op.declared_vars.iter().chain(own_name) {
                 keys.insert(*name);
                 let short = crate::qualified::unqualified_part(*name);
                 keys.insert(short);

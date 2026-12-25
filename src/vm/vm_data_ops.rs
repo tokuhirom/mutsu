@@ -196,7 +196,11 @@ impl Interpreter {
                 && !crate::builtins::method_table::seq_touch::lazy_unpulled_iterator(self, &body)?
             {
                 let body = std::sync::Arc::clone(&body);
-                self.pull_seq_body(&body)?;
+                if is_real_array {
+                    self.pull_seq_values(&body)?;
+                } else {
+                    self.pull_seq_body(&body)?;
+                }
                 val.clone()
             } else if is_real_array && let Some(forced) = self.force_finite_lazy_element(&val)? {
                 // Array literals (`[...]`) are eager: a finite gather/take or

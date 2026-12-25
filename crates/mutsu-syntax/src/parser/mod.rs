@@ -1,5 +1,6 @@
 pub mod comment_log;
 pub mod core_type_fold;
+mod dangling_prefix;
 pub mod decl_doc;
 mod expr;
 mod fatal_worries;
@@ -158,7 +159,7 @@ pub fn is_raku_identifier(input: &str) -> bool {
 }
 pub use expr::atomic_elem_update;
 pub use expr::precedence::build_compound_assign_target_expr;
-pub use outer_redecl::{find_scope_diagnostic, scope_diagnostic_error};
+pub use outer_redecl::{find_scope_diagnostic, non_placeholder_error, scope_diagnostic_error};
 pub use parse_result::PError;
 pub use stmt::assign::DOTTY_ASSIGN_OP;
 pub use stmt::class::token_body::finalize_anon_declarator_pattern;
@@ -1458,6 +1459,15 @@ fn symbol_after_term(source: &str, at: usize) -> Option<&'static str> {
 /// The caller decides what a *fatal* diagnosis means; this only builds the
 /// error.
 fn render_parse_error(source: &str, e: PError) -> ParseFailure {
+    // `my $x = + ;`, whose initializer committed to a term.
+    if e.messages
+        .first()
+        .is_some_and(|message| message.ends_with("Malformed initializer"))
+        && let Some(at) = e.consumed_from(source.len())
+        && let Some(dangling) = dangling_prefix::error_at(source, source.floor_char_boundary(at))
+    {
+        return render_parse_error(source, dangling);
+    }
     if e.is_fatal() {
         // Fatal parse errors (e.g. bare say/print/put) pass through directly
         let mut message = format!("{}", e);
@@ -1540,6 +1550,11 @@ fn render_parse_error(source: &str, e: PError) -> ParseFailure {
             && symbol_after_term(source, consumed) == Some("Bogus postfix")
         {
             return render_parse_error(source, PError::fatal_at(TWO_TERMS.to_string(), tail));
+        }
+        if e.typed_convention_message().is_none()
+            && let Some(dangling) = dangling_prefix::error_at(source, consumed)
+        {
+            return render_parse_error(source, dangling);
         }
         let near_offset = consumed + leading_ws_bytes(tail);
         let (line_num, col_num) = line_col_at_offset(source, near_offset);

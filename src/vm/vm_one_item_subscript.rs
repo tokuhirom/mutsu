@@ -81,6 +81,86 @@ impl Interpreter {
         }
     }
 
+    /// Whether a variable holding `held` is itself the element the subscript
+    /// after `ip` names when its position is 0 (`$x[0]` of an `Int`). A hash or
+    /// an object is asked only for a positional subscript.
+    // Cost: O(1); O(m) for an instance, m = classes and roles of its type.
+    pub(super) fn variable_is_its_element(
+        &mut self,
+        code: &CompiledCode,
+        ip: usize,
+        held: &Value,
+    ) -> bool {
+        if held.is_nil() || held.is_package_value() || held.is_proxy_value() {
+            return false;
+        }
+        if held.is_one_element_scalar() && !matches!(held.view(), ValueView::Instance { .. }) {
+            return true;
+        }
+        next_subscript_is_positional(code, ip) && self.holds_one_item(held)
+    }
+
+    /// Whether `value` is a container of a defined value that is one item.
+    // Cost: as `variable_is_its_element`.
+    pub(super) fn is_one_item_container(&mut self, value: Option<&Value>) -> bool {
+        let Some(value) = value.filter(|value| value.is_container_ref()) else {
+            return false;
+        };
+        let held = value.deref_container();
+        !held.is_container_ref() && !held.is_proxy_value() && self.holds_one_item(&held)
+    }
+
+    // Cost: O(1); O(m) for an instance, m = classes and roles of its type.
+    fn holds_one_item(&mut self, held: &Value) -> bool {
+        crate::runtime::types::value_is_defined(held)
+            && (held.is_one_element_under_positional_subscript() || self.instance_is_one_item(held))
+    }
+
+    /// `$x[0]` in container mode, the target and the index on the stack top: a
+    /// target that is the container of one item is itself the element, and a
+    /// slice of nothing but position 0 is a List of it. Any other subscript of
+    /// such a target is left to read the value.
+    // Cost: `one_item_store_target`'s; O(k) for a slice, k = positions.
+    pub(super) fn take_one_item_container(
+        &mut self,
+        is_positional: bool,
+        slices: bool,
+    ) -> Result<bool, RuntimeError> {
+        let Some(at) = self.stack.len().checked_sub(2) else {
+            return Ok(false);
+        };
+        if !self.stack[at].is_container_ref() {
+            return Ok(false);
+        }
+        let (target, index) = (self.stack[at].clone(), self.stack[at + 1].clone());
+        if !self.is_one_item_container(Some(&target)) {
+            return Ok(false);
+        }
+        let held = target.deref_container();
+        let element = match is_positional
+            .then(|| self.one_item_store_target(&held, &index))
+            .transpose()
+        {
+            Ok(Some(OneItemStore::Item)) => Some(target),
+            Ok(Some(OneItemStore::Slice(count))) if slices && names_first_only(&index) => Some(
+                Value::array_with_kind(Value::array_arc(vec![target; count]), ArrayKind::List),
+            ),
+            // The read of the value answers, or fails, as a plain subscript.
+            _ => None,
+        };
+        match element {
+            Some(element) => {
+                self.stack.truncate(at);
+                self.stack.push(element);
+                Ok(true)
+            }
+            None => {
+                self.stack[at] = held;
+                Ok(false)
+            }
+        }
+    }
+
     /// The `.elems` a subscript of `target`, which is one item, goes by.
     // Cost: O(1) for a core value; a call for an object with its own `elems`.
     fn one_item_elems(&mut self, target: &Value) -> i64 {
@@ -291,5 +371,34 @@ impl Interpreter {
             .any(|owner| {
                 crate::builtins::method_table::owner_row(*owner, crate::sym!("AT-POS"), 1).is_some()
             })
+    }
+}
+
+/// Whether the subscript whose target is read at `ip` is written `[...]`.
+// Cost: O(1), a bounded scan.
+fn next_subscript_is_positional(code: &CompiledCode, ip: usize) -> bool {
+    code.ops
+        .iter()
+        .skip(ip + 1)
+        .take(8)
+        .find_map(|op| match op {
+            OpCode::IndexAutovivifyLazy { is_positional }
+            | OpCode::IndexAutovivifyLazyTerminal { is_positional, .. }
+            | OpCode::IndexTailElem { is_positional } => Some(*is_positional),
+            OpCode::IndexArgRef(mark) => Some(mark.is_positional),
+            OpCode::TagElementSource { positional, .. } => Some(*positional),
+            _ => None,
+        })
+        .unwrap_or(false)
+}
+
+/// Whether the slice `index` names no position but 0.
+// Cost: O(k), k = positions.
+fn names_first_only(index: &Value) -> bool {
+    match index.view() {
+        ValueView::Array(positions, _) => positions
+            .iter()
+            .all(|at| matches!(at.deref_container().view(), ValueView::Int(0))),
+        _ => false,
     }
 }
