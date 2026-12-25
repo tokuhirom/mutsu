@@ -702,7 +702,7 @@ pub(crate) struct Registry {
     /// (not per-instance), so at composition they are copied into the consuming
     /// class's `class_level_attrs` rather than its per-instance attributes.
     pub(crate) role_class_level_attrs:
-        Sharded<(String, String), super::class_scoped_accessor::RoleClassLevelAttr>,
+        Sharded<(String, String), super::decl_types::RoleClassLevelAttr>,
     /// Every name a class has ever declared a class-level attribute under
     /// (`ClassDef::class_level_attrs`). Only grows. Lets the per-call
     /// "does a class-scoped accessor shadow this method?" query answer the
