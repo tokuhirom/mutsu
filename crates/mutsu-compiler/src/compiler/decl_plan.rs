@@ -49,6 +49,7 @@ impl Compiler {
         chunk_compiler.is_routine = self.is_routine;
         chunk_compiler.lexically_in_routine = self.lexically_in_routine;
         chunk_compiler.in_closure_body = self.in_closure_body;
+        chunk_compiler.topic_is_outer = self.topic_is_outer;
         chunk_compiler.static_class_hidden = self.static_class_hidden;
         chunk_compiler.enclosing_package = Some(
             self.enclosing_package

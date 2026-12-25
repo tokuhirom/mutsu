@@ -1914,6 +1914,10 @@ pub struct Compiler {
     /// declared here has that frame, not the program scope, as its lexical
     /// outer (`CompiledCode::outer_is_unit`, ADR-12529 phase 3).
     pub in_closure_body: bool,
+    /// Whether that closure takes parameters of its own (`-> $a { ... }`,
+    /// `{ $^a }`), so that it has no `$_` parameter and `$_` is the variable of
+    /// the code around it.
+    pub topic_is_outer: bool,
     /// Whether the enclosing routine is a `method` (or submethod). A method
     /// always carries an implicit `*%_` / `*@_` slurpy, so the legacy argument
     /// variables `%_` / `@_` are valid lexicals throughout its body — including
@@ -2801,6 +2805,7 @@ impl Compiler {
             unit_tail_sinks: false,
             body_statement_unit: false,
             in_closure_body: false,
+            topic_is_outer: false,
             lexically_in_routine: false,
             routine_scoped_names: std::collections::HashSet::new(),
             package_body_level: None,
@@ -3994,6 +3999,7 @@ impl Compiler {
         sub.enclosing_unit_root = self.unit_root_index();
         // Code nested in a closure body is still inside it (ADR-12529).
         sub.in_closure_body |= self.in_closure_body;
+        sub.topic_is_outer |= self.topic_is_outer;
         sub.in_eval_lineage |= self.in_eval_lineage;
         sub.type_body_constants = self.visible_type_body_constants();
         self.inherit_imported_terms(sub);
