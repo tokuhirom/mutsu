@@ -769,7 +769,7 @@ impl Interpreter {
         // then the value moves into that cell.
         if !self.lexicals.hoist_pending_cells.is_empty()
             && self.vardecl_context().get()
-            && let Some(pending) = self.take_hoist_pending_cell(idx as usize)
+            && let Some(mut pending) = self.take_hoist_pending_cell(idx as usize)
         {
             // A `:=` declaration binds the slot to another container (a
             // Proxy, a capture's value): there is no value to move into the
@@ -780,8 +780,19 @@ impl Interpreter {
                     self.stack.last().map(Value::view),
                     Some(ValueView::VarRef { .. })
                 );
+            // `f(); my $x; sub f { $x = 4 }`: a declaration without an
+            // initializer keeps what the sub stored (#23696).
+            let early = (!is_bind && !self.explicit_initializer_context().get())
+                .then(|| pending.take_early())
+                .flatten();
             self.exec_set_local_op_body(code, idx)?;
             self.adopt_hoist_pending_cell(code, idx as usize, pending, is_bind);
+            if let Some(early) = early
+                && let Some(ValueView::ContainerRef(cell)) =
+                    self.locals.get(idx as usize).map(Value::view)
+            {
+                Value::store_through_cell(&cell, &early);
+            }
             return Ok(());
         }
         self.exec_set_local_op_body(code, idx)
@@ -1733,10 +1744,16 @@ impl Interpreter {
         // variable's bound slice (a `for` body's `@x := @y.sort.List`, whose
         // List carries `@y`'s element cells, shares the slot with a later
         // `my @x` in another block), as the `SetGlobal` twin already decides.
+        //
+        // Nor is the initializer of a declaration that made its container
+        // first (`my @a is blob8 = 1, 2`): the Blob below is built from it.
+        let fills_declared_container = has_explicit_initializer && !is_vardecl;
         if !is_bind
             && !is_rebind
             && !is_vardecl
             && name.starts_with('@')
+            && !(fills_declared_container
+                && self.locals[idx].with_deref(|v| matches!(v.view(), ValueView::Instance { .. })))
             && crate::vm::vm_bound_list_store::is_bound_positional_store_target(&self.locals[idx])
         {
             let holder = self.locals[idx].clone();
@@ -1784,7 +1801,6 @@ impl Interpreter {
         // The one exception is the initializer of a declaration that already
         // made its container (`my % is default(42) = o => 768`): an explicit
         // initializer without the declaration mark is stored INTO it.
-        let fills_declared_container = has_explicit_initializer && !is_vardecl;
         let is_anon_container =
             crate::runtime::utils::has_anon_marker(name) && !fills_declared_container;
         // A private aggregate attribute (`@!x = ...` / `%!x = ...`) assigns
@@ -2394,11 +2410,12 @@ impl Interpreter {
                 };
                 assigned = Value::array_with_kind(items, crate::value::ArrayKind::Array);
             }
-            let class_name = match self.locals[idx].view() {
+            // A captured variable's slot holds the cell around the Blob.
+            let class_name = self.locals[idx].with_deref(|held| match held.view() {
                 ValueView::Instance { class_name, .. } => Some(class_name),
                 ValueView::Package(class_name) => Some(class_name),
                 _ => None,
-            };
+            });
             // When the old local slot holds a Buf/Blob (e.g. from a
             // previous loop iteration or redeclaration), VarDecl (`my @a`)
             // must be allowed to overwrite it. Plain assignments (`@a = ...`)
@@ -2408,10 +2425,11 @@ impl Interpreter {
                 && !is_vardecl
             {
                 let class = class_name.resolve();
-                if crate::runtime::utils::is_blob_like_class(&class) && !class.starts_with("utf") {
+                let is_blob = crate::runtime::utils::is_blob_like_class(&class);
+                if is_blob && !fills_declared_container && !class.starts_with("utf") {
                     return Err(RuntimeError::assignment_ro(None));
                 }
-                if crate::runtime::utils::is_buf_like_class(&class) {
+                if is_blob || crate::runtime::utils::is_buf_like_class(&class) {
                     let items = runtime::value_to_list(&assigned)
                         .into_iter()
                         .map(|v| Value::int(runtime::to_int(&v)))
@@ -3665,8 +3683,16 @@ impl Interpreter {
                     let name = name.clone();
                     let old = arc.load();
                     let decl = self.local_store_decl(code, idx);
+                    // The Buf built above for a variable that holds one is no Array.
+                    let is_blob = |v: &Value| {
+                        matches!(v.view(), ValueView::Instance { class_name, .. }
+                            if crate::runtime::utils::is_blob_like_class(class_name.as_str())
+                                || crate::runtime::utils::is_buf_like_class(class_name.as_str()))
+                    };
                     val = if name.starts_with('%') {
                         self.hash_container_writethrough_value(decl, &name, val, &old)?
+                    } else if is_blob(&old.descalarize().deref_container()) && is_blob(&val) {
+                        val
                     } else {
                         self.array_container_writethrough_value(decl, &name, val, &old)?
                     };

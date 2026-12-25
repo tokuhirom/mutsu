@@ -53,7 +53,7 @@ impl Interpreter {
         &mut self,
         name: &str,
         args: &[Value],
-        mut prefailed: Option<RuntimeError>,
+        mut prefailed: Option<crate::runtime::fallback_prefailed::NoWinner>,
         site: &crate::runtime::call_site::CallSite,
     ) -> Result<Value, RuntimeError> {
         // The re-entrant (EVAL / embedded-block) twin of the VM-side increment
@@ -1070,7 +1070,7 @@ impl Interpreter {
         &mut self,
         name: &str,
         args: &[Value],
-        mut prefailed: Option<RuntimeError>,
+        mut prefailed: Option<crate::runtime::fallback_prefailed::NoWinner>,
         site: &crate::runtime::call_site::CallSite,
     ) -> Option<Result<Value, RuntimeError>> {
         // Check if there's a callable with CALL-ME override (from trait_mod mixin)

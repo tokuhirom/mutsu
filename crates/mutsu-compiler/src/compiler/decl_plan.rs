@@ -245,7 +245,12 @@ impl Compiler {
     /// declaration-time expressions (computed name, custom-trait arguments) into
     /// child chunks first.
     // ast-walkers: allow -- code generation: lowers a declaration and the ones nested in it
-    pub fn add_sub_decl_plan(&mut self, stmt: &Stmt, pass: crate::ast::DeclPass) -> u32 {
+    pub fn add_sub_decl_plan(&mut self, stmt: &Stmt, mut pass: crate::ast::DeclPass) -> u32 {
+        let method_form = super::method_sub_forms::unmarked_sub_form(stmt);
+        if method_form.is_some() {
+            pass.declarator = crate::ast::RoutineDeclarator::Method;
+        }
+        let stmt = method_form.as_ref().unwrap_or(stmt);
         let Stmt::SubDecl {
             name_expr,
             custom_traits,
@@ -1168,6 +1173,10 @@ impl Compiler {
             &package_name.unwrap_or_else(|| {
                 self.declared_type_name(&name.resolve(), self.decl_name_is_prequalified())
             }),
+            &type_param_defs
+                .iter()
+                .map(|p| p.name.clone())
+                .collect::<Vec<_>>(),
         );
         self.fatal_pragma_active = saved_fatal_pragma_active;
         self.fatalize_calls = saved_fatalize_calls;
@@ -1243,6 +1252,39 @@ impl Compiler {
         }
     }
 
+    /// Whether a plain statement of a role body is compiled with the role. It
+    /// runs in the role's own package. A declaration of another kind (a
+    /// `sub`, a `package`, a `use`, a `constant`) registers something for each
+    /// composition and is compiled then.
+    // Cost: O(n), n = the statements of a declaration group.
+    // ast-walkers: allow -- it asks what a statement is, through its groups; an
+    // unknown statement keeps running from its AST.
+    fn role_statement_compiles_at_declaration(stmt: &Stmt) -> bool {
+        match stmt {
+            Stmt::VarDecl { constant, .. } => constant.is_none(),
+            Stmt::TermDeclGroup(inner) | Stmt::BindGroup(inner) | Stmt::GroupDecl(inner) => {
+                inner.iter().all(|stmt| {
+                    matches!(stmt, Stmt::SetLine(..) | Stmt::MarkReadonly(..))
+                        || Self::role_statement_compiles_at_declaration(stmt)
+                })
+            }
+            Stmt::Assign { .. }
+            | Stmt::Expr(_)
+            | Stmt::Say(_)
+            | Stmt::Put(_)
+            | Stmt::Print(_)
+            | Stmt::Note(_)
+            | Stmt::Call { .. }
+            | Stmt::Block(_)
+            | Stmt::If { .. }
+            | Stmt::For { .. }
+            | Stmt::Given { .. }
+            | Stmt::While { .. }
+            | Stmt::Loop { .. } => true,
+            _ => false,
+        }
+    }
+
     /// Precompile each deferred role-body statement into a
     /// [`crate::opcode::DeferredBodyOp`] (ADR-0019 D8-1) — reuses D7-4's
     /// `RoleBodyOp::Deferred` raw statements as its input, one op per
@@ -1275,7 +1317,11 @@ impl Compiler {
         &self,
         body: &[Stmt],
         package_name: &str,
+        params: &[String],
     ) -> Vec<crate::opcode::DeferredBodyOp> {
+        let mut plain_lexicals = self.package_chunk_lexicals(body);
+        plain_lexicals.names.extend(params.iter().cloned());
+        let callable_writes = super::late_writes::unit_writes(body).captured;
         // Tracks the running `Stmt::SetLine` value across the walk, exactly
         // like `class_body_plan` does for a class body's own `token`/`rule`
         // statements — a role's `TokenRule` op carries no line of its own
@@ -1343,6 +1389,47 @@ impl Compiler {
                     &std::collections::HashMap::new(),
                     &lexicals,
                     None,
+                ))
+            } else if Self::role_statement_compiles_at_declaration(&raw) {
+                let mut chunk_compiler = self.package_chunk_compiler(
+                    package_name,
+                    &std::collections::HashSet::new(),
+                    &std::collections::HashMap::new(),
+                    &plain_lexicals,
+                    None,
+                );
+                chunk_compiler.enter_role_body();
+                chunk_compiler.role_type_param_names = params.to_vec();
+                // Any other bare variable is a lexical around the role, also
+                // where this unit does not contain its declaration (a role
+                // the parse registers on its own).
+                chunk_compiler.package_runtime_our_names = Some(Self::package_body_our_names(body));
+                // A `my` that a closure or a routine of the body writes is
+                // declared in a shared cell, as in a class body.
+                let shared: Vec<Symbol> =
+                    crate::ast::scope_members(std::slice::from_ref(raw.as_ref()))
+                        .filter_map(|stmt| match stmt {
+                            Stmt::VarDecl {
+                                name,
+                                is_our: false,
+                                ..
+                            } if !name.starts_with(['@', '%', '&'])
+                                && callable_writes.contains(name) =>
+                            {
+                                Some(Symbol::intern(name))
+                            }
+                            _ => None,
+                        })
+                        .collect();
+                if !shared.is_empty() {
+                    chunk_compiler
+                        .code
+                        .named_sub_captures
+                        .push((shared, Vec::new()));
+                }
+                Some(Self::compile_decl_chunk(
+                    chunk_compiler,
+                    std::slice::from_ref(raw.as_ref()),
                 ))
             } else {
                 None

@@ -72,6 +72,10 @@ fn strip_internal_location(msg: &str) -> String {
             continue;
         }
         let rest = &result[start + " at line ".len()..];
+        // The line of the opening bracket is part of the message.
+        if result[..start].ends_with(" was") {
+            break;
+        }
         let digit_end = rest
             .find(|c: char| !c.is_ascii_digit())
             .unwrap_or(rest.len());
