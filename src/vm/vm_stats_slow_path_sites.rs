@@ -5,8 +5,8 @@
 //!
 //! `slow-path-sites: N file:line/method=count …`
 //!
-//! It is the dynamic ranking of the slow-path ratchet's sites
-//! (`scripts/check-slow-path.py`): `scripts/slow-path-survey.sh --sites` sums
+//! It is the dynamic ranking of the by-name dispatch
+//! `scripts/check-slow-path.py` bans new sites of: `scripts/slow-path-survey.sh --sites` sums
 //! it over many scripts, so the sites real workloads reach are retired first
 //! (#20195). The site is the caller's `Location` (`#[track_caller]`); a
 //! wrapper that relays its own caller (`vm_call_method_with_values`) passes

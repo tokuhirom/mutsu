@@ -187,6 +187,17 @@ impl Interpreter {
                 .unit_read_memo_record(code, name_idx, i, inv, MemoSource::Chain);
             return None;
         }
+        if let Some(stored) = self.package_body_routine_read(code, name) {
+            let source = if stored.is_container_ref() {
+                MemoSource::Cell(stored)
+            } else {
+                MemoSource::Chain
+            };
+            // The chain reads the store's current value on this first read.
+            self.lexicals
+                .unit_read_memo_record(code, name_idx, i, inv, source);
+            return None;
+        }
         if let Some(env_val) = self.env_answered_read(name, sym) {
             let val = env_val.deref_clone();
             let servable = crate::vm::vm_lexsub_free_slot::lex_free_servable(
@@ -230,6 +241,32 @@ impl Interpreter {
             );
         }
         val
+    }
+
+    /// What the package store holds for the free variable `name` of the
+    /// running sub: the variable of the package body the sub is declared in.
+    /// It is asked ahead of the env, as `GetGlobal` does, because the env may
+    /// show the calling block's own variable of the name (#23667). A method
+    /// has its class's variables injected into its frame, so it is not asked.
+    // Cost: O(l), l = names of the running `for` parameters, plus the store's
+    // probe; one `is_empty` test while no package body declares a variable.
+    pub(super) fn package_body_routine_read(
+        &self,
+        code: &CompiledCode,
+        name: &str,
+    ) -> Option<Value> {
+        if !code.is_routine
+            || self.lexicals.package_lexicals.read().is_empty()
+            || self
+                .routine_stack()
+                .last()
+                .is_none_or(|frame| frame.is_method || frame.is_block)
+            || self.topic_state.name_bound_by_loop_param(name)
+            || self.eval_unit_package_capture(name).is_some()
+        {
+            return None;
+        }
+        self.package_scope_lexical_in(code, name)
     }
 
     /// The running frame's env binding of the plain scalar `name` when the

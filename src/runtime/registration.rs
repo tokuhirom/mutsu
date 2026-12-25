@@ -221,9 +221,7 @@ impl Interpreter {
                             // `!a` is another method than the required `a`.
                             !candidate.is_private
                                 // A required `multi` wants a `multi`.
-                                && (!required.is_multi
-                                || candidate.is_multi
-                                || candidate.delegation.is_some())
+                                && (!required.is_multi || candidate.is_multi)
                                 && method_signatures_match(required, candidate)
                         })
                         .collect();
@@ -248,6 +246,15 @@ impl Interpreter {
                         // conflict check, unchanged.
                         if !required.is_multi && concrete.iter().any(|def| !def.is_private) {
                             continue;
+                        }
+                        // A required `multi` is not satisfied by an inherited
+                        // method or an accessor.
+                        if required.is_multi {
+                            return Err(crate::runtime::types::unimplemented_multi_error(
+                                &method_name,
+                                class_name,
+                                required,
+                            ));
                         }
                         let inherited_matches = self.inherited_matching_method_count(
                             class_name,
@@ -328,17 +335,6 @@ impl Interpreter {
                                 .iter()
                                 .map(|r| crate::value::user_facing_type_name(r).into_owned())
                                 .collect();
-                            if required.is_multi {
-                                return Err(RuntimeError::typed_msg(
-                                    "X::Role::Unimplemented::Multi",
-                                    format!(
-                                        "Multi method '{}' must be implemented by {} because it is required by roles: {}.",
-                                        method_name,
-                                        class_display,
-                                        role_names.join(", ")
-                                    ),
-                                ));
-                            }
                             return Err(RuntimeError::typed_msg(
                                 "X::Comp::AdHoc",
                                 format!(

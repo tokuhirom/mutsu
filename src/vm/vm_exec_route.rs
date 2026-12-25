@@ -210,6 +210,7 @@ impl Interpreter {
             | OpCode::StrShiftRight
             | OpCode::XorXor => self.exec_ops_group_06(code, ip, compiled_fns),
             OpCode::CoerceToList
+            | OpCode::DecontBelow(..)
             | OpCode::Dup
             | OpCode::ListAssignRhs
             | OpCode::ListToSeq
@@ -222,6 +223,7 @@ impl Interpreter {
             | OpCode::SeqToList
             | OpCode::SinkPopAssign
             | OpCode::StartPrefix
+            | OpCode::TakeMatchVar
             | OpCode::ThrowIfFailure
             | OpCode::WarnSuppressPop
             | OpCode::WarnSuppressPush => self.exec_ops_group_07(code, ip, compiled_fns),
@@ -358,8 +360,10 @@ impl Interpreter {
             | OpCode::Return
             | OpCode::ReturnFromNonRoutine(..)
             | OpCode::RoutineMagic
+            | OpCode::SeedPackageBodySlots { .. }
             | OpCode::SetCurrentPackage { .. }
             | OpCode::SetPackageKind { .. }
+            | OpCode::ShadowedBodySlots { .. }
             | OpCode::Subst { .. }
             | OpCode::Take
             | OpCode::Transliterate { .. } => self.exec_ops_group_12(code, ip, compiled_fns),
@@ -460,6 +464,7 @@ impl Interpreter {
             | OpCode::MarkSigillessBindSource
             | OpCode::PublishExportStashVar { .. }
             | OpCode::ReactScope { .. }
+            | OpCode::RedeclareOurContainer { .. }
             | OpCode::RegisterSubset { .. }
             | OpCode::RegisterVarExport { .. }
             | OpCode::SetCallerVar { .. }

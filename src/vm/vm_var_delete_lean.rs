@@ -15,8 +15,7 @@
 //! - the chunk: the slot is a plain user `%` lexical this chunk declares, not
 //!   `our` or `state`, with no attribute key (so neither the attribute mirror
 //!   nor the `%*ENV` publish applies);
-//! - the process latches: no thread clone, atomic lane, second mutator thread
-//!   (so the structure guard has nothing to exclude) or shared-vars lane;
+//! - the structure guard is the lane's own (`vm_container_lane`);
 //! - the variable: no `:=` pair, not readonly, no `is default`, no
 //!   constraint, no sigilless alias that moves the delete;
 //! - the container: an ordinary `Hash` node (a user `postcircumfix` only
@@ -32,6 +31,7 @@
 //! absent key. Anything else returns `false` with the stack untouched, and
 //! the dispatch runs exactly as before.
 
+use super::vm_container_lane::LeanLane;
 use super::vm_var_assign_element_lean::LeanStoreNode;
 use super::*;
 
@@ -54,13 +54,6 @@ impl Interpreter {
         if slot >= self.locals.len() || !code.lean_hash_store_slot(slot) {
             return false;
         }
-        if self.io.is_thread_clone()
-            || crate::runtime::shared_store::atomic_lane_entries_exist()
-            || crate::value::container_lock::multi_mutator_threads_live()
-            || self.threads.shared_vars_active
-        {
-            return false;
-        }
         // The key is read where it sits: every probe below takes `&self`, and
         // the hash node is reached through its own `Gc` handle, so the stack
         // is only touched once the delete has committed.
@@ -80,7 +73,13 @@ impl Interpreter {
         if !self.lean_store_variable_ok(code, slot, name_idx) {
             return false;
         }
-        let Some((LeanStoreNode::Hash(hash), slot_cell)) = self.lean_store_slot_node(slot) else {
+        // The checks below and the removal run under the container's guard.
+        let Some(LeanLane {
+            guard,
+            node: LeanStoreNode::Hash(hash),
+            cell: slot_cell,
+        }) = self.lean_store_slot_lane(slot)
+        else {
             return false;
         };
         if hash.has_type_meta()
@@ -109,16 +108,15 @@ impl Interpreter {
         // `value::aliased_mut`), the removal `try_fast_hash_delete` makes
         // through the shared node. No borrow into this node is live across
         // the write: `hash` is a `Gc` handle, the `ValueView` and any cell
-        // guard it came from are dropped above, and no second mutator thread
-        // exists (`multi_mutator_threads_live` was false), so this thread is
-        // the only writer of the node. The key borrows the VM stack, not the
+        // guard it came from are dropped above, and `guard` excludes every
+        // other thread from the node. The key borrows the VM stack, not the
         // node.
         let data: &mut crate::value::HashData = unsafe { crate::value::gc_contents_mut(&hash) };
         // An absent key deletes to `Any`: no `is default` and no element type
         // (both checked above).
-        let removed = data
-            .map
-            .remove(key)
+        let removed = data.map.remove(key);
+        drop(guard);
+        let removed = removed
             .unwrap_or_else(|| Value::package(crate::symbol::wk::any()))
             .into_deref();
         self.stack.pop();
