@@ -1190,6 +1190,21 @@ impl Compiler {
                     sugar: kind.method() == "list",
                 });
             }
+            // `$lock.protect: { ... }`: the block runs in place (ADR-15530).
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier: None,
+                quoted: false,
+                ..
+            } if !self.in_protect_fallback
+                && self.is_value_only(expr)
+                && *name == crate::sym!("protect")
+                && let Some(body) = protect_region::in_place_body(args) =>
+            {
+                self.compile_protect_region(expr, target, &args[0], body);
+            }
             Expr::MethodCall {
                 target,
                 name,

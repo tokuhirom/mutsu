@@ -203,7 +203,7 @@ pub(super) unsafe extern "C" fn element_bind_decl(
                     outcome = o;
                     JIT_STATUS_OK
                 }
-                Err(e) => super::vm_jit_helpers::park_err(vm, e),
+                Err(e) => super::vm_jit_helpers::park_op_err(vm, chunk, op_idx, e),
             }
         });
         if status != JIT_STATUS_OK || outcome == ElementBindDecl::Done {
@@ -353,7 +353,7 @@ pub(super) unsafe extern "C" fn computed_element_bind_decl(
                     outcome = o;
                     JIT_STATUS_OK
                 }
-                Err(e) => super::vm_jit_helpers::park_err(vm, e),
+                Err(e) => super::vm_jit_helpers::park_op_err(vm, chunk, op_idx, e),
             }
         });
         if status != JIT_STATUS_OK || outcome == ElementBindDecl::Done {

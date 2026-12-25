@@ -251,7 +251,7 @@ impl Interpreter {
     // a resumable exception ([`Self::resume_op_raise`]).
     #[cold]
     #[inline(never)]
-    fn exec_one_failed(
+    pub(crate) fn exec_one_failed(
         &mut self,
         code: &CompiledCode,
         at: usize,
@@ -7650,6 +7650,16 @@ impl Interpreter {
                     compiled_fns,
                 )?;
             }
+            // Cost: O(1) plus the wait for the lock and the body.
+            OpCode::ProtectRegion {
+                body_end,
+                end,
+                keep_receiver,
+            } => {
+                self.sync_source_line(code, *ip);
+                let region = (*body_end, *end, *keep_receiver);
+                self.exec_protect_region_op(code, region, ip, compiled_fns)?;
+            }
             // Cost: O(1) plus the body.
             OpCode::SucceedBarrier { body_end } => {
                 self.sync_source_line(code, *ip);
@@ -7698,9 +7708,12 @@ impl Interpreter {
                 )?;
             }
             // Cost: O(1) (a hashed once-store claim keyed by a formatted scope key) plus the body on first run.
-            OpCode::OnceExpr { body_end } => {
+            OpCode::OnceExpr {
+                body_end,
+                candidate,
+            } => {
                 self.sync_source_line(code, *ip);
-                self.exec_once_expr_op(code, *body_end, ip, compiled_fns)?;
+                self.exec_once_expr_op(code, *body_end, *candidate, ip, compiled_fns)?;
             }
             // Cost: O(1) (a hashed once-store claim keyed by the clone's state scope) plus the body on first run.
             OpCode::FirstPhaser { body_end } => {

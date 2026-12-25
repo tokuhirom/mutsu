@@ -43,18 +43,7 @@ impl Interpreter {
             return Ok(false);
         };
         let name = code.const_sym(name_idx);
-        // A bare `g` is a TERM: an enum member the same scope imported or
-        // declared under that name (`enum E <a g>` beside `sub g(Numeric $n)
-        // is export`) is looked up before the routine, which `g(3)` alone
-        // reaches (TimeUnit's `minutes`), and so is a type. Only a call with no argument list
-        // is subject to this; `g(3)` has no `GetBareWord` op.
-        if matches!(code.ops.get(ip + 1), Some(OpCode::GetBareWord(..)))
-            && name.with_str(|n| {
-                self.enum_bare_value(n).is_some() || self.resolve_bareword_type_name(n).is_some()
-            })
-        {
-            return Ok(false);
-        }
+        let bare_term = matches!(code.ops.get(ip + 1), Some(OpCode::GetBareWord(..)));
         // #14371: a call of a plain imported routine remembers the definition
         // its name resolved to, for one lexical-import-set generation. A name
         // that is a built-in operator's candidate family (`:<`) or that any set
@@ -62,6 +51,19 @@ impl Interpreter {
         // `lexical_import_operator_binding` still sees every call.
         let sites = code.constants.len();
         let generation = self.module.lexical_imports.generation();
+        // Under a `use`, most bare words (`Int`, `Whatever`) are no import's
+        // routine: the site remembers that, as an operator site does.
+        let memoizable = self.module.builtin_op_fallback_depth == 0;
+        if memoizable
+            && code.lex_import_sites.operator_absent(
+                sites,
+                name_idx as usize,
+                generation,
+                chain_idx,
+            )
+        {
+            return Ok(false);
+        }
         let memoized = if call.is_some() {
             code.lex_import_sites
                 .cached(sites, name_idx as usize, generation, chain_idx)
@@ -72,11 +74,19 @@ impl Interpreter {
             Some(def) => crate::runtime::lexical_imports::LexicalImport::Routine(def),
             None => {
                 let Some(target) = self.lexical_import_operator_binding(chain, name) else {
+                    if memoizable {
+                        code.lex_import_sites.remember_operator_absent(
+                            sites,
+                            name_idx as usize,
+                            generation,
+                            chain_idx,
+                        );
+                    }
                     return Ok(false);
                 };
                 if call.is_some()
                     && let crate::runtime::lexical_imports::LexicalImport::Routine(def) = &target
-                    && self.module.builtin_op_fallback_depth == 0
+                    && memoizable
                     && !name.with_str(|n| n.contains(":<"))
                 {
                     code.lex_import_sites.remember(
@@ -90,6 +100,18 @@ impl Interpreter {
                 target
             }
         };
+        // A bare `g` is a TERM: an enum member the same scope imported or
+        // declared under that name (`enum E <a g>` beside `sub g(Numeric $n)
+        // is export`) is looked up before the routine, which `g(3)` alone
+        // reaches (TimeUnit's `minutes`), and so is a type. Only a call with no argument list
+        // is subject to this; `g(3)` has no `GetBareWord` op.
+        if bare_term
+            && name.with_str(|n| {
+                self.enum_bare_value(n).is_some() || self.resolve_bareword_type_name(n).is_some()
+            })
+        {
+            return Ok(false);
+        }
         // The plan an earlier call of the same dispatcher settled on.
         let mut armed = None;
         if let Some((arity, arg_sources_idx, _)) = call
