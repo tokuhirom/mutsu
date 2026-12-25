@@ -46,11 +46,15 @@ fn hash_stored_value_or(v: Value, nil_value: Option<&Value>) -> Value {
     // containers, storing the pair value as-is aliased the two hashes together,
     // so a later in-place mutation of one silently rewrote the other
     // (roast/S03-metaops/infix.t's `%a = %reset.pairs` reset lines).
-    let v = v.without_readonly_cell();
+    let v = v.into_deref();
     let v = match nil_value {
-        Some(nil_value) if v.deref_container().is_nil() => nil_value.clone(),
+        Some(nil_value) if v.is_nil() => nil_value.clone(),
         _ => decay_nil_hash_value(v),
     };
+    // An itemized aggregate is already what an element holds.
+    if matches!(v.view(), ValueView::Array(_, kind) if kind.is_itemized()) {
+        return v;
+    }
     v.deitemize_element()
         .itemize_for_element_store()
 }
@@ -468,6 +472,16 @@ where
                         map.insert(k.clone(), hash_stored_value_or(v.clone(), nil_value));
                     }
                 }
+            }
+            // One key: the general case of the arm below without its key list.
+            ValueView::ValuePair(key, boxed_val)
+                if !matches!(key.view(), ValueView::Junction { .. }) =>
+            {
+                let (str_key, record_original) = encode_key(key)?;
+                if record_original {
+                    original_keys.insert(str_key.clone(), key.clone());
+                }
+                map.insert(str_key, hash_stored_value_or(boxed_val.clone(), nil_value));
             }
             // A Junction key (`"a"|"b" => 1`) is not itself a key: it threads,
             // storing the value under each of its members (`%h<a> == %h<b> == 1`),

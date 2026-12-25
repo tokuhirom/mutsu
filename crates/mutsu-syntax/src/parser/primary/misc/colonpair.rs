@@ -64,7 +64,7 @@ pub fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
             && !after.starts_with('(')
             && !after.starts_with('[')
         {
-            return Err(PError::malformed("radix number"));
+            return Err(PError::malformed("radix number", after));
         }
     }
     // :[ ... ]: itemized array literal — `:[]` is `$[]`, `:[1,2]` is `$[1,2]`
@@ -125,6 +125,7 @@ pub fn colonpair_expr(input: &str) -> PResult<'_, Expr> {
             Ok((r3, (param_defs, return_type))) => {
                 let (r3, _) = ws(r3)?;
                 if let Some(after) = r3.strip_prefix(')') {
+                    crate::parser::stmt::sub::validate_signature_params(&param_defs)?;
                     return Ok((after, signature_literal_expr(param_defs, return_type)));
                 }
                 // `:($x = 1 X 5)`

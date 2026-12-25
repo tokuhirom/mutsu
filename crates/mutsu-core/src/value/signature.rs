@@ -1,7 +1,7 @@
 use super::Value;
 use super::ValueView;
 use super::sig_elem_flags;
-use super::user_facing_type_name;
+pub use super::signature_render::{signature_gist, signature_raku};
 use crate::ast::{Expr, ParamDef, Stmt};
 use crate::symbol::Symbol;
 use crate::value::AttrMap;
@@ -164,6 +164,10 @@ pub struct SigParam {
     pub is_capture: bool,
     pub is_invocant: bool,
     pub sigilless: bool,
+    /// Whether the parameter takes any `Mu` when it is untyped: a block's, a
+    /// `:(...)` literal's and a placeholder parameter does, a routine's is `Any`.
+    #[serde(default)]
+    pub untyped_is_mu: bool,
     pub required: bool,
     pub has_default: bool,
     pub optional_marker: bool,
@@ -190,11 +194,24 @@ pub struct SigParam {
     pub named_names: Vec<String>,
 }
 
+/// What a signature belongs to. It decides the type of an untyped parameter
+/// and, with it, which type a rendering leaves out.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum SigHome {
+    /// A block, a `:(...)` literal or a sub-signature: `Mu` is left out.
+    #[default]
+    Block,
+    /// A sub, method or regex: `Any` is left out.
+    Routine,
+}
+
 /// Complete signature info stored at runtime.
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct SigInfo {
     pub params: Vec<SigParam>,
     pub return_type: Option<String>,
+    #[serde(default)]
+    pub home: SigHome,
     /// The declared parameters this signature was built from, when it was
     /// built from a declaration (a routine's `.signature`, a `:(...)`
     /// literal). `params` is the introspection view; these are what the one
@@ -273,6 +290,7 @@ pub fn synthesize_native_signature(owner: &str) -> SigInfo {
     SigInfo {
         params: vec![invocant, capture],
         return_type: None,
+        home: SigHome::Routine,
         param_defs: None,
         binder: None,
     }
@@ -513,7 +531,15 @@ fn sig_param_from_parameter_value(v: &Value) -> SigParam {
     if let ValueView::Instance { attributes, .. } = v.view() {
         let map = attributes.as_map();
         if let Some(name_val) = map.get("name") {
-            let (sigil, name, sigilless) = split_sigiled_name(&name_val.to_string_value());
+            let (mut sigil, name, mut sigilless) = split_sigiled_name(&name_val.to_string_value());
+            // A nameless parameter still has the sigil it was written with.
+            if name.is_empty() {
+                sigilless = false;
+                sigil = map
+                    .get("sigil")
+                    .and_then(|s| s.to_string_value().chars().next())
+                    .unwrap_or(sigil);
+            }
             p.sigil = sigil;
             p.name = name;
             p.sigilless = sigilless;
@@ -539,12 +565,7 @@ fn sig_param_from_parameter_value(v: &Value) -> SigParam {
 /// as one declared without `-->` would).
 pub fn sig_info_from_new_args(args: &[Value]) -> SigInfo {
     let mut params: Vec<SigParam> = Vec::new();
-    // An ordinary declared signature with no `-->` records no return type at
-    // all (`render_signature` then omits the arrow entirely) -- but
-    // `Signature.new` with no `:returns` is rakudo's explicit "no return type
-    // given" case, which it renders as the nominal `Mu` (verified against
-    // `raku`: `Signature.new(:params(())).raku` is `:( --> Mu)`, not `:()`).
-    let mut return_type: Option<String> = Some("Mu".to_string());
+    let mut return_type: Option<String> = None;
     for arg in args {
         let ValueView::Pair(key, value) = arg.view() else {
             continue;
@@ -558,7 +579,7 @@ pub fn sig_info_from_new_args(args: &[Value]) -> SigInfo {
             }
             "returns" => {
                 if let ValueView::Package(name) = value.view() {
-                    return_type = Some(name.resolve());
+                    return_type = Some(name.resolve()).filter(|t| t != "Mu");
                 }
             }
             _ => {}
@@ -567,6 +588,7 @@ pub fn sig_info_from_new_args(args: &[Value]) -> SigInfo {
     SigInfo {
         params,
         return_type,
+        home: SigHome::Block,
         param_defs: None,
         binder: None,
     }
@@ -769,15 +791,23 @@ pub fn is_capture_param(p: &ParamDef) -> bool {
 }
 
 /// Convert a ParamDef (from the parser) to a SigParam (for runtime).
-pub fn param_def_to_sig_param(p: &ParamDef) -> SigParam {
+pub fn param_def_to_sig_param(p: &ParamDef, home: SigHome) -> SigParam {
     if let Some(shown) = qualified_literal_as_shown(p) {
-        return param_def_to_sig_param(&shown);
+        return param_def_to_sig_param(&shown, home);
     }
+    let to_sub_params = |subs: &Vec<ParamDef>| -> Vec<SigParam> {
+        subs.iter()
+            .map(|sub| param_def_to_sig_param(sub, home))
+            .collect()
+    };
     // `+values` is sigilless and slurpy as `|c` is, but binds a list.
     let is_capture = is_capture_param(p);
     let is_implicit_topic = p.block_param && p.name == "$_";
 
     let (sigil, name) = crate::ast::param_display::sigil_and_name(p);
+    // A bare `+` reads as `+$`.
+    let bare_onearg = p.onearg && p.sigilless && name.is_empty();
+    let sigil = if bare_onearg { '$' } else { sigil };
 
     let is_anon_optional = p.name == "__ANON_OPTIONAL__";
     let optional_marker =
@@ -811,7 +841,6 @@ pub fn param_def_to_sig_param(p: &ParamDef) -> SigParam {
         .or_else(|| (p.is_invocant && p.implicit_invocant).then(|| "Mu".to_string()));
 
     SigParam {
-        name,
         target: match p.bool_literal_name() {
             Some(_) => crate::ast::ParamTarget::Literal,
             None => p.target,
@@ -828,19 +857,18 @@ pub fn param_def_to_sig_param(p: &ParamDef) -> SigParam {
         onearg: p.onearg,
         is_capture,
         is_invocant: p.is_invocant,
-        sigilless: p.sigilless,
+        // A nameless `\` is the nameless `$` to introspection.
+        sigilless: p.sigilless && (is_capture || !name.is_empty()),
+        name,
+        untyped_is_mu: home == SigHome::Block
+            || p.name.starts_with('^')
+            || p.is_implicit_invocant(),
         required: p.required,
         has_default: p.default.is_some(),
         optional_marker,
         sigil,
-        sub_signature: p
-            .sub_signature
-            .as_ref()
-            .map(|subs| subs.iter().map(param_def_to_sig_param).collect()),
-        outer_sub_signature: p
-            .outer_sub_signature
-            .as_ref()
-            .map(|subs| subs.iter().map(param_def_to_sig_param).collect()),
+        sub_signature: p.sub_signature.as_ref().map(to_sub_params),
+        outer_sub_signature: p.outer_sub_signature.as_ref().map(to_sub_params),
         traits: if is_implicit_topic {
             let mut traits = p.traits.clone();
             if !traits.iter().any(|trait_name| trait_name == "raw") {
@@ -851,10 +879,9 @@ pub fn param_def_to_sig_param(p: &ParamDef) -> SigParam {
             p.traits.clone()
         },
         trait_meta: p.trait_meta().clone(),
-        code_signature: p
-            .code_signature
-            .as_ref()
-            .map(|(params, ret)| Box::new(param_defs_to_sig_info(params, ret.clone()))),
+        code_signature: p.code_signature.as_ref().map(|(params, ret)| {
+            Box::new(param_defs_to_sig_info(params, ret.clone(), SigHome::Block))
+        }),
         // `sub f(True)` shows the value it was written as.
         where_constraint: match p.bool_literal_name() {
             Some(_) => None,
@@ -880,7 +907,9 @@ pub fn collect_named_names(p: &ParamDef, name: &str, is_capture: bool) -> Vec<St
     // A twigil names the variable, not the argument: `:$*bli` / `:$!x` are
     // passed as `bli` / `x`.
     let mut names = vec![name.trim_start_matches(['*', '!', '.']).to_string()];
-    if let Some(subs) = &p.sub_signature
+    // `:$a (Int $x)` unpacks the argument; only `:a(...)` renames it.
+    if p.named_alias
+        && let Some(subs) = &p.sub_signature
         && subs.len() == 1
     {
         collect_named_names_recursive(&subs[0], &mut names);
@@ -905,7 +934,8 @@ fn collect_named_names_recursive(pd: &ParamDef, names: &mut Vec<String>) {
     // inner param (`$a` in `:x($a)`) is only the variable.
     if pd.named {
         names.push(inner_name.trim_start_matches(['*', '!', '.']).to_string());
-        if let Some(ref subs) = pd.sub_signature
+        if pd.named_alias
+            && let Some(ref subs) = pd.sub_signature
             && subs.len() == 1
         {
             collect_named_names_recursive(&subs[0], names);
@@ -918,7 +948,7 @@ fn collect_named_names_recursive(pd: &ParamDef, names: &mut Vec<String>) {
 /// sigil and name are what `.sigil` / `.usage-name` report.
 fn variable_param(p: &SigParam) -> &SigParam {
     let mut current = p;
-    while current.named
+    while current.named_alias
         && let Some(subs) = &current.sub_signature
         && let [inner] = subs.as_slice()
     {
@@ -928,10 +958,19 @@ fn variable_param(p: &SigParam) -> &SigParam {
 }
 
 /// Convert `Vec<ParamDef>` and optional return type to `SigInfo`.
-pub fn param_defs_to_sig_info(params: &[ParamDef], return_type: Option<String>) -> SigInfo {
+pub fn param_defs_to_sig_info(
+    params: &[ParamDef],
+    return_type: Option<String>,
+    home: SigHome,
+) -> SigInfo {
     SigInfo {
-        params: params.iter().map(param_def_to_sig_param).collect(),
-        return_type,
+        params: params
+            .iter()
+            .map(|p| param_def_to_sig_param(p, home))
+            .collect(),
+        // `--> Mu` declares nothing, and rakudo writes no arrow for it.
+        return_type: return_type.filter(|t| t != "Mu"),
+        home,
         param_defs: Some(std::sync::Arc::new(params.to_vec())),
         binder: None,
     }
@@ -972,8 +1011,8 @@ pub fn make_signature_value_with_owner(
     owner_key: Option<String>,
     interp: Option<&dyn SubsetBases>,
 ) -> Value {
-    let raku_str = signature_raku(&info);
-    let gist_str = signature_gist(&info);
+    let raku_str = signature_raku(&info, interp);
+    let gist_str = signature_gist(&info, interp);
     let mut attrs = HashMap::new();
     attrs.insert("raku".to_string(), Value::str(raku_str.clone()));
     attrs.insert("perl".to_string(), Value::str(raku_str.clone()));
@@ -1053,7 +1092,7 @@ pub fn fresh_parameter_value_from_param_def(
     p: &ParamDef,
     interp: Option<&dyn SubsetBases>,
 ) -> Value {
-    let attrs = build_parameter_attrs(&param_def_to_sig_param(p), interp);
+    let attrs = build_parameter_attrs(&param_def_to_sig_param(p, SigHome::Routine), interp);
     Value::make_instance(crate::sym!("Parameter"), attrs)
 }
 
@@ -1105,6 +1144,21 @@ fn resolve_subset_base(name: &str, interp: Option<&dyn SubsetBases>) -> Option<S
     resolved.then_some(current)
 }
 
+/// The nominal type behind the subset `constraint` names and its definedness
+/// smiley (`UInt:D` is `Int` and `:D`); `None` when it names no subset.
+// Cost: O(d), d = depth of a subset of subsets.
+pub(super) fn subset_nominal_base<'a>(
+    constraint: &'a str,
+    interp: Option<&dyn SubsetBases>,
+) -> Option<(String, &'a str)> {
+    let smiley_len = definedness_modifier(Some(constraint)).len();
+    let (name, smiley) = constraint.split_at(constraint.len() - smiley_len);
+    let base = builtin_subset_base(name)
+        .map(str::to_string)
+        .or_else(|| resolve_subset_base(name, interp))?;
+    Some((base, smiley))
+}
+
 fn build_parameter_attrs(p: &SigParam, interp: Option<&dyn SubsetBases>) -> ValueMap {
     let mut attrs = ValueMap::default();
     // The sigil of the variable itself: `:r(:@regex)` is an `@` parameter.
@@ -1118,7 +1172,7 @@ fn build_parameter_attrs(p: &SigParam, interp: Option<&dyn SubsetBases>) -> Valu
             attrs.insert("literal_value".to_string(), lit.clone());
         }
         String::new()
-    } else if !p.named_names.is_empty() {
+    } else if p.named_alias {
         // Has named aliases — get innermost variable name from sub_signature
         resolve_inner_display_name(p)
     } else if p.name.is_empty() || p.is_capture || p.sigilless {
@@ -1184,6 +1238,7 @@ fn build_parameter_attrs(p: &SigParam, interp: Option<&dyn SubsetBases>) -> Valu
             '@' => "Positional",
             '%' => "Associative",
             '&' => "Callable",
+            _ if p.untyped_is_mu => "Mu",
             _ => "Any",
         })),
     };
@@ -1361,10 +1416,11 @@ fn build_parameter_attrs(p: &SigParam, interp: Option<&dyn SubsetBases>) -> Valu
     // anything and autothreads a call zero times — code such as Cro's route
     // compiler relies on the latter to detect "no constraints".
     let mut constraint_items: Vec<Value> = Vec::new();
-    if let Some(ref t) = p.type_constraint
-        && (builtin_subset_base(t).is_some() || resolve_subset_base(t, interp).is_some())
+    if let Some(t) = &p.type_constraint
+        && let Some((_, smiley)) = subset_nominal_base(t, interp)
     {
-        constraint_items.push(Value::Package(Symbol::intern(t)));
+        let subset = &t[..t.len() - smiley.len()];
+        constraint_items.push(Value::Package(Symbol::intern(subset)));
     }
     if let Some(value) = p.resolved_value_constraint.clone().or_else(|| {
         p.type_constraint
@@ -1409,8 +1465,13 @@ fn build_parameter_attrs(p: &SigParam, interp: Option<&dyn SubsetBases>) -> Valu
     // `(Signature)`). A *named alias* chain (`:s(:$sort)`) is recorded in the
     // same `sub_signature` slot internally but is NOT a destructure — rakudo
     // reports `(Signature)` for it, so it is excluded here.
-    let sub_signature_val = match &p.sub_signature {
-        Some(sub) if !is_named_alias_sub_signature(p, sub) => make_signature_value(
+    let unpacked = if p.named_alias {
+        &p.outer_sub_signature
+    } else {
+        &p.sub_signature
+    };
+    let sub_signature_val = match unpacked {
+        Some(sub) => make_signature_value(
             SigInfo {
                 params: sub.clone(),
                 // A callable parameter's signature (`&cmp (Pointer, Pointer
@@ -1420,12 +1481,11 @@ fn build_parameter_attrs(p: &SigParam, interp: Option<&dyn SubsetBases>) -> Valu
                     .code_signature
                     .as_ref()
                     .and_then(|cs| cs.return_type.clone()),
-                param_defs: None,
-                binder: None,
+                ..SigInfo::default()
             },
             interp,
         ),
-        _ => Value::Package(crate::sym!("Signature")),
+        None => Value::Package(crate::sym!("Signature")),
     };
     attrs.insert("sub_signature".to_string(), sub_signature_val);
     // `.signature_constraint` (an undocumented MOP method `static::CLI` reads,
@@ -1459,14 +1519,6 @@ fn definedness_modifier(type_constraint: Option<&str>) -> &'static str {
     }
 }
 
-/// Whether a parameter's `sub_signature` slot holds a *named alias* chain
-/// (`:s(:$sort)`) rather than a destructuring sub-signature. The parser
-/// records both in the same slot; only the destructure is a real
-/// `.sub_signature` in rakudo.
-fn is_named_alias_sub_signature(p: &SigParam, sub: &[SigParam]) -> bool {
-    p.named_alias && sub.iter().all(|child| child.sub_signature.is_none())
-}
-
 /// A `Parameter`'s type as declared: its nominal `.type` plus the
 /// definedness smiley `.modifier` reports (`Int:D`). `None` when `.type` is
 /// not a type object.
@@ -1498,7 +1550,7 @@ fn resolve_inner_display_name(p: &SigParam) -> String {
         }
         let inner = &subs[0];
         // If this inner param also has named aliases, recurse deeper
-        if !inner.named_names.is_empty()
+        if inner.named_alias
             && let Some(deeper) = traverse(&inner.sub_signature)
         {
             return Some(deeper);
@@ -1548,7 +1600,7 @@ pub fn make_parameter_value_from_param_def(
     p: &ParamDef,
     interp: Option<&dyn SubsetBases>,
 ) -> Value {
-    sig_param_to_parameter_instance(&param_def_to_sig_param(p), interp)
+    sig_param_to_parameter_instance(&param_def_to_sig_param(p, SigHome::Routine), interp)
 }
 
 /// Extract SigInfo from a Signature Instance value.
@@ -1561,282 +1613,9 @@ pub fn extract_sig_info(val: &Value) -> Option<SigInfo> {
             return Some(info);
         }
         // Legacy signature (no structured data)
-        return Some(SigInfo {
-            params: Vec::new(),
-            return_type: None,
-            param_defs: None,
-            binder: None,
-        });
+        return Some(SigInfo::default());
     }
     None
-}
-
-/// A signature as rakudo's `.gist` writes it, without the `:` of its code form
-/// (`(Int $i;; Str :$s)`), e.g. for the candidate list of an ambiguity error.
-/// A parameter that is only a type reads `(Int, Str $x)` there.
-// Cost: O(p), p = parameters.
-pub fn signature_gist(info: &SigInfo) -> String {
-    render_signature(info, |p| gist_param(render_param(p)))
-}
-
-/// A signature as Raku code: `:(Int $, Str $x)`.
-// Cost: O(p), p = parameters.
-pub fn signature_raku(info: &SigInfo) -> String {
-    format!(":{}", render_signature(info, render_param))
-}
-
-/// What `.gist` makes of a positional parameter's code form: `Int $` is
-/// `Int`. A type written with brackets (`Array[Int] $`, `Int(Str) $`) keeps
-/// its `$`, as in rakudo.
-// Cost: O(|code|).
-pub fn gist_param(mut code: String) -> String {
-    if let Some(type_name) = code.strip_suffix(" $")
-        && !type_name.is_empty()
-        && type_name
-            .chars()
-            .all(|c| c.is_alphanumeric() || matches!(c, '-' | '\'' | '_' | ':'))
-    {
-        code.truncate(type_name.len());
-    }
-    code
-}
-
-/// The parameters of `info`, each written by `render`, and its return type,
-/// in parentheses.
-// Cost: O(p), p = parameters.
-fn render_signature(info: &SigInfo, render: impl Fn(&SigParam) -> String) -> String {
-    if info.params.is_empty() && info.return_type.is_none() {
-        return "()".to_string();
-    }
-    // Build params string with ;; separators for multi-invocant boundaries
-    let mut parts = Vec::new();
-    let mut prev_multi_invocant = true;
-    for p in &info.params {
-        if prev_multi_invocant && !p.multi_invocant {
-            // Insert ;; separator
-            parts.push(";;".to_string());
-        }
-        parts.push(render(p));
-        prev_multi_invocant = p.multi_invocant;
-    }
-    // Join: items separated by ", " but ;; stands alone
-    let mut params_str = String::new();
-    for (i, part) in parts.iter().enumerate() {
-        if i > 0 {
-            if part == ";;" {
-                // ;; replaces the comma
-            } else if parts[i - 1] == ";;" || parts[i - 1].as_bytes().ends_with(b"::") {
-                // After `;;` or an invocant's `Type $name::` marker, raku uses
-                // a plain space rather than a comma before the next param.
-                params_str.push(' ');
-            } else {
-                params_str.push_str(", ");
-            }
-        }
-        params_str.push_str(part);
-    }
-    if let Some(ref ret) = info.return_type {
-        let ret = user_facing_type_name(ret);
-        if params_str.is_empty() {
-            // Raku keeps the ` --> ` arrow spaced even with no parameters, so an
-            // empty positional list renders as `( --> Int)` (leading space),
-            // not `(--> Int)`.
-            format!("( --> {})", ret)
-        } else {
-            format!("({} --> {})", params_str, ret)
-        }
-    } else {
-        format!("({})", params_str)
-    }
-}
-
-fn render_param(p: &SigParam) -> String {
-    if p.target == crate::ast::ParamTarget::Literal
-        && let Some(lit) = &p.literal_value
-    {
-        return crate::value::raku_repr::raku_value(lit);
-    }
-    let mut result = String::new();
-    // A `::T` capture is rendered before the nominal type, with its own
-    // trailing space — rakudo prints `(::T  $x)` for `sub f(::T $x)`, i.e. the
-    // capture, a space, the (empty) type, a space, the target.
-    let capture = |result: &mut String| {
-        if let Some(ref tc) = p.type_capture {
-            result.push_str("::");
-            result.push_str(tc);
-            result.push(' ');
-            // The nominal-type slot is rendered next and is empty when the
-            // parameter is a capture only; rakudo still emits its separator, so
-            // `sub f(::T $x)` gists as `(::T  $x)`, with two spaces.
-            if p.type_constraint.is_none() {
-                result.push(' ');
-            }
-        }
-    };
-
-    // Invocant parameter: rendered as `TypeName $name::` (e.g., `B $self::`),
-    // with an anonymous `$` standing in for an implicit/unnamed invocant
-    // (`C $::`) -- raku only shows a name when the user wrote one explicitly.
-    if p.is_invocant {
-        capture(&mut result);
-        if let Some(ref tc) = p.type_constraint {
-            result.push_str(&user_facing_type_name(tc));
-            result.push(' ');
-        }
-        result.push(p.sigil);
-        if !p.name.is_empty() {
-            result.push_str(&p.name);
-        }
-        result.push_str("::");
-        return result;
-    }
-
-    if p.is_capture {
-        // An explicit nominal type other than the default `Any` is shown, so
-        // a generated proto's `(;; Mu |)` keeps its `Mu`.
-        if let Some(ref tc) = p.type_constraint
-            && tc != "Any"
-        {
-            result.push_str(&user_facing_type_name(tc));
-            result.push(' ');
-        }
-        result.push('|');
-        if !p.name.is_empty() {
-            result.push_str(&p.name);
-        }
-        // Capture sub-signature: |a ($a)
-        if let Some(ref sub) = p.sub_signature {
-            let sub_parts: Vec<String> = sub.iter().map(render_param).collect();
-            result.push_str(&format!(" ({})", sub_parts.join(", ")));
-        }
-        return result;
-    }
-
-    // Sigilless (backslash) parameters
-    if p.sigilless {
-        capture(&mut result);
-        if let Some(ref tc) = p.type_constraint {
-            result.push_str(&user_facing_type_name(tc));
-            result.push(' ');
-        }
-        result.push(if p.onearg { '+' } else { '\\' });
-        if !p.name.is_empty() {
-            result.push_str(&p.name);
-        }
-        // Raw by construction: rakudo renders no explicit `is raw` on it
-        // (`:(\x is raw).raku` is `:(\x)`).
-        for t in p.traits.iter().filter(|t| *t != "raw") {
-            result.push_str(" is ");
-            result.push_str(t);
-        }
-        if p.where_constraint.is_some() {
-            result.push_str(" where { ... }");
-        }
-        if p.has_default {
-            result.push_str(" = ...");
-        }
-        return result;
-    }
-
-    if p.double_slurpy {
-        result.push_str("**");
-    } else if p.onearg {
-        result.push('+');
-    } else if p.slurpy {
-        result.push('*');
-    }
-
-    // Type constraint comes before the named marker: `Any :$x` not `:Any $x`
-    capture(&mut result);
-    if p.named {
-        if let Some(ref tc) = p.type_constraint {
-            result.push_str(&user_facing_type_name(tc));
-            result.push(' ');
-        }
-        result.push(':');
-    } else if let Some(ref tc) = p.type_constraint {
-        result.push_str(&user_facing_type_name(tc));
-        result.push(' ');
-    }
-
-    // Named param with alias sub-signature: :name(sub-sig)
-    if p.named
-        && !p.name.is_empty()
-        && let Some(sub) = p.sub_signature.as_ref()
-    {
-        let sub_parts: Vec<String> = sub.iter().map(render_param).collect();
-        result.push_str(&p.name);
-        result.push('(');
-        result.push_str(&sub_parts.join(", "));
-        result.push(')');
-        // Outer sub-signature after alias: :x($r) (Str $g, Any $i)
-        if let Some(ref outer) = p.outer_sub_signature {
-            let outer_parts: Vec<String> = outer.iter().map(render_param).collect();
-            result.push_str(&format!(" ({})", outer_parts.join(", ")));
-        }
-    } else {
-        result.push(p.sigil);
-        if !p.name.is_empty() {
-            // The `^` of a placeholder (`{ $^a }`) is declaration syntax, not
-            // part of the parameter's name: raku renders that block's signature
-            // as `-> $a { ... }`. `SigParam.name` keeps the twigil (the twigil
-            // probe above reads it off the name), so drop it here.
-            result.push_str(p.name.strip_prefix('^').unwrap_or(&p.name));
-        }
-
-        if let Some(ref sub) = p.sub_signature {
-            let sub_parts: Vec<String> = sub.iter().map(render_param).collect();
-            result.push_str(&format!(" ({})", sub_parts.join(", ")));
-        }
-    }
-
-    if let Some(ref cs) = p.code_signature {
-        let inner = signature_raku(cs);
-        result.push_str(&inner);
-    }
-
-    if p.optional_marker && !p.slurpy && !p.named {
-        result.push('?');
-    } else if p.required && p.named {
-        result.push('!');
-    }
-
-    for t in &p.traits {
-        result.push_str(" is ");
-        result.push_str(t);
-    }
-
-    // rakudo never prints the constraint's source: any `where` clause is
-    // `where { ... }`, between the traits and the default.
-    if p.where_constraint.is_some() {
-        result.push_str(" where { ... }");
-    }
-
-    // Rakudo renders a literal default as its value (`= 5`), a type
-    // object as its name (`= Int`) and any other default, which runs as
-    // code, as `= Code.new`. Leaving the default out made the rendering
-    // rebuild a required parameter (`:(@a = [2]).raku.EVAL`).
-    if let Some(ref de) = p.default_expr
-        && let Some(lit) = de.constant_value()
-    {
-        result.push_str(" = ");
-        result.push_str(&crate::value::raku_repr::raku_value(&(lit)));
-    } else if p.name == "_"
-        && let Some(Expr::Var(name)) = p.default_expr.as_deref()
-        && name == "$_"
-    {
-        // A bare block's synthetic topic parameter defaults to the outer topic.
-        result.push_str(" = OUTER::<$_>");
-    } else if let Some(Expr::BareWord(name)) = p.default_expr.as_deref()
-        && name.starts_with(|c: char| c.is_ascii_uppercase())
-    {
-        result.push_str(" = ");
-        result.push_str(name);
-    } else if p.default_expr.is_some() {
-        result.push_str(" = Code.new");
-    }
-
-    result
 }
 
 /// Convert a where-constraint expression to a runtime Value.
@@ -1913,13 +1692,13 @@ mod literal_target_tests {
     fn a_literal_parameter_is_marked_by_its_target_not_its_name() {
         let mut literal = ParamDef::blank("x".to_string());
         literal.make_literal(crate::ast::Literal::from(Value::int(1)));
-        let sp = param_def_to_sig_param(&literal);
+        let sp = param_def_to_sig_param(&literal, SigHome::Routine);
         assert_eq!(sp.target, crate::ast::ParamTarget::Literal);
         // A variable that happens to execute under the placeholder name is
         // not a literal: only the target says so.
         let mut variable = ParamDef::blank("x".to_string());
         variable.name = crate::ast::LITERAL_PARAM.to_string();
-        let named = param_def_to_sig_param(&variable);
+        let named = param_def_to_sig_param(&variable, SigHome::Routine);
         assert_eq!(named.target, crate::ast::ParamTarget::Variable);
         let attrs = build_parameter_attrs(&sp, None);
         assert!(attrs.get("literal").is_some_and(Value::truthy));

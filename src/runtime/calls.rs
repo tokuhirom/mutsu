@@ -71,31 +71,19 @@ impl Interpreter {
             .collect()
     }
 
-    /// The signature string `(Type $name, ...)` of parameter definitions,
-    /// used for the `signature` attribute of `X::TypeCheck::Argument` and in
-    /// enhanced error messages.
+    /// A routine's parameters as an error message shows them (`(Int, Str $x)`),
+    /// without a method's invocant.
     // Cost: O(p), p = parameters.
     pub(crate) fn build_signature_string(
         param_defs: &[crate::ast::ParamDef],
         return_type: Option<&str>,
+        interp: Option<&Interpreter>,
     ) -> String {
-        crate::value::signature::signature_gist(&Self::shown_signature(param_defs, return_type))
-    }
-
-    /// The same as Raku code, where an anonymous `Int $` keeps its `$`.
-    // Cost: O(p), p = parameters.
-    pub(crate) fn build_signature_code(param_defs: &[crate::ast::ParamDef]) -> String {
-        crate::value::signature::signature_raku(&Self::shown_signature(param_defs, None))
-    }
-
-    /// The signature an error message shows: without an invocant.
-    // Cost: O(p), p = parameters.
-    fn shown_signature(
-        param_defs: &[crate::ast::ParamDef],
-        return_type: Option<&str>,
-    ) -> crate::value::signature::SigInfo {
-        let shown: Vec<_> = param_defs.iter().filter(|pd| !pd.is_invocant).cloned().collect();
-        crate::value::signature::param_defs_to_sig_info(&shown, return_type.map(str::to_string))
+        use crate::value::signature::{SigHome, param_defs_to_sig_info, signature_gist};
+        let mut info =
+            param_defs_to_sig_info(param_defs, return_type.map(str::to_string), SigHome::Routine);
+        info.params.retain(|p| !p.is_invocant);
+        signature_gist(&info, interp.map(|i| i as _))
     }
 
 
@@ -341,7 +329,7 @@ pub(crate) fn enhance_binding_error(
     let call_profile = format!("{}({})", func_name, arg_types.join(", "));
 
     // Build signature string: (Type $name, ...)
-    let signature = crate::runtime::Interpreter::build_signature_string(param_defs, None);
+    let signature = crate::runtime::Interpreter::build_signature_string(param_defs, None, None);
 
     // Enhance the error message, preserving the original for exception type matching
     // Rakudo's compile-time message is this one line; the binder's own

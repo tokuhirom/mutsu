@@ -1843,12 +1843,11 @@ impl Interpreter {
                                 nominal_type_object_name_for_constraint(&constraint)
                             );
                             let reset_value = Value::package(Symbol::intern(&nominal));
-                            let err = runtime::utils::definite_type_check_assignment_error(
+                            return Err(self.type_check_assignment_failure(
                                 &name,
                                 &constraint,
                                 &reset_value,
-                            );
-                            return Err(self.with_complaint(err));
+                            ));
                         }
                         val = if constraint_from_cell {
                             self.typed_scalar_nil_seed_value_with_base(
@@ -3513,6 +3512,13 @@ impl Interpreter {
             OpCode::WrapVarRef { name_idx, slot } => {
                 if matches!(code.ops.get(*ip + 1), Some(OpCode::CaptureVarCell))
                     && self.hand_out_light_tail_scalar(code, *ip, *name_idx, *slot)
+                {
+                    *ip += 1;
+                    return Ok(());
+                }
+                if *slot == u32::MAX
+                    && matches!(code.ops.get(*ip + 1), Some(OpCode::MakePair))
+                    && self.try_capture_env_topic_for_pair(code, *name_idx)
                 {
                     *ip += 1;
                     return Ok(());
