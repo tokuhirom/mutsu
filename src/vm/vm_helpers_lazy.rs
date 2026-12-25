@@ -478,6 +478,7 @@ impl Interpreter {
                     Ok(index)
                 };
             }
+            ValueView::Instance { .. } => return self.iterable_object_slice(index),
             _ => return Ok(index),
         };
         self.pull_seq_body(&body)?;
@@ -492,12 +493,17 @@ impl Interpreter {
     /// List of what it gives (`%h{gather { ... }} = 1, 2`, `%h{@k.sort}`): the
     /// slice arms below match lists. An itemized one is a single subscript and
     /// a lazy one stops at the end of the array it indexes; both stay.
-    // Cost: O(1) unless the top is such a Seq; then O(n), n = its elements,
+    /// An `Iterable` object that no `$` keeps is a slice too.
+    // Cost: O(1) unless the top is such a Seq or object; then O(n), n = its elements,
     // plus running a deferred source.
     pub(crate) fn seq_subscript_on_top(&mut self) -> Result<(), RuntimeError> {
         if self.stack.last().is_some_and(Value::is_seq_value) {
             let index = self.stack.pop().unwrap_or(Value::NIL);
             let index = self.seq_subscript_as_list(index)?;
+            self.stack.push(index);
+        } else if self.stack.last().is_some_and(Value::is_iterable_instance) {
+            let index = self.stack.pop().unwrap_or(Value::NIL);
+            let index = self.iterable_object_slice(index)?;
             self.stack.push(index);
         }
         Ok(())
@@ -575,7 +581,7 @@ impl Interpreter {
 
     /// [`crate::opcode::OpCode::ConsumeReifiedSeq`]: the invocant of an explicit
     /// `.list` call, on top of the stack, is consumed when it is a `Seq`
-    /// (#9930). The method dispatch's own `"list"` arm cannot do this, since
+    /// (#9930), and a hyper or race sequence gives its iterator (#24310). The method dispatch's own `"list"` arm cannot do this, since
     /// `@$s` reaches it under the same name and must keep re-reading a
     /// reified body; the compiler marks only the explicit call.
     // Cost: O(n) to move the n elements of a Seq into the replacement Seq, O(1) otherwise.
@@ -585,7 +591,14 @@ impl Interpreter {
                 "Interpreter stack underflow in ConsumeReifiedSeq",
             ));
         };
-        let listed = self.consume_seq_as_list(top)?;
+        // A hyper or race sequence gives its iterator; `@$s` caches it.
+        let held = top.descalarize();
+        let listed = if held.holds_seq_body() && !held.is_seq_value() {
+            self.read_hyper_seq(held, crate::value::HyperRead::List)?;
+            crate::runtime::methods_hyper_seq_rows::hyper_seq_as_list(held).unwrap_or(top)
+        } else {
+            self.consume_seq_as_list(top)?
+        };
         self.stack.push(listed);
         Ok(())
     }
@@ -678,10 +691,32 @@ impl Interpreter {
         // paths, and `view()` on a lazy `Match` materializes every capture
         // (ADR-0016 P5).
         if !value.holds_seq_body() {
-            return Ok(());
+            // `$seq but Role` reads the Seq below the mixin.
+            return match value.is_mixin_value() {
+                true => self.reify_mixed_in_seq(value),
+                false => Ok(()),
+            };
         }
         if let Some(body) = value.seq_body_of()
             && body.is_map_grep_source()
+        {
+            self.pull_seq_body(&body)?;
+        }
+        Ok(())
+    }
+
+    /// Run the not-yet-run `.map`/`.grep` or the plain gather that has a role
+    /// or a value mixed in (`$seq but Role`), so that pure code sees its
+    /// elements. A no-op for every other value; a lazy gather stays unread.
+    // Cost: the Seq's pull; O(1) for every other value.
+    fn reify_mixed_in_seq(&mut self, value: &Value) -> Result<(), RuntimeError> {
+        let ValueView::Mixin(inner, _) = value.view() else {
+            return Ok(());
+        };
+        let inner = inner.deref_container().into_descalarized();
+        if let Some(body) = inner.seq_body_of()
+            && (body.is_map_grep_source() || body.is_gather_source())
+            && !body.is_lazy()
         {
             self.pull_seq_body(&body)?;
         }
@@ -946,6 +981,8 @@ impl Interpreter {
         }
         match target.view() {
             ValueView::Package(name) if method == "new" && name == crate::sym!("Pair") => Ok(()),
+            // `Seq.ACCEPTS($seq)` asks for the type only (#24280).
+            ValueView::Package(_) if method == "ACCEPTS" => Ok(()),
             ValueView::Package(class_name) if matches!(method, "new" | "bless") => {
                 self.reify_ctor_seq_args(class_name, args)
             }
@@ -1234,6 +1271,24 @@ impl Interpreter {
                 let same_body = matches!(replaced.view(),
                     ValueView::Seq(b) if Arc::as_ptr(&b) as usize == inner_body);
                 return Ok(if same_body { target } else { replaced });
+            }
+            // `$seq but Role`: the rows for a mixin find the Seq in it, but not
+            // through the item container a loop topic adds, and the renderers
+            // read its elements in place.
+            let mixed_in = target.with_deref(|v| {
+                let v = v.descalarize();
+                match v.view() {
+                    ValueView::Mixin(inner, _) if inner.descalarize().is_seq_value() => {
+                        Some(v.clone())
+                    }
+                    _ => None,
+                }
+            });
+            if let Some(mixed_in) = mixed_in {
+                if matches!(method, "gist" | "raku" | "say" | "note") {
+                    self.reify_mixed_in_seq(&mixed_in)?;
+                }
+                return Ok(mixed_in);
             }
             return Ok(target);
         };

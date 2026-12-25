@@ -34,6 +34,8 @@ impl Interpreter {
                 && base
                     .regex_source_tree()
                     .is_some_and(crate::regex_tree::RegexTree::runs_no_user_code),
+            names_package_rule: !crate::vm::vm_token_capture::qualified_subrule_heads(pattern)
+                .is_empty(),
         }
     }
 }

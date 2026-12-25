@@ -126,7 +126,7 @@ impl Interpreter {
             return Ok(value);
         }
         let Some(body) = plain_seq_body(&value, item) else {
-            return Ok(value);
+            return self.take_hyper_seq(value);
         };
         if body.is_consumed() {
             return Err(crate::value::seq_consumed_error());
@@ -195,13 +195,9 @@ impl Interpreter {
         }
         let args = self.read_gather_args(builtin_gather_read(name), args)?;
         Ok(std::borrow::Cow::Owned(if iterates_hyper_seq(name) {
+            let read = function_hyper_read(name);
             for arg in args.iter().filter(|arg| is_hyper_seq(arg)) {
-                self.reify_hyper_stage(arg)?;
-                // `sum($s)` is `$s.sum`; a list routine takes the sequence in a
-                // `$` variable as one item, which reads nothing.
-                if matches!(name, "sum" | "elems") {
-                    crate::runtime::methods_hyper_seq_rows::note_hyper_read(arg, name)?;
-                }
+                self.read_hyper_seq(arg, read)?;
             }
             args.iter().map(hyper_seq_elements).collect()
         } else {
@@ -243,6 +239,9 @@ impl Interpreter {
         }
         let args = self.read_gather_args(method_gather_read(target, method), &args)?;
         Ok(if matches!(method, "append" | "prepend") {
+            for arg in &args {
+                self.read_hyper_seq(arg, crate::value::HyperRead::Iterator)?;
+            }
             args.iter().map(hyper_seq_elements).collect()
         } else {
             args
@@ -496,6 +495,22 @@ fn iterates_hyper_seq(name: &str) -> bool {
             | "end"
             | "splice"
     )
+}
+
+/// How builtin routine `name` reads a hyper or race sequence passed to it: one
+/// that takes its arguments in a `*@` slurpy caches the sequence, one that
+/// calls the method of its name consumes it (rakudo 2026.11).
+// Cost: O(1).
+fn function_hyper_read(name: &str) -> crate::value::HyperRead {
+    use crate::value::HyperRead;
+    if matches!(
+        name,
+        "slip" | "sort" | "reverse" | "join" | "set" | "bag" | "mix" | "rotate"
+    ) {
+        HyperRead::Cache
+    } else {
+        HyperRead::Iterator
+    }
 }
 
 /// Whether `value` is a `Seq` whose source an earlier read already took.

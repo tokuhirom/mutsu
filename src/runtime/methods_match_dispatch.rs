@@ -62,8 +62,7 @@ impl Interpreter {
             return Ok(Value::NIL);
         };
         // A wrapped regex runs its wrappers once. Without an adverb their Match
-        // is the answer; with one it only says whether there is a match.
-        let wrapped_operand;
+        // is the answer.
         let pattern = if !(global || overlap || exhaustive)
             && repeat_bounds.is_none()
             && nth_arg.is_none()
@@ -76,8 +75,12 @@ impl Interpreter {
             }
             pattern
         } else {
-            wrapped_operand = self.regex_operand_after_wrappers(pattern.clone(), &text)?;
-            &wrapped_operand
+            // The wrappers' cursor starts where the search does.
+            let start = anchored_pos.or(continue_pos).unwrap_or(0);
+            if let Some(done) = self.method_through_regex_wrappers(&target, "match", args, start) {
+                return done;
+            }
+            pattern
         };
         let pat: String = match pattern.view() {
             ValueView::Regex(p) => p.to_string(),

@@ -64,7 +64,14 @@ impl Interpreter {
         let ValueView::Array(items, _) = resolved.view() else {
             return Ok(());
         };
-        let (data, len) = (data.clone(), items.len() as i64);
+        let data = data.clone();
+        let len = {
+            // Another thread may shrink the array; the code runs with nothing
+            // held.
+            let _structure =
+                crate::value::container_lock::ContainerStructGuard::acquire_for(None, &resolved);
+            items.len() as i64
+        };
         let position = self.call_subscript_code_checked(&data, len)?;
         crate::vm::vm_var_ops::throw_if_failure(&position)?;
         let names_no_element = matches!(position.view(), ValueView::Int(at) if at < 0);
@@ -456,6 +463,9 @@ impl Interpreter {
         let index = crate::vm::vm_var_ops::failure_subscript(index, is_positional)?;
         let index = if is_positional {
             self.itemized_as_single_subscript(index, true)?
+        } else if matches!(index.view(), ValueView::Instance { .. }) {
+            // An object is the key its `.Str` names, as on the plain read.
+            self.hash_key_through_user_str(&target, index)?
         } else {
             index
         };
@@ -1021,15 +1031,11 @@ impl Interpreter {
             let target = self.stack[at].descalarize();
             if target.holds_seq_body() && !target.is_seq_value() {
                 let target = target.clone();
-                self.reify_hyper_stage(&target)?;
+                self.read_hyper_seq(&target, crate::value::HyperRead::Cache)?;
             }
             if let Some(list) = crate::runtime::methods_hyper_seq_rows::hyper_seq_as_list(
                 self.stack[at].descalarize(),
             ) {
-                crate::runtime::methods_hyper_seq_rows::note_hyper_read(
-                    self.stack[at].descalarize(),
-                    "cache",
-                )?;
                 self.stack[at] = list;
             }
         }
@@ -1230,6 +1236,17 @@ impl Interpreter {
                 self.try_sequence_role_delegate(&target, crate::sym!("List"), &[])
         {
             target = list;
+        }
+        // A role mixed into a list or a hash does not hide its elements.
+        if let Some(elements) = self.types.mixed_in_elements(&target) {
+            target = elements;
+        }
+        // `@a[1.5 but R]` reads the number, as `@a[1.5]` does.
+        if is_positional
+            && let ValueView::Mixin(inner, _) = index.view()
+            && crate::value::types::is_built_in_number(inner)
+        {
+            index = inner.as_ref().clone();
         }
         // A scalar-held Range is a Range receiver for its own positional
         // indexing; only an itemized Range *index* above remains a single index.

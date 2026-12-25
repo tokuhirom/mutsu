@@ -279,8 +279,10 @@ impl Interpreter {
         // infinite one (`1...*`) died before `===` could answer (#12972).
         {
             let (l, r) = (left.descalarize(), right.descalarize());
-            let lazy = matches!(l.view(), ValueView::LazyList(_))
-                || matches!(r.view(), ValueView::LazyList(_));
+            // So is a Seq, which `===` leaves unread (#24280).
+            let lazy = [l, r]
+                .iter()
+                .any(|v| v.is_seq_value() || matches!(v.view(), ValueView::LazyList(_)));
             let junction = matches!(l.view(), ValueView::Junction { .. })
                 || matches!(r.view(), ValueView::Junction { .. });
             if lazy && !junction {
