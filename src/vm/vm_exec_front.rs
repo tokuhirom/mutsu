@@ -40,7 +40,7 @@ impl Interpreter {
             // a miss runs the fallback chain, O(d + p*|name|), p = enclosing packages probed.
             // A routine-nested sub's free variable this call already resolved is
             // O(c + l), c = cached bindings (at most 16), l = running `for` parameter names.
-            OpCode::GetGlobal(name_idx) => self.exec_get_global_op(code, *name_idx, ip),
+            OpCode::GetGlobal(name_idx, _) => self.exec_get_global_op(code, *name_idx, ip),
             // Cost: as `GetLexFree` of a scalar.
             OpCode::GetLexFreeDeferred { slot, name_idx } => {
                 let scalar = crate::opcode::LexFreeKind::Scalar;
@@ -55,7 +55,7 @@ impl Interpreter {
                 Ok(())
             }
             // Cost: as `GetGlobal`.
-            OpCode::GetGlobalDeferred(name_idx) => {
+            OpCode::GetGlobalDeferred(name_idx, _) => {
                 self.exec_get_global_op(code, *name_idx, ip)?;
                 self.root_deferred_element_at_top(code, *name_idx, None);
                 Ok(())

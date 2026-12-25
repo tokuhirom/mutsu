@@ -117,9 +117,9 @@ impl Interpreter {
     // Cost: O(k), k = items of the List an element was read from, else O(1).
     fn op_reads_bare_value(&self, code: &CompiledCode, at: usize) -> bool {
         match code.ops.get(at) {
-            Some(OpCode::GetBareWord(_) | OpCode::LoadConst(_)) => true,
+            Some(OpCode::GetBareWord(..) | OpCode::LoadConst(_)) => true,
             // The topic of a `map` block, which reads it by name.
-            Some(OpCode::GetGlobal(name_idx)) => {
+            Some(OpCode::GetGlobal(name_idx, _)) => {
                 self.env_topic_is_readonly_value(u32::MAX, code.const_sym(*name_idx))
             }
             Some(OpCode::GetLocal(slot) | OpCode::GetLocalDeferred(slot)) => {

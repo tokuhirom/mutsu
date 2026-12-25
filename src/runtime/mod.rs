@@ -11,6 +11,7 @@ pub(crate) mod char_byte_cursor;
 pub(crate) mod class_body_statics_plan;
 pub(crate) mod cmp_candidate_tie;
 pub(crate) mod complex_real;
+mod core_routine_count;
 pub(crate) mod eval_caller_world;
 mod eval_expression_lane;
 pub(crate) mod eval_pure_unit;
@@ -84,6 +85,7 @@ pub(crate) mod role_ancestor_rules;
 pub(crate) mod role_body_direct_decls;
 mod rw_writeback_slots;
 pub(crate) mod setting_subs;
+mod shadowed_body_lexicals;
 pub(crate) mod slot_coherence;
 pub(crate) mod smartmatch_type_probe;
 mod supply_derived_prewire;
@@ -3102,9 +3104,8 @@ mod tests {
             crate::binding_desc::BindingDesc::default(),
         ];
         compiled.ops = vec![
-            OpCode::GetGlobal(0),
+            OpCode::CheckReadOnly(0),
             OpCode::GetArrayVar(1),
-            OpCode::SetGlobal(0),
             OpCode::SetLocal(2),
         ];
 

@@ -115,10 +115,7 @@ impl Compiler {
             if let Some(&slot) = self.local_map.get(name) {
                 self.code.emit(OpCode::GetLocal(slot));
             } else {
-                let name_idx = self
-                    .code
-                    .add_constant(Value::str(self.qualify_variable_name(name)));
-                self.code.emit(OpCode::GetGlobal(name_idx));
+                self.emit_variable_read_by_name(name);
             }
             // Tag for container-ref consumers.
             let source_slot = self.local_map.get(name).copied();
@@ -232,8 +229,8 @@ impl Compiler {
             // value (#20580).
             let name_idx = self.code.add_constant(Value::str(name.to_string()));
             self.code.emit(OpCode::CheckReadOnly(name_idx));
-            self.code.emit(OpCode::SetGlobal(name_idx));
-            self.code.emit(OpCode::GetGlobal(name_idx));
+            self.emit_store_by_name(name_idx);
+            self.emit_read_by_name(name_idx);
         } else {
             let name_idx = self.code.add_constant(Value::str(name.to_string()));
             self.code.emit(OpCode::AssignExpr(name_idx, dot_twigil_rmw));
@@ -289,7 +286,7 @@ impl Compiler {
         self.emit_set_named_var(name);
         match source_slot {
             Some(slot) => self.code.emit(OpCode::GetLocal(slot)),
-            None => self.code.emit(OpCode::GetGlobal(name_idx)),
+            None => self.emit_read_by_name(name_idx),
         };
         // Its container is that of `t`, for a consumer that writes to it.
         self.code
@@ -1303,7 +1300,7 @@ impl Compiler {
                 Some(slot) => self.code.emit(OpCode::GetLocalDeferred(slot)),
                 None => {
                     let idx = self.code.add_constant(Value::str(name.clone()));
-                    self.code.emit(OpCode::GetGlobalDeferred(idx))
+                    self.emit_deferred_read_by_name(idx)
                 }
             };
             return true;
@@ -1377,7 +1374,7 @@ impl Compiler {
             None if matches!(target, Expr::Var(_)) => {
                 self.register_deferred_root_if_free(name);
                 let name_idx = self.code.add_constant(Value::str(storage));
-                self.code.emit(OpCode::GetGlobalDeferred(name_idx));
+                self.emit_deferred_read_by_name(name_idx);
                 true
             }
             None => false,

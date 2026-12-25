@@ -379,7 +379,68 @@ pub fn implicit_placeholder_signature(
     if !params.is_empty() || !param_defs.is_empty() {
         return (params, param_defs);
     }
-    (collect_placeholders_shallow(body), param_defs)
+    let names = collect_placeholders_shallow(body);
+    let (reads_array, reads_hash) = super::implicit_args::auto_signature_uses(body);
+    if names.is_empty() || !(reads_array || reads_hash) {
+        return (names, param_defs);
+    }
+    let (params, mut param_defs) = placeholder_param_defs(names, body);
+    for def in &mut param_defs {
+        def.block_param = false;
+        type_routine_placeholder(def);
+    }
+    (params, param_defs)
+}
+
+/// A routine's `$^a` / `$:a` parameter is a `Mu`; a block's has no type.
+// Cost: O(1).
+fn type_routine_placeholder(def: &mut super::ParamDef) {
+    if def.name.starts_with(['^', ':']) {
+        def.type_constraint = Some("Mu".to_string());
+    }
+}
+
+/// The parameters a names-only signature stands for: the placeholders of a
+/// routine, or of a block with `of_block`.
+// Cost: O(p), p = parameters.
+pub fn placeholder_params(names: &[String], of_block: bool) -> Vec<super::ParamDef> {
+    names
+        .iter()
+        .map(|name| {
+            // A named placeholder has a `:` twigil: `$:f`, `@:f`, `%:f`.
+            let named = name.contains(':');
+            let mut def = super::ParamDef {
+                required: named,
+                named,
+                ..super::ParamDef::blank(name.clone())
+            };
+            if !of_block {
+                type_routine_placeholder(&mut def);
+            }
+            def
+        })
+        .collect()
+}
+
+/// The parameters the placeholders `names` of a block with `body` declare,
+/// followed by the `*@_` / `*%_` its body reads.
+// Cost: O(n), n = size of `body` outside nested routine declarations.
+pub(super) fn placeholder_param_defs(
+    names: Vec<String>,
+    body: &[Stmt],
+) -> (Vec<String>, Vec<super::ParamDef>) {
+    let (reads_array, reads_hash) = super::implicit_args::auto_signature_uses(body);
+    let mut defs = placeholder_params(&names, true);
+    let slurpies = [("@_", reads_array), ("%_", reads_hash)];
+    for (name, _) in slurpies.into_iter().filter(|(_, read)| *read) {
+        defs.push(super::ParamDef {
+            slurpy: true,
+            block_param: true,
+            ..super::ParamDef::blank(name.to_string())
+        });
+    }
+    super::slurpy_elems::mark_exposed_slurpies(&mut defs, body);
+    (defs.iter().map(|def| def.name.clone()).collect(), defs)
 }
 
 /// Placeholder names (`^name`, sigil stripped) that are the *target* of an

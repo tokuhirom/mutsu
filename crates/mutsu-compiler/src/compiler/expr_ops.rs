@@ -330,7 +330,7 @@ impl Compiler {
                 let name = format!("__mutsu_tmp_hyper_rhs_{}", self.code.constants.len());
                 let idx = self.code.add_constant(Value::str(name));
                 self.code.emit(OpCode::Dup);
-                self.code.emit(OpCode::SetGlobal(idx));
+                self.emit_store_by_name(idx);
                 idx
             });
             self.emit_lex_import_meta(Symbol::intern(base_op));
@@ -344,13 +344,13 @@ impl Compiler {
                 let tmp_name = format!("__mutsu_tmp_hyper_assign_{}", self.code.constants.len());
                 let tmp_idx = self.code.add_constant(Value::str(tmp_name));
                 self.code.emit(OpCode::Dup);
-                self.code.emit(OpCode::SetGlobal(tmp_idx));
+                self.emit_store_by_name(tmp_idx);
                 let name_idx = self
                     .code
                     .add_constant(Value::str("__mutsu_hyper_assign_merge".to_string()));
                 let mut merge_arity = 2;
                 if let Some(rhs_idx) = merge_right_tmp {
-                    self.code.emit(OpCode::GetGlobal(rhs_idx));
+                    self.emit_read_by_name(rhs_idx);
                     let op_idx = self.code.add_constant(Value::str(base_op.to_string()));
                     self.code.emit(OpCode::LoadConst(op_idx));
                     merge_arity = 4;
@@ -367,7 +367,7 @@ impl Compiler {
                 // the result's length (rakudo: `@a «+=« (1, 2, 3)` over `[1, 2]`
                 // yields `(5 4 5)`, the last slot twice).
                 self.compile_expr(left);
-                self.code.emit(OpCode::GetGlobal(tmp_idx));
+                self.emit_read_by_name(tmp_idx);
                 let view_idx = self
                     .code
                     .add_constant(Value::str("__mutsu_hyper_assign_view".to_string()));
@@ -941,7 +941,7 @@ impl Compiler {
             self.emit_set_named_var(&target);
             return true;
         }
-        // Any other left side (`($a, $b) X+= 1`, `$c.a Z= 1, 2`) is a list of
+        // Any other left side (`($a, $b) X+= 1`, `@a.values X+= 1`) is a list of
         // containers the operator assigns through (#23204).
         if op == "=" || Self::is_meta_assign_op(op) {
             self.compile_assign_targets(left, false);
