@@ -227,14 +227,16 @@ impl Interpreter {
         kind: LexFreeKind,
     ) -> bool {
         if self.rw_return_context
-            || self.threads.sigilless_attrs_active
             || !self.lexicals.escaping_our_lexical_names.is_empty()
             || (matches!(kind, LexFreeKind::Array | LexFreeKind::Hash)
                 && crate::runtime::shared_store::atomic_lane_entries_exist())
         {
             return false;
         }
-        if !self.lexicals.atomic_var_seen() && !self.topic_state.any_loop_param_active() {
+        if !self.lexicals.atomic_var_seen()
+            && !self.threads.sigilless_attrs_active
+            && !self.topic_state.any_loop_param_active()
+        {
             return true;
         }
         self.lex_free_guards_hold(crate::vm::vm_value_helpers::const_str(code, name_idx), kind)

@@ -175,19 +175,16 @@ impl Interpreter {
         // reachable.
         //
         // The static scopes around the call count too
-        // (`CompiledCode::eval_scope_names`): a `my &h` held only in the
+        // (`Self::eval_scope_names`): a `my &h` held only in the
         // caller's slot is in no env tier, and an EVAL that assigns it keeps
         // the store (#13657).
         let caller_code_vars: Vec<String> = self
-            .running_code()
-            .map(|code| {
-                code.eval_scope_names
-                    .iter()
-                    .filter(|name| name.starts_with('&'))
-                    .cloned()
-                    .collect()
-            })
-            .unwrap_or_default();
+            .eval_scope_names()
+            .iter()
+            .flatten()
+            .filter(|name| name.starts_with('&'))
+            .cloned()
+            .collect();
         crate::runtime::registration_sub::push_eval_outer_amp_names(
             self.env
                 .visible_user_keys_where(|k| k.starts_with('&'))

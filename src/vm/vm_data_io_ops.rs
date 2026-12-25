@@ -283,7 +283,13 @@ impl Interpreter {
         // ADR-0058: rendering reads elements through pure code, so a
         // still-deferred `.map` Seq must run its callback first.
         self.reify_map_grep_seq_args(&values)?;
-        for value in &values {
+        let mut values = values;
+        for value in &mut values {
+            if kind.renders_gist()
+                && let Some(head) = self.gist_prefix(value)?
+            {
+                *value = head;
+            }
             self.reify_gather_seq(value)?;
         }
         for value in &values {
