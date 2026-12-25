@@ -4,6 +4,10 @@
 //! which follows semver (ADR-22524 D8, D9). Every other public item exists for
 //! mutsu's own binaries, is hidden from these docs and may change in any
 //! release.
+//!
+//! The sources in the published archive carry no `//` comments, to stay under
+//! the size limit of crates.io; [the repository](https://github.com/tokuhirom/mutsu)
+//! has them, on the same lines.
 
 // The auto-trait check of the syntax tree (`Expr` -> `RegexLit` -> `RegexTree`
 // -> `Expr` ...) that rustdoc runs on this crate's types nests deeper than the
