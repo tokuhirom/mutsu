@@ -485,14 +485,17 @@ impl Interpreter {
         // Range.min/.max with adverbs (`:k`/`:kv`/`:p`/`:v`): a Range's extremum
         // is always its first (min) / last (max) element, so report the index
         // analytically rather than materialising (which can't handle `n..Inf`).
-        // Only the bare-adverb form (no `:by` comparator) is special-cased.
-        let has_by = args.iter().any(|a| {
-            matches!(
-                a.view(),
-                ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. }
-            ) || matches!(a.view(), ValueView::Pair(n, _) if n == "by")
-        });
+        // Only the bare-adverb form (no `:by`) is special-cased.
+        let has_by = args
+            .iter()
+            .any(|a| matches!(a.view(), ValueView::Pair(n, _) if n == "by"));
         if crate::runtime::builtins_collection_minmax::value_is_rangey(&target) && !has_by {
+            // A Range has no candidate that takes a positional.
+            if args.iter().any(|arg| !arg.is_string_pair_value()) {
+                return Err(super::methods_signature_errors::builtin_method_no_match(
+                    &target, method, &args,
+                ));
+            }
             let (adverb, _) = crate::runtime::builtins_collection_extrema::extract_extrema_adverbs(&args);
             // The extremum value reuses the (correct, Inf-aware) 0-arg path.
             let want_max = method == "max";

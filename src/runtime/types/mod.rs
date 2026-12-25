@@ -26,6 +26,7 @@ pub(crate) use meta_parameterized::split_parameterization;
 pub(crate) mod metamodel_how_roles;
 mod native_backed_class;
 mod nominal_sym;
+pub(crate) mod matched_defaults;
 mod object_hash_key;
 mod omitted_optional;
 mod package_type_behind_lexical;

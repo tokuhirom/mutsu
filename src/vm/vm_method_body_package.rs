@@ -25,25 +25,11 @@ impl Interpreter {
         owner_sym: Symbol,
         method_def: &crate::runtime::MethodDef,
     ) -> Option<Symbol> {
-        // A role method composed into a class that shadows one of the role
-        // body's subs runs in the role's composition scope, where it finds the
-        // role's sub first and the class's package next (#14177).
-        if let Some(role) = method_def.role_origin.as_deref()
-            && role != owner_class
-            && !self.types.registry().role_composition_scopes.is_empty()
-        {
-            let scope = crate::runtime::registration_role_composition_scope::role_composition_scope(
-                owner_sym,
-                Symbol::intern(role),
-            );
-            if self
-                .types
-                .registry()
-                .role_composition_scopes
-                .contains(&scope)
-            {
-                return Some(scope);
-            }
+        // A role method composed into a class where the role body has a scope
+        // of its own runs there: it finds the role's names first and the
+        // class's package next (#14177, #24086).
+        if let Some(scope) = self.types.role_method_scope(owner_sym, method_def) {
+            return Some(scope);
         }
         if self.types.published_mixins.may_hold(owner_class) {
             return method_def
@@ -59,11 +45,75 @@ impl Interpreter {
         // whose own deferred `use` imported a routine under its bare name
         // (#8646 shape 1) -- either way, bare-name lookup walks outwards from
         // the owner (`bare_name_packages`).
-        (self.has_class_scoped_subs(owner_class)
+        if self.has_class_scoped_subs(owner_class)
             || self.types.class_has_method_type_decls(owner_class)
             || self.lexicals.class_has_package_lexicals(owner_class)
             || crate::qualified::is_qualified(owner_sym)
-            || self.module.package_has_deferred_use_imports(owner_class))
-        .then_some(owner_sym)
+            || self.module.package_has_deferred_use_imports(owner_class)
+        {
+            return Some(owner_sym);
+        }
+        // The role body's subs that close over nothing of the composition have
+        // one registration, in the role's package. The method runs there, so
+        // that what its calls resolve to is remembered for the role's package
+        // and not for the unit's.
+        method_def
+            .role_origin
+            .as_deref()
+            .filter(|role| *role != owner_class && self.has_class_scoped_subs(role))
+            .map(Symbol::intern)
+    }
+}
+
+impl Interpreter {
+    /// Put the class-body statics the body of `method_def`, declared by
+    /// `owner`, sees into its frame's env: the owner's, and those of the role
+    /// body the method was composed from when that body has a scope of its own.
+    // Cost: O(s), s = the statics injected, or O(1) when a fresh frame adopts
+    // the plan's tier.
+    pub(super) fn inject_method_body_statics(
+        &mut self,
+        owner: Symbol,
+        method_def: &crate::runtime::MethodDef,
+    ) {
+        let scope = self.types.role_method_scope(owner, method_def);
+        self.inject_class_body_statics_sym(scope.unwrap_or(owner));
+    }
+}
+
+impl crate::runtime::type_state::TypeState {
+    /// The composition scope `method_def`, a role's method composed into
+    /// `owner`, runs in (`role_composition_scope`); `None` when it is no such
+    /// method or the role body has no scope of its own in `owner`.
+    // Cost: O(n), n = bytes of the role's name, plus memoized registry probes;
+    // O(1) for a method that comes from no role.
+    pub(crate) fn role_method_scope(
+        &self,
+        owner: Symbol,
+        method_def: &crate::runtime::MethodDef,
+    ) -> Option<Symbol> {
+        // A method reached through a role that does its declarer closes over
+        // the declarer's body.
+        let role = method_def.declaring_role()?;
+        if role == owner.as_str() {
+            return None;
+        }
+        self.role_body_scope(owner, Symbol::intern(role))
+    }
+
+    /// The composition scope of `role`'s body in `class`, if it has one.
+    // Cost: O(1) amortized: memoized registry probes.
+    pub(crate) fn role_body_scope(&self, class: Symbol, role: Symbol) -> Option<Symbol> {
+        let registry = self.registry();
+        if registry.role_composition_scopes.is_empty() {
+            return None;
+        }
+        let scope = crate::runtime::registration_role_composition_scope::role_composition_scope(
+            class, role,
+        );
+        registry
+            .role_composition_scopes
+            .contains(&scope)
+            .then_some(scope)
     }
 }

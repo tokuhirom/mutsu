@@ -595,7 +595,7 @@ impl Interpreter {
         // wins (it simply overwrites), while an unrelated CALLER lexical that
         // happens to share the name does not: the statics are the class's own
         // lexicals and the method body is inside their scope.
-        self.inject_class_body_statics_sym(owner_sym);
+        self.inject_method_body_statics(owner_sym, method_def);
         // A role method's own composition bindings (its type parameters and the
         // role-body lexicals persisted with the composition) are closer than the
         // statics of a class the role is declared in: `class C { my \iv = 1;
@@ -1025,6 +1025,10 @@ impl Interpreter {
                 // `@needed`). The light-call merge already excludes these via
                 // `declared_locals`.
                 let class_body_static_names = self.lexicals.class_body_static_names.snapshot();
+                let statics_owner = self
+                    .types
+                    .role_method_scope(owner_sym, method_def)
+                    .unwrap_or(owner_sym);
                 // The type parameters of the roles the receiver class composes are
                 // bound while an instance is constructed, so a class's own TWEAK /
                 // BUILD frame sees them; they are not the caller's variables
@@ -1066,7 +1070,7 @@ impl Interpreter {
                             .is_some_and(|b| b.iter().any(|(n, _)| n == s))
                         || class_role_param_names.iter().any(|n| n == s)
                         || class_body_static_names
-                            .get(owner_class)
+                            .get(statics_owner.as_str())
                             .is_some_and(|names| names.contains(s))
                         || attr_twigil_local(attributes, s)
                         // Sigilless alias/readonly markers for a method parameter
@@ -1185,14 +1189,10 @@ impl Interpreter {
         // unless an inner routine escaped via the return value, or a closure
         // literal created during the call may have escaped via a side channel
         // (e.g. handed to `.tap`) -- see `closures_created`.
-        if let Some(snapshot) = routine_snapshot {
-            let closure_escaped =
-                cc.closures_name_inner_routines && self.closures_created != closures_created_before;
-            let skip_restore = closure_escaped
-                || matches!(&final_result, Ok(v) if crate::vm::vm_closure_build::return_value_escapes_routine(v));
-            if !skip_restore {
-                self.restore_routine_registry(snapshot);
-            }
+        if let Some(snapshot) = routine_snapshot
+            && !self.inner_routines_escaped(cc, closures_created_before, &final_result)
+        {
+            self.restore_routine_registry(snapshot);
         }
 
         // A result that is the invocant itself shares its live cell.
@@ -1565,7 +1565,7 @@ impl Interpreter {
         // they keep the late injection below.
         let construction_phase = matches!(method_name, "BUILD" | "TWEAK");
         if !construction_phase {
-            self.inject_class_body_statics_sym(owner_sym);
+            self.inject_method_body_statics(owner_sym, method_def);
         }
         // A role method's composition bindings, installed into the overlay
         // before the parameters bind (a `T`-typed parameter resolves `T`
@@ -2098,7 +2098,7 @@ impl Interpreter {
         // bindings; as in the full binder, a role method's own bindings are
         // closer than the statics of a class the role is declared in.
         if construction_phase {
-            self.inject_class_body_statics_sym(owner_sym);
+            self.inject_method_body_statics(owner_sym, method_def);
             if owner_is_role && has_role_bindings {
                 self.apply_method_role_bindings(method_def);
             }
@@ -2589,6 +2589,10 @@ impl Interpreter {
                     // NOT leak to the caller): frame fixtures, params, attribute
                     // twigil forms, and compiled locals.
                     let class_body_static_names = self.lexicals.class_body_static_names.snapshot();
+                    let statics_owner = self
+                        .types
+                        .role_method_scope(owner_sym, method_def)
+                        .unwrap_or(owner_sym);
                     let is_method_local = |s: &str| -> bool {
                         matches!(s, "self" | "__ANON_STATE#" | "?CLASS" | "?ROLE" | "_")
                                 || method_def.params.iter().any(|p| p == s)
@@ -2611,7 +2615,7 @@ impl Interpreter {
                                 || cc.env_only_decls.iter().any(|n| n == s)
                                 || dynamic_decl_local(&cc.locals, s)
                                 || class_body_static_names
-                                    .get(owner_class)
+                                    .get(statics_owner.as_str())
                                     .is_some_and(|names| names.contains(s))
                                 || attrs_cell
                                     .as_ref()
@@ -2675,14 +2679,10 @@ impl Interpreter {
         // unless an inner routine escaped via the return value, or a closure
         // literal created during the call may have escaped via a side channel
         // (e.g. handed to `.tap`) -- see `closures_created`.
-        if let Some(snapshot) = routine_snapshot {
-            let closure_escaped =
-                cc.closures_name_inner_routines && self.closures_created != closures_created_before;
-            let skip_restore = closure_escaped
-                || matches!(&final_result, Ok(v) if crate::vm::vm_closure_build::return_value_escapes_routine(v));
-            if !skip_restore {
-                self.restore_routine_registry(snapshot);
-            }
+        if let Some(snapshot) = routine_snapshot
+            && !self.inner_routines_escaped(cc, closures_created_before, &final_result)
+        {
+            self.restore_routine_registry(snapshot);
         }
 
         // A result that is the invocant itself shares its live cell.

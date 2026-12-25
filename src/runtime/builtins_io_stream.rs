@@ -265,13 +265,10 @@ impl Interpreter {
                 return Ok(Value::lazy_io_lines(handle, false, false));
             }
             let mut lines = Vec::new();
-            while let Some(line) = self.read_line_from_handle_value(&handle)? {
+            while limit.is_none_or(|n| lines.len() < n)
+                && let Some(line) = self.read_line_from_handle_value(&handle)?
+            {
                 lines.push(Value::str(line));
-                if let Some(n) = limit
-                    && lines.len() >= n
-                {
-                    break;
-                }
             }
             if close_after {
                 self.close_handle_value(&handle)?;
@@ -325,13 +322,10 @@ impl Interpreter {
                 return Ok(Value::lazy_io_lines(handle, false, true));
             }
             let mut words = Vec::new();
-            'outer: while let Some(word) = self.read_word_from_handle_value(&handle)? {
+            while limit.is_none_or(|n| words.len() < n)
+                && let Some(word) = self.read_word_from_handle_value(&handle)?
+            {
                 words.push(Value::str(word));
-                if let Some(n) = limit
-                    && words.len() >= n
-                {
-                    break 'outer;
-                }
             }
             if close_after {
                 self.close_handle_value(&handle)?;

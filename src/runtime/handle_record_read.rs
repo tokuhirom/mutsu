@@ -16,11 +16,16 @@ const FIRST_BLOCK: usize = 512;
 
 /// The end of the first record in `buffer` and the length of the separator
 /// closing it, trying ends after `from`: the answer `read_record_bytes` gives
-/// by testing the separators after every byte.
+/// by testing the separators after every code unit (`unit` bytes).
 // Cost: O(n * s), n = bytes tried, s = separators (a byte that ends none of
 // them costs one compare each).
-fn record_end(buffer: &[u8], from: usize, separators: &[Vec<u8>]) -> Option<(usize, usize)> {
-    (from..buffer.len()).find_map(|i| {
+fn record_end(
+    buffer: &[u8],
+    from: usize,
+    separators: &[Vec<u8>],
+    unit: usize,
+) -> Option<(usize, usize)> {
+    (from..buffer.len()).filter(|i| (i + 1).is_multiple_of(unit)).find_map(|i| {
         separators
             .iter()
             .filter(|sep| sep.last() == Some(&buffer[i]) && buffer[..=i].ends_with(sep))
@@ -37,10 +42,11 @@ pub(super) fn read_file_record(
     file: &mut fs::File,
     separators: &[Vec<u8>],
     chomp: bool,
+    unit: usize,
 ) -> Result<Option<Vec<u8>>, RuntimeError> {
     let regular = file.metadata().is_ok_and(|meta| meta.is_file());
     if !regular || separators.iter().any(Vec::is_empty) {
-        return read_record_bytes(file, separators, chomp);
+        return read_record_bytes(file, separators, chomp, unit);
     }
     let failed = |err| super::exit_aware_read::read_error(err, "Failed to read");
     let mut buffer = Vec::new();
@@ -52,7 +58,7 @@ pub(super) fn read_file_record(
         if n == 0 {
             return Ok((!buffer.is_empty()).then_some(buffer));
         }
-        if let Some((end, matched)) = record_end(&buffer, have, separators) {
+        if let Some((end, matched)) = record_end(&buffer, have, separators, unit) {
             let after = buffer.len() - end;
             if after > 0 {
                 file.seek(SeekFrom::Current(-(after as i64)))
