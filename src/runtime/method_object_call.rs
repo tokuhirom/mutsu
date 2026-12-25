@@ -104,9 +104,9 @@ impl Interpreter {
                 }
                 // A multi dispatcher's object (`$obj.^lookup('m')`, and the
                 // `.assuming(self)` a role hands out for one) owned by the
-                // receiver's own class: `Class::m` on an instance of `Class`
-                // resolves the candidates the plain call resolves, so the call
-                // replays the plain call's plan too.
+                // receiver's own class: `Class::m` on an instance of `Class`, or
+                // on `Class` itself, resolves the candidates the plain call
+                // resolves, so the call replays the plain call's plan too.
                 if !is_multi_candidate
                     && matches!(
                         am.get(crate::sym!("is_dispatcher")).map(Value::view),
@@ -122,7 +122,8 @@ impl Interpreter {
                     && let Some(ValueView::Str(owner)) =
                         am.get(crate::sym!("__mutsu_lookup_class")).map(Value::view)
                     && let Some((invocant, rest)) = decont_args.split_first()
-                    && matches!(invocant.view(), ValueView::Instance { class_name, .. }
+                    && matches!(invocant.view(),
+                        ValueView::Instance { class_name, .. } | ValueView::Package(class_name)
                         if class_name.as_str() == owner.as_str())
                     && let Some(result) = self.try_method_object_call_plan(
                         Symbol::intern(&owner),

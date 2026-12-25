@@ -162,6 +162,10 @@ impl Stmt {
         match self {
             Stmt::VarDecl { .. } => crate::term_names::stmt_decl_storage_name(self),
             Stmt::Assign { name, .. } => Some(name.clone()),
+            // `my $x += 1` declares and assigns the one variable.
+            stmt if let Some(decl) = crate::ast::decl_compound_assign::declared(stmt) => {
+                decl.declared_var_key()
+            }
             crate::ast::sequence!(stmts) => {
                 let mut keys = stmts.iter().filter_map(Stmt::declared_var_key);
                 let key = keys.next()?;
@@ -247,6 +251,13 @@ pub fn decl_target_var_name(stmt: &Stmt) -> Option<String> {
             Stmt::VarDecl { name, .. } => Some(name.clone()),
             _ => None,
         }),
+        // `my $x += 1` as parsed.
+        Stmt::Ast(node) => match node.as_ref() {
+            crate::ast::parsed::ParsedStmt::DeclCompound { decl, .. } => {
+                crate::ast::decl_compound_assign::declared_name(decl).map(str::to_string)
+            }
+            _ => None,
+        },
         _ => None,
     }
 }
