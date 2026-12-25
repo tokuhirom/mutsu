@@ -287,6 +287,10 @@ const CORE_PARSED_INFIX_WORDS: &[&str] = &[
     "\u{2026}^",
     "^\u{2026}",
     "^\u{2026}^",
+    // The operators the compiler runs itself, whatever routine is declared.
+    "and",
+    "or",
+    "xor",
 ];
 
 /// The precedence a declared `multi infix:<word>` of a core word keeps when it
@@ -295,13 +299,33 @@ const CORE_PARSED_INFIX_WORDS: &[&str] = &[
 /// (`2 + 1 eq 4 - 1` is `(2 + 1) eq (4 - 1)` with an `eq` candidate declared).
 // Cost: O(1) over a fixed word list.
 fn core_infix_word_level(name: &str) -> Option<i32> {
-    use crate::parser::stmt::simple::{PREC_CONCAT, PREC_STRUCTURAL};
+    use crate::parser::stmt::simple::{
+        PREC_CONCAT, PREC_MULTIPLICATIVE, PREC_SEQUENCE, PREC_STRUCTURAL,
+    };
     match name {
         "eq" | "ne" | "lt" | "gt" | "le" | "ge" | "eqv" | "after" | "before" | "unicmp"
         | "coll" => Some(PREC_STRUCTURAL),
+        "(elem)" | "(cont)" | "(<)" | "(<=)" | "(>)" | "(>=)" | ".." | "..^" | "^.." | "^..^"
+        | "but" | "does" | "(|)" | "(&)" | "(-)" | "(^)" | "(+)" | "(.)" => Some(PREC_STRUCTURAL),
         "o" => Some(PREC_CONCAT),
+        "div" | "mod" | "gcd" | "lcm" | "\u{d7}" | "\u{f7}" => Some(PREC_MULTIPLICATIVE),
+        "X" | "Z" | "minmax" => Some(PREC_SEQUENCE),
         _ => None,
     }
+}
+
+/// Whether `r` opens with one of the core operators `ops` that a declaration
+/// in scope redefines (`sub infix:<..>`, `my &infix:<X>`). The core parser of
+/// such an operator leaves it to [`try_custom_infix_word`], which takes it at
+/// the core operator's level.
+// Cost: O(s) when `r` starts with one of `ops`, s = enclosing parser scopes;
+// O(1) otherwise.
+pub fn redeclared_core_infix(r: &str, ops: &[&str]) -> bool {
+    ops.iter().any(|op| r.starts_with(op))
+        && parse_custom_infix_word(r).is_some_and(|(name, _)| {
+            ops.contains(&name.as_str())
+                && crate::parser::stmt::simple::is_user_defined_infix(&name)
+        })
 }
 
 /// Parse one application of a user-declared `infix:<word>` operator, or of
@@ -415,7 +439,7 @@ fn try_custom_infix_word_plain<'a>(
     // `$a X $b X $c`), as with the core operator.
     let assoc = crate::parser::stmt::simple::lookup_user_infix_assoc(&name).unwrap_or_else(|| {
         match name.as_str() {
-            "&" | "|" | "^" | "X" | "Z" => "list",
+            "&" | "|" | "^" | "X" | "Z" | "(|)" | "(&)" | "(-)" | "(^)" | "(+)" | "(.)" => "list",
             _ => "left",
         }
         .to_string()

@@ -116,8 +116,9 @@ fn is_nameless_default((name, value): &(String, Option<Expr>)) -> bool {
         })
 }
 
-/// Move the `ENTER` phasers of a unit's reordered top-level `stmts` to the
-/// start of its mainline, behind the plain declarations they may assign.
+/// Move the `PRE` and then the `ENTER` phasers of a unit's reordered top-level
+/// `stmts` to the start of its mainline, behind the plain declarations they may
+/// read or assign.
 /// `prologue` is the length of the unit's BEGIN prologue.
 // Cost: O(n), n = top-level statements.
 pub fn enter_first(stmts: &mut Vec<Stmt>, prologue: usize) {
@@ -137,7 +138,11 @@ pub fn enter_first(stmts: &mut Vec<Stmt>, prologue: usize) {
             } if custom_traits.is_empty()
         )
     };
-    if !stmts[prologue..].iter().any(is_enter) {
+    let is_pre = |stmt: &Stmt| is_phaser(stmt, &[PhaserKind::Pre]);
+    if !stmts[prologue..]
+        .iter()
+        .any(|stmt| is_enter(stmt) || is_pre(stmt))
+    {
         return;
     }
     // An `ENTER` that ends the unit gives it its value.
@@ -153,21 +158,24 @@ pub fn enter_first(stmts: &mut Vec<Stmt>, prologue: usize) {
             hoist.around.before.into_iter().chain([Stmt::Expr(value)]),
         );
     }
+    // A `PRE` that ends the unit gives it no value.
+    let pre_is_tail = super::last_value_stmt_index(stmts, super::TailSkip::Markers)
+        .is_some_and(|tail| tail >= prologue && is_pre(&stmts[tail]));
     let mut start = stmts
         .iter()
         .rposition(|stmt| is_phaser(stmt, &[PhaserKind::Check, PhaserKind::Init]))
         .map_or(prologue, |last| prologue.max(last + 1));
-    while stmts
-        .get(start)
-        .is_some_and(|stmt| is_phaser(stmt, &[PhaserKind::Pre]))
-    {
+    while stmts.get(start).is_some_and(is_pre) {
         start += 1;
     }
     let mut decls = Vec::new();
+    let mut pre = Vec::new();
     let mut enter = Vec::new();
     let mut rest = Vec::new();
     for stmt in stmts.drain(start..) {
-        if is_enter(&stmt) {
+        if is_pre(&stmt) {
+            pre.push(stmt);
+        } else if is_enter(&stmt) {
             enter.push(stmt);
         } else if is_enter_hoistable_decl(&stmt) || is_plain_our(&stmt) {
             decls.push(stmt);
@@ -176,8 +184,12 @@ pub fn enter_first(stmts: &mut Vec<Stmt>, prologue: usize) {
         }
     }
     stmts.extend(decls);
+    stmts.extend(pre);
     stmts.extend(enter);
     stmts.extend(rest);
+    if pre_is_tail {
+        stmts.push(Stmt::Expr(Expr::Literal(Literal::NIL)));
+    }
 }
 
 /// The statements that go around the one being walked.
