@@ -236,6 +236,7 @@ pub fn is_zero_arg_callable_builtin(name: &str) -> bool {
             | "min"
             | "minmax"
             | "note"
+            | "proceed"
             | "prompt"
             | "repeated"
             | "repl"

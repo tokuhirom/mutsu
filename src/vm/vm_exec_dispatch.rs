@@ -5739,7 +5739,7 @@ impl Interpreter {
             }
 
             // -- Given/When control --
-            // Cost: O(1).
+            // Cost: O(g), g = open inline `given` scopes.
             OpCode::Proceed => {
                 return Err(self.proceed_error());
             }

@@ -227,6 +227,7 @@ pub(super) fn judgeable_sub(stmt: &Stmt) -> Option<(bool, Declared<'_>, bool)> {
         signature_alternates,
         multi,
         custom_traits,
+        body,
         ..
     } = stmt
     else {
@@ -238,6 +239,7 @@ pub(super) fn judgeable_sub(stmt: &Stmt) -> Option<(bool, Declared<'_>, bool)> {
         let declared = Declared {
             params: param_defs,
             return_type: return_type.as_deref(),
+            body: Some(body),
         };
         (*multi, declared, traited)
     })
