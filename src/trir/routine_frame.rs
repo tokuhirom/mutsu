@@ -15,6 +15,7 @@ use super::frame::TrFrame;
 use crate::opcode::CompiledFns;
 use crate::runtime::Interpreter;
 use crate::value::{RuntimeError, Value};
+use crate::vm::ReturningRoutine;
 
 impl Interpreter {
     /// Run `chunk` as a routine body: under its own `routine_stack` frame,
@@ -88,6 +89,28 @@ impl Interpreter {
     /// routine-stack entry is gone.
     // Cost: O(1) plus the return-type check.
     fn finish_trir_routine(
+        &mut self,
+        chunk: &TrChunk,
+        outcome: Result<TrOutcome, RuntimeError>,
+    ) -> Result<TrOutcome, RuntimeError> {
+        let finished = self.check_trir_outcome(chunk, outcome);
+        let package = self.current_package_sym();
+        self.with_returning_frame(finished, || ReturningRoutine {
+            package,
+            name: chunk.name,
+            def_file: chunk.def_file.get().copied(),
+            is_hidden_from_backtrace: chunk.is_hidden_from_backtrace,
+            line: chunk
+                .return_check
+                .as_ref()
+                .map(|check| i64::from(check.line))
+                .filter(|&line| line != 0),
+        })
+    }
+
+    /// The value of a TRIR body's outcome, checked against its return type.
+    // Cost: O(1) plus the return-type check.
+    fn check_trir_outcome(
         &mut self,
         chunk: &TrChunk,
         outcome: Result<TrOutcome, RuntimeError>,

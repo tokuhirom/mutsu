@@ -748,6 +748,7 @@ pub mod failure_class;
 mod inline_given;
 pub mod param_trait_meta;
 mod parked_frame;
+mod range_written;
 pub mod sig_elem_flags;
 pub mod signature;
 mod signature_eqv;
@@ -3988,6 +3989,9 @@ pub enum SequenceSpec {
 pub struct ScanSpec {
     /// The base operator name (e.g. "+", "*", "~").
     pub op: String,
+    /// The routine `op` names where the reduction was written (`[\\[&f]]`):
+    /// a later step runs outside that frame.
+    pub callable: Option<Value>,
     /// Whether to negate the result of each step.
     pub negate: bool,
     /// The source value to iterate over (typically a Range variant).

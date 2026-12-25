@@ -150,6 +150,13 @@ impl Interpreter {
             self.declare_var_complaint(name, block);
             return Ok(());
         }
+        // `my %h is Hash[Int, Str]`: the declaration already has the type.
+        if !has_arg
+            && name.starts_with('%')
+            && crate::ast::keyed_hash::from_is_trait(&trait_name).is_some()
+        {
+            return Ok(());
+        }
         // `is TraitName` names its target class/role as WRITTEN in the source
         // (a constant string baked at compile time), but a lexical class
         // registers under a mangled storage name (ADR-0047 P1:

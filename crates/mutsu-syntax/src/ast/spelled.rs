@@ -49,6 +49,22 @@ impl Drop for KeepSpellings {
     }
 }
 
+/// Whether `stmt` is a `;` that ends no statement ([`Spelling::EmptyStatement`]).
+// Cost: O(w), w = spellings around the expression.
+pub fn is_empty_statement(stmt: &super::Stmt) -> bool {
+    let super::Stmt::Expr(expr) = stmt else {
+        return false;
+    };
+    let mut expr = expr;
+    while let Expr::Spelled(spelled) = expr {
+        if matches!(spelled.spelling, Spelling::EmptyStatement) {
+            return true;
+        }
+        expr = &spelled.expr;
+    }
+    false
+}
+
 /// How a term was written, when that is not recoverable from its value.
 #[derive(Debug, Clone, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Spelling {

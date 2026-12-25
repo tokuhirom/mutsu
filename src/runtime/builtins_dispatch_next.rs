@@ -502,7 +502,7 @@ impl Interpreter {
         if is_array
             && matches!(
                 method_name,
-                "push" | "append" | "prepend" | "unshift" | "pop" | "shift" | "splice" | "ASSIGN-POS" | "DELETE-POS"
+                "push" | "append" | "prepend" | "unshift" | "pop" | "shift" | "splice" | "ASSIGN-POS" | "DELETE-POS" | "STORE"
             )
         {
             let outcome = attributes.with_attr_mut("__mutsu_array_storage", |storage| {
@@ -510,7 +510,7 @@ impl Interpreter {
             })?;
             if let Some(outcome) = outcome {
                 return Some(outcome.map(|value| match method_name {
-                    "push" | "append" | "prepend" | "unshift" => invocant.clone(),
+                    "push" | "append" | "prepend" | "unshift" | "STORE" => invocant.clone(),
                     _ => value,
                 }));
             }

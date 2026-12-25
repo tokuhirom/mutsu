@@ -152,6 +152,7 @@ impl Compiler {
             deferred_container_decl = deferred;
             self.compile_condition_expr(&desugared_cond);
         } else {
+            self.exempt_condition(cond);
             has_element_source_capture =
                 self.with_element_capture(then_branch, cond, |c| c.compile_condition_expr(cond));
         }

@@ -462,12 +462,23 @@ pub fn set_relation_tail<'a>(
     if !is_iffy_set_op(&tok) {
         return Ok(None);
     }
+    let spelling = crate::parser::expr::precedence::undeclared_spelling(r, len);
     let r = &r[len..];
     let (r, _) = ws(r)?;
     let (r, right) = rhs(r).map_err(|err| {
         enrich_expected_error(err, "expected expression after set operator", r.len())
     })?;
     let l = left.take().expect("left operand");
+    // `3 ∈ $s` with an `infix:<(elem)>` declared: the core operator, by name.
+    if let Some(name) = spelling {
+        *left = Some(Expr::InfixFunc {
+            name: name.to_string(),
+            left: Box::new(l),
+            right: vec![right],
+            modifier: None,
+        });
+        return Ok(Some(r));
+    }
     *left = Some(Expr::Binary {
         left: Box::new(l),
         op: tok,

@@ -257,7 +257,11 @@ pub(crate) use crate::compile_shared::vivifies_as_hash;
 /// of `Hash.ASSIGN-KEY(...)`, or a sigiled one bound to it (`my $x := Any`). A parameter or `for` alias is read-only for the
 /// assignment's own reason, which `vivify_binding` raises.
 // Cost: O(1), a tag probe, one env probe and one readonly probe.
-fn containerless_type_object(interp: &Interpreter, name: &str, value: &Value) -> Option<String> {
+pub(crate) fn containerless_type_object(
+    interp: &Interpreter,
+    name: &str,
+    value: &Value,
+) -> Option<String> {
     let ValueView::Package(type_name) = value.descalarize().view() else {
         return None;
     };

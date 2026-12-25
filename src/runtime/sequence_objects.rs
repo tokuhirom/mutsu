@@ -176,6 +176,60 @@ impl Interpreter {
         ))))
     }
 
+    /// The endless sequence `seeds ... *` of objects, or `None` when the last
+    /// seed is a number or a string. The last two seeds give the direction by
+    /// `cmp`: two that are the same go on as that object, a lone one goes up.
+    /// A list or a Pair has no `.succ` to go on by, so only two equal ones are
+    /// taken here.
+    // Cost: O(s) + one `cmp`, s = seeds; the terms are computed on demand.
+    pub(super) fn eval_endless_object_sequence(
+        &mut self,
+        seeds: &[Value],
+    ) -> Result<Option<Value>, RuntimeError> {
+        let Some(last) = seeds.last() else {
+            return Ok(None);
+        };
+        let steps = object_class(last).is_some();
+        if !steps && !matches!(last.view(), ValueView::Array(..) | ValueView::Pair(..) | ValueView::ValuePair(..)) {
+            return Ok(None);
+        }
+        let side = match seeds {
+            [.., before, _] => dispatched_cmp_ordering(self, before, last)?,
+            _ => Ordering::Less,
+        };
+        if !steps && side != Ordering::Equal {
+            return Ok(None);
+        }
+        let generator_shape = SeqGeneratorShape::Closure(SeqClosureCount::Fixed(1));
+        let seq_gen = SeqGen {
+            mode: SeqMode::Objects(side),
+            endpoint_kind: None,
+            exclusive: false,
+            first_seed: seeds.first().cloned(),
+            is_string_seq: false,
+            use_codepoint: false,
+            string_steps: false,
+            digit_string_radix: None,
+            string_product: false,
+            rat_step: None,
+            generator: None,
+            generator_shape,
+            endpoint_count: SeqClosureCount::Fixed(1),
+        };
+        let state = ClosureSeqState {
+            generator: Value::NIL,
+            generator_shape,
+            endpoint: None,
+            exclude_endpoint: false,
+            post_endpoint: Vec::new(),
+            finished: false,
+            native: Some(Box::new(seq_gen)),
+        };
+        Ok(Some(Value::lazy_list(crate::gc::Gc::new(
+            LazyList::new_closure_sequence(seeds.to_vec(), state),
+        ))))
+    }
+
     /// Append up to `max_gen` terms of a [`SeqMode::Objects`] sequence.
     // Cost: O(max_gen) steps, each a `.succ` or `.pred`, an `ACCEPTS` and a
     // `cmp`.
@@ -187,10 +241,19 @@ impl Interpreter {
         max_gen: usize,
     ) -> Result<SeqGenOutcome, RuntimeError> {
         let mut outcome = SeqGenOutcome::default();
+        let step = if side == Ordering::Less { "succ" } else { "pred" };
         let Some(EndpointKind::Value(endpoint)) = &g.endpoint_kind else {
+            for _ in 0..max_gen {
+                let Some(last) = result.last().cloned() else {
+                    break;
+                };
+                result.push(match side {
+                    Ordering::Equal => last,
+                    _ => self.call_method_with_values(last, step, Vec::new())?,
+                });
+            }
             return Ok(outcome);
         };
-        let step = if side == Ordering::Less { "succ" } else { "pred" };
         for _ in 0..max_gen {
             let Some(last) = result.last().cloned() else {
                 break;

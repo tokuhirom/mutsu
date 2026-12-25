@@ -1,5 +1,5 @@
 mod op_class;
-pub use op_class::{no_infix_at, no_tight_infix_at, note_user_infix_symbol};
+pub use op_class::{any_user_infix, no_infix_at, no_tight_infix_at, note_user_infix_symbol};
 mod operators;
 pub(in crate::parser) use operators::parse_word_logical_op;
 pub(in crate::parser) use precedence::{feed_tail, starts_with_feed};
@@ -644,7 +644,53 @@ fn fat_arrow_result(is_bareword: bool, pair: Expr) -> Expr {
     {
         return Expr::curry(pair);
     }
+    if declares_pair_infix() {
+        return declared_pair_call(pair);
+    }
     Expr::PositionalPair(Box::new(mark_quoted_key(pair)))
+}
+
+/// Whether the program declared an `infix:«=>»` of its own.
+// Cost: O(1) unless some infix is declared; then O(s), s = enclosing scopes.
+fn declares_pair_infix() -> bool {
+    any_user_infix() && crate::parser::stmt::simple::is_user_defined_infix("=>")
+}
+
+/// `KEY => VALUE` as a call of the declared `infix:«=>»`; `@a[0] = 1 => 2`
+/// assigns what the call answers.
+// Cost: O(1).
+fn declared_pair_call(pair: Expr) -> Expr {
+    let Expr::Binary {
+        left,
+        op: TokenKind::FatArrow,
+        right,
+        ..
+    } = pair
+    else {
+        return pair;
+    };
+    let call = |left: Box<Expr>| Expr::InfixFunc {
+        name: "=>".to_string(),
+        left,
+        right: vec![*right],
+        modifier: None,
+    };
+    match *left {
+        Expr::IndexAssign {
+            target,
+            index,
+            value,
+            is_positional,
+            spelling,
+        } => Expr::IndexAssign {
+            target,
+            index,
+            value: Box::new(call(value)),
+            is_positional,
+            spelling,
+        },
+        left => call(Box::new(left)),
+    }
 }
 
 /// `"a" => 1`: a pair whose key is a quoted string literal is rakudo's
@@ -833,6 +879,8 @@ fn reassociated_fat_arrow_pair(left: Expr, value: Expr) -> Expr {
         && fat_arrow_curries(left, right)
     {
         Expr::curry(pair)
+    } else if declares_pair_infix() {
+        declared_pair_call(pair)
     } else {
         Expr::PositionalPair(Box::new(pair))
     }
@@ -855,6 +903,17 @@ fn fat_arrow_tail(rest: &str, key: Expr) -> PResult<'_, Expr> {
     }
     let (r, _) = ws(&r[2..])?;
     let (r, right) = parse_fat_arrow_value(r)?;
+    if declares_pair_infix() && !matches!(key, Expr::BareWord(_)) {
+        return Ok((
+            r,
+            declared_pair_call(Expr::Binary {
+                left: Box::new(key),
+                op: TokenKind::FatArrow,
+                right: Box::new(right),
+                form: Default::default(),
+            }),
+        ));
+    }
     Ok((
         r,
         key_of_reversed_pair(Expr::Binary {
@@ -927,6 +986,12 @@ fn key_of_reversed_pair(pair: Expr) -> Expr {
 
 pub(in crate::parser) fn term_expr(input: &str) -> PResult<'_, Expr> {
     postfix::prefix_expr(input)
+}
+
+/// The infix word or declared infix symbol `input` opens with, and its length.
+// Cost: O(s), s = enclosing parser scopes.
+pub(in crate::parser) fn parse_custom_infix_word_pub(input: &str) -> Option<(String, usize)> {
+    precedence::parse_custom_infix_word(input)
 }
 
 /// Returns true when `input` begins with a loose word-logical operator

@@ -124,6 +124,7 @@ impl Interpreter {
                 return None;
             }
             return Some(if entry & LANE_RW != 0 {
+                value.note_read_empty();
                 value
             } else {
                 Self::accessor_read_value('$', value)

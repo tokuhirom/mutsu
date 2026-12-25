@@ -233,10 +233,14 @@ impl<'ast> Visit<'ast> for UnknownTraits<'_> {
                 let declaring = if *is_submethod { "submethod" } else { "method" };
                 self.check_routine(custom_traits.iter().map(|(name, _)| name), declaring);
             }
-            Stmt::HasDecl { unknown_traits, .. } => {
+            Stmt::HasDecl {
+                unknown_traits, sigil, ..
+            } => {
                 for (kind, name, _) in unknown_traits {
-                    // `box_target` is read by the class's composition.
-                    if kind == "is" && name != "box_target" && self.is_unknown(name) {
+                    // `box_target` is read by the class's composition, and
+                    // `has $.b is buf8` names a type.
+                    let buffer = *sigil == '$' && crate::known_types::buf_type_alias(name).is_some();
+                    if kind == "is" && !buffer && name != "box_target" && self.is_unknown(name) {
                         self.report(unknown_trait_error("is", name, "an attribute"));
                     }
                 }

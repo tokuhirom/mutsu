@@ -642,7 +642,15 @@ impl Compiler {
             };
             if matches!(
                 name.as_str(),
-                "push" | "pop" | "shift" | "unshift" | "append" | "prepend" | "splice" | "return"
+                "push"
+                    | "pop"
+                    | "shift"
+                    | "unshift"
+                    | "append"
+                    | "prepend"
+                    | "splice"
+                    | "die"
+                    | "return"
             ) {
                 self.user_listop_shadows.insert(name);
             }
@@ -756,6 +764,7 @@ impl Compiler {
         let mut names: Vec<String> = self
             .enclosing_scopes
             .iter()
+            .chain(self.declaring_scopes.iter())
             .chain(self.local_scopes.iter())
             .flat_map(|frame| frame.all_declared_names())
             // A statement of a package body is compiled apart from the scopes
