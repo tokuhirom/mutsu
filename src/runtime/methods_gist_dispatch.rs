@@ -114,6 +114,12 @@ impl Interpreter {
                         let inner = cell.load();
                         collection_contains_instance_seen(&inner, seen, depth + 1)
                     }
+                    // A finite lazy list (`$supply.list`) shows what was pulled.
+                    ValueView::LazyList(list) => list
+                        .pulled_for_gist(crate::runtime::utils::GIST_ELEM_CAP)
+                        .iter()
+                        .flatten()
+                        .any(|v| collection_contains_instance_seen(v, seen, depth + 1)),
                     _ => false,
                 }
             }
@@ -239,6 +245,14 @@ impl Interpreter {
                     ValueView::ValuePair(k, v) => {
                         let key = pair_key_gist(k, |key| gist_item(interp, key, died));
                         format!("{} => {}", key, gist_item(interp, v, died))
+                    }
+                    // One element past the cap tells `gist_capped` to end in
+                    // `...`.
+                    ValueView::LazyList(list)
+                        if let Some(items) =
+                            list.pulled_for_gist(crate::runtime::utils::GIST_ELEM_CAP + 1) =>
+                    {
+                        format!("({})", gist_capped(interp, items.iter(), " ", died))
                     }
                     _ => match interp.render_gist_value(value) {
                         Ok(v) => v,

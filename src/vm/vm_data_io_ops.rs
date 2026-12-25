@@ -168,6 +168,12 @@ fn element_needs_method_dispatch_seen(
         // A Range element gists its endpoints: an object endpoint
         // (`0..^$real-object`) needs dispatch for it.
         ValueView::GenericRange { start, end, .. } => probe(start) || probe(end),
+        // A finite lazy list (`$supply.list`) shows what was pulled.
+        ValueView::LazyList(list) => list
+            .pulled_for_gist(crate::runtime::utils::GIST_ELEM_CAP)
+            .iter()
+            .flatten()
+            .any(&mut probe),
         _ => false,
     }
 }

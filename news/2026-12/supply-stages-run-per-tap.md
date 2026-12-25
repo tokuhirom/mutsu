@@ -8,3 +8,6 @@ where the stage allows it, as in rakudo. The block of a `supply { }` below such 
 stage also waits for the tap. (#24166)
 
 `first(..., :end)` without a match gives `Any`, as `tail` does.
+
+The list of a supply inside another list now shows its objects through their own
+`gist`: `say ((supply { emit A.new }).list, 2)` printed `((A<28>) 2)`.
