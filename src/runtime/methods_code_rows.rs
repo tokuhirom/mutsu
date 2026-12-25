@@ -4,6 +4,7 @@
 
 use super::*;
 use super::CodeOp;
+use super::assuming_surplus::{is_assumed_placeholder, open_assumed_places};
 use crate::symbol::Symbol;
 use crate::value::ValueMap;
 use super::PrecQuery;
@@ -99,7 +100,7 @@ impl Interpreter {
         Ok(Value::sub_value(crate::gc::Gc::new(data)))
     }
 
-    /// `assuming` of a `Sub`: a primed copy, or a `Failure` when the assumed
+    /// `assuming` of a `Sub`: a primed copy; it dies when the assumed
     /// arguments cannot bind.
     // Cost: O(a + p), a = assumed arguments, p = parameters.
     pub(crate) fn sub_assuming(
@@ -115,29 +116,11 @@ impl Interpreter {
             if !data.is_bare_block {
                 next.name = assumed_name(data.name);
             }
-            let make_failure =
-                |sub_data: &crate::value::SubData, expected: Value, symbol: String| {
-                    let mut ex_attrs = std::collections::HashMap::new();
-                    ex_attrs.insert("expected".to_string(), expected.clone());
-                    ex_attrs.insert("symbol".to_string(), Value::str(symbol));
-                    ex_attrs.insert(
-                        "payload".to_string(),
-                        Value::str(expected.to_string_value()),
-                    );
-                    let exception =
-                        Value::make_instance(crate::sym!("X::TypeCheck::Binding"), ex_attrs);
-                    let mut failure_attrs = std::collections::HashMap::new();
-                    failure_attrs.insert("exception".to_string(), exception);
-                    failure_attrs.insert("handled".to_string(), Value::FALSE);
-                    let failure = Value::make_instance(crate::sym!("Failure"), failure_attrs);
-                    let mut mixins = ValueMap::default();
-                    mixins.insert("Failure".to_string(), failure);
-                    Value::mixin(
-                        Value::sub_value(crate::gc::Gc::new(sub_data.clone())),
-                        mixins,
-                    )
-                };
             let mut incoming_named = std::collections::HashMap::new();
+            let mut given_positionals = 0;
+            // The places an earlier `.assuming(*, ...)` left open are filled
+            // first, in order.
+            let mut open_places = open_assumed_places(&next.assumed_positional).into_iter();
             for arg in args {
                 let pair = if let ValueView::Pair(key, boxed) = arg.view() {
                     Some((key.clone(), boxed.clone()))
@@ -151,27 +134,11 @@ impl Interpreter {
                     incoming_named.insert(key.clone(), value.clone());
                     next.assumed_named.insert(key, value);
                 } else {
-                    next.assumed_positional.push(arg);
-                }
-            }
-            if next.param_defs.is_empty() && !incoming_named.is_empty() {
-                return Some(Ok(make_failure(
-                    &next,
-                    Value::str_from("Unexpected"),
-                    String::new(),
-                )));
-            }
-            let mut known_named: std::collections::HashSet<String> =
-                std::collections::HashSet::new();
-            crate::runtime::methods_signature_candidates::collect_named_param_keys(&next.param_defs, &mut known_named);
-            let allows_extra_named = crate::runtime::methods_signature_candidates::has_named_slurpy_param(&next.param_defs);
-            for name in incoming_named.keys() {
-                if !allows_extra_named && !known_named.contains(name) {
-                    return Some(Ok(make_failure(
-                        &next,
-                        Value::str_from("Unexpected"),
-                        String::new(),
-                    )));
+                    given_positionals += usize::from(!is_assumed_placeholder(&arg));
+                    match open_places.next() {
+                        Some(place) => next.assumed_positional[place] = arg,
+                        None => next.assumed_positional.push(arg),
+                    }
                 }
             }
             for pd in next.param_defs.iter().filter(|pd| pd.named) {
@@ -179,21 +146,16 @@ impl Interpreter {
                     && let Some(constraint) = &pd.type_constraint
                     && !self.type_matches_value(constraint, value)
                 {
-                    return Some(Ok(make_failure(
-                        &next,
-                        Value::package(crate::sym!("X::TypeCheck::Assignment")),
-                        format!("${}", pd.name),
+                    return Some(Err(self.typecheck_binding_parameter_failure(
+                        &format!("${}", pd.name),
+                        constraint,
+                        value,
                     )));
                 }
             }
             // Check positional type constraints (only for $-sigil params,
             // not @- or %-sigil where the constraint applies to elements)
             {
-                let is_placeholder = |v: &Value| {
-                    matches!(v.view(), ValueView::Whatever)
-                        || matches!(v.view(), ValueView::Num(f) if f.is_infinite())
-                        || matches!(v.view(), ValueView::Rat(_, 0))
-                };
                 // Type captures (`::T $a`) are declared by one parameter and
                 // referenced by later ones as a bare `T`, which is not a real
                 // type. Rakudo defers checking such capture-constrained params at
@@ -215,7 +177,7 @@ impl Interpreter {
                         break;
                     }
                     let assumed = &next.assumed_positional[pos_idx];
-                    if is_placeholder(assumed) || assumed.is_nil() {
+                    if is_assumed_placeholder(assumed) || assumed.is_nil() {
                         continue;
                     }
                     // Skip type check for @-sigil and %-sigil params where the
@@ -237,57 +199,14 @@ impl Interpreter {
                         } else {
                             format!("${}", pd.name)
                         };
-                        return Some(Ok(make_failure(
-                            &next,
-                            Value::package(Symbol::intern(constraint)),
-                            symbol,
-                        )));
+                        return Some(Err(
+                            self.typecheck_binding_parameter_failure(&symbol, constraint, assumed)
+                        ));
                     }
                 }
-                // Check too many positionals (skip if there's a slurpy or capture param)
-                // Also skip for multi-dispatch wrapper Subs where actual arity
-                // depends on which candidate is selected at call time.
-                let is_multi_dispatch = next.env.contains_key("__mutsu_multi_dispatch_name")
-                    || next.env.contains_key("__mutsu_multi_dispatch_candidates")
-                    || next.env.contains_key("__mutsu_routine_name");
-                let has_slurpy = next.param_defs.iter().any(|pd| {
-                    pd.slurpy
-                        || pd.double_slurpy
-                        || pd.onearg
-                        || pd.sub_signature.is_some()
-                        || pd.outer_sub_signature.is_some()
-                });
-                let positional_param_count = next
-                    .param_defs
-                    .iter()
-                    .filter(|pd| !pd.named && !pd.slurpy)
-                    .count();
-                let non_placeholder_count = next
-                    .assumed_positional
-                    .iter()
-                    .filter(|v| !is_placeholder(v))
-                    .count();
-                if !is_multi_dispatch
-                    && !has_slurpy
-                    && non_placeholder_count > positional_param_count
-                {
-                    let mut ex_attrs = std::collections::HashMap::new();
-                    ex_attrs.insert(
-                        "payload".to_string(),
-                        Value::str("Too many positionals passed".to_string()),
-                    );
-                    let exception = Value::make_instance(crate::sym!("X::AdHoc"), ex_attrs);
-                    let mut failure_attrs = std::collections::HashMap::new();
-                    failure_attrs.insert("exception".to_string(), exception);
-                    failure_attrs.insert("handled".to_string(), Value::FALSE);
-                    let failure = Value::make_instance(crate::sym!("Failure"), failure_attrs);
-                    let mut mixins = ValueMap::default();
-                    mixins.insert("Failure".to_string(), failure);
-                    return Some(Ok(Value::mixin(
-                        Value::sub_value(crate::gc::Gc::new(next)),
-                        mixins,
-                    )));
-                }
+            }
+            if let Some(err) = self.assumed_surplus(data, given_positionals, &incoming_named) {
+                return Some(Err(err));
             }
             return Some(Ok(Value::sub_value(crate::gc::Gc::new(next))));
         }

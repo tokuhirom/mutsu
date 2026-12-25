@@ -47,7 +47,7 @@ nok &caps2.assuming(1, "x").can('Failure'),
 
 # A genuine (non-capture) positional type mismatch still fails the bind.
 sub typed(Int $a) {}
-ok &typed.assuming("str").can('Failure'), 'real type mismatch fails the bind';
+dies-ok { &typed.assuming("str") }, 'real type mismatch fails the bind';
 nok &typed.assuming(3).can('Failure'), 'matching positional binds fine';
 
 # Priming still calls through correctly.
