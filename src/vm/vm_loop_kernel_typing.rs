@@ -19,7 +19,7 @@ use super::vm_loop_kernel_types::{
     num_method_call, plain_decl,
 };
 use super::*;
-use crate::opcode::kernel_slot::{ObjPrograms, SlotKind};
+use crate::opcode::kernel_slot::{FreeRead, ObjPrograms, SlotKind};
 use std::collections::BTreeMap;
 
 /// What the typing pass settled.
@@ -57,6 +57,8 @@ pub(super) struct Typed {
     pub(super) named_stores: Vec<u32>,
     /// The ips of the region's scalar `GetLexFree` reads.
     pub(super) lex_free_sites: Vec<u32>,
+    /// The first `MAX_FREE_READS` free scalars the region reads, each once.
+    pub(super) free_reads: Vec<FreeRead>,
     /// The inlined calls and scalar-replaced constructions the region was
     /// typed with (ADR-22416).
     pub(super) objs: ObjPrograms,
@@ -82,6 +84,18 @@ pub(super) struct Typed {
     pub(super) param_types: Vec<&'static str>,
     /// The constant-key hash ops (ADR-9291 K4).
     pub(super) hash: super::vm_loop_kernel_nqp_hash_emit::HashTyped,
+}
+
+impl Typed {
+    /// Give the free scalar `read` a word of the run's table, if one is left.
+    // Cost: O(1) (at most `MAX_FREE_READS` compares).
+    fn note_free_read(&mut self, read: FreeRead) {
+        if !self.free_reads.contains(&read)
+            && self.free_reads.len() < super::vm_loop_kernel_free_read::MAX_FREE_READS
+        {
+            self.free_reads.push(read);
+        }
+    }
 }
 
 pub(super) struct Walk<'c> {
@@ -377,14 +391,19 @@ impl Walk<'_> {
                 }
                 // A captured variable read per iteration through its cell
                 // (`vm_kernel_upvalue`): an `Int`, or the helper declines.
-                OpCode::GetUpvalue { .. } => stack.push(K::Int),
+                OpCode::GetUpvalue { index, .. } => {
+                    self.t.note_free_read(FreeRead::Upvalue(*index));
+                    stack.push(K::Int);
+                }
                 // A routine-nested sub's free scalar, read the same way
                 // through the binding its slot holds.
                 OpCode::GetLexFree {
+                    slot,
                     kind: crate::opcode::LexFreeKind::Scalar,
                     ..
                 } => {
                     self.t.lex_free_sites.push(i as u32);
+                    self.t.note_free_read(FreeRead::LexFree(*slot));
                     stack.push(K::Int);
                 }
                 OpCode::IndexUpvalue { .. } => {
@@ -926,6 +945,7 @@ fn type_with(
             upvalue_index_reads: false,
             named_stores: Vec::new(),
             lex_free_sites: Vec::new(),
+            free_reads: Vec::new(),
             objs: objs.clone(),
             virt_lanes: BTreeMap::new(),
             virt_decls: Vec::new(),
