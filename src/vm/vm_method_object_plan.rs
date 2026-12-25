@@ -90,7 +90,8 @@ impl Interpreter {
     }
 
     /// Run an argument-less call of `method_sym` that the interpreter makes
-    /// on its own behalf (a user `Bool` asked by a truth test) through the
+    /// on its own behalf (a user `Bool` asked by a truth test, one element of a
+    /// hyper method call) through the
     /// receiver's method-call plan, as the plain call `$obj.Bool` replays it.
     /// The plan is decided exactly as for a Method-object call
     /// ([`Self::decide_method_object_plan`]): only for a name the receiver

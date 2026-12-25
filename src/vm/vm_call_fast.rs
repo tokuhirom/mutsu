@@ -478,7 +478,9 @@ impl Interpreter {
                 if is_callee_private(*k) {
                     continue;
                 }
-                self.env_mut().insert_sym(*k, v.clone());
+                // Usually the binding the caller already has: a class-body
+                // `my` put back by `leave_routine_package`.
+                self.env_mut().insert_sym_unless_same(*k, v.clone());
             }
         } else if let Some(saved_env) = saved_env {
             if saved_env.ptr_eq(self.env()) {
