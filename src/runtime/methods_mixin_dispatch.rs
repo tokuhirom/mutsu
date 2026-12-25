@@ -878,7 +878,7 @@ impl Interpreter {
                 let ranked: Vec<(Symbol, std::sync::Arc<MethodDef>)> = match self
                     .matched_deferral_candidates(bc, lookup_name, &args, target, None)
                 {
-                    Ok(ranked) => ranked,
+                    Ok((ranked, _)) => ranked,
                     Err(e) => return Some(Err(e)),
                 }
                 .into_iter()

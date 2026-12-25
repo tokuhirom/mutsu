@@ -60,8 +60,8 @@ use precedence::ternary;
 // out of the parser per ADR-0033) also calls them.
 use whatever::fat_arrow_curries;
 pub use whatever::{
-    contains_whatever, contains_xx_with_bare_whatever, is_frozen_whatever, is_whatever,
-    is_whatever_operand, operator_call_operands, prime_before_non_currying,
+    contains_whatever, contains_xx_with_bare_whatever, curries_as_operand, is_frozen_whatever,
+    is_whatever, is_whatever_operand, operator_call_operands, prime_before_non_currying,
     should_wrap_whatevercode,
 };
 

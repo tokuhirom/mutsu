@@ -726,7 +726,16 @@ pub fn code_var(input: &str) -> PResult<'_, Expr> {
     // (`&(1, 2)`, `&(;)`), not a single expression. Parsing only an expression
     // stopped at the first comma and failed at the `)`.
     if input.starts_with('(') {
-        return crate::parser::primary::container::paren_expr(input);
+        let (rest, group) = crate::parser::primary::container::paren_expr(input)?;
+        // The contextualizer finishes the closure (`&(* == 42).^name` is
+        // WhateverCode), as a second pair of parentheses does.
+        let group = match group {
+            Expr::Grouped(_) if crate::parser::expr::curries_as_operand(&group) => {
+                Expr::Grouped(Box::new(group))
+            }
+            group => group,
+        };
+        return Ok((rest, group));
     }
     // Callable block literal dereference: &{ ... }
     if input.starts_with('{') {

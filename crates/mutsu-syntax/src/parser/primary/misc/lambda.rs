@@ -908,7 +908,7 @@ fn first_element_has_toplevel_fatarrow(input: &str) -> bool {
             op: crate::token_kind::TokenKind::FatArrow,
             ..
         }
-    )
+    ) || matches!(first, Expr::MetaOp { meta, op, .. } if meta == "R" && op == "=>")
 }
 
 /// A cheap pre-scan for the expensive check above: whether a `=>` can be the

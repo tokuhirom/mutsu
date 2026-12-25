@@ -155,7 +155,7 @@ impl Interpreter {
         // is True because both are `Str` (Cro's route matcher does exactly this
         // check through `$handler.signature.ACCEPTS($cap)`).
         if let Some(literal) = &param.literal_value
-            && candidate.deref_container() != *literal
+            && candidate.deref_container() != crate::ast::Literal::from(literal.clone())
         {
             return false;
         }

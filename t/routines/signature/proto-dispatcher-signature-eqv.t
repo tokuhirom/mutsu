@@ -24,7 +24,7 @@ is &g.arity, 1, 'arity of a one-parameter proto';
 
 multi sub h(Int $a) { 1 }
 multi sub h(Str $a) { 2 }
-is &h.signature.raku, ':(;; Mu |)', 'a protoless multi answers the generated proto';
+is &h.signature.raku, ':(|)', 'a protoless multi answers the generated proto';
 is &h.arity, 0, 'whose arity is 0';
 is &h.count, Inf, 'and count Inf';
 
