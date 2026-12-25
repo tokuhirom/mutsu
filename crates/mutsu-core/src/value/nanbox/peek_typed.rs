@@ -151,12 +151,7 @@ impl NanBox {
         // SAFETY: every kind accepted above carries a Gc<ArrayData>, live for
         // the &self borrow (the `view_kind` mapping).
         let data: GcRef<'_, ArrayData> = unsafe { gc_guard(bits) };
-        // An exhausted lazy tail leaves an eager `Array` (ADR-19760).
-        let kind = if kind == ArrayKind::Lazy && data.lazy_tail_done() {
-            ArrayKind::Array
-        } else {
-            kind
-        };
+        let kind = data.held_kind(kind);
         Some((data, kind))
     }
 
