@@ -2405,7 +2405,7 @@ pub struct Compiler {
     /// While compiling a `with`/`without` condition, replace the ordinary
     /// index read with `TagElementSource` so the topicalizing `given` can write
     /// back the element without evaluating an effectful index twice.
-    with_element_source_capture: Option<(String, Vec<bool>)>,
+    with_element_source_capture: Option<(String, Vec<bool>, bool)>,
     /// The condition of the `with` whose block compiles next tagged its
     /// element, and that block's `given` is to consume the tag (or, when it
     /// binds no topic, to clear it: `topicless_with.rs`).

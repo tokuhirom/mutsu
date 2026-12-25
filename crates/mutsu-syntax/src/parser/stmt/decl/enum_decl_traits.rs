@@ -4,7 +4,7 @@
 //! why the BEFORE-the-value-list and AFTER-the-value-list spellings of
 //! `does` need genuinely different handling (#8216).
 
-use super::super::super::helpers::{skip_balanced_parens, ws, ws1};
+use super::super::super::helpers::{ws, ws1};
 use super::super::super::parse_result::{PError, PResult};
 use super::super::{ident, keyword, qualified_ident};
 use super::enum_decl::skip_balanced_brackets;
@@ -28,6 +28,7 @@ pub(super) fn parse_enum_trait_clauses<'a>(
     is_export: &mut bool,
     export_tags: &mut Vec<String>,
     roles: &mut Vec<String>,
+    custom_traits: &mut Vec<(String, Option<crate::ast::Expr>)>,
     complaint: &mut Option<Box<crate::ast::Expr>>,
     order: &mut crate::ast::parsed::TraitOrder,
 ) -> Result<&'a str, PError> {
@@ -38,8 +39,8 @@ pub(super) fn parse_enum_trait_clauses<'a>(
             let (r, trait_name) = ident(r)?;
             if trait_name == "export" {
                 *is_export = true;
-                // The rendered clauses before it: the roles read so far.
-                order.export = u8::try_from(roles.len()).unwrap_or(u8::MAX);
+                // The rendered clauses before it: those read so far.
+                order.export = u8::try_from(roles.len() + custom_traits.len()).unwrap_or(u8::MAX);
                 let (r, tags) = if has_export_tag_argument(r) {
                     parse_export_trait_tags(r)?
                 } else {
@@ -60,8 +61,9 @@ pub(super) fn parse_enum_trait_clauses<'a>(
                 rest = r;
                 continue;
             }
-            // Consume an optional parenthesized argument for other traits.
-            let r = skip_balanced_parens(r);
+            // Any other trait is a user `trait_mod:<is>` candidate.
+            let (r, argument) = super::constant_subset::user_trait_argument(r);
+            custom_traits.push((trait_name, argument));
             let (r, _) = ws(r)?;
             rest = r;
             continue;

@@ -166,6 +166,7 @@ fn plain_block(decl: &Stmt, cc: &CompiledCode, arity: usize) -> bool {
         && params.len() == arity
         && shape.params as usize == arity
         && shape.lexical_calls.is_empty()
+        && shape.named_captures.is_empty()
         && shape.bare_words.is_empty()
         && shape.code_var_upvalues.is_empty()
         && shape.param_method_sites.is_empty()

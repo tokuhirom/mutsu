@@ -1053,7 +1053,16 @@ impl Interpreter {
                 }
                 Vec::new()
             } else {
-                self.register_class_decl(&storage_name, &mapped_parents, modifiers)
+                // The registration rebuilds the method table; what the traits
+                // added to it in the shell stays the type's.
+                let class_sym = Symbol::intern(&storage_name);
+                let shell_methods = if traits_ran_in_shell {
+                    self.types.registry().user_method_rows_for_owner(class_sym)
+                } else {
+                    Vec::new()
+                };
+                let deferred = self
+                    .register_class_decl(&storage_name, &mapped_parents, modifiers)
                     .inspect_err(|_| {
                         if declare_how_installed {
                             self.types
@@ -1062,7 +1071,13 @@ impl Interpreter {
                                 .remove(&storage_name);
                         }
                     })
-                    .map_err(|err| self.composition_error_at_compile_time(err))?
+                    .map_err(|err| self.composition_error_at_compile_time(err))?;
+                if !shell_methods.is_empty() {
+                    self.types
+                        .registry_mut()
+                        .restore_missing_methods(class_sym, shell_methods);
+                }
+                deferred
             };
             // The real declaration composes the class here, in source order. An
             // `augment` that ran earlier only saw its hoisted shell and froze the

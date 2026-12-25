@@ -16,10 +16,14 @@ impl Interpreter {
     /// scalar `name_idx`, when it is what a by-name access of the running
     /// chunk resolves to: the chunk is the frame's own body, neither declares
     /// nor rebinds the name, and no probe that runs ahead of the alias can
-    /// answer (the guards of `GetLexFree`).
+    /// answer (the guards of `GetLexFree`). For a closure body, the cell of
+    /// a captured variable it writes (`closure_capture_cell`).
     // Cost: O(v + l), v = the sub's free variables, l = names of the running
     // `for` parameters; O(1) outside a routine-nested sub.
     pub(super) fn lexsub_frame_cell(&self, code: &CompiledCode, name_idx: u32) -> Option<&Value> {
+        if let Some(cell) = self.closure_capture_cell(code, name_idx) {
+            return Some(cell);
+        }
         if self.lexicals.lexsub_call_cells.is_empty() {
             return None;
         }
