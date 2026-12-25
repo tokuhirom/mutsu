@@ -215,9 +215,5 @@ pub fn bind_origin_code_var_upvalues(target: &mut CompiledCode, origin: &Compile
             _ => None,
         })
         .collect();
-    for (pos, i) in rewrites {
-        if let crate::opcode::OpCode::CallOnCodeVar { upvalue, .. } = &mut target.ops[pos] {
-            *upvalue = Some(i);
-        }
-    }
+    target.bind_code_var_calls(&rewrites);
 }

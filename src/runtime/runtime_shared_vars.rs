@@ -574,34 +574,6 @@ impl Interpreter {
         }
     }
 
-    /// Sync shared vars for a narrow set of captured lexical names.
-    /// This is used by hot paths (e.g. Lock::Async.protect) to avoid scanning
-    /// large closure environments on every invocation.
-    pub(crate) fn sync_shared_vars_for_names<'a, I>(&mut self, names: I)
-    where
-        I: IntoIterator<Item = &'a str>,
-    {
-        if !self.threads.shared_vars_active {
-            return;
-        }
-        let entries: Vec<(String, Value)> = names
-            .into_iter()
-            // A sigilless binding (`\x`) is bound once and never assigned, so
-            // no thread can have updated it: the store's entry is only ever a
-            // snapshot of whichever frame last bound that bare name (#14867).
-            .filter(|n| !n.starts_with(crate::term_names::TERM_PREFIX))
-            .filter_map(|n| self.threads.shared_vars.get(n).map(|v| (n.to_string(), v)))
-            .collect();
-        for (name, val) in entries {
-            if matches!(val.view(), ValueView::Array(..) | ValueView::Hash(..)) {
-                self.env.remove(&name);
-            } else {
-                self.env.insert(name, val);
-            }
-        }
-    }
-
-
     pub(crate) fn reset_atomic_var_key(&mut self, name: &str) {
         // No atomic variable has ever been registered under this name, so no
         // `__mutsu_atomic_name::<name>` key can exist: skip the `format!`, the

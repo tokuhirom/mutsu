@@ -31,21 +31,53 @@ fn is_async(attributes: &AttrMap) -> bool {
         .is_some_and(|v| matches!(v.view(), ValueView::Bool(true)))
 }
 
+/// The lock of a receiver whose class is exactly `Lock` or `Lock::Async`.
+/// Whether user code comes before its built-in methods is asked separately
+/// (`native_lever_a_user_override_sym`).
+// Cost: O(1), one hash lookup.
+pub(crate) fn plain_lock(target: &Value) -> Option<std::sync::Arc<LockRuntime>> {
+    let ValueView::Instance {
+        class_name,
+        attributes,
+        ..
+    } = target.view()
+    else {
+        return None;
+    };
+    if class_name != crate::sym!("Lock") && class_name != crate::sym!("Lock::Async") {
+        return None;
+    }
+    lock_of(&attributes.to_map(), "protect")
+        .ok()
+        .map(|(_, lock)| lock)
+}
+
+/// A critical section being run: dropping it leaves the section and gives the
+/// lock back to the next waiter.
+struct HeldLock<'a> {
+    interp: &'a mut Interpreter,
+    lock: &'a LockRuntime,
+    me: std::thread::ThreadId,
+}
+
+impl Drop for HeldLock<'_> {
+    // Cost: O(1).
+    fn drop(&mut self) {
+        self.interp.threads.leave_critical_section();
+        let _ = release_lock(self.lock, self.me);
+    }
+}
+
 impl Interpreter {
-    /// `Lock.protect(&code)`: run `code` holding the lock, through `run`.
-    ///
-    /// The one body of both paths of the `protect` row (ADR-21132 D1): the
-    /// frame path passes a `run` that executes a block literal of the calling
-    /// frame inline, the fallback one that calls the block as the closure it
-    /// is. Rakudo's `protect` is a multi on a defined invocant taking one
-    /// `&code`, so a type object invocant or any other argument list is
-    /// `X::Multi::NoMatch` (roast .../multi-no-match.t), from either path.
+    /// `Lock.protect(&code)`: call `code` holding the lock. Rakudo's `protect`
+    /// is a multi on a defined invocant taking one `&code`, so a type object
+    /// invocant or any other argument list is `X::Multi::NoMatch` (roast
+    /// .../multi-no-match.t).
     // Cost: O(1) plus the wait for the lock and the block's own cost.
-    pub(crate) fn lock_protect_with(
+    pub(crate) fn lock_protect(
         &mut self,
         target: &Value,
         args: &[Value],
-        run: impl FnOnce(&mut Self, &Value) -> Result<Value, RuntimeError>,
     ) -> Result<Value, RuntimeError> {
         let ValueView::Instance { attributes, .. } = target.view() else {
             return Err(crate::runtime::methods_signature_errors::builtin_method_no_match(
@@ -59,19 +91,35 @@ impl Interpreter {
             ));
         }
         let (_, lock) = lock_of(&attributes.to_map(), "protect")?;
+        self.with_lock_held(&lock, |interp| {
+            interp.call_sub_value_container(args[0].clone(), Vec::new())
+        })
+    }
+
+    /// Run `body` holding `lock`: the critical section of both a `.protect`
+    /// call and a `ProtectRegion` (ADR-15530 D4). The lock is given back on
+    /// every way out of `body`, a Rust panic included.
+    // Cost: O(1) plus the wait for the lock and `body`'s own cost.
+    pub(crate) fn with_lock_held<T>(
+        &mut self,
+        lock: &LockRuntime,
+        body: impl FnOnce(&mut Self) -> Result<T, RuntimeError>,
+    ) -> Result<T, RuntimeError> {
         let me = current_thread_id();
-        acquire_lock(&lock, me)?;
+        acquire_lock(lock, me)?;
+        let held = HeldLock {
+            interp: self,
+            lock,
+            me,
+        };
         // Entering the critical section: pull the latest value of any
         // shared scalar a previous holder committed inside its own
         // critical section (mirrors Semaphore.acquire).
-        self.enter_critical_section();
+        held.interp.enter_critical_section();
         // A `take` in the block that reaches a lazy pull's limit lets the block
         // finish, as one in a routine does: a pull that suspended in the middle
         // of it would have to leave the critical section half done (#23764).
-        let result = self.run_take_deferring_op(|interp| run(interp, &args[0]));
-        self.threads.leave_critical_section();
-        let _ = release_lock(&lock, me);
-        result
+        held.interp.run_take_deferring_op(body)
     }
 
     /// `Lock.lock`: take the lock; `Lock::Async.lock` answers a `Promise`
@@ -222,7 +270,7 @@ impl Interpreter {
                 }
             }
             if let Some(test) = maybe_test.clone()
-                && self.call_protect_block(&test)?.truthy()
+                && self.call_sub_value(test.clone(), Vec::new())?.truthy()
             {
                 return Ok(Value::NIL);
             }
@@ -272,7 +320,7 @@ impl Interpreter {
                 drop(state);
 
                 let predicate_ok = if let Some(test) = maybe_test.clone() {
-                    let value = self.call_protect_block(&test)?;
+                    let value = self.call_sub_value(test.clone(), Vec::new())?;
                     value.truthy()
                 } else {
                     true

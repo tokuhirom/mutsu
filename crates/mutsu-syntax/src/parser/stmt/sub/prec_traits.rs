@@ -8,6 +8,14 @@ use crate::parser::parse_result::PError;
 
 const REASON: &str = "can only be applied to operators";
 
+/// Whether the routine name `name` is an operator's. The symbol may hold a `:`
+/// (`infix:<::>`, `postfix:<:x>`), which `routine_category` does not count.
+// Cost: O(|name|).
+fn names_an_operator(name: &str) -> bool {
+    crate::op_prec::split_op_name(name).is_some()
+        || !crate::op_prec::routine_category(name).is_empty()
+}
+
 /// Raise `X::Comp::Trait::Invalid` when `traits` give a precedence or an
 /// associativity to something other than an operator sub. `declaring` is the
 /// declarator (`"sub"`, `"method"`, `"regex"`), `name` the routine's name, empty
@@ -27,7 +35,7 @@ pub(in crate::parser) fn refuse_on_non_operator(
         matches!(t, RoutineTrait::Is { name, .. }
             if matches!(name.as_str(), "tighter" | "looser" | "equiv" | "assoc"))
     });
-    if !written || (declaring == "sub" && !crate::op_prec::routine_category(name).is_empty()) {
+    if !written || (declaring == "sub" && names_an_operator(name)) {
         return Ok(());
     }
     let mut on = declaring.to_string();
