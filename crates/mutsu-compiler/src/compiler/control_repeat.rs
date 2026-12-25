@@ -74,6 +74,7 @@ impl Compiler {
             self.compile_scope_restored_loop_body(&loop_body, body, false);
         }
         self.code.patch_repeat_cond_end(loop_idx);
+        self.scope_once_sites(loop_idx);
         // Compile condition (or push True if none)
         if let Some(cond_expr) = cond {
             if binds_cond_placeholder || binds_args || condition_param.is_some() {

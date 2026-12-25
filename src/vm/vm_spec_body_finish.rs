@@ -108,6 +108,7 @@ pub(super) fn ops_have_calls(ops: &[SOp]) -> bool {
             SOp::Call { .. }
                 | SOp::CallValue { .. }
                 | SOp::CallSub { .. }
+                | SOp::CallImport { .. }
                 | SOp::CallAttrCode { .. }
                 | SOp::Try(_)
                 | SOp::Fatalize { .. }
@@ -131,6 +132,7 @@ pub(super) fn ops_ask_names(ops: &[SOp]) -> bool {
         matches!(
             s,
             SOp::CallSub { .. }
+                | SOp::CallImport { .. }
                 | SOp::CallPure { .. }
                 | SOp::MapDecl { .. }
                 | SOp::ValueArg(_)

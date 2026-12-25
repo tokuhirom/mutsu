@@ -21,7 +21,9 @@
 //!    - a `#=` documents the declaration that started last before it among
 //!      those whose extent (or the whitespace after it) it lies in, so in
 //!      `class C {\n#= doc\n has $.a; #= attr\n}` the first comment is
-//!      `C`'s and the second `$!a`'s.
+//!      `C`'s and the second `$!a`'s. An enum or a subset is declared at its
+//!      end: a `#=` in its text is not its own, and a `#|` there is, unless
+//!      another declaration starts after it in that text.
 //!
 //!    Variables are declarations too: they take their comments (so no later
 //!    declaration does), though nothing reads a variable's documentation yet.

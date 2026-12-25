@@ -1615,6 +1615,7 @@ impl Compiler {
             }
             // `$x.&{ ... }` calls the block with `$x`, as `$x.&f` calls `&f`:
             // its topic is `$x`'s own container.
+            // `$x.&({ ... })` is the same call: `&(...)` is an item contextualizer.
             Expr::DynamicMethodCall {
                 target,
                 name_expr,
@@ -1622,7 +1623,13 @@ impl Compiler {
                 modifier: None,
                 quoted: false,
             } if matches!(
-                name_expr.peel_parens(),
+                match name_expr.peel_parens() {
+                    Expr::Contextualizer {
+                        kind: crate::ast::ContextKind::Item,
+                        inner,
+                    } => inner.peel_parens(),
+                    plain => plain,
+                },
                 Expr::AnonSub { .. } | Expr::AnonSubParams { .. } | Expr::Lambda { .. }
             ) =>
             {
@@ -1877,6 +1884,12 @@ impl Compiler {
                     op,
                     expr: expr.clone(),
                 });
+            }
+            Expr::Reduction { op, expr }
+                if let Some(declared) =
+                    crate::rakuast::function_meta::declared_around_reduction(op, expr) =>
+            {
+                self.compile_expr(&declared);
             }
             Expr::Reduction { op, expr } if self.reduction_without_nameds(op, expr) => {}
             Expr::Reduction { op, expr } => {

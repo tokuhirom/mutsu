@@ -1716,7 +1716,7 @@ impl Interpreter {
             // Failure, which is a Nil subclass) — NOT arbitrary undefined
             // values. Needed so `multi method m(Nil)` out-narrows a coercion
             // candidate like `m(Str() $s)` for a literal Nil argument.
-            return matches!(value.view(), ValueView::Nil)
+            return value.is_nil_object()
                 || crate::value::failure_class::is_failure_value(value)
                 || matches!(value.view(), ValueView::Package(name) if name == crate::sym!("Nil"));
         }
