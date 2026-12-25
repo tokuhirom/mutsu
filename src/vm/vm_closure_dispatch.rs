@@ -164,16 +164,16 @@ impl Interpreter {
         args.iter().position(|arg| {
             arg.is_any_pair_value()
                 && matches!(arg.view(), ValueView::Pair(key, value)
-                    if value.is_junction_value()
-                        && data.param_defs.iter().any(|pd| {
-                            pd.named
-                                && !pd.slurpy
-                                && !pd.double_slurpy
-                                && crate::value::signature::collect_named_names(pd, &pd.name, false)
-                                    .iter()
-                                    .any(|name| name == key)
-                                && self.closure_param_threads_junction(pd, is_pointy_block)
-                        }))
+                if value.is_junction_value()
+                    && data.param_defs.iter().any(|pd| {
+                        pd.named
+                            && !pd.slurpy
+                            && !pd.double_slurpy
+                            && crate::value::signature::collect_named_names(pd, &pd.name, false)
+                                .iter()
+                                .any(|name| name == key)
+                            && self.closure_param_threads_junction(pd, is_pointy_block)
+                    }))
         })
     }
 
@@ -440,7 +440,8 @@ impl Interpreter {
         // auto-threading when the param has no type constraint.
         if let Some(junction_idx) =
             self.find_junction_autothread_arg_with_pointy(data, &args, cc.is_pointy_block)
-            && let Some((kind, values, named)) = Self::extract_junction_from_arg(&args[junction_idx])
+            && let Some((kind, values, named)) =
+                Self::extract_junction_from_arg(&args[junction_idx])
         {
             let mut results = Vec::with_capacity(values.len());
             for eigenvalue in values.iter() {
@@ -482,7 +483,10 @@ impl Interpreter {
                 && cc.locals.iter().any(|name| name == "self")
                 && crate::qualified::is_global_package(data.package)
                 && let Some(invocant) = invocant
-                && !matches!(invocant.view(), ValueView::Instance { .. } | ValueView::Mixin(..))
+                && !matches!(
+                    invocant.view(),
+                    ValueView::Instance { .. } | ValueView::Mixin(..)
+                )
             {
                 return Err(RuntimeError::new(format!(
                     "Cannot look up attributes in a {} type object. Did you forget a '.new'?",

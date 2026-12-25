@@ -4293,7 +4293,8 @@ impl Compiler {
                     } else {
                         name_idx
                     };
-                    self.code.emit(OpCode::RegisterPackageStub { name_idx: stub_idx });
+                    self.code
+                        .emit(OpCode::RegisterPackageStub { name_idx: stub_idx });
                 } else {
                     // A `my package` is stored under its declaration's own name
                     // (`Name\0<decl_id>`), as a `my class` is: two declarations of
