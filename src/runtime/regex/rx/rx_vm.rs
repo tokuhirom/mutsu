@@ -20,6 +20,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use super::super::regex_atom_leaf::VarInterpTarget;
+use super::super::regex_grammar_cursor::RuleSelf;
 use super::super::regex_helpers::{strip_marks_keep_exact_or_all, strip_marks_pattern};
 use super::super::regex_match_delta::group_merge_delta;
 use super::super::regex_zero_width_iter::zero_width_iter_counts;
@@ -269,13 +270,28 @@ impl Interpreter {
                 pos = entry;
             }};
         }
+        // The `self` the code of the op about to run sees: the start rule's
+        // built invocant in the run's own pattern, else a cursor where the
+        // rule was entered.
+        macro_rules! publish_rule_self {
+            () => {
+                self.regex_state
+                    .publish_rule_self(match if FRAMES { frame } else { None } {
+                        Some(f) => RuleSelf::EnteredAt(frames[f as usize].entry_pos),
+                        None => match &root_invocant {
+                            Some(invocant) => RuleSelf::Start(invocant.clone()),
+                            None => RuleSelf::EnteredAt(start),
+                        },
+                    })
+            };
+        }
         // A proto candidate's own `:my $*x` window (#20742), installed once the
         // call's ranking choice point is pushed, so rewinding to that choice
         // point uninstalls it before the next candidate installs its own.
         macro_rules! cand_window {
-            ($site:expr, $cands:expr, $idx:expr) => {{
+            ($site:expr, $cands:expr, $idx:expr, $entry:expr) => {{
                 let sym = $cands[$idx].3.as_deref();
-                match self.rx_candidate_window($site, sym) {
+                match self.rx_candidate_window($site, sym, (chars, $entry, pkg)) {
                     Some(w) => {
                         let k = self.rx_window_adopt(&mut scopes, w);
                         reg_trail.push((UNDO_ENTER, k));
@@ -434,7 +450,9 @@ impl Interpreter {
                                 code,
                                 list,
                                 as_regex,
-                            } => self.with_code_interp_self(code, chars, pos, pkg, |interp| {
+                            } => {
+                                publish_rule_self!();
+                                self.with_rule_self(code, chars, pos, pkg, |interp| {
                                 interp.regex_code_interp_parsed(
                                     code,
                                     *list,
@@ -446,7 +464,8 @@ impl Interpreter {
                                         frame.and_then(|f| frames[f as usize].owner_pkg),
                                     ),
                                 )
-                            }),
+                            })
+                            }
                             RegexAtom::ClosureInterpolation { code, body } => self
                                 .with_regex_rule_package_context(
                                     frame.and_then(|f| frames[f as usize].owner_pkg),
@@ -642,6 +661,9 @@ impl Interpreter {
                         } else {
                             None
                         };
+                        if !name.spec().arg_exprs.is_empty() {
+                            publish_rule_self!();
+                        }
                         match self.rx_call_resolve(name, site, pkg, levels.top().caps(), chars, pos) {
                             None => false,
                             Some(ResolvedCall {
@@ -765,7 +787,7 @@ impl Interpreter {
                                                     )));
                                                 }
                                                 let (parsed, sub_pkg, owner_pkg, _) = &cands[first];
-                                                let cand_window = cand_window!(name, cands, first);
+                                                let cand_window = cand_window!(name, cands, first, pos);
                                                 let Some(callee) = program_for(parsed) else {
                                                     debug_assert!(
                                                         false,
@@ -1057,8 +1079,7 @@ impl Interpreter {
                     | RxOp::ConjTail { .. }) => {
                         pc += 1;
                         if let RxOp::Code(_) = op {
-                            match if FRAMES { frame } else { None } {
-                                Some(fi) => {
+                            if let Some(fi) = if FRAMES { frame } else { None } {
                                     // The rule this frame runs, for the
                                     // scope its code closes over (#13915).
                                     let f = &frames[fi as usize];
@@ -1073,13 +1094,10 @@ impl Interpreter {
                                         self.regex_state.code_atom_rule =
                                             Some(name.spec().lookup_sym);
                                     }
-                                    self.regex_state.publish_rx_code_invocant(None)
-                                }
-                                None if root_invocant.is_some() => {
-                                    self.regex_state.publish_rx_code_invocant(root_invocant.clone())
-                                }
-                                None => {}
                             }
+                        }
+                        if matches!(op, RxOp::Code(_) | RxOp::VarDecl(_)) {
+                            publish_rule_self!();
                         }
                         match self.rx_capture_op(
                             program,
@@ -1420,7 +1438,7 @@ impl Interpreter {
                                 let site_atom = &cur.get().atoms[atom as usize];
                                 let cand_window = match (called.as_deref(), site_atom) {
                                     (Some(called), _) | (None, RegexAtom::Named(called)) => {
-                                        cand_window!(called, cands, idx)
+                                        cand_window!(called, cands, idx, entry)
                                     }
                                     _ => None,
                                 };
@@ -1456,7 +1474,7 @@ impl Interpreter {
                             let site_atom = &cur.get().atoms[atom as usize];
                             let cand_window = match (called.as_deref(), site_atom) {
                                 (Some(called), _) | (None, RegexAtom::Named(called)) => {
-                                    cand_window!(called, cands, idx)
+                                    cand_window!(called, cands, idx, entry)
                                 }
                                 _ => None,
                             };
