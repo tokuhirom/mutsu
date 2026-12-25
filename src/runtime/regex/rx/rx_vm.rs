@@ -1078,22 +1078,19 @@ impl Interpreter {
                     | RxOp::BareTilde
                     | RxOp::ConjTail { .. }) => {
                         pc += 1;
-                        if let RxOp::Code(_) = op {
-                            if let Some(fi) = if FRAMES { frame } else { None } {
-                                    // The rule this frame runs, for the
-                                    // scope its code closes over (#13915).
-                                    let f = &frames[fi as usize];
-                                    let caller: &RxProgram = match f.parent {
-                                        Some(p) => &frames[p as usize].program,
-                                        None => root,
-                                    };
-                                    if let RegexAtom::Named(site_name) =
-                                        &caller.atoms[f.site as usize]
-                                    {
-                                        let name = f.called.as_deref().unwrap_or(site_name);
-                                        self.regex_state.code_atom_rule =
-                                            Some(name.spec().lookup_sym);
-                                    }
+                        if let RxOp::Code(_) = op
+                            && let Some(fi) = if FRAMES { frame } else { None }
+                        {
+                            // The rule this frame runs, for the scope its code
+                            // closes over (#13915).
+                            let f = &frames[fi as usize];
+                            let caller: &RxProgram = match f.parent {
+                                Some(p) => &frames[p as usize].program,
+                                None => root,
+                            };
+                            if let RegexAtom::Named(site_name) = &caller.atoms[f.site as usize] {
+                                let name = f.called.as_deref().unwrap_or(site_name);
+                                self.regex_state.code_atom_rule = Some(name.spec().lookup_sym);
                             }
                         }
                         if matches!(op, RxOp::Code(_) | RxOp::VarDecl(_)) {
