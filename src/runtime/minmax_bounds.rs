@@ -88,6 +88,7 @@ fn widen(
         }
     };
     let Some(range) = range else {
+        crate::runtime::Interpreter::unhandled_failure_error(value)?;
         if is_undefined_operand(value) {
             return Ok(());
         }
@@ -150,16 +151,12 @@ pub(crate) fn minmax_by<'a>(
     values: impl Iterator<Item = &'a Value>,
     by: &mut Order<'_>,
 ) -> Result<Value, RuntimeError> {
-    let values: Vec<&Value> = values.collect();
-    for value in &values {
-        crate::runtime::Interpreter::unhandled_failure_error(value)?;
-    }
     let Bounds {
         lo,
         hi,
         excludes_lo,
         excludes_hi,
-    } = bounds_of(values.into_iter(), by)?.unwrap_or_else(no_bounds);
+    } = bounds_of(values, by)?.unwrap_or_else(no_bounds);
     // A Hash or a Set is an endpoint as it is, unless it stands above a number.
     let is_whole = |v: &Value| v.is_quanthash() || matches!(v.view(), ValueView::Hash(_));
     if is_whole(&lo) || (is_whole(&hi) && !lo.is_numeric()) {
