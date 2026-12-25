@@ -5,9 +5,6 @@
 
 use crate::value::LiteralValueExt;
 use super::registration_role_arguments::same_role_arguments;
-use super::methods_classhow_lookup::make_invocant_param;
-use crate::method_signature_shared::effective_method_param_defs;
-use crate::value::signature::{param_defs_to_sig_info, signature_gist};
 use super::*;
 
 impl Interpreter {
@@ -509,17 +506,21 @@ impl Interpreter {
         };
         for cn in mro {
             let is_ancestor = cn.as_str() != receiver_class_name;
-            // No user-code re-entry in this loop body (pure signature-string
-            // building), so a let-bound guard is safe.
             let registry = self.types.registry();
             let Some(overloads) = registry.user_method_overloads(cn.as_str(), method_name) else {
                 continue;
             };
+            // Rendering looks subsets up in the same registry.
+            drop(registry);
             for def in &overloads {
                 if def.is_private || (def.is_my && is_ancestor) {
                     continue;
                 }
-                sigs.push(format_method_def_signature(def, receiver_class_name));
+                sigs.push(format_method_def_signature(
+                    def,
+                    receiver_class_name,
+                    Some(self),
+                ));
             }
         }
         sigs
@@ -607,14 +608,28 @@ pub(super) fn role_base_name(name: &str) -> &str {
 pub(crate) fn format_method_def_signature(
     def: &MethodDef,
     receiver_class_name: &str,
+    interp: Option<&Interpreter>,
 ) -> String {
-    let mut params = Vec::with_capacity(def.param_defs.len() + 2);
-    if !def.param_defs.iter().any(|pd| pd.is_invocant) {
-        params.push(make_invocant_param(receiver_class_name));
+    use crate::value::signature::{SigHome, param_defs_to_sig_info, signature_gist};
+    let mut defs = def.param_defs.to_vec();
+    match defs.iter_mut().find(|pd| pd.is_invocant) {
+        Some(invocant) if invocant.is_implicit_invocant() && invocant.type_constraint.is_none() => {
+            invocant.type_constraint = Some(receiver_class_name.to_string());
+        }
+        Some(_) => {}
+        None => defs.insert(
+            0,
+            crate::runtime::methods_classhow_lookup::make_invocant_param(receiver_class_name),
+        ),
     }
-    params.extend(def.param_defs.iter().cloned());
-    let params = effective_method_param_defs(&params, false);
-    signature_gist(&param_defs_to_sig_info(&params, def.return_type.clone()))
+    if !defs.iter().any(|pd| {
+        pd.slurpy
+            && (pd.name.starts_with('%') || crate::value::signature::is_capture_param(pd))
+    }) {
+        defs.push(crate::runtime::methods_classhow_lookup::implicit_named_slurpy_param());
+    }
+    let info = param_defs_to_sig_info(&defs, def.return_type.clone(), SigHome::Routine);
+    signature_gist(&info, interp.map(|i| i as _))
 }
 
 impl crate::runtime::type_state::TypeState {

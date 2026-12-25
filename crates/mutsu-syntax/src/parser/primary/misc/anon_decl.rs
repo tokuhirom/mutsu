@@ -109,6 +109,7 @@ pub fn anon_class_expr_scoped(input: &str, is_lexical: bool) -> PResult<'_, Expr
     let (rest, mut body) = crate::parser::stmt::package_body_block(rest)?;
     let spans = crate::parser::stmt::sub::package_spans(name_span, brace, rest, &body);
     crate::rakuast::nested_methods::hoist(&mut body);
+    crate::parser::stmt::class::reject_compound_type_defaults(&name, &body)?;
     let AnonClassClauses {
         mut parents,
         does_roles,
@@ -327,6 +328,7 @@ pub fn anon_grammar_expr(input: &str) -> PResult<'_, Expr> {
     let (rest, mut body) = crate::parser::stmt::package_body_block(rest)?;
     let spans = crate::parser::stmt::sub::package_spans(SrcSpan::NONE, brace, rest, &body);
     crate::rakuast::nested_methods::hoist(&mut body);
+    crate::parser::stmt::class::reject_compound_type_defaults(&name, &body)?;
     let AnonClassClauses {
         parents: clause_parents,
         does_roles,

@@ -77,6 +77,15 @@ pub fn head_name(head: &Stmt) -> Option<&str> {
                 _ => None,
             }
         }
+        // `my $x += 1 or 2`, as written and as lowered.
+        Stmt::Ast(node)
+            if let super::parsed::ParsedStmt::DeclCompound { decl, .. } = node.as_ref() =>
+        {
+            super::decl_compound_assign::declared_name(decl)
+        }
+        Stmt::DeclCompoundGroup(_) => {
+            super::decl_compound_assign::declared_name(super::decl_compound_assign::declared(head)?)
+        }
         Stmt::Expr(Expr::CompoundAssign { target, .. }) => variable_name(target),
         // The same compound assignment as a `.AST` parse keeps it.
         Stmt::Expr(Expr::Ast(node)) => match node.as_ref() {

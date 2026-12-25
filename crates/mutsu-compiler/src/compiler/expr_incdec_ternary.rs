@@ -161,7 +161,13 @@ impl Compiler {
                     [Stmt::VarDecl { name, .. }] if scalar(name) => Some(Expr::Var(name.clone())),
                     _ => None,
                 },
-                _ => None,
+                // `(my $x += 1)++`
+                stmt => match crate::ast::decl_compound_assign::declared(stmt) {
+                    Some(Stmt::VarDecl { name, .. }) if scalar(name) => {
+                        Some(Expr::Var(name.clone()))
+                    }
+                    _ => None,
+                },
             },
             _ => None,
         }

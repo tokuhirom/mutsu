@@ -898,6 +898,12 @@ impl Compiler {
                             .or_else(|| {
                                 c.scalar_decl_container_name(alias_elem).map(str::to_string)
                             })
+                            // `($n = 3, 1)`: an assignment is its target too.
+                            .or_else(|| {
+                                Self::assigned_scalar_name(alias_elem)
+                                    .filter(|_| !c.leaves_native_value(alias_elem))
+                                    .map(str::to_string)
+                            })
                             && !c.suppress_list_var_alias
                         {
                             c.emit_wrap_var_ref(&name);

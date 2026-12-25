@@ -210,7 +210,7 @@ static PROPERTY_NAMES: &[&str] = &[
 /// (`White_Space`, `white_space`, `WhiteSpace` and `whitespace`, but neither
 /// `WHITE_SPACE` nor `White_space`).
 // Cost: O(m), m = chars of `input`.
-pub(crate) fn name_matches(input: &str, name: &str) -> bool {
+pub fn name_matches(input: &str, name: &str) -> bool {
     fn same(input: &str, name: impl Iterator<Item = u8> + Clone) -> bool {
         input.bytes().eq(name.clone()) || input.bytes().eq(name.map(|b| b.to_ascii_lowercase()))
     }

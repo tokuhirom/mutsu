@@ -5235,14 +5235,8 @@ fn parameter_where_binding_error(
 }
 
 fn signature_constraint_for_error(param_defs: &[ParamDef]) -> String {
-    let mut defs = param_defs.to_vec();
-    for pd in &mut defs {
-        if pd.is_type_only() {
-            pd.name = crate::ast::ANON_SCALAR_PARAM.to_string();
-            pd.target = crate::ast::ParamTarget::Anonymous('$');
-        }
-    }
-    crate::runtime::Interpreter::build_signature_code(&defs)
+    use crate::value::signature::{SigHome, param_defs_to_sig_info, signature_raku};
+    signature_raku(&param_defs_to_sig_info(param_defs, None, SigHome::Block), None)
 }
 
 fn normalize_coercion_binding_error(

@@ -109,6 +109,7 @@ impl Interpreter {
             || !matches!(
                 method,
                 "message" | "gist" | "Str" | "Stringy" | "backtrace" | "payload"
+                    | "explain" | "operation" | "gotn" | "expectedn" | "priors"
             )
         {
             return None;

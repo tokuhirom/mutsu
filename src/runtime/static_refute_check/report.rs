@@ -2,10 +2,10 @@
 //! statement's text, and the compile-time `X::TypeCheck::Argument`
 //! (`static_refute_check`, #18874).
 
-use crate::ast::{ParamDef, SrcSpan};
+use crate::ast::SrcSpan;
 use crate::value::{RuntimeError, RuntimeErrorCode, Value, ValueView};
 
-use super::{Interpreter, Rules, Site};
+use super::{Declared, Interpreter, Rules, Site};
 
 /// The byte offset of the `index`-th site's call in `source`: the k-th
 /// occurrence of its name in its statement's text, when the statement holds
@@ -71,7 +71,7 @@ fn word_occurrences(text: &str, name: &str) -> Vec<usize> {
 pub(super) fn refutation_error(
     name: &str,
     rules: Rules,
-    candidates: &[&[ParamDef]],
+    candidates: &[Declared<'_>],
     args: &[Value],
     source: &str,
     at: usize,
@@ -83,7 +83,9 @@ pub(super) fn refutation_error(
             .collect(),
         Rules::Only | Rules::Multi => candidates
             .iter()
-            .map(|params| Interpreter::build_signature_string(params, None))
+            .map(|declared| {
+                Interpreter::build_signature_string(declared.params, declared.return_type, None)
+            })
             .collect(),
     };
     let call = format!("Calling {name}({})", arg_types.join(", "));

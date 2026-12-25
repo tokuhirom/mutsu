@@ -10,13 +10,16 @@
 //! which walks the instance's owner chain (`X::AdHoc` and `CX::Warn` answer
 //! some names themselves, every other class answers as `Exception`).
 
+#[path = "exception_type_check.rs"]
+mod type_check;
+
 use super::{Handler, MethodRow, RowFlags};
 use crate::builtins::method_table::Named;
 use crate::runtime::Interpreter;
 use crate::value::{RuntimeError, Value, ValueView};
 
 macro_rules! row {
-    ($owner:literal, $name:literal, $handler:ident) => {
+    ($owner:literal, $name:literal, $handler:path) => {
         MethodRow {
             owner: $owner,
             name: $name,
@@ -46,6 +49,11 @@ pub(super) static ROWS: &[MethodRow] = &[
     row!("X::AdHoc", "payload", payload),
     row!("CX::Warn", "message", message),
     row!("X::TypeCheck::Assignment", "message", message),
+    row!("X::TypeCheck", "explain", type_check::explain),
+    row!("X::TypeCheck", "operation", type_check::operation),
+    row!("X::TypeCheck", "gotn", type_check::gotn),
+    row!("X::TypeCheck", "expectedn", type_check::expectedn),
+    row!("X::TypeCheck", "priors", type_check::priors),
 ];
 
 /// An `X::AdHoc` subclass inherits these methods, but their answer depends on
@@ -117,7 +125,12 @@ pub(crate) fn answer(target: &Value, method: &str) -> Option<Result<Value, Runti
         "X::TypeCheck::Assignment" => "X::TypeCheck::Assignment",
         _ => "",
     };
-    [own, "Exception"]
+    let parent = if type_check::is_type_check(&class) {
+        "X::TypeCheck"
+    } else {
+        ""
+    };
+    [own, parent, "Exception"]
         .into_iter()
         .filter(|owner| !owner.is_empty())
         .find_map(|owner| {

@@ -14,7 +14,7 @@ fn malformed_trait(err: PError, type_input: &str) -> PError {
     if err.exception.is_some() || err.is_fatal() || !failed_immediately {
         return err;
     }
-    PError::malformed("trait")
+    PError::malformed("trait", type_input)
 }
 
 /// The name after `is`: a Raku identifier, optionally package-qualified

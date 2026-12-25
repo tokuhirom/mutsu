@@ -248,9 +248,10 @@ fn with_feed(input: &str, stmt: Stmt) -> PResult<'_, Stmt> {
                 // `my $x = 5, 6`: the declaration, then the list that reads
                 // it. The declaration stays a statement of the scope.
                 ParsedStmt::DeclTail { head, tail } => (*head, Some(tail)),
-                // `my $x will leave {...} = 5`: so do the phasers.
-                will @ ParsedStmt::WillDecl { .. } => {
-                    let head = Stmt::Ast(Box::new(will));
+                // `my $x will leave {...} = 5`, `my $x += 5`: so does what
+                // the declaration lowers to.
+                declaration @ (ParsedStmt::WillDecl { .. } | ParsedStmt::DeclCompound { .. }) => {
+                    let head = Stmt::Ast(Box::new(declaration));
                     let read = crate::ast::decl_tail::head_name(&head)
                         .map(super::word_logical_split::seed_read_expr);
                     (head, read)

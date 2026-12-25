@@ -260,6 +260,13 @@ impl<'ast> Visit<'ast> for Survey<'ast> {
     }
 }
 
+/// The signature a judged `sub` was declared with.
+#[derive(Clone, Copy)]
+struct Declared<'ast> {
+    params: &'ast [ParamDef],
+    return_type: Option<&'ast str>,
+}
+
 impl Interpreter {
     /// The CHECK-time refutation of the unit's statically typed calls, as the
     /// compile error rakudo raises for the first one; `Ok` when none can be
@@ -318,8 +325,8 @@ impl Interpreter {
             let core: callees::Callee<'_>;
             let (rules, candidates, traited) = match survey.inner_callee(site) {
                 Some(None) => continue,
-                Some(Some(params)) => {
-                    inner = (Rules::Only, vec![params], vec![false]);
+                Some(Some(declared)) => {
+                    inner = (Rules::Only, vec![declared], vec![false]);
                     (&inner.0, &inner.1, &inner.2)
                 }
                 None => match callees.get(site.name) {
@@ -353,8 +360,11 @@ impl Interpreter {
                 Rules::Core => true,
                 Rules::Only => candidates
                     .iter()
-                    .all(|params| self.only_refutes(params, &args, &survey.type_decls)),
-                Rules::Multi => self.multi_refutes(candidates, &args, &survey.type_decls),
+                    .all(|declared| self.only_refutes(declared.params, &args, &survey.type_decls)),
+                Rules::Multi => {
+                    let params: Vec<_> = candidates.iter().map(|declared| declared.params).collect();
+                    self.multi_refutes(&params, &args, &survey.type_decls)
+                }
             };
             if !refuted {
                 continue;
@@ -373,7 +383,7 @@ impl Interpreter {
                     .iter()
                     .zip(traited)
                     .filter(|(_, traited)| **traited)
-                    .map(|(params, _)| (site.name.to_string(), params.to_vec()))
+                    .map(|(declared, _)| (site.name.to_string(), declared.params.to_vec()))
                     .collect(),
             );
         }

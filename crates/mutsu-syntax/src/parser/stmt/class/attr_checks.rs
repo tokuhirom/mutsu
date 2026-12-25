@@ -40,6 +40,60 @@ pub fn null_regex_error() -> PError {
     PError::fatal_with_exception(msg, Box::new(ex))
 }
 
+/// Refuse `has @.l is List = 1, 2`: rakudo has no default for an attribute
+/// whose container type a trait names (`X::Comp::NYI`). A name that is no known
+/// type is left to the class registration, which reports or runs the trait.
+// Cost: O(b), b = statements of `body`.
+pub fn reject_compound_type_defaults(class: &str, body: &[Stmt]) -> Result<(), PError> {
+    for stmt in body {
+        let Stmt::HasDecl {
+            name,
+            sigil,
+            is_type: Some(container),
+            default: Some(_),
+            default_is_trait: false,
+            default_is_seed: false,
+            is_our: false,
+            is_my: false,
+            ..
+        } = stmt
+        else {
+            continue;
+        };
+        let base = container
+            .split_once('[')
+            .map_or(container.as_str(), |(base, _)| base);
+        if !crate::known_types::is_known_type_constraint(base)
+            && !crate::parser::stmt::simple::is_user_declared_type(base)
+        {
+            continue;
+        }
+        let shown = crate::anon_names::anon_marker_display(class);
+        let class = shown.as_deref().unwrap_or(class);
+        let feature = "Defaults on compound attribute types";
+        let variable = format!("{sigil}!{name}");
+        let workaround = format!(
+            "Create/Adapt TWEAK method in class {class}, e.g:\n\n    method TWEAK() {{\n        \
+             {variable} := (initial values) unless {variable};\n    }}"
+        );
+        let msg = format!("{feature} not yet implemented. Sorry.\nWorkaround: {workaround}");
+        let mut attrs = crate::ast::compile_error::ErrAttrs::new();
+        for (key, text) in [
+            ("feature", feature.to_string()),
+            ("workaround", workaround),
+            ("message", msg.clone()),
+        ] {
+            attrs.insert(key, crate::ast::compile_error::ErrAttr::str(text));
+        }
+        let ex = crate::ast::compile_error::CompileError::make_instance(
+            Symbol::intern("X::Comp::NYI"),
+            attrs,
+        );
+        return Err(PError::fatal_with_exception(msg, Box::new(ex)));
+    }
+    Ok(())
+}
+
 pub fn expr_is_bare_ident(expr: &Expr, ident: &str) -> bool {
     matches!(expr, Expr::Var(name) | Expr::BareWord(name) if name == ident)
 }
