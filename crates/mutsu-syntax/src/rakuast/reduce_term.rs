@@ -125,7 +125,7 @@ pub(super) fn lower(names: &NameScope, node: &RakuAstNode) -> Result<Expr, Parse
     let mut routine = None;
     match base.class {
         RakuAstClass::Infix | RakuAstClass::FlipFlop => match positional_leaf(base)?.view() {
-            ItemView::Str(s) => op.push_str(&s),
+            ItemView::Str(s) => op.push_str(s),
             _ => return Err(unsupported(node)),
         },
         RakuAstClass::FunctionInfix => {
