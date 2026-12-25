@@ -120,6 +120,9 @@ impl TrirCompiler<'_> {
         };
         let from_nqp = self.nqp_sourced;
         self.coerce_store(init, kind, width.map_or("int", |w| w.2))?;
+        if bind.is_none() && tc.is_none() {
+            self.itemize_assigned(init, expr);
+        }
         let slot = self.alloc(name, kind);
         if tc == Some("str") {
             self.native_str_slots.insert(slot);
@@ -146,6 +149,16 @@ impl TrirCompiler<'_> {
             return Some(Some(kind));
         }
         Some(None)
+    }
+
+    /// The value of `source`, of kind `kind` before it was boxed, as a `$`
+    /// variable takes it by assignment: one item, whatever it lists. A bind
+    /// installs the value itself and does not come here.
+    // Cost: O(1).
+    pub(super) fn itemize_assigned(&mut self, kind: TrKind, source: &Expr) {
+        if kind == TrKind::Obj && !matches!(source, Expr::Literal(_)) {
+            self.ops.push(TrOp::ItemizeObj);
+        }
     }
 
     pub(super) fn drop_top(&mut self, kind: TrKind) {
