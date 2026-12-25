@@ -226,7 +226,15 @@ impl Interpreter {
             && i - items.len() <= MAX_LEAN_GAP
             && ops.constraint.is_none()
             && !items.is_lazy();
+        // An element handed out as a container (`{ @a[0] = $x }()`) is stored
+        // through its cell.
+        let element_cell = items
+            .items()
+            .get(i)
+            .filter(|_| ops.constraint.is_none())
+            .and_then(lean_element_cell);
         if !opens_gap
+            && element_cell.is_none()
             && !crate::vm::vm_var_assign_element_fast_shared::element_slot_takes_plain_store(
                 &items, i,
             )
@@ -239,6 +247,12 @@ impl Interpreter {
         }
         // ---- commit ----
         let val = self.lean_store_take_value(&ops);
+        if let Some(cell) = element_cell {
+            Value::store_through_cell(&cell, &val);
+            drop(guard);
+            self.stack.push(Self::itemize_value(val));
+            return true;
+        }
         let stored = Self::itemize_value_for_element_store(val.clone());
         // SAFETY: audited aliased in-place container write (see
         // `value::aliased_mut`), the same one `try_fast_array_element_assign`
@@ -617,6 +631,27 @@ pub(super) fn lean_hash_commit(
     drop(guard);
     drop(displaced);
     crate::runtime::Interpreter::itemize_value(val)
+}
+
+/// The cell of an element a plain store writes through: a writable one with
+/// no type of its own, holding a plain value. `None` once a second mutator
+/// thread exists, whose stores the general path guards per cell.
+// Cost: O(1), one cell lock.
+fn lean_element_cell(element: &Value) -> Option<crate::gc::Gc<crate::value::ContainerCell>> {
+    if !element.is_container_ref()
+        || element.container_ref_is_itemized()
+        || crate::value::container_lock::multi_mutator_threads_live()
+    {
+        return None;
+    }
+    let ValueView::ContainerRef(cell) = element.view() else {
+        return None;
+    };
+    let plain = cell.readonly_kind().is_none()
+        && crate::value::lookup_cell_constraint_unless_trivial(&cell).is_none()
+        && !crate::value::cell_descriptor_hook::is_hooked(&cell)
+        && cell.lock().ok()?.is_plain_scalar_store_slot();
+    plain.then(|| crate::gc::Gc::clone(&cell))
 }
 
 /// A value the lane stores as is: an immutable scalar (not a container, a

@@ -1,6 +1,6 @@
 use Test;
 
-plan 40;
+plan 46;
 
 # Which container a closure's element store writes, when more than one place
 # knows a variable of that name.
@@ -157,3 +157,22 @@ my %cs;
 my &count-up = -> $k { $lock.protect({ %cs{$k}++ }) };
 await (^4).map: { start { count-up('x') for ^50 } };
 is %cs<x>, 200, '... from threads';
+
+# an element that has been handed out as a container
+my @e = 1, 2;
+my &se = -> $i, $v { @e[$i] = $v };
+my $held := se(0, 5);
+se(0, 6);
+is $held, 6, 'a store through the container handed out before';
+$held = 7;
+is @e[0], 7, '... and the other way round';
+my Int $typed = 1;
+@e[1] := $typed;
+dies-ok { se(1, 'x') }, 'an element bound to a typed variable checks';
+se(1, 3);
+is $typed, 3, '... and stores';
+@e[1] := 42;
+dies-ok { se(1, 4) }, 'an element bound to a value dies';
+$_++ for @e[0];
+se(0, 'a');
+is @e[0] ~ $held, 'aa', 'a value of another type';
