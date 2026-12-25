@@ -78,6 +78,7 @@ impl Ctx {
     // Cost: O(l + b), l = length of the declared names, b = the body's
     // statements.
     pub(super) fn check_redeclared_type(&mut self, stmt: &Stmt) {
+        self.note_own_package(stmt);
         let (name, kind, lexical, stub, site) = match stmt {
             Stmt::ClassDecl {
                 name,
@@ -152,9 +153,49 @@ impl Ctx {
         if lexical {
             return in_scope;
         }
-        let types = &mut self.package_types;
-        let qualified = qualify(&types.package, name);
-        install(&mut types.installed, qualified, now) || in_scope
+        let qualified = match self.in_lexical_package(name) {
+            Some(own) => own,
+            None => qualify(&self.package_types.package, name),
+        };
+        install(&mut self.package_types.installed, qualified, now) || in_scope
+    }
+
+    /// `G::A` where a lexical package `G` is in scope: `A` is installed in that
+    /// one, which another block's `my grammar G` is not.
+    // Cost: O(d + |name|), d = lexical scope depth.
+    fn in_lexical_package(&self, name: &str) -> Option<String> {
+        let (head, _) = name.split_once("::")?;
+        let scope = self
+            .scopes
+            .iter()
+            .rev()
+            .find(|scope| scope.own_packages.contains(head))?;
+        Some(format!("\u{0}{}::{name}", scope.id))
+    }
+
+    /// Records the package `stmt` declares when it is a name of its scope only.
+    // Cost: O(l), l = length of its name.
+    fn note_own_package(&mut self, stmt: &Stmt) {
+        let name = match stmt {
+            Stmt::ClassDecl {
+                name,
+                name_expr: None,
+                is_lexical: true,
+                ..
+            }
+            | Stmt::RoleDecl {
+                name,
+                is_lexical: true,
+                ..
+            }
+            | Stmt::Package {
+                name, is_my: true, ..
+            } => name,
+            _ => return,
+        };
+        if let Some(scope) = self.scopes.iter_mut().rev().find(|s| !s.header) {
+            scope.own_packages.insert(name.to_string());
+        }
     }
 
     /// Runs `f` in the package that `stmt` declares. A `unit` one stays the
