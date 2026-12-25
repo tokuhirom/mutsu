@@ -11,7 +11,7 @@ use crate::ast::call_result;
 
 /// Whether `index` picks one element and can be kept in a slot of its own.
 // Cost: O(1).
-fn is_single_subscript(index: &Expr) -> bool {
+pub(super) fn is_single_subscript(index: &Expr) -> bool {
     !Compiler::for_index_is_slice(index.peel_parens())
         && !matches!(
             index.peel_parens(),

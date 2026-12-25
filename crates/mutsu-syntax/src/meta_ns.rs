@@ -339,7 +339,7 @@ impl MetaNs {
     pub const fn prefix(self) -> &'static str {
         match self {
             MetaNs::SigillessAlias => crate::symbol::SIGILLESS_ALIAS_KEY_PREFIX,
-            MetaNs::SigillessReadonly => "__mutsu_sigilless_readonly::",
+            MetaNs::SigillessReadonly => crate::symbol::SIGILLESS_READONLY_KEY_PREFIX,
             MetaNs::Type => crate::symbol::TYPE_META_PREFIX,
             MetaNs::State => "__mutsu_state_key::",
             MetaNs::AtomicArr => "__mutsu_atomic_arr::",
@@ -365,7 +365,7 @@ impl MetaNs {
             MetaNs::RepoFs => "__mutsu_repo_fs::",
             MetaNs::SharedDirty => "__mutsu_shared_dirty::",
             MetaNs::VarMeta => "__mutsu_var_meta::",
-            MetaNs::VarDefault => "__mutsu_var_default::",
+            MetaNs::VarDefault => crate::symbol::VAR_DEFAULT_KEY_PREFIX,
             MetaNs::VarDynamic => "__mutsu_var_dynamic::",
             MetaNs::VarComplaint => "__mutsu_var_complaint::",
             MetaNs::LexicalDynamic => "__mutsu_lexical_dynamic::",

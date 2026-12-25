@@ -360,15 +360,22 @@ impl Compiler {
         // A pointy `with X -> \v { }` has none; tagging it left the element
         // pending for the first `given`/`with` of any routine its body
         // called, which then wrote its own topic back into `X`.
+        // The element itself is the container a writable parameter is bound
+        // to, so the condition leaves that in the temp and tags nothing.
+        let bound_to_param = then_branch.iter().any(
+            |stmt| matches!(stmt, Stmt::Given { body, .. } if Self::has_writable_pointy_param(body)),
+        );
+        let saved_reference = std::mem::replace(&mut self.with_temp_holds_element, bound_to_param);
         let capture = then_branch
             .iter()
-            .any(|stmt| matches!(stmt, Stmt::Given { .. }))
+            .any(|stmt| matches!(stmt, Stmt::Given { .. }) && !bound_to_param)
             .then(|| crate::with_desugar::condition_element_source(cond))
             .flatten();
         let captured = capture.is_some();
         self.with_element_source_capture = capture;
         compile(self);
         self.with_element_source_capture = saved;
+        self.with_temp_holds_element = saved_reference;
         captured
     }
 

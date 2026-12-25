@@ -152,7 +152,7 @@ fn unicode_bidi_mirroring_glyph(ch: char) -> String {
 
 /// Emoji property.
 fn is_emoji(ch: char) -> bool {
-    super::binary_props::check_binary_property(ch, "Emoji")
+    super::binary_props::try_binary_property(ch, "Emoji") == Some(true)
 }
 
 /// Emoji_Modifier property.
@@ -163,7 +163,7 @@ fn is_emoji_modifier(ch: char) -> bool {
 
 /// Emoji_Presentation property.
 fn is_emoji_presentation(ch: char) -> bool {
-    super::binary_props::check_binary_property(ch, "Emoji_Presentation")
+    super::binary_props::try_binary_property(ch, "Emoji_Presentation") == Some(true)
 }
 
 /// Emoji_All: True if any Emoji property is true.
@@ -333,20 +333,21 @@ fn property_of_value_name(ch: char, value: &str) -> Value {
         return unicode_property_value(ch, "Bidi_Class");
     }
     match value {
-        "Any" | "Assigned" => {
-            return Value::int(i64::from(!unimatch_general_category(ch, "Cn")));
+        "Any" | "Assigned" | "any" | "assigned" => {
+            return Value::int(i64::from(!is_unassigned(ch)));
         }
-        "Decimal" | "Digit" => return unicode_property_value(ch, "Numeric_Type"),
+        "Decimal" | "Digit" | "decimal" => return unicode_property_value(ch, "Numeric_Type"),
+        "Numeric" | "numeric" => return unicode_property_value(ch, "Sentence_Break"),
         _ => {}
     }
     let gc = crate::builtins::unicode::unicode_general_category(ch);
     match property_of_value(value) {
         // A General_Category group (`L`, `Letter`, `P`, ...) is a binary
         // property: does the character's category belong to it.
-        Some(ValueOf::GcAggregate(members)) => Value::int(i64::from(members.contains(&gc))),
+        Some(ValueOf::GcAggregate(members)) => Value::int(i64::from(in_gc_group(ch, members))),
         Some(ValueOf::GeneralCategory(_)) => Value::str_from(gc),
         Some(ValueOf::Script(_)) => unicode_property_value(ch, "Script"),
-        Some(ValueOf::Block) => unicode_property_value(ch, "Block"),
+        Some(ValueOf::Block(_)) => unicode_property_value(ch, "Block"),
         None => Value::int(0),
     }
 }
@@ -416,36 +417,46 @@ pub fn unimatch(ch: char, prop_value: &str, prop_name: Option<&str>) -> bool {
             return crate::builtins::unicode::unicode_general_category(ch) == gc;
         }
         Some(ValueOf::GcAggregate(members)) => {
-            return members.contains(&crate::builtins::unicode::unicode_general_category(ch));
+            return in_gc_group(ch, members);
         }
-        Some(ValueOf::Block) | None => {}
+        Some(ValueOf::Block(i)) => {
+            let (first, last) = crate::builtins::unicode_blocks::BLOCK_RANGES[i];
+            return !is_unassigned(ch) && (first..=last).contains(&(ch as u32));
+        }
+        None => {}
     }
     if matches!(prop_value, "W" | "Na" | "F" | "H") {
         return east_asian_width_abbrev(ch) == prop_value;
     }
 
-    if let Some(b) = assigned_or_numeric(ch, prop_value) {
-        return b;
+    // 4. The rest. MoarVM leaves the unassigned codepoints out of `Any` too;
+    // `Numeric` is the value of Sentence_Break, not of Numeric_Type.
+    match prop_value {
+        "Any" | "Assigned" | "any" | "assigned" => !is_unassigned(ch),
+        "Decimal" | "decimal" => super::char_props::unicode_numeric_type(ch) == "Decimal",
+        "Digit" => super::char_props::unicode_numeric_type(ch) == "Digit",
+        _ if crate::builtins::uniprop::prop_names::name_matches(prop_value, "No_Block") => {
+            unimatch_block(ch) == "No_Block"
+        }
+        "Numeric" | "numeric" => super::text_seg::unicode_sentence_break(ch) == "Numeric",
+        _ => false,
     }
-
-    // 4. Block name (case and underscores normalized)
-    let block = unimatch_block(ch);
-    block_matches_bare(&block, prop_value) || (block == "Basic Latin" && prop_value == "ASCII")
 }
 
-/// The names `Any`, `Assigned`, `Decimal`, `Digit` and `Numeric` as a whole
-/// question about `ch`: MoarVM leaves the unassigned codepoints out of `Any`
-/// too, and the last three are the values of Numeric_Type. `None` for another
-/// name.
+/// Whether `ch` is a codepoint nobody assigned. Its General_Category is `Cn`,
+/// but so is that of a noncharacter, which is assigned to be one.
 // Cost: O(1) (a table lookup).
-fn assigned_or_numeric(ch: char, name: &str) -> Option<bool> {
-    match name {
-        "Any" | "Assigned" => Some(!unimatch_general_category(ch, "Cn")),
-        "Decimal" | "Digit" | "Numeric" => {
-            Some(super::char_props::unicode_numeric_type(ch) == name)
-        }
-        _ => None,
-    }
+fn is_unassigned(ch: char) -> bool {
+    crate::builtins::unicode::unicode_general_category(ch) == "Cn"
+        && !super::binary_props::is_assigned_noncharacter(ch)
+}
+
+/// Whether the category of `ch` is in the group `members`. The noncharacters
+/// are in `C`, though their category `Cn` is not.
+// Cost: O(1).
+fn in_gc_group(ch: char, members: &[&str]) -> bool {
+    members.contains(&crate::builtins::unicode::unicode_general_category(ch))
+        || members.contains(&"Cc") && super::binary_props::is_assigned_noncharacter(ch)
 }
 
 /// Match against a specific named property.
@@ -455,8 +466,14 @@ fn unimatch_property(ch: char, prop_value: &str, prop_name: &str) -> bool {
     if prop_name == "Block" {
         return block_matches(&unimatch_block(ch), prop_value);
     }
-    if prop_name == "General_Category" && unimatch_general_category(ch, prop_value) {
-        return true;
+    if prop_name == "General_Category" {
+        use crate::builtins::uniprop_value_names::{ValueOf, property_of_value};
+        if let Some(ValueOf::GcAggregate(members)) = property_of_value(prop_value) {
+            return in_gc_group(ch, members);
+        }
+        if unimatch_general_category(ch, prop_value) {
+            return true;
+        }
     }
     let actual = unicode_property_value(ch, prop_name).to_string_value();
     actual.eq_ignore_ascii_case(prop_value.trim())
@@ -512,10 +529,11 @@ fn unimatch_general_category(ch: char, cat: &str) -> bool {
         return gc.in_mask(GeneralCategory::CASED_LETTER);
     }
 
-    // Parent category match: a single-letter category matches any two-letter
-    // sub-category starting with that letter ("L" matches Lu, Ll, Lt, Lm, Lo).
+    // A group matches its categories ("L" matches Lu, Ll, Lt, Lm, Lo), and "C"
+    // the assigned codepoints of its own only.
     if let [letter] = cat.as_bytes() {
-        return gc.major() == *letter;
+        return gc.major() == *letter
+            && (gc != GeneralCategory::Cn || super::binary_props::is_assigned_noncharacter(ch));
     }
 
     // Exact match.
@@ -546,19 +564,11 @@ fn east_asian_width_short(value: &str) -> &'static str {
 /// `No_Block`, though `uniprop("Block")` still answers its range's block.
 // Cost: O(1) (a table lookup).
 fn unimatch_block(ch: char) -> String {
-    if unimatch_general_category(ch, "Cn") {
+    if is_unassigned(ch) {
         "No_Block".to_string()
     } else {
         super::char_props::unicode_block(ch)
     }
-}
-
-/// Whether a property-less `unimatch` value names `block`: case and
-/// underscores are ignored, but not spaces or hyphens (Rakudo matches
-/// `Basic_Latin`, not `Basic Latin` or `Basic-Latin`).
-// Cost: O(n), n = chars of the names.
-fn block_matches_bare(block: &str, target: &str) -> bool {
-    !target.contains([' ', '-']) && block_matches(block, target)
 }
 
 /// Check if a block name matches, normalizing case, underscores, spaces, and hyphens.
@@ -617,7 +627,7 @@ pub fn unimatch_for_codepoint(cp: u32, prop_value: &str, prop_name: Option<&str>
                 || super::binary_props::try_binary_property(UNASSIGNED, prop_value).unwrap_or(false)
                 || crate::builtins::unicode::unicode_script_name(UNASSIGNED)
                     .eq_ignore_ascii_case(prop_value)
-                || block_matches_bare(block, prop_value)
+                || !prop_value.contains([' ', '-']) && block_matches(block, prop_value)
         }
     })
 }

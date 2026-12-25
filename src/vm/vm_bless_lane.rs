@@ -100,7 +100,6 @@ impl Interpreter {
             || modifier_idx.is_some()
             || quoted
             || self.accessor_ref().get()
-            || crate::runtime::find_method_intercept::any_user_find_method()
         {
             return None;
         }
@@ -108,7 +107,10 @@ impl Interpreter {
         let ValueView::Package(class_sym) = self.stack[target_idx].view() else {
             return None;
         };
-        if !self.bless_lane_hit(class_sym) || self.types.method_wrapped_on(class_sym, method_sym) {
+        if !self.bless_lane_hit(class_sym)
+            || self.types.find_method_on(class_sym)
+            || self.types.method_wrapped_on(class_sym, method_sym)
+        {
             return None;
         }
         if self.stack[target_idx + 1..]

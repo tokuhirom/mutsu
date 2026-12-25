@@ -805,7 +805,7 @@ pub(super) fn is_stub_routine_body(body: &[Stmt]) -> bool {
     crate::ast::stub::is_stub_body(body)
 }
 
-fn is_stub_method_def(def: &MethodDef) -> bool {
+pub(super) fn is_stub_method_def(def: &MethodDef) -> bool {
     is_stub_routine_body(&def.body)
 }
 

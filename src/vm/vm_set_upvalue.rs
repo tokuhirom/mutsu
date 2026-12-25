@@ -52,6 +52,25 @@ impl Interpreter {
         let Some(Some(cell)) = self.upvalues.get(index as usize) else {
             return Ok(false);
         };
+        let cell = cell.clone();
+        self.store_captured_scalar_cell(code, &cell, name_idx, false)
+    }
+
+    /// The store half of [`Self::exec_set_upvalue_cell_store`], for any cell
+    /// the caller knows to be the running frame's binding of `name_idx`: a
+    /// closure's upvalue, or the cell a routine-nested sub selected at call
+    /// entry (`vm_lexsub_free_store`). Declines for the conditions listed
+    /// there. With `keep`, the stored value stays on the stack, as the value of
+    /// an assignment expression.
+    // Cost: O(1).
+    pub(super) fn store_captured_scalar_cell(
+        &mut self,
+        code: &CompiledCode,
+        cell: &Value,
+        name_idx: u32,
+        keep: bool,
+    ) -> Result<bool, RuntimeError> {
+        let sym = code.const_sym(name_idx);
         if cell.container_ref_is_itemized() {
             return Ok(false);
         }
@@ -134,6 +153,9 @@ impl Interpreter {
             self.coerce_container_cell_store(&arc, v)?
         };
         Value::store_through_cell(&arc, &v);
+        if keep {
+            self.stack.push(v);
+        }
         Ok(true)
     }
 
@@ -159,7 +181,7 @@ impl Interpreter {
         );
         debug_assert!(
             same,
-            "SetUpvalue: the by-name binding of `{name}` is not the captured cell"
+            "captured cell store: the by-name binding of `{name}` is not the captured cell"
         );
     }
 }

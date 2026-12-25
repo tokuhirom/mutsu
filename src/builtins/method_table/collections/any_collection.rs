@@ -154,7 +154,7 @@ pub(crate) fn elems(target: &Value, _args: &[Value]) -> Option<Result<Value, Run
 /// `X::Cannot::Lazy`); a `LazyList` still being produced declines, so the
 /// interpreter forces it.
 // Cost: O(1) on a scalar, a reified list/array, hash, set/bag/mix or buf (a
-// length read).
+// length read); a range costs its `.elems`.
 pub(crate) fn end(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     use crate::value::value_buf::buf_len_or_zero;
     let last = |len: usize| Some(Ok(Value::int(len as i64 - 1)));
@@ -174,6 +174,17 @@ pub(crate) fn end(target: &Value, _args: &[Value]) -> Option<Result<Value, Runti
     }
     if let Some(items) = target.as_list_items() {
         return last(items.len());
+    }
+    let range = crate::builtins::native_base::range_payload(target);
+    let range = range.as_ref().unwrap_or(target);
+    if range.is_range() {
+        return super::range::elems(range, &[]).map(|elems| {
+            elems.map(|elems| match elems.as_int() {
+                Some(elems) => Value::int(elems - 1),
+                // An endless range: `.elems`'s Failure.
+                None => elems,
+            })
+        });
     }
     match target.view() {
         ValueView::Hash(items) => last(items.len()),

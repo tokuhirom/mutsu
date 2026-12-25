@@ -2131,6 +2131,7 @@ impl Compiler {
                         if preapply_container_default {
                             self.emit_state_store_into_defaulted(slot);
                         }
+                        self.emit_state_shape_mark(name, marks.shaped || !*has_initializer);
                         // Patch the guard jump target to the StateVarInit instruction
                         let state_init_ip = self.code.ops.len();
                         self.code.ops[guard_idx] =
@@ -2143,6 +2144,7 @@ impl Compiler {
                         if preapply_container_default {
                             self.emit_state_store_into_defaulted(slot);
                         }
+                        self.emit_state_shape_mark(name, marks.shaped || !*has_initializer);
                         let key_sym = super::compile_session::state_key(
                             &self.current_package,
                             name,
@@ -3531,6 +3533,7 @@ impl Compiler {
                 // `Given`; it changes nothing about how one executes.
                 with_kind,
             } => {
+                let topic = Self::topic_variable(topic);
                 // A `with`/`without` whose body cannot observe that `$_`
                 // aliases the topic's container (`with_topic_alias.rs`) needs
                 // no source tag: the topic is read as a plain value.
@@ -3569,7 +3572,10 @@ impl Compiler {
                 // container mutations (`.push`) propagate to the element. Push
                 // the element value and tag the (container, index) source so the
                 // body's final `$_` is written back. `topic_readonly` is false.
+                let (pointy_rw, pointy_must_hold) = self.writable_pointy_param(topic, body);
+                let topic = Self::with_temp_topic(topic, pointy_rw);
                 let element_source = match topic {
+                    Expr::Index { .. } if pointy_rw && self.is_element_loop_source(topic) => None,
                     Expr::Index { .. } if !alias_unobservable => {
                         let mut path = Vec::new();
                         let root = topic.index_path(&mut path);
@@ -3688,10 +3694,7 @@ impl Compiler {
                             .or_else(|| topic_decl_scalar.clone())
                     };
                     if let Some(source_name) = source_name {
-                        let source_slot = self.local_map.get(source_name.as_str()).copied();
-                        let name_idx = self.code.add_constant(Value::str(source_name));
-                        self.code
-                            .emit(OpCode::TagContainerRef(name_idx, source_slot));
+                        self.tag_topic_source(&source_name, body, pointy_rw);
                     }
                     // The topic names its source only if it ends in a tag (the
                     // one just emitted, or an assignment topic's own).
@@ -3799,6 +3802,7 @@ impl Compiler {
                     }
                     self.emit_inlined_body_placeholder_binds(body, ArgSupply::Topic);
                 }
+                self.pointy_param_must_hold = pointy_must_hold;
                 let restore_outer_topic = body
                     .first()
                     .is_some_and(crate::ast::var_marks::restores_pointy_given_topic);
@@ -3855,6 +3859,7 @@ impl Compiler {
                         pointy_param_idx,
                         restore_outer_topic,
                         has_pointy_topic_binding,
+                        pointy_rw,
                         tagged_source,
                         topic_slot,
                     })
@@ -4302,6 +4307,9 @@ impl Compiler {
 
             // ADR-0048 Phase 2: `react {}` does not take a signature in raku.
             Stmt::React { body, .. } if self.emit_block_placeholder_die(body) => {}
+            Stmt::React { body, .. } if crate::ast::react_close::has_close(body) => {
+                self.compile_stmt(&crate::ast::react_close::expand(body));
+            }
             // --- React: event loop scope ---
             Stmt::React { body, .. } => {
                 let idx = self.code.emit(OpCode::ReactScope { body_end: 0 });

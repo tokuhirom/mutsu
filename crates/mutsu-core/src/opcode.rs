@@ -81,6 +81,8 @@ static REFLECTIVE_NAME_ACCESS_SEEN: AtomicBool = AtomicBool::new(false);
 /// local stores need the env write only when this latch is set or the chunk's
 /// own flag says it (or a closure/routine nested in it) holds the `EVAL`
 /// ([`CompiledCode::mirrors_all_params`], #14337, #15048).
+// Process flag: the reader names a variable of a caller at run time, so any frame that
+// calls anything may be the one it reads; the frame cannot tell beforehand.
 static NON_EVAL_REFLECTIVE_SEEN: AtomicBool = AtomicBool::new(false);
 
 /// Process-global latch: some compiled code reads the *immediate* caller's frame
@@ -92,12 +94,16 @@ static NON_EVAL_REFLECTIVE_SEEN: AtomicBool = AtomicBool::new(false);
 /// local store to write `env` (#14337, #15048).
 /// Deeper (`CALLER::CALLER::`) and cascading (`CALLERS::`) readers keep
 /// [`NON_EVAL_REFLECTIVE_SEEN`].
+// Process flag: as `NON_EVAL_REFLECTIVE_SEEN`: whoever this body calls, at any later
+// time, may be the reader.
 static CALLER_FRAME_READ_SEEN: AtomicBool = AtomicBool::new(false);
 
 /// Process-global latch: some compiled code calls `callframe` and names a
 /// `my` method (#21699). A TRIR frame keeps its lexicals in registers, so
 /// `callframe(N).my` cannot read them. While this is set every TRIR door
 /// declines and routines run as bytecode.
+// Process flag: `callframe(N)` counts frames at run time, so any live frame may be the
+// one whose lexicals it lists.
 static CALLFRAME_SEEN: AtomicBool = AtomicBool::new(false);
 
 /// See [`CALLFRAME_SEEN`].
@@ -1855,7 +1861,11 @@ pub enum OpCode {
     ///
     /// The compiler emits this only for that declaration; the matching topic is
     /// held in the runtime's scoped `given_pointy_topic_values` stack.
-    GetGivenPointyTopic,
+    ///
+    /// `must_hold` names a writable parameter whose topic always hands over
+    /// its container when it has one: a bare value is refused
+    /// (`X::Parameter::RW`).
+    GetGivenPointyTopic { must_hold: Option<u32> },
     /// Save the current `$_` onto the interpreter's topic save stack.
     /// Stack: `[] → []`.
     ///
@@ -3743,6 +3753,8 @@ pub enum OpCode {
         restore_outer_topic: bool,
         /// As [`Self::Given`]'s `topic_slot` (ADR-19613).
         topic_slot: Option<u32>,
+        /// As [`Self::Given`]'s `pointy_rw`.
+        pointy_rw: bool,
     },
     /// Create a lazy gather list from `stmt_pool[.0]`. `.1` indexes the
     /// analysis-only escaping closure compiled from the same body
@@ -4720,6 +4732,9 @@ pub enum OpCode {
         /// Whether the body contains a synthetic declaration that reads the
         /// active topic through [`OpCode::GetGivenPointyTopic`].
         has_pointy_topic_binding: bool,
+        /// A scalar pointy parameter that is the topic's own container (`given
+        /// $x -> $v is rw`), not a value written back at exit.
+        pointy_rw: bool,
         /// Whether the topic expression ends in a `TagContainerRef` naming
         /// the topic's source variable. Only then does this op take the
         /// container-ref register; otherwise it discards whatever an earlier
@@ -9635,6 +9650,10 @@ pub struct CompiledCode {
     /// Memo of [`Self::declares_inner_routines`]: a function of the ops
     /// alone, asked on every method call (`call_compiled_method_fast`).
     pub declares_inner_routines_memo: std::sync::OnceLock<bool>,
+    /// Memo of the chunk's plain `my` declarations as (op position, slot), in
+    /// op order: what a loop entry releases once a `DESTROY` exists
+    /// (`vm_loop_body_release`).
+    pub plain_decl_ops_memo: std::sync::OnceLock<Box<[(u32, u32)]>>,
     /// Memo of [`Self::body_name_tokens`] (`vm_role_binding_observers`).
     pub body_name_tokens: std::sync::OnceLock<Option<Box<rustc_hash::FxHashSet<Symbol>>>>,
     /// Lazily-built enum-bare env keys (`enum_bare_key`) of
@@ -10706,6 +10725,7 @@ impl CompiledCode {
             capture_hidden_set: std::sync::OnceLock::new(),
             capture_probe_keys: std::sync::OnceLock::new(),
             declares_inner_routines_memo: std::sync::OnceLock::new(),
+            plain_decl_ops_memo: std::sync::OnceLock::new(),
             body_name_tokens: std::sync::OnceLock::new(),
             free_enum_bare_keys: std::sync::OnceLock::new(),
             smartmatch_rhs_names: std::sync::OnceLock::new(),

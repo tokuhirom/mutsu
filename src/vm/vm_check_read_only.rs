@@ -129,10 +129,15 @@ impl Interpreter {
             // not has no slot to hold a rebound cell.
             let sym = code.const_sym(name_idx);
             let decision = match code.local_slots_of(sym) {
-                [] => self.free_var_nonlocal_decision(
-                    crate::vm::vm_value_helpers::const_str(code, name_idx),
-                    sym,
-                ),
+                [] => match self.lexsub_frame_cell(code, name_idx) {
+                    Some(cell) => {
+                        crate::vm::vm_check_read_only_binding::binding_chain_decision(cell.clone())
+                    }
+                    None => self.free_var_nonlocal_decision(
+                        crate::vm::vm_value_helpers::const_str(code, name_idx),
+                        sym,
+                    ),
+                },
                 [slot] => self.slot_rebind_decision(*slot),
                 _ => None,
             };
