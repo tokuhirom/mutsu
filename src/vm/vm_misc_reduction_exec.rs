@@ -47,6 +47,8 @@ impl Interpreter {
         // A Seq operand is iterated, consuming it; a gather under the
         // triangle form streams its coroutine list (ADR-11678).
         let list_value = self.stack.pop().unwrap_or(Value::NIL);
+        // `[+] |@lazy`: the elements of a lazy list that ends.
+        let list_value = self.reify_lazy_slip_tail(list_value)?;
         // A lazy-tailed Array is reduced as its lazy view (ADR-19760).
         let list_value = Self::lazy_array_view(&list_value.deref_container()).unwrap_or(list_value);
         let list_value = self.reduction_operand(list_value, base_op, scan)?;

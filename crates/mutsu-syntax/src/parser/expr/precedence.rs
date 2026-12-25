@@ -74,6 +74,7 @@ pub use assign::{
 pub use chain_cmp::{make_chain_cmp, wrap_smartmatch_rhs};
 pub use comparison::comparison_expr_mode;
 pub use custom_infix::{ListInfixOperand, parse_flipflop_infix};
+pub use errors::{at_comma_list, at_expression};
 pub use errors::{
     cannot_meta_assign_diffy_error, check_range_precedence_worry,
     conditional_precedence_too_loose_error, conditional_second_part_gobbled_error,

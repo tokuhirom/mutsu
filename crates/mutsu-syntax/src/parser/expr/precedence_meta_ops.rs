@@ -37,6 +37,7 @@ pub use meta_bracket::{
 pub(in crate::parser) use meta_bracket::{
     is_looser_than_assignment, parse_bracket_infix_op as bracket_infix_at,
 };
+pub(in crate::parser) use reverse_assoc::is_list_associative;
 pub(super) use reverse_assoc::{
     ReverseLevel, Shifted, reject_list_op_after_reversed, reversed_infix,
 };

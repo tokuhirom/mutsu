@@ -71,8 +71,27 @@ impl Interpreter {
     pub(super) fn exec_make_slip_at_op(&mut self, depth: usize) -> Result<(), RuntimeError> {
         let at = self.stack.len() - 1 - depth;
         let above = self.stack.split_off(at + 1);
-        self.exec_make_slip_op()?;
+        self.exec_make_argument_slip_op()?;
         self.stack.extend(above);
+        Ok(())
+    }
+
+    /// `MakeSlip`: the `|EXPR` of an argument list. An argument list has no
+    /// lazy tail, so a lazy list that ends gives one argument per element
+    /// (`f(|@lazy)`, #24083). One that may not end stays one lazy item, which
+    /// a slurpy parameter reads on demand.
+    // Cost: O(e), e = elements slipped, plus producing those of a lazy list.
+    pub(super) fn exec_make_argument_slip_op(&mut self) -> Result<(), RuntimeError> {
+        if let Some(operand) = self.stack.last().cloned() {
+            self.reify_ending_lazy_array(&operand.into_deref().into_descalarized())?;
+        }
+        self.exec_make_slip_op()?;
+        if self.stack.last().is_some_and(Value::is_lazy_tail_slip)
+            && let Some(slip) = self.stack.pop()
+        {
+            let slip = self.reify_lazy_slip_tail(slip)?;
+            self.stack.push(slip);
+        }
         Ok(())
     }
 
@@ -162,7 +181,7 @@ impl Interpreter {
         &mut self,
         code: &CompiledCode,
         slip: &crate::opcode::SlipArgMark,
-    ) {
+    ) -> Result<(), RuntimeError> {
         let at = self.stack.len() - 1 - slip.depth as usize;
         let operand = self.stack[at].clone().into_deref().into_descalarized();
         // The elements of a native array are in no Scalar.
@@ -175,7 +194,12 @@ impl Interpreter {
             )
             || !self.rw_arg_callee_binds_container(code, &slip.mark)
         {
-            return;
+            return Ok(());
+        }
+        self.reify_ending_lazy_array(&operand)?;
+        // The elements still to come have no container yet.
+        if Self::lazy_array_view(&operand).is_some() {
+            return Ok(());
         }
         let operand =
             crate::vm::vm_storage_backed_instance::storage_backed_step_target(&operand, true)
@@ -191,6 +215,7 @@ impl Interpreter {
             });
             self.stack[at] = Value::array(items.collect());
         }
+        Ok(())
     }
 
     /// `|@a` of an Array or List that is its elements and nothing more: no

@@ -170,6 +170,16 @@ pub(crate) fn may_need_reading(args: &[Value]) -> bool {
     })
 }
 
+/// Whether a call of the built-in method `method`, one of [`reads_counts`],
+/// has to take the full path for `args`: a `Failure` among them throws, and a
+/// method with a count reads it. The text that `index` or `contains` looks for
+/// is neither.
+// Cost: O(a) tag probes, a = arguments.
+#[inline]
+pub(crate) fn call_must_read(method: Symbol, args: &[Value]) -> bool {
+    may_need_reading(args) && (method_reads(method).is_some() || args.iter().any(is_failure))
+}
+
 /// Whether an argument is a named one.
 // Cost: O(1).
 fn is_named(arg: &Value) -> bool {
@@ -347,5 +357,24 @@ impl Interpreter {
             return Ok(Value::array(read?));
         }
         Ok(position(&index)?.unwrap_or(index))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_text_argument_keeps_a_search_on_its_fast_lane() {
+        let text = [Value::str("x".to_string())];
+        for name in ["index", "rindex", "contains", "starts-with", "split"] {
+            let method = Symbol::intern(name);
+            assert!(reads_counts(method), "{name} throws a Failure");
+            assert!(!call_must_read(method, &text), "{name}");
+        }
+        for name in ["head", "substr", "rotate"] {
+            assert!(call_must_read(Symbol::intern(name), &text), "{name}");
+        }
+        assert!(!call_must_read(Symbol::intern("head"), &[Value::int(2)]));
     }
 }

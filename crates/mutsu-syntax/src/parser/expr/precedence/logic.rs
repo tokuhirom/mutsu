@@ -44,6 +44,8 @@ impl WordChain<'_> {
             PREC_WORD_AND, PREC_WORD_OR, declared_word_level_infix, is_user_defined_infix,
             lookup_custom_infix_precedence,
         };
+        // The level of the operator before, and that operator.
+        let mut chain = (i32::MIN, None);
         loop {
             let (r, _) = ws(rest)?;
             // No operator of this level can start here (ADR-19807 stage 1).
@@ -89,6 +91,10 @@ impl WordChain<'_> {
             }
             let form = crate::parser::expr::operators::word_logical_form(r, op);
             let negated = r.starts_with('!');
+            if chain.0 != level {
+                chain = (level, None);
+            }
+            super::logic_worry::reject_mixed_operators(&mut chain.1, op, &r[..len])?;
             super::logic_worry::warn_uncurried_whatever(&left, &r[..len], start);
             let (r, _) = ws(&r[len..])?;
             let (r, right) = match self.mode {
@@ -100,7 +106,11 @@ impl WordChain<'_> {
                     };
                     word_logical_right(r, &left, mode, expected, |r| self.right_operand(r, level))?
                 }
-                None => self.right_operand(r, level)?,
+                None => {
+                    let (after, right) = self.right_operand(r, level)?;
+                    crate::parser::primary::sunk_spans::note_operand(r, after);
+                    (after, right)
+                }
             };
             // `1 or 2 ==> f()` feeds the whole `1 or 2`.
             left = super::feed::under_feed(right, |right| {
@@ -207,6 +217,9 @@ fn word_logical_right<'a>(
 ) -> PResult<'a, Expr> {
     use crate::ast::left_sigil::{LeftSigil, after, inherit};
     let parsed = inherit(input, after(LeftSigil::Unset, left), || parse(input));
+    if let Ok((rest, _)) = &parsed {
+        crate::parser::primary::sunk_spans::note_operand(input, rest);
+    }
     if mode == ExprMode::Full {
         parsed.map_err(|err| enrich_expected_error(err, expected, input.len()))
     } else {

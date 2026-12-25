@@ -1,101 +1,126 @@
-use crate::ast::{ContextKind, Expr};
+use crate::ast::{ContextKind, Expr, Stmt};
 use crate::parser::parse_result::{PError, PResult};
 use crate::symbol::Symbol;
 
 use super::array::array_literal;
 use super::paren::paren_expr;
 
-/// `$(STMT; STMT; ...)`: the statements as one scope-transparent block whose
-/// last value is itemized.
+/// `$(STMT; STMT; ...)`, `@(...)` or `%(...)`: the contextualizer over the
+/// statements as one scope-transparent block, whose value is that of the last.
 ///
 /// Built here for the parser and for RakuAST lowering, and taken apart again
-/// by [`item_statements_parts`] when `.AST` renders the written
-/// `Contextualizer::Item(StatementSequence(..))`.
-pub fn item_statements_expr(stmts: Vec<crate::ast::Stmt>) -> Expr {
-    Expr::MethodCall {
-        target: Box::new(Expr::desugar_block(stmts)),
-        name: Symbol::intern("item"),
-        args: vec![],
-        modifier: None,
-        quoted: false,
-        sugar: false,
-    }
-}
-
-/// The statements of an expression [`item_statements_expr`] built.
+/// by [`context_statements`] when `.AST` renders the written
+/// `Contextualizer::*(StatementSequence(..))`.
 // Cost: O(1).
-pub fn item_statements_parts(expr: &Expr) -> Option<&[crate::ast::Stmt]> {
-    let Expr::MethodCall {
-        target,
-        name,
-        args,
-        modifier: None,
-        quoted: false,
-        sugar: false,
-    } = expr
-    else {
-        return None;
-    };
-    let Expr::DoBlock {
-        body,
-        label: None,
-        origin: crate::ast::DoBlockOrigin::Desugar,
-    } = target.as_ref()
-    else {
-        return None;
-    };
-    (args.is_empty() && name.with_str(|n| n == "item")).then_some(body.as_slice())
+pub fn context_statements_expr(kind: ContextKind, stmts: Vec<Stmt>) -> Expr {
+    Expr::Contextualizer {
+        kind,
+        inner: Box::new(Expr::desugar_block(stmts)),
+    }
 }
 
-/// A contextualizer's parens hold a statement sequence, not a semilist:
-/// `$(;)` holds only empty statements and is the empty list `$( )`, not the
-/// `Nil` of a bare `(;)`. Returns the input after `)` in that case.
-// Cost: O(n), n = length of the parens.
-fn only_empty_statements(paren: &str) -> Option<(&str, Expr)> {
-    let mut rest = paren.strip_prefix('(')?.trim_start();
-    if !rest.starts_with(';') {
-        return None;
+/// The statements a contextualizer holds, when `inner`, its operand, is the
+/// block [`context_statements_expr`] builds.
+// Cost: O(1).
+pub fn context_statements(inner: &Expr) -> Option<&[Stmt]> {
+    match inner {
+        Expr::DoBlock {
+            body,
+            label: None,
+            origin: crate::ast::DoBlockOrigin::Desugar,
+        } => Some(body.as_slice()),
+        _ => None,
     }
-    let mut count = 0;
-    while let Some(after) = rest.strip_prefix(';') {
-        rest = after.trim_start();
-        count += 1;
-    }
-    let after = rest.strip_prefix(')')?;
-    let nothing = Expr::spelled(Expr::ArrayLiteral(Vec::new()), || {
-        crate::ast::spelled::Spelling::OnlyEmptyStatements(count)
-    });
-    Some((after, nothing))
 }
 
-/// The parentheses of a contextualizer.
-// Cost: that of the expression inside.
+/// The parentheses of a contextualizer, which hold a statement sequence and
+/// not a semilist: `@(1; 2)` is `(2,)`.
+// Cost: O(n), n = length of the contents.
 fn context_parens(input: &str) -> PResult<'_, Expr> {
-    crate::parser::unclosed::bracketed(crate::parser::unclosed::CONTEXTUALIZER, input, || {
-        paren_expr(input)
-    })
+    let inner = input
+        .strip_prefix('(')
+        .ok_or_else(|| PError::expected("contextualizer parentheses"))?;
+    let statements = crate::parser::primary::var::statement_sequence(inner);
+    let statements = match statements {
+        Ok((rest, sequence)) if sequence.is_plain() => Ok((rest, sequence.stmts)),
+        // `$(;)` holds only empty statements: the empty list `$( )`.
+        Ok((rest, sequence)) if sequence.stmts.is_empty() => {
+            return Ok((rest, Expr::ArrayLiteral(Vec::new())));
+        }
+        Ok((rest, sequence)) => return Ok((rest, Expr::desugar_block(sequence.stmts))),
+        Err(e) => Err(e),
+    };
+    let single =
+        crate::parser::unclosed::bracketed(crate::parser::unclosed::CONTEXTUALIZER, input, || {
+            paren_expr(input)
+        });
+    match (single, statements) {
+        // `@(if $x { ... })`: a statement that is no expression.
+        (Err(_), Ok((rest, stmts))) if stmts.iter().any(is_control) => {
+            Ok((rest, Expr::desugar_block(stmts)))
+        }
+        (single, _) => single,
+    }
 }
 
-/// The parentheses of `@(...)` and `%(...)`: an expression, or statements of
-/// which the last is the value (`@(1; 2)` is `(2,)`).
-// Cost: O(n), n = length of the contents, read a second time when they hold a
-// `;`.
-fn coercion_parens(paren: &str) -> PResult<'_, Expr> {
-    if let Some(empty) = only_empty_statements(paren) {
-        return Ok(empty);
-    }
-    let expression = context_parens(paren);
-    let contents = match &expression {
-        Ok((rest, _)) => &paren[..paren.len() - rest.len()],
-        Err(_) => paren,
+/// Whether `stmt` is a control statement, which no expression parser takes.
+// Cost: O(1).
+fn is_control(stmt: &Stmt) -> bool {
+    matches!(
+        stmt,
+        Stmt::If { .. }
+            | Stmt::For { .. }
+            | Stmt::Given { .. }
+            | Stmt::While { .. }
+            | Stmt::Loop { .. }
+            | Stmt::When { .. }
+            | Stmt::Ast(_)
+    )
+}
+
+/// The operand of a contextualizer that is itself one: `@$(1, 2)`,
+/// `$%(a => 1)`, `%@[1, 2]`. The sigils stack, and the innermost one takes the
+/// parentheses, the array composer or (after `$`) the hash composer. A lone
+/// sigil is read here only before an array composer (`@[1, 2]`, `%[1, 2]`).
+// Cost: O(n), n = length of the term.
+pub fn stacked_contextualizer(input: &str) -> PResult<'_, Expr> {
+    let not_one = || PError::expected("contextualizer");
+    let kind_of = |sigil: u8| match sigil {
+        b'@' => ContextKind::List,
+        b'%' => ContextKind::Hash,
+        _ => ContextKind::Item,
     };
-    if contents.contains(';')
-        && let Ok((rest, statements)) =
-            crate::parser::primary::var::parse_dollar_paren_block_pub(&paren[1..])
-    {
-        return Ok((rest, statements));
+    let depth = input
+        .bytes()
+        .take_while(|b| matches!(b, b'$' | b'@' | b'%' | b'&'))
+        .count();
+    let Some(innermost) = depth.checked_sub(1) else {
+        return Err(not_one());
+    };
+    let term = &input[innermost..];
+    let wrap = |kind, inner| Expr::Contextualizer {
+        kind,
+        inner: Box::new(inner),
+    };
+    let (rest, mut expr) = match (term.as_bytes(), innermost) {
+        ([sigil @ (b'@' | b'%'), b'[', ..], _) => {
+            let (rest, array) = array_literal(&term[1..])?;
+            (rest, wrap(kind_of(*sigil), array))
+        }
+        (_, 0) => return Err(not_one()),
+        ([b'$' | b'&', b'(', ..], _) => item_parens(&term[1..])?,
+        ([b'@', b'(', ..], _) => list_context_paren_expr(term)?,
+        ([b'%', b'(', ..], _) => {
+            super::array::percent_hash_literal(term).or_else(|_| hash_context_paren_expr(term))?
+        }
+        ([b'$', b'[', ..], _) => itemized_bracket_expr(term)?,
+        ([b'$', b'{', ..], _) => itemized_brace_expr(term)?,
+        _ => return Err(not_one()),
+    };
+    for sigil in input.as_bytes()[..innermost].iter().rev() {
+        expr = wrap(kind_of(*sigil), expr);
     }
-    expression
+    Ok((rest, expr))
 }
 
 /// Parse itemized parenthesized expression: `$(...)`.
@@ -118,48 +143,8 @@ pub(in crate::parser) fn item_parens(rest: &str) -> PResult<'_, Expr> {
     if !rest.starts_with('(') {
         return Err(PError::expected("itemized parenthesized expression"));
     }
-    // Try multi-statement block first: $(temp $a = 23; $a)
-    let inner = &rest[1..]; // skip '('
-    if let Ok((block_rest, block_expr)) =
-        crate::parser::primary::var::parse_dollar_paren_block_pub(inner)
-    {
-        let Expr::DoBlock { body, .. } = block_expr else {
-            unreachable!("parse_dollar_paren_block builds a DoBlock")
-        };
-        return Ok((block_rest, item_statements_expr(body)));
-    }
-    let (rest, inner) = match only_empty_statements(rest) {
-        Some(empty) => empty,
-        None => context_parens(rest)?,
-    };
+    let (rest, inner) = context_parens(rest)?;
     // $(expr) compiles to expr.item — wraps the value in a Scalar container
-    Ok((
-        rest,
-        Expr::Contextualizer {
-            kind: ContextKind::Item,
-            inner: Box::new(inner),
-        },
-    ))
-}
-
-/// Parse an item-context coercion applied to a list/hash contextualizer:
-/// `$@(...)` and `$%(...)`.
-///
-/// In Raku these are the itemizing forms of the list/hash contextualizers:
-/// the inner `@(...)` / `%(...)` builds a List / Hash, and the leading `$`
-/// itemizes it (wraps it in a Scalar container). We lower `$@(expr)` to
-/// `@(expr).item` and `$%(expr)` to `%(expr).item`.
-pub fn itemized_context_paren_expr(input: &str) -> PResult<'_, Expr> {
-    let Some(rest) = input.strip_prefix('$') else {
-        return Err(PError::expected("itemized context paren expression"));
-    };
-    let (rest, inner) = if rest.starts_with("@(") {
-        list_context_paren_expr(rest)?
-    } else if rest.starts_with("%(") {
-        hash_context_paren_expr(rest)?
-    } else {
-        return Err(PError::expected("itemized context paren expression"));
-    };
     Ok((
         rest,
         Expr::Contextualizer {
@@ -180,7 +165,7 @@ pub fn list_context_paren_expr(input: &str) -> PResult<'_, Expr> {
     if !rest.starts_with('(') {
         return Err(PError::expected("list-context parenthesized expression"));
     }
-    let (rest, inner) = coercion_parens(rest)?;
+    let (rest, inner) = context_parens(rest)?;
     Ok((
         rest,
         Expr::Contextualizer {
@@ -201,7 +186,7 @@ pub fn hash_context_paren_expr(input: &str) -> PResult<'_, Expr> {
     if !rest.starts_with('(') {
         return Err(PError::expected("hash-context parenthesized expression"));
     }
-    let (rest, inner) = coercion_parens(rest)?;
+    let (rest, inner) = context_parens(rest)?;
     Ok((
         rest,
         Expr::Contextualizer {

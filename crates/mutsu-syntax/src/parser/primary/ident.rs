@@ -9,8 +9,8 @@ mod loop_control;
 pub mod predicates;
 mod supply;
 pub use anon_sub::{
-    anon_method_expr, anon_method_expr_declared, bind_invocant_aliases, folded_invocant,
-    method_literal_params,
+    anon_method_expr, anon_method_expr_declared, is_synthetic_receiver, method_literal_params,
+    names_receiver,
 };
 mod statement_terminator;
 mod term_literals;
