@@ -98,7 +98,7 @@ impl Interpreter {
             crate::value::retag_element_owner(&cell, source);
         }
         self.topic_state.topic_source_var = None;
-        let item = Self::itemize_scalar_store(bind.name, item);
+        let item = Self::itemize_loop_param(bind.name, item);
         self.locals[bind.slot] = item.clone();
         if bind.topic_readonly && !matches!(item.view(), ValueView::Proxy { .. }) {
             self.lexicals

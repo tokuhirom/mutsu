@@ -18,8 +18,8 @@ impl Interpreter {
             self.stack.push(value);
             return Ok(None);
         }
-        let left = self.seq_operand_count(left)?;
-        let right = self.seq_operand_count(right)?;
+        let left = self.seq_operand_count(left.into_deref())?;
+        let right = self.seq_operand_count(right.into_deref())?;
         let op = name
             .strip_prefix("infix:<")
             .and_then(|n| n.strip_suffix('>'));
