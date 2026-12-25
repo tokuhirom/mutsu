@@ -307,7 +307,7 @@ impl Interpreter {
         // a candidate here (#11004, `runtime/unit_multi_scope.rs`).
         self.retain_visible_operator_candidates(name, &mut all);
         crate::runtime::wrap_tables::retain_derived_family(&mut all, |(_, def)| def);
-        self.sort_candidates_by_specificity(&mut all);
+        self.sort_deferral_chain(&mut all);
         all.into_iter().map(|(_, def)| def).collect()
     }
 }

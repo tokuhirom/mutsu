@@ -389,15 +389,16 @@ impl Interpreter {
             }
             // Check if parent is a stub (not yet composed)
             if self.types.registry().class_stubs.contains(resolved_parent) {
+                let parent_name = crate::value::user_facing_type_name(resolved_parent);
+                let child_name = crate::value::user_facing_type_name(&name);
                 let message = format!(
-                    "'{}' cannot inherit from '{}' because '{}' isn't composed yet (maybe it is stubbed)",
-                    name, resolved_parent, resolved_parent
+                    "'{child_name}' cannot inherit from '{parent_name}' because '{parent_name}' isn't composed yet (maybe it is stubbed)",
                 );
                 let mut attrs = HashMap::new();
-                attrs.insert("child-name".to_string(), Value::str(name.to_string()));
+                attrs.insert("child-name".to_string(), Value::str(child_name.into_owned()));
                 attrs.insert(
                     "parent-name".to_string(),
-                    Value::str(resolved_parent.to_string()),
+                    Value::str(parent_name.into_owned()),
                 );
                 attrs.insert("message".to_string(), Value::str(message.clone()));
                 let ex = Value::make_instance(
