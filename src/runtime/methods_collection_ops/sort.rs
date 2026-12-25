@@ -359,14 +359,15 @@ fn method_keys(
 ///
 /// - a non-`Sub` callable, which `eval_map_over_items` treats as a smartmatch
 ///   pattern rather than a mapper;
-/// - a `Pair`/`ValuePair` element, which `call_callable` feeds through
-///   `pair_as_positional` while the map loop topicalizes it instead;
 /// - a result that is not a concrete list of exactly `items.len()` values (a
 ///   key extractor returning a `Slip` is flattened by the map loop, and a
 ///   deferred/lazy map result is not a key vector at all);
 ///
+/// A `Pair` element is passed as a positional value, as `call_callable` does.
+///
 /// An error from the key extractor ends the sort: it is returned, as rakudo's
 /// `.sort` dies with it (#20094).
+// Cost: O(e) runs of the block, e = elements.
 pub(crate) fn sort_keys_batched(
     interp: &mut Interpreter,
     callable: &Value,
@@ -378,13 +379,11 @@ pub(crate) fn sort_keys_batched(
     if !matches!(callable.view(), ValueView::Sub(_)) {
         return Ok(None);
     }
-    if items
+    let items_for_map = items
         .iter()
-        .any(|v| matches!(v.view(), ValueView::Pair(..) | ValueView::ValuePair(..)))
-    {
-        return Ok(None);
-    }
-    let mapped = interp.eval_map_over_items(Some(callable.clone()), items.to_vec())?;
+        .map(crate::runtime::utils::pair_as_positional)
+        .collect();
+    let mapped = interp.eval_map_over_items(Some(callable.clone()), items_for_map)?;
     let keys = match mapped.view() {
         ValueView::Array(mapped_items, _) => mapped_items.to_vec(),
         ValueView::Seq(mapped_items) => mapped_items.to_vec(),

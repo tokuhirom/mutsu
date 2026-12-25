@@ -7,6 +7,10 @@ use super::*;
 /// What decides a class's `new` candidates, computed once per class shape
 /// ([`NativeCtorPlan::new_candidates`]).
 pub(crate) enum NewCandidates {
+    /// Nothing, for a call with only named arguments: every candidate
+    /// requires a positional one, so none is ever reached. Holds the answer
+    /// all such calls share, from the first of them.
+    PositionalOnly(std::sync::OnceLock<bool>),
     /// The argument type keys alone (no `where`/literal/subset/coercion/
     /// `is rw`/sub-signature parameter): the answer for one key list is
     /// memoized.
@@ -44,11 +48,9 @@ impl Interpreter {
     // p = parameters.
     pub(super) fn new_candidates_of(&mut self, class_name: Symbol) -> NewCandidates {
         let (_, value_dependent) = self.method_candidate_shape(class_name.as_str(), "new");
-        if !value_dependent {
-            return NewCandidates::TypeKeyed;
-        }
         let mro = self.types.class_mro(class_name.as_str());
         let registry = self.types.registry();
+        let mut positional_only = None;
         let mut reachable = Vec::new();
         for owner in mro.iter() {
             let Some(defs) = registry
@@ -57,13 +59,27 @@ impl Interpreter {
                 continue;
             };
             for def in defs.iter() {
-                let params = || def.param_defs.iter().filter(|pd| !pd.is_invocant);
-                if params().any(|pd| pd.required && !pd.named) {
+                let params: Vec<_> = def.param_defs.iter().filter(|pd| !pd.is_invocant).collect();
+                let (_, required) = super::multi_rank::positional_arity(&params);
+                *positional_only.get_or_insert(true) &= required > 0;
+                if params.iter().any(|pd| pd.required && !pd.named) {
                     continue;
                 }
-                reachable.push(params().filter(|pd| pd.required).cloned().collect());
+                reachable.push(
+                    params
+                        .into_iter()
+                        .filter(|pd| pd.required)
+                        .cloned()
+                        .collect(),
+                );
             }
         }
-        NewCandidates::ValueDependent(reachable)
+        if positional_only == Some(true) {
+            NewCandidates::PositionalOnly(std::sync::OnceLock::new())
+        } else if value_dependent {
+            NewCandidates::ValueDependent(reachable)
+        } else {
+            NewCandidates::TypeKeyed
+        }
     }
 }

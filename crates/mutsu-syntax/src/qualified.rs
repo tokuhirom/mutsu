@@ -144,6 +144,14 @@ pub fn package_ancestors(pkg: Symbol) -> PackageAncestors {
     PackageAncestors { next: Some(pkg) }
 }
 
+/// The last package [`package_ancestors`] yields: `Foo` for `Foo::Bar::Baz`,
+/// `Foo` itself for `Foo`. `None` for the empty name.
+// Cost: O(1) on a memo hit; O(d) once per symbol, d = nesting depth.
+pub fn outermost_package(pkg: Symbol) -> Option<Symbol> {
+    static OUTERMOST: crate::symbol::SymbolSymMemo = crate::symbol::SymbolSymMemo::new();
+    OUTERMOST.get_opt(pkg, |text| package_ancestors(Symbol::intern(text)).last())
+}
+
 /// The iterator [`package_ancestors`] answers.
 pub struct PackageAncestors {
     next: Option<Symbol>,
@@ -531,5 +539,21 @@ mod tests {
         assert!(is_global_package(Symbol::intern("GLOBAL")));
         assert!(!is_global_package(Symbol::intern("GLOBALish")));
         assert!(!is_global_package(Symbol::intern("Foo")));
+    }
+
+    #[test]
+    fn outermost_package_is_the_last_ancestor() {
+        for (name, want) in [
+            ("Foo::Bar::Baz", Some("Foo")),
+            ("Foo::Bar", Some("Foo")),
+            ("Foo", Some("Foo")),
+            ("", None),
+        ] {
+            for _ in 0..2 {
+                let got = outermost_package(Symbol::intern(name));
+                assert_eq!(got, want.map(Symbol::intern), "{name:?}");
+                assert_eq!(got, package_ancestors(Symbol::intern(name)).last());
+            }
+        }
     }
 }

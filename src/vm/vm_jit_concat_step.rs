@@ -35,7 +35,7 @@ pub(super) unsafe extern "C" fn concat_step(
                 match r {
                     Ok(()) if vm.control.is_halted() => JIT_STATUS_HALT,
                     Ok(()) => JIT_STATUS_OK,
-                    Err(e) => super::vm_jit_helpers::park_err(vm, e),
+                    Err(e) => super::vm_jit_helpers::park_op_err(vm, chunk, op_idx, e),
                 }
             });
         }

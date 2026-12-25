@@ -93,6 +93,8 @@ impl Interpreter {
             || super::vm_jit::user_infix_declared()
             // `state` variables are synced per iteration by the drivers.
             || !code.state_locals.is_empty()
+            // The program is exiting, which the drivers unwind.
+            || self.control.is_halted()
         {
             return Ok(LoopOutcome::Declined);
         }
@@ -341,6 +343,10 @@ impl Interpreter {
                 return Ok(LoopOutcome::Declined);
             }
         }
+        // A user type may have taken the name of a built-in one since.
+        if !self.kernel_types_plain(code, &info.type_consts, &info.param_types) {
+            return Ok(LoopOutcome::Declined);
+        }
         // A `~` over `Str` lanes is the plain-operand branch of `infix:<~>`.
         if info.str_concat && !self.strv_concat_ok() {
             return Ok(LoopOutcome::Declined);
@@ -508,6 +514,7 @@ impl Interpreter {
             strv,
             objs: &info.objs,
             binds_done: 0,
+            undo: super::vm_loop_kernel_undo::UndoLog::EMPTY,
         };
         LOOP_KERNEL_ENTRIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         // SAFETY: `info.entry` is a finalized loop kernel compiled for this
@@ -524,6 +531,10 @@ impl Interpreter {
             );
             f(&mut ctx, buf.as_mut_ptr())
         };
+        if status != 0 {
+            ctx.undo
+                .undo(self, &mut ctx.elem_stores, items.unwrap_or_default());
+        }
         ctx.elem_stores.release();
         // A `Str` buffer the run still holds goes back into its slot before
         // anything reads the slot (the bail's rollback included).
@@ -680,6 +691,8 @@ impl Interpreter {
                         .map(|&(dip, slot)| (dip, slot, typed.slot_kind[&slot]))
                         .collect(),
                     readonly_checks: typed.readonly_checks.clone().into_boxed_slice(),
+                    type_consts: typed.type_consts.clone().into_boxed_slice(),
+                    param_types: typed.param_types.clone().into_boxed_slice(),
                     num_sites: typed.num_sites.clone().into_boxed_slice(),
                     elems_sites: typed.elems_sites.clone().into_boxed_slice(),
                     calls: typed.calls.clone().into_boxed_slice(),

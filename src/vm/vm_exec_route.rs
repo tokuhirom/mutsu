@@ -427,6 +427,7 @@ impl Interpreter {
             | OpCode::NoModule(..)
             | OpCode::OnceExpr { .. }
             | OpCode::PreloadModule(..)
+            | OpCode::ProtectRegion { .. }
             | OpCode::RegisterDecl(..)
             | OpCode::RegisterEnum(..)
             | OpCode::RegisterEnumShell { .. }
