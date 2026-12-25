@@ -340,7 +340,7 @@ impl Interpreter {
 /// none, which is told from the tags.
 // Cost: O(1).
 fn written_ends(left: &Value, right: &Value) -> Option<(Option<Value>, Option<Value>)> {
-    let ends = (left.as_allomorph(), right.as_allomorph());
+    let ends = (left.as_mixed_in_number(), right.as_mixed_in_number());
     (ends.0.is_some() || ends.1.is_some()).then_some(ends)
 }
 
@@ -494,11 +494,8 @@ pub(super) fn scalarize_range_endpoint(value: Value) -> Value {
         // An allomorph (IntStr/RatStr/NumStr/…) as a Range endpoint coerces
         // to its numeric value, so `0..<5>` is `0..5` (not a degenerate
         // single-element range over the un-numified Mixin).
-        ValueView::Mixin(inner, mixins)
-            if crate::value::types::allomorph_type_name(inner, mixins).is_some() =>
-        {
-            true
-        }
+        // A number with a role (`1 but R`) counts the same way.
+        ValueView::Mixin(inner, _) => crate::value::types::is_built_in_number(inner),
         // Seq is NOT scalarized here — it must be caught by check_range_invalid_arg
         ValueView::Seq(..) => false,
         _ => false,
