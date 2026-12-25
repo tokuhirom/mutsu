@@ -113,6 +113,7 @@ impl SpecBody {
         let mut stored_seeds: u16 = 0;
         let mut givens: Vec<SpecGiven> = Vec::new();
         let mut maps: Vec<super::vm_spec_map_decl::SpecMap> = Vec::new();
+        let mut tries: Vec<super::vm_spec_try::SpecTry> = Vec::new();
         // The last of `givens` is being compiled.
         let mut in_given = false;
         let mut i = 0usize;
@@ -182,6 +183,36 @@ impl SpecBody {
                     givens.push(given);
                     in_given = true;
                     continue;
+                }
+                // `try { ... }`: its ops follow, and its end is reached by an
+                // error too.
+                OpCode::TryCatch { .. }
+                    if !in_given
+                        && open_loop.is_none()
+                        && !target.closure
+                        && let Some(error) = super::vm_spec_try::error_local(&mut declared)
+                        && let Some(region) =
+                            super::vm_spec_try::SpecTry::shape(body, i, depth, error)
+                        && !at_target.iter().any(|(t, _)| *t > i && *t < region.end) =>
+                {
+                    match at_target.iter().find(|(t, _)| *t == region.end) {
+                        Some(&(_, d)) if d != depth + 1 => return None,
+                        Some(_) => {}
+                        None => at_target.push((region.end, depth + 1)),
+                    }
+                    max_depth = max_depth.max(depth + 1);
+                    tries.push(region);
+                    SOp::Try(u8::try_from(tries.len() - 1).ok()?)
+                }
+                // `$!`: `Nil` until a `try` of the body sets it.
+                OpCode::GetGlobal(name, _)
+                    if !target.closure
+                        && body.const_sym(*name) == crate::symbol::wk::error_var() =>
+                {
+                    match local_index(&declared, super::vm_spec_try::ERROR_SLOT) {
+                        Some(k) => SOp::LocalGet(k),
+                        None => SOp::Nil,
+                    }
                 }
                 OpCode::Default { .. } if in_given && givens.last()?.default_at(i) => {
                     i += 1;
@@ -870,6 +901,13 @@ impl SpecBody {
         for given in &mut givens {
             given.place(&start_of);
         }
+        // The blocks of `maps` would read `$!` by name.
+        if !tries.is_empty() && !maps.is_empty() {
+            return None;
+        }
+        for region in &mut tries {
+            region.end_pc = start_of[region.end]?;
+        }
         static NEXT_ID: AtomicU64 = AtomicU64::new(0);
         let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Some(SpecBody {
@@ -917,6 +955,7 @@ impl SpecBody {
             seeds: seeds.into_boxed_slice(),
             stored_seeds,
             givens: givens.into_boxed_slice(),
+            tries: tries.into_boxed_slice(),
             maps: maps.into_boxed_slice(),
         })
     }
