@@ -15,7 +15,7 @@ use super::parsed::{BlockParams, OuterArgs, ParsedBlock, ParsedStmt};
 use super::{Expr, ParamDef, Stmt};
 use crate::ast_visit::VisitMut;
 
-/// Per block or statement, by its address, the slurpies it takes itself.
+/// Per block, statement or closure, by its address, the slurpies it takes itself.
 pub(super) type BlockSlurpies = HashMap<usize, OuterArgs>;
 
 /// The key of `node` in [`BlockSlurpies`]. The tree does not move between the
@@ -38,6 +38,13 @@ pub fn declare(stmts: &mut [Stmt]) {
 struct Declare(BlockSlurpies);
 
 impl VisitMut for Declare {
+    fn visit_expr_mut(&mut self, expr: &mut Expr) {
+        crate::ast_visit::walk_expr_mut(self, expr);
+        if let Some(&own) = self.0.get(&key(expr)) {
+            declare_on_closure(expr, own);
+        }
+    }
+
     fn visit_stmt_mut(&mut self, stmt: &mut Stmt) {
         crate::ast_visit::walk_stmt_mut(self, stmt);
         if let Some(&own) = self.0.get(&key(stmt)) {
@@ -63,6 +70,40 @@ impl VisitMut for Declare {
                 continue;
             };
             declare_on_block(block, own, topic, called_bare, topic || repeat);
+        }
+    }
+}
+
+/// Write out the slurpies of a closure: they are its own whatever the code
+/// around declares.
+// Cost: O(p), p = parameters; O(n), n = size of the body, for a `sub`.
+fn declare_on_closure(expr: &mut Expr, own: OuterArgs) {
+    if let Expr::AnonSub {
+        body,
+        is_rw,
+        is_raw,
+        is_block: false,
+        ..
+    } = expr
+    {
+        let (rw, raw) = (*is_rw, *is_raw);
+        *expr = super::make_anon_sub(std::mem::take(body));
+        if let Expr::AnonSubParams {
+            is_rw,
+            is_raw,
+            declarator,
+            ..
+        } = expr
+        {
+            (*is_rw, *is_raw) = (rw, raw);
+            *declarator = super::RoutineDeclarator::Sub;
+        }
+    }
+    if let Expr::AnonSubParams { param_defs, .. } = expr {
+        for def in param_defs {
+            if def.name == "@_" && own.array || def.name == "%_" && own.hash {
+                def.block_param = false;
+            }
         }
     }
 }

@@ -39,11 +39,28 @@ impl Interpreter {
         })
     }
 
+    /// The registry keys of the routine `name` declared in `scope`: its own
+    /// for a plain `sub`, one per candidate for a `multi`.
+    // Cost: O(k), k = the keys of the base name.
+    fn scope_routine_keys(&mut self, scope: Symbol, name: Symbol) -> Vec<Symbol> {
+        let own = crate::qualified::qualified(scope, name);
+        self.fn_keys_for_base(name.as_str())
+            .iter()
+            .copied()
+            .filter(|key| {
+                key.with_str(|key| {
+                    key.strip_prefix(own.as_str())
+                        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+                })
+            })
+            .collect()
+    }
+
     /// Declare `role`'s (named `role_name`) plain body `sub`s again in the
     /// role's composition scope in `class` (`role_composition_scope`), closed
     /// over `class`'s statics for the names in `declared` (the body's
-    /// lexicals). Only a plain, non-exported `sub` is re-declared: a `multi`
-    /// or exported one belongs to the role (it is registered once, at
+    /// lexicals). Only a non-exported `sub`, `multi` or `proto` is re-declared:
+    /// an exported one belongs to the role (it is registered once, at
     /// declaration). A `sub` with custom traits is re-declared only when its
     /// traits did not wrap it or rebind its body (`role_body_sub_reclosable`),
     /// and its traits are not run again (#13645, #18721). The composed role
@@ -78,16 +95,22 @@ impl Interpreter {
             .iter()
             .filter(|op| op.kind == crate::opcode::DeferredBodyOpKind::Plain)
             .filter_map(|op| match &op.raw {
+                Stmt::ProtoDecl {
+                    name,
+                    is_method: false,
+                    is_export: false,
+                    custom_traits,
+                    ..
+                } if custom_traits.is_empty() => Some((op, *name)),
                 Stmt::SubDecl {
                     name,
-                    multi: false,
                     is_export: false,
                     name_expr: None,
                     custom_traits,
                     ..
                 } if custom_traits
                     .iter()
-                    .all(|(name, _)| crate::compiler::is_method_sub_form_mark(name))
+                    .all(|(name, _)| crate::compiler::is_method_sub_form_mark(name) || crate::compile_time_loader::is_parse_stamp_trait(name))
                     || (traited && self.role_body_sub_reclosable(role_name, name.as_str())) =>
                 {
                     Some((op, *name))
@@ -104,12 +127,7 @@ impl Interpreter {
             .any(|(_, name)| class_body.subs.contains(name)) || self.another_role_declares_sub(role_name, &candidates);
         let subs: Vec<&crate::opcode::DeferredBodyOp> = candidates
             .into_iter()
-            .filter(|(_, name)| {
-                !self
-                    .types.routines()
-                    .functions
-                    .contains_key(&crate::qualified::qualified(scope, *name))
-            })
+            .filter(|(_, name)| self.scope_routine_keys(scope, *name).is_empty())
             .map(|(op, _)| op)
             .collect();
         if subs.is_empty() {
@@ -149,13 +167,15 @@ impl Interpreter {
         }
         // A sub declaration also binds `&name` in the env, where the class's
         // own same-named sub is bound; that binding is put back afterwards.
-        let redeclared: Vec<String> = subs
+        let mut redeclared: Vec<Symbol> = subs
             .iter()
             .filter_map(|op| match &op.raw {
-                Stmt::SubDecl { name, .. } => Some(name.to_string()),
+                Stmt::SubDecl { name, .. } | Stmt::ProtoDecl { name, .. } => Some(*name),
                 _ => None,
             })
             .collect();
+        redeclared.sort_unstable_by_key(|name| name.as_str());
+        redeclared.dedup();
         let amp_names: Vec<String> = redeclared.iter().map(|name| format!("&{name}")).collect();
         let saved: Vec<(String, Option<Value>)> = cells
             .iter()
@@ -194,13 +214,14 @@ impl Interpreter {
         // the class's package, so they are kept like an `our` sub.
         if result.is_ok() {
             for name in &redeclared {
-                let key = Symbol::intern(
-                    crate::qualified::qualified_text(scope.as_str(), name).as_str(),
-                );
-                let def = self.types.routines().functions.get(&key).cloned();
-                if let Some(def) = def {
-                    std::sync::Arc::make_mut(&mut self.types.routines_mut().our_scoped_functions)
+                for key in self.scope_routine_keys(scope, *name) {
+                    let def = self.types.routines().functions.get(&key).cloned();
+                    if let Some(def) = def {
+                        std::sync::Arc::make_mut(
+                            &mut self.types.routines_mut().our_scoped_functions,
+                        )
                         .insert(key, def);
+                    }
                 }
             }
         }
@@ -209,7 +230,7 @@ impl Interpreter {
         if result.is_ok() && !params.is_empty() {
             for name in &redeclared {
                 self.unseclude_role_lexical_routine(
-                    name,
+                    name.as_str(),
                     class,
                     role_name,
                     role.decl_file.as_deref(),

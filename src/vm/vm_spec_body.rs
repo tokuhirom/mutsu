@@ -931,13 +931,19 @@ impl SpecBody {
                         tc: scalar_type_of(body, &typed, slot)?.unwrap_or(u32::MAX),
                     }
                 }
-                _ if let Some((check, read)) = super::vm_spec_sub_call::sub_index_arg(body, i) => {
+                _ if let Some((check, read)) = super::vm_spec_sub_enter::sub_index_arg(body, i) => {
                     ops.push(check);
                     src_ip.push(at);
                     read
                 }
                 _ if let Some(s) = guard_op(body, op, i) => s,
                 _ if let Some(s) = action_op(body, op, (i, match_param)) => s,
+                _ if let Some(s) = super::vm_spec_sub_enter::marked_call(body, i)
+                    && !at_target.iter().any(|(t, _)| *t == i + 1) =>
+                {
+                    width = 2;
+                    s
+                }
                 _ if let Some(s) = super::vm_spec_sub_call::sub_call_op(body, i) => {
                     if matches!(s, SOp::CallImport { .. }) {
                         width = 2;

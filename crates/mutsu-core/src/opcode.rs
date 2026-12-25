@@ -714,6 +714,10 @@ pub struct ForLoopSpec {
     /// a `for @a` over a real array skips promoting every element to a
     /// `ContainerRef` cell (#14495).
     pub topic_alias_unobservable: bool,
+    /// The block has a `$_` of its own: no parameter is written for it, or one
+    /// is `$_` itself. Otherwise `$_` in the body is the one around the loop,
+    /// and an assignment to it stays after the loop (#24094).
+    pub owns_topic: bool,
     /// What a `Failure` in place of the source does.
     pub failed_source: FailedSource,
     /// The only parameter is a positional slurpy (`-> *@a`, a block's own
@@ -1417,6 +1421,11 @@ pub enum HeldCells {
     List,
     /// The same, with a `Buf` left as it is.
     ArrayList,
+    /// A Seq of the element cells of an Array, a List or a Seq; any other
+    /// value itself.
+    ListedSeq,
+    /// The same, as a List.
+    ListedList,
 }
 
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
@@ -2966,7 +2975,9 @@ pub enum OpCode {
     /// role is only known at run time here, so the compiler emits both arms:
     /// the fall-through one builds the initializer with
     /// [`Self::MakeRoleInit`], the jump target is the ordinary call.
-    JumpIfNotRole(u32, i32),
+    ///
+    /// `.2` counts an enum as the role it composes as (`does`, not `but`).
+    JumpIfNotRole(u32, i32, bool),
     /// Build the role application `R => [v]` that `does`/`but` consume from
     /// the role and its initializer value. Stack: `[R, v] → [R => [v]]`. See
     /// [`Self::JumpIfNotRole`].
@@ -6105,6 +6116,17 @@ pub enum OpCode {
         callers: bool,
     },
 
+    /// The value a `GetCallerVar` or `GetCallersVar` of the same operands just
+    /// read, exchanged for the container of the variable that holds it:
+    /// `my $q := CALLER::<$x>`. A value that no variable of that frame holds
+    /// stays as it is. Stack: `[value] → [container]`.
+    CallerVarCell {
+        name_idx: u32,
+        depth: u32,
+        /// A frame further out answers for one without the name.
+        outward: bool,
+    },
+
     /// Get a variable from an outer lexical scope ($OUTER::varname).
     /// `depth` indicates how many OUTER:: prefixes (1 = $OUTER::x, 2 = $OUTER::OUTER::x).
     /// `slot` is the emit-point local slot of the binding visible `depth` lexical
@@ -6514,6 +6536,8 @@ impl CompiledDeclExpr {
                     name.starts_with(char::is_alphabetic) && !name.contains(':') && name != "self"
                 }),
                 OpCode::Index { .. }
+                | OpCode::ExistsIndexAdv(_)
+                | OpCode::MetaAssignIdentity(_)
                 | OpCode::IndexInvocantRef { .. }
                 | OpCode::IndexAutovivifyLazyTerminal { .. }
                 | OpCode::ReadonlyParamCell
@@ -6791,6 +6815,10 @@ pub struct EvalScope {
     /// The routines the blocks and routine bodies among them declare, which
     /// the code of the unit reaches through their `&name` bindings.
     pub routines: Vec<Symbol>,
+    /// The names that a call by name reaches through a `&name` variable
+    /// there, not a routine: `f` where `my &f` or a `&f` parameter is nearer
+    /// than every `sub f`.
+    pub code_vars: Vec<Symbol>,
 }
 
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
@@ -9836,6 +9864,9 @@ pub struct CompiledCode {
     /// ([`Self::derive_topic_param_code`]); settled by the first `.map` loop
     /// over the block, `None` when the block is not one to run that way.
     pub topic_param_code: std::sync::OnceLock<Option<Arc<CompiledCode>>>,
+    /// The same twin of a block that calls methods, which only a call of the
+    /// block runs; settled by its first call with one argument.
+    pub topic_call_code: std::sync::OnceLock<Option<Arc<CompiledCode>>>,
     /// Whether a `start` body with this code can park its frame on an
     /// `await` (ADR-17790, `runtime::start_task::body_can_park`); settled on
     /// the first `start` of it.
@@ -10944,6 +10975,7 @@ impl CompiledCode {
             shape_inline_plans: Default::default(),
             light_closure_shape: std::sync::OnceLock::new(),
             topic_param_code: std::sync::OnceLock::new(),
+            topic_call_code: std::sync::OnceLock::new(),
             task_park_shape: std::sync::OnceLock::new(),
             task_park_reach: std::sync::OnceLock::new(),
             take_reach: std::sync::OnceLock::new(),
@@ -13216,6 +13248,11 @@ impl CompiledCode {
                     op_reads_caller = true;
                     true
                 }
+                OpCode::CallerVarCell { .. } => {
+                    op_reads_caller = true;
+                    deep_caller_read = true;
+                    true
+                }
                 // Under 6.e it searches outward from the immediate caller.
                 OpCode::GetCallersVar {
                     depth: 1,
@@ -13254,10 +13291,19 @@ impl CompiledCode {
                 }
                 // `DYNAMIC::<$x>` finds an `is dynamic` lexical in any calling
                 // frame, the immediate one first.
-                OpCode::GetPseudoStash(name_idx) | OpCode::GetPseudoStashKeyed(name_idx)
+                OpCode::GetPseudoStash(name_idx)
+                | OpCode::GetPseudoStashKeyed(name_idx)
+                | OpCode::SymbolicDerefStore(name_idx)
+                | OpCode::CallFunc { name_idx, .. }
                     if matches!(
                         self.constants.get(*name_idx as usize).map(Value::view),
-                        Some(ValueView::Str(name)) if name.as_str() == "DYNAMIC::"
+                        Some(ValueView::Str(name)) if matches!(
+                            name.as_str(),
+                            "DYNAMIC::"
+                                | "__mutsu_dynamic_entry"
+                                | "__mutsu_dynamic_bind"
+                                | "__mutsu_caller_entry"
+                        )
                     ) =>
                 {
                     op_reads_caller = true;
@@ -16002,7 +16048,10 @@ impl CompiledCode {
                 OpCode::CallFunc { name_idx, .. } | OpCode::CallFuncNamed { name_idx, .. } => {
                     if let Some(v) = self.constants.get(*name_idx as usize)
                         && let ValueView::Str(s) = v.view()
-                        && matches!(s.as_str(), "callframe" | "callframes")
+                        && matches!(
+                            s.as_str(),
+                            "callframe" | "callframes" | "__mutsu_caller_entry"
+                        )
                     {
                         self.uses_callframe = true;
                     }
@@ -16019,6 +16068,7 @@ impl CompiledCode {
                 }
                 OpCode::GetCallerVar { .. }
                 | OpCode::GetCallersVar { .. }
+                | OpCode::CallerVarCell { .. }
                 | OpCode::SetCallerVar { .. }
                 | OpCode::GetCallerOuterVar { .. } => {
                     self.uses_callframe = true;
@@ -16385,7 +16435,7 @@ impl CompiledCode {
             | OpCode::JumpIfFalse(offset)
             | OpCode::JumpIfTrue(offset)
             | OpCode::JumpIfNotNil(offset)
-            | OpCode::JumpIfNotRole(_, offset) => {
+            | OpCode::JumpIfNotRole(_, offset, _) => {
                 *offset = target;
             }
             _ => panic!("patch_jump on non-jump opcode"),

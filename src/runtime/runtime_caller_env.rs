@@ -436,7 +436,7 @@ impl Interpreter {
     /// env of the scope that invoked `EVAL`, so the env alone answers with that
     /// scope's variables, which `CALLER::` does not see from there (#23341).
     // Cost: O(l), l = the unit's locals, only right above an `EVAL`'s frames.
-    fn eval_unit_lacks_name(&self, index: usize, name: &str) -> bool {
+    pub(super) fn eval_unit_lacks_name(&self, index: usize, name: &str) -> bool {
         let entry = &self.callframe_stack[index];
         let Some(below) = index.checked_sub(1).map(|i| &self.callframe_stack[i]) else {
             return false;
