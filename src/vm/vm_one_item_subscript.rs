@@ -1,0 +1,112 @@
+//! `$x[*-1]`, `$x[0, *-1]` and `$x[*]` for an `$x` that does not do
+//! `Positional`.
+//!
+//! Rakudo reads such a value as a list of one item, itself (`Any.AT-POS`), but
+//! calls the code of a subscript with the value's own `.elems`: `%h[*-1]` of a
+//! one-key hash is the hash, of a two-key hash it is out of range. The plain
+//! integer reads are arms of `exec_index_op_with_positional`; this file turns
+//! a subscript that needs the element count into them.
+use super::vm_range_subscript::{check_computed_positions, slice_position};
+use super::vm_var_index_ops::{
+    index_needs_target_elems, make_scalar_effective_index_failure, one_element_positional_read,
+};
+use super::*;
+
+impl Interpreter {
+    /// The value of `target[index]` when `target` is one item and `index`
+    /// needs its element count; `None` sends the read down the general path.
+    // Cost: O(1) when the index holds no code and is no `*`; else `.elems`,
+    // plus O(k) and one call per code index, k = indices.
+    pub(super) fn one_item_computed_subscript(
+        &mut self,
+        target: &Value,
+        index: &Value,
+    ) -> Result<Option<Value>, RuntimeError> {
+        if matches!(index.view(), ValueView::Whatever) {
+            // `%h[*]` lists the pairs, which is the general path's answer.
+            return Ok(self
+                .instance_is_one_item(target)
+                .then(|| Value::array(vec![target.clone()])));
+        }
+        if !index_needs_target_elems(index)
+            || matches!(index.view(), ValueView::Array(_, ArrayKind::ItemList))
+            || !(target.is_one_element_under_positional_subscript()
+                || self.instance_is_one_item(target))
+        {
+            return Ok(None);
+        }
+        let elems = match target.view() {
+            ValueView::Hash(items) => items.len() as i64,
+            _ => self.subscripted_elems(target),
+        };
+        if let ValueView::Array(indices, _) = index.view() {
+            let indices: Vec<Value> = indices.iter().cloned().collect();
+            let mut positions = Vec::with_capacity(indices.len());
+            for item in indices {
+                positions.push(match item.view() {
+                    ValueView::Sub(code) => self.one_item_position(&code, elems)?,
+                    _ => item,
+                });
+            }
+            return Ok(Some(one_element_positional_read(
+                target,
+                &Value::array(positions),
+            )));
+        }
+        let ValueView::Sub(code) = index.view() else {
+            return Ok(None);
+        };
+        let position = self.one_item_position(&code, elems)?;
+        Ok(Some(match position.view() {
+            ValueView::Int(i) if i != 0 => make_scalar_effective_index_failure(i),
+            _ => one_element_positional_read(target, &position),
+        }))
+    }
+
+    /// What the code of a subscript answers for `elems` elements: an `Int`
+    /// position, or a list of them.
+    // Cost: one call, plus O(p), p = positions of a range or a list.
+    fn one_item_position(
+        &mut self,
+        code: &crate::gc::Gc<crate::value::SubData>,
+        elems: i64,
+    ) -> Result<Value, RuntimeError> {
+        let position = self.call_subscript_code_checked(code, elems)?;
+        crate::vm::vm_var_ops::throw_if_failure(&position)?;
+        if position.is_range() || position.as_list_items().is_some() {
+            check_computed_positions(&position)?;
+            return Ok(
+                crate::vm::vm_var_assign_index_named::finite_int_range_as_list(&position)
+                    .unwrap_or(position),
+            );
+        }
+        Ok(slice_position(&position).map_or(position, Value::int))
+    }
+
+    /// Whether `target` is an object whose `[...]` is `Any`'s: no positional
+    /// storage, no `AT-POS` of its own, and no `Positional` role.
+    // Cost: O(m), m = classes and roles of the instance's type.
+    fn instance_is_one_item(&mut self, target: &Value) -> bool {
+        let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = target.view()
+        else {
+            return false;
+        };
+        let class = class_name.as_str();
+        !(attributes.contains_key(crate::symbol::wk::array_storage())
+            || attributes.contains_key("list")
+            || target.is_match_instance()
+            || crate::runtime::utils::is_native_elems_class(class)
+            || matches!(
+                class,
+                "IO::Path::Parts" | "Capture" | "Uni" | "Failure" | "Proxy"
+            )
+            || self.has_user_method_including_role(class, "AT-POS")
+            || self.type_matches_value("Positional", target)
+            || self.type_matches_value("Iterable", target)
+            || self.is_iterator_sequence_instance(target))
+    }
+}
