@@ -202,8 +202,11 @@ impl Interpreter {
                 Err(row) => Ok(Value::array(row)),
             },
             RowCombine::SmartMatch if row.len() != 1 => {
+                if let [left, right] = row.as_slice() {
+                    return self.match_element_value(left, right);
+                }
                 for pair in row.windows(2) {
-                    if !self.vm_try_smart_match(&pair[0], &pair[1])? {
+                    if !self.try_match_element(&pair[0], &pair[1])? {
                         return Ok(Value::FALSE);
                     }
                 }

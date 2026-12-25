@@ -794,25 +794,31 @@ impl Interpreter {
             }
             let mut matched = Vec::new();
             if let Some(feed) = feed {
-                while result.len() - produced_base < feed.limit
-                    && let Some(item) = feed.fetch(list_items.len())
-                {
-                    *consumed = consumed_base + list_items.len() + 1;
-                    if self.try_smart_match(&item, &pattern)? {
-                        result.push(item.clone());
-                        matched.push(list_items.len());
+                self.match_elements(&pattern, |interp| {
+                    while result.len() - produced_base < feed.limit
+                        && let Some(item) = feed.fetch(list_items.len())
+                    {
+                        *consumed = consumed_base + list_items.len() + 1;
+                        if interp.try_smart_match(&item, &pattern)? {
+                            result.push(item.clone());
+                            matched.push(list_items.len());
+                        }
+                        list_items.push(item);
                     }
-                    list_items.push(item);
-                }
+                    Ok::<_, RuntimeError>(())
+                })?;
                 return Ok((list_items, Some(matched)));
             }
-            for (i, item) in list_items.iter().enumerate() {
-                *consumed = consumed_base + i + 1;
-                if self.try_smart_match(item, &pattern)? {
-                    result.push(item.clone());
-                    matched.push(i);
+            self.match_elements(&pattern, |interp| {
+                for (i, item) in list_items.iter().enumerate() {
+                    *consumed = consumed_base + i + 1;
+                    if interp.try_smart_match(item, &pattern)? {
+                        result.push(item.clone());
+                        matched.push(i);
+                    }
                 }
-            }
+                Ok::<_, RuntimeError>(())
+            })?;
             return Ok((list_items, Some(matched)));
         }
         if let Some(func) = func {

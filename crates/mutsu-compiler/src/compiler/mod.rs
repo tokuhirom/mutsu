@@ -6477,6 +6477,8 @@ impl Compiler {
             // not a plain variable gets the empty name, which every consumer
             // skips. Returning nothing for the whole list -- as this used to --
             // dropped the write-through for `$a`/`$b` entirely.
+            // The names go by the position in the source; the loop uses them only
+            // when it runs over as many items (`|@l` may give any number).
             let names: Vec<String> = items
                 .iter()
                 .map(|item| match item.peel_parens() {

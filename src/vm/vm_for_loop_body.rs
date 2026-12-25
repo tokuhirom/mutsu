@@ -897,7 +897,12 @@ impl Interpreter {
         let source_registration = live
             .or(element_alias.indexed_array())
             .and_then(super::vm_for_source_detach::ForSourceRegistration::register);
-        let has_source_vars = !spec.source_var_names.is_empty();
+        // The source's variables are known by their position in the list the
+        // program wrote. A Slip in it gives any number of items, so the index of
+        // an item says which variable it is only when the counts agree
+        // (`for |@l, $p { @r.push($_) }` stored `@l[1]` in `$p`).
+        let has_source_vars =
+            !spec.source_var_names.is_empty() && items.len() == spec.source_var_names.len();
         #[cfg(feature = "jit")]
         let mut next_index = resume_index;
         'for_loop: loop {

@@ -1804,7 +1804,7 @@ impl FirstMatcher for InterpFirstMatcher<'_> {
             }
             self.0.first_predicate_verdict(&pred, item)
         } else {
-            self.0.try_smart_match(item, pattern)
+            self.0.try_match_element(item, pattern)
         }
     }
 }

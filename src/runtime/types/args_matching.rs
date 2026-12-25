@@ -1,3 +1,4 @@
+use super::args_nominal::takes_named_argument;
 use super::matched_defaults::MatchDefaults;
 use super::*;
 use crate::value::ValueView;
@@ -449,6 +450,14 @@ impl Interpreter {
                 .filter(|arg| arg.unwrap_varref().is_string_pair_value())
                 .cloned()
                 .collect();
+            // Rakudo drops a candidate on a named argument it does not take
+            // before it binds any parameter.
+            if named_args
+                .iter()
+                .any(|arg| !takes_named_argument(param_defs, arg))
+            {
+                return Ok(false);
+            }
             let remaining_args = |from_positional: usize| -> Vec<Value> {
                 let mut out: Vec<Value> = positional_indices
                     .get(from_positional..)
@@ -484,7 +493,7 @@ impl Interpreter {
             // `args` index of the slot `p` names (they differ as soon as a named
             // argument is written before a positional).
             let mut p = 0usize;
-            for pd in positional_params {
+            for (pd_index, &pd) in positional_params.iter().enumerate() {
                 let arg_idx = positional_indices.get(p).copied();
                 let is_capture_param = pd.name == "_capture" || (pd.slurpy && pd.sigilless);
                 let is_subsig_capture = pd.is_capture_subsignature();
@@ -1057,8 +1066,20 @@ impl Interpreter {
                     let Some(arg) = arg_for_checks.as_ref() else {
                         return Ok(false);
                     };
-                    if !sub_signature_matches_value(self, sub_params, arg)? {
-                        return Ok(false);
+                    match sub_signature_matches_value(self, sub_params, arg) {
+                        Ok(true) => {}
+                        Ok(false) => return Ok(false),
+                        // The types of all parameters are checked before any
+                        // argument is taken apart.
+                        Err(refused) => {
+                            let later = positional_params.iter().skip(pd_index + 1);
+                            let args = positional_indices.iter().skip(p + 1).map(|&i| &args[i]);
+                            return if self.nominal_types_accept(later.copied().zip(args)) {
+                                Err(refused)
+                            } else {
+                                Ok(false)
+                            };
+                        }
                     }
                     // A later parameter's `where` may name what this
                     // destructure bound (`:left($rl) where { compare $ll, $rl }`).
@@ -1094,40 +1115,6 @@ impl Interpreter {
                     p = positional_indices.len();
                 } else if !pd.slurpy {
                     p += 1;
-                }
-            }
-            // A capture parameter carrying a subsignature (e.g. `|(*@all, :$really!)`
-            // or `|c(...)`) consumes all arguments and validates named arguments
-            // via its subsignature (already checked above), so the top-level
-            // named-argument consumption/required checks do not apply here.
-            let has_capture_subsignature = param_defs.iter().any(|pd| pd.is_capture_subsignature());
-            let has_named_slurpy = has_capture_subsignature
-                || param_defs
-                    .iter()
-                    .any(|pd| {
-                        pd.slurpy
-                            && (pd.sigilless
-                                || (pd.name.starts_with('%')
-                                    && !pd.sub_signature.as_ref().is_some_and(Vec::is_empty)))
-                    });
-            if !has_named_slurpy {
-                for arg in args {
-                    let arg = unwrap_varref_value(arg.clone());
-                    if let ValueView::Pair(key, _) = arg.view() {
-                        let consumed = param_defs.iter().any(|pd| {
-                            if pd.named {
-                                // All of the parameter's external keys, so an
-                                // aliased named param (`:s(:$sort)`) is consumed
-                                // by either spelling.
-                                pd.answers_named_key(key.as_str())
-                            } else {
-                                pd.name.strip_prefix(':').is_some_and(|n| n == key.as_str())
-                            }
-                        });
-                        if !consumed {
-                            return Ok(false);
-                        }
-                    }
                 }
             }
             // Build map of named args for checking required params and where constraints

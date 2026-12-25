@@ -236,7 +236,7 @@ impl Interpreter {
             }
             // Smart match needs the full interpreter for regex dispatch
             if op == "~~" {
-                acc = Value::truth(self.try_smart_match(&acc, rhs)?);
+                acc = self.smart_match_value(&acc, rhs)?;
                 break 'pair;
             }
             if op == "!~~" {

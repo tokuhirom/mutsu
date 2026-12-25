@@ -45,7 +45,6 @@ both	S02-names/pseudo-packages	DYNAMIC:: with the twigil goes on to GLOBAL:: and
 #23523	S02-packages/package-lookup	a lexical and an our variable of one name are two variables
 both	S02-types/allomorph	arithmetic uses the number, and gives a plain number
 both	S02-types/arrays-more	the exception for an index that is Inf or NaN is an X::Item that names it
-#23527	S02-types/capture-more	a Channel and a Supply give what they hold
 both	S02-types/list-cases	a negative number in a variable as a subscript
 both	S02-types/more-types	* takes any value and forgets it
 both	S02-types/more-types	-« Set and Set».method go to each element
@@ -162,9 +161,6 @@ both	S05-capture/into-variables	@foo=(...)+ puts one element for every round int
 both	S05-capture/into-variables	a block in a pattern can give a capture a name, or another value
 both	S05-capture/into-variables	so it can say which alternative of a rule was taken
 both	S05-capture/into-variables	which can be used further on in the same pattern
-#23500	S05-capture/six-e	.parse leaves $/ as it was, whether it matches or not
-#23500	S05-capture/six-e	.parsefile leaves $/ as it was, whether it matches or not
-#23500	S05-capture/six-e	.subparse leaves $/ as it was, whether it matches or not
 both	S05-grammar/cases	a grammar made from a plain class is a Grammar too
 both	S05-interpolation/cases	an undefined variable in a pattern warns
 both	S05-mass/classes	<alpha> holds an alphabetic character that is no letter too
@@ -181,7 +177,6 @@ both	S05-mass/cut	so it does where the other alternative matches later in the te
 both	S05-mass/cut	when the piece behind :: does not match, the alternatives of the group are gone
 both	S05-mass/properties	a code that is not assigned is Cn, and Cn is one of C
 both	S05-mass/property-members	a code that will never be a character is Cn, and no letter
-#23498	S05-match/cases	after m:g, $/ starts where the first did and ends where the last did
 both	S05-match/cases	using a capture that is not there warns
 both	S05-metasyntax/alternation	a capture around an alternative does not change which one wins
 both	S05-metasyntax/alternation-length	a look ahead inside an alternative does not end what counts
@@ -205,7 +200,6 @@ both	S05-transliteration/trans	:c with a list of strings replaces each character
 both	S06-advanced/callers	caller.subname is the name of the sub that called
 both	S06-advanced/callers	supersede sub takes the place of the sub that is there
 both	S06-advanced/callers	temp &f.wrap: the wrapper is off again at the end of the scope
-#23522	S06-advanced/cases	.code is the sub that runs, and the one that called it
 both	S06-advanced/cases	an empty CATCH at the end of a sub is not its value
 both	S06-advanced/chains-and-frames	a multi is a wrapper with all its candidates, which may be wrapped themselves
 #23522	S06-advanced/chains-and-frames	a wrapped accessor reads the default, what new was given and what was assigned, however the wrapper hands it on
@@ -236,8 +230,6 @@ both	S06-signature/block-arguments	@list.first():{ ... } is @list.first({ ... })
 both	S06-signature/block-arguments	a block that has both $_ and @_ gets its first argument in $_ and the others in @_
 both	S06-signature/block-arguments	and grep { ... }: @list is the same
 both	S06-signature/block-arguments	f():{ ... } gives the block to *&block and to Code *$block
-#23527	S06-signature/calls-in-full	a magical variable is no name for a parameter
-#23527	S06-signature/calls-in-full	parameters that clash are refused, each with the error of its kind
 both	S06-signature/literals-and-text	a signature of literals matches another when its literals are the same, a type never does: rats
 both	S06-signature/return-variable	--> $result: the sub gives what is in that variable at its end, not its last statement
 both	S06-signature/return-variable	a named array parameter gets all the values given under its name, one or more

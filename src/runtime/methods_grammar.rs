@@ -367,7 +367,7 @@ impl Interpreter {
                 return Some(Err(err));
             }
         }
-        self.env.insert("/".to_string(), Value::NIL);
+        self.env.assign_match_var(Value::NIL);
         Some(Ok(self.make_goal_failure_value(&goal, pos)))
     }
 
@@ -796,7 +796,7 @@ impl Interpreter {
                     {
                         return outcome;
                     }
-                    self.env.insert("/".to_string(), Value::NIL);
+                    self.env.assign_match_var(Value::NIL);
                     if is_full_parse {
                         return Ok(self.parse_failure_for_pattern(package_name, text, start_source.as_deref()));
                     }
@@ -812,7 +812,7 @@ impl Interpreter {
                         .message
                         .contains("No matching candidates for proto token") =>
                 {
-                    self.env.insert("/".to_string(), Value::NIL);
+                    self.env.assign_match_var(Value::NIL);
                     if is_full_parse {
                         return Ok(self.parse_failure_for_pattern(package_name, text, None));
                     }
@@ -930,7 +930,7 @@ impl Interpreter {
                 {
                     return outcome;
                 }
-                self.env.insert("/".to_string(), Value::NIL);
+                self.env.assign_match_var(Value::NIL);
                 if is_full_parse {
                     return Ok(self.parse_failure_for_pattern_from(
                         package_name,
@@ -975,7 +975,7 @@ impl Interpreter {
             if let Some(want) = required_from
                 && captures.cursor_from() != want
             {
-                self.env.insert("/".to_string(), Value::NIL);
+                self.env.assign_match_var(Value::NIL);
                 if is_full_parse {
                     return Ok(self.parse_failure_for_pattern(package_name, text, failure_pattern.as_deref()));
                 }
@@ -999,7 +999,7 @@ impl Interpreter {
                 if let Some(ref mut actions) = actions_obj {
                     self.dispatch_partial_parse_actions(&captures, actions, &start_rule, text)?;
                 }
-                self.env.insert("/".to_string(), Value::NIL);
+                self.env.assign_match_var(Value::NIL);
                 return Ok(self.make_parse_failure_value(text, captures.cursor_pos()));
             }
             for (i, v) in captures.positional.iter().enumerate() {

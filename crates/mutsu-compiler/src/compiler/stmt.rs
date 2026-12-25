@@ -4741,6 +4741,10 @@ impl Compiler {
                 };
                 let name_str = name.resolve();
                 // Extract deprecation info from custom_traits
+                // The package around the routine or closure that declares the
+                // sub, not that body's own scope key (`P::&f/1`).
+                let declaring_package =
+                    self.current_package.split("::&").next().unwrap_or_default();
                 let deprecated_info = custom_traits.iter().find_map(|(t, arg)| {
                     if t == "DEPRECATED" && arg.is_some() {
                         // `is DEPRECATED($expr)`: the registered routine
@@ -4750,7 +4754,7 @@ impl Compiler {
                         Some((
                             "Sub".to_string(),
                             name_str.clone(),
-                            self.current_package.clone(),
+                            declaring_package.to_string(),
                             String::new(),
                         ))
                     } else {
@@ -4758,7 +4762,7 @@ impl Compiler {
                             (
                                 "Sub".to_string(),
                                 name_str.clone(),
-                                self.current_package.clone(),
+                                declaring_package.to_string(),
                                 msg.to_string(),
                             )
                         })

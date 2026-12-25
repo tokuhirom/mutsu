@@ -141,7 +141,7 @@ impl Interpreter {
                 .unwrap_or_else(|| crate::sym!("")),
             package: self.current_package_sym(),
             frame,
-            code: self.block_stack.last().cloned(),
+            code: self.running_code_frame(),
             env_depth: self.env.chain_depth(),
         };
         self.callframe_stack.light.push(stub);

@@ -1911,7 +1911,7 @@ impl Interpreter {
         let mut positional = Vec::new();
         let mut named = ValueMap::default();
         for item in items {
-            match item.view() {
+            match crate::builtins::methods_0arg::coercion::capture_element(&item).view() {
                 ValueView::Pair(k, v) => {
                     named.insert(k.clone(), v.clone());
                 }
