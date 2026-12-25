@@ -121,16 +121,6 @@ pub enum ParsedStmt {
     /// `rakuast::lower` expands it into the declaration and a call of its name
     /// (`ast::immediate_call::expand`).
     ImmediateCall { decl: Box<Stmt>, args: Vec<Expr> },
-    /// `take VALUE and|or|xor|andthen|orelse|notandthen TAIL`: the value, the
-    /// loose operator and the tail as written. RakuAST makes the whole one
-    /// infix application with the `take` call as its left operand;
-    /// `rakuast::lower` evaluates the value once into a temporary, takes it,
-    /// and runs the short-circuit tail (`ast::expand_take_logical_tail`).
-    TakeLogicalTail {
-        value: Expr,
-        op: crate::token_kind::TokenKind,
-        right: Expr,
-    },
     /// `use Foo ..., proto sub MAIN(|) {*}`: the proto declaration that is part
     /// of the `use` argument, and the `use` statement. RakuAST has the proto as
     /// the argument itself; `rakuast::lower` declares it ahead of the import.
@@ -890,7 +880,6 @@ impl ParsedStmt {
             // `my ($a, $b) = EXPR`: the initializer runs in the enclosing scope
             // (a `$^a` in it is that block's placeholder).
             ParsedStmt::SignatureDecl(d) => d.init.iter().map(|init| &init.rhs).collect(),
-            ParsedStmt::TakeLogicalTail { value, right, .. } => vec![value, right],
             ParsedStmt::DoneValue(value) => vec![value],
             ParsedStmt::InlineProtoUse { .. } | ParsedStmt::TypeArgDecl { .. } => Vec::new(),
             ParsedStmt::CallAssignList { items, .. } => items.iter().collect(),
@@ -940,7 +929,6 @@ impl ParsedStmt {
             | ParsedStmt::SignatureDecl(_)
             | ParsedStmt::Temporize(_)
             | ParsedStmt::CommaDecls(_)
-            | ParsedStmt::TakeLogicalTail { .. }
             | ParsedStmt::DoneValue(_)
             | ParsedStmt::InlineProtoUse { .. }
             | ParsedStmt::TypeArgDecl { .. }

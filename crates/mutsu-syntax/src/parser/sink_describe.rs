@@ -226,6 +226,25 @@ pub(super) fn short_circuit_value(expr: &Expr) -> Option<&Expr> {
     }
 }
 
+/// The operands of a loose `xor` chain after the first, which are all useless
+/// when its result is (`1 xor 2 xor 3`). `^^` drops none.
+// Cost: O(k), k = operands of the chain.
+pub(super) fn loose_xor_operands(mut expr: &Expr) -> Option<Vec<&Expr>> {
+    let mut operands = Vec::new();
+    while let Expr::Binary {
+        left,
+        op: TokenKind::XorXor,
+        right,
+        form: crate::ast::BinaryForm::LooseXor,
+    } = expr
+    {
+        operands.push(right.as_ref());
+        expr = left;
+    }
+    operands.reverse();
+    (!operands.is_empty()).then_some(operands)
+}
+
 /// A variable rakudo never reports: an attribute, a dynamic or a slang
 /// variable, one looked up in a package, and the implicit `@_` / `%_`.
 // Cost: O(l), l = length of the name.
@@ -283,6 +302,7 @@ pub(super) fn distributes_sink(expr: &Expr) -> bool {
             | Expr::Lambda { .. }
             | Expr::AnonSubParams { .. }
     ) || short_circuit_value(expr).is_some()
+        || loose_xor_operands(expr).is_some()
 }
 
 /// Whether `expr` is an operator application, which a worry names by its text.

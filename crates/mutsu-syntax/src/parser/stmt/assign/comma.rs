@@ -1,4 +1,5 @@
 use super::*;
+use crate::parser::primary::sunk_spans::note_list;
 use crate::parser::stmt::modifier::is_stmt_modifier_after_trailing_comma;
 
 /// Whether a comma list ends here — i.e. the comma just consumed was a TRAILING
@@ -41,22 +42,29 @@ fn comma_list_of(
             return Ok((r, Expr::ArrayLiteral(vec![first])));
         }
         let mut items = vec![first];
+        let mut spans = vec![(input, rest)];
         let mut sigil =
             crate::ast::left_sigil::after(crate::ast::left_sigil::LeftSigil::Unset, &items[0]);
+        let start = r;
         let (mut r, second) = crate::ast::left_sigil::inherit(r, sigil, || element(r))?;
+        spans.push((start, r));
         sigil = crate::ast::left_sigil::after(sigil, &second);
         items.push(second);
         loop {
             let (r2, _) = ws(r)?;
             if !r2.starts_with(',') {
+                note_list(&spans);
                 return Ok((r2, finish_comma_list(items)));
             }
             let (r2, _) = parse_char(r2, ',')?;
             let (r2, _) = ws(r2)?;
             if comma_list_ends_here(r2) {
+                note_list(&spans);
                 return Ok((r2, finish_comma_list(items)));
             }
+            let start = r2;
             let (r2, next) = crate::ast::left_sigil::inherit(r2, sigil, || element(r2))?;
+            spans.push((start, r2));
             sigil = crate::ast::left_sigil::after(sigil, &next);
             items.push(next);
             r = r2;

@@ -2142,26 +2142,6 @@ pub(super) fn expression_of(statement: &RakuAstNode) -> Option<RakuAstNode> {
         })
 }
 
-pub(super) fn take_logical_tail_node(
-    names: &NameScope,
-    value: &Expr,
-    op: &crate::token_kind::TokenKind,
-    right: &Expr,
-) -> Result<RakuAstNode, ParseFailure> {
-    Ok(RakuAstNode {
-        origin: Default::default(),
-        class: RakuAstClass::ApplyInfix,
-        fields: vec![
-            node_field(
-                Some("left"),
-                control_call(names, "take", std::slice::from_ref(value))?,
-            ),
-            node_field(Some("infix"), operator_node(RakuAstClass::Infix, op)),
-            node_field(Some("right"), view_expr(names, right)?),
-        ],
-    })
-}
-
 pub(super) fn signature_bind_node(
     names: &NameScope,
     signature: &Expr,
@@ -3278,10 +3258,6 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
             quoted,
             sugar,
         } => {
-            // `$(a; b)`: several statements in item context.
-            if let Some(stmts) = crate::parser::item_statements_parts(expr) {
-                return super::contextualizer::view_statements(names, stmts);
-            }
             // `lazy EXPR` / `hyper EXPR` / `race EXPR` and `$[1, 2]` / `${...}`:
             // sugar for the call, with a node of its own.
             if *sugar && args.is_empty() && modifier.is_none() {
@@ -3730,7 +3706,9 @@ pub(super) fn interp_segment(names: &NameScope, expr: &Expr) -> Result<RakuAstNo
             body,
             label: None,
             origin: crate::ast::DoBlockOrigin::Desugar,
-        } if body.len() > 1 => super::contextualizer::view_statements(names, body),
+        } if body.len() > 1 => {
+            super::contextualizer::view_statements(names, crate::ast::ContextKind::Item, body)
+        }
         other => match super::match_vars::view_interpolated(other) {
             Some(capture) => Ok(capture),
             None => view_expr(names, other),

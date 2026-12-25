@@ -38,7 +38,7 @@ pub use sigil_vars::is_known_word_infix;
 
 // ── pub(super): accessible from parser::primary (the parent of `var`)
 //    and all its descendants via `crate::parser::primary::var::` paths ──────
-pub(super) use scalar::{parse_dollar_paren_block_pub, parse_var_name_from_str};
+pub(super) use scalar::{parse_var_name_from_str, statement_sequence};
 pub use sigil_vars::fresh_anon_array_name;
 
 macro_rules! source_variable {

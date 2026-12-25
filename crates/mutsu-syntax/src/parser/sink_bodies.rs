@@ -360,6 +360,13 @@ fn expr_body(expr: &Expr) -> Option<(&[Stmt], Tail)> {
             ..
         }
         | Expr::Try { body, .. } => Some((body, Tail::Value)),
+        // `$(1; 2)`: the statements of a contextualizer, which open with the
+        // marker of the first one's position.
+        Expr::DoBlock {
+            body,
+            origin: crate::ast::DoBlockOrigin::Desugar,
+            ..
+        } if matches!(body.first(), Some(Stmt::SetLine(..))) => Some((body, Tail::Value)),
         Expr::DoStmt(stmt) => Some((std::slice::from_ref(stmt.as_ref()), Tail::Value)),
         Expr::PhaserExpr { kind, body } => Some((body, phaser_tail(kind))),
         Expr::Gather(body) => Some((body, Tail::Sunk)),

@@ -118,6 +118,10 @@ pub(super) fn lower_statement_sequence(
     let mut stmts = Vec::with_capacity(node.fields.len());
     for f in &node.fields {
         let child = child_node(&f.value)?;
+        // An empty statement runs nothing and is no sequence's value.
+        if child.class == RakuAstClass::StatementEmpty {
+            continue;
+        }
         if let Some(trace) = super::origin::trace_of(child)? {
             stmts.push(trace);
         }
@@ -232,9 +236,6 @@ pub(super) fn lower_stmt(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, 
             // now, even when it reads placeholders or `@_` / `%_` (`{ say $^a }`
             // is then called with no arguments and dies "Too few positionals").
             let expression = named_child(node, "expression")?;
-            if let Some(take_tail) = lower_take_logical_tail(names, expression)? {
-                return Ok(take_tail);
-            }
             if let Some(signature_bind) = lower_signature_bind(names, expression)? {
                 return Ok(signature_bind);
             }
@@ -330,33 +331,6 @@ fn lower_modified(
         loop_,
         body: crate::ast::SrcSpan::NONE,
     })
-}
-
-fn lower_take_logical_tail(
-    names: &NameScope,
-    node: &RakuAstNode,
-) -> Result<Option<Stmt>, ParseFailure> {
-    if node.class != RakuAstClass::ApplyInfix {
-        return Ok(None);
-    }
-    let left_node = named_child(node, "left")?;
-    if left_node.class != RakuAstClass::CallNameWithoutParentheses
-        || !call_name_str(left_node).is_ok_and(|name| name == "take")
-    {
-        return Ok(None);
-    }
-    let left = lower_expr(names, left_node)?;
-    let Expr::Call { name, args, .. } = left else {
-        return Ok(None);
-    };
-    if name.resolve() != "take" || args.len() != 1 {
-        return Ok(None);
-    }
-    Ok(Some(crate::ast::expand_take_logical_tail(
-        args.into_iter().next().expect("one argument"),
-        infix_token(named_child(node, "infix")?)?,
-        lower_expr(names, named_child(node, "right")?)?,
-    )))
 }
 
 /// Lower a signature-literal `:=` through the parser's shared expansion.

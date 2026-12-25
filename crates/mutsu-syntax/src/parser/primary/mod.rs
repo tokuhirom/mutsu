@@ -26,6 +26,7 @@ pub mod regex;
 mod source_regions;
 pub(in crate::parser) mod span_text;
 pub(in crate::parser) mod string;
+pub(in crate::parser) mod sunk_spans;
 pub(in crate::parser) mod trivia_runs;
 pub mod var;
 pub(in crate::parser) use source_regions::{register_leaked_region_with_jump, source_tail};
@@ -184,6 +185,9 @@ struct SourceOrigin {
     /// [`fragment_attempts`]): the unit offset of the fragment's first byte,
     /// added to every position the fragment records.
     attempt_base: Option<usize>,
+    /// The ranges the sink worries name ([`sunk_spans`]). Shared, as
+    /// `attempts` is, by the clones made around nested sub-parses.
+    sunk_spans: Option<std::rc::Rc<RefCell<sunk_spans::SunkSpans>>>,
     /// What the buffer's offsets are relative to in the unit.
     span_base: SpanBase,
     /// The lines of the enclosing unit that precede this buffer, for a buffer
@@ -212,6 +216,7 @@ impl SourceOrigin {
             newlines: None,
             attempts: None,
             attempt_base: None,
+            sunk_spans: None,
             span_base: SpanBase::Unit,
             line_base: 0,
             text: None,
@@ -345,6 +350,7 @@ pub(super) fn set_original_source(source: &str) {
                 }))
             }),
             attempt_base: None,
+            sunk_spans: Some(Default::default()),
             span_base,
             line_base: PENDING_LINE_BASE.with(|p| p.take()).unwrap_or(0),
             text: Some(std::sync::Arc::from(source)),
@@ -572,8 +578,8 @@ pub fn consumed_len(text: &str, rest: &str) -> usize {
 }
 
 pub use container::{
-    angle_word_is_numeric_literal, angle_word_literal, angle_words_expr, item_statements_expr,
-    item_statements_parts,
+    angle_word_is_numeric_literal, angle_word_literal, angle_words_expr, context_statements,
+    context_statements_expr,
 };
 pub use string::{QuoteWordsPart, normalized_quote, quotewords_spelled_parts, word_quote_items};
 
@@ -1155,7 +1161,7 @@ fn primary_term<'a>(input: &'a str, fresh: &mut bool) -> PResult<'a, Expr> {
         try_primary!(regex::version_lit(input));
         try_primary!(numish_slang_literal(input, ident::keyword_literal(input)));
         try_primary!(regex::topic_method_call(input));
-        try_primary!(container::itemized_context_paren_expr(input));
+        try_primary!(container::stacked_contextualizer(input));
         try_primary!(container::itemized_paren_expr(input));
         try_primary!(container::itemized_bracket_expr(input));
         try_primary!(container::itemized_brace_expr(input));

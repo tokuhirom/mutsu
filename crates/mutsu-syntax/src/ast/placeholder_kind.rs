@@ -162,7 +162,6 @@ pub fn placeholder_body_kind(stmt: &Stmt) -> PlaceholderBodyKind {
             | ParsedStmt::PackageHeader { .. }
             | ParsedStmt::TempDecl(_)
             | ParsedStmt::CommaDecls(_)
-            | ParsedStmt::TakeLogicalTail { .. }
             | ParsedStmt::DoneValue(_)
             | ParsedStmt::InlineProtoUse { .. }
             | ParsedStmt::TypeArgDecl { .. }

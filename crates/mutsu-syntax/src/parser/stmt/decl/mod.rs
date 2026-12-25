@@ -274,6 +274,7 @@ fn consume_scalar_decl_trailing_comma<'a>(input: &'a str, first: Stmt) -> PResul
     let (r2, sink_expr) = expression_no_feed(r_inner)?;
     check_sink_expr_two_terms_boundary(&sink_expr, r2)?;
     let mut sinks = vec![sink_expr];
+    let mut spans = vec![(r_inner, r2)];
     r_inner = r2;
     loop {
         let (r2, _) = ws(r_inner)?;
@@ -287,11 +288,14 @@ fn consume_scalar_decl_trailing_comma<'a>(input: &'a str, first: Stmt) -> PResul
             r_inner = r2;
             break;
         }
+        let start = r2;
         let (r2, sink_expr) = expression_no_feed(r2)?;
         check_sink_expr_two_terms_boundary(&sink_expr, r2)?;
         sinks.push(sink_expr);
+        spans.push((start, r2));
         r_inner = r2;
     }
+    crate::parser::primary::sunk_spans::note_list(&spans);
     // `my $b = 2, my $c = 3, say "$b $c"` is ONE comma list in rakudo, with the
     // declarations as its leading operands: keep the sinks inside the
     // `CommaDecls` so the RakuAST conversion can put them back.

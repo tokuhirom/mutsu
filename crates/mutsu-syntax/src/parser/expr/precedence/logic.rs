@@ -10,6 +10,7 @@ pub(super) fn word_logical_chain<'a>(
     operand: impl Fn(&'a str, ExprMode) -> PResult<'a, Expr> + Copy,
 ) -> PResult<'a, Expr> {
     let (mut rest, mut left) = word_and_chain(input, mode, operand)?;
+    let mut chain = None;
     loop {
         let (r, _) = ws(rest)?;
         // No operator of this level can start here (ADR-19807 stage 1).
@@ -24,6 +25,7 @@ pub(super) fn word_logical_chain<'a>(
         {
             let form = crate::parser::expr::operators::word_logical_form(r, op);
             let negated = r.starts_with('!');
+            super::logic_worry::reject_mixed_operators(&mut chain, op, &r[..len])?;
             super::logic_worry::warn_uncurried_whatever(&left, &r[..len], input);
             let r = &r[len..];
             let (r, _) = ws(r)?;
@@ -122,6 +124,7 @@ fn and_chain_seeded(
 ) -> PResult<'_, Expr> {
     let mut rest = input;
     let mut left = seed;
+    let mut chain = None;
     loop {
         let (r, _) = ws(rest)?;
         // No operator of this level can start here (ADR-19807 stage 1).
@@ -133,10 +136,13 @@ fn and_chain_seeded(
         {
             let form = crate::parser::expr::operators::word_logical_form(r, op);
             let negated = r.starts_with('!');
+            super::logic_worry::reject_mixed_operators(&mut chain, op, &r[..len])?;
             super::logic_worry::warn_uncurried_whatever(&left, &r[..len], input);
             let r = &r[len..];
             let (r, _) = ws(r)?;
+            let start = r;
             let (r, right) = operand(r)?;
+            crate::parser::primary::sunk_spans::note_operand(start, r);
             // `1 or 2 ==> f()` feeds the whole `1 or 2`.
             left = super::feed::under_feed(right, |right| {
                 crate::parser::expr::operators::negate_word_logical(
@@ -166,6 +172,7 @@ fn or_chain_continue(
 ) -> PResult<'_, Expr> {
     let mut rest = input;
     let mut left = left0;
+    let mut chain = None;
     loop {
         let (r, _) = ws(rest)?;
         // No operator of this level can start here (ADR-19807 stage 1).
@@ -177,11 +184,14 @@ fn or_chain_continue(
         {
             let form = crate::parser::expr::operators::word_logical_form(r, op);
             let negated = r.starts_with('!');
+            super::logic_worry::reject_mixed_operators(&mut chain, op, &r[..len])?;
             super::logic_worry::warn_uncurried_whatever(&left, &r[..len], input);
             let r = &r[len..];
             let (r, _) = ws(r)?;
+            let start = r;
             let (r, first) = operand(r)?;
             let (r, right) = and_chain_seeded(r, first, operand)?;
+            crate::parser::primary::sunk_spans::note_operand(start, r);
             // `1 or 2 ==> f()` feeds the whole `1 or 2`.
             left = super::feed::under_feed(right, |right| {
                 crate::parser::expr::operators::negate_word_logical(
@@ -214,6 +224,9 @@ fn word_logical_right<'a>(
 ) -> PResult<'a, Expr> {
     use crate::ast::left_sigil::{LeftSigil, after, inherit};
     let parsed = inherit(input, after(LeftSigil::Unset, left), || parse(input));
+    if let Ok((rest, _)) = &parsed {
+        crate::parser::primary::sunk_spans::note_operand(input, rest);
+    }
     if mode == ExprMode::Full {
         parsed.map_err(|err| enrich_expected_error(err, expected, input.len()))
     } else {
@@ -228,6 +241,7 @@ fn word_and_chain<'a>(
     operand: impl Fn(&'a str, ExprMode) -> PResult<'a, Expr>,
 ) -> PResult<'a, Expr> {
     let (mut rest, mut left) = operand(input, mode)?;
+    let mut chain = None;
     loop {
         let (r, _) = ws(rest)?;
         // No operator of this level can start here (ADR-19807 stage 1).
@@ -242,6 +256,7 @@ fn word_and_chain<'a>(
         {
             let form = crate::parser::expr::operators::word_logical_form(r, op);
             let negated = r.starts_with('!');
+            super::logic_worry::reject_mixed_operators(&mut chain, op, &r[..len])?;
             super::logic_worry::warn_uncurried_whatever(&left, &r[..len], input);
             let r = &r[len..];
             let (r, _) = ws(r)?;
