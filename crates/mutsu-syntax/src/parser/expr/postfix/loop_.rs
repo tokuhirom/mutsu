@@ -1289,6 +1289,20 @@ fn postfix_expr_loop_from<'a>(
                     return Err(illegal_decimal_point_error().or_at(after_dot_raw));
                 }
             }
+            // `1.2.3`, `$x.5`: a method name starts with no digit. The `_` of
+            // `10_.0` is no term.
+            if after_dot_raw.starts_with(|c: char| c.is_ascii_digit())
+                && !matches!(&expr, Expr::BareWord(word) if word == "_")
+            {
+                return Err(if pending_dotty {
+                    PError::malformed(
+                        "postfix call (only basic method calls that exclusively use a dot can be detached)",
+                        after_dot_raw,
+                    )
+                } else {
+                    PError::malformed("postfix call", after_dot_raw)
+                });
+            }
             if after_dot_raw.starts_with(' ') || after_dot_raw.starts_with('\t') {
                 if dot_target_is_integer_literal && !pending_dotty {
                     return Err(illegal_decimal_point_error().or_at(after_dot_raw));

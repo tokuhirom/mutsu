@@ -94,6 +94,9 @@ pub struct LightClosureShape {
     /// The body reads the enclosing method's `self`, which the frame record the
     /// closure carries must hold (ADR-14843: no env does).
     pub reads_self: bool,
+    /// The body boxes a variable of its own under its name, which must not
+    /// land in the caller's env.
+    pub boxes_slots: bool,
     /// Those of [`Self::named_captures`] the body writes. Each must be
     /// captured as a shared cell, so the store reaches the variable itself
     /// and nothing has to be copied back.
@@ -194,6 +197,7 @@ impl LightClosureShape {
         let mut sourced_captures = Vec::new();
         let mut named_captures = Vec::new();
         let mut reads_self = false;
+        let (mut wraps_slot, mut boxes_slots) = (false, false);
         let mut written_captures = Vec::new();
         // The slots declared so far, those an op named while they were not,
         // and the furthest target of the forward jumps so far.
@@ -327,6 +331,18 @@ impl LightClosureShape {
                     if matches!(cc.ops.get(ip + 1),
                         Some(next @ OpCode::SetGlobal(stored, _))
                             if stored == name_idx && next.names_enclosing_lexical()) => {}
+                // The same store to a variable the upvalue array holds. Its
+                // by-name half runs for what the cell store declines.
+                OpCode::SetUpvalue { index, name_idx }
+                    if cc.const_sym(*name_idx).with_str(plain_scalar_name) =>
+                {
+                    upvalues.push(*index);
+                    written_captures.push(cc.const_sym(*name_idx));
+                }
+                OpCode::CheckReadOnly(name_idx)
+                    if matches!(cc.ops.get(ip + 1),
+                        Some(OpCode::SetUpvalue { name_idx: stored, .. })
+                            if stored == name_idx) => {}
                 // Names the source of the store that follows, for an array's
                 // sake; the store reads no variable by it.
                 OpCode::MarkArrayShareSource(_)
@@ -344,8 +360,25 @@ impl LightClosureShape {
                     if slot_in(declared, *slot)
                         && names_slot(cc, *name_idx, *slot)
                         && matches!(cc.ops.get(ip + 1), Some(OpCode::CaptureVarCell)) => {}
+                // A captured scalar as the body's value, its container too.
+                OpCode::WrapVarRef {
+                    name_idx,
+                    slot: u32::MAX,
+                    upvalue,
+                } if *upvalue != u32::MAX
+                    && ip + 2 == cc.ops.len()
+                    && matches!(cc.ops.get(ip + 1), Some(OpCode::CaptureVarCell))
+                    && cc.const_sym(*name_idx).with_str(plain_scalar_name) =>
+                {
+                    named_captures.push(cc.const_sym(*name_idx));
+                }
                 // An argument that is a variable, with its container.
-                OpCode::WrapVarRef { slot, .. } if (*slot as usize) < cc.locals.len() => {}
+                OpCode::WrapVarRef { slot, .. } if (*slot as usize) < cc.locals.len() => {
+                    wraps_slot = true;
+                }
+                // An element that is a variable (`($x, $y)`) is boxed into a
+                // cell the frame's env then holds under the variable's name.
+                OpCode::MakeArray(_) | OpCode::MakeArrayOfRefs(_) => boxes_slots |= wraps_slot,
                 OpCode::WrapVarRef { name_idx, slot, .. } if *slot == u32::MAX => {
                     sourced_captures.push(cc.const_sym(*name_idx));
                 }
@@ -523,6 +556,22 @@ impl LightClosureShape {
                 }
                 // Left to the loop of this body that handles it.
                 OpCode::Next(None) | OpCode::Last(None) if ip < loop_end => {}
+                // `[$x, 1]` and `{ a => $x }` of values on the stack.
+                OpCode::MakeRealArray(_) | OpCode::MakeHash(_) => {}
+                // `$x ~~ Int`: a type object's own `ACCEPTS`, which sets no
+                // `$/`; a user class's may be a method, which needs a frame.
+                OpCode::SmartMatchExpr {
+                    rhs_end,
+                    rhs_is_match_regex: false,
+                    rhs_pure_regex: false,
+                    rhs_is_bare_topic: false,
+                    ..
+                } if *rhs_end as usize == ip + 2
+                    && matches!(cc.ops.get(ip + 1), Some(OpCode::GetBareWord(idx, _))
+                        if cc.const_sym(*idx).with_str(plain_bare_word)) =>
+                {
+                    needs_names = true;
+                }
                 op if Self::op_is_pure(op) => {}
                 _ => return None,
             }
@@ -589,6 +638,7 @@ impl LightClosureShape {
             sourced_captures: sourced_captures.into_boxed_slice(),
             named_captures: named_captures.into_boxed_slice(),
             reads_self,
+            boxes_slots,
             written_captures: written_captures.into_boxed_slice(),
             bare,
             routine,

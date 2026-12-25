@@ -512,6 +512,9 @@ pub(super) fn parse_enum_decl_body_with_type(
     // See parse_anon_enum_body: leave the trailing `;` for the statement layer
     // so `enum` in expression context does not swallow the next statement.
     register_enum_values(&variants);
+    if base_type.is_none() {
+        reject_mixed_literal_values(&name_str, &variants, rest)?;
+    }
     Ok((
         rest,
         Stmt::EnumDecl {
@@ -530,4 +533,54 @@ pub(super) fn parse_enum_decl_body_with_type(
             decl_id: crate::ast::next_class_decl_id(),
         },
     ))
+}
+
+/// The type and `.raku` of an enum value written as an integer or a string.
+// Cost: O(p + |s|), p = parentheses around the value, s = a string value.
+fn literal_value_type(value: &Expr) -> Option<(&'static str, String)> {
+    let mut value = value;
+    while let Expr::Grouped(inner) = value {
+        value = inner;
+    }
+    match value {
+        Expr::Literal(literal) => match literal.view() {
+            crate::ast::LitView::Int(n) => Some(("Int", n.to_string())),
+            crate::ast::LitView::Str(s) => Some(("Str", crate::raku_text::escape_raku_str(s))),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Refuse an enum with both integers and strings written as its values: every
+/// value has the type of the first (`enum E (a => 1, b => "x")`). A computed
+/// value is judged when the enum is made (`EnumAutoValues::check_type`).
+// Cost: O(v + s), v = variants, s = length of their string values.
+fn reject_mixed_literal_values(
+    name: &str,
+    variants: &[(String, Option<Expr>)],
+    rest: &str,
+) -> Result<(), PError> {
+    let first = match variants.first() {
+        Some((_, Some(value))) => literal_value_type(value).map(|(ty, _)| ty),
+        Some((_, None)) => Some("Int"),
+        None => None,
+    };
+    let Some(first) = first else {
+        return Ok(());
+    };
+    for (variant, value) in variants {
+        if let Some((got, text)) = value.as_ref().and_then(literal_value_type)
+            && got != first
+        {
+            return Err(PError::fatal_at(
+                format!(
+                    "X::Comp::TypeCheck: Type check failed in enum {name}::{variant} definition; \
+                     expected {first} but got {got} ({text})"
+                ),
+                rest,
+            ));
+        }
+    }
+    Ok(())
 }

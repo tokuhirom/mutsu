@@ -509,6 +509,9 @@ pub fn scalar_var(input: &str) -> PResult<'_, Expr> {
     } else {
         format!("{}{}", twigil, name)
     };
+    if let Some(slang) = full_name.strip_prefix('~') {
+        super::compile_time::reject_unknown_slang(slang, input)?;
+    }
     if let Some(literal) = super::compile_time::folded(&full_name, input) {
         return Ok((rest, literal));
     }
