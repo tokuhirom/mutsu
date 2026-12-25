@@ -36,6 +36,11 @@ impl Interpreter {
         } else if in_global {
             return None;
         } else {
+            // A name outside the running package, the common case, mostly
+            // shows in its first bytes.
+            if !name.starts_with(package.as_str()) {
+                return None;
+            }
             let own = Symbol::intern(name);
             let top = crate::qualified::package_ancestors(own)
                 .find(|part| crate::qualified::package_parent(*part) == Some(package))?;
@@ -56,12 +61,15 @@ impl Interpreter {
     /// The registered name of `A::B` where `A` is a lexical type (`my class
     /// A { class B { } }`), which has a storage name of its own: the plain
     /// spelling is the member of another `A`.
-    // Cost: O(n), n = length of `name`, plus hashed probes.
+    // Cost: O(1) while `A` was only ever bound to its own type, else O(n), n =
+    // length of `name`, plus hashed probes.
     fn member_of_lexical_type(&self, name: &str) -> Option<Symbol> {
         let own = Symbol::intern(name);
-        let head = crate::qualified::package_ancestors(own)
-            .last()
-            .filter(|head| *head != own)?;
+        let head = crate::qualified::outermost_package(own).filter(|head| *head != own)?;
+        // Nothing ever bound `A` to a type but its own, so to no lexical one.
+        if !crate::symbol::may_bind_foreign(head) {
+            return None;
+        }
         // A captured binding is held in a cell.
         let bound = self.env.get(head.as_str())?.deref_container();
         let ValueView::Package(owner) = bound.view() else {
