@@ -816,6 +816,13 @@ impl Interpreter {
         if self.exec_set_local_decl_array_fast(code, idx)? {
             return Ok(());
         }
+        // `my $*x = <scalar>` and `my &f = <Sub>` in a routine (see
+        // `vm_decl_mirrored_lane`).
+        if self.exec_set_local_decl_dynamic_fast(code, idx)
+            || self.exec_set_local_decl_code_fast(code, idx)
+        {
+            return Ok(());
+        }
         // And `my %h = <pairs>` (see `vm_decl_hash_lane`).
         if self.exec_set_local_decl_hash_fast(code, idx) {
             return Ok(());
@@ -4331,7 +4338,7 @@ impl Interpreter {
                 || name.starts_with("&*"))
         {
             self.env_mut()
-                .insert(MetaNs::LexicalDynamic.owned_key_for_str(name), Value::TRUE);
+                .insert_sym(MetaNs::LexicalDynamic.key(name_sym), Value::TRUE);
         }
         // A fresh declaration without an explicit type must not inherit stale
         // constraints from an earlier lexical with the same name. The slot's
