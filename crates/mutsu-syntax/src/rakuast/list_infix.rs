@@ -77,6 +77,11 @@ pub fn finalize_paren_list(items: Vec<Expr>) -> Expr {
         Ok(feed) => return feed,
         Err(items) => items,
     };
+    // So are the word logicals: `(1, 2 and 3)` is `(1, 2) and 3`.
+    let items = match crate::parser::lift_loose_infixes(items, finalize_paren_list) {
+        Ok(loose) => return loose,
+        Err(items) => items,
+    };
     let items = unprime_list_items(items);
     let lifted = lift_meta_ops_in_paren_list(items);
     if let Some(expr) = lift_minmax_in_paren_list(&lifted) {

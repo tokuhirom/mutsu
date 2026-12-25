@@ -389,6 +389,9 @@ fn code_value_binds_topic_raw(callee: &Value) -> bool {
 /// `param_defs` directly, so this is exact and needs no registry lookup.
 // Cost: O(c * p), c = captured multi candidates (1 for a plain code value), p = parameters.
 fn code_value_binds_container_at(callee: &Value, positional: usize) -> bool {
+    if let ValueView::Sub(data) = callee.view() {
+        return sub_binds_container_at(&data, positional, false);
+    }
     let callee = callee.deref_container();
     if let ValueView::Routine { package, name, .. } = callee.view()
         && crate::qualified::is_global_package(package)
@@ -422,9 +425,20 @@ fn code_value_binds_container_at(callee: &Value, positional: usize) -> bool {
         }
         _ => (callee, false),
     };
-    let ValueView::Sub(data) = callee.view() else {
-        return false;
-    };
+    match callee.view() {
+        ValueView::Sub(data) => sub_binds_container_at(&data, positional, counts_invocant),
+        _ => false,
+    }
+}
+
+/// [`code_value_binds_container_at`] of a `Sub`. `counts_invocant`: its
+/// invocant parameter is one of the positionals counted.
+// Cost: as `code_value_binds_container_at`.
+fn sub_binds_container_at(
+    data: &crate::value::SubData,
+    positional: usize,
+    counts_invocant: bool,
+) -> bool {
     // A captured multi dispatcher (`my &h = &q`, a lexical proto returned
     // from a block) binds a container when any candidate it can pick does:
     // its arguments are still being evaluated, so the candidate set is

@@ -103,6 +103,28 @@ impl Interpreter {
         Ok(())
     }
 
+    /// [`crate::opcode::OpCode::AssignedAccessorContainer`]'s handler.
+    // Cost: O(a + m), a = the class's attributes, m = its MRO length.
+    pub(super) fn exec_assigned_accessor_container_op(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+    ) {
+        let invocant = self.stack.pop().unwrap_or(Value::NIL).deref_container();
+        let ValueView::Instance { class_name, .. } = invocant.view() else {
+            return;
+        };
+        let method = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        let method_sym = crate::symbol::Symbol::intern(method);
+        if !self.accessor_read_is_plain(class_name, method_sym) {
+            return;
+        }
+        if let Some(cell) = self.rw_accessor_container(&invocant, class_name.as_str(), method) {
+            self.stack.pop();
+            self.stack.push(cell);
+        }
+    }
+
     /// [`crate::opcode::OpCode::ResolveAttrRwCandidate`]'s handler: follows the
     /// plain `GetLocal` read of a `$!attr`/`$.attr` positional call argument,
     /// honoring a pending `ACCESSOR_REF` mark bit (see

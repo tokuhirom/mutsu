@@ -180,7 +180,7 @@ impl Interpreter {
         // statement execution — see `reset_state_locals_in_range`). The
         // resume paths above returned early, so this never fires on a
         // gather-coroutine re-entry.
-        if !code.state_locals.is_empty() {
+        if spec.fresh_state && code.has_block_state() {
             self.reset_state_locals_in_range(code, *ip + 1, spec.body_end as usize);
         }
 

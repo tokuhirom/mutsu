@@ -541,12 +541,17 @@ fn is_writable_element_container(v: &Value) -> bool {
 /// Anything else returns `false` and falls through to the full writeback.
 pub(super) fn loop_var_unchanged(current: &Value, source_elem: &Value) -> bool {
     use std::sync::Arc;
+    // The very same value, whatever its type.
+    if current.nanbox_bits() == source_elem.nanbox_bits() {
+        return true;
+    }
     match (current.view(), source_elem.view()) {
         (ValueView::Array(a, _), ValueView::Array(b, _)) => crate::gc::Gc::ptr_eq(&a, &b),
         (ValueView::Hash(a), ValueView::Hash(b)) => crate::gc::Gc::ptr_eq(&a, &b),
         (ValueView::Str(a), ValueView::Str(b)) => Arc::ptr_eq(&a, &b) || *a == *b,
         (ValueView::Int(a), ValueView::Int(b)) => a == b,
-        (ValueView::Num(a), ValueView::Num(b)) => a == b,
+        // By bits: `NaN` left alone is unchanged, and `-0e0` is not `0e0`.
+        (ValueView::Num(a), ValueView::Num(b)) => a.to_bits() == b.to_bits(),
         (ValueView::Bool(a), ValueView::Bool(b)) => a == b,
         // Same instance object (same `Gc<InstanceAttrs>`): attribute
         // mutations write through the shared cell, so the source element

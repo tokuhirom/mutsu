@@ -101,11 +101,7 @@ impl Interpreter {
             // A closure literal created during the call may have escaped via a
             // side channel (e.g. handed to `.tap`) rather than the return
             // value — see `closures_created`.
-            let closure_escaped = cf.code.closures_name_inner_routines
-                && self.closures_created != closures_created_before;
-            let skip_restore = closure_escaped
-                || matches!(&r, Ok(v) if crate::vm::vm_closure_build::return_value_escapes_routine(v));
-            if !skip_restore {
+            if !self.inner_routines_escaped(&cf.code, closures_created_before, &r) {
                 self.restore_routine_registry(snapshot);
             }
             r

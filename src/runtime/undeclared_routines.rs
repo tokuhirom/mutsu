@@ -604,7 +604,8 @@ impl Interpreter {
         stmts: &[Stmt],
     ) -> Result<Vec<Stmt>, RuntimeError> {
         let mut guards = Vec::new();
-        self.judge_unexplained_calls(stmts, ScanMode::Mainline, &mut guards, &[])?;
+        let magicals = super::eval_routine_magicals::routine_uses_outside_routine(stmts);
+        self.judge_unexplained_calls(stmts, ScanMode::Mainline, &mut guards, &magicals)?;
         Ok(guards)
     }
 
@@ -616,7 +617,8 @@ impl Interpreter {
         &self,
         stmts: &[Stmt],
     ) -> Result<Vec<Stmt>, RuntimeError> {
-        let terms = self.undeclared_terms_mainline(stmts);
+        let mut terms = self.undeclared_terms_mainline(stmts);
+        terms.extend(super::eval_routine_magicals::routine_uses_outside_routine(stmts));
         let mut guards = Vec::new();
         self.judge_unexplained_calls(stmts, ScanMode::Mainline, &mut guards, &terms)?;
         Ok(guards)

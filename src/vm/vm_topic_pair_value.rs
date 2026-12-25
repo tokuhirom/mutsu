@@ -26,6 +26,8 @@ impl Interpreter {
         if code.const_sym(name_idx) != topic
             // `given $x`: the container is the source variable's.
             || self.topic_state.topic_source_var.is_some()
+            // A `.map` element: the container is the array's own (#23935).
+            || self.topic_is_bound_element(code)
             // A topic bound to a value has no container.
             || self.lexicals.readonly_kind_sym(topic).is_some()
             || self.coherence.carrier_writes.is_some()

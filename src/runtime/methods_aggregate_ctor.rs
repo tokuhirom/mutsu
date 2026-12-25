@@ -98,6 +98,9 @@ impl Interpreter {
                     _ => data_val,
                 };
                 let data_val = self.own_seq_for_store(data_val, '@')?;
+                // A row may be a List that has not read its elements yet
+                // (`.map({ ... }).List`).
+                self.reify_unread_lists(&data_val)?;
                 // Populate the shaped array with data
                 let data_items = match data_val.view() {
                     ValueView::Array(items, ..) => items.to_vec(),
