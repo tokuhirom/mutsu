@@ -3492,6 +3492,13 @@ impl Interpreter {
                     *ip += 1;
                     return Ok(());
                 }
+                if *slot == u32::MAX
+                    && matches!(code.ops.get(*ip + 1), Some(OpCode::MakePair))
+                    && self.try_capture_env_topic_for_pair(code, *name_idx)
+                {
+                    *ip += 1;
+                    return Ok(());
+                }
                 // A conditional's arm (`v => (c ?? $x !! 0)`) jumps to the op
                 // that takes what it chose.
                 let mut next = *ip + 1;

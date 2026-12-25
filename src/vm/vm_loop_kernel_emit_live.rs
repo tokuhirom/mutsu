@@ -44,17 +44,20 @@ impl Em<'_, '_> {
         self.b.ins().stack_load(self.ptr, types::I64, out, 0)
     }
 
-    /// Call the helper `f(table, unused, key, args..)` on the run's store
+    /// Call the helper `f(table, undo log, key, args..)` on the run's store
     /// table (`LoopCtx::elem_stores`); a decline bails.
     pub(super) fn table_call(&mut self, sig: SigRef, f: usize, key: u32, args: &[ClValue]) {
         let table = self
             .b
             .ins()
             .iadd_imm_s(self.ctxp, self.elem.store_table_offset as i64);
-        let unused = self.b.ins().iconst(self.ptr, 0);
+        let undo = self
+            .b
+            .ins()
+            .iadd_imm_s(self.ctxp, self.elem.undo_offset as i64);
         let key = self.b.ins().iconst(types::I32, i64::from(key));
         let f = self.b.ins().iconst(self.ptr, f as i64);
-        let mut all = vec![table, unused, key];
+        let mut all = vec![table, undo, key];
         all.extend_from_slice(args);
         let call = self.b.ins().call_indirect(sig, f, &all);
         let status = self.b.inst_results(call)[0];
