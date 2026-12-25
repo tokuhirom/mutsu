@@ -424,10 +424,9 @@ impl Interpreter {
         let name = crate::symbol::Symbol::lookup(name)?;
         let chain = self.frame_import_sets();
         if chain.is_empty()
-            || code
+            || !code
                 .local_slots_of(crate::runtime::dispatch_key::amp_sym(name))
-                .first()
-                .is_some()
+                .is_empty()
         {
             return None;
         }
