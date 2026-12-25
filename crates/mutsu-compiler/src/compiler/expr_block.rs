@@ -1879,6 +1879,7 @@ impl Compiler {
             // stack, but the code variable's NAME is a compile-time constant,
             // so the VM resolves it exactly as `CallOnCodeVar` does.
             let code_var_idx = self.code.add_constant(Value::str(name.clone()));
+            let callee_slot = self.local_map.get(format!("&{name}").as_str()).copied();
             let positional_indices = Self::arg_positional_indices(args);
             // A slip flattens once the arguments after it ran (#19135).
             let deferred_slips = Self::deferred_slips(args);
@@ -1913,6 +1914,7 @@ impl Compiler {
                     && self.compile_choice_arg(
                         &crate::opcode::RwArgCallee::CodeVar {
                             name_idx: code_var_idx,
+                            local_slot: callee_slot,
                         },
                         positional_indices[i],
                         i as u32,
@@ -1925,6 +1927,7 @@ impl Compiler {
                 if let Some(element) = Self::assign_arg_element(arg) {
                     let callee = crate::opcode::RwArgCallee::CodeVar {
                         name_idx: code_var_idx,
+                        local_slot: callee_slot,
                     };
                     self.compile_gated_assigned_arg(
                         arg,
@@ -1947,6 +1950,7 @@ impl Compiler {
                     self.mark_call_on_arg(
                         crate::opcode::RwArgCallee::CodeVar {
                             name_idx: code_var_idx,
+                            local_slot: callee_slot,
                         },
                         positional_indices[i],
                         i as u32,
@@ -1960,6 +1964,7 @@ impl Compiler {
             self.emit_deferred_slip_args(&deferred_slips, args, |_| {
                 crate::opcode::RwArgCallee::CodeVar {
                     name_idx: code_var_idx,
+                    local_slot: callee_slot,
                 }
             });
             let name_idx = self.code.add_constant(Value::str(name.clone()));

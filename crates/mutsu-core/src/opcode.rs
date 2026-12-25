@@ -17010,7 +17010,12 @@ pub enum RwArgCallee {
     Code,
     /// `&g(...)` — nothing is pushed; the callee is the code variable this
     /// constant names, resolved exactly as `CallOnCodeVar` resolves it.
-    CodeVar { name_idx: u32 },
+    /// `local_slot` is that op's: the frame's own `&name` slot, if the name
+    /// has one here.
+    CodeVar {
+        name_idx: u32,
+        local_slot: Option<u32>,
+    },
     /// `g(...)` — a named routine call (`CallFunc` / `CallFuncNamed`, or a
     /// user-defined operator's `CallFunc`-shaped dispatch); nothing is pushed
     /// for the callee. Answered over every registered candidate of the name,
