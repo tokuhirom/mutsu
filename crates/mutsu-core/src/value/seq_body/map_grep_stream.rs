@@ -52,6 +52,14 @@ impl SeqBody {
     /// touch retained the body, and for every other source.
     // Cost: O(1).
     pub fn take_map_grep_as_list(&self) -> Option<std::sync::Arc<SeqBody>> {
+        self.take_map_grep_as_seq()
+            .map(|fresh| fresh.as_list_view())
+    }
+
+    /// The same steal for a stage that pulls the source an element at a time
+    /// (`$seq.unique`, `$seq.kv`; #24307): the fresh cached body itself.
+    // Cost: O(1).
+    pub fn take_map_grep_as_seq(&self) -> Option<std::sync::Arc<SeqBody>> {
         let source = {
             let mut state = self.lock_state();
             if state.cache_requested
@@ -69,7 +77,7 @@ impl SeqBody {
             self.core.bare_values,
         );
         fresh.mark_cache_requested();
-        Some(fresh.as_list_view())
+        Some(fresh)
     }
 
     /// Whether this is a cached, not-yet-finished `.map`/`.grep` List (see

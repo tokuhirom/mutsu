@@ -1261,6 +1261,15 @@ impl Interpreter {
         {
             return Ok(self.gather_stream(target));
         }
+        // On a `.map` / `.grep` nothing has read yet they stage over it as
+        // well: the callback runs as the stage is read (#24307).
+        if body.has_map_grep_stream_source()
+            && !body.is_hyper_stage()
+            && crate::builtins::method_table::lazy_stream::stream_names(method)
+            && let Some(stream) = self.map_grep_stream(&body)
+        {
+            return Ok(stream);
+        }
         // `.pairs` / `.antipairs` / `.rotor` / ... on a `Seq.new($iterator)`
         // nothing has pulled are lazy stages over it as well (#16132): the
         // iterator is pulled by the stage's consumer, not by the call.
