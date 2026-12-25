@@ -2259,9 +2259,8 @@ fn view_expr_at(names: &NameScope, expr: &Expr) -> Result<RakuAstNode, ParseFail
                 })
             }
             Spelling::LabelTerm(name) => {
-                let Some(value) = written_literal(&spelled.expr) else {
-                    return Err(unsupported("label spelling without a label value"));
-                };
+                let value = written_literal(&spelled.expr)
+                    .ok_or_else(|| unsupported("label spelling without a label value"))?;
                 Ok(RakuAstNode {
                     origin: Default::default(),
                     class: RakuAstClass::TermName,
