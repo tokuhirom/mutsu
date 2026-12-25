@@ -15,22 +15,23 @@
   "dist": "panda",
   "files": [
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Unknown function: done-testing",
         "nok": 0,
         "ok": 5,
-        "plan": 5,
-        "secs": 0.34,
+        "plan": null,
+        "secs": 0.24,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/build-hook.t",
       "raku": {
         "nok": 0,
         "ok": 5,
         "plan": 5,
-        "secs": 2.45,
+        "secs": 1.43,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -52,7 +53,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 0.56,
+        "secs": 0.58,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -64,7 +65,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 0.05,
+        "secs": 0.09,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -74,7 +75,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 0.63,
+        "secs": 0.47,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -96,7 +97,7 @@
         "nok": 0,
         "ok": 14,
         "plan": 14,
-        "secs": 0.83,
+        "secs": 0.65,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -109,7 +110,7 @@
         "nok": 1,
         "ok": 7,
         "plan": 8,
-        "secs": 0.08,
+        "secs": 0.09,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -119,7 +120,7 @@
         "nok": 0,
         "ok": 8,
         "plan": 8,
-        "secs": 0.9,
+        "secs": 0.74,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -131,7 +132,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 0.23,
+        "secs": 0.28,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -141,7 +142,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 2,
-        "secs": 1.45,
+        "secs": 1.4,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -163,10 +164,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-24",
+    "date": "2026-12-25",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "5c04dd8c",
+    "mutsu_commit": "cbe49d77",
     "mutsu_version": "2.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -177,13 +178,13 @@
     "index": "rea",
     "url": "https://raw.githubusercontent.com/raku/REA/main/archive/P/panda/panda%3Aver%3C2016.02%3E%3Aauth%3Cgithub%3Atadzik%3E.tar.gz"
   },
-  "status": "green",
+  "status": "partial",
   "totals": {
     "baseline_assertions": 25,
     "baseline_files": 5,
     "mutsu_assertions": 25,
-    "parity_files": 5,
-    "regressed_files": 0
+    "parity_files": 4,
+    "regressed_files": 1
   },
   "version": "2016.02"
 }

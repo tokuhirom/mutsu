@@ -10,22 +10,23 @@
   "dist": "Clifford",
   "files": [
     {
-      "cmp": "parity",
+      "cmp": "partial",
       "mutsu": {
-        "nok": 0,
-        "ok": 4,
+        "first_failure": "associativity",
+        "nok": 3,
+        "ok": 1,
         "plan": 4,
-        "secs": 29.52,
+        "secs": 18.85,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "fail"
       },
       "path": "t/axioms.t",
       "raku": {
         "nok": 0,
         "ok": 4,
         "plan": 4,
-        "secs": 5.69,
+        "secs": 5.02,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -39,7 +40,7 @@
         "nok": 0,
         "ok": 4,
         "plan": null,
-        "secs": 1.03,
+        "secs": 0.82,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -53,7 +54,7 @@
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 1.36,
+        "secs": 1.38,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -65,10 +66,10 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-24",
+    "date": "2026-12-25",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "5c04dd8c",
+    "mutsu_commit": "cbe49d77",
     "mutsu_version": "2.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -79,13 +80,13 @@
     "index": "rea",
     "url": "https://raw.githubusercontent.com/raku/REA/main/archive/C/Clifford/Clifford%3Aver%3C7.0.1%3E%3Aauth%3Cgithub%3Agrondilu%3E.tar.gz"
   },
-  "status": "green",
+  "status": "red",
   "totals": {
     "baseline_assertions": 4,
     "baseline_files": 1,
-    "mutsu_assertions": 4,
-    "parity_files": 1,
-    "regressed_files": 0
+    "mutsu_assertions": 1,
+    "parity_files": 0,
+    "regressed_files": 1
   },
   "version": "7.0.1"
 }

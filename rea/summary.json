@@ -1,14 +1,64 @@
 {
  "by_status": {
   "blocked_dep": 6,
-  "green": 570,
+  "green": 564,
   "no_baseline": 269,
+  "partial": 4,
+  "red": 2,
   "skipped": 62
  },
  "dataset": "rea-only-v1",
- "dist_parity": 100.0,
+ "dist_parity": 98.9,
  "distributions": 907,
  "failing": [
+  {
+   "baseline": 1,
+   "dist": "Clifford",
+   "passed": 0,
+   "reason": "associativity",
+   "status": "red",
+   "version": "7.0.1"
+  },
+  {
+   "baseline": 1,
+   "dist": "Supply::Folds",
+   "passed": 0,
+   "reason": "Cannot modify an immutable value",
+   "status": "red",
+   "version": "0.0.1"
+  },
+  {
+   "baseline": 3,
+   "dist": "CompUnit::Repository::Lib",
+   "passed": 2,
+   "reason": "Type check failed for return value; expected CompUnit::PrecompilationRepository but got",
+   "status": "partial",
+   "version": "0.1.0"
+  },
+  {
+   "baseline": 3,
+   "dist": "ENIGMA::Machine",
+   "passed": 1,
+   "reason": "==> Invalid connection: 0 21",
+   "status": "partial",
+   "version": "0.0.2"
+  },
+  {
+   "baseline": 6,
+   "dist": "JsonC",
+   "passed": 5,
+   "reason": "Cannot modify an immutable JsonC::JSON-P (JSON<type-array>[ ]…)",
+   "status": "partial",
+   "version": "0.0.7"
+  },
+  {
+   "baseline": 5,
+   "dist": "panda",
+   "passed": 4,
+   "reason": "Unknown function: done-testing",
+   "status": "partial",
+   "version": "2016.02"
+  },
   {
    "baseline": 0,
    "dist": "App::Perl6LangServer",
@@ -58,2306 +108,2385 @@
    "version": "0.1"
   }
  ],
- "file_parity": 100.0,
+ "file_parity": 99.6,
  "fixed": [],
- "generated_at": "2026-12-24T22:20:16+00:00",
+ "generated_at": "2026-12-25T21:58:20+00:00",
  "graded": 570,
- "green": 570,
+ "green": 564,
  "last_green": {
   "ADT": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "AI::NLP": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "ANTLR4": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "API::Discord": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "AWS::Pricing": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "AWS::Session": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Acme::Advent::Highlighter": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Acme::Cow6": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Acme::Polyglot::Levenshtein::Damerau": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Acme::Skynet": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Acme::Sudoku": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Acme::Test::Module": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Acme::WTF": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Actor": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Add": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Algorithm::AhoCorasick": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Algorithm::BloomFilter": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Algorithm::DawkinsWeasel": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Algorithm::Genetic": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Algorithm::GooglePolylineEncoding": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Algorithm::Heap::Binary": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Algorithm::LBFGS": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Algorithm::Manacher": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Algorithm::MinMaxHeap": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Algorithm::NaiveBayes": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Algorithm::SetUnion": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Algorithm::SkewHeap": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Algorithm::SpiralMatrix": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Algorithm::Tarjan": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Algorithm::Trie::libdatrie": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Alma": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Apache::LogFormat": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "App::FindSource": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "App::Football": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "App::GTD": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "App::Game::Concentration": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "App::InstallerMaker::WiX::PreCheck": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "App::Miroku": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "App::P6Ghq": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "App::Platform": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "App::Pray": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "App::Squashathons": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "App::ecogen": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "App::nm2perl6": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "App::snippet": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "ArrayHash": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Astro::Almanac": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "AttrX::Lazy": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "AttrX::PrivateAccessor": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Audio::MIDI::Note": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Audio::OggVorbis": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Audio::Taglib::Simple": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Auth::SASL": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Avro": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Bailador": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Base58": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Base64": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Base::Any": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Binary::Structured": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Bio::ViennaNGS": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "BioInfo": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "BioPerl6": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "BitEnum": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Browser::Open": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Build::Simple": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "CUID": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Cache::Dir": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Cache::LRU": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Cairo": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Calculator": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Canoe": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Carp": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Channel::Pauseable": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "CheckedSQL": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Chess": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Clean": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Clifford": {
    "date": "2026-12-24",
    "mutsu_commit": "5c04dd8c"
   },
   "Cmark": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Cofra": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Color::Scheme": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Colorizable": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "CommandLine::Usage": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "CommonMark": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "CompUnit::Repository::Github": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "CompUnit::Repository::Lib": {
    "date": "2026-12-24",
    "mutsu_commit": "5c04dd8c"
   },
   "CompUnit::Repository::Mask": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "CompUnit::Repository::Tar": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "CompUnit::Search": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Compress::Brotli": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Concurrent::Channelify": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Concurrent::File::Find": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Config": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Config::Clever": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Config::DataLang::Refine": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Config::Parser::json": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Config::Simple": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Context": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Cookie::Baker": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Coro::Simple": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Cro::APIToken": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Cro::APIToken::Store::Pg": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Cro::H": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Cro::HTTP::Session::Redis": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Cro::ZeroMQ": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "CroX::HTTP::FallbackPassthru": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Crust": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Crust::Handler::SCGI": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Crust::Middleware::Session::Store::DBIish": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Crust::Middleware::Syslog": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Crypt::RSA": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Crypt::Random": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Crypt::TweetNacl": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "CucumisSextus": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Curlie": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "DB": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "DBDish::ODBC": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "DBI::Async": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "DBIish::Transaction": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "DNS::Zone": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "DOM::Tiny": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Data::DPath6": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Data::ICal": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Data::Section::Simple": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Data::Selector": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "DateTime::Extended": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "DateTime::Format::LikeGo": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "DateTime::Format::W3CDTF": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "DateTime::Location": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "DateTime::Math": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "DateTime::Parse": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Debug::Transput": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Dependency::Sort": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Dictionary::Create": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Digest::BubbleBabble": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Digest::MD5": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Digest::MurmurHash3": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Dist::Helper": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Distribution::Builder::MakeFromJSON": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Distribution::Common": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Distribution::Common::Remote": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Do123": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Documentable": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Draw2D::Furniture": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Duo": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "ENIGMA::Machine": {
    "date": "2026-12-24",
    "mutsu_commit": "5c04dd8c"
   },
   "Email::Address": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Encode": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Excel": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Excel::Text::Template": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "File::Compare": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "File::HomeDir": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "File::LibMagic": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "File::Path::Resolve": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "File::Presence": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "File::Spec::Case": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "File::Which": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "File::XML::DMARC::Google": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "FileSystem::Capacity": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "FileSystem::Parent": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Finance::CompoundInterest": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Finance::GDAX::API": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Find::Bundled": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "FindBin": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "FindBin::libs": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Flower": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Font::QueryInfo": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Future": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "GPGME": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "GTK::Scintilla": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "GTK::Simpler": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Game::Adventure": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Game::Amazing": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Game::Bayes": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Game::Decision": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Game::Numeric": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Game::Quest": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Game::Stats": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Games::Maze": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Games::Wordle": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Gcrypt": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Geo::IP2Location::Lite": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Getopt::Advance": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Getopt::ForClass": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Getopt::Kinoko": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Getopt::Long": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Getopt::Std": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Getopt::Subcommands": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Getopt::Tiny": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Git::Config": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Git::Simple": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Git::Wrapper": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Gnome::Cairo": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Gnome::Gdk3": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Godot::Fun": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Grammar-Common": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Grammar::DiceRolls": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Grammar::HTTP": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Grammar::Highlighter": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Grammar::TodoTxt": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "GraphQL": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Graphics::PLplot": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Growl::GNTP": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "HTML::Escape": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "HTML::Restrict": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "HTTP::Headers": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "HTTP::MultiPartParser": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "HTTP::ParseParams": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "HTTP::Parser": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "HTTP::Request::FormData": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "HTTP::Request::Supply": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "HTTP::Router::Blind": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "HTTP::Server::Ogre": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "HTTP::Server::Simple": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "HTTP::Server::Tiny": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "HTTP::Supply": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Haikunator": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "HandleSupplier": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Hash::File": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Hash::Merge": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Hash::MultiValue": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Hashids": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Hematite": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Hematite::Middleware::Session": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Hydrate": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Hyperscript": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "I18N::LangTags": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "I18n::Simple": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "IConv": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "IO::Blob": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "IO::Glob": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "IO::Path::Dirstack": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "IO::Prompter": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "IO::TailFile": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "IRC::Async": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Image::RGBA": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Image::RGBA::Text": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Imlib2": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Inform": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Inline::Go": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Intl::BCP47": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Intl::LanguageTag::Simple": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "IoC": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "JS::Minify": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "JSON::Pointer": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "JSON::Schema": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "JSON::Stream": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "JSON::Tiny": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "JSON::WebToken": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "JSONHound": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "JsonC": {
    "date": "2026-12-24",
    "mutsu_commit": "5c04dd8c"
   },
   "LCS::All": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "LCS::BV": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "LMDB": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "LZW::Revolunet": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "LendingClub": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "LibCurl": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "LibUUID": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "LibYAML": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "LibZip": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Libclang": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Libui": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "License::Software": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Lingua::EN::Numbers::Cardinal": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Lingua::EN::Stopwords": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Lingua::Lipogram": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Lingua::Palindrome": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Lingua::Pangram": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Lingua::Stem::Bulgarian": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Lingua::Stem::Es": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Lingua::Stopwords": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Lingua::StopwordsISO": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Lingua::Unihan": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Linux-Joystick": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Linux::Process::SignalInfo": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "List::Utils": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Locale::Codes": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Log": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Log::Any": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Log::D": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Log::Minimal": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "LogP6": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "LogP6-Writer-Journald": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "META6::Query": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "META6::bin": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "MIME::QuotedPrint": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Magento": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Math::Curves": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Math::Factorial::Operator": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Math::FourierTransform": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Math::Model": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Math::Rmath": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Math::Roman": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Math::RungeKutta": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Math::SelfDescriptiveNumbers": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Math::Vector3D": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Matrix::Client": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "MessagePack": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "MetaCPAN::Favorite": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Method::Modifiers": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "MinG": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Module2Rpm::Spec": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Module::Pod": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Mortgage": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "MsgPack": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Music::Engine": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Music::Helpers": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "NCurses": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "NativeHelpers::CBuffer": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Net::AMQP": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Net::Curl": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Net::FTP": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Net::HTTP": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Net::IP": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Net::OSC": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Net::Osc": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Net::SMTP::Client::Async": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Net::SOCKS": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Net::Telnet": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Net::ZMQ": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "November": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Num::HexFloat": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Numeric::Nearest": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Numeric::Pack": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "OAuth2::Client::Google": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "OEIS": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "OLE::Storage_Lite": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Object::Container": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Oddmuse6": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Odoo::Client": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "OpenAPI::Model": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "OpenAPI::Schema::Validate": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "OpenCV": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Operator-grandpa": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Operator::DynvarOr": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Operator::dB": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Operator::defined-alternation": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Operator::grandpa": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Ops::SI": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Opt::Handler": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "P5__DATA__": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "P6TCI": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "P6TK": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "PBKDF2": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "PDF::Labelmaker": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "PKafka": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Package::Updates": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Pakku::RecMan::Client": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Pakku::Spec": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Parse::Selenese": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Pastebin::Pasteee": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Path::Canonical": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Path::Router": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Path::Through": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Path::Util": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "PathTools": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Pekyll": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Perl6-Math-Quaternion": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Perl6::Documentable": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Perl6::Ecosystem": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Perl6::Maven": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Perl6::Parser": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Perl6::Tidy": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Perl6::TypeGraph": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "PerlMongers::Hannover": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "PerlStore": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Pod::Literate": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Pod::Parser": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Pod::Perl5": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Pod::Render": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Pod::To::BigPage": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Pod::To::Cached": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Pod::To::HTMLBody": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Pod::To::Latex": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Pod::Utilities": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "PowerNap": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Powerline::Prompt": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Pretty::Table": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Printer::ESCPOS": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "PriorityQueue": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "ProblemSolver": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Proc::Async::Timeout": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Proc::InvokeEditor": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Proc::More": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Proc::Screen": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "ProcStats": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Prometheus::Client": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Prompt::Gruff": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Propius": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Protobuf": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Proxy::Watched": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Punnable": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Pygments": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "RDF::Turtle": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "RPG::Base": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "RPi::Device::PiFace": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "RPi::GpioDirect": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "RPi::Wiring::Pi": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Rabble": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Radamsa": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Raku-GitHub-Workflows": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "RakuAdvent::WordPress": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Rakudo::Slippy::Semilist": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Random::Hawking::Boltzmann": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Reaper::Control": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Redis::Async": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Regex::FuzzyToken": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Repl::Tools": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Router::Boost": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "SAT": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "SAT::Solver::MiniSAT": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "SDL2": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "SDL2::Raw": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "SP6": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "SQL::Lexer": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "SVG": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "SVG::Plot": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Sanity": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Scalar::History": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "ScaleVec": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Scheduler::DRMAA": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Scheduler::DelayBetween": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Search::Dict": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Selenium::WebDriver": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Semantic::Versioning": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Semaphore::ReadersWriters": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Seq::Bounded": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Seq::PreFetch": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Serialise::Map": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Serialize::Tiny": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Shell::Capture": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Shell::Piping": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Shelve6": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Slang::Predicate": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Slippy::Semilist": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Smack": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Solstice": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "SortUk": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Soundn::Tina": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Sparky::Plugin::Hello": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Sparky::Plugin::Notify::Email": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Sparky::Plugin::Notify::Telegram": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Sparrowdo::Archive": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Sparrowdo::Azure::Web::Cert": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Sparrowdo::Chef::Client": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Sparrowdo::Cpanm::GitHub": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Sparrowdo::Goss": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Sparrowdo::Rakudo": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Sparrowdo::RemoteFile": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Sparrowdo::Rvm": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Sparrowform": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Sprockets": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Stache": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Statistics::OutlierIdentifiers": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Stats": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "StrictClass": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "StrictNamedArguments": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "String::CRC32": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "String::CamelCase": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "String::Fold": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "String::Koremutake": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "String::Stream": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "SuperMAIN": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Supply::Folds": {
    "date": "2026-12-24",
    "mutsu_commit": "5c04dd8c"
   },
   "Supply::Timeout": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Swedish::TextDates_sv": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Symbol": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Syndication": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "System::DiskAndUpdatesAlerts": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "System::Stats::CPUsage": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "System::Stats::DISKUsage": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "System::Stats::MEMUsage": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "System::Stats::NETUsage": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "TAP::Harness": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "TXN::Parser": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "TXN::Remarshal": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "TagLibC": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "TelegramBot": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Temp::Path": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Template::Anti": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Template::Classic": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Template::Nest": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Term::ANSIColor": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Termbox": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Terminal::ANSI": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Terminal::Caca": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Terminal::Readsecret": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Terminal::Spinners": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Terminal::Table": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Test::Base": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Test::Color": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Test::Deeply::Relaxed": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Test::Fuzz": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Test::Harness": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Test::Inline": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Test::Lab": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Test::SourceFiles": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "TestML": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Texas::To::Uni": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Text::Abbrev": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Text::BorderedBlock": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Text::Emotion": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Text::Fortune": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Text::Homoglyph": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Text::LTSV": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Text::Levenshtein::Damerau": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Text::Markdown::Discount": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Text::Names": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Text::ShellWords": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Text::Sift4": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Text::TFIdf": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Text::Table::List": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Text::Table::Simple": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Text::UpsideDown": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Tika": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Time::Crontab": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Time::Repeat": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Timer::Breakable": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Tinky::Hash": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "TinyCC": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Token::Foreign": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Trait::Enum": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Trait::Traced": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Transit::Network": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "TrigPi": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "TweetNacl": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Typesafe::HTML": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Typesafe::XHTML::Writer": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "UEncoding": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "ULID": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "UNIX::Daemonize": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "URL": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "US-ASCII": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "UUID": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Uni63": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Unicode::PRECIS": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Uzu": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Version::Semantic": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Vroom::Reveal": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "WWW::SilverGoldBull": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "WWW::vlc::Remote": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "WaitGroup": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Web::App::Ballet": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Web::Cache": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Web::RF": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "WebService::AWS::S3": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "WebService::Discourse": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "WebService::FootballData": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "WebService::Google::PageRank": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "WebService::GoogleDyDNS": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "WebService::HazIP": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "WebService::SOP": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "WebSocket": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Win32::Registry::Subkeys": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "X11::Xlib::Raw": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "X::Protocol": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "XML::Parser::Tiny": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "XML::Rabbit": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "XML::Writer": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "XML::XPath": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Xmav::JSON": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "YAML": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "Zodiac::Chinese": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "epoll": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "jmp": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "p6-RandomColor": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "pack6": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "panda": {
    "date": "2026-12-24",
    "mutsu_commit": "5c04dd8c"
   },
   "raku-pod-from-cache": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "sake": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   },
   "wig": {
-   "date": "2026-12-24",
-   "mutsu_commit": "5c04dd8c"
+   "date": "2026-12-25",
+   "mutsu_commit": "cbe49d77"
   }
  },
  "measured": {
-  "date": "2026-12-24",
+  "date": "2026-12-25",
   "host": "gha-ubuntu24-4c",
-  "mutsu_commit": "5c04dd8c",
+  "mutsu_commit": "cbe49d77",
   "mutsu_version": "2.0.0",
   "raku_version": "2026.11"
  },
  "previous": {
-  "generated_at": "2026-12-24T09:45:41+00:00",
-  "mutsu_commit": "641b8e61"
+  "generated_at": "2026-12-24T22:20:16+00:00",
+  "mutsu_commit": "5c04dd8c"
  },
- "regressions": [],
- "run_url": "https://github.com/tokuhirom/mutsu/actions/runs/51657829346",
+ "regressions": [
+  {
+   "baseline": 1,
+   "dist": "Clifford",
+   "last_green": {
+    "date": "2026-12-24",
+    "mutsu_commit": "5c04dd8c"
+   },
+   "new": true,
+   "passed": 0,
+   "reason": "associativity",
+   "status": "red",
+   "version": "7.0.1"
+  },
+  {
+   "baseline": 1,
+   "dist": "Supply::Folds",
+   "last_green": {
+    "date": "2026-12-24",
+    "mutsu_commit": "5c04dd8c"
+   },
+   "new": true,
+   "passed": 0,
+   "reason": "Cannot modify an immutable value",
+   "status": "red",
+   "version": "0.0.1"
+  },
+  {
+   "baseline": 3,
+   "dist": "CompUnit::Repository::Lib",
+   "last_green": {
+    "date": "2026-12-24",
+    "mutsu_commit": "5c04dd8c"
+   },
+   "new": true,
+   "passed": 2,
+   "reason": "Type check failed for return value; expected CompUnit::PrecompilationRepository but got",
+   "status": "partial",
+   "version": "0.1.0"
+  },
+  {
+   "baseline": 3,
+   "dist": "ENIGMA::Machine",
+   "last_green": {
+    "date": "2026-12-24",
+    "mutsu_commit": "5c04dd8c"
+   },
+   "new": true,
+   "passed": 1,
+   "reason": "==> Invalid connection: 0 21",
+   "status": "partial",
+   "version": "0.0.2"
+  },
+  {
+   "baseline": 6,
+   "dist": "JsonC",
+   "last_green": {
+    "date": "2026-12-24",
+    "mutsu_commit": "5c04dd8c"
+   },
+   "new": true,
+   "passed": 5,
+   "reason": "Cannot modify an immutable JsonC::JSON-P (JSON<type-array>[ ]…)",
+   "status": "partial",
+   "version": "0.0.7"
+  },
+  {
+   "baseline": 5,
+   "dist": "panda",
+   "last_green": {
+    "date": "2026-12-24",
+    "mutsu_commit": "5c04dd8c"
+   },
+   "new": true,
+   "passed": 4,
+   "reason": "Unknown function: done-testing",
+   "status": "partial",
+   "version": "2016.02"
+  }
+ ],
+ "run_url": "https://github.com/tokuhirom/mutsu/actions/runs/51839901355",
  "statuses": {
   "6pm": "no_baseline",
   "ADT": "green",
@@ -2495,7 +2624,7 @@
   "Chess": "green",
   "Class::Utils": "no_baseline",
   "Clean": "green",
-  "Clifford": "green",
+  "Clifford": "red",
   "Cmark": "green",
   "Cofra": "green",
   "Collection-Plugins": "no_baseline",
@@ -2507,7 +2636,7 @@
   "CommonMark": "green",
   "CompUnit::DynamicLib": "no_baseline",
   "CompUnit::Repository::Github": "green",
-  "CompUnit::Repository::Lib": "green",
+  "CompUnit::Repository::Lib": "partial",
   "CompUnit::Repository::Mask": "green",
   "CompUnit::Repository::Tar": "green",
   "CompUnit::Search": "green",
@@ -2597,7 +2726,7 @@
   "Druid": "skipped",
   "Duo": "green",
   "EC::Grammars::DIG": "no_baseline",
-  "ENIGMA::Machine": "green",
+  "ENIGMA::Machine": "partial",
   "Ed25519": "no_baseline",
   "Editsrc::Uggedit": "skipped",
   "Electron": "no_baseline",
@@ -2779,7 +2908,7 @@
   "JSON::simd": "no_baseline",
   "JSONHound": "green",
   "JavaScript::SpiderMonkey": "skipped",
-  "JsonC": "green",
+  "JsonC": "partial",
   "Kains": "skipped",
   "LCS::All": "green",
   "LCS::BV": "green",
@@ -3107,7 +3236,7 @@
   "Structable": "no_baseline",
   "Sum": "no_baseline",
   "SuperMAIN": "green",
-  "Supply::Folds": "green",
+  "Supply::Folds": "red",
   "Supply::Timeout": "green",
   "Sustenance": "no_baseline",
   "Swedish::TextDates_sv": "green",
@@ -3258,7 +3387,7 @@
   "p6-RandomColor": "green",
   "p6lert": "no_baseline",
   "pack6": "green",
-  "panda": "green",
+  "panda": "partial",
   "panda-stub": "no_baseline",
   "path-coverage": "no_baseline",
   "raku-pod-from-cache": "green",
