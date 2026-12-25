@@ -103,7 +103,7 @@ pub(super) fn native_str_cmps(spec: &SpecBody, body: &CompiledCode) -> Vec<Optio
 fn operand(op: SOp, body: &CompiledCode) -> Option<StrFrom> {
     match op {
         SOp::Param(i) => Some(StrFrom::Param(u8::try_from(i).ok()?)),
-        SOp::LocalGet(k) => Some(StrFrom::Local(u8::try_from(k).ok()?)),
+        SOp::LocalGet(k) => Some(StrFrom::Local(k)),
         SOp::Const(c) => {
             body.constants.get(c as usize)?.as_str()?;
             Some(StrFrom::Const(u16::try_from(c).ok()?))
