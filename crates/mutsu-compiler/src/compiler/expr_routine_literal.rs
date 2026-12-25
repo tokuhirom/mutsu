@@ -139,6 +139,16 @@ impl Compiler {
             || self.implicit_slurpy_is_declared_outside(ph)
     }
 
+    /// Whether `pd`, a parameter made for the `@_` / `%_` a block reads, stands
+    /// for a variable around the block.
+    // Cost: O(1).
+    fn is_outer_legacy_slurpy(&self, pd: &crate::ast::ParamDef) -> bool {
+        matches!(pd.name.as_str(), "@_" | "%_")
+            && pd.slurpy
+            && pd.block_param
+            && self.placeholder_is_outer_slurpy(&pd.name)
+    }
+
     /// Whether the block of an `if cond { ... }` takes the condition as its
     /// own `@_`, rather than reading the `@_` around it.
     // Cost: O(n), n = size of the condition and the branch.
@@ -221,16 +231,27 @@ impl Compiler {
         if declarator == crate::ast::RoutineDeclarator::Block
             && !params.is_empty()
             && params.len() == param_defs.len()
-            && param_defs.iter().all(|pd| {
-                matches!(pd.name.as_str(), "@_" | "%_")
-                    && pd.slurpy
-                    && pd.block_param
-                    && self.implicit_slurpy_is_declared_outside(&pd.name)
-            })
+            && param_defs.iter().all(|pd| self.is_outer_legacy_slurpy(pd))
         {
             self.compile_expr_anon_sub(body, false, true);
             return;
         }
+        // Beside a placeholder (`{ $^a ~ @_ }`) only the other parameters stay.
+        let own;
+        let (params, param_defs) = if declarator == crate::ast::RoutineDeclarator::Block
+            && params.len() == param_defs.len()
+            && param_defs.iter().any(|pd| self.is_outer_legacy_slurpy(pd))
+        {
+            own = params
+                .iter()
+                .zip(param_defs)
+                .filter(|(_, pd)| !self.is_outer_legacy_slurpy(pd))
+                .map(|(name, pd)| (name.clone(), pd.clone()))
+                .unzip::<_, _, Vec<_>, Vec<_>>();
+            (own.0.as_slice(), own.1.as_slice())
+        } else {
+            (params, param_defs)
+        };
         // Validate for placeholder conflicts
         if let Some(err_val) = self.check_placeholder_conflicts(params, body, None) {
             let idx = self.code.add_constant(err_val);

@@ -49,6 +49,9 @@ rust-gdb -batch \
   (`call val.to_display_string()`) does not work (inlined / not emitted). `&str`/`String`/integer
   locals print fine. So use the debugger for **control flow and backtraces**; when you genuinely
   need a decoded `Value`, fall back to the env-gated instrumented build below.
+- **Caveat: the dev profile writes line tables only**, so breakpoints and backtraces work and
+  `print <local>` does not. Build with `CARGO_PROFILE_DEV_DEBUG=full cargo build` when you need the
+  locals; it recompiles everything, so use a separate `CARGO_TARGET_DIR`.
 
 (The line number above is illustrative — `git grep` the opcode arm you care about and use its current
 line.)

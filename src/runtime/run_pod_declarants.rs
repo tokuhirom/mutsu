@@ -21,23 +21,25 @@ impl Interpreter {
     ) {
         self.declarator_docs.install_doc_comments(docs);
         let mut declarants = ValueMap::default();
+        self.declarator_docs.lexical_types = Default::default();
         // Only a declarator block reads a declarant: a unit without one needs
         // none, and building them clones every routine body.
         if !self.declarator_docs.doc_comment_list.is_empty() {
             let mut scan = PodDeclarants {
-                package: "GLOBAL".to_string(),
+                package: DeclaringPackage {
+                    name: "GLOBAL".to_string(),
+                    storage: "GLOBAL".to_string(),
+                    nth: 0,
+                },
                 out: &mut declarants,
                 multi_counters: HashMap::new(),
+                types: Default::default(),
             };
-            crate::ast_visit::walk_stmts(&mut scan, stmts);
+            crate::ast_visit::Visit::visit_stmts(&mut scan, stmts);
+            self.declarator_docs.lexical_types = scan.types.finish();
         }
         self.add_declarator_pod_entries(&declarants);
     }
-
-
-
-
-
 }
 
 /// Carry a declaration's `--> T` / `returns T` constraint onto the
@@ -51,7 +53,7 @@ fn record_declarant_return_type(env: &mut crate::env::Env, return_type: Option<&
     }
 }
 
-/// The doc-table key and the storage name of a lexical (`my`) class,
+/// The storage name of a lexical (`my`) class,
 /// package or subset declared in `package`: the storage name is the one
 /// its registration uses (`Compiler::declared_class_storage_name`, the
 /// `my package` arm of the statement compiler, `register_subset_decl`).
@@ -63,7 +65,7 @@ fn lexical_type_storage(
     package: &str,
     name: crate::symbol::Symbol,
     decl_id: u64,
-) -> Option<(String, String)> {
+) -> Option<String> {
     let bare = name.resolve();
     if decl_id == 0 || crate::qualified::is_qualified_str(&bare) {
         return None;
@@ -80,10 +82,7 @@ fn lexical_type_storage(
             .as_str()
             .to_string()
     };
-    let storage = format!("{qualified}\u{0}{decl_id}");
-    // A subset's doc entry is keyed by its bare name, a container's by
-    // its package-qualified one (`parser::decl_doc::resolve`).
-    Some((if is_subset { bare } else { qualified }, storage))
+    Some(format!("{qualified}\u{0}{decl_id}"))
 }
 
 /// File a declarant under its plain key, and -- for a `multi` candidate --
@@ -145,10 +144,11 @@ fn collect_pod_param_declarants(owner_key: &str, param_defs: &[ParamDef], out: &
 /// [`PodDeclarants`] calls it for every statement of the unit.
 fn record_pod_declarant(
     stmt: &Stmt,
-    package: &str,
+    declaring: &DeclaringPackage,
     out: &mut ValueMap,
     multi_counters: &mut HashMap<String, usize>,
 ) {
+    let package = declaring.name.as_str();
     match stmt {
         Stmt::SubDecl {
             name,
@@ -318,11 +318,11 @@ fn record_pod_declarant(
             attrs.insert("is_rw".to_string(), Value::truth(*is_rw));
             attrs.insert(
                 "__mutsu_attr_owner".to_string(),
-                Value::str(package.to_string()),
+                Value::str(declaring.storage.clone()),
             );
             attrs.insert(
                 "package".to_string(),
-                Value::package(crate::symbol::Symbol::intern(package)),
+                Value::package(crate::symbol::Symbol::intern(&declaring.storage)),
             );
             attrs.insert(
                 "type".to_string(),
@@ -333,47 +333,34 @@ fn record_pod_declarant(
             // The same identity `.^attributes` gives this attribute
             // (#10004), so `$=pod[$i].WHEREFORE === Foo.^attributes[0]`.
             let identity = super::attribute_identity::AttributeIdentity {
-                owner: crate::symbol::Symbol::intern(package),
+                owner: crate::symbol::Symbol::intern(&declaring.storage),
                 sigil: *sigil,
                 name: *name,
             };
-            out.insert(
-                crate::qualified::qualified_text(package, &full_name)
-                    .as_str()
-                    .to_string(),
-                super::attribute_identity::attribute_meta_object(identity, attrs),
-            );
-        }
-        // A lexical type is registered under its declaration's storage
-        // name (`Name\0<decl_id>`, ADR-0047 P1), so its declarator block's
-        // `WHEREFORE` must be that type, not a package of the bare
-        // spelling: Pod::To::Man asks `.HOW` of it and compares it with
-        // `===` to the type.
-        Stmt::ClassDecl {
-            name,
-            is_lexical: true,
-            decl_id,
-            ..
-        }
-        | Stmt::Package {
-            name,
-            is_my: true,
-            decl_id,
-            ..
-        }
-        | Stmt::SubsetDecl {
-            name,
-            is_my: true,
-            decl_id,
-            ..
-        } => {
-            if let Some((key, storage)) = lexical_type_storage(stmt, package, *name, *decl_id)
-            {
-                out.insert(key, Value::package(crate::symbol::Symbol::intern(&storage)));
-            }
+            let key = crate::qualified::qualified_text(package, &full_name).as_str();
+            let attribute = super::attribute_identity::attribute_meta_object(identity, attrs);
+            out.insert(nth_key(key, declaring.nth), attribute.clone());
+            out.insert(key.to_string(), attribute);
         }
         _ => {}
     }
+}
+
+/// The package a statement declares into.
+struct DeclaringPackage {
+    /// The name its members' comments are filed under.
+    name: String,
+    /// The name the package itself is registered under: another one for a
+    /// lexical type.
+    storage: String,
+    /// `DocComment::nth` of its members.
+    nth: usize,
+}
+
+/// The key the `nth` declaration documented under `key` is filed by.
+// Cost: O(n), n = length of `key`.
+pub(super) fn nth_key(key: &str, nth: usize) -> String {
+    format!("{key}\u{0}{nth}")
 }
 
 /// Collects the declarant of every documented-kind declaration in a unit
@@ -383,33 +370,78 @@ fn record_pod_declarant(
 /// included, so skipping them would shift every later candidate's key.
 struct PodDeclarants<'a> {
     /// The package the current statement declares into.
-    package: String,
+    package: DeclaringPackage,
     out: &'a mut ValueMap,
     multi_counters: HashMap<String, usize>,
+    types: super::lexical_type_docs::TypeCounter,
 }
 
 impl<'ast> crate::ast_visit::Visit<'ast> for PodDeclarants<'_> {
+    fn visit_stmts(&mut self, body: &'ast [Stmt]) {
+        crate::ast_visit::walk_stmts(self, body);
+        self.types.join_same_scope(body);
+    }
+
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
         record_pod_declarant(stmt, &self.package, self.out, &mut self.multi_counters);
-        match stmt {
+        let name = match stmt {
             Stmt::ClassDecl { name, .. }
             | Stmt::RoleDecl { name, .. }
-            | Stmt::Package { name, .. } => {
-                let declared = name.resolve();
-                let nested = if crate::qualified::is_qualified_str(&declared)
-                    || crate::qualified::is_global_name(&self.package)
-                {
-                    declared
-                } else {
-                    crate::qualified::qualified(crate::symbol::Symbol::intern(&self.package), *name)
-                        .as_str()
-                        .to_string()
-                };
-                let outer = std::mem::replace(&mut self.package, nested);
-                crate::ast_visit::walk_stmt(self, stmt);
-                self.package = outer;
+            | Stmt::Package { name, .. } => name,
+            Stmt::EnumDecl { name, .. } | Stmt::SubsetDecl { name, .. } => {
+                let nth = self.types.count(stmt, name.as_str());
+                self.file_lexical_type(stmt, name.as_str(), nth);
+                return crate::ast_visit::walk_stmt(self, stmt);
             }
-            _ => crate::ast_visit::walk_stmt(self, stmt),
+            _ => return crate::ast_visit::walk_stmt(self, stmt),
+        };
+        let declared = name.resolve();
+        let nested = if crate::qualified::is_qualified_str(&declared)
+            || crate::qualified::is_global_name(&self.package.name)
+        {
+            declared
+        } else {
+            crate::qualified::qualified(crate::symbol::Symbol::intern(&self.package.name), *name)
+                .as_str()
+                .to_string()
+        };
+        let nth = self.types.count(stmt, &nested);
+        let storage = self.file_lexical_type(stmt, &nested, nth);
+        let inner = DeclaringPackage {
+            storage: storage.unwrap_or_else(|| nested.clone()),
+            name: nested,
+            nth,
+        };
+        let outer = std::mem::replace(&mut self.package, inner);
+        crate::ast_visit::walk_stmt(self, stmt);
+        self.package = outer;
+    }
+}
+
+impl PodDeclarants<'_> {
+    /// File the type a lexical declaration makes as the declarant of the
+    /// `nth` comment under `key`, and answer the name it is registered under.
+    ///
+    /// A lexical type is registered under its declaration's storage name
+    /// (`Name\0<decl_id>`, ADR-0047 P1), so its declarator block's
+    /// `WHEREFORE` must be that type, not a package of the bare spelling:
+    /// Pod::To::Man asks `.HOW` of it and compares it with `===` to the type.
+    // Cost: O(n), n = the length of the qualified name.
+    fn file_lexical_type(&mut self, stmt: &Stmt, key: &str, nth: usize) -> Option<String> {
+        let (name, decl_id) = match stmt {
+            Stmt::ClassDecl { name, is_lexical: true, decl_id, .. }
+            | Stmt::RoleDecl { name, is_lexical: true, decl_id, .. }
+            | Stmt::Package { name, is_my: true, decl_id, .. }
+            | Stmt::SubsetDecl { name, is_my: true, decl_id, .. } => (*name, *decl_id),
+            _ => return None,
+        };
+        let storage = lexical_type_storage(stmt, &self.package.name, name, decl_id)?;
+        // A role's later candidates share the storage of its first.
+        if !matches!(stmt, Stmt::RoleDecl { .. }) {
+            let declared = Value::package(crate::symbol::Symbol::intern(&storage));
+            self.out.insert(key.to_string(), declared.clone());
+            self.out.insert(nth_key(key, nth), declared);
         }
+        Some(storage)
     }
 }

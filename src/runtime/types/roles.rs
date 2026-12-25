@@ -1055,15 +1055,6 @@ impl Interpreter {
         Ok(current_target)
     }
 
-    /// Put back the env `self` binding [`Self::run_role_submethod`] replaced.
-    // Cost: O(1).
-    fn restore_env_self(&mut self, saved: Option<Value>) {
-        match saved {
-            Some(v) => self.env.insert("self".to_string(), v),
-            None => self.env.remove("self"),
-        };
-    }
-
     /// Run a single BUILD or TWEAK submethod from a role on a mixin value,
     /// properly propagating attribute modifications back to the mixin map.
     fn run_role_submethod(
@@ -1133,11 +1124,8 @@ impl Interpreter {
                 }
             }
         }
-        // Set self for the body. The compiled body reads `self` from the local
-        // slot `run_nested` seeds from env by name, so env has to carry it too
-        // (otherwise the body saw `Nil` for a mixin over an instance).
-        let saved_self = self.env.get("self").cloned();
-        self.env.insert("self".to_string(), target.clone());
+        // Set self for the body: `run_nested` seeds the compiled body's `self`
+        // slot from the frame record.
         let fixtures_mark = self.begin_scoped_invocant(target.clone());
         // Execute the body directly in current scope so closure variable
         // mutations propagate to the outer scope. `$!attr` reads/writes
@@ -1162,14 +1150,12 @@ impl Interpreter {
                 && !ends_role_submethod(&e)
             {
                 self.end_scoped_fixtures(fixtures_mark);
-                self.restore_env_self(saved_self);
                 return Err(e);
             }
         } else if let Err(e) = self.eval_block_value(&def.body)
             && !ends_role_submethod(&e)
         {
             self.end_scoped_fixtures(fixtures_mark);
-            self.restore_env_self(saved_self);
             return Err(e);
         }
         // Read back modified attribute values from env into the mixin map
@@ -1191,7 +1177,6 @@ impl Interpreter {
             target
         };
         self.end_scoped_fixtures(fixtures_mark);
-        self.restore_env_self(saved_self);
         // Restore any outer binding the role's own params seeding shadowed.
         for (param_name, prev) in saved_role_params {
             match prev {

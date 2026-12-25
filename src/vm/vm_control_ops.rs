@@ -139,8 +139,10 @@ impl Interpreter {
         // drops the marks of its declarations the same way
         // (`exec_block_scope_op`); a name the enclosing scope already had
         // readonly gets its mark back (`LoopLocals::prior_marks`).
+        let mut shadowed_slots = Vec::new();
         if let Some(declared) = self.topic_state.loop_local_vars.last_mut() {
             let prior_marks = std::mem::take(&mut declared.prior_marks);
+            shadowed_slots = std::mem::take(&mut declared.shadowed_slots);
             self.restore_prior_marks(code, &prior_marks);
         }
         self.topic_state.loop_local_vars.pop();
@@ -185,10 +187,21 @@ impl Interpreter {
                 // without consulting env, so an env-only restore would still read
                 // the stale last-iteration value. Mirror the restored value into
                 // every slot carrying this name.
-                let name = name_sym.as_str();
-                for (idx, slot_name) in code.locals.iter().enumerate() {
-                    if slot_name == name && idx < self.locals.len() {
-                        self.locals[idx] = val.clone();
+                //
+                // The scope's declaration says which enclosing variable it
+                // shadows when it has a slot here; the name's other slots are
+                // further enclosing variables, that `$OUTER::OUTER::x` reads.
+                let shadowed = shadowed_slots
+                    .iter()
+                    .find(|(name, _)| *name == name_sym)
+                    .map(|(_, slot)| slot);
+                let slots = match shadowed {
+                    Some(slot) => std::slice::from_ref(slot),
+                    None => code.local_slots_of(name_sym),
+                };
+                for &slot in slots {
+                    if let Some(local) = self.locals.get_mut(slot as usize) {
+                        *local = val.clone();
                     }
                 }
             }

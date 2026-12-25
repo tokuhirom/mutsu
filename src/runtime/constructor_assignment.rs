@@ -55,7 +55,15 @@ impl Interpreter {
                 });
                 continue;
             }
-            let value = value.deref_container();
+            let mut value = value.deref_container();
+            // A Proxy is FETCHed as it lands in the attribute's Scalar.
+            if attr.sigil == '$' && value.is_proxy_value() {
+                match self.auto_fetch_proxy(&value) {
+                    Ok(fetched) => value = fetched,
+                    // Raised when the argument is stored.
+                    Err(_) => continue,
+                }
+            }
             let coerced = if let Some(type_name) = plan.attr_is_types.get(key.as_str()) {
                 match self.coerce_value_to_is_type(type_name, attr.sigil, value.clone()) {
                     Ok(v) => v,

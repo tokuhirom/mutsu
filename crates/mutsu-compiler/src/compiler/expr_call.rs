@@ -521,6 +521,7 @@ impl Compiler {
             )
     }
 
+    // ast-walkers: allow -- code generation: emits ops while it descends, it asks no question
     fn compile_expr_call_inner(
         &mut self,
         name: &Symbol,

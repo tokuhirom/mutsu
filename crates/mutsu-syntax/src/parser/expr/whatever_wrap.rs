@@ -43,6 +43,7 @@ pub(super) fn wrap_composition_checked(
     Ok(wrap_composition_operands(expr))
 }
 
+// ast-walkers: allow -- a rewrite of the operands of an `o` chain
 pub fn wrap_composition_operands(expr: Expr) -> Expr {
     match expr {
         // A long infix chain (`$a + $a + ...`) nests to the left as deep as
@@ -211,6 +212,7 @@ fn wrap_binary(left: Expr, op: TokenKind, right: Expr, form: crate::ast::BinaryF
 ///
 /// Handles patterns like: *.foo().(args).bar().baz()
 /// where only *.foo() should be wrapped as WhateverCode.
+// ast-walkers: allow -- a rewrite along a method-call chain
 pub fn try_wrap_whatevercode_call_chain(expr: &Expr) -> Option<Expr> {
     // Check if this is a MethodCall chain ending at a CallOn with Whatever target
     match expr {

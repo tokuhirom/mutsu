@@ -280,6 +280,9 @@ impl Interpreter {
         if let Some(leaves) = Self::shaped_routine_args(name, &args) {
             args = leaves;
         }
+        if let Some(bound) = self.bind_core_arguments(name, &args)? {
+            args = bound;
+        }
         if let Some(lists) = self.list_subclass_args(name, &args)? {
             args = lists;
         }
@@ -333,6 +336,8 @@ impl Interpreter {
             "__mutsu_feed_whatever" => self.builtin_feed_whatever(&args),
             "__mutsu_supply_tapped" => self.builtin_supply_tapped(&args),
             "__mutsu_supply_tappable_tap" => Ok(crate::runtime::supply_tap_hook::builtin_supply_tappable_tap(&args)),
+            "__mutsu_run_start" => self.run_cued_start_body(&args),
+            "__mutsu_run_dispatch" => Ok(crate::runtime::methods_promise_scheduler::run_cued_dispatch(&args)),
             "__mutsu_feed_append" => self.builtin_feed_append(&args),
             "__mutsu_feed_append_whatever" => self.builtin_feed_append_whatever(&args),
             "__mutsu_coercion_type" => self.builtin_coercion_type(&args),
@@ -769,7 +774,7 @@ impl Interpreter {
                     )));
                 }
                 let list = self.one_arg_rule_list(&args[1..])?;
-                self.call_method_with_values(list, name, vec![args[0].clone()])
+                self.call_list_end_method(list, name, args[0].clone())
             }
             // The core list routine. `Test`'s `skip($reason?, $count = 1)` is an
             // ordinary imported sub from the vendored `Test.rakumod` and is
@@ -1119,41 +1124,32 @@ impl Interpreter {
             return Err(RuntimeError::new("Too few positionals passed to 'skip'"));
         }
         let skip_spec = args[0].clone();
-        let arg_sources = self.dispatch.call_arg_sources.clone().unwrap_or_default();
-        let mut values = Vec::new();
-        for (offset, value) in args[1..].iter().enumerate() {
-            let source_name = arg_sources
-                .get(offset + 1)
-                .and_then(|entry| entry.as_ref())
-                .map(String::as_str);
-            if source_name.is_some_and(|name| {
-                !name.starts_with('@') && !name.starts_with('%') && !name.starts_with('&')
-            }) {
-                values.push(value.clone());
-                continue;
-            }
-            match value.view() {
-                ValueView::Array(items, ..) => {
-                    values.extend(items.iter().cloned());
-                }
-                ValueView::Seq(items) => {
-                    values.extend(items.iter().cloned());
-                }
-                ValueView::Slip(items) => {
-                    values.extend(items.iter().cloned());
-                }
-                ValueView::Range(..)
-                | ValueView::RangeExcl(..)
-                | ValueView::RangeExclStart(..)
-                | ValueView::RangeExclBoth(..)
-                | ValueView::GenericRange { .. } => {
-                    values.extend(crate::runtime::value_to_list(value));
-                }
-                _ => values.push(value.clone()),
-            }
+        let list = self.one_arg_rule_list(&args[1..])?;
+        self.call_list_end_method(list, "skip", skip_spec)
+    }
+
+    /// `.head($n)`, `.tail($n)` or `.skip($n)` on a list that may not end:
+    /// `head` pulls the elements it answers with, `skip` is a lazy stage.
+    // Cost: O(n) pulls for `head` of a lazy list; otherwise the method's own.
+    fn call_list_end_method(
+        &mut self,
+        list: Value,
+        method: &str,
+        count: Value,
+    ) -> Result<Value, RuntimeError> {
+        let count = vec![count];
+        if let Some(stream) = self.lazy_stream(&list, method, &count) {
+            return Ok(stream);
         }
-        let list = Value::array(values);
-        self.call_method_with_values(list, "skip", vec![skip_spec])
+        if let ValueView::LazyList(lazy) = list.view()
+            && let Some(n) = crate::builtins::method_table::seq_prefix::prefix_call(method, &count)
+                .and_then(|call| call.count())
+        {
+            let mut items = self.force_lazy_list_vm_n(&lazy, n)?;
+            items.truncate(n);
+            return Ok(Value::seq(items));
+        }
+        self.call_method_with_values(list, method, count)
     }
 
     // Reduce/produce/zip operations are in builtins_reduce.rs

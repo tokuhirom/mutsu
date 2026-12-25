@@ -112,6 +112,25 @@ fn assign_comments(t: &Table) -> HashMap<usize, DeclDoc> {
     docs
 }
 
+/// For each type, how many types filed under the same name start before it.
+// Cost: O(s), s = sites.
+fn type_indices(
+    sites: &BTreeMap<usize, Site>,
+    qualified: &HashMap<usize, String>,
+) -> HashMap<usize, usize> {
+    let mut counters: HashMap<&str, usize> = HashMap::new();
+    let mut indices = HashMap::new();
+    for (start, site) in sites {
+        if let SiteIdent::Package { name, .. } = &site.ident {
+            let filed_under = qualified.get(start).unwrap_or(name);
+            let counter = counters.entry(filed_under).or_insert(0);
+            indices.insert(*start, *counter);
+            *counter += 1;
+        }
+    }
+    indices
+}
+
 pub(super) fn resolve(t: &Table) -> Vec<DocComment> {
     let mut docs = assign_comments(t);
     let sites = &t.sites;
@@ -181,6 +200,7 @@ pub(super) fn resolve(t: &Table) -> Vec<DocComment> {
             _ => {}
         }
     }
+    let type_index = type_indices(sites, &qualified);
     let mut out = Vec::new();
     for (&s, site) in sites {
         let Some(doc) = docs.remove(&s) else {
@@ -205,6 +225,7 @@ pub(super) fn resolve(t: &Table) -> Vec<DocComment> {
                     _ => full.clone(),
                 };
                 entry.wherefore_name = full;
+                entry.nth = type_index.get(&s).copied();
                 entry.kind = DocDeclKind::Package;
             }
             SiteIdent::Routine {
@@ -232,6 +253,8 @@ pub(super) fn resolve(t: &Table) -> Vec<DocComment> {
                 entry.kind = DocDeclKind::GrammarRule;
             }
             SiteIdent::Attr { sigiled } => {
+                entry.nth = enclosing(sites, s, is_container)
+                    .and_then(|(owner, _)| type_index.get(&owner).copied());
                 entry.key = member_key(s, sigiled);
                 entry.wherefore_name = entry.key.clone();
                 entry.kind = DocDeclKind::Attr;

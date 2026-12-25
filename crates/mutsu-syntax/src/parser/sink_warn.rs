@@ -29,6 +29,7 @@ use crate::ast::{DoBlockOrigin, Expr, SrcSpan, Stmt};
 /// how the compiler/runtime derive "current line" from the same markers
 /// (this pass runs post-parse over the whole `Stmt` tree, so there is no raw
 /// source-text position left to compute it from directly).
+// ast-walkers: allow -- propagates sink context: visits sink positions only, by design
 pub(super) fn walk_stmts(stmts: &[Stmt], nil_hint: bool, line: &std::cell::Cell<i64>) {
     for (i, stmt) in stmts.iter().enumerate() {
         match stmt {
@@ -66,6 +67,7 @@ pub(super) fn skip_statement() {
     STATEMENT_SPAN.with(|s| s.set(SrcSpan::NONE));
 }
 
+// ast-walkers: allow -- propagates sink context: visits sink positions only, by design
 pub(super) fn walk_stmt(stmt: &Stmt, nil_hint: bool, line: &std::cell::Cell<i64>) {
     if let Stmt::SetLine(n, span) = stmt {
         line.set(*n);
@@ -209,6 +211,7 @@ fn is_modifier_body(body: &[Stmt]) -> bool {
 
 /// Warn for an expression evaluated in sink context. Comma lists distribute the
 /// sink to each element.
+// ast-walkers: allow -- propagates sink context: visits sink positions only, by design
 pub(super) fn warn_expr_sink(expr: &Expr, nil_hint: bool, line: i64) {
     match expr {
         // A parenthesized expression is never reported, whatever it holds
@@ -418,6 +421,7 @@ fn emit_at(desc: String, nil_hint: bool, line: i64, at: Option<u32>) {
 
 /// Returns the description (the "X" in "Useless use of X in sink context") if
 /// `expr` is a pure, side-effect-free value/expression, otherwise `None`.
+// ast-walkers: allow -- propagates sink context: visits sink positions only, by design
 fn describe_useless(expr: &Expr) -> Option<String> {
     if let Some(name) = crate::ast::anonymous_variable_name(expr) {
         return Some(name.to_string());
@@ -478,6 +482,7 @@ fn describe_useless(expr: &Expr) -> Option<String> {
 
 /// Approximate the source text of a useless expression, for an operator
 /// expression whose own text the warning cannot read back.
+// ast-walkers: allow -- renders an operator expression back to source text
 fn render_source(expr: &Expr) -> Option<String> {
     match expr {
         Expr::Grouped(inner) | Expr::PositionalPair(inner) => render_source(inner),
