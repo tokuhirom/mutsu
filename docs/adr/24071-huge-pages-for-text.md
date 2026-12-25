@@ -1,6 +1,7 @@
 # ADR-24071: Long-running programs run their code from 2 MiB pages
 
-- **Status**: Proposed
+- **Status**: Accepted (2026-12-25, tokuhirom)
+- **Timing**: the implementation goes into `main` after the `release/v2.1.0` branch is cut.
 - **Issue**: [#24071](https://github.com/tokuhirom/mutsu/issues/24071)
 - **Related**: [ADR-22730](22730-code-layout-for-module-style-workloads.md) (its D4 left huge pages
   out of scope until D3, BOLT, had a result; D3 could not be measured on the machines we have)
