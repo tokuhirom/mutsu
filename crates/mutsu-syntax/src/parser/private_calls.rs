@@ -292,7 +292,7 @@ impl PrivateCalls<'_> {
         let outer = std::mem::replace(&mut self.home, home);
         let name = name.resolve();
         // An anonymous class is in no package.
-        let path = if name.starts_with("__ANON") {
+        let path = if crate::anon_names::anon_marker_display(&name).is_some() {
             vec![name]
         } else {
             let mut path = self.path.clone();
