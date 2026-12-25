@@ -141,7 +141,9 @@ fn take_unit_prologue_as(stmts: &mut Vec<Stmt>, is_eval: bool, module: bool) -> 
     let last_type_for_check = unit_has_check(stmts, &moved_phasers)
         .then(|| {
             stmts.iter().rposition(|stmt| {
-                matches!(stmt, Stmt::Package { .. }) || module && is_type_declaration(stmt)
+                matches!(stmt, Stmt::Package { .. })
+                    || holds_types(stmt)
+                    || module && is_type_declaration(stmt)
             })
         })
         .flatten();
@@ -361,6 +363,14 @@ fn unit_has_check(stmts: &[Stmt], moved_phasers: &[Vec<Stmt>]) -> bool {
         }
         find.0
     }
+}
+
+/// Whether `stmt` is a class with types or packages of its own
+/// (`class Outer { class Inner { } }`), which exist once its body ran.
+// Cost: O(b), b = the statements of the body.
+fn holds_types(stmt: &Stmt) -> bool {
+    matches!(stmt, Stmt::ClassDecl { body, .. }
+        if body.iter().any(|inner| matches!(inner, Stmt::Package { .. }) || is_type_declaration(inner)))
 }
 
 /// Whether `stmt` is a declaration that declares a type (a class, role, enum

@@ -115,7 +115,10 @@ fn class_body_part(stmt: Stmt) -> Option<Stmt> {
         | Stmt::Loop { .. }
         | Stmt::Given { .. }
         | Stmt::Block(_)
+        | Stmt::Call { .. }
         | Stmt::Die(_) => None,
+        // A declaration in term position is a `DoStmt`.
+        Stmt::Expr(expr) if !is_check_value(&expr) && !matches!(expr, Expr::DoStmt(_)) => None,
         other => Some(other),
     }
 }
