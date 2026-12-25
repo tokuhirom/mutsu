@@ -64,7 +64,9 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let target = cell.deref_container();
         let str_len = crate::builtins::grapheme_index::with_str_index(&target, |_, idx| idx.len());
-        let (start, end) = self.resolve_substr_rw_range(args, str_len)?;
+        let args = args.iter().map(Value::deref_container).collect();
+        let args = self.substr_rw_positions(&target, args)?;
+        let (start, end) = self.resolve_substr_rw_range(&args, str_len)?;
         Ok(self.make_sub_rw_proxy("substr", "substr-rw", cell, start, end - start, true))
     }
 

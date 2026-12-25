@@ -109,7 +109,9 @@ impl Compiler {
             decl_id: *decl_id,
             shell: package.is_some(),
         };
-        match package {
+        // No term names a nameless enum.
+        let nameless = name.as_str().is_empty().then_some("");
+        match package.or(nameless) {
             Some(package) => {
                 let idx = self.code.add_constant(Value::str(package.to_string()));
                 self.emit_package_traits(Some(idx), &traits, Some(site));

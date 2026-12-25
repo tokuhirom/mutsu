@@ -274,6 +274,7 @@ impl Interpreter {
         if normalized_op == "o" {
             return self.compose_operands(left.clone(), right.clone());
         }
+        self.run_lazy_set_operands(normalized_op, left, right)?;
         // Set operators have native reduction implementations, but an imported
         // module may provide a more specific overload (for example, a range
         // union/intersection that must preserve ranges instead of expanding
@@ -1327,6 +1328,9 @@ impl Interpreter {
             {
                 return result;
             }
+            if !is_regex && let Some(result) = self.call_synonym_grown_candidate(name, &args) {
+                return result;
+            }
             let pkg = package.resolve();
             let name_str = name.resolve();
             // Junction autothreading of a core routine or operator called as a
@@ -1613,7 +1617,22 @@ impl Interpreter {
             return Ok(Value::junction(kind, results?));
         }
         let normalized_op = if op == "\u{2218}" { "o" } else { op };
+        self.run_lazy_set_operands(normalized_op, &left, &right)?;
         Interpreter::apply_reduction_op(normalized_op, &left, &right)
+    }
+
+    /// [`Interpreter::run_unread_set_operands`] when `op` is a set operator.
+    // Cost: as that function; O(1) for any other operator.
+    fn run_lazy_set_operands(
+        &mut self,
+        op: &str,
+        left: &Value,
+        right: &Value,
+    ) -> Result<(), RuntimeError> {
+        if crate::runtime::is_set_operator(op) || crate::runtime::utils::is_set_relation_op(op) {
+            self.run_unread_set_operands(left, right)?;
+        }
+        Ok(())
     }
 }
 

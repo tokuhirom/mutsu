@@ -577,6 +577,27 @@ impl Interpreter {
         self.store_caller_frame_var(stack_len - depth, name, value)
     }
 
+    /// `callframe(depth).my<$name> = v`: [`Self::set_caller_var`], except that
+    /// a frame's lexpad gives up its `$_`, `$/` and `$!` to any writer
+    /// (`CALLER::` asks for a dynamic variable).
+    // Cost: as `set_caller_var`.
+    pub(crate) fn set_callframe_var(
+        &mut self,
+        name: &str,
+        depth: usize,
+        value: Value,
+    ) -> Result<(), RuntimeError> {
+        let stack_len = self.callframe_stack.len();
+        if !matches!(name, "_" | "/" | "!") || depth == 0 || depth > stack_len {
+            return self.set_caller_var(name, depth, value);
+        }
+        if name == "_" && depth == 1 {
+            self.write_caller_topic(value);
+            return Ok(());
+        }
+        self.store_caller_frame_var(stack_len - depth, name, value)
+    }
+
     /// `CALLER::LEXICAL::<$x> = v`: [`Self::set_caller_var`] without the
     /// dynamic-variable requirement (`LEXICAL::` reaches any lexical).
     // Cost: O(1).

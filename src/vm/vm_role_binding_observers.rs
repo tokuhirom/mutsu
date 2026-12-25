@@ -42,7 +42,8 @@ use rustc_hash::FxHashSet;
 /// Add every identifier run of `s` to `out`: maximal runs of name characters
 /// (letters, digits, `_`, `-`, `'`, `:` and `?`), plus each `:`-separated
 /// segment and qualified suffix of a run, so `Array[T]` yields `Array` and
-/// `T`, and `R::G::A` yields `R::G::A`, `G::A`, `R`, `G` and `A`.
+/// `T`, and `R::G::A` yields `R::G::A`, `G::A`, `R`, `G` and `A`. A run after a
+/// sigil is added with the sigil too: `@x` yields `@x` and `x`.
 /// Over-collecting only keeps an install.
 // Cost: O(n), n = the length of `s`.
 fn add_name_tokens(s: &str, out: &mut FxHashSet<Symbol>) {
@@ -52,6 +53,11 @@ fn add_name_tokens(s: &str, out: &mut FxHashSet<Symbol>) {
             continue;
         }
         out.insert(Symbol::intern(run));
+        // `@x` is the name of a parameter with its sigil.
+        let start = run.as_ptr() as usize - s.as_ptr() as usize;
+        if start > 0 && matches!(s.as_bytes()[start - 1], b'@' | b'%' | b'&') {
+            out.insert(Symbol::intern(&s[start - 1..start + run.len()]));
+        }
         // Each `:`-separated part of a package-qualified run (a whole-chunk
         // token scan done once, not a per-execution name split).
         for seg in run

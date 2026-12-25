@@ -54,7 +54,7 @@ impl Compiler {
         if placeholders.is_empty() {
             return false;
         }
-        let Some(err_val) = self.check_placeholder_conflicts(&placeholders, stmts, None) else {
+        let Some(err_val) = self.check_placeholder_conflicts(&placeholders, stmts) else {
             return false;
         };
         self.emit_compile_error_die(err_val);

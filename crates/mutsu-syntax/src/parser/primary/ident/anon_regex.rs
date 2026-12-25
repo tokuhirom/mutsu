@@ -2,6 +2,7 @@
 use crate::ast::regex_lit::RegexLit;
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult, parse_char};
+use crate::parser::primary::regex::stray_closer::declaration_error;
 
 /// The optional `<signature>` of an anonymous `token`/`regex`/`rule` term
 /// (`token ( Str:D $text! where { … } ) { … }`). Mirrors the named
@@ -52,8 +53,15 @@ pub(super) fn anon_regex_value(
     // reads, where `$?LINE` keeps its spelling (#18291). It is parsed at its
     // place in the unit, so its own `$?LINE` already reads that line.
     let source = normalize_token_pattern(raw_body);
-    crate::parse_hooks::validate_regex_declaration(&source, false)
-        .map_err(|error| PError::from_runtime(error).or_at(body_region))?;
+    crate::parse_hooks::validate_regex_declaration(&source, false).map_err(|error| {
+        let word = match kind {
+            crate::regex_tree::RegexDeclKind::Rule => "rule",
+            crate::regex_tree::RegexDeclKind::Regex => "regex",
+            crate::regex_tree::RegexDeclKind::Token => "token",
+        };
+        let name = declaration_region[word.len()..].trim_start();
+        declaration_error(error, body_region, after, word, name)
+    })?;
     let raw_body = folded_body.as_str();
     let unit_base =
         crate::parser::primary::fragment_attempts::unit_offset_of_copy(body_source, &source);

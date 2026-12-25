@@ -152,7 +152,7 @@ impl Interpreter {
 // Cost: as `parse_numeral`, on `text`.
 fn unbase(text: &str, radix: &num_bigint::BigInt) -> Value {
     let names_radix = text.starts_with(':')
-        || [("0b", 10), ("0d", 10), ("0o", 24), ("0x", 33)]
+        || [("0b", 11), ("0d", 11), ("0o", 24), ("0x", 33)]
             .iter()
             .any(|(prefix, highest)| *radix <= num_bigint::BigInt::from(*highest) && text.starts_with(prefix));
     let source = if names_radix {

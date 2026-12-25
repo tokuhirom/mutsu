@@ -172,20 +172,9 @@ pub fn negated_glyph_relation(glyph: char) -> Option<TokenKind> {
 
 /// True for the set operators that return a Bool and can therefore carry the
 /// `!` meta-negation. `(==)`/`\u{2261}` are set equality, also Bool-valued.
+// Cost: O(1).
 fn is_iffy_set_op(tok: &TokenKind) -> bool {
-    match tok {
-        TokenKind::SetElem
-        | TokenKind::SetCont
-        | TokenKind::SetSubset
-        | TokenKind::SetSuperset
-        | TokenKind::SetStrictSubset
-        | TokenKind::SetStrictSuperset => true,
-        TokenKind::Ident(name) => matches!(
-            name.as_str(),
-            "(==)" | "\u{2261}" | "\u{2262}" | "\u{2284}" | "\u{2285}"
-        ),
-        _ => false,
-    }
+    crate::chain_compare::set_relations::is_set_relation(tok)
 }
 
 /// One application of an operator of `ops` that a declaration in scope

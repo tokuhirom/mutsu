@@ -4900,6 +4900,9 @@ impl Interpreter {
             // k = elements.
             OpCode::SinkPopAssign => {
                 self.sync_source_line(code, *ip);
+                // `$x .= List;` tagged its value as `$x`; the statement is over,
+                // so the next `for` does not iterate `$x` (#24289).
+                self.topic_state.container_ref_var = None;
                 if let Some(val) = self.stack.pop() {
                     // As in `SinkPop`: only a LazyList or a Seq needs the
                     // payload, so anything else skips the `view()` decode.
@@ -5272,6 +5275,12 @@ impl Interpreter {
                 if recording {
                     self.spec_record_result(code, *ip);
                 }
+                *ip += 1;
+            }
+            // Cost: O(a) plus the callee's body, a = arguments.
+            OpCode::RunAssignedCall(form) => {
+                self.sync_source_line(code, *ip);
+                self.exec_run_assigned_call_op(code, compiled_fns, *form)?;
                 *ip += 1;
             }
             // Cost: O(a) plus the callee's body and the store, a = arguments.
@@ -5732,7 +5741,7 @@ impl Interpreter {
             // -- Given/When control --
             // Cost: O(1).
             OpCode::Proceed => {
-                return Err(RuntimeError::proceed_signal());
+                return Err(self.proceed_error());
             }
             // Cost: O(1).
             OpCode::Succeed => {
@@ -5747,6 +5756,7 @@ impl Interpreter {
                 // a per-thread depth rather than an `Interpreter` field: a
                 // `whenever` callback often runs on a scheduler worker thread
                 // distinct from the one that started the react/supply.
+                self.note_control_raise();
                 if !crate::runtime::react_done_handler_depth::react_done_handler_in_scope() {
                     return Err(RuntimeError::react_done_signal());
                 }
@@ -8334,7 +8344,7 @@ impl Interpreter {
             }
             // Cost: O(1).
             OpCode::GetLocalDeferred(idx) => {
-                self.exec_get_local_deferred_op(code, *idx)?;
+                self.exec_get_local_deferred_op(code, *idx, *ip)?;
                 *ip += 1;
             }
             // Cost: O(1).

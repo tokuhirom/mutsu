@@ -102,6 +102,7 @@ pub fn parse_to_heredoc_with_flags<'a>(
     flags: &crate::parser::primary::quote_adverbs::QuoteFlags,
     interpolate: bool,
 ) -> PResult<'a, Expr> {
+    use super::heredoc_margin::Interpolated;
     use crate::parser::primary::quote_adverbs::process_content_with_flags;
 
     let (r, delimiter) = parse_to_heredoc_delimiter(input)?;
@@ -153,7 +154,12 @@ pub fn parse_to_heredoc_with_flags<'a>(
         let content = if terminator_indent == 0 {
             content.to_string()
         } else {
-            dedent_heredoc(content, terminator_indent, heredoc_start)
+            super::heredoc_margin::dedent(
+                content,
+                terminator_indent,
+                heredoc_start,
+                Interpolated::of(flags, interpolate),
+            )
         };
         let after_terminator = &heredoc_start[terminator_end.expect("terminator end")..];
         let after_terminator = after_terminator
@@ -306,33 +312,6 @@ pub fn ws_column_width(s: &str) -> usize {
         }
     }
     col
-}
-
-/// `content` with `columns` columns of white space taken from each line, as
-/// `.indent(-columns)` does, and a worry when a line has fewer. `at` is the
-/// start of the body in the unit.
-// Cost: O(n), n = length of the body.
-fn dedent_heredoc(content: &str, columns: usize, at: &str) -> String {
-    use crate::text_indent::{TABSTOP, indent_line_negative, visual_indent_width};
-    let mut dedented = String::with_capacity(content.len());
-    let mut shortest = columns;
-    for segment in content.split_inclusive('\n') {
-        let line = segment.trim_end_matches(['\n', '\r']);
-        if !line.is_empty() {
-            shortest = shortest.min(visual_indent_width(line, TABSTOP));
-            dedented.push_str(&indent_line_negative(line, columns, TABSTOP));
-        }
-        dedented.push_str(&segment[line.len()..]);
-    }
-    if shortest < columns && !crate::parser::stmt::simple::worries_suppressed() {
-        crate::parser::add_parse_warning(
-            format!(
-                "Asked to remove {columns} spaces, but the shortest indent is {shortest} spaces"
-            ),
-            crate::parser::primary::current_line_number(at),
-        );
-    }
-    dedented
 }
 
 /// How many blocks open before the marker `rest` (the text after a heredoc

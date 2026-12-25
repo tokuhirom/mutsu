@@ -257,7 +257,10 @@ impl Interpreter {
                 truncate,
                 Some(std::path::Path::new(&p)),
             ) {
-                Ok(handle) => handle,
+                Ok(handle) => {
+                    self.keep_given_nl_in(&handle, args)?;
+                    handle
+                }
                 Err(err) => super::fs_errors::open_error_failure(err),
             },
         )

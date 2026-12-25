@@ -174,9 +174,9 @@ impl Compiler {
     }
 
     /// The type `stmt` declares in the scope being compiled: its spelling and
-    /// the name the registry will hold it under. That name is known only for
-    /// a `class`/`role` declared in the `GLOBAL` package and a `my class`:
-    /// elsewhere it also depends on the package the declaration runs in.
+    /// the name the registry will hold it under. That name is known for a
+    /// `class`/`role`, a `subset` or `enum` a package's own body declares, and
+    /// not in a role body.
     /// `None` for a statement
     /// that declares no type of a plain name.
     ///
@@ -218,6 +218,18 @@ impl Compiler {
             {
                 // `spelled` is a plain name, in a unit package too.
                 Some(self.declared_class_storage_name(&spelled, false, true, id))
+            }
+            Some(None) if !self.in_role_body => Some(self.declared_type_name(&spelled, false)),
+            // One a routine declares is that routine's lexical.
+            None if !in_global
+                && !self.in_role_body
+                && !self.current_package.contains("::&")
+                && !matches!(
+                    stmt,
+                    Stmt::SubsetDecl { is_my: true, .. } | Stmt::EnumDecl { is_my: true, .. }
+                ) =>
+            {
+                Some(self.declared_type_name(&spelled, false))
             }
             _ => None,
         };

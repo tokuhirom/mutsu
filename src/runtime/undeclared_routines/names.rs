@@ -1,7 +1,7 @@
 //! Name helpers and static tables for the undeclared-routine check.
 
 /// A declared name with its sigil and twigil removed.
-pub(super) fn bare_name(name: &str) -> &str {
+pub(crate) fn bare_name(name: &str) -> &str {
     let bare = name.strip_prefix('\\').unwrap_or(name);
     bare.strip_prefix(['$', '@', '%', '&'])
         .unwrap_or(bare)

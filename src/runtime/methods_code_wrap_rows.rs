@@ -29,7 +29,11 @@ impl Interpreter {
                 let wrapped = self
                     .types.registry()
                     .method_wrap_chain(package, name, 0)
-                    .is_some_and(|chain| !chain.is_empty());
+                    .is_some_and(|chain| {
+                        chain
+                            .iter()
+                            .any(|(handle, _)| *handle != super::code_do_attr::DO_BODY_HANDLE)
+                    });
                 return Some(Ok(Value::truth(wrapped)));
             }
             if is_regex {

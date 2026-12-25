@@ -76,6 +76,9 @@ impl Interpreter {
                 "Base type has already been set for {package}"
             )));
         }
+        if name == "DEPRECATED" {
+            return Ok(());
+        }
         let method = match name {
             "rw" => Some("set_rw"),
             "hidden" => Some("set_hidden"),
@@ -85,6 +88,17 @@ impl Interpreter {
         if let Some(method) = method {
             let how = match self.types.registry().package_kinds.get(package.as_str()) {
                 Some(crate::ast::PackageKind::Module) => "Metamodel::ModuleHOW",
+                _ if self
+                    .types
+                    .registry()
+                    .enum_types
+                    .contains_key(package.as_str()) =>
+                {
+                    "Metamodel::EnumHOW"
+                }
+                _ if self.types.registry().subsets.contains_key(package.as_str()) => {
+                    "Metamodel::SubsetHOW"
+                }
                 _ => "Metamodel::PackageHOW",
             };
             return Err(RuntimeError::meta_method_not_found(method, how));

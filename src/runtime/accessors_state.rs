@@ -17,7 +17,7 @@ impl Interpreter {
                     .resolve_token_defs(name.as_str())
                     .and_then(|defs| defs.first().map(|def| def.param_defs.clone())) =>
             {
-                let defs = crate::runtime::methods_regex_routine::regex_routine_param_defs("Mu", &declared);
+                let defs = crate::runtime::methods_regex_routine::regex_routine_param_defs(&declared);
                 (defs.iter().map(|def| def.name.clone()).collect(), defs)
             }
             ValueView::Routine { name, .. } => {
