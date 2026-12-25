@@ -2692,6 +2692,12 @@ pub enum TakeKind {
 }
 
 impl TakeKind {
+    /// The routine that takes this way.
+    // Cost: O(1).
+    pub(crate) fn name(self) -> &'static str {
+        if self == Self::Rw { "take-rw" } else { "take" }
+    }
+
     /// The kind of a call spelled `take` or `take-rw`.
     // Cost: O(1).
     pub(crate) fn of_name(name: &str) -> Self {

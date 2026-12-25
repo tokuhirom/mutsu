@@ -1988,6 +1988,18 @@ impl crate::runtime::module_state::ModuleState {
     }
 }
 
+/// `take` of a Slip flattens it into the gather (`take Empty` / `take
+/// slip(1,2)` add zero / two elements); every other value, a List or Seq too,
+/// is one element.
+// Cost: O(1) amortized, O(k) for a Slip of k elements.
+fn push_taken(items: &mut Vec<Value>, val: Value) {
+    if let ValueView::Slip(elems) = val.view() {
+        items.extend(elems.iter().cloned());
+    } else {
+        items.push(val);
+    }
+}
+
 #[cfg(test)]
 mod call_site_file_tests {
     use super::*;
@@ -2060,17 +2072,5 @@ mod call_site_file_tests {
             interp.executing_source_file_sym(),
             interp.current_source_file_sym()
         );
-    }
-}
-
-/// `take` of a Slip flattens it into the gather (`take Empty` / `take
-/// slip(1,2)` add zero / two elements); every other value, a List or Seq too,
-/// is one element.
-// Cost: O(1) amortized, O(k) for a Slip of k elements.
-fn push_taken(items: &mut Vec<Value>, val: Value) {
-    if let ValueView::Slip(elems) = val.view() {
-        items.extend(elems.iter().cloned());
-    } else {
-        items.push(val);
     }
 }

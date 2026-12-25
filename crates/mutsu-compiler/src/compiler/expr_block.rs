@@ -1560,18 +1560,7 @@ impl Compiler {
             } => {
                 self.compile_do_while_expr(cond, body, label, *is_until);
             }
-            Stmt::Loop {
-                init,
-                cond,
-                step,
-                body,
-                repeat,
-                label,
-                is_until,
-                ..
-            } => {
-                self.compile_do_loop_expr(init, cond, step, body, *repeat, label, *is_until);
-            }
+            Stmt::Loop { .. } => self.compile_do_loop_expr(stmt),
             Stmt::ClassDecl { .. }
             | Stmt::RoleDecl { .. }
             | Stmt::SubsetDecl { .. }

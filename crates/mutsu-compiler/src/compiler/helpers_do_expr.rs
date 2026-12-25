@@ -318,27 +318,16 @@ impl Compiler {
     /// `gather { loop (...) { take do { body } } }` — a lazy Seq, so an
     /// infinite `(loop { 42.say })[2]` pulls exactly three iterations.
     /// The C-style init runs inside the gather, deferred until first pull.
-    pub(super) fn compile_do_loop_expr(
-        &mut self,
-        init: &Option<Box<Stmt>>,
-        cond: &Option<Expr>,
-        step: &Option<Expr>,
-        body: &[Stmt],
-        repeat: bool,
-        label: &Option<String>,
-        is_until: bool,
-    ) {
-        use crate::ast::Stmt as AStmt;
-        let inner = AStmt::Loop {
-            init: init.clone(),
-            cond: cond.clone(),
-            step: step.clone(),
-            body: Self::wrap_loop_body_last_in_take(body),
-            repeat,
-            label: label.clone(),
-            is_until,
-            is_bare_term: false,
-        };
+    /// `repeat { ... } while ...` is the same with the test after the body.
+    pub(super) fn compile_do_loop_expr(&mut self, stmt: &Stmt) {
+        let mut inner = stmt.clone();
+        if let Stmt::Loop {
+            body, is_bare_term, ..
+        } = &mut inner
+        {
+            *body = Self::wrap_loop_body_last_in_take(body);
+            *is_bare_term = false;
+        }
         self.compile_loop_sequence(inner, GatherMode::Loop);
     }
 
