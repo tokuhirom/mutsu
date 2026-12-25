@@ -496,6 +496,8 @@ impl Interpreter {
         crate::runtime::run_prelude_precomp::inject_precomp_api_prelude(&code, &mut stmts);
         crate::runtime::run_prelude_formatter::inject_formatter_syntax_prelude(&code, &mut stmts);
         crate::runtime::run_prelude_deparse::inject_deparse_prelude(&code, &mut stmts);
+        self.declare_unit_data(&preprocessed, &mut stmts);
+        crate::runtime::run_prelude_pod_data::inject_hashray_prelude(&code, &mut stmts);
         crate::runtime::run_prelude_reducers::inject_reducers_prelude(&code, &mut stmts);
         crate::runtime::nqp_descriptor::inject_container_descriptor_prelude(&code, &mut stmts);
 
@@ -2695,6 +2697,8 @@ pub(super) fn collect_unit_lexical_names(stmts: &[crate::ast::Stmt]) -> Vec<Stri
                 || c == '@'
                 || c == '%'
                 || (c == '&' && crate::env::is_user_variable_key(name))
+                // The unit's own `$=data` (`declare_unit_data`).
+                || name == "=data"
         }) {
             continue;
         }

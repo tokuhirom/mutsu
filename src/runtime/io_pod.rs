@@ -197,6 +197,23 @@ fn class_of(item: &Item) -> Option<RakuAstClass> {
     }
 }
 
+/// The text and the `:key` of a `=data` block; `None` for any other block.
+// Cost: O(n), n = size of the block.
+pub(super) fn data_block(interp: &mut Interpreter, item: &Item) -> Option<(String, Option<String>)> {
+    let ItemView::RakuAst(node) = item.view() else {
+        return None;
+    };
+    if leaf_str(node, "type") != "data" {
+        return None;
+    }
+    let text: String = list(node, "paragraphs").iter().map(text_of).collect();
+    let key = resolved_config(interp, node)
+        .get("key")
+        .filter(|key| key.truthy())
+        .map(Value::to_string_value);
+    Some((text.trim_end().to_string(), key))
+}
+
 // Cost: O(n), n = size of the block.
 fn podify_block(interp: &mut Interpreter, node: &RakuAstNode) -> Value {
     let kind = leaf_str(node, "type");

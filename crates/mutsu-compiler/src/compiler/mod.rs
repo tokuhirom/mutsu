@@ -2194,6 +2194,10 @@ pub struct Compiler {
     /// an `is rw` parameter refuses it (#20155). Closures see it through
     /// [`Self::enclosing_readonly_scalar_params`].
     readonly_env_topic: bool,
+    /// The innermost topic loop goes over values in no container (`for 1, 2`):
+    /// the slot of its `$_`, `Some(None)` for an env-held one. `None` = no
+    /// such loop, or another topicalizer is nearer.
+    bare_for_topic: Option<Option<u32>>,
     /// The sigilless source (`\obj`'s term key) a `with` temp was initialized
     /// from (`with obj { ... }`): the topicalizing `given` tags that source,
     /// so the topic aliases its container when it is bound to one (#20155).
@@ -2859,6 +2863,7 @@ impl Compiler {
             readonly_scalar_params: std::collections::HashSet::new(),
             readonly_topic_slot: None,
             readonly_env_topic: false,
+            bare_for_topic: None,
             with_tmp_sources: std::collections::HashMap::new(),
             pointy_param_must_hold: None,
             with_temp_holds_element: false,
@@ -5426,6 +5431,25 @@ impl Compiler {
             self.fold_ctx.note_folded();
         }
         folded
+    }
+
+    /// The chunk's `$_` is an element of a source whose items are in no
+    /// container (`(1, 2).map({ ... })`).
+    // Cost: O(1).
+    pub fn seed_bare_topic(&mut self) {
+        self.bare_for_topic = Some(self.local_map.get("_").copied());
+    }
+
+    /// Whether `$_` is the topic of a `given` or `for` over values that are in
+    /// no container.
+    // Cost: O(1).
+    pub(super) fn is_bare_topic(&self) -> bool {
+        match self.local_map.get("_") {
+            Some(slot) => {
+                self.readonly_topic_slot == Some(*slot) || self.bare_for_topic == Some(Some(*slot))
+            }
+            None => self.readonly_env_topic || self.bare_for_topic == Some(None),
+        }
     }
 
     /// Whether `name` is a readonly `$` parameter of the routine being compiled,

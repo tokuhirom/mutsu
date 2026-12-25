@@ -120,6 +120,11 @@ impl Interpreter {
     // Cost: O(p + capture), p = `code`'s routine declarations.
     fn declared_lexsub_binding(&mut self, code: &CompiledCode, name: Symbol) -> Option<Value> {
         if let Some(plan) = code.sub_decl_plans_named(name).next() {
+            // The unit's own routine can still be deferred here (a cache-served
+            // module's `token` that mentions it is declared first).
+            self.materialize_pending_base(crate::runtime::function_table_pending::pending_base_of(
+                name,
+            ));
             let val = match self.activation_routine_value(plan) {
                 Some(val) => val,
                 None => self.resolve_code_var_unshadowed(name.as_str()),
@@ -513,6 +518,8 @@ impl Interpreter {
                 siblings.push((name, value.clone()));
                 continue;
             }
+            // Its declaration may still wait to be registered (ADR-21203).
+            self.materialize_pending_base(name);
             let mut sibling = self.resolve_code_var_unshadowed(name.as_str());
             // An open `use` between here and the declaration may bind the name
             // (`EVAL 'outside()'` in a block that imports what `outside`

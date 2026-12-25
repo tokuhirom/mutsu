@@ -29,7 +29,10 @@ impl Interpreter {
         // A type object reaches the built-in too when the user's candidates
         // are all `:D` (`multi method Bool(::?CLASS:D:)` on `C.Bool` is
         // `Mu.Bool`, False).
-        if !matches!(inv_value.view(), ValueView::Mixin(..))
+        // `Mu.perl` is `self.raku`, which asks `perl` again: rakudo never
+        // returns from it.
+        if method_name != "perl"
+            && !matches!(inv_value.view(), ValueView::Mixin(..))
             && !self.dispatch.native_base_bypass_hit(&inv_value, Symbol::intern(method_name))
             && self
                 .lookup_proto_method(receiver_class_name, method_name)

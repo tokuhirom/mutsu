@@ -2545,6 +2545,7 @@ impl Interpreter {
         let resolved = self.resolve_deferred_decl_name(name)?;
         let name = resolved.as_deref().unwrap_or(name);
         let def = self.token_function_def(&package, name, params, param_defs, body, source_line);
+        self.note_rule_declaring_routine(&package, name);
         self.insert_token_def_in(&package, name, def, multi);
         Ok(())
     }

@@ -237,9 +237,12 @@ impl Interpreter {
         // - Single array/list arg: iterate its elements
         // - Multiple args: each arg is one value
         let values = if args.len() == 1 {
+            self.reify_hyper_stage(&args[0])?;
             match args[0].view() {
                 ValueView::Array(items, ..) => items.to_vec(),
-                ValueView::Seq(items) => items.to_vec(),
+                ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
+ items.to_vec()
+}
                 ValueView::Slip(items) => items.to_vec(),
                 ValueView::Range(..)
                 | ValueView::RangeExcl(..)

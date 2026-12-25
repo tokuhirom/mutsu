@@ -300,7 +300,10 @@ impl Interpreter {
             }
             // A `Seq` or `Range` subclass slips the elements of the value it
             // carries (its inherited `list`).
+            // A `Supply` slips what it delivers (`Any.Slip` is
+            // `self.list.Slip`), which waits for its end.
             if (self.has_user_method(&cn, "list")
+                || matches!(cn.as_str(), "Supply")
                 || crate::builtins::native_base::has_iterable_payload(&val)
                 || crate::builtins::native_base::quanthash_payload(&val).is_some())
                 && !self.has_user_method(&cn, "Slip")
@@ -312,6 +315,10 @@ impl Interpreter {
                     return self.exec_make_slip_op();
                 }
             }
+        }
+        if let ValueView::Channel(channel) = val.view() {
+            self.stack.push(Self::channel_list(&channel));
+            return self.exec_make_slip_op();
         }
         // A `Stash` is a `Map` of its symbols, so `|$pkg.WHO` slips the
         // symbol pairs exactly as `|%h` does (UML::Translators builds
@@ -392,6 +399,7 @@ impl Interpreter {
         // sharing it can restructure it meanwhile, so read a copy taken under
         // its stripe (ADR-0068 §16, #13079).
         let val = crate::value::container_read::shared_snapshot(&val).unwrap_or(val);
+        self.reify_hyper_stage(&val)?;
         let items = match val.view() {
             // ADR-0021 I4: `|@l` / `|$list` produce POSITIONAL arguments even
             // when an element happens to be a Pair (e.g. a literal `x => 1`
@@ -610,7 +618,7 @@ impl Interpreter {
             | ValueView::Routine { is_regex: true, .. } => {
                 // The IMPLICIT topic of a bare regex coerces quietly -- see
                 // `quiet_topic_for_regex_match`.
-                Value::truth(self.regex_bool(&val, true))
+                Value::truth(self.regex_bool(&val, true)?)
             }
             // A type with a user `^find_method` answers `.Bool` itself, as
             // `?$obj` is `$obj.Bool` (Object::Trampoline).

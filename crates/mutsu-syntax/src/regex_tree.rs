@@ -22,6 +22,16 @@ pub use enumeration::{CharClassElement, EnumerationElement, PropertyPredicate, i
 pub use extension::{RegexCode, RegexExtension};
 pub use quantifier::{QuantifierKind, RegexBacktrack, RegexQuantifier, RegexSeparator};
 
+/// What [`RegexTree::parse_in_unit`] found. Offsets are in bytes of the source.
+pub struct UnitRegex {
+    pub tree: Option<RegexTree>,
+    /// The first code block that does not parse: where its error is, and the
+    /// error.
+    pub code_error: Option<(usize, crate::ast::parse_failure::ParseFailure)>,
+    /// The spaces between two literal characters that match nothing.
+    pub spaces: Vec<usize>,
+}
+
 #[derive(Debug, Clone, Hash, serde::Serialize, serde::Deserialize)]
 pub struct RegexTree {
     pub body: RegexNode,
@@ -330,18 +340,32 @@ impl RegexTree {
 
     /// [`Self::parse_static`] for a regex whose `source` starts at offset
     /// `unit_base` of the compilation unit being parsed, so the statements of
-    /// its code blocks are numbered with the unit's (`use trace`).
-    pub fn parse_static_at(
+    /// its code blocks are numbered with the unit's (`use trace`). With
+    /// `sigspace` its whitespace matches from the start.
+    // Cost: O(n), n = length of `source`, plus the parse of its code blocks.
+    pub fn parse_in_unit(
         source: &str,
         declaration: bool,
+        sigspace: bool,
         unit_base: Option<usize>,
-    ) -> Option<Self> {
+    ) -> UnitRegex {
         // Array interpolation keeps the existing match-time runtime path, but
         // its source form is still part of the RakuAST regex tree. The
         // execution lowerer deliberately declines these nodes and the value
         // parser reparses them uncached, so retaining them here does not turn
         // dynamic array contents into a static plan.
-        Self::parse_static_with_options(source, declaration, true, unit_base, true)
+        let mut parser = Parser::new(source, declaration, true, unit_base, true);
+        parser.sigspace = sigspace;
+        let tree = parser.parse_whole();
+        UnitRegex {
+            tree,
+            code_error: parser.code_error,
+            spaces: parser
+                .spaces
+                .iter()
+                .map(|&at| parser.chars[..at].iter().map(|c| c.len_utf8()).sum())
+                .collect(),
+        }
     }
 
     fn parse_static_with_options(
@@ -351,25 +375,14 @@ impl RegexTree {
         unit_base: Option<usize>,
         in_unit_parse: bool,
     ) -> Option<Self> {
-        let mut parser = Parser {
-            chars: source.chars().collect(),
-            pos: 0,
+        Parser::new(
+            source,
             declaration,
             allow_array_interpolation,
             unit_base,
             in_unit_parse,
-            atom_depth: 0,
-            bracketed_comment_end: None,
-            after_branch_opener: false,
-        };
-        let body = parser.parse_alternation(&[])?;
-        parser.skip_whitespace();
-        (parser.pos == parser.chars.len()).then_some(Self {
-            body: sequence_for_multichar_literal(body),
-            match_immediately: false,
-            adverbs: Vec::new(),
-            declaration_kind: None,
-        })
+        )
+        .parse_whole()
     }
 
     fn parse_lookaround_body(source: &str, in_unit_parse: bool) -> Option<Self> {
@@ -976,10 +989,10 @@ struct Parser {
     declaration: bool,
     allow_array_interpolation: bool,
     /// The unit offset of the source's first byte, when the source is the
-    /// unit's own text (see [`RegexTree::parse_static_at`]).
+    /// unit's own text (see [`RegexTree::parse_in_unit`]).
     unit_base: Option<usize>,
     /// Whether the regex is being parsed as part of a compilation unit's own
-    /// parse (the `parse_static_at` path), so its code blocks see the
+    /// parse (the `parse_in_unit` path), so its code blocks see the
     /// enclosing lexical scope's declarations (`sub dec($x)` called as the
     /// listop `dec ~$/`). A run-time parse has no enclosing unit scope.
     in_unit_parse: bool,
@@ -991,9 +1004,76 @@ struct Parser {
     /// Set by `parse_alternation` for the branch that follows an opener (`|`,
     /// `||`, or a group's `[` / `(`) and consumed by `parse_sequence`.
     after_branch_opener: bool,
+    /// Whether whitespace matches here (`:s`).
+    sigspace: bool,
+    /// See [`UnitRegex::code_error`].
+    code_error: Option<(usize, crate::ast::parse_failure::ParseFailure)>,
+    /// See [`UnitRegex::spaces`]; positions in `chars`.
+    spaces: Vec<usize>,
 }
 
 impl Parser {
+    // Cost: O(n), n = length of `source`.
+    fn new(
+        source: &str,
+        declaration: bool,
+        allow_array_interpolation: bool,
+        unit_base: Option<usize>,
+        in_unit_parse: bool,
+    ) -> Self {
+        Parser {
+            chars: source.chars().collect(),
+            pos: 0,
+            declaration,
+            allow_array_interpolation,
+            unit_base,
+            in_unit_parse,
+            atom_depth: 0,
+            bracketed_comment_end: None,
+            after_branch_opener: false,
+            sigspace: false,
+            code_error: None,
+            spaces: Vec::new(),
+        }
+    }
+
+    /// The tree of the whole source.
+    // Cost: O(n), n = length of the source, plus the parse of its code blocks.
+    fn parse_whole(&mut self) -> Option<RegexTree> {
+        let body = self.parse_alternation(&[])?;
+        self.skip_whitespace();
+        (self.pos == self.chars.len()).then_some(RegexTree {
+            body: sequence_for_multichar_literal(body),
+            match_immediately: false,
+            adverbs: Vec::new(),
+            declaration_kind: None,
+        })
+    }
+
+    /// The alternation of a group, whose modifiers end with it.
+    // Cost: that of `parse_alternation`.
+    fn parse_group(&mut self, stops: &[char]) -> Option<RegexNode> {
+        let sigspace = self.sigspace;
+        let inner = self.parse_alternation(stops);
+        self.sigspace = sigspace;
+        inner
+    }
+
+    /// Note the space after the literal that ends here when a literal follows
+    /// it, as rakudo does: one blank and one word character, not quantified.
+    // Cost: O(1).
+    fn note_space(&mut self) {
+        let next = |n: usize| self.chars.get(self.pos + n).copied();
+        if !self.sigspace
+            && next(0) == Some(' ')
+            && next(1).is_some_and(is_literal_char)
+            && !matches!(next(2), Some('*' | '+' | '?'))
+            && !self.spaces.contains(&self.pos)
+        {
+            self.spaces.push(self.pos);
+        }
+    }
+
     fn parse_alternation(&mut self, stops: &[char]) -> Option<RegexNode> {
         // A leading `|` / `||` / `|||` (`[ | a | b ]`, a grammar's one-alternative-
         // per-line layout) opens no empty branch; rakudo drops it.
@@ -1369,6 +1449,9 @@ impl Parser {
                 self.pos = arg_end + 1;
             }
         }
+        if matches!(kind, RegexModifierKind::Sigspace) {
+            self.sigspace = !negated;
+        }
         Some(RegexNode::InternalModifier {
             kind,
             long,
@@ -1569,19 +1652,7 @@ impl Parser {
     }
 
     fn parse_code_block(&mut self) -> Option<RegexNode> {
-        let start = self.pos;
         let (code, body) = self.parse_code_body()?;
-        // `{2,3}` and `{2,}` are legacy P5-style quantifiers. Leave those on
-        // the existing parser path rather than interpreting them as code.
-        let trimmed = code.trim();
-        if let Some((lower, upper)) = trimmed.split_once(',')
-            && !lower.trim().is_empty()
-            && lower.trim().chars().all(|ch| ch.is_ascii_digit())
-            && (upper.trim().is_empty() || upper.trim().chars().all(|ch| ch.is_ascii_digit()))
-        {
-            self.pos = start;
-            return None;
-        }
         Some(RegexNode::CodeBlock { code, body })
     }
 
@@ -1608,11 +1679,20 @@ impl Parser {
         } else {
             crate::parser::parse_fragment(&code)
         };
-        let Ok((body, _)) = parsed else {
-            self.pos = start;
-            return None;
-        };
-        Some((code, body))
+        match parsed {
+            Ok((body, _)) => Some((code, body)),
+            Err(failure) => {
+                let within: usize = code
+                    .chars()
+                    .take(failure.parse_pos().unwrap_or(0))
+                    .map(char::len_utf8)
+                    .sum();
+                let before: usize = self.chars[..body_start].iter().map(|c| c.len_utf8()).sum();
+                self.code_error.get_or_insert((before + within, failure));
+                self.pos = start;
+                None
+            }
+        }
     }
 
     fn parse_literal(&mut self) -> Option<RegexNode> {
@@ -1635,7 +1715,13 @@ impl Parser {
         {
             self.pos += 1;
         }
-        (self.pos > start).then(|| RegexNode::Literal(self.chars[start..self.pos].iter().collect()))
+        if self.pos == start {
+            return None;
+        }
+        self.note_space();
+        Some(RegexNode::Literal(
+            self.chars[start..self.pos].iter().collect(),
+        ))
     }
 
     fn starts_embedded_declaration(&self) -> bool {
@@ -2192,14 +2278,17 @@ impl Parser {
     fn parse_tilde(&mut self, stops: &[char]) -> Option<RegexNode> {
         self.pos += 1; // '~'
         self.skip_whitespace();
-        let goal = self.parse_atom(stops, false)?;
+        // A space inside the goal or the expression, or after them, is no worry.
+        let sigspace = std::mem::replace(&mut self.sigspace, true);
+        let goal = self.parse_atom(stops, false);
         // The goal may be quantified too (`a ~ b* % "," a`).
-        let goal = self.parse_quantified_tail(goal)?;
+        let goal = self.parse_quantified_tail(goal?)?;
         let before = self.pos;
         self.skip_whitespace();
         let goal = spaced(goal, self.pos != before);
-        let expr = self.parse_atom(stops, false)?;
-        let expr = self.parse_quantified_tail(expr)?;
+        let expr = self.parse_atom(stops, false);
+        self.sigspace = sigspace;
+        let expr = self.parse_quantified_tail(expr?)?;
         let before = self.pos;
         self.skip_whitespace();
         let expr = spaced(expr, self.pos != before);

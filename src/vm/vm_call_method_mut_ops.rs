@@ -113,6 +113,8 @@ impl Interpreter {
         arg_sources_idx: Option<u32>,
     ) -> Result<(), RuntimeError> {
         crate::vm::vm_stats::record_method_dispatch();
+        // Read before anything below can make another call.
+        let bare_slurpy = self.dispatch.call_site_bare_args;
         let start = self.stack.len() - arity;
         let raw_args: Vec<Value> = self.stack.drain(start..).collect();
         // ADR-0054 S3: spread only the `|EXPR` positions.
@@ -130,8 +132,11 @@ impl Interpreter {
         call_args.extend(args);
         let site = super::vm_closure_dispatch::TopicArgSite {
             written_call: true,
+            value_decides: true,
+            bare_slurpy,
             ..Default::default()
         };
+        self.dispatch.call_site_bare_args = bare_slurpy;
         let result = self.vm_call_on_value_at(callable, call_args, None, site)?;
         match modifier_idx.map(|idx| crate::vm::vm_value_helpers::const_str(code, idx)) {
             Some("+") | Some("*") => self.stack.push(Value::array(vec![result])),
@@ -825,7 +830,7 @@ impl Interpreter {
         crate::vm::vm_render_guards::metarole_render_failure(method, &target)?;
         if super::vm_render_guards::renders_itemized_raku(method, &target) {
             let rendered = self
-                .raku_repr_with_dispatch(&target)
+                .raku_repr_with_dispatch(&target)?
                 .unwrap_or_else(|| crate::builtins::methods_0arg::raku_repr::raku_value(&target));
             self.stack.push(Value::str(rendered));
             return Ok(());
@@ -1359,17 +1364,8 @@ impl Interpreter {
             return Ok(());
         }
         // Convert HyperSeq/RaceSeq to List for remaining method dispatch
-        let target = match target.view() {
-            ValueView::HyperSeq(items) | ValueView::RaceSeq(items)
-                if !crate::builtins::method_table::hyper_seq_answers_as_itself(method) =>
-            {
-                Value::array_with_kind(
-                    crate::value::Value::array_arc(items.to_vec()),
-                    crate::value::ArrayKind::List,
-                )
-            }
-            _ => target,
-        };
+        self.run_hyper_stage_for(&target, method)?;
+        let target = crate::builtins::method_table::hyper_seq_invocant(target, method);
 
         // For .* and .+ modifiers, skip the single-dispatch call and go
         // directly to the all-methods-in-MRO path to avoid double execution.

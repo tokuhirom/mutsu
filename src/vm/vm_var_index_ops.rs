@@ -962,6 +962,11 @@ impl Interpreter {
         // A hyper or race sequence is subscripted through its elements.
         if is_positional && self.stack.len() >= 2 {
             let at = self.stack.len() - 2;
+            let target = self.stack[at].descalarize();
+            if target.holds_seq_body() && !target.is_seq_value() {
+                let target = target.clone();
+                self.reify_hyper_stage(&target)?;
+            }
             if let Some(list) = crate::runtime::methods_hyper_seq_rows::hyper_seq_as_list(
                 self.stack[at].descalarize(),
             ) {
@@ -1363,25 +1368,6 @@ impl Interpreter {
             && let ValueView::Bool(b) = index.view()
         {
             index = Value::int(i64::from(b));
-        }
-        // An object used as a positional subscript coerces via its `.Int`
-        // method. This includes native Cool objects such as Match as well as
-        // user-defined Int methods. Associative keys retain the object itself.
-        // Slice F: this op-level redispatch has no surrounding
-        // CallMethod op, so drain the captured-outer writeback (`my $i; method Int
-        // { $i++; ... }`) into the caller's slot via `current_code` +
-        // `reconcile_caller_after_internal_dispatch` (retain-on-miss).
-        if matches!(index.view(), ValueView::Instance { .. })
-            && is_positional
-            && matches!(
-                target.view(),
-                ValueView::Array(..) | ValueView::Seq(_) | ValueView::Slip(_)
-            )
-        {
-            let caller_code = self.current_code;
-            let coerced = self.try_compiled_method_or_interpret(index.clone(), "Int", vec![]);
-            self.reconcile_caller_after_internal_dispatch(caller_code);
-            index = coerced?;
         }
         // If target is a Failure, propagate it (// will catch it as undefined)
         if crate::value::failure_class::is_failure_value(&target) {
@@ -3775,6 +3761,21 @@ impl Interpreter {
                 },
                 ValueView::Str(key),
             ) => named.get(key.as_str()).cloned().unwrap_or(Value::NIL),
+            // `$capture<a b>`: one named argument per key, `Nil` for a missing one.
+            (ValueView::Capture { named, .. }, ValueView::Array(keys, kind))
+                if !is_positional && !kind.is_itemized() =>
+            {
+                Value::array(
+                    keys.iter()
+                        .map(|key| {
+                            named
+                                .get(&key.to_string_value())
+                                .cloned()
+                                .unwrap_or(Value::NIL)
+                        })
+                        .collect(),
+                )
+            }
             (ValueView::Capture { positional, .. }, ValueView::Int(i)) => {
                 if i < 0 {
                     Value::NIL

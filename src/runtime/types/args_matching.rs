@@ -82,7 +82,7 @@ impl Interpreter {
         r: Result<Value, RuntimeError>,
     ) -> Result<bool, RuntimeError> {
         match r {
-            Ok(v) => Ok(self.smart_match(arg, &v)),
+            Ok(v) => self.try_smart_match(arg, &v),
             Err(e) => where_failure(e),
         }
     }

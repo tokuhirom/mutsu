@@ -183,6 +183,17 @@ impl Compiler {
                     .where_constraint
                     .as_deref()
                     .and_then(Self::inline_where_predicate_body);
+                let default_chunk = pd
+                    .default
+                    .as_ref()
+                    .filter(|d| !Self::is_bound_without_evaluation(d))
+                    .map(|d| {
+                        self.compile_param_chunk(&[Stmt::Expr(d.clone())], sigilless, package)
+                    });
+                let default_run = default_chunk
+                    .as_ref()
+                    .map(|chunk| crate::param_code::DefaultRun::of(chunk, pd))
+                    .unwrap_or_default();
                 pd.code.fill_chunks(|| crate::param_code::ParamChunks {
                     where_inline_predicate: inline_where.is_some(),
                     where_int_compare: inline_where.as_deref().and_then(|body| {
@@ -194,13 +205,8 @@ impl Compiler {
                             .unwrap_or_else(|| Self::where_chunk_body(w));
                         self.compile_param_chunk(&body, sigilless, package)
                     }),
-                    default_chunk: pd
-                        .default
-                        .as_ref()
-                        .filter(|d| !Self::is_bound_without_evaluation(d))
-                        .map(|d| {
-                            self.compile_param_chunk(&[Stmt::Expr(d.clone())], sigilless, package)
-                        }),
+                    default_chunk,
+                    default_run,
                     shape_chunks: pd
                         .shape_constraints
                         .as_deref()
@@ -340,6 +346,12 @@ impl Compiler {
         chunk_compiler
             .enclosing_sigilless
             .extend(self.enclosing_sigilless.iter().cloned());
+        // The expression has no line marker of its own: it runs on the line of
+        // the routine's declaration, as in rakudo (#24260).
+        chunk_compiler.last_source_line = self.last_source_line;
+        if let Some(line) = self.last_source_line {
+            chunk_compiler.code.set_emit_line(line);
+        }
         let (code, fns) = chunk_compiler.compile(body);
         crate::opcode::CompiledDeclExpr {
             code: std::sync::Arc::new(code),

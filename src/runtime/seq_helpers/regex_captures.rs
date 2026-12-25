@@ -455,7 +455,27 @@ impl Interpreter {
             && let Some(lit) = effective[0].expr_constant()
             && matches!(lit.view(), ValueView::Regex(_))
         {
-            let value = lit.clone();
+            // A lexical rule of the declaring body that the pattern calls is
+            // out of reach where the value is matched: name it by its body.
+            let value = match lit.view() {
+                ValueView::Regex(pattern) => {
+                    crate::runtime::lexical_tokens::bind_lexical_subrule_refs(def, &pattern)
+                }
+                _ => None,
+            }
+            .map_or_else(
+                || lit.clone(),
+                |bound| {
+                    Value::regex_closure(
+                        std::sync::Arc::new(bound),
+                        lit.regex_closure_scope(),
+                        lit.regex_signature(),
+                        None,
+                        lit.regex_captured_topic(),
+                        lit.regex_declared_source_arc(),
+                    )
+                },
+            );
             // The declaration's parameters ride on the captured value, which
             // a call outliving the declaring scope binds (a module's
             // exported `my token fuzzy(*@words)`).

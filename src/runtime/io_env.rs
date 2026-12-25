@@ -423,7 +423,7 @@ impl Interpreter {
                 // `say` and `put` end the text with the handle's own `nl-out`.
                 match self.call_method_with_values(handle.clone(), "nl-out", Vec::new()) {
                     Ok(nl) => payload.push_str(&nl.to_string_value()),
-                    Err(e) if e.is_method_not_found() => payload.push('\n'),
+                    Err(e) if e.is_dispatch_miss("nl-out") => payload.push('\n'),
                     Err(e) => return Err(e),
                 }
             }
@@ -448,7 +448,7 @@ impl Interpreter {
                 // the real stream. An exception the handle's own `print` threw
                 // propagates (`my $*OUT = class { method print(|) { die ... } }`
                 // is how Red forbids output inside a `map` block).
-                Err(e) if e.is_method_not_found() || e.is_multi_no_match() => {}
+                Err(e) if e.is_dispatch_miss("print") => {}
                 Err(e) => return Err(e),
             }
             if name == "$*ERR" {
@@ -529,7 +529,7 @@ impl Interpreter {
             // as "no .gist" printed an empty line instead of propagating
             // the user's own exception (#8159).
             Err(e)
-                if (e.is_method_not_found() || e.is_multi_no_match())
+                if e.is_dispatch_miss("gist")
                     && !matches!(value.view(), ValueView::LazyList(_)) =>
             {
                 Ok(crate::runtime::gist_value(value))
@@ -776,7 +776,7 @@ impl Interpreter {
         }
         match self.call_method_with_values(value.clone(), "Str", vec![]) {
             Ok(result) => crate::runtime::unbox_str_answer(&result),
-            Err(e) if e.is_method_not_found() || e.is_multi_no_match() => {
+            Err(e) if e.is_dispatch_miss("Str") => {
                 Ok(value.to_string_value())
             }
             // The value's `Str` died, or it holds an unhandled Failure.

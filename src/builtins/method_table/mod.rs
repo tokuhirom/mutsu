@@ -57,6 +57,7 @@ pub(crate) mod distribution_resource;
 mod implicit_named;
 pub(crate) mod index_arg;
 mod instances;
+pub(crate) use instances::dateish;
 pub(crate) use instances::exception::formatted as exception_formatted_message;
 pub(crate) use instances::exception::no_message_text as exception_no_message_text;
 pub(crate) use instances::objat::objat_str;
@@ -111,6 +112,8 @@ pub(crate) use ctors_mop::attribute::attribute_package;
 pub(crate) use ctors_mop::identity_where;
 pub(crate) use instances::archetypes::shared_how as shared_how_archetypes;
 pub(crate) use instances::hyper_seq::answers_as_itself as hyper_seq_answers_as_itself;
+pub(crate) use instances::hyper_seq::declares as hyper_seq_declares;
+pub(crate) use instances::hyper_seq::invocant as hyper_seq_invocant;
 pub(crate) use instances::hyper_seq::owners_of as hyper_seq_owners_of;
 #[cfg(test)]
 pub(crate) use instances::instant::sample as instances_sample;

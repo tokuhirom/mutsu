@@ -4649,7 +4649,9 @@ impl Interpreter {
                     ValueView::Array(items, _) => {
                         Value::array_with_kind(items.clone(), crate::value::ArrayKind::List)
                     }
-                    ValueView::Seq(items) => Value::array_with_kind(
+                    ValueView::Seq(items)
+                    | ValueView::HyperSeq(items)
+                    | ValueView::RaceSeq(items) => Value::array_with_kind(
                         crate::gc::Gc::new(crate::value::ArrayData::new(items.to_vec())),
                         crate::value::ArrayKind::List,
                     ),
@@ -6374,8 +6376,8 @@ impl Interpreter {
         match &code.ops[*ip] {
             // -- Variable access --
             // Cost: O(1) (an env probe per scope tier; `$<name>` adds one hash AT-KEY).
-            OpCode::GetCaptureVar(name_idx) => {
-                self.exec_get_capture_var_op(code, *name_idx);
+            OpCode::GetCaptureVar(name_idx, slot) => {
+                self.exec_get_capture_var_op(code, *name_idx, *slot);
                 *ip += 1;
             }
             // Cost: O(s + f) for a registered routine, s = visible env names that are not plain
@@ -7245,8 +7247,13 @@ impl Interpreter {
             // Cost: O(1) (two registry set removals).
             OpCode::ClearPackageStub { name_idx } => {
                 let name = crate::vm::vm_value_helpers::const_str(code, *name_idx).to_string();
-                self.types.registry_mut().package_stubs.remove(&name);
-                self.types.registry_mut().reported_stub_errors.remove(&name);
+                let my_stub = crate::value::my_package_stub_name(&name);
+                let mut registry = self.types.registry_mut();
+                for name in [&name, &my_stub] {
+                    registry.package_stubs.remove(name);
+                    registry.reported_stub_errors.remove(name);
+                }
+                drop(registry);
                 *ip += 1;
             }
 
