@@ -351,7 +351,6 @@ impl Interpreter {
             "__mutsu_zip_xx" => self.builtin_zip_xx(&args),
             "__mutsu_cross_xx" => self.builtin_cross_xx(&args),
             "__mutsu_zip_assign" => self.builtin_zip_assign(&args),
-            "__mutsu_cross_assign" => self.builtin_cross_assign(&args),
             "__mutsu_hyper_assign_merge" => self.builtin_hyper_assign_merge(&args),
             "__mutsu_hyper_assign_view" => self.builtin_hyper_assign_view(&args),
             "__mutsu_subscript_adverb" => self.builtin_subscript_adverb(&args),
