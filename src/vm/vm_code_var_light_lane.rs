@@ -28,10 +28,7 @@ impl Interpreter {
         arity: u32,
         compiled_fns: &CompiledFns,
     ) -> Option<Result<(), RuntimeError>> {
-        // A named argument is bound by name, and a routine's `|slip` position
-        // is spread by call-site syntax: both are the general path's.
-        let kinds = crate::vm::vm_call_helpers::stack_arg_kinds(code, arg_sources_idx);
-        if self.in_lvalue_assignment || kinds.named {
+        if self.in_lvalue_assignment {
             return None;
         }
         let target = match *binding {
@@ -61,7 +58,10 @@ impl Interpreter {
                 self.stack.push(value);
             }));
         }
-        if kinds.slip || !self.code_var_target_is_plain_routine(&target) {
+        // A routine's named argument is bound by name, and its `|slip` position
+        // is spread by call-site syntax: both are the general path's.
+        let kinds = crate::vm::vm_call_helpers::stack_arg_kinds(code, arg_sources_idx);
+        if kinds.named || kinds.slip || !self.code_var_target_is_plain_routine(&target) {
             return None;
         }
         let cf = data.compiled_routine.as_ref()?;
