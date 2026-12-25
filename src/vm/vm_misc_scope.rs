@@ -387,27 +387,16 @@ impl Interpreter {
     }
 
     /// The initializer of `state T %h`, its `Nil`s decayed and its keys and
-    /// values checked as `my T %h = ...` does (#23288), or of `state T @a[N]`,
-    /// its unset elements filled in. Any other initializer is returned as it is.
-    // Cost: O(e) type checks, e = elements of a typed hash's or shaped array's
-    // initializer; else O(1).
-    fn checked_state_initializer(
+    /// values checked as `my T %h = ...` does (#23288). Any other initializer
+    /// is returned as it is.
+    // Cost: O(e) type checks, e = entries of a typed hash's initializer.
+    fn checked_state_hash_initializer(
         &mut self,
         code: &CompiledCode,
         slot: usize,
         name: &str,
         init_val: Value,
     ) -> Result<Value, RuntimeError> {
-        if name.starts_with('@') {
-            // The unset elements of a shaped array are those of its type.
-            let decl = self.local_store_decl(code, slot);
-            if crate::value::shaped_array::is_shaped_array(&init_val)
-                && self.decl_type_constraint(decl, name).is_some()
-            {
-                return self.coerce_typed_container_assignment(decl, name, init_val, true);
-            }
-            return Ok(init_val);
-        }
         if !name.starts_with('%') {
             return Ok(init_val);
         }
@@ -454,7 +443,7 @@ impl Interpreter {
                 init_val,
                 has_own_shape,
             )?;
-            self.checked_state_initializer(code, slot_idx, name, init_val)?
+            self.checked_state_hash_initializer(code, slot_idx, name, init_val)?
         } else {
             init_val
         };

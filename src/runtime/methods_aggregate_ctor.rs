@@ -103,8 +103,7 @@ impl Interpreter {
                     ValueView::Array(items, ..) => items.to_vec(),
                     ValueView::Seq(items) => items.to_vec(),
                     ValueView::Slip(items) => items.to_vec(),
-                    ValueView::Hash(_)
-                    | ValueView::Range(..)
+                    ValueView::Range(..)
                     | ValueView::RangeExcl(..)
                     | ValueView::RangeExclStart(..)
                     | ValueView::RangeExclBoth(..)
