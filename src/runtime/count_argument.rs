@@ -3,7 +3,8 @@
 //!
 //! Rakudo coerces such an argument with `.Int`: a `Complex` without an
 //! imaginary part and a string that spells a number stand for that number, and
-//! any other `Complex` or string is refused (#23961).
+//! any other `Complex` or string is refused (#23961). An object answers with
+//! its own method (#24272).
 
 use super::Interpreter;
 use crate::symbol::Symbol;
@@ -166,7 +167,9 @@ pub(crate) fn may_need_reading(args: &[Value]) -> bool {
                 | ValueView::Bool(_)
                 | ValueView::Mixin(..)
                 | ValueView::ValuePair(..)
-        ) || is_failure(arg)
+                // A `Failure`, or an object that is asked for its number.
+                | ValueView::Instance { .. }
+        )
     })
 }
 
@@ -226,6 +229,40 @@ fn method_reads(method: Symbol) -> Option<Reads> {
     }
 }
 
+/// The method that the built-in `name` asks of an object given as its count
+/// number `nth` (`"abc".substr($obj)` is `"abc".substr($obj.Int)`); `None`
+/// when it asks none.
+// Cost: O(1).
+fn object_reader(name: Symbol, nth: usize) -> Option<&'static str> {
+    if crate::sym_in!(name, "substr") {
+        return Some(if nth == 0 { "Int" } else { "Numeric" });
+    }
+    if crate::sym_in!(name, "head" | "tail" | "rotor") {
+        Some("Real")
+    } else if crate::sym_in!(name, "roll") {
+        Some("Numeric")
+    } else if crate::sym_in!(
+        name,
+        "chop" | "indent" | "skip" | "combinations" | "AT-POS"
+    ) {
+        Some("Int")
+    } else {
+        None
+    }
+}
+
+/// Whether `value` is an object that a built-in asks for its number: no
+/// number of its own class, no code and no `Failure`.
+// Cost: O(m), m = MRO length of an object's class; O(1) for any other value.
+fn is_asked_object(value: &Value) -> bool {
+    value.with_deref(|value| {
+        matches!(value.view(), ValueView::Instance { .. })
+            && !is_failure(value)
+            && !value.does_check("Real")
+            && !value.does_check("Callable")
+    })
+}
+
 /// Whether the built-in method `method` has arguments that
 /// [`Interpreter::method_counts`] reads or refuses.
 // Cost: O(1).
@@ -241,19 +278,42 @@ impl Interpreter {
         real_part(value, target, |im| self.complex_im_is_negligible(im))
     }
 
+    /// The number that the object `value` answers the built-in `name` with as
+    /// its count number `nth`; `None` when `name` asks for none.
+    // Cost: the call of the object's method.
+    fn object_count(
+        &mut self,
+        name: Symbol,
+        nth: usize,
+        value: &Value,
+    ) -> Result<Option<Value>, RuntimeError> {
+        object_reader(name, nth)
+            .map(|reader| {
+                self.try_compiled_method_or_interpret(value.deref_container(), reader, vec![])
+            })
+            .transpose()
+    }
+
     /// `args` with the positional ones at `positions` read as numbers; `None` when
     /// none of them needs it.
-    // Cost: O(a), a = arguments, plus the length of the strings read.
+    // Cost: O(a), a = arguments, plus the length of the strings read and the
+    // calls an object answers with.
     fn read_counts(
-        &self,
+        &mut self,
+        name: Symbol,
         args: &[Value],
         positions: std::ops::Range<usize>,
     ) -> Result<Option<Vec<Value>>, RuntimeError> {
         let mut read: Option<Vec<Value>> = None;
         let positional = (0..args.len()).filter(|&at| !is_named(&args[at]));
-        for at in positional.skip(positions.start).take(positions.len()) {
+        for (nth, at) in positional
+            .skip(positions.start)
+            .take(positions.len())
+            .enumerate()
+        {
             let number = match self.complex_count(&args[at], "Int")? {
                 Some(real) => Some(real),
+                None if is_asked_object(&args[at]) => self.object_count(name, nth, &args[at])?,
                 None => count_as_real(&args[at])?,
             };
             if let Some(number) = number {
@@ -267,7 +327,7 @@ impl Interpreter {
     /// numbers; `None` when they can stay as they are.
     // Cost: O(a), a = arguments, plus the length of the strings read.
     pub(crate) fn method_counts(
-        &self,
+        &mut self,
         target: &Value,
         method: Symbol,
         args: &[Value],
@@ -297,7 +357,10 @@ impl Interpreter {
         }
         let positional = args.iter().filter(|arg| !is_named(arg)).count();
         match reads {
-            Reads::Counts(n) if positional <= n => self.read_counts(args, 0..n),
+            Reads::Counts(n) if positional <= n => self.read_counts(method, args, 0..n),
+            Reads::Real(_) if args.len() == 1 && is_asked_object(&args[0]) => {
+                Ok(self.object_count(method, 0, &args[0])?.map(|count| vec![count]))
+            }
             Reads::Real(wanted) if args.len() == 1 => {
                 Ok(self.complex_count(&args[0], wanted)?.map(|real| vec![real]))
             }
@@ -309,7 +372,7 @@ impl Interpreter {
     /// numbers; `None` when they can stay as they are.
     // Cost: O(a), a = arguments, plus the length of the strings read.
     pub(crate) fn function_counts(
-        &self,
+        &mut self,
         name: Symbol,
         args: &[Value],
     ) -> Result<Option<Vec<Value>>, RuntimeError> {
@@ -331,7 +394,7 @@ impl Interpreter {
         for count in args.iter().skip(positions.start).take(positions.len()) {
             Self::unhandled_failure_error(count)?;
         }
-        self.read_counts(args, positions)
+        self.read_counts(name, args, positions)
     }
 
     /// A `[ ]` subscript with each `Complex`, alone or in a slice, read as the

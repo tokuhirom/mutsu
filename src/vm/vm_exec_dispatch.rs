@@ -5728,9 +5728,9 @@ impl Interpreter {
             }
 
             // -- Given/When control --
-            // Cost: O(1).
+            // Cost: O(g), g = open inline `given` scopes.
             OpCode::Proceed => {
-                return Err(RuntimeError::proceed_signal());
+                return Err(self.proceed_error());
             }
             // Cost: O(1).
             OpCode::Succeed => {

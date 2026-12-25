@@ -142,6 +142,10 @@ impl Interpreter {
         crate::runtime::dynamic_postdeclaration::check_dynamic_postdeclaration(stmts)?;
         self.check_eval_undeclared_types(stmts, !imports_unseen)?;
         super::undeclared_attributes::check_undeclared_attributes(stmts)?;
+        if self.get_env_self().is_none() {
+            super::objectless_self::check_objectless_self(stmts)?;
+        }
+        super::unresolved_packages::check_unresolved_packages(stmts)?;
         super::static_default_check::check_static_defaults(stmts)?;
         self.check_eval_undeclared_vars(stmts)?;
         self.check_eval_outer_binds(stmts)?;

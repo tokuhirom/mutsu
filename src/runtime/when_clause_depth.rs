@@ -1,4 +1,4 @@
-//! Whether a `succeed` has a `when` clause to leave.
+//! Whether a `succeed` or a `proceed` has a `when` clause to leave.
 //!
 //! As for `next`/`last` (`loop_handler_depth`), the question is dynamic: a
 //! `succeed` in a routine called from a `when` body ends that clause, while one
@@ -41,18 +41,32 @@ impl super::Interpreter {
     /// so its open scope record stands for the clause.
     // Cost: O(g), g = open inline `given` scopes; O(1) under a clause.
     pub(crate) fn succeed_error(&self, value: Option<Value>) -> RuntimeError {
-        let in_clause = WHEN_CLAUSE_DEPTH.with(Cell::get) > 0
-            || self
-                .topic_state
-                .inline_given_scopes
-                .iter()
-                .any(|scope| scope.ladder_ip.is_some());
-        if !in_clause {
+        if !self.runs_in_when_clause() {
             return RuntimeError::control_flow_illegal(Control::Succeed, "succeed", "when clause");
         }
         let mut signal = RuntimeError::succeed_signal();
         signal.control = Some(Control::SucceedCall);
         signal.return_value = value;
         signal
+    }
+
+    /// What a `proceed` raises: as [`Self::succeed_error`].
+    // Cost: O(g), g = open inline `given` scopes; O(1) under a clause.
+    pub(crate) fn proceed_error(&self) -> RuntimeError {
+        if self.runs_in_when_clause() {
+            RuntimeError::proceed_signal()
+        } else {
+            RuntimeError::control_flow_illegal(Control::Proceed, "proceed", "when clause")
+        }
+    }
+
+    // Cost: O(g), g = open inline `given` scopes; O(1) under a clause.
+    fn runs_in_when_clause(&self) -> bool {
+        WHEN_CLAUSE_DEPTH.with(Cell::get) > 0
+            || self
+                .topic_state
+                .inline_given_scopes
+                .iter()
+                .any(|scope| scope.ladder_ip.is_some())
     }
 }
