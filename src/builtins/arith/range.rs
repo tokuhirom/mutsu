@@ -46,7 +46,7 @@ pub(crate) fn range_offset(
     ) {
         return None;
     }
-    let (start, end, excl_start, excl_end) = range_bounds(range_val)?;
+    let (start, end, excl_start, excl_end) = range_bounds(range_val.descalarize())?;
     Some(canonical_int_range(
         op(start, delta.clone()),
         op(end, delta.clone()),

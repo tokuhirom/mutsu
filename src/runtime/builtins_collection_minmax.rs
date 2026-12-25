@@ -135,7 +135,7 @@ impl Interpreter {
             }
             _ => None,
         });
-        let positional: Vec<Value> = args
+        let mut positional: Vec<Value> = args
             .iter()
             .filter(|arg| {
                 !matches!(arg.view(), ValueView::Pair(name, _) if name == "by")
@@ -143,6 +143,12 @@ impl Interpreter {
             })
             .cloned()
             .collect();
+        // A lone `Seq` is the list of the values, one of several is a value.
+        if let [only] = positional.as_slice()
+            && only.is_seq_value()
+        {
+            positional = Self::value_to_list(only);
+        }
 
         // Resolve by-block arity before borrowing self mutably for the closure.
         let Some(by) = by else {
