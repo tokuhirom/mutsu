@@ -399,7 +399,7 @@ impl Interpreter {
 
     /// Restore one save: an element save writes its element, a variable save
     /// its variable.
-    fn restore_let_entry(&mut self, save: super::LetSaveEntry) {
+    pub(in crate::runtime) fn restore_let_entry(&mut self, save: super::LetSaveEntry) {
         if let Some(target) = save.method_attr {
             let (invocant, method, args) = *target;
             // The assignment cannot be refused here: it succeeded when the
