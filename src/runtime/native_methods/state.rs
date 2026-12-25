@@ -428,10 +428,11 @@ struct SupplierRuntimeState {
     /// drive loop has not registered its sink yet (`react_setup.rs`). Their
     /// producers wait for the registration — Rakudo taps at the `whenever`.
     setup_holds: Vec<crate::value::waker::ReactWaker>,
-    /// `emitted_count` when each setup hold (by waker id) was taken: what a
-    /// plain `Supplier` emitted before its react tapped it is dropped, as in
-    /// Rakudo, so the sink registering for that hold replays only from here.
-    hold_starts: rustc_hash::FxHashMap<usize, usize>,
+    /// `emitted_count` when each setup hold (by waker id and `whenever` id) was
+    /// taken: what a plain `Supplier` emitted before that `whenever` tapped it
+    /// is dropped, as in Rakudo, so the sink registering for the hold replays
+    /// only from here. `None` for a `Supplier::Preserving`, which keeps it.
+    hold_starts: rustc_hash::FxHashMap<(usize, u64), Option<usize>>,
     /// A `done`/`quit` asked for [`supplier_reset`] while `setup_holds` was
     /// non-empty: a react body that tapped this supplier and then ended it
     /// itself (`$s.done` in the body) has not registered its sink yet, and the
@@ -469,12 +470,22 @@ impl SupplierRuntimeState {
 
     /// Where a sink for `waker_id` starts replaying `emitted`: after what an
     /// earlier react consumed (`replay_from`) and after what was emitted
-    /// before this waker's own `whenever` tapped the supplier (its hold).
-    // Cost: O(1).
-    fn replay_start(&self, waker_id: usize) -> usize {
-        self.hold_starts
-            .get(&waker_id)
-            .map_or(self.replay_from, |start| (*start).max(self.replay_from))
+    /// before its own `whenever` tapped the supplier (its hold). A sink with no
+    /// hold of its own starts where the waker's oldest one does.
+    // Cost: O(1), or O(h) without an own hold, h = setup holds.
+    fn replay_start(&self, waker_id: usize, whenever_id: Option<u64>) -> usize {
+        let own = whenever_id.and_then(|id| self.hold_starts.get(&(waker_id, id)));
+        let start = match own {
+            Some(start) => *start,
+            None => self
+                .hold_starts
+                .iter()
+                .filter(|((waker, _), _)| *waker == waker_id)
+                .filter_map(|(_, start)| *start)
+                .min(),
+        };
+        start
+            .map_or(self.replay_from, |start| start.max(self.replay_from))
             .saturating_sub(self.base)
     }
 
@@ -488,6 +499,7 @@ impl SupplierRuntimeState {
         let oldest = self
             .hold_starts
             .values()
+            .flatten()
             .copied()
             .min()
             .unwrap_or(self.emitted_count)
@@ -498,11 +510,16 @@ impl SupplierRuntimeState {
         self.base += drop_count;
     }
 
-    /// Drop `waker_id`'s setup hold; the last one out runs a deferred reset.
+    /// Drop `waker_id`'s setup holds, or only the one `whenever_id` took; the
+    /// last one out runs a deferred reset.
     // Cost: O(h + e), h = setup holds, e = buffered emits.
-    fn release_setup_hold(&mut self, waker_id: usize) {
-        self.setup_holds.retain(|w| w.id() != waker_id);
-        self.hold_starts.remove(&waker_id);
+    fn release_setup_hold(&mut self, waker_id: usize, whenever_id: Option<u64>) {
+        self.hold_starts.retain(|(waker, id), _| {
+            *waker != waker_id || whenever_id.is_some_and(|released| *id != released)
+        });
+        if !self.hold_starts.keys().any(|(waker, _)| *waker == waker_id) {
+            self.setup_holds.retain(|w| w.id() != waker_id);
+        }
         if self.reset_deferred && self.setup_holds.is_empty() && self.tap_setups == 0 {
             self.reset_terminal();
         } else {
@@ -568,23 +585,36 @@ impl Drop for TapSetupHold {
     }
 }
 
+/// Does the emitter of an on-demand supply whose body has returned still have
+/// something to deliver: values or a quit from another thread, or an end that
+/// has not come yet?
+// Cost: O(1).
+pub(crate) fn supplier_awaits_delivery(supplier_id: u64) -> bool {
+    supplier_state_map().lock().is_ok_and(|map| {
+        map.get(&supplier_id)
+            .is_none_or(|s| !s.done || s.quit_reason.is_some() || !s.emitted.is_empty())
+    })
+}
+
 /// A `react` body's `whenever` tapped `supplier_id`: hold its producers until
 /// the drive loop registers the sink (see `SupplierRuntimeState::setup_holds`).
 pub(crate) fn supplier_add_setup_hold(
     supplier_id: u64,
     waker: &crate::value::waker::ReactWaker,
+    whenever_id: u64,
     preserving: bool,
 ) {
     if let Ok(mut map) = supplier_state_map().lock() {
         let state = map.entry(supplier_id).or_default();
         if !state.setup_holds.iter().any(|w| w.id() == waker.id()) {
             state.setup_holds.push(waker.clone());
-            // A `Supplier::Preserving` keeps what was emitted before its first
-            // tap for that tap; only a plain `Supplier` drops it.
-            if !preserving {
-                state.hold_starts.insert(waker.id(), state.emitted_count);
-            }
         }
+        // A `Supplier::Preserving` keeps what was emitted before its first
+        // tap for that tap; only a plain `Supplier` drops it.
+        let start = (!preserving).then_some(state.emitted_count);
+        state
+            .hold_starts
+            .insert((waker.id(), whenever_id), start);
     }
 }
 
@@ -592,7 +622,7 @@ pub(crate) fn supplier_remove_setup_hold(supplier_id: u64, waker_id: usize) {
     if let Ok(mut map) = supplier_state_map().lock()
         && let Some(state) = map.get_mut(&supplier_id)
     {
-        state.release_setup_hold(waker_id);
+        state.release_setup_hold(waker_id, None);
     }
 }
 
@@ -645,7 +675,8 @@ pub(crate) fn supplier_sink_register(
     if let Ok(mut map) = supplier_state_map().lock() {
         let state = map.entry(supplier_id).or_default();
         if replay {
-            for (i, v) in state.emitted.iter().enumerate().skip(state.replay_start(waker.id())) {
+            let start = state.replay_start(waker.id(), None);
+            for (i, v) in state.emitted.iter().enumerate().skip(start) {
                 let seq = state.emitted_seq.get(i).copied().unwrap_or(0);
                 waker.push_at(key, crate::value::waker::SinkEvent::Emit(v.clone()), seq);
             }
@@ -662,7 +693,7 @@ pub(crate) fn supplier_sink_register(
         } else if state.done {
             waker.push_at(key, crate::value::waker::SinkEvent::Done, terminal_seq);
         }
-        state.release_setup_hold(waker.id());
+        state.release_setup_hold(waker.id(), None);
         state.sinks.push(SupplierSink {
             sink_id,
             key,
@@ -687,19 +718,20 @@ pub(crate) fn supplier_sink_register(
 /// combined set sorted by that stamp, sibling supplies interleave in true emit
 /// order. Future live emits (pushed after this returns) are naturally later.
 ///
-/// `regs` is `(supplier_id, consumer key)`; returns `(supplier_id, sink_id)`
+/// `regs` is `(supplier_id, consumer key, whenever id)`; returns `(supplier_id, sink_id)`
 /// pairs for [`supplier_sink_unregister`].
 pub(crate) fn supplier_sinks_register_batch(
-    regs: &[(u64, usize)],
+    regs: &[(u64, usize, Option<u64>)],
     waker: &crate::value::waker::ReactWaker,
 ) -> Vec<(u64, u64)> {
     let mut sink_ids = Vec::with_capacity(regs.len());
     let mut replay: Vec<(u64, usize, crate::value::waker::SinkEvent)> = Vec::new();
     if let Ok(mut map) = supplier_state_map().lock() {
-        for &(supplier_id, key) in regs {
+        for &(supplier_id, key, whenever_id) in regs {
             let sink_id = next_sink_id();
             let state = map.entry(supplier_id).or_default();
-            for (i, v) in state.emitted.iter().enumerate().skip(state.replay_start(waker.id())) {
+            let start = state.replay_start(waker.id(), whenever_id);
+            for (i, v) in state.emitted.iter().enumerate().skip(start) {
                 let seq = state.emitted_seq.get(i).copied().unwrap_or(0);
                 replay.push((seq, key, crate::value::waker::SinkEvent::Emit(v.clone())));
             }
@@ -717,13 +749,21 @@ pub(crate) fn supplier_sinks_register_batch(
                 };
                 replay.push((seq, key, event));
             }
-            state.release_setup_hold(waker.id());
             state.sinks.push(SupplierSink {
                 sink_id,
                 key,
                 waker: waker.clone(),
             });
             sink_ids.push((supplier_id, sink_id));
+        }
+        // Only now: a hold pins the history that a later entry of `regs` on the
+        // same supplier still replays, and its terminal event.
+        for &(supplier_id, _, whenever_id) in regs {
+            if let Some(state) = map.get_mut(&supplier_id)
+                && let Some(whenever_id) = whenever_id
+            {
+                state.release_setup_hold(waker.id(), Some(whenever_id));
+            }
         }
         // Stable sort keeps same-sequence ties in registration order.
         replay.sort_by_key(|(seq, _, _)| *seq);
@@ -1563,13 +1603,17 @@ mod supplier_history_tests {
             state.emitted_seq.push(n as u64);
             state.emitted_count += 1;
         }
-        state.hold_starts.insert(1, 2);
+        state.hold_starts.insert((1, 7), Some(2));
+        state.hold_starts.insert((1, 8), Some(4));
         state.trim_plain();
         assert_eq!(state.base, 2);
-        assert_eq!(state.replay_start(1), 0);
+        assert_eq!(state.replay_start(1, Some(7)), 0);
+        assert_eq!(state.replay_start(1, Some(8)), 2);
+        assert_eq!(state.replay_start(1, None), 0);
         assert_eq!(state.emitted.len(), 3);
-        state.hold_starts.remove(&1);
-        state.trim_plain();
+        state.release_setup_hold(1, Some(7));
+        assert_eq!(state.emitted.len(), 1);
+        state.release_setup_hold(1, Some(8));
         assert!(state.emitted.is_empty());
         assert_eq!(state.base, 5);
     }

@@ -346,9 +346,15 @@ impl crate::value::promise_wake::TracedWaiter for StartTask {
                             value.gc_trace(visit);
                         }
                     }
-                    crate::value::ForLoopResumeState::IntRange { body_stack, .. }
-                    | crate::value::ForLoopResumeState::TryCatch { body_stack, .. } => {
+                    crate::value::ForLoopResumeState::IntRange { body_stack, .. } => {
                         for value in body_stack {
+                            value.gc_trace(visit);
+                        }
+                    }
+                    crate::value::ForLoopResumeState::TryCatch {
+                        body_stack, kept, ..
+                    } => {
+                        for value in body_stack.iter().chain(kept.values()) {
                             value.gc_trace(visit);
                         }
                     }

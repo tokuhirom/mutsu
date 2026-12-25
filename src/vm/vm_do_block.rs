@@ -63,8 +63,7 @@ impl Interpreter {
         }
         // A lazy-gather pull that suspended inside the body re-enters here and
         // continues where it stopped instead of skipping the rest of the block
-        // (#18259), with the variables it had declared.
-        let body_start = resume_ip.unwrap_or(body_start);
+        // (#18259), once its scope is open again.
         // A scope-isolating block runs over a block tier (see `vm_block_env`),
         // so its exit reads back only what it wrote by name, and saves just the
         // local slots it may have to revert rather than the whole frame (#9170).
@@ -100,12 +99,6 @@ impl Interpreter {
         } else {
             None
         };
-        if resume_ip.is_some() {
-            self.resume_body_stack();
-            for (name, value) in std::mem::take(&mut self.async_state.gather_resume_own_env) {
-                self.env_mut().insert_sym(name, value);
-            }
-        }
         // A bare block — labelled or not — is not a loop construct in rakudo:
         // `last`/`next`/`redo` (even `last LAB` naming this block's own label)
         // must NOT be caught here, and entering this block must not raise
@@ -131,14 +124,22 @@ impl Interpreter {
                 .enter_block(depth, package, line, file)
         });
         let mut suspended = false;
-        let result = match self
-            .as_resumable_construct(|vm| vm.run_range(code, body_start, end, compiled_fns))
-        {
+        if resume_ip.is_some() {
+            self.reenter_do_block();
+        }
+        let start = resume_ip.unwrap_or(body_start);
+        let run = self.as_resumable_construct(|vm| vm.run_range(code, start, end, compiled_fns));
+        let result = match run {
             Ok(()) => Ok(()),
             Err(e) if crate::vm::vm_try_catch_gather::is_suspension(&e) => {
-                let body_stack = self.suspended_body_stack(&e, code, stack_base);
-                suspended = true;
-                Err(self.park_try_catch_gather_suspend(code, do_ip, end, e, body_stack))
+                match self.park_clause_gather_suspend(code, do_ip, end, e, stack_base) {
+                    Ok(parked) => {
+                        suspended = true;
+                        Err(parked)
+                    }
+                    // Raised in another code object: not this block's to park.
+                    Err(foreign) => Err(foreign),
+                }
             }
             Err(e)
                 if e.is_leave
@@ -184,9 +185,16 @@ impl Interpreter {
         // Restore scope if the block isolates
         if let Some((saved_env, isolate_set, revert_slots, nested)) = saved_env {
             self.close_nested_declarations(nested);
-            // A suspended body's operands are kept for its resumption.
+            // A suspended body has no value yet, and its operands are parked.
             let block_result = (!suspended).then(|| self.stack.pop().unwrap_or(Value::NIL));
-            let mut own_env: Vec<(Symbol, Value)> = Vec::new();
+            // What this exit reverts, for the resumption of a suspended body.
+            let mut kept = crate::value::KeptBindings::default();
+            if suspended {
+                let slots = revert_slots.iter();
+                kept.slots = slots
+                    .map(|(idx, _)| (*idx, self.locals[*idx].clone()))
+                    .collect();
+            }
             // Scope-isolating exit. The block isolates its OWN scalar/array `my`/
             // `state` declarations (reverted to the pre-block value so they don't
             // leak), but a mutation of an OUTER variable must persist —
@@ -214,22 +222,19 @@ impl Interpreter {
                     if !lexical_block_owns(&nm, &isolate_set) {
                         new_vars.push((*name, value.clone()));
                     } else if suspended {
-                        own_env.push((*name, value.clone()));
+                        kept.env.push((*name, value.clone()));
                     }
                     continue;
                 }
-                if isolate_set.contains(strip_isolate_sigil(&nm)) {
-                    if suspended {
-                        own_env.push((*name, value.clone()));
-                    }
-                    continue;
-                }
-                let keep = match restored_env.get_sym(*name) {
-                    None => nm.starts_with('%') && !nm.starts_with("%*"),
-                    Some(saved_val) => is_plain_isolate_user_var(&nm) && value != saved_val,
-                };
+                let keep = !isolate_set.contains(strip_isolate_sigil(&nm))
+                    && match restored_env.get_sym(*name) {
+                        None => nm.starts_with('%') && !nm.starts_with("%*"),
+                        Some(saved_val) => is_plain_isolate_user_var(&nm) && value != saved_val,
+                    };
                 if keep {
                     new_vars.push((*name, value.clone()));
+                } else if suspended {
+                    kept.env.push((*name, value.clone()));
                 }
             }
             // Re-insert the kept writes
@@ -256,15 +261,12 @@ impl Interpreter {
             // they don't leak) and internal/special/dynamic slots; leave every other
             // slot at its live value. This mirrors the env-side keep/revert decision
             // above without depending on the env mirror.
-            // A suspended block has not ended: its slots keep their values, and
-            // what it bound by name waits for its resumption.
-            if let Some(block_result) = block_result {
-                for (idx, val) in revert_slots {
-                    self.locals[idx] = val;
-                }
-                self.stack.push(block_result);
-            } else {
-                self.async_state.keep_block_env(code, do_ip, own_env);
+            for (idx, val) in revert_slots {
+                self.locals[idx] = val;
+            }
+            self.stack.extend(block_result);
+            if suspended {
+                self.keep_do_block_bindings(code, do_ip, kept);
             }
         }
         // A suspended pull keeps its ip on this op, to re-enter it.

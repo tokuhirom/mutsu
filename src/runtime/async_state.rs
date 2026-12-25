@@ -77,8 +77,9 @@ pub(crate) struct AsyncState {
     pub(crate) gather_resume_body_stack: Vec<Value>,
     /// The same hand-off for the names a suspended bare block had declared.
     pub(crate) gather_resume_declared: Vec<crate::symbol::Symbol>,
-    /// Likewise the names a `do` block had bound for itself, with their values.
-    pub(crate) gather_resume_own_env: Vec<(crate::symbol::Symbol, crate::value::Value)>,
+    /// The same hand-off for the bindings a suspended `do` block's exit took
+    /// back.
+    pub(crate) gather_resume_kept: crate::value::KeptBindings,
     /// The same hand-off for a list record's `collected`: the values a
     /// collecting `for` gathered before it suspended (#21727).
     pub(crate) gather_resume_collected: Option<Vec<Value>>,
@@ -180,4 +181,7 @@ pub(crate) struct PreRunOnDemand {
     pub(crate) result: Result<Value, RuntimeError>,
     pub(crate) emitted: Vec<Value>,
     pub(crate) body_ran_done: bool,
+    /// Taken before the body ran: what a thread the body started emits is
+    /// kept until the drive loop subscribes to the emitter.
+    pub(crate) setup: crate::runtime::native_methods::TapSetupHold,
 }

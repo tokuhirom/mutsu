@@ -32,6 +32,22 @@ impl Interpreter {
                     let params = defs.iter().map(|pd| pd.name.clone()).collect();
                     return (params, defs);
                 }
+                // `pair(Mu \key, Mu \value)` behind the proto `(Mu, Mu, *%)`.
+                if name.as_str() == "pair" {
+                    let value = || ParamDef {
+                        required: true,
+                        type_constraint: Some("Mu".to_string()),
+                        ..ParamDef::type_only()
+                    };
+                    let nameds = ParamDef {
+                        slurpy: true,
+                        target: crate::ast::ParamTarget::Anonymous('%'),
+                        ..ParamDef::blank(crate::ast::ANON_HASH_PARAM.to_string())
+                    };
+                    let defs = vec![value(), value(), nameds];
+                    let params = defs.iter().map(|pd| pd.name.clone()).collect();
+                    return (params, defs);
+                }
                 if let Some(arity) = crate::runtime::accessors::inferred_operator_arity(name.as_str()) {
                     let params = (0..arity).map(|i| format!("arg{}", i)).collect();
                     return (params, Vec::new());
@@ -104,6 +120,10 @@ impl Interpreter {
             if let Some(callable) = self.env.get(&env_short).cloned() {
                 return self.eval_call_on_value(callable, args);
             }
+        }
+        // `[[&pair]] 1, 2`: a core routine is in no registry.
+        if Self::is_builtin_routine_name(full_name) {
+            return self.call_function(full_name, args);
         }
         let suggestions = self.types.suggest_routine_names(full_name);
         Err(RuntimeError::undeclared_routine_symbols(

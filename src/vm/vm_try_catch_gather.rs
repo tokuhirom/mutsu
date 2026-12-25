@@ -11,7 +11,7 @@
 //! (`OpCode::DoBlockExpr`) are regions the same way.
 
 use super::*;
-use crate::value::ForLoopResumeState;
+use crate::value::{ForLoopResumeState, KeptBindings};
 
 /// Whether `e` leaves a region that is only suspended: a lazy pull's take
 /// limit, or a frame parked in a call the region made.
@@ -82,10 +82,46 @@ impl Interpreter {
             resume_ip,
             body_stack,
             declared: Vec::new(),
-            own_env: Vec::new(),
+            kept: KeptBindings::default(),
             inner,
         });
         e
+    }
+
+    /// Re-enter a suspended `do` block, whose scope is open again: give it back the bindings its exit reverted and
+    /// the operands its body had left.
+    // Cost: O(b + s), b = the bindings, s = the operands.
+    pub(super) fn reenter_do_block(&mut self) {
+        let KeptBindings { slots, env } = std::mem::take(&mut self.async_state.gather_resume_kept);
+        for (slot, value) in slots {
+            self.locals[slot] = value;
+        }
+        for (name, value) in env {
+            self.env_mut().insert_sym(name, value);
+        }
+        self.resume_body_stack();
+    }
+
+    /// Hand the bindings that the exit of the `do` block at `scope_ip` took
+    /// back to the continuation parked for it.
+    // Cost: O(1).
+    pub(super) fn keep_do_block_bindings(
+        &mut self,
+        code: &CompiledCode,
+        scope_ip: usize,
+        bindings: KeptBindings,
+    ) {
+        if let Some(ForLoopResumeState::TryCatch {
+            code_id,
+            loop_ip,
+            kept,
+            ..
+        }) = &mut self.async_state.gather_for_loop_resume
+            && *code_id == code.ops.as_ptr() as usize
+            && *loop_ip == scope_ip
+        {
+            *kept = bindings;
+        }
     }
 }
 
@@ -205,7 +241,7 @@ impl crate::runtime::async_state::AsyncState {
             resume_ip,
             body_stack,
             declared,
-            own_env,
+            kept,
             inner,
             ..
         }) = self.gather_for_loop_resume.take()
@@ -215,29 +251,7 @@ impl crate::runtime::async_state::AsyncState {
         self.gather_for_loop_resume = inner.map(|b| *b);
         self.gather_resume_body_stack = body_stack;
         self.gather_resume_declared = declared;
-        self.gather_resume_own_env = own_env;
+        self.gather_resume_kept = kept;
         Some(resume_ip)
-    }
-
-    /// The `do` block at `do_ip` that has just parked bound `own_env` for
-    /// itself: keep it with its resume state.
-    // Cost: O(1).
-    pub(super) fn keep_block_env(
-        &mut self,
-        code: &CompiledCode,
-        do_ip: usize,
-        bound: Vec<(Symbol, Value)>,
-    ) {
-        if let Some(ForLoopResumeState::TryCatch {
-            code_id,
-            loop_ip,
-            own_env,
-            ..
-        }) = &mut self.gather_for_loop_resume
-            && *code_id == code.ops.as_ptr() as usize
-            && *loop_ip == do_ip
-        {
-            *own_env = bound;
-        }
     }
 }
