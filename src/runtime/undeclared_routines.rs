@@ -34,6 +34,7 @@ mod package_scope;
 mod resolve;
 pub(crate) use begin_order::EarlyUse;
 use names::{COMPILER_SPECIAL_CALL_NAMES, NATIVE_TYPE_NAMES};
+pub(crate) use names::bare_name;
 pub(crate) use names::CORE_TERM_CONSTANTS;
 
 mod scan;
