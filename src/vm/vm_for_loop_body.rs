@@ -1,5 +1,7 @@
 use super::vm_control_ops::ForLoopSpec;
 use super::vm_for_loop_items::ForItemIter;
+#[cfg(feature = "jit")]
+use super::vm_for_loop_list_kernel::ListKernelRun;
 use super::vm_for_loop_map_grep::MapGrepStream;
 use super::*;
 
@@ -232,6 +234,8 @@ impl Interpreter {
         let release =
             crate::vm::vm_loop_body_release::loop_body_release_slots(code, body_start, loop_end);
         #[cfg(feature = "jit")]
+        let mut kernel_retry = None;
+        #[cfg(feature = "jit")]
         let resume_index = if resume_index == 0 && stream.is_none() && release.is_none() {
             let ran = match live {
                 Some(array) => self.try_live_list_loop_kernel(
@@ -251,10 +255,8 @@ impl Interpreter {
                     compiled_fns,
                 )?,
             };
-            // A live source's items are its array's, not `items`.
-            let total = live.map_or(items.len(), live_array_len);
             match ran {
-                Some(done) if done >= total && iteration_end_at.is_none() => {
+                ListKernelRun::Done if iteration_end_at.is_none() => {
                     // A named parameter's prior binding is restored by the
                     // `RestoreForParam` after the loop, from the entry the
                     // driver pushes on completion: push it here too. The
@@ -267,8 +269,13 @@ impl Interpreter {
                     }
                     return Ok(true);
                 }
-                Some(done) => done,
-                None => 0,
+                // The items end at a sentinel: the driver reports the early exit.
+                ListKernelRun::Done => items.len(),
+                ListKernelRun::Bailed { at, retry } => {
+                    kernel_retry = Some(retry);
+                    at
+                }
+                ListKernelRun::Declined => 0,
             }
         } else {
             resume_index
@@ -895,6 +902,8 @@ impl Interpreter {
             .or(element_alias.indexed_array())
             .and_then(super::vm_for_source_detach::ForSourceRegistration::register);
         let has_source_vars = !spec.source_var_names.is_empty();
+        #[cfg(feature = "jit")]
+        let mut next_index = resume_index;
         'for_loop: loop {
             if let Some(reg) = &source_registration
                 && let Some(detached) = reg.take_detached()
@@ -902,6 +911,34 @@ impl Interpreter {
                 element_alias.retarget_array(&detached);
                 if let ForItemIter::Live { array, .. } = &mut loop_items {
                     *array = detached;
+                }
+            }
+            // Go back into the kernel after a bail. What it runs needs nothing
+            // bound, and an error is raised after the loop's restores.
+            #[cfg(feature = "jit")]
+            if let Some(retry) = kernel_retry.as_mut().filter(|r| r.at == next_index) {
+                let live = match &loop_items {
+                    ForItemIter::Live { array, .. } => Some(array),
+                    _ => None,
+                };
+                match self.retry_list_loop_kernel(
+                    code,
+                    spec,
+                    (items, live),
+                    retry,
+                    (body_start, loop_end),
+                    compiled_fns,
+                ) {
+                    Ok(Some(done)) => {
+                        loop_items.skip_ahead(next_index, done);
+                        next_index = done;
+                        continue 'for_loop;
+                    }
+                    Ok(None) => kernel_retry = None,
+                    Err(e) => {
+                        pull_error = Some(e);
+                        break;
+                    }
                 }
             }
             let (idx, item) = match self.next_for_loop_item(&mut loop_items, arity, spec) {
@@ -912,6 +949,10 @@ impl Interpreter {
                     break;
                 }
             };
+            #[cfg(feature = "jit")]
+            {
+                next_index = idx + 1;
+            }
             if has_source_vars {
                 source_item = Some(item.clone());
             }

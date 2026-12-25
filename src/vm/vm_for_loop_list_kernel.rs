@@ -14,10 +14,11 @@
 //!   and the loop variable is only the item's index, which only a hash
 //!   element's `++`/`--` consumes (its helper reads the item as the key).
 //!
-//! The kernel runs before the driver binds anything. On a bail it hands back
-//! the index of the iteration it could not finish, and the driver starts
+//! The kernel first runs before the driver binds anything. On a bail it hands
+//! back the index of the iteration it could not finish, and the driver starts
 //! there, so the generic path reruns that iteration from its beginning with
-//! the state the kernel left at the end of the one before it.
+//! the state the kernel left at the end of the one before it. The driver then
+//! goes back into the kernel from its item loop (`ListKernelRetry`, #23969).
 
 use super::vm_control_ops::ForLoopSpec;
 use super::vm_loop_kernel::LoopOutcome;
@@ -33,12 +34,122 @@ use crate::value::container_lock::multi_mutator_threads_live;
 /// entry costs no more than the general driver's setup.
 const HOT_LIST_ITEMS: usize = 16;
 
+/// The fewest items one run after a bail reads.
+const MIN_WINDOW: usize = 64;
+/// How much more the next run reads after one that finished its window.
+const WINDOW_GROWTH: usize = 4;
+
+/// Where a list loop that bailed goes back into its kernel.
+///
+/// The generic iterations in between may change a live array, so what an
+/// earlier run read of it says nothing: each run reads its items again. It
+/// reads a window, not the rest of the list, or a loop that bails every few
+/// iterations would take O(n^2). The window grows while runs finish it and
+/// follows the length of the last run after a bail, so all runs together read
+/// O(iterations) items.
+pub(super) struct ListKernelRetry {
+    /// The iteration to go back in at.
+    pub(super) at: usize,
+    window: usize,
+    /// Iterations completed natively since the last bail.
+    run: usize,
+}
+
+impl ListKernelRetry {
+    /// After a bail at `at` that ended a run of `run` iterations; `wait` as in
+    /// [`LoopOutcome::Bailed`].
+    // Cost: O(1).
+    fn after_bail(at: usize, wait: u32, run: usize) -> Self {
+        ListKernelRetry {
+            at: at.saturating_add(1).saturating_add(wait as usize),
+            window: run.saturating_mul(2).max(MIN_WINDOW),
+            run: 0,
+        }
+    }
+}
+
+/// What a kernel run over a list did.
+pub(super) enum ListKernelRun {
+    /// Nothing ran.
+    Declined,
+    /// Every item ran.
+    Done,
+    /// The items before `at` are done; iteration `at` is the driver's.
+    Bailed { at: usize, retry: ListKernelRetry },
+}
+
 impl Interpreter {
+    /// Go back into the kernel at `retry.at`, over the next window of `items`,
+    /// or of the array `live` as it is now. `Ok(Some(k))`: the items before
+    /// `k` are done, and `retry` says where to try next. `Ok(None)`: nothing
+    /// ran, and the loop stays on the generic path.
+    // Cost: O(w), w = the window, plus the native run.
+    pub(super) fn retry_list_loop_kernel(
+        &mut self,
+        code: &CompiledCode,
+        spec: &ForLoopSpec,
+        (items, live): (&[Value], Option<&Value>),
+        retry: &mut ListKernelRetry,
+        body: (usize, usize),
+        compiled_fns: &CompiledFns,
+    ) -> Result<Option<usize>, RuntimeError> {
+        let at = retry.at;
+        let window = |items: &[Value]| at..at.saturating_add(retry.window).min(items.len());
+        let (len, outcome) = match live {
+            None => {
+                let Some(part) = items.get(window(items)).filter(|part| !part.is_empty()) else {
+                    return Ok(None);
+                };
+                let run = self.run_list_kernel(code, spec, part, false, body, compiled_fns)?;
+                (part.len(), run)
+            }
+            Some(array) => {
+                let ValueView::Array(node, _) = array.view() else {
+                    return Ok(None);
+                };
+                // The first run found that the region cannot change an array
+                // (`try_live_list_loop_kernel`); other threads can.
+                let copy: Vec<Value>;
+                let part: &[Value] = if multi_mutator_threads_live() {
+                    let Some(_guard) = LaneGuard::node(crate::gc::Gc::as_ptr(&node) as usize)
+                    else {
+                        return Ok(None);
+                    };
+                    copy = node
+                        .get(window(&node))
+                        .map(<[Value]>::to_vec)
+                        .unwrap_or_default();
+                    &copy
+                } else {
+                    node.get(window(&node)).unwrap_or_default()
+                };
+                if part.is_empty() {
+                    return Ok(None);
+                }
+                let run = self.run_list_kernel(code, spec, part, false, body, compiled_fns)?;
+                (part.len(), run)
+            }
+        };
+        Ok(match outcome {
+            LoopOutcome::Declined => None,
+            LoopOutcome::Done => {
+                retry.at = at + len;
+                retry.window = retry.window.saturating_mul(WINDOW_GROWTH);
+                retry.run = retry.run.saturating_add(len);
+                Some(at + len)
+            }
+            LoopOutcome::Bailed(done, wait) => {
+                let done = usize::try_from(done).unwrap_or(0);
+                *retry = ListKernelRetry::after_bail(at + done, wait, retry.run + done);
+                Some(at + done)
+            }
+        })
+    }
+
     /// Run the loop at `body_start - 1` over `items` natively, when it is a
     /// plain implicit-topic loop with its own topic slot and every item is a
-    /// plain `Int`. `Ok(None)`: declined, nothing ran. `Ok(Some(k))`: items
-    /// before `k` are done (`k == items.len()` when the loop finished).
-    // Cost: O(n) to check and copy the items, n = items, plus the native run.
+    /// plain `Int`.
+    // Cost: as `run_list_kernel`.
     pub(super) fn try_list_loop_kernel(
         &mut self,
         code: &CompiledCode,
@@ -47,7 +158,42 @@ impl Interpreter {
         body_start: usize,
         loop_end: usize,
         compiled_fns: &CompiledFns,
-    ) -> Result<Option<usize>, RuntimeError> {
+    ) -> Result<ListKernelRun, RuntimeError> {
+        Ok(
+            match self.run_list_kernel(
+                code,
+                spec,
+                items,
+                true,
+                (body_start, loop_end),
+                compiled_fns,
+            )? {
+                LoopOutcome::Declined => ListKernelRun::Declined,
+                LoopOutcome::Done => ListKernelRun::Done,
+                LoopOutcome::Bailed(at, wait) => {
+                    let at = usize::try_from(at).unwrap_or(0);
+                    ListKernelRun::Bailed {
+                        at,
+                        retry: ListKernelRetry::after_bail(at, wait, at),
+                    }
+                }
+            },
+        )
+    }
+
+    /// Run `items`, all or a window of the loop's, in the loop's kernel. A
+    /// bail names its iteration as an index into `items`. `fresh`: this is the
+    /// start of the loop.
+    // Cost: O(n) to check and copy the items, n = items, plus the native run.
+    fn run_list_kernel(
+        &mut self,
+        code: &CompiledCode,
+        spec: &ForLoopSpec,
+        items: &[Value],
+        fresh: bool,
+        (body_start, loop_end): (usize, usize),
+        compiled_fns: &CompiledFns,
+    ) -> Result<LoopOutcome, RuntimeError> {
         // The loop variable's own slot: the topic's (`topic_slot_only`) or a
         // single named parameter's (`param_slot_only`).
         let slot = if spec.param_idx.is_none() {
@@ -56,13 +202,13 @@ impl Interpreter {
             spec.param_local.filter(|_| spec.param_slot_only)
         };
         let Some(slot) = slot else {
-            return Ok(None);
+            return Ok(LoopOutcome::Declined);
         };
         if !list_kernel_spec(spec)
             || self.async_state.gather_for_loop_resume.is_some()
             || self.async_state.gather_resume_body_ip.is_some()
         {
-            return Ok(None);
+            return Ok(LoopOutcome::Declined);
         }
         // Every item a plain `Int` (copied out as machine words), or every
         // item a plain `Str` (read in place by the hash helpers).
@@ -73,21 +219,21 @@ impl Interpreter {
                 for item in items {
                     match item.view() {
                         ValueView::Int(n) => words.push(n),
-                        _ => return Ok(None),
+                        _ => return Ok(LoopOutcome::Declined),
                     }
                 }
                 ListKind::Int
             }
             Some(ValueView::Str(_)) => {
                 if !items.iter().all(Value::is_str_value) {
-                    return Ok(None);
+                    return Ok(LoopOutcome::Declined);
                 }
                 ListKind::Str
             }
-            _ => return Ok(None),
+            _ => return Ok(LoopOutcome::Declined),
         };
         let Ok(len) = i64::try_from(items.len()) else {
-            return Ok(None);
+            return Ok(LoopOutcome::Declined);
         };
         let shape = LoopShape::Range {
             body: (body_start, loop_end),
@@ -98,25 +244,19 @@ impl Interpreter {
             ListKind::Int => (Some(words.as_slice()), None),
             _ => (None, Some(items)),
         };
-        Ok(
-            match self.try_loop_kernel(
-                code,
-                body_start - 1,
-                shape,
-                Some(super::vm_loop_kernel::KernelRange {
-                    start: 0,
-                    end: len,
-                    inclusive: false,
-                    list,
-                    items: str_items,
-                }),
-                (items.len() >= HOT_LIST_ITEMS, true),
-                compiled_fns,
-            )? {
-                LoopOutcome::Declined => None,
-                LoopOutcome::Done => Some(items.len()),
-                LoopOutcome::Bailed(at, _) => Some(usize::try_from(at).unwrap_or(0)),
-            },
+        self.try_loop_kernel(
+            code,
+            body_start - 1,
+            shape,
+            Some(super::vm_loop_kernel::KernelRange {
+                start: 0,
+                end: len,
+                inclusive: false,
+                list,
+                items: str_items,
+            }),
+            (!fresh || items.len() >= HOT_LIST_ITEMS, fresh),
+            compiled_fns,
         )
     }
 }
@@ -138,12 +278,12 @@ impl Interpreter {
         body_start: usize,
         loop_end: usize,
         compiled_fns: &CompiledFns,
-    ) -> Result<Option<usize>, RuntimeError> {
+    ) -> Result<ListKernelRun, RuntimeError> {
         if !list_kernel_spec(spec) {
-            return Ok(None);
+            return Ok(ListKernelRun::Declined);
         }
         let ValueView::Array(items, _) = array.view() else {
-            return Ok(None);
+            return Ok(ListKernelRun::Declined);
         };
         // Another thread could restructure the array under the kernel, so a
         // program that has run threads iterates a copy made under the array's
@@ -152,17 +292,17 @@ impl Interpreter {
         // the region comes first here: it is what the copy must not precede.
         if multi_mutator_threads_live() {
             if region_may_change_an_array(code, body_start, loop_end) {
-                return Ok(None);
+                return Ok(ListKernelRun::Declined);
             }
             let copy: Vec<Value> = {
                 let Some(_guard) = LaneGuard::node(crate::gc::Gc::as_ptr(&items) as usize) else {
-                    return Ok(None);
+                    return Ok(ListKernelRun::Declined);
                 };
                 if !items
                     .first()
                     .is_some_and(|v| v.as_int().is_some() || v.is_str_value())
                 {
-                    return Ok(None);
+                    return Ok(ListKernelRun::Declined);
                 }
                 items.to_vec()
             };
@@ -182,7 +322,7 @@ impl Interpreter {
             .is_some_and(|v| v.as_int().is_some() || v.is_str_value())
             || region_may_change_an_array(code, body_start, loop_end)
         {
-            return Ok(None);
+            return Ok(ListKernelRun::Declined);
         }
         // `items` is a handle on the node, which keeps it alive for the run.
         self.try_list_loop_kernel(code, spec, &items, body_start, loop_end, compiled_fns)
