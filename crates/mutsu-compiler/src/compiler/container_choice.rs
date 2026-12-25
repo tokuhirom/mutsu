@@ -260,6 +260,7 @@ impl Compiler {
             Expr::Index { .. } | Expr::MultiDimIndex { .. } => true,
             Expr::SymbolicDeref { sigil, .. } if sigil == "$" => true,
             source if Self::is_accessor_shaped_arg(source) => true,
+            source if self.sigilless_local_container_name(source).is_some() => true,
             Expr::AssignExpr {
                 name,
                 is_bind: false,

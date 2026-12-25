@@ -83,6 +83,14 @@ impl Interpreter {
             method_sym.as_str(),
             args.len(),
         ) {
+            // The rows read no list that is still to be received: the by-name
+            // entry pulls it.
+            Some(crate::builtins::method_table::receiver_step::Step::Redirect(receiver, _))
+                if matches!(target.view(), ValueView::Channel(_))
+                    && receiver.is_lazy_list_value() =>
+            {
+                return None;
+            }
             Some(crate::builtins::method_table::receiver_step::Step::Redirect(receiver, _)) => {
                 return self.try_native_method(&receiver, method_sym, args);
             }
@@ -385,6 +393,7 @@ impl Interpreter {
         if let Some(leaves) = Self::shaped_routine_args(name_sym.as_str(), args) {
             *args = leaves;
         }
+        Self::read_cool_routine_args(name_sym.as_str(), args);
         match self.bind_core_arguments(name_sym.as_str(), args) {
             Ok(Some(bound)) => *args = bound,
             Ok(None) => {}

@@ -37,6 +37,7 @@ mod methods_mu_late_rows;
 mod methods_mu_rakuseen;
 mod methods_list_from_iterator;
 mod methods_match_make;
+mod assuming_surplus;
 mod methods_code_rows;
 mod methods_block_phaser_rows;
 mod methods_code_candidate_rows;

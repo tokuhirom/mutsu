@@ -12,8 +12,6 @@ is $w(a => 'w', c => 'y'), 'aw bx cy', 'currying one named argument works';
 my $v = $w.assuming(c => 'z');
 is $v(a => 'q'), 'aq bx cz', 'currying can chain on already-curried callable';
 
-my $u = (sub { }).assuming(:a);
-ok $u.can('Failure'), 'unexpected named primer produces Failure mixin';
+dies-ok { (sub { }).assuming(:a) }, 'unexpected named primer dies';
 
-my $t = (sub (Str :$a!) { }).assuming(:a);
-ok $t.can('Failure'), 'typed named primer mismatch produces Failure mixin';
+dies-ok { (sub (Str :$a!) { }).assuming(:a) }, 'typed named primer mismatch dies';

@@ -703,7 +703,11 @@ impl Interpreter {
         if positional.is_empty() {
             return Ok(Value::array(Vec::new()));
         }
-        let target = if positional.len() == 1 {
+        // A lone Junction is one value of the list (`+values` takes it whole):
+        // as the invocant it would thread.
+        let target = if positional.len() == 1
+            && Self::extract_junction_from_arg(&positional[0]).is_none()
+        {
             positional.pop().unwrap_or(Value::NIL)
         } else {
             Value::array(positional)

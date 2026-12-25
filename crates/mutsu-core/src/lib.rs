@@ -135,6 +135,7 @@ pub mod operand_path;
 pub mod param_bind_shape;
 #[doc(hidden)]
 pub mod param_code;
+pub mod param_fill_shape;
 #[doc(hidden)]
 pub mod poll_state;
 #[doc(hidden)]

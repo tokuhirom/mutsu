@@ -274,6 +274,37 @@ impl Interpreter {
         }
     }
 
+    /// What a class-level `$.x` declared without a value holds: the type
+    /// object of its type, `Any` when it has none. `owner` is what `::?CLASS`
+    /// stands for.
+    // Cost: one type-name resolution.
+    pub(super) fn unset_class_attr(&self, constraint: Option<&str>, owner: &str) -> Value {
+        match constraint {
+            Some(constraint) => {
+                let constraint = constraint.replace("::?CLASS", owner);
+                let (base, _) = crate::runtime::types::strip_type_smiley(&constraint);
+                crate::value::expected_type_object(&self.attr_type_object_name(base))
+            }
+            None => Value::package(crate::symbol::wk::any()),
+        }
+    }
+
+    /// The value the class-level attribute `decl` of a role starts with in
+    /// `owner`, the class composing it (or the role itself).
+    // Cost: one evaluation of the default.
+    pub(super) fn role_class_attr_value(
+        &mut self,
+        decl: &crate::runtime::decl_types::RoleClassAttr,
+        owner: &str,
+    ) -> Result<Value, RuntimeError> {
+        match (&decl.default, decl.sigil) {
+            (Some(arg), _) => self.eval_decl_trait_arg(arg),
+            (None, '@') => Ok(Value::real_array(Vec::new())),
+            (None, '%') => Ok(Value::hash(ValueMap::default())),
+            (None, _) => Ok(self.unset_class_attr(decl.type_constraint.as_deref(), owner)),
+        }
+    }
+
     /// The `has` arm of the class-body walk: register the declared attribute
     /// (or class-level attribute) on the class under construction.
     pub(super) fn class_body_has_decl(
@@ -363,7 +394,7 @@ impl Interpreter {
                     (sigil, Some(container)) => self.build_is_type_container(container, sigil),
                     ('@', None) => Value::real_array(Vec::new()),
                     ('%', None) => Value::hash(ValueMap::default()),
-                    _ => Value::NIL,
+                    _ => self.unset_class_attr(decl.type_constraint.as_deref(), cx.name),
                 }
             };
             let initial_value = if let Some(type_constraint) = &decl.type_constraint
