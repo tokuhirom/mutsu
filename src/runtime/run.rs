@@ -711,7 +711,11 @@ impl Interpreter {
         // does not install a second phaser; it only records the scope the body
         // closes over. See `runtime::end_phasers`.
         // `-c` and `--doc` run no END phaser: the unit's mainline never runs.
-        if !compile_only && !matches!(run, UnitRun::Doc(_)) {
+        // The walk also installs the package symbol of each `our`, which is the
+        // compile's work and happens there too.
+        if compile_only || matches!(run, UnitRun::Doc(_)) {
+            self.preinstall_unit_our_symbols(&stmts);
+        } else {
             self.preregister_main_end_phasers(&stmts);
         }
         // A routine a BEGIN-time expression uses before its declaration (#9927):
