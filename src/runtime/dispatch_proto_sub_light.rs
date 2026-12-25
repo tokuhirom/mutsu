@@ -17,6 +17,8 @@ impl Interpreter {
     /// proto frame of its own. `None` when the proto needs its frame: a
     /// scalar `is rw` / `is raw` parameter rebuilds the redispatch arguments
     /// from the proto body's slot (`proto_rw_redispatch_args`).
+    /// So does a proto of another package (a role's, called from a class that
+    /// composes it): its frame is what finds the candidates there.
     // Cost: O(p) over the proto's parameters, plus the candidate dispatch.
     pub(crate) fn try_call_only_star_proto_frameless(
         &mut self,
@@ -25,10 +27,11 @@ impl Interpreter {
         args: &[Value],
         site: &CallSite,
     ) -> Option<Result<Value, RuntimeError>> {
-        if def
-            .param_defs
-            .iter()
-            .any(|pd| pd.traits.iter().any(|t| t == "rw" || t == "raw"))
+        if def.package != self.current_package_sym()
+            || def
+                .param_defs
+                .iter()
+                .any(|pd| pd.traits.iter().any(|t| t == "rw" || t == "raw"))
         {
             return None;
         }

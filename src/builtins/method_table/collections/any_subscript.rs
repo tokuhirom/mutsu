@@ -86,10 +86,14 @@ fn index(arg: &Value) -> Option<i64> {
 }
 
 /// `Any.AT-POS(Int:D $pos)`: the receiver at index 0, an `X::OutOfRange`
-/// failure at any other.
+/// failure at any other. A type object is left to the call's own path, which
+/// knows whether a variable holds it (`Interpreter::any_element_method`).
 // Cost: O(1).
 pub(crate) fn at_pos(target: &Value, args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     let pos = index(&args[0])?;
+    if is_type_object(target) {
+        return None;
+    }
     Some(Ok(if pos == 0 {
         target.descalarize().clone()
     } else {

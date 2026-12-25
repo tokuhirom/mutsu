@@ -245,6 +245,9 @@ impl Interpreter {
             }
             _ => return None,
         };
+        if let Some(answer) = self.supply_head_tail_of_whatever(target, op, &args) {
+            return Some(answer);
+        }
         // A combinator that needs every value first (`sort`, `reverse`, ...)
         // over a live source is a per-tap recipe that collects (ADR-18443).
         if op.collects_all() && Self::stage_is_live_recipe(&attributes.as_map()) {
@@ -264,6 +267,27 @@ impl Interpreter {
             && let Some(recipe) = self.per_value_recipe(target, op.name(), &args)
         {
             return Some(recipe);
+        }
+        // A `Supply.interval` ticks for each consumer, this channel included.
+        if op == SupplyOp::Channel
+            && attributes
+                .as_map()
+                .get("supply_id")
+                .and_then(Value::as_int)
+                .is_some_and(|id| crate::runtime::native_methods::interval_timer::is_interval(id as u64))
+        {
+            return Some(self.supply_tap_into_channel(target).map(Value::channel));
+        }
+        if op == SupplyOp::Migrate {
+            return Some(Ok(Self::make_migrate_supply(target.clone())));
+        }
+        // Over an on-demand source or an event channel the same stage taps it
+        // per tap of its own; nothing has been emitted yet to fold over.
+        if matches!(op, SupplyOp::Skip | SupplyOp::Min | SupplyOp::Max)
+            && Self::source_is_tapped_per_tap(&attributes.as_map())
+            && let Some(stage) = self.per_value_recipe(target, op.name(), &args)
+        {
+            return Some(stage.map(Self::unmark_live_recipe));
         }
         if let Some(stage) = self.finite_source_stage(target, &attributes.as_map(), op, &args) {
             return Some(stage);
@@ -396,9 +420,13 @@ impl Interpreter {
             return Some(Ok(Value::array(items)));
         }
         // A supply derived from a channel-backed live one (`Supply.interval(..)
-        // .head(N)`, `.grep`, `.map`) has no channel or values of its own: tap it
+        // .head(N)`, `.grep`, `.map`) has no channel or values of its own, and
+        // the values of a `Supplier`'s supply are still to come: tap it
         // and collect what it emits until it is done.
-        if !attrs.contains_key("proc_output") && attrs.contains_key("parent_supply_id") {
+        if !attrs.contains_key("proc_output")
+            && (attrs.contains_key("parent_supply_id")
+                || crate::runtime::native_methods::supplier_id_from_attrs(&attrs).is_some())
+        {
             return Some(self.supply_collect_values(target, true).map(|items| {
                 if want_array {
                     crate::runtime::utils::itemize_real_array_elements(Value::real_array(items))
@@ -467,8 +495,9 @@ impl Interpreter {
 
 /// Whether `.list` / `.Seq` of a supply with these attributes taps it
 /// and pulls lazily ([`crate::runtime::Interpreter::supply_lazy_values`]): an on-demand
-/// `supply { }` block and a supply derived from a live one
-/// (`Supply.interval(1).map(...)`). A static supply (`Supply.from-list`) is
+/// `supply { }` block, a supply derived from a live one
+/// (`Supply.interval(1).map(...)`) and a `Supplier`'s supply, whose values come
+/// after the list is made. A static supply (`Supply.from-list`) is
 /// answered from its stored values by `listify` before this is asked.
 /// A supply backed directly by a native event channel (`supply_id`) is not
 /// tapped: its `.tap` does not report `done` for every source (the read
@@ -477,7 +506,9 @@ impl Interpreter {
 // Cost: O(1).
 pub(crate) fn supply_lists_lazily(attrs: &crate::value::AttrMap) -> bool {
     !attrs.contains_key("proc_output")
-        && (attrs.contains_key("on_demand_callback") || attrs.contains_key("parent_supply_id"))
+        && (attrs.contains_key("on_demand_callback")
+            || attrs.contains_key("parent_supply_id")
+            || crate::runtime::native_methods::supplier_id_from_attrs(attrs).is_some())
 }
 
 /// `.list` / `.Seq` of a supply backed directly by a native event channel

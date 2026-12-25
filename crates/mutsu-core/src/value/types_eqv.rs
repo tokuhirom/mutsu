@@ -859,6 +859,9 @@ fn range_parts(range: &Value) -> Option<(Value, Value, (bool, bool))> {
             excl_start,
             excl_end,
         } => {
+            if let Some((start, end)) = range.range_written_ends() {
+                return Some((start.clone(), end.clone(), (excl_start, excl_end)));
+            }
             let open = |endpoint: &Value, inf: f64| match endpoint.view() {
                 ValueView::Whatever => Value::num(inf),
                 _ => endpoint.clone(),

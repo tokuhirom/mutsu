@@ -1,4 +1,5 @@
-//! `use fatal` turns the worries of its scope into compile errors (#23972).
+//! `use fatal` turns the worries of its scope into compile errors (#23972), and
+//! `no worries` drops them (#24016).
 //!
 //! A sink worry is judged by the pragma its scope ends with, wherever in the
 //! scope it is; a worry of the grammar by the pragmas written before it. The
@@ -20,16 +21,16 @@ pub(super) struct Worry {
     pub redeclared: Option<String>,
 }
 
-/// A stretch of the unit where `fatal` is switched on or off.
+/// A stretch of the unit where the pragma is switched on or off.
 struct Stretch {
     from: u32,
     to: u32,
-    fatal: bool,
+    on: bool,
 }
 
-/// Where in a unit `use fatal` is in effect.
-#[derive(Default)]
-pub(super) struct FatalScopes {
+/// Where in a unit a pragma (`use fatal`, `no worries`) is in effect.
+pub(super) struct PragmaScopes {
+    pragma: &'static str,
     /// The scopes that have a pragma, outer ones first, each with the state it
     /// ends with.
     scopes: Vec<Stretch>,
@@ -37,17 +38,22 @@ pub(super) struct FatalScopes {
     after: Vec<Stretch>,
 }
 
-impl FatalScopes {
+impl PragmaScopes {
     // Cost: O(n), n = size of the unit.
-    pub(super) fn of(stmts: &[Stmt]) -> Self {
-        let mut scopes = FatalScopes::default();
+    pub(super) fn of(pragma: &'static str, stmts: &[Stmt]) -> Self {
+        let mut scopes = PragmaScopes {
+            pragma,
+            scopes: Vec::new(),
+            after: Vec::new(),
+        };
         scopes.visit_stmts(stmts);
         scopes
     }
 
-    /// Whether `worry` is an error where it stands.
-    // Cost: O(p), p = `fatal` pragmas of the unit.
-    pub(super) fn cover(&self, worry: &Worry) -> bool {
+    /// Whether the pragma is on or off for `worry`; `None` when no scope around
+    /// it has one.
+    // Cost: O(p), p = uses of the pragma in the unit.
+    pub(super) fn state(&self, worry: &Worry) -> Option<bool> {
         let stretches = match worry.redeclared {
             Some(_) => &self.after,
             None => &self.scopes,
@@ -56,11 +62,11 @@ impl FatalScopes {
             .iter()
             .rev()
             .find(|s| s.from <= worry.at && worry.at <= s.to)
-            .is_some_and(|s| s.fatal)
+            .map(|s| s.on)
     }
 }
 
-impl<'ast> Visit<'ast> for FatalScopes {
+impl<'ast> Visit<'ast> for PragmaScopes {
     fn visit_stmts(&mut self, body: &'ast [Stmt]) {
         let mut spans = body.iter().filter_map(|stmt| match stmt {
             Stmt::SetLine(_, span) if span.from != u32::MAX => Some(*span),
@@ -73,23 +79,23 @@ impl<'ast> Visit<'ast> for FatalScopes {
             for stmt in body {
                 match stmt {
                     Stmt::SetLine(_, span) if span.from != u32::MAX => at = span.from,
-                    Stmt::Use { module, .. } | Stmt::No { module, .. } if module == "fatal" => {
-                        let fatal = matches!(stmt, Stmt::Use { .. });
-                        state = Some(fatal);
+                    Stmt::Use { module, .. } | Stmt::No { module, .. } if module == self.pragma => {
+                        let on = matches!(stmt, Stmt::Use { .. });
+                        state = Some(on);
                         self.after.push(Stretch {
                             from: at,
                             to: end,
-                            fatal,
+                            on,
                         });
                     }
                     _ => {}
                 }
             }
-            if let Some(fatal) = state {
+            if let Some(on) = state {
                 self.scopes.push(Stretch {
                     from: first.from,
                     to: end,
-                    fatal,
+                    on,
                 });
             }
         }

@@ -49,6 +49,7 @@ pub(super) struct ShownFrames {
     /// A block already stands for the program's mainline, so that has no line
     /// of its own.
     pub(super) unit_is_shown: bool,
+    eval_line: EvalLine,
 }
 
 /// The word a backtrace puts before the name of a routine's frame.
@@ -70,35 +71,95 @@ fn routine_kind(frame: &RoutineFrame) -> &'static str {
     }
 }
 
-/// Whether the text of a backtrace leaves the frame out. An anonymous block is
-/// covered by the line of the code around it, an `EVAL`'s mainline by the line
-/// of the `EVAL` call.
+/// Whether `frame` renders as `block <unit>`. An anonymous routine renders as
+/// itself (`in sub  at ...`).
+// Cost: O(1).
+pub(super) fn is_unit_frame(frame: &RoutineFrame) -> bool {
+    frame.name == crate::sym!("<unit>")
+        || frame.name == crate::sym!("<pointy-block>")
+        || (frame.name.is_empty() && !is_anonymous_routine(frame))
+}
+
+/// Whether `frame` is the mainline of an `EVAL`'d string or file.
+// Cost: O(1).
+pub(super) fn is_eval_unit(frame: &RoutineFrame) -> bool {
+    frame.display == FrameDisplay::EvalUnit
+}
+
+/// The kind and name of a frame that is no anonymous block, as a backtrace
+/// line has them: `sub f`, `method m`, `block <unit>`.
+// Cost: O(|name|).
+pub(super) fn described(frame: &RoutineFrame) -> String {
+    if is_unit_frame(frame) {
+        return "block <unit>".to_string();
+    }
+    format!("{} {}", routine_kind(frame), routine_display_name(frame))
+}
+
+/// The line an `EVAL`'s mainline hands on to the frame that called `EVAL`:
+/// that mainline is no routine, so rakudo's `Backtrace.nice` shows its caller
+/// in its place, at the line the mainline was on.
+#[derive(Default)]
+struct EvalLine(Option<Option<u32>>);
+
+impl EvalLine {
+    /// Whether the mainline of an `EVAL`, at `line`, is shown by the next frame
+    /// instead.
+    // Cost: O(1).
+    fn takes(&mut self, line: Option<u32>) -> bool {
+        if self.0.is_some() {
+            return false;
+        }
+        self.0 = Some(line);
+        true
+    }
+
+    /// The line to show a frame at that itself is at `line`.
+    // Cost: O(1).
+    fn shown(&mut self, line: Option<u32>) -> Option<u32> {
+        self.0.take().unwrap_or(line)
+    }
+}
+
+/// Whether the text of a backtrace leaves the frame out: an anonymous block is
+/// covered by the line of the code around it. (For an `EVAL`'s mainline see
+/// [`EvalLine`].)
 // Cost: O(1).
 fn is_left_out_of_text(frame: &RoutineFrame) -> bool {
-    is_anonymous_block(frame)
-        || frame.is_hidden_from_backtrace
-        || frame.display == FrameDisplay::EvalUnit
+    is_anonymous_block(frame) || frame.is_hidden_from_backtrace
 }
 
 impl ShownFrames {
-    /// The line for frame `i` of `stack`, whose code was at `location`.
-    // Cost: O(|name|).
-    pub(super) fn line(&self, i: usize, stack: &[RoutineFrame], location: &str) -> Option<String> {
-        let frame = match self.shown[i] {
-            Shown::Nothing => return None,
-            Shown::Unit => return Some(format!("  in block <unit>{location}")),
-            Shown::Block => return Some(format!("  in block {location}")),
-            Shown::Itself => &stack[i],
-            Shown::As(routine) => &stack[routine],
-        };
-        if (frame.name.is_empty() && !is_anonymous_routine(frame))
-            || frame.name == crate::sym!("<unit>")
-            || frame.name == crate::sym!("<pointy-block>")
+    /// The line for frame `i` of `stack`, whose code was at `line` of `file`.
+    /// To be asked for each frame in turn, innermost first.
+    // Cost: O(|name| + |file|).
+    pub(super) fn line(
+        &mut self,
+        i: usize,
+        stack: &[RoutineFrame],
+        file: Option<&str>,
+        line: Option<u32>,
+    ) -> Option<String> {
+        let shown = self.shown[i];
+        if shown == Shown::Nothing
+            || shown == Shown::Itself && is_eval_unit(&stack[i]) && self.eval_line.takes(line)
         {
-            return Some(format!("  in block <unit>{location}"));
+            return None;
         }
-        let name = routine_display_name(frame);
-        Some(format!("  in {} {name}{location}", routine_kind(frame)))
+        let what = match shown {
+            Shown::Unit => "block <unit>".to_string(),
+            Shown::Block | Shown::Nothing => "block ".to_string(),
+            Shown::Itself => described(&stack[i]),
+            Shown::As(routine) => described(&stack[routine]),
+        };
+        let location = BacktraceCapture::format_location(file, self.line_to_show(line));
+        Some(format!("  in {what}{location}"))
+    }
+
+    /// The line to show the next frame at that itself is at `line`.
+    // Cost: O(1).
+    pub(super) fn line_to_show(&mut self, line: Option<u32>) -> Option<u32> {
+        self.eval_line.shown(line)
     }
 }
 
@@ -117,18 +178,25 @@ impl BacktraceCapture {
     pub(super) fn shown_frames(&self, stack: &[RoutineFrame]) -> ShownFrames {
         let mut shown = vec![Shown::Nothing; stack.len()];
         let mut unit_is_shown = false;
+        // Whether the code that called an `EVAL` is next (see `EvalLine`).
+        let mut called_eval = false;
         let mut end = stack.len();
         while end > 0 {
             let i = end - 1;
             let frame = &stack[i];
             end = i;
+            let after_eval = called_eval;
             if self.is_thread_block(i, frame) {
+                shown[i] = Shown::Block;
+            } else if after_eval && frame.is_block && frame.callable_id != 0 {
+                // It stands for the `EVAL`'s mainline, not for the code around
+                // itself, so the routine that called it is listed too.
                 shown[i] = Shown::Block;
             } else if frame.is_block && frame.callable_id != 0 {
                 shown[i] = match self.outer_of(i, stack) {
                     Outer::Frame(outer) => {
                         end = outer;
-                        if stack[outer].display == FrameDisplay::EvalUnit {
+                        if is_eval_unit(&stack[outer]) {
                             Shown::Unit
                         } else if stack[outer].is_block {
                             Shown::Block
@@ -147,11 +215,15 @@ impl BacktraceCapture {
                 };
             } else if !is_left_out_of_text(frame) {
                 shown[i] = Shown::Itself;
+                called_eval = is_eval_unit(frame) && !after_eval;
+                continue;
             }
+            called_eval &= shown[i] == Shown::Nothing;
         }
         ShownFrames {
             shown,
             unit_is_shown,
+            eval_line: EvalLine::default(),
         }
     }
 

@@ -425,8 +425,13 @@ fn lower_trait_is(
             traits.order.push(AttrTrait::Deprecated);
         }
         // An uppercase name on an `@` / `%` attribute is a container type to
-        // the parser, whether or not it names one.
-        (_, None) if is_aggregate && name.starts_with(|c: char| c.is_ascii_uppercase()) => {
+        // the parser, whether or not it names one; a lowercase one is when it
+        // names a buffer (`buf8`).
+        (_, None)
+            if is_aggregate
+                && (name.starts_with(|c: char| c.is_ascii_uppercase())
+                    || crate::known_types::buf_type_alias(&name).is_some()) =>
+        {
             traits.is_type = Some(name);
             traits.order.push(AttrTrait::Type);
         }

@@ -117,7 +117,10 @@ impl Interpreter {
             }
         } else {
             super::state::supplier_mark_block_closed(sid as u64);
-            self.call_method_with_values(emitter, "quit", vec![reason])?;
+            use crate::runtime::supply_quit_drive::QuitInProgress;
+            let _quit = QuitInProgress::enter();
+            let result = self.call_method_with_values(emitter, "quit", vec![reason]);
+            QuitInProgress::leave_whenever(result.map(|_| ()))?;
         }
         Ok(())
     }

@@ -181,3 +181,111 @@ pub(super) fn nested_op(body: &CompiledCode, at: usize, frees: &[SpecFree]) -> O
         _ => return None,
     })
 }
+
+/// The symbol of a wrapping native arithmetic op that a compiled body adds,
+/// subtracts or multiplies `Int`s for.
+// Cost: O(1).
+pub(super) fn native_arith(op: crate::opcode::CompoundBaseOp) -> Option<u8> {
+    use crate::opcode::CompoundBaseOp;
+    match op {
+        CompoundBaseOp::Add => Some(b'+'),
+        CompoundBaseOp::Sub => Some(b'-'),
+        CompoundBaseOp::Mul => Some(b'*'),
+        _ => None,
+    }
+}
+
+/// The call at body op `at` is `.item` of a `%` or `@` variable.
+// Cost: O(1).
+pub(super) fn item_of_container(body: &CompiledCode, at: usize) -> bool {
+    matches!(
+        body.ops.get(at),
+        Some(OpCode::CallMethodMut {
+            name_idx,
+            arity: 0,
+            target_name_idx,
+            modifier_idx: None,
+            quoted: false,
+            named_spec_idx: None,
+            ..
+        }) if body.const_sym(*name_idx) == crate::sym!("item")
+            && body.const_sym(*target_name_idx).as_str().starts_with(['%', '@'])
+    )
+}
+
+/// The local slot of the list of a `my ($a, $b) = ...` that body op `at`
+/// declares.
+// Cost: O(1).
+pub(super) fn destructure_temp(body: &CompiledCode, at: usize) -> Option<u32> {
+    match body.ops.get(at)? {
+        OpCode::SetVarDynamic {
+            name_idx,
+            dynamic: false,
+            local_slot: Some(slot),
+            type_follows: false,
+            bind_declaration: false,
+            shadows_by_name: false,
+            ..
+        } if body.const_sym(*name_idx) == crate::sym!("@__destructure_tmp__") => Some(*slot),
+        _ => None,
+    }
+}
+
+/// The `Destructure` for the ops from body op `at` on, and their number: the
+/// list's store into its temporary, then each element's into an untyped `my`
+/// scalar of `declared`, in order.
+// Cost: O(e), e = the elements.
+pub(super) fn destructure(
+    body: &CompiledCode,
+    at: usize,
+    (declared, typed): (&[u32], &[u32]),
+) -> Option<(SOp, usize)> {
+    let OpCode::SetLocalDecl {
+        slot: temp,
+        typechecked: false,
+        ..
+    } = body.ops.get(at + 1)?
+    else {
+        return None;
+    };
+    if body.locals.get(*temp as usize)? != "@__destructure_tmp__" {
+        return None;
+    }
+    let mut to = [0u8; 4];
+    let mut n = 0usize;
+    let mut next = at + 2;
+    while let Some(
+        [
+            OpCode::GetLocal(from),
+            OpCode::LoadConst(index),
+            OpCode::Index {
+                is_positional: true,
+            },
+            OpCode::CheckReadOnly(_),
+            OpCode::SetLocal(slot),
+        ],
+    ) = body.ops.get(next..next + 5)
+        && from == temp
+    {
+        if body.constants.get(*index as usize)?.as_int()? != i64::try_from(n).ok()?
+            || !super::vm_spec_body_shape::plain_scalar_name(body.locals.get(*slot as usize)?)
+        {
+            return None;
+        }
+        if typed.contains(slot) {
+            return None;
+        }
+        let k = declared.iter().position(|d| d == slot)?;
+        *to.get_mut(n)? = u8::try_from(k).ok()?;
+        n += 1;
+        next += 5;
+    }
+    let reads_again = matches!(body.ops.get(next), Some(OpCode::GetLocal(s)) if s == temp);
+    (n > 0 && !reads_again).then_some((
+        SOp::Destructure {
+            n: u8::try_from(n).ok()?,
+            to,
+        },
+        next - at,
+    ))
+}

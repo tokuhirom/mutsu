@@ -66,6 +66,19 @@ impl Compiler {
         }
     }
 
+    /// Whether evaluating `expr` changes nothing: a plain term, or an element
+    /// of one at a plain subscript.
+    // Cost: O(d), d = nested subscripts.
+    // ast-walkers: allow -- a spine: follows the subscript chain only
+    pub(super) fn effect_free_read(expr: &Expr) -> bool {
+        match expr.peel_parens() {
+            Expr::Index { target, index, .. } => {
+                Self::effect_free_read(target) && plain_term(index.peel_parens())
+            }
+            term => plain_term(term),
+        }
+    }
+
     /// Compile the argument `deferred` marks as a slip flattened later: only
     /// its operand. `false` when it is not one (the caller compiles it as
     /// usual).

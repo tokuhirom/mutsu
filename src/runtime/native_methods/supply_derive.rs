@@ -125,6 +125,13 @@ impl Interpreter {
         make_on_demand_derived_supply_named(source, mode_name(mode), callable)
     }
 
+    /// The derived on-demand Supply for the stage `mode` with `params` over
+    /// `source`, which is on-demand or backed by an event channel.
+    // Cost: O(1).
+    pub(in crate::runtime) fn make_on_demand_stage(source: Value, mode: &str, params: Value) -> Value {
+        make_on_demand_derived_supply_named(source, mode, params)
+    }
+
     /// The derived on-demand Supply for `source.head(count)`, where `source`
     /// is an on-demand supply: it taps the source per tap of its own, passes
     /// the first `count` values on, then signals done.
@@ -174,6 +181,27 @@ impl Interpreter {
         super::supplier_id_from_attrs(attributes).is_some()
             && !seeded
             && !attributes.contains_key("shared_on_demand")
+    }
+
+    /// Whether a stage over `attributes` must tap that source once per tap of
+    /// its own: it is on-demand, or it reads an event channel (also through a
+    /// `head(N)`, which keeps its limit in `head_limit` until it is tapped).
+    // Cost: O(1).
+    pub(in crate::runtime) fn source_is_tapped_per_tap(attributes: &AttrMap) -> bool {
+        attributes.contains_key("on_demand_callback")
+            || attributes.contains_key("head_limit")
+            || Self::is_channel_backed_source(attributes)
+    }
+
+    /// `stage` without the live-recipe mark: its source is not live.
+    // Cost: O(a), a = the Supply's attributes.
+    pub(in crate::runtime) fn unmark_live_recipe(stage: Value) -> Value {
+        let ValueView::Instance { attributes, .. } = stage.view() else {
+            return stage;
+        };
+        let mut attrs = attributes.to_map();
+        attrs.remove(Self::LIVE_RECIPE_KEY);
+        Value::make_instance(crate::sym!("Supply"), attrs)
     }
 
     /// `derived` (a derived on-demand Supply) marked as a live recipe.
@@ -243,6 +271,29 @@ impl Interpreter {
         Ok(())
     }
 
+    /// The callable of a stage died with `err`: quit the stage's supply and
+    /// let go of its source, also when a tap throws the quit.
+    // Cost: O(1) plus the downstream quit and the source's close.
+    fn quit_derive_stage(
+        &mut self,
+        err: RuntimeError,
+        emitter: &Value,
+    ) -> Result<Value, RuntimeError> {
+        let reason = crate::runtime::methods_supply_dispatch::supply_stage_quit_reason(err)?;
+        let quit = self.call_method_with_values(emitter.clone(), "quit", vec![reason]);
+        self.release_derive_source(emitter)?;
+        quit.map(|_| Value::NIL)
+    }
+
+    /// The `quit` handler of a tap that was given none: it throws the reason,
+    /// so the exception leaves the `quit` or `emit` that caused it (rakudo's
+    /// `DEATH`).
+    // Cost: O(1).
+    pub(in crate::runtime) fn unhandled_quit_handler() -> Value {
+        let forwarder = Value::make_instance(Symbol::intern(CLASS), HashMap::new());
+        native_method_shim(forwarder, "__mutsu_unhandled_quit", true)
+    }
+
     pub(in crate::runtime) fn native_supply_derive(
         &mut self,
         attributes: &AttrMap,
@@ -284,6 +335,8 @@ impl Interpreter {
                 }
                 Ok(Value::NIL)
             }
+            // Cost: O(1).
+            "__mutsu_unhandled_quit" => Err(Self::runtime_error_from_supply_reason(arg)),
             // Cost: O(1) plus one call of the stage callable.
             "__mutsu_stage_emit" => self.stage_emit(attributes, arg),
             // Cost: O(1) plus the downstream callback.
@@ -320,8 +373,14 @@ impl Interpreter {
                     // emitted until the source is done.
                     let acc = reduce_take(id);
                     let next = match acc {
-                        Some(acc) => self.call_supply_callback(callable, vec![acc, arg])?,
-                        None => arg,
+                        Some(acc) => self.with_catch_marker(|this| {
+                            this.call_supply_callback(callable, vec![acc, arg])
+                        }),
+                        None => Ok(arg),
+                    };
+                    let next = match next {
+                        Ok(next) => next,
+                        Err(err) => return self.quit_derive_stage(err, &emitter),
                     };
                     reduce_put(id, next);
                     return Ok(Value::NIL);
@@ -333,8 +392,14 @@ impl Interpreter {
                     let mode = attributes.get("mode").map(Value::to_string_value);
                     let squish = mode.as_deref() == Some("squish");
                     let repeated = mode.as_deref() == Some("repeated");
-                    if self.dedup_admit(id, squish, &callable, &arg)? != repeated {
-                        self.call_method_with_values(emitter, "emit", vec![arg])?;
+                    let admitted = self
+                        .with_catch_marker(|this| this.dedup_admit(id, squish, &callable, &arg));
+                    match admitted {
+                        Ok(admitted) if admitted != repeated => {
+                            self.call_method_with_values(emitter, "emit", vec![arg])?;
+                        }
+                        Ok(_) => {}
+                        Err(err) => return self.quit_derive_stage(err, &emitter),
                     }
                     return Ok(Value::NIL);
                 }
@@ -353,31 +418,23 @@ impl Interpreter {
                     }
                     return Ok(Value::NIL);
                 }
-                let applied = match attributes
-                    .get("mode")
-                    .map(Value::to_string_value)
-                    .as_deref()
-                {
-                    Some("map") => self.call_supply_callback(callable, vec![arg]).map(Some),
+                let mode = attributes.get("mode").map(Value::to_string_value);
+                let applied = self.with_catch_marker(|this| match mode.as_deref() {
+                    Some("map") => this.call_supply_callback(callable, vec![arg]).map(Some),
                     Some(super::supply_derive_eager::EAGER_STAGE_MODE) => Ok(Some(arg)),
-                    Some("do") => self
+                    Some("do") => this
                         .call_supply_callback(callable, vec![arg.clone()])
                         .map(|_| Some(arg)),
-                    _ => self
-.try_smart_match(&arg, &callable)
-.map(|keep| keep.then_some(arg)),
-                };
+                    _ => this
+                        .try_smart_match(&arg, &callable)
+                        .map(|keep| keep.then_some(arg)),
+                });
                 // A dying callable quits this stage's supply instead of
                 // unwinding into whatever emitted the value (#18473), and the
                 // stopped stage lets go of its source.
                 let out = match applied {
                     Ok(out) => out,
-                    Err(err) => {
-                        let reason = crate::runtime::methods_supply_dispatch::supply_stage_quit_reason(err)?;
-                        self.call_method_with_values(emitter.clone(), "quit", vec![reason])?;
-                        self.release_derive_source(&emitter)?;
-                        return Ok(Value::NIL);
-                    }
+                    Err(err) => return self.quit_derive_stage(err, &emitter),
                 };
                 if let Some(value) = out {
                     self.call_method_with_values(emitter, "emit", vec![value])?;
@@ -400,7 +457,13 @@ impl Interpreter {
                 if let Some(id) = super::supply_derive_buffer::buffer_id(attributes) {
                     self.classify_finish(id, None)?;
                     let callable = attributes.get("callable").cloned().unwrap_or(Value::NIL);
-                    for value in self.collect_finish(id, &callable)? {
+                    let collected =
+                        self.with_catch_marker(|this| this.collect_finish(id, &callable));
+                    let collected = match collected {
+                        Ok(values) => values,
+                        Err(err) => return self.quit_derive_stage(err, &emitter),
+                    };
+                    for value in collected {
                         self.call_method_with_values(emitter.clone(), "emit", vec![value])?;
                     }
                     for value in super::supply_derive_buffer::buffer_finish(id) {

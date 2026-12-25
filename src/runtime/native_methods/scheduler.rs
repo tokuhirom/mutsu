@@ -157,13 +157,20 @@ impl Interpreter {
                 self.call_sub_value(cb, vec![])?;
             }
         }
-        // `Tap.new(&on-close)`: its block runs on every close.
-        if let Some(on_close) = attributes
-            .get(crate::runtime::native_ctor::TAP_ON_CLOSE)
-            .filter(|cb| cb.as_sub().is_some())
-            .cloned()
-        {
-            self.call_sub_value(on_close, vec![])?;
+        // `Tap.new(&on-close)`: its block runs on every close, as the
+        // `.on-close` callbacks of a static supply do.
+        match attributes.get(crate::runtime::native_ctor::TAP_ON_CLOSE) {
+            Some(cb) if cb.as_sub().is_some() => {
+                self.call_sub_value(cb.clone(), vec![])?;
+            }
+            Some(list) => {
+                let callbacks =
+                    crate::runtime::react_whenever::value_array_items(list).unwrap_or_default();
+                for cb in callbacks {
+                    self.call_sub_value(cb, vec![])?;
+                }
+            }
+            None => {}
         }
         Ok(Value::TRUE)
     }

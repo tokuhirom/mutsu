@@ -2,6 +2,7 @@ mod attr_paren_suffix;
 mod call_assign_target;
 pub use call_assign_target::call_assign_invocant;
 mod constant_subset;
+mod default_trait;
 pub mod destructure;
 mod duplicate_trait;
 mod enum_decl;
@@ -26,7 +27,9 @@ mod use_experimental;
 pub use constant_subset::{ANON_SUBSET_PREFIX, mint_anon_subset_name};
 pub(in crate::parser) use constant_subset::{anon_subset_term, inline_subset_term};
 pub(in crate::parser::stmt) use constant_subset::{constant_decl, constant_stmt, subset_decl};
-pub(in crate::parser) use duplicate_trait::warn as warn_duplicate_trait;
+pub(in crate::parser) use duplicate_trait::{
+    warn as warn_duplicate_trait, warn_repeated as warn_repeated_traits, warn_repeated_routine,
+};
 pub use enum_decl::{anon_enum_decl, enum_decl};
 pub use handles::handle_specs_from_term;
 pub(in crate::parser) use handles::handles_clause_term;

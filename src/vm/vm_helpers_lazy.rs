@@ -1043,7 +1043,7 @@ impl Interpreter {
         // A renderer or `.flat` reads the elements' elements: a nested
         // not-yet-run `.map`/`.grep` Seq is reified for reading first.
         if crate::builtins::method_table::seq_touch_call::reads_nested(&target, method) {
-            self.reify_nested_map_grep_for_read(&target)?;
+            self.reify_nested_for_method(&target, method)?;
         }
         Ok(target)
     }
