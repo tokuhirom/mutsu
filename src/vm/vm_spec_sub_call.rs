@@ -112,6 +112,18 @@ pub(super) fn sub_call_op(body: &CompiledCode, at: usize) -> Option<SOp> {
                 arity: u8::try_from(*arity).ok()?,
             })
         }
+        // The same call under a `use` (`vm_spec_sub_import`).
+        OpCode::LexImportCall { .. } => match sub_call_op(body, at + 1)? {
+            SOp::CallSub { arity, .. } | SOp::CallPure { arity, .. }
+                if matches!(body.ops.get(at + 1), Some(OpCode::CallFunc { .. })) =>
+            {
+                Some(SOp::CallImport {
+                    at: u16::try_from(at).ok()?,
+                    arity,
+                })
+            }
+            _ => None,
+        },
         // An argument that an `is rw` parameter would bind the variable, the
         // attribute or the element of.
         OpCode::WrapVarRef { .. } | OpCode::MarkRwArgRefContext { .. } => {
@@ -172,6 +184,12 @@ fn consuming_call(body: &CompiledCode, at: usize) -> Option<usize> {
             | OpCode::IntDiv
             | OpCode::Index { .. }
             | OpCode::IndexArgRef(..) => held = held.checked_sub(1).filter(|h| *h > 0)?,
+            // The prefix stands for the call it belongs to.
+            OpCode::LexImportCall { .. } => match body.ops.get(ip + 1)? {
+                OpCode::CallFunc { arity, .. } if *arity as usize >= held => return Some(ip),
+                OpCode::CallFunc { .. } => {}
+                _ => return None,
+            },
             OpCode::CallFunc { arity, .. } | OpCode::CallFuncNamed { arity, .. } => {
                 let arity = *arity as usize;
                 if arity >= held {
@@ -220,6 +238,9 @@ impl Interpreter {
     /// this argument's value and not its variable.
     // Cost: O(1), the cache's probes.
     pub(super) fn spec_value_arg(&mut self, run: &SpecRun<'_>, at: u16) -> Option<()> {
+        if let Some(OpCode::LexImportCall { .. }) = run.body.ops.get(usize::from(at)) {
+            return self.spec_import_value_arg(run, at);
+        }
         if let Some(OpCode::CallFunc { name_idx, .. }) = run.body.ops.get(usize::from(at))
             && self.spec_name_is_builtin(run.body, *name_idx)
         {
