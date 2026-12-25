@@ -315,7 +315,7 @@ pub(super) fn try_dot_twigil_attr<'a>(
             && let Some(after_is) = keyword("is", after_name)
             && let Ok((after_is, _)) = ws1(after_is)
             && let Ok((after_type, first)) = crate::parser::stmt::ident(after_is)
-            && super::helpers::names_attribute_container(&first)
+            && super::helpers::names_attribute_container(&first, after_type)
         {
             let (full, after_type) = super::helpers::attribute_container_type(&first, after_type);
             is_type = Some(full);

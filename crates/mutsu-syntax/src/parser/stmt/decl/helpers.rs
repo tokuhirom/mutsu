@@ -45,12 +45,14 @@ pub(super) fn is_lowercase_buffer_type(name: &str) -> bool {
 /// Whether `is NAME` on an `@`/`%` attribute names its container type: a
 /// capitalized name (the class registration refuses one that is no type),
 /// `array`, a lowercase buffer type, or a lowercase type this unit declares.
+/// `rest` follows the name: such a type with an argument (`is doc('x')`) is the
+/// trait of its name.
 // Cost: O(1) lookups.
-pub(super) fn names_attribute_container(name: &str) -> bool {
+pub(super) fn names_attribute_container(name: &str, rest: &str) -> bool {
     name == "array"
         || name.starts_with(|c: char| c.is_ascii_uppercase())
         || is_lowercase_buffer_type(name)
-        || crate::parser::stmt::simple::is_user_declared_type(name)
+        || !rest.starts_with(['(', '<']) && crate::parser::stmt::simple::is_user_declared_type(name)
 }
 
 /// The rest of the container type an attribute's `is` trait names, after its

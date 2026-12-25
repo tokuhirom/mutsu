@@ -3,7 +3,7 @@ use Test;
 # `is TYPE` on an attribute: which names are types, and how the declared
 # container takes its values (#23748).
 
-plan 43;
+plan 44;
 
 {
     my class A {
@@ -145,3 +145,15 @@ is-deeply Blob.new(1).STORE((3, 4), :INITIALIZE), Blob.new(1, 3, 4),
     '... but for an initialization';
 throws-like { buf8.new(1).STORE(1, 2) }, X::Multi::NoMatch, 'Buf.STORE takes one argument';
 throws-like { buf8.STORE(1) }, X::Multi::NoMatch, '... and a defined invocant';
+
+# A lowercase type of the unit with an argument is the trait of that name.
+{
+    my @seen;
+    my role noted { has $.noted is rw }
+    multi trait_mod:<is>(Attribute:D $a, noted, $value) { @seen.push: $a.name => $value }
+    my class T {
+        has @.b is noted('b');
+        has %.h is noted<h>;
+    }
+    is-deeply @seen.List, ('@!b' => 'b', '%!h' => 'h'), 'a trait named as a lowercase role';
+}

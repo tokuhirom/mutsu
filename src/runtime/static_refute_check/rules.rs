@@ -100,6 +100,11 @@ impl Interpreter {
                 continue;
             }
             if param.named {
+                // A default stops the judgement here too
+                // (`sub f(:$a = 1, :$b!) {}; f()` is left to the binder).
+                if param.default.is_some() {
+                    return false;
+                }
                 if param.required {
                     return true;
                 }

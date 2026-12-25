@@ -3,7 +3,7 @@ use Test;
 # A declaration of a core operator replaces it where the core one was read, at
 # its own level, and no other spelling of it (#23998).
 
-plan 55;
+plan 57;
 
 sub gives(Str $code, $expected, Str $what = $code) {
     is-deeply EVAL($code), $expected, $what;
@@ -82,4 +82,11 @@ for 'my &infix:<~~> = sub ($a, $b) { 1 }', 'sub infix:<~~>($a, $b) { 1 }',
     'my &infix:<=> = sub ($a, $b) { 1 }', 'sub infix:<=>($a, $b) { 1 }',
     'sub infix:<:=>($a, $b) { 1 }' {
     throws-like $_, X::Syntax::Extension::SpecialForm, $_, category => 'infix';
+}
+
+# The operator `&&` begins as a routine's name does.
+{
+    my $n = 0;
+    is-deeply ([\&&] 0, ++$n), (0, 0), 'a scan with &&';
+    is $n, 0, 'which runs no operand it does not need';
 }
