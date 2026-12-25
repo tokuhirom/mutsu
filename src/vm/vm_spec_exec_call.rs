@@ -31,7 +31,7 @@ impl Interpreter {
                 }
                 leaf_ok = false;
             }
-            if super::vm_spec_call_direct::direct_callee(&plan) {
+            if super::vm_spec_call_direct::direct_callee(run, &plan) {
                 self.spec_ensure_frame(run)?;
                 if !*effected && !self.commit_spec_stores(run.body, run.receiver, stores) {
                     return None;
@@ -120,19 +120,14 @@ impl Interpreter {
         }
         // A callee that only computes a value from its operands, or stores
         // into its receiver, or has a compiled body to enter directly.
-        let kept = if named.is_none() {
-            self.spec_call_memo_entry(site, method, stack.peek(n)?, stack.top(n)?, &plan)
-        } else {
-            None
-        };
-        if let Some(entry) = kept {
+        let leaf = named.is_none() && super::vm_spec_leaf_call::leaf_callee(&plan, true).is_some();
+        if (leaf || named.is_none() && super::vm_spec_call_direct::direct_callee(run, &plan))
+            && let Some(entry) =
+                self.spec_call_memo_entry(site, method, stack.peek(n)?, stack.top(n)?, &plan)
+        {
             self.spec_call_memo_set(entry);
         }
-        if leaf_ok
-            && named.is_none()
-            && super::vm_spec_leaf_call::leaf_callee(&plan, true).is_some()
-            && self.spec_run_leaf(run, (&plan, method), n, stack, effected)
-        {
+        if leaf_ok && leaf && self.spec_run_leaf(run, (&plan, method), n, stack, effected) {
             return Some(Step::Next);
         }
         self.spec_ensure_frame(run)?;

@@ -3,7 +3,7 @@
 # can end has to look like a call's.
 use Test;
 
-plan 26;
+plan 33;
 
 my $N = 700;
 
@@ -121,6 +121,43 @@ class Loud is Acc { method step($x) { my $r = callsame; $r + 100 } }
     $s = 0;
     for ^$N -> $i { $s += $u.step($i %% 2 ?? 1 !! 1.5) }
     is $s, $N / 2 * (5 + 6.5), 'two argument types at one site';
+}
+
+# Private methods, which only a caller of their own class may enter.
+role Counts {
+    has $.c is rw = 0;
+    method !tick($x) { $!c = $!c + 1; self.weigh($x) }
+    method count($x) { my $r = self!tick($x); $r + 1 }
+}
+class Base {
+    has &.g = -> $x { $x * 3 };
+    method !calc($x) { my $r = &!g($x); $r + 1 }
+    method calc($x) { my $r = self!calc($x); $r * 2 }
+    method !stop($x) { my $r = &!g($x); die "stop $x" if $x == 660; $r }
+    method stop($x) { my $r = self!stop($x); $r }
+    method of($other, $x) { my $r = $other!calc($x); $r }
+    method !walk($n) { my $k = &!g($n); $n == 0 ?? $k !! self!walk($n - 1) + 1 }
+    method walk($n) { my $r = self!walk($n); $r }
+}
+class Derived is Base does Counts {
+    method !calc($x) { "wrong" }
+    method weigh($x) { $x * 10 }
+}
+{
+    my ($b, $d) = Base.new, Derived.new;
+    my ($s, $t, $o, $w) = 0, 0, 0, 0;
+    for ^$N -> $i { $s += $b.calc($i); $t += $d.calc($i); $o += $b.of($d, $i); $w += $b.walk(3) }
+    is $s, 6 * (^$N).sum + 2 * $N, 'a private method that calls a closure';
+    is $t, $s, 'of the class of the caller, not of the class of the object';
+    is $o, 3 * (^$N).sum + $N, 'on another object';
+    is $w, 3 * $N, 'recursive';
+    my $msg;
+    for ^$N -> $i { $b.stop($i); CATCH { default { $msg = .message } } }
+    is $msg, 'stop 660', 'an exception out of it';
+    $s = 0;
+    $s += $d.count($_) for ^$N;
+    is $s, 10 * (^$N).sum + $N, 'one of a role calls a method of the class';
+    is $d.c, $N, 'and stores in the attribute of the role';
 }
 
 # Deep recursion through compiled bodies grows the stack as calls do.

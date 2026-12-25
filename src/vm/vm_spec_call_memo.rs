@@ -16,8 +16,13 @@ use super::vm_spec_exec::SpecStack;
 use super::*;
 use std::sync::Arc;
 
-/// Entries of the table; a site whose entry another one took asks in full.
-const SLOTS: usize = 128;
+/// Sets of the table; a site whose entries another one took asks in full.
+const SETS: usize = 128;
+
+/// Entries of a set, latest first: a recursive method often alternates
+/// between two argument tuples (a node and the type object that ends the
+/// chain).
+const WAYS: usize = 2;
 
 /// The positional arguments an entry can hold the types of.
 const MAX_ARGS: usize = 3;
@@ -40,20 +45,22 @@ pub(super) struct SpecCallMemoEntry {
     plan: Arc<MethodCallPlan>,
 }
 
+/// The first entry of the site's set.
 // Cost: O(1).
 #[inline]
-fn slot_of((body, at): (u64, u16)) -> usize {
+fn set_of((body, at): (u64, u16)) -> usize {
     (body as usize)
         .wrapping_mul(37)
         .wrapping_add(usize::from(at))
-        % SLOTS
+        % SETS
+        * WAYS
 }
 
 impl Interpreter {
     /// The plan the site `site` last called through, when it is still the
     /// plan of `method` on the operands on top of `stack` (the receiver under
     /// `n` arguments).
-    // Cost: O(n).
+    // Cost: O(n), at most `WAYS` entries compared.
     #[inline]
     pub(super) fn spec_call_memo_get(
         &self,
@@ -62,23 +69,27 @@ impl Interpreter {
         n: usize,
         stack: &SpecStack,
     ) -> Option<Arc<MethodCallPlan>> {
-        let entry = self
+        let first = set_of(site);
+        let set = self
             .caches
             .spec_call_memo
             .entries
-            .get(slot_of(site))?
-            .as_ref()?;
-        let same =
-            entry.site == site
-                && entry.method == method
-                && usize::from(entry.arity) == n
-                && stack.peek(n)?.plain_instance_class() == Some(entry.class)
-                && entry.arg_keys.iter().zip(stack.top(n)?).all(|(key, arg)| {
-                    super::vm_method_site_ic::site_ic_simple_arg_key(arg) == *key
-                })
-                && self.types.registry_write_generation() == entry.generation
-                && self.method_site_ic_gates_clear_for_replay();
-        same.then(|| Arc::clone(&entry.plan))
+            .get(first..first + WAYS)?;
+        let class = stack.peek(n)?.plain_instance_class()?;
+        let args = stack.top(n)?;
+        let entry =
+            set.iter().flatten().find(|entry| {
+                entry.site == site
+                    && entry.method == method
+                    && usize::from(entry.arity) == n
+                    && entry.class == class
+                    && entry.arg_keys.iter().zip(args).all(|(key, arg)| {
+                        super::vm_method_site_ic::site_ic_simple_arg_key(arg) == *key
+                    })
+            })?;
+        let current = self.types.registry_write_generation() == entry.generation
+            && self.method_site_ic_gates_clear_for_replay();
+        current.then(|| Arc::clone(&entry.plan))
     }
 
     /// What the table would hold for a call of `method` on `target` with
@@ -121,9 +132,10 @@ impl Interpreter {
     pub(super) fn spec_call_memo_set(&mut self, entry: SpecCallMemoEntry) {
         let entries = &mut self.caches.spec_call_memo.entries;
         if entries.is_empty() {
-            entries.resize(SLOTS, None);
+            entries.resize(SETS * WAYS, None);
         }
-        let slot = slot_of(entry.site);
-        entries[slot] = Some(entry);
+        let first = set_of(entry.site);
+        entries.swap(first, first + 1);
+        entries[first] = Some(entry);
     }
 }

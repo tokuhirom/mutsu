@@ -16,11 +16,12 @@ use std::sync::atomic::Ordering::Relaxed;
 
 /// Whether `plan`'s callee is a compiled body a call may enter directly: one
 /// whose gate asks nothing of the caller or of the arguments' sources beyond
-/// what the site already answered.
+/// what the site already answered. A private method takes a caller of its own
+/// class, whose permission needs no asking.
 // Cost: O(1).
-pub(super) fn direct_callee(plan: &MethodCallPlan) -> bool {
+pub(super) fn direct_callee(run: &SpecRun<'_>, plan: &MethodCallPlan) -> bool {
     plan.lean
-        && !plan.private
+        && (!plan.private || (run.target.receiver && plan.owner == run.target.owner))
         && !plan.container_params
         && !plan.named_slurpy
         && plan.array_slurpy.is_none()
