@@ -391,12 +391,11 @@ impl Interpreter {
                     let reset_value = Value::package(Symbol::intern(&nominal));
                     // ... which a `:D` constraint cannot hold.
                     if self.is_definite_constraint(&constraint) {
-                        let err = runtime::utils::definite_type_check_assignment_error(
+                        return Err(self.type_check_assignment_failure(
                             name,
                             &constraint,
                             &reset_value,
-                        );
-                        return Err(self.with_complaint(err));
+                        ));
                     }
                     val = reset_value;
                 }

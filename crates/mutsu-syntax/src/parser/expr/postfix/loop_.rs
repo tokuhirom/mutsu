@@ -976,7 +976,8 @@ fn brace_is_postcircumfix(expr: &Expr, term_ends_with_ws: bool) -> bool {
 fn parse_zen_angle(expr: Expr, rest: &str) -> (Expr, &str) {
     let indexed_expr = match &expr {
         Expr::HashVar(_) => expr,
-        _ => Expr::ZenSlice(Box::new(expr)),
+        _ if crate::ast::spelled::kept() => Expr::ZenSlice(Box::new(expr)),
+        _ => Expr::zen_angle(expr),
     };
     let indexed_expr = Expr::spelled(indexed_expr, || {
         crate::ast::spelled::Spelling::ZenBrackets('<')
@@ -1371,7 +1372,7 @@ fn postfix_expr_loop_from<'a>(
                 let (r, args) = parse_call_arg_list(r)?;
                 let (r, _) = ws(r)?;
                 let (r, _) = parse_char(r, ')')?;
-                reject_called_double_closure(&expr)?;
+                reject_called_double_closure(&expr, rest)?;
                 expr = Expr::CallOn {
                     target: Box::new(expr),
                     args,
@@ -1533,7 +1534,10 @@ fn postfix_expr_loop_from<'a>(
                     rest = r2;
                     continue;
                 } else {
-                    return Err(PError::malformed("class-qualified postfix call"));
+                    return Err(PError::malformed(
+                        "class-qualified postfix call",
+                        r_after_colons,
+                    ));
                 }
             }
             // Parse method name
@@ -1903,7 +1907,7 @@ fn postfix_expr_loop_from<'a>(
                 let after = &r[len..];
                 if is_postfix_operator_boundary(after) {
                     if !postfix_may_be_declared(&op) {
-                        return Err(PError::malformed("postfix call"));
+                        return Err(PError::malformed("postfix call", r));
                     }
                     expr = Expr::Call {
                         name: Symbol::intern(&format!("postfix:<{op}>")),
@@ -2153,7 +2157,7 @@ fn postfix_expr_loop_from<'a>(
             let (r, args) = parse_call_arg_list(r)?;
             let (r, _) = ws(r)?;
             let (r, _) = parse_char(r, ')')?;
-            reject_called_double_closure(&expr)?;
+            reject_called_double_closure(&expr, rest)?;
             expr = Expr::CallOn {
                 target: Box::new(expr),
                 args,
@@ -3583,7 +3587,7 @@ pub(in crate::parser) fn parse_superscript_exp(
 /// WhateverCode (`my $b = { * + 1 }`), as is `do { * + 1 }`; measured on
 /// rakudo 2026.09 with its RakuAST frontend.
 // Cost: O(1) plus the body check, which looks at a single statement.
-fn reject_called_double_closure(target: &Expr) -> Result<(), PError> {
+fn reject_called_double_closure(target: &Expr, at: &str) -> Result<(), PError> {
     let mut inner = target;
     while let Expr::Grouped(next) = inner {
         inner = next;
@@ -3593,7 +3597,7 @@ fn reject_called_double_closure(target: &Expr) -> Result<(), PError> {
         is_block: true,
         ..
     } = inner
-        && let Some(err) = crate::parser::primary::misc::double_closure_error(body)
+        && let Some(err) = crate::parser::primary::misc::double_closure_error(body, at)
     {
         return Err(err);
     }

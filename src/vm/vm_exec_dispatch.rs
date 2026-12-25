@@ -1827,12 +1827,11 @@ impl Interpreter {
                                 nominal_type_object_name_for_constraint(&constraint)
                             );
                             let reset_value = Value::package(Symbol::intern(&nominal));
-                            let err = runtime::utils::definite_type_check_assignment_error(
+                            return Err(self.type_check_assignment_failure(
                                 &name,
                                 &constraint,
                                 &reset_value,
-                            );
-                            return Err(self.with_complaint(err));
+                            ));
                         }
                         val = if constraint_from_cell {
                             self.typed_scalar_nil_seed_value_with_base(
@@ -4815,6 +4814,16 @@ impl Interpreter {
                 }
                 *ip += 1;
             }
+            // Cost: O(m), m = the frame's match-variable slots.
+            OpCode::TakeMatchVar => {
+                if !self
+                    .lexicals
+                    .is_readonly_sym(crate::symbol::wk::match_var())
+                {
+                    self.writeback_match_locals(code, &std::collections::HashSet::new());
+                }
+                *ip += 1;
+            }
             // Cost: O(1); O(k) when a lazy list or untouched Seq is drained here,
             // k = elements.
             OpCode::SinkPopAssign => {
@@ -5372,8 +5381,8 @@ impl Interpreter {
             }
             // Cost: O(1) unless the target is a type object, then as its
             // parameterization (memoized for type arguments).
-            OpCode::TypeNameSubscript { grouped } => {
-                self.exec_type_name_subscript_op(*grouped)?;
+            OpCode::TypeNameSubscript { grouped, name_idx } => {
+                self.exec_type_name_subscript_op(code, *grouped, *name_idx)?;
                 *ip += 1;
             }
             // Cost: O(1) for a single index/key; O(k) for a slice, k = indices (see

@@ -82,6 +82,7 @@ pub(crate) mod postcircumfix_assign_form;
 mod published_outer_package;
 mod qualified_param_type;
 mod readonly_set;
+mod refused_parents;
 pub(crate) mod role_ancestor_rules;
 pub(crate) mod role_body_direct_decls;
 mod rw_writeback_slots;
@@ -270,7 +271,7 @@ pub(crate) fn seed_native_subclass_payloads(
     args: &[Value],
     positional_args: &[Value],
 ) {
-    use crate::builtins::native_base::{INT_PAYLOAD, NUM_PAYLOAD, RAT_PAYLOAD};
+    use crate::builtins::native_base::{COMPLEX_PAYLOAD, INT_PAYLOAD, NUM_PAYLOAD, RAT_PAYLOAD};
     if class_mro
         .iter()
         .any(|name| *name == crate::symbol::wk::int_type())
@@ -304,6 +305,20 @@ pub(crate) fn seed_native_subclass_payloads(
             positional_args,
         );
         attrs.insert(RAT_PAYLOAD, payload);
+    } else if class_mro.contains(&crate::sym!("FatRat")) && !attrs.contains_key(RAT_PAYLOAD) {
+        let payload =
+            crate::runtime::methods_object_native_ctors_buf_num::build_native_fatrat_value(
+                positional_args,
+            );
+        attrs.insert(RAT_PAYLOAD, payload);
+    } else if class_mro.contains(&crate::sym!("Complex")) && !attrs.contains_key(COMPLEX_PAYLOAD) {
+        // raku: `Complex.new(\re, \im)`; no argument is `0+0i`.
+        let part = |at: usize| {
+            positional_args.get(at).map_or(0.0, |v| {
+                crate::runtime::coerce_to_numeric(v.clone()).to_f64()
+            })
+        };
+        attrs.insert(COMPLEX_PAYLOAD, Value::complex(part(0), part(1)));
     }
     if class_mro
         .iter()
@@ -494,6 +509,17 @@ pub(crate) fn flatten_splice_replacement_args(args: &[Value]) -> Vec<Value> {
     let single = args.len() == 1;
     let mut out: Vec<Value> = Vec::new();
     for arg in args {
+        // A lone Range or list object in a `$` container is the list too.
+        let storage = if single {
+            arg.list_subclass_storage()
+        } else {
+            None
+        };
+        let arg = match &storage {
+            Some(list) => list,
+            None if single && arg.descalarize().is_range() => arg.descalarize(),
+            None => arg,
+        };
         match arg.view() {
             // A Slip flattens regardless of how many arguments there are.
             ValueView::Slip(vals) => out.extend(vals.iter().cloned()),
@@ -2037,11 +2063,6 @@ pub struct Interpreter {
     /// that push a `CallFrameEntry` restore it on pop from the entry's `line`;
     /// the frame-less VM fast paths save/restore it manually.
     pub(crate) cur_source_line: i64,
-    /// Source location at which this worker interpreter was spawned. A worker
-    /// starts with an empty routine stack, so an anonymous callback can have no
-    /// rendered frame of its own; this origin supplies its enclosing location
-    /// without inventing a mainline frame for every worker backtrace.
-    pub(crate) thread_spawn_origin: Option<(Symbol, u32)>,
     /// Recycled *argument* buffers for the named/spec light call paths, which
     /// need a contiguous `Vec<Value>` of the drained arguments rather than a
     /// frame's slot array. These used to borrow the locals pool, which conflated

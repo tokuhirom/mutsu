@@ -650,8 +650,8 @@ pub(in crate::parser) fn assign_expr_before_word_logical(input: &str) -> PResult
         // expression's value is the Seq of per-op results, which for `X`
         // differs from the mutated container -- `my $v = (@f X+= (10, 20))`
         // leaves `@f` `[31, 32]` and `$v` `(11, 31, 12, 32)`. See that comment
-        // for why the old lowering was wrong and why `%` keeps it.
-        if (meta == "X" || meta == "Z") && op != "=" && matches!(sigil, b'$' | b'@') {
+        // for why the old lowering was wrong.
+        if (meta == "X" || meta == "Z") && op != "=" {
             return Ok((
                 rest,
                 Expr::MetaOp {
@@ -702,10 +702,7 @@ pub(in crate::parser) fn assign_expr_before_word_logical(input: &str) -> PResult
             && let Some(callable) = super::bracket::infix_callable(&op)
             && !matches!(&callable, Expr::CodeVar(name) if !name.contains(':'))
         {
-            let call = Expr::CallOn {
-                target: Box::new(callable),
-                args: vec![var_expr.clone(), rhs],
-            };
+            let call = crate::rakuast::function_meta::assigned_value(&callable, &var_expr, rhs);
             return Ok((rest, super::written_assignment(var_expr, call)));
         }
         let kind = crate::ast::parsed::BracketedMeta::from_spelling(&meta)

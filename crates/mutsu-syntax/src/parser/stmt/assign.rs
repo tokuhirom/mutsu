@@ -153,7 +153,7 @@ pub use crate::rakuast::compound::lower::{
 };
 pub(in crate::parser) use assign_stmt::{
     assign_stmt, comma_items_expr, is_list_infix_source, item_initializer,
-    wrap_list_infix_left_operand,
+    try_wrap_list_infix_left_operand, wrap_list_infix_left_operand,
 };
 pub use comma::normalize_comma_list_items;
 pub(in crate::parser) use comma::{
@@ -176,7 +176,8 @@ pub use op::{
 };
 pub use paren::{looks_like_parenthesized_assignment, parenthesized_assign_expr};
 pub use reversed_meta::{
-    is_reversed_list_assign, parse_reversed_assign_meta, reversed_plain_list_assign,
+    assign_sign_len, is_reversed_list_assign, parse_reversed_assign_meta,
+    reversed_plain_list_assign,
 };
 pub use set_compound::parse_set_compound_assign_op;
 pub(in crate::parser::stmt) use sink::with_block_argument;

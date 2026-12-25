@@ -553,14 +553,6 @@ named sub=inner
 outside=outer
 after the scope=inner
 --- differs
-direct
-closure
-nested closure
-string
-string in closure
-parameter default
-named sub
-after the scope
 === class body, role in the unit
 my @later;
 constant V = 'outer';
@@ -597,14 +589,6 @@ named sub=inner
 outside=outer
 after the scope=inner
 --- differs
-direct
-closure
-nested closure
-string
-string in closure
-parameter default
-named sub
-after the scope
 === module body
 my @later;
 constant V = 'outer';

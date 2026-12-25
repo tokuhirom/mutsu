@@ -17,7 +17,7 @@ impl Compiler {
                         | Expr::IndexAssign { .. }
                         | Expr::CompoundAssign { .. }
                 ) || matches!(inner.as_ref(), Expr::DoStmt(stmt)
-                    if matches!(stmt.as_ref(), Stmt::VarDecl { .. })) =>
+                    if matches!(stmt.as_ref(), Stmt::VarDecl { .. } | Stmt::DeclCompoundGroup(_))) =>
             {
                 inner
             }

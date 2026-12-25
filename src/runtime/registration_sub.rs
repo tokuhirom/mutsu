@@ -2275,10 +2275,7 @@ impl Interpreter {
                     // because the handler may not be visible yet.
                     let in_eval = self.env.get("__mutsu_in_eval").is_some_and(|v| v.truthy());
                     if in_eval {
-                        return Err(RuntimeError::new(format!(
-                            "Can't use unknown trait 'is' -> '{}' in sub declaration.",
-                            trait_name
-                        )));
+                        return Err(super::unknown_traits::unknown_trait_error("is", trait_name, "sub"));
                     }
                     continue;
                 }
@@ -2326,6 +2323,7 @@ impl Interpreter {
                 // Try positional dispatch first: if the trait name is a known type/role,
                 // pass the type object as a positional argument.
                 let type_obj = self.resolve_type_object(trait_name);
+                let candidate = multi.then(|| sub_val.clone());
                 let mut args = vec![sub_val];
                 // Set up writeback so `$r does Role` inside trait_mod propagates
                 // the Mixin back to `&name` in the outer scope.
@@ -2380,6 +2378,16 @@ impl Interpreter {
                 // inside the trait_mod and propagates it back to &name.
                 let code_var_key = format!("&{}", name);
                 match call_result {
+                    // A multi candidate's roles live in its own cell, where
+                    // dispatch finds them once the candidate has won. `&name`
+                    // is the dispatcher: bound to one candidate, it would take
+                    // the calls that belong to the others (#23839).
+                    Ok(_) if candidate.is_some() => {
+                        self.types.trait_capture.value.take();
+                        if let Some(candidate) = &candidate {
+                            self.bind_multi_candidate_call_me_body(candidate)?;
+                        }
+                    }
                     Ok(ref result) if matches!(result.view(), ValueView::Mixin(..)) => {
                         self.env.insert(code_var_key, result.clone());
                     }
@@ -2414,10 +2422,7 @@ impl Interpreter {
                         if trait_name != "test-assertion"
                             && self.env.get("__mutsu_in_eval").is_some_and(|v| v.truthy())
                         {
-                            return Err(RuntimeError::new(format!(
-                                "Can't use unknown trait 'is' -> '{}' in sub declaration.",
-                                trait_name
-                            )));
+                            return Err(super::unknown_traits::unknown_trait_error("is", trait_name, "sub"));
                         }
                     }
                     // A real error raised from inside a handler that DID

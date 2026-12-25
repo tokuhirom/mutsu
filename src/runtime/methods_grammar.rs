@@ -716,7 +716,7 @@ impl Interpreter {
                 Symbol::intern(package_name),
                 Symbol::intern(&start_rule),
             );
-            self.push_routine_with_location(
+            self.push_regex_routine(
                 Symbol::intern(package_name),
                 Symbol::intern(&start_rule),
                 self.current_source_line(),

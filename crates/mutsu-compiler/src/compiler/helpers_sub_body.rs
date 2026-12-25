@@ -742,7 +742,7 @@ impl Compiler {
         });
         let mut cf = CompiledFunction {
             code: std::sync::Arc::new(std::mem::take(&mut sub_compiler.code)),
-            light_call_memo: Default::default(),
+            frame_needs_memo: Default::default(),
             source_file: None,
             params: params.to_vec().into(),
             param_defs: param_defs.to_vec().into(),
@@ -798,8 +798,6 @@ impl Compiler {
             package_sym_cache: std::sync::OnceLock::new(),
             source_file_sym_cache: std::sync::OnceLock::new(),
             package_routine_scoped_cache: std::sync::OnceLock::new(),
-            light_signature_cache: std::sync::OnceLock::new(),
-            light_verified_signature_memo: Default::default(),
             outer_var_reads_cache: std::sync::OnceLock::new(),
             names_self_or_closes_cache: std::sync::OnceLock::new(),
         };
@@ -1767,7 +1765,11 @@ impl Compiler {
         // Hoist sub declarations within the closure body
         sub_compiler.mark_lexical_body(body);
         sub_compiler.hoist_sub_decls(body, true);
-        sub_compiler.note_block_lexsubs(body);
+        // A method body's own routines are frame lexicals, like a sub body's:
+        // a closure that captured one as a binding would disqualify it.
+        if !(is_routine && frame_lexicals) {
+            sub_compiler.note_block_lexsubs(body);
+        }
         // ...and the body's typed `my` declarations (see `hoist_typed_var_decls`).
         sub_compiler.hoist_typed_var_decls(body);
         // A sigilless pointy parameter, and the sigilless names a destructured

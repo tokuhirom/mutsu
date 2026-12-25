@@ -3629,8 +3629,13 @@ fn lower_var_decl_plain(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, P
         marks.dynamic_trait_pos = u16::try_from(dynamic_pos).ok();
     }
     let sigil = leaf_str(node, "sigil")?;
-    let type_constraint =
+    let mut type_constraint =
         super::keyed_hash::lower(names, node, &sigil, type_constraint, &mut marks)?;
+    marks.imply_element_type(
+        sigil.chars().next().unwrap_or('$'),
+        &custom_traits,
+        &mut type_constraint,
+    );
     let anonymous = node.class == RakuAstClass::VarDeclarationAnonymous;
     let desigil = if anonymous {
         // The parser's names for a bare declared `$` / `@` / `%`.
@@ -6155,7 +6160,7 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
                         && named_child(postfix, "assignee").is_err()
                         && !list_field(postfix, "colonpairs").is_ok_and(|c| !c.is_empty())
                     {
-                        return Ok(Expr::ZenSlice(Box::new(operand)));
+                        return Ok(Expr::zen_angle(operand));
                     }
                     // `@a[0] = 1`: rakudo folds an assignment to a subscript
                     // into the postcircumfix's `assignee`; the parser keeps it

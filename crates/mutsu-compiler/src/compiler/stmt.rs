@@ -2325,10 +2325,10 @@ impl Compiler {
                         // an `our` var declared inside a closure leaks the shadowing
                         // value back to the caller.
                         if *is_our
-                            && scalar_bind_decont
+                            && (scalar_bind_decont || is_bound_container_vardecl)
                             && self.qualify_our_storage_name(spelled, name) == *name
                         {
-                            // A file-scope `our $x := EXPR` rebinds the short
+                            // A file-scope `our $x := EXPR`, or `our @x`, rebinds the short
                             // name; the package's own container stays unbound,
                             // as in rakudo. The two spell the same store key
                             // here, so a second store would assign through the
@@ -4498,9 +4498,12 @@ impl Compiler {
                 body,
                 lexicals,
                 our_names,
+                constants,
                 decl,
             } => {
-                self.compile_package_runtime_body(*name, body, lexicals, our_names, *decl);
+                self.compile_package_runtime_body(
+                    *name, body, lexicals, our_names, constants, *decl,
+                );
             }
 
             // ADR-0048 Phase 2: no phaser body takes a signature in raku

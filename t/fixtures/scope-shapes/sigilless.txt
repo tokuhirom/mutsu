@@ -553,8 +553,6 @@ named sub=inner
 outside=outer
 after the scope=inner
 --- differs
-gather
-after the scope
 === class body, role in the unit
 my @later;
 my \v = 'outer';
@@ -591,8 +589,6 @@ named sub=inner
 outside=outer
 after the scope=inner
 --- differs
-gather
-after the scope
 === role body
 my @later;
 my \v = 'outer';

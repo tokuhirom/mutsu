@@ -6,13 +6,13 @@ mod capture_free_closure;
 pub mod compound_store_sites;
 pub mod default_prologue_scan;
 pub mod fast_param_check;
+pub mod frame_needs;
 pub mod inline_param_admission;
 pub mod named_fast;
 mod owed_arg_sites;
 mod param_type_cache;
 pub mod subscript_target_sites;
 mod topic_param_code;
-pub mod verdict_memo;
 pub use borrow_call_sites::{BorrowCallShape, MAX_BORROWED_OPERANDS};
 pub use by_name_reason::ByNameReason;
 pub use compile_latches::{CompileLatchSet, record_compile_latches, replay_compile_latches};
@@ -3227,6 +3227,11 @@ pub enum OpCode {
     /// under `use fatal`, where it still explodes. Unlike `SinkPop` this arm
     /// must not force lazy values or run user `sink` methods either.
     SinkPopAssign,
+    /// After a method call that sets `$/` (`.match`, `.subst`,
+    /// `.subst-mutate`) in a scope with a `my $/` of its own: the method
+    /// wrote the routine's `$/` by name, and this takes it over into the
+    /// slot. A `$/` parameter, which is read-only, keeps its value.
+    TakeMatchVar,
     /// Statement-prefix `quietly`: push a warning-suppression frame so any
     /// warning raised while evaluating the following expression is silenced
     /// (the warn still resumes in place with its resume value, matching Raku's
@@ -3850,7 +3855,14 @@ pub enum OpCode {
     /// `grouped`: the bracket holds one item, a parenthesized list
     /// (`R[(1, 2)]`) or a scalar variable (`R[$list]`), which is ONE type
     /// argument of a role, as a call's `f((1, 2))` is one argument.
-    TypeNameSubscript { grouped: bool },
+    ///
+    /// `name_idx`: the constant that holds the bareword, which may turn out to
+    /// name a sub (`sub f { Int }; f[0]`): its result is subscripted as any
+    /// other value. `None` for a type the parser read as a literal.
+    TypeNameSubscript {
+        grouped: bool,
+        name_idx: Option<u32>,
+    },
     /// [`OpCode::Index`] emitted as the *receiver* of a method call
     /// (`@a[0].mut`, `%h<a>.mut`) — ADR-0067's subscript-receiver producer.
     ///
@@ -8057,6 +8069,8 @@ const LOCAL_READ_PLAIN_SCALAR_PARAM_SHADOW: u8 = 5;
 #[derive(Debug, Clone)]
 pub struct CompiledCode {
     pub ops: Vec<OpCode>,
+    /// Memoized [`Self::frame_needs`].
+    pub frame_needs_memo: frame_needs::FrameNeedsMemo,
     /// Static ip -> source line table, parallel to `ops` (0 = unknown). Replaces
     /// the former per-statement `SetSourceLine` opcode: the line an instruction
     /// belongs to is compile-time data, so it does not need a dispatched
@@ -9545,6 +9559,11 @@ pub struct CompiledCode {
     /// it calls (ADR-19820 §5.5, `Interpreter::code_reaches_await`); settled
     /// once final.
     pub task_park_reach: std::sync::OnceLock<bool>,
+    /// Whether a frame running this code can reach a `take` of the `gather`
+    /// around it (`runtime::task_park_reach`), and whether a routine it calls
+    /// can. Memoized; never serialized.
+    pub take_reach: std::sync::OnceLock<bool>,
+    pub callee_take_reach: std::sync::OnceLock<bool>,
     /// Memo of the native rw map's body classification for a block with
     /// this code (`vm_native_map::native_rw_map_block_shape`): `None` when the
     /// body escapes the native loop, else whether it writes its topic. A
@@ -10475,6 +10494,7 @@ impl CompiledCode {
             mentions_native_scalar_type_name: false,
             has_once: false,
             slot_frame_body: false,
+            frame_needs_memo: Default::default(),
             uses_callframe: false,
             uses_capture: false,
             uses_samewith: false,
@@ -10623,6 +10643,8 @@ impl CompiledCode {
             topic_param_code: std::sync::OnceLock::new(),
             task_park_shape: std::sync::OnceLock::new(),
             task_park_reach: std::sync::OnceLock::new(),
+            take_reach: std::sync::OnceLock::new(),
+            callee_take_reach: std::sync::OnceLock::new(),
             native_rw_map_body: std::sync::OnceLock::new(),
             capture_hidden_set: std::sync::OnceLock::new(),
             capture_probe_keys: std::sync::OnceLock::new(),
@@ -13779,7 +13801,10 @@ impl CompiledCode {
     pub fn op_code_var_read_const_idx(op: &OpCode) -> Option<u32> {
         match op {
             OpCode::GetCodeVar(idx) | OpCode::GetCodeVarLocal { name_idx: idx, .. } => Some(*idx),
-            OpCode::CallOnCodeVar { name_idx, .. } => Some(*name_idx),
+            // `@a >>[&f]>> @b` calls the lexical `&f`.
+            OpCode::CallOnCodeVar { name_idx, .. } | OpCode::HyperFuncOp { name_idx, .. } => {
+                Some(*name_idx)
+            }
             _ => None,
         }
     }
@@ -15213,7 +15238,9 @@ impl CompiledCode {
                     // could capture it runs: a plain read-only outer lexical,
                     // though its internal name is not a user's.
                     (crate::env::is_user_lexical_or_term_key(s)
-                        || crate::anon_names::is_begin_value_slot(s))
+                        || crate::anon_names::is_begin_value_slot(s)
+                        // The binding of an enclosing scope's `my class A`.
+                        || crate::term_names::is_lexical_type_key(s))
                         && !s.starts_with('&')
                         && !own.contains(s)
                         // `%$h` / `@$a` read through `GetHashVar("%h")`, which
@@ -15383,7 +15410,16 @@ impl CompiledCode {
                 }
             }
         }
-        let mut handed_on: Vec<Symbol> = eligible_code.iter().copied().collect();
+        // So does a lexical type of an enclosing scope.
+        let mut handed_on: Vec<Symbol> = eligible_code
+            .iter()
+            .chain(
+                eligible
+                    .iter()
+                    .filter(|sym| sym.with_str(crate::term_names::is_lexical_type_key)),
+            )
+            .copied()
+            .collect();
         handed_on.sort_by_cached_key(|sym| sym.with_str(str::to_owned));
         for sym in &handed_on {
             if !index_of.contains_key(sym)
@@ -17730,9 +17766,10 @@ impl ReturnSpecCache {
 #[derive(Debug, Clone)]
 pub struct CompiledFunction {
     pub code: Arc<CompiledCode>,
-    /// Whether the light named-call plan may bind this routine
-    /// (`is_light_call_eligible`), a function of its compiled shape alone.
-    pub light_call_memo: crate::opcode::verdict_memo::VerdictMemo,
+    /// What a call of this routine needs from its frame (ADR-23784 D1), a
+    /// function of its compiled shape alone. Read through the VM's
+    /// `routine_frame_needs`. Not serialized.
+    pub frame_needs_memo: frame_needs::FrameNeedsMemo,
     /// Source file the routine was declared in (None = main script); flows
     /// from `FunctionDef::source_file` for backtrace frame attribution.
     pub source_file: Option<String>,
@@ -17976,14 +18013,6 @@ pub struct CompiledFunction {
     pub source_file_sym_cache: std::sync::OnceLock<Option<Symbol>>,
     /// Memoized [`Self::package_is_routine_scoped`].
     pub package_routine_scoped_cache: std::sync::OnceLock<bool>,
-    /// Memoized signature-level half of the positional-light eligibility
-    /// (`Interpreter::light_signature_static_ok` with no `where` verified): it
-    /// reads only this routine's own fields, so it cannot change after the
-    /// routine is built.
-    pub light_signature_cache: std::sync::OnceLock<bool>,
-    /// The same signature test for a multi winner whose constraints the
-    /// dispatch has already checked. Not serialized.
-    pub light_verified_signature_memo: crate::opcode::verdict_memo::VerdictMemo,
     /// Memoized [`CompiledCode::reads_outer_vars`] of [`Self::code`].
     pub outer_var_reads_cache: std::sync::OnceLock<bool>,
     /// Memoized [`CompiledCode::makes_closure_or_names`] of [`Self::code`]
@@ -18711,7 +18740,7 @@ mod compiled_fns_identity {
     fn dummy() -> CompiledFunction {
         CompiledFunction {
             code: Arc::new(CompiledCode::new()),
-            light_call_memo: Default::default(),
+            frame_needs_memo: Default::default(),
             source_file: None,
             params: Default::default(),
             param_defs: Default::default(),
@@ -18756,8 +18785,6 @@ mod compiled_fns_identity {
             package_sym_cache: std::sync::OnceLock::new(),
             source_file_sym_cache: std::sync::OnceLock::new(),
             package_routine_scoped_cache: std::sync::OnceLock::new(),
-            light_signature_cache: std::sync::OnceLock::new(),
-            light_verified_signature_memo: Default::default(),
             outer_var_reads_cache: std::sync::OnceLock::new(),
             names_self_or_closes_cache: std::sync::OnceLock::new(),
         }
