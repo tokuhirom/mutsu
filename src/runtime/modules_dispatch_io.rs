@@ -118,3 +118,4 @@ mod nextcallee_chain;
 pub(crate) mod method_dispatch_lazy_tail;
 mod method_object_bound;
 mod method_object_call;
+mod user_multi_no_match;

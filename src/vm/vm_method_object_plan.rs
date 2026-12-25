@@ -2,7 +2,8 @@
 //! (ADR-12875 D5).
 //!
 //! `$obj.$meth(...)` and `$meth($obj, ...)` on a Method object a user class
-//! declares used to re-resolve the owner-bound name on every call
+//! declares, on an instance or on the class's type object (#23852), used to
+//! re-resolve the owner-bound name on every call
 //! (`dispatch_qualified_call`) and run the method through
 //! `run_resolved_method_compiled_or_treewalk`: ~30k instructions against
 //! ~1.7k for the same method called as `$obj.m`. When the receiver's own
@@ -40,8 +41,19 @@ impl Interpreter {
         invocant: &Value,
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
-        let ValueView::Instance { class_name, .. } = invocant.view() else {
-            return None;
+        // A type object of a user class resolves the name as an instance of
+        // the class does, and keys apart from one exactly as at the plain
+        // lane (`plain_method_lane_key`). A role's type object is not
+        // plannable: calling a method on it puns the role.
+        let (class_name, type_object) = match invocant.view() {
+            ValueView::Instance { class_name, .. } => (class_name, false),
+            ValueView::Package(name)
+                if self.types.user_declared_classes.contains(name.as_str())
+                    && !self.types.is_role(name.as_str()) =>
+            {
+                (name, true)
+            }
+            _ => return None,
         };
         if method_sym.as_str().starts_with('!')
             || crate::runtime::find_method_intercept::any_user_find_method()
@@ -59,6 +71,9 @@ impl Interpreter {
         let mut arg_keys = Vec::with_capacity(args.len());
         if !args.is_empty() && !self.plain_lane_arg_keys_into(args, &mut arg_keys) {
             return None;
+        }
+        if type_object {
+            arg_keys.push(super::vm_method_call_plan::type_object_marker());
         }
         let key = (class_name, method_sym, arg_keys);
         let plan = match self.method_call_plan_lookup(&key) {
