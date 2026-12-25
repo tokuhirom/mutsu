@@ -451,6 +451,9 @@ impl Interpreter {
         {
             return None;
         }
+        if shape.reads_self && !data.fixtures.as_ref().is_some_and(|f| f.invocant.is_some()) {
+            return None;
+        }
         // A variable the body uses by name must be in the capture, and one it
         // writes as the shared cell: a store to a captured value would have to
         // be copied back.

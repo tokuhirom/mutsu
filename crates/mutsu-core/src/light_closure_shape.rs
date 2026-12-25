@@ -91,6 +91,9 @@ pub struct LightClosureShape {
     /// hands out as its value (`{ $x }`), and one it assigns. The light call
     /// makes each an entry of the frame's env tier.
     pub named_captures: Box<[Symbol]>,
+    /// The body reads the enclosing method's `self`, which the frame record the
+    /// closure carries must hold (ADR-14843: no env does).
+    pub reads_self: bool,
     /// Those of [`Self::named_captures`] the body writes. Each must be
     /// captured as a shared cell, so the store reaches the variable itself
     /// and nothing has to be copied back.
@@ -129,7 +132,7 @@ impl LightClosureShape {
     // Cost: O(1).
     #[inline]
     pub fn uses_capture_env(&self) -> bool {
-        self.named_calls || !self.named_captures.is_empty()
+        self.named_calls || self.reads_self || !self.named_captures.is_empty()
     }
 
     /// The shape of `cc`'s body, or `None` when the light call cannot run it.
@@ -186,6 +189,7 @@ impl LightClosureShape {
         let mut named_calls = false;
         let mut sourced_captures = Vec::new();
         let mut named_captures = Vec::new();
+        let mut reads_self = false;
         let mut written_captures = Vec::new();
         // The slots declared so far, those an op named while they were not,
         // and the furthest target of the forward jumps so far.
@@ -402,7 +406,7 @@ impl LightClosureShape {
                     && !cc.locals_sym.contains(&crate::sym!("self")) =>
                 {
                     needs_names = true;
-                    named_captures.push(crate::sym!("self"));
+                    reads_self = true;
                     sourced_captures.extend(captured_arg_sources(cc, ip));
                 }
                 // A callee may bind a variable the arguments name, which it
@@ -420,7 +424,7 @@ impl LightClosureShape {
                     if cc.const_sym(*name_idx) == crate::sym!("self")
                         && !cc.locals_sym.contains(&crate::sym!("self")) =>
                 {
-                    named_captures.push(crate::sym!("self"));
+                    reads_self = true;
                 }
                 // The element-container argument's gate asks the callee's
                 // signature: of a code value on the stack, or of a
@@ -579,6 +583,7 @@ impl LightClosureShape {
             named_calls,
             sourced_captures: sourced_captures.into_boxed_slice(),
             named_captures: named_captures.into_boxed_slice(),
+            reads_self,
             written_captures: written_captures.into_boxed_slice(),
             bare,
         })
