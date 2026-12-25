@@ -585,6 +585,8 @@ impl LightClosureShape {
                     }
                 }
                 OpCode::Return if routine => {}
+                // The value of a routine that ends with a call.
+                OpCode::DerefContainer => {}
                 // The enclosing method's `self`.
                 OpCode::GetBareWordOverScalar(name_idx, _)
                     if cc.const_sym(*name_idx) == crate::sym!("self")
