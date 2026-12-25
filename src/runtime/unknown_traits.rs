@@ -9,7 +9,7 @@
 use super::undeclared_routines::module_imports_no_names;
 use super::*;
 use crate::ast::ParamDef;
-use crate::ast_visit::{Visit, walk_expr, walk_param, walk_stmt, walk_stmts};
+use crate::ast_visit::{NameKind, Visit, walk_expr, walk_param, walk_stmt, walk_stmts};
 
 /// The `is` traits rakudo's setting takes on any routine, and `deep`, which
 /// roast's S13 applies to an operator.
@@ -118,10 +118,21 @@ impl<'ast> Visit<'ast> for Handlers {
         walk_stmt(self, stmt);
     }
 
-    fn visit_name(&mut self, name: &str, _kind: crate::ast_visit::NameKind) {
-        // `&trait_mod:<is>` and calls that import or compile more code.
-        if matches!(name, "require" | "EVAL" | "EVALFILE") || name.contains("trait_mod:<is>") {
-            self.open = true;
+    fn visit_name(&mut self, name: &str, kind: NameKind) {
+        match kind {
+            // Calls that import or compile more code.
+            NameKind::Call | NameKind::UserRoutineCall
+                if matches!(name, "require" | "EVAL" | "EVALFILE") =>
+            {
+                self.open = true;
+            }
+            // A handler bound or stored under its name.
+            NameKind::VarDecl | NameKind::AssignTarget | NameKind::CodeVar | NameKind::Param
+                if name.contains("trait_mod:<is>") =>
+            {
+                self.open = true;
+            }
+            _ => {}
         }
     }
 }
@@ -156,8 +167,8 @@ impl UnknownTraits<'_> {
             && !(name.starts_with(char::is_uppercase) && self.interp.may_name_declaration_type(name))
     }
 
-    fn check_routine(&mut self, traits: &[(String, Option<Expr>)], declaring: &str) {
-        for (name, _) in traits {
+    fn check_routine<'n>(&mut self, traits: impl IntoIterator<Item = &'n String>, declaring: &str) {
+        for name in traits {
             let core = ROUTINE_TRAITS.contains(&name.as_str())
                 || (name == "test-assertion" && self.handlers.uses_test);
             if !core && self.is_unknown(name) {
@@ -174,26 +185,48 @@ impl<'ast> Visit<'ast> for UnknownTraits<'_> {
         }
         match stmt {
             Stmt::SetLine(n, _) => self.line = *n,
-            Stmt::SubDecl { custom_traits, .. } => self.check_routine(custom_traits, "sub"),
+            Stmt::SubDecl { custom_traits, .. } => self.check_routine(custom_traits.iter().map(|(name, _)| name), "sub"),
             Stmt::MethodDecl {
                 custom_traits,
                 is_submethod,
                 ..
             } => {
                 let declaring = if *is_submethod { "submethod" } else { "method" };
-                self.check_routine(custom_traits, declaring);
+                self.check_routine(custom_traits.iter().map(|(name, _)| name), declaring);
             }
             Stmt::HasDecl { unknown_traits, .. } => {
                 for (kind, name, _) in unknown_traits {
-                    if kind == "is" && self.is_unknown(name) {
+                    // `box_target` is read by the class's composition.
+                    if kind == "is" && name != "box_target" && self.is_unknown(name) {
                         self.report(unknown_trait_error("is", name, "an attribute"));
                     }
                 }
             }
-            Stmt::ClassDecl { name, parents, .. } => {
+            Stmt::ProtoDecl {
+                custom_traits,
+                is_method,
+                ..
+            } => {
+                let declaring = if *is_method { "method" } else { "sub" };
+                self.check_routine(custom_traits, declaring);
+            }
+            Stmt::VarDecl { custom_traits, .. } => {
+                for (name, _) in custom_traits {
+                    if !crate::parser::is_supported_variable_trait(name) && self.is_unknown(name) {
+                        self.report(unknown_trait_error("is", name, " variable"));
+                    }
+                }
+            }
+            Stmt::ClassDecl {
+                name,
+                parents,
+                does_parents,
+                ..
+            } => {
                 let mut seen = HashSet::new();
                 for parent in parents {
-                    if !seen.insert(parent) {
+                    // A role may be composed again.
+                    if !seen.insert(parent) && !does_parents.contains(parent) {
                         self.report(super::registration_class_parents::repeated_parent_error(
                             &name.resolve(),
                             parent,
@@ -221,7 +254,7 @@ impl<'ast> Visit<'ast> for UnknownTraits<'_> {
                 crate::ast::RoutineDeclarator::Submethod => "submethod",
                 _ => "sub",
             };
-            self.check_routine(custom_traits.as_slice(), declaring);
+            self.check_routine(custom_traits.as_slice().iter().map(|(name, _)| name), declaring);
         }
         walk_expr(self, expr);
     }

@@ -636,7 +636,7 @@ pub use stmt::sub::is_builtin_param_trait;
 /// declaration/assignment that binds tighter than the feed.
 pub use expr::precedence::{feed_leftmost_operand_mut, lift_feed_in_list};
 
-pub use stmt::decl::{enum_value_names, enum_variants_from_body};
+pub use stmt::decl::{enum_value_names, enum_variants_from_body, is_supported_variable_trait};
 
 pub fn current_language_version() -> String {
     stmt::simple::current_language_version()
