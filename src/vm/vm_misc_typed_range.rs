@@ -134,6 +134,8 @@ impl Interpreter {
     }
 
     fn range_endpoints(&self, left: Value, right: Value) -> Result<(Value, Value), RuntimeError> {
+        Self::unhandled_failure_error(&left)?;
+        Self::unhandled_failure_error(&right)?;
         let open = |v: &Value| matches!(v.view(), ValueView::Whatever | ValueView::HyperWhatever);
         // `*..4` is the value `-Inf..4` is, and `*..*` is `-Inf..Inf`.
         // The endpoints are checked with the star, which leaves a string end a

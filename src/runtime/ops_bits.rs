@@ -7,6 +7,8 @@ impl Interpreter {
         op: fn(u32, u32) -> u32,
         pad_to_max: bool,
     ) -> Result<Value, RuntimeError> {
+        Self::unhandled_failure_error(left)?;
+        Self::unhandled_failure_error(right)?;
         let left_is_buf = Self::is_buf_value(left);
         let right_is_buf = Self::is_buf_value(right);
         let any_buf = left_is_buf || right_is_buf;
