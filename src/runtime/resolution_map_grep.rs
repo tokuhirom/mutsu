@@ -1208,7 +1208,7 @@ impl Interpreter {
                     // parameter marks nothing, so it opens no scope (#19323).
                     let _readonly_guard = (!lean_readonly).then(|| {
                         let guard = crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(vm);
-                        vm.lexicals.mark_placeholder_params_readonly(&data.params);
+                        vm.lexicals.enter_loop_params(&data.params, &plan.param_syms);
                         set_loop_topic_readonly(vm, immutable_topic, topic_per_element);
                         guard
                     });
@@ -1602,7 +1602,7 @@ impl Interpreter {
                     // permanently (see the sibling comment in the grep loop).
                     let _readonly_guard =
                         crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(vm);
-                    vm.lexicals.mark_placeholder_params_readonly(&data.params);
+                    vm.lexicals.enter_loop_params(&data.params, &plan.param_syms);
                     set_loop_topic_readonly(vm, immutable_topic, topic_per_element);
                     let mut param_seeds = Vec::new();
                     vm.param_seeds_from_env(&plan, &mut param_seeds);

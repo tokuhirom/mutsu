@@ -423,7 +423,6 @@ both	S32-list/by-hand-in-order	the last step of produce is what reduce gives, al
 both	S32-list/cases	a block after a colon is the argument of grep
 #23516	S32-list/classify-list	categorize by paths: the item once for every path it has
 both	S32-list/grep	grep with a type, junction, regex or range, under each adverb
-#23516	S32-list/map	map changes the list through is rw and through $_
 #23482	S32-list/reduce	a chaining operator asks about every two neighbours
 #23482	S32-list/reduce	an operator of three operands that is right associative starts from the last three
 #23482	S32-list/reduce	produce and reduce with / go on through a division by zero

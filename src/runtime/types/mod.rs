@@ -1806,6 +1806,20 @@ impl crate::runtime::lexical_state::LexicalState {
         }
     }
 
+    /// Set the parameters of a block that a native `map`/`grep`/`first` loop
+    /// runs, inside the loop's readonly scope. They are new variables, so a
+    /// mark on a name of the caller's (`sub f($x, &c)`) is not theirs; the
+    /// body's own prologue marks the readonly ones.
+    // Cost: O(p), p = parameters.
+    pub(crate) fn enter_loop_params(&mut self, params: &[String], syms: &[Symbol]) {
+        if !self.no_readonly_vars() {
+            for &sym in syms {
+                self.unmark_readonly_sym(sym);
+            }
+        }
+        self.mark_placeholder_params_readonly(params);
+    }
+
     /// Mark a variable as readonly, recording *why*.
     pub(crate) fn mark_readonly_with(&mut self, name: &str, kind: ReadonlyKind) {
         self.mark_readonly_sym_with(readonly_name_sym(name), kind);
