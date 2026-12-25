@@ -41,7 +41,7 @@ impl Interpreter {
         // keeps it only in the by-name constraint record. Its latch is a bit
         // test; a set bit sends the push the general way.
         if crate::runtime::runtime_var_meta::env_type_constraint_seen_for(target)
-            || crate::runtime::shared_store::atomic_lane_entries_exist()
+            || crate::local_read_names::any() && target.with_str(crate::local_read_names::possible)
             || target.as_str().as_bytes().get(1) == Some(&b'*') && self.threads.shared_vars_active
         {
             return false;

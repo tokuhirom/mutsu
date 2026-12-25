@@ -210,7 +210,6 @@ impl Interpreter {
         let ty = ty.package_symbol()?;
         if !plain
             || ty.as_str().contains('[')
-            || crate::runtime::find_method_intercept::any_user_find_method()
             || self.native_lever_a_user_override_sym(&v, crate::sym!("isa"))
         {
             return None;

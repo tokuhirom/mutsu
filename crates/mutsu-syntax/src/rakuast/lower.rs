@@ -744,7 +744,8 @@ pub(super) fn lower_stmt_kept(names: &NameScope, node: &RakuAstNode) -> Result<S
                 },
                 // A bare `die` / `fail` throws `$!` again, as the parser has it.
                 "die" | "fail" if args.is_empty() => {
-                    let error = crate::ast::spelled::implicit_error();
+                    let default = if name == "die" { "Died" } else { "Failed" };
+                    let error = crate::ast::spelled::implicit_error(default);
                     Ok(if name == "die" {
                         Stmt::Die(error)
                     } else {
@@ -3450,8 +3451,9 @@ fn lower_named_call(names: &NameScope, node: &RakuAstNode) -> Result<Expr, Parse
         }
         crate::parser::stamp_call_site_markers(&name, line, &mut args);
     }
+    let user_call = super::declared_routines::is_user_call(node);
     let name = crate::symbol::Symbol::intern(&name);
-    if super::declared_routines::is_user_call(node) {
+    if user_call {
         Ok(Expr::UserRoutineCall {
             name,
             args,

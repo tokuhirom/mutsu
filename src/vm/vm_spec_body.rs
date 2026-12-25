@@ -648,9 +648,10 @@ impl SpecBody {
                     Some(OpCode::SetLocal(idx))
                         if matches!(cc.local_attr_key(*idx as usize), Some((_, true, '$')))
                             && cc.local_sym(*idx as usize).is_some()
-                            && body.locals.get(*idx as usize).is_some_and(|name| {
-                                !crate::runtime::atomic_names::atomic_name_possible(name)
-                            })
+                            && body
+                                .locals
+                                .get(*idx as usize)
+                                .is_some_and(|name| !crate::local_read_names::possible(name))
                             && !stored.contains(idx)
                             && stored.len() < MAX_SPEC_STORES =>
                     {

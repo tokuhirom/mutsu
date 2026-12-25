@@ -427,7 +427,6 @@ impl Interpreter {
                 // `.elems` of a built-in Hash, or of an Array with no lazy
                 // tail.
                 if name == crate::sym!("elems")
-                    && !crate::runtime::find_method_intercept::any_user_find_method()
                     && let Some(n) = self.builtin_aggregate_len(target, name)
                 {
                     stack.set_top(Value::int(n))?;
@@ -643,10 +642,10 @@ impl Interpreter {
             }
             // A type with a user `^find_method` answers `.Bool` itself.
             SOp::Truthy => {
-                if crate::runtime::find_method_intercept::any_user_find_method() {
+                let v = stack.peek(0)?;
+                if self.types.find_method_for(v) {
                     return None;
                 }
-                let v = stack.peek(0)?;
                 // A built-in Hash or Array is true when it holds anything.
                 let t = match self.builtin_aggregate_len(v, crate::sym!("Bool")) {
                     Some(n) => n > 0,

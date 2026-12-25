@@ -547,7 +547,7 @@ impl Interpreter {
     fn str_coerce_row_lane(&mut self, val: &Value) -> Option<Result<Value, RuntimeError>> {
         use crate::builtins::method_table;
         let receiver = method_table::Receiver::of(val)?;
-        if crate::runtime::find_method_intercept::any_user_find_method()
+        if self.types.find_method_for(val)
             || self.types.wrap_chains_may_reach(val)
             || self.dispatch.native_base_bypass.is_some()
         {

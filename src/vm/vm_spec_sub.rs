@@ -40,7 +40,7 @@ pub(super) struct SubEntry {
     /// The code is a closure's (`vm_spec_closure`).
     closure: bool,
     pub(super) cell: SpecCell,
-    pub(super) atomic_names: crate::runtime::atomic_names::AtomicNameMask,
+    pub(super) atomic_names: crate::local_read_names::NameMask,
 }
 
 impl SubSpec {
@@ -366,9 +366,9 @@ impl Interpreter {
     #[inline]
     pub(super) fn spec_process_gates_ok(
         &self,
-        atomic_names: &crate::runtime::atomic_names::AtomicNameMask,
+        atomic_names: &crate::local_read_names::NameMask,
     ) -> bool {
-        super::vm_jit::USER_INFIX_DECLS.load(Relaxed) == 0
+        !super::vm_jit::user_infix_declared()
             && !self.dispatch.compiled_bodies_miss_a_wrap()
             && !self.types.core_scalar_name_subset
             && self.slot_frame_entry_ok(atomic_names)

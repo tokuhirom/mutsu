@@ -320,3 +320,23 @@ pub fn sequence_expr(input: &str) -> PResult<'_, Expr> {
     rest = attach_trailing_adverbs(rest, &mut left)?;
     Ok((rest, left))
 }
+
+/// The list infix at the top of `expr`, read from `input`; `None` for one in
+/// parentheses, which only the text tells apart.
+// Cost: O(1) for any other expression; O(n), n = length of its left side.
+pub(in crate::parser) fn top_list_infix(input: &str, expr: &Expr) -> Option<String> {
+    if !matches!(
+        expr.peel_spelled(),
+        Expr::MetaOp { .. } | Expr::InfixFunc { .. }
+    ) {
+        return None;
+    }
+    let (rest, _) = comparison_expr_mode(input, ExprMode::ListopArg).ok()?;
+    let (rest, _) = ws(rest).ok()?;
+    if let Some((name, _)) = parse_custom_infix_word(rest)
+        && name == "minmax"
+    {
+        return Some(name);
+    }
+    parse_meta_op(rest).map(|(meta, op, _)| format!("{meta}{op}"))
+}

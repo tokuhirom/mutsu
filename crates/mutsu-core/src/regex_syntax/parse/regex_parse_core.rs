@@ -338,14 +338,15 @@ fn quantifier_count_error(count: &str) -> Option<RuntimeError> {
 /// Try to consume a trailing quantifier (`*`, `+`, `?`, `**N..M`, `**{code}`,
 /// plus a frugal `?` or committing `:` modifier) from `chars`, the same shapes
 /// the main atom loop accepts after an ordinary atom. The answer holds the
-/// quantifier, whether it is frugal and whether it commits. Returns `None` (leaving `chars`
+/// quantifier, whether it is frugal, and whether it was told to commit (`:`,
+/// `Some(true)`) or to backtrack (`!`, `Some(false)`). Returns `None` (leaving `chars`
 /// unconsumed) when no quantifier follows. Used by the
 /// `NON_DECLARATIVE_INTERP_MARK` span closer to let a quantifier bind to an
 /// entire interpolated `$var` span instead of only its last spliced char —
 /// see `todo/tickets/quantified-scalar-regex-interpolation-broken.md`.
 fn try_consume_quantifier(
     chars: &mut std::iter::Peekable<std::str::Chars>,
-) -> Option<(RegexQuant, bool, bool)> {
+) -> Option<(RegexQuant, bool, Option<bool>)> {
     let mut lookahead = chars.clone();
     while lookahead.peek().is_some_and(|ch| ch.is_whitespace()) {
         lookahead.next();
@@ -358,7 +359,7 @@ fn try_consume_quantifier(
     }
     *chars = lookahead;
     let mut starstar_frugal = false;
-    let mut ratchet = false;
+    let mut commits = None;
     let quant = match chars.next().unwrap() {
         '*' => {
             if chars.peek() == Some(&'*') {
@@ -371,7 +372,7 @@ fn try_consume_quantifier(
                 let mut ahead = chars.clone();
                 if ahead.next() == Some(':') {
                     chars.next();
-                    ratchet = !matches!(ahead.peek(), Some('?' | '!'));
+                    commits = (!matches!(ahead.peek(), Some('?' | '!'))).then_some(true);
                 }
                 starstar_frugal = match chars.peek() {
                     Some(&'?') => {
@@ -380,6 +381,7 @@ fn try_consume_quantifier(
                     }
                     Some(&'!') => {
                         chars.next();
+                        commits = Some(false);
                         false
                     }
                     _ => false,
@@ -424,10 +426,10 @@ fn try_consume_quantifier(
         ahead.next();
         if ahead.peek().is_none_or(|ch| ch.is_whitespace()) {
             chars.next();
-            ratchet = true;
+            commits = Some(true);
         }
     }
-    Some((quant, frugal, ratchet))
+    Some((quant, frugal, commits))
 }
 
 /// The quantifier an aliased atom carries: its own, or — for the whole-span
@@ -1164,10 +1166,12 @@ impl RegexParser<'_> {
             }
             // A code block (`{ ... }`, `<?{ ... }>`) is main-slang code: a bracket or
             // quote in it (`<?{ $<open> eq '[' }>`, EEL's `eel-group`) is not regex
-            // structure. Copied through to its matching brace, quote-aware.
+            // structure. Copied through to its matching brace, past quotes
+            // (`q["]`) and nested regexes.
             if ch == '{' && !in_char_class {
                 body.push(ch);
-                crate::regex_syntax::code_block_scan::copy_regex_code_block(chars, &mut body);
+                body.push_str(&read_code_block_body(chars));
+                body.push('}');
                 continue;
             }
             // `)>` is the capture-end token wherever it appears, never a group
@@ -1500,7 +1504,7 @@ impl RegexParser<'_> {
                         let mut token = span_tokens.pop().unwrap();
                         token.quant = quant;
                         token.frugal = frugal;
-                        token.ratchet |= commits;
+                        token.ratchet = commits.unwrap_or(token.ratchet);
                         token.separator = separator;
                         tokens.push(token);
                     } else if !span_tokens.is_empty() {
@@ -1518,7 +1522,7 @@ impl RegexParser<'_> {
                             hash_capture: None,
                             secondary_named_capture: None,
                             force_list_capture: false,
-                            ratchet: ratchet || commits,
+                            ratchet: commits.unwrap_or(ratchet),
                             frugal,
                             separator,
                             from_runtime_interpolation: true,
@@ -2161,6 +2165,16 @@ impl RegexParser<'_> {
                         }
                         continue 'atoms;
                     }
+                    if mode == RegexParseMode::Validate && remaining.starts_with(':') {
+                        let control = match remaining.starts_with("::") {
+                            true => ":::",
+                            false => "::",
+                        };
+                        PENDING_REGEX_ERROR.with(|e| {
+                            *e.borrow_mut() = Some(make_backtrack_control_nyi_error(control))
+                        });
+                        return None;
+                    }
                     // Standalone backtrack control `:` — "commit to the atom just
                     // matched, never backtrack into it" (`token key { <.plainfirst> :
                     // <-[\:\#]>* }`). It is not a modifier and not a `:my` decl: it
@@ -2207,69 +2221,43 @@ impl RegexParser<'_> {
                     // matched. Reproduce the validator's remaining `:` checks —
                     // solitary backtrack control and unrecognized modifiers.
                     if mode == RegexParseMode::Validate {
-                        if chars.peek() == Some(&'!') {
-                            chars.next();
-                            continue 'atoms;
-                        }
-                        // `:digits` with no following modifier name -> unrecognized.
-                        let mut digits = String::new();
-                        while chars.peek().is_some_and(|ch| ch.is_ascii_digit()) {
-                            digits.push(chars.next().unwrap());
-                        }
-                        if !digits.is_empty() {
-                            let mut name = String::new();
-                            while chars
-                                .peek()
-                                .is_some_and(|ch| ch.is_alphanumeric() || *ch == '_' || *ch == '-')
-                            {
-                                name.push(chars.next().unwrap());
+                        let negated = chars.next_if_eq(&'!').is_some();
+                        let mut take_while = |wanted: fn(char) -> bool| {
+                            let mut taken = String::new();
+                            while let Some(ch) = chars.next_if(|ch| wanted(*ch)) {
+                                taken.push(ch);
                             }
-                            if name.is_empty() {
-                                PENDING_REGEX_ERROR.with(|e| {
-                                    *e.borrow_mut() =
-                                        Some(make_unrecognized_modifier_error(&digits));
-                                });
-                                return None;
-                            }
-                            continue 'atoms;
+                            taken
+                        };
+                        // `:2i`, `:!i`, `:i(1)`; a number needs a name after it.
+                        let digits = take_while(|ch| ch.is_ascii_digit());
+                        let name = take_while(|ch| ch.is_alphanumeric() || ch == '_');
+                        let unknown = if name.is_empty() {
+                            (!digits.is_empty()).then_some(digits)
+                        } else {
+                            (!is_known_regex_adverb(&name)).then_some(name.clone())
+                        };
+                        if let Some(modifier) = unknown {
+                            PENDING_REGEX_ERROR.with(|e| {
+                                *e.borrow_mut() = Some(make_unrecognized_modifier_error(&modifier));
+                            });
+                            return None;
                         }
-                        // `:name` — unknown adverb (e.g. `:iabc`), or `:name(...)`.
-                        let mut name = String::new();
-                        {
-                            let mut lookahead = chars.clone();
-                            while lookahead
-                                .peek()
-                                .is_some_and(|ch| ch.is_alphanumeric() || *ch == '_' || *ch == '-')
-                            {
-                                name.push(lookahead.next().unwrap());
-                            }
-                        }
-                        if !name.is_empty() {
-                            for _ in 0..name.chars().count() {
-                                chars.next();
-                            }
-                            if chars.peek() == Some(&'(') {
-                                // `:name(...)` optional argument — consume balanced parens.
-                                chars.next();
-                                let mut depth = 1u32;
-                                for ch in chars.by_ref() {
-                                    if ch == '(' {
-                                        depth += 1;
-                                    } else if ch == ')' {
-                                        depth -= 1;
-                                        if depth == 0 {
-                                            break;
-                                        }
-                                    }
+                        if !name.is_empty() && chars.next_if_eq(&'(').is_some() {
+                            // The argument, up to its closing parenthesis.
+                            let mut depth = 1u32;
+                            for ch in chars.by_ref() {
+                                match ch {
+                                    '(' => depth += 1,
+                                    ')' => depth -= 1,
+                                    _ => {}
                                 }
-                                continue 'atoms;
+                                if depth == 0 {
+                                    break;
+                                }
                             }
-                            if !is_known_regex_adverb(&name) {
-                                PENDING_REGEX_ERROR.with(|e| {
-                                    *e.borrow_mut() = Some(make_unrecognized_modifier_error(&name));
-                                });
-                                return None;
-                            }
+                        }
+                        if negated || !name.is_empty() {
                             continue 'atoms;
                         }
                     }
@@ -2300,7 +2288,7 @@ impl RegexParser<'_> {
                             if let Some(last) = tokens.last_mut() {
                                 last.quant = quant;
                                 last.frugal = frugal;
-                                last.ratchet |= commits;
+                                last.ratchet = commits.unwrap_or(last.ratchet);
                             }
                             continue 'atoms;
                         }
@@ -2355,6 +2343,10 @@ impl RegexParser<'_> {
                     ) {
                         if c == '*' && chars.peek() == Some(&'*') {
                             chars.next();
+                            // The greediness: `**!2`, `**:!2`, `** ? 2`.
+                            while chars.next_if_eq(&' ').is_some() {}
+                            chars.next_if_eq(&':');
+                            chars.next_if(|ch| matches!(ch, '?' | '!'));
                             while chars.peek().is_some_and(|ch| {
                                 ch.is_ascii_digit() || matches!(ch, '.' | '*' | '^' | '_' | ' ')
                             }) {
@@ -3759,10 +3751,11 @@ impl RegexParser<'_> {
                                         // <!:PropName> — zero-width negative Unicode property assertion
                                         let (name, inner_neg) =
                                             strip_inner_prop_negation(prop_name);
-                                        RegexAtom::UnicodePropAssert {
-                                            name: name.to_string(),
-                                            negated: !inner_neg,
-                                        }
+                                        self.property_expression_assertion(name, !inner_neg, mode)
+                                            .unwrap_or_else(|| RegexAtom::UnicodePropAssert {
+                                                name: name.to_string(),
+                                                negated: !inner_neg,
+                                            })
                                     } else if (trimmed.starts_with("?@")
                                         || trimmed.starts_with("!@"))
                                         && mode == RegexParseMode::Validate
@@ -4045,11 +4038,17 @@ impl RegexParser<'_> {
                                                 continue;
                                             }
                                         } else {
-                                            let (pname, pargs) = split_prop_args(prop_name);
-                                            RegexAtom::UnicodeProp {
-                                                name: pname.to_string(),
-                                                negated: true,
-                                                args: pargs.map(|s| s.to_string()),
+                                            if let Some(pattern) = self
+                                                .property_expression_pattern(prop_name, true, mode)
+                                            {
+                                                RegexAtom::Group(pattern)
+                                            } else {
+                                                let (pname, pargs) = split_prop_args(prop_name);
+                                                RegexAtom::UnicodeProp {
+                                                    name: pname.to_string(),
+                                                    negated: true,
+                                                    args: pargs.map(|s| s.to_string()),
+                                                }
                                             }
                                         }
                                     } else if let Some(prop_name) = trimmed.strip_prefix(':') {
@@ -4069,11 +4068,17 @@ impl RegexParser<'_> {
                                             }
                                         } else {
                                             // <:PropName> — single Unicode property assertion
-                                            let (pname, pargs) = split_prop_args(prop_name);
-                                            RegexAtom::UnicodeProp {
-                                                name: pname.to_string(),
-                                                negated: false,
-                                                args: pargs.map(|s| s.to_string()),
+                                            if let Some(pattern) = self
+                                                .property_expression_pattern(prop_name, false, mode)
+                                            {
+                                                RegexAtom::Group(pattern)
+                                            } else {
+                                                let (pname, pargs) = split_prop_args(prop_name);
+                                                RegexAtom::UnicodeProp {
+                                                    name: pname.to_string(),
+                                                    negated: false,
+                                                    args: pargs.map(|s| s.to_string()),
+                                                }
                                             }
                                         }
                                     } else if trimmed.starts_with('+') || trimmed.starts_with('-') {
@@ -4388,10 +4393,11 @@ impl RegexParser<'_> {
                                         // (the positive twin of `<!:PropName>` above).
                                         let (name, inner_neg) =
                                             strip_inner_prop_negation(prop_name);
-                                        RegexAtom::UnicodePropAssert {
-                                            name: name.to_string(),
-                                            negated: inner_neg,
-                                        }
+                                        self.property_expression_assertion(name, inner_neg, mode)
+                                            .unwrap_or_else(|| RegexAtom::UnicodePropAssert {
+                                                name: name.to_string(),
+                                                negated: inner_neg,
+                                            })
                                     } else if trimmed
                                         .strip_prefix('?')
                                         .map(|n| n.strip_prefix('.').unwrap_or(n))
@@ -4769,14 +4775,7 @@ impl RegexParser<'_> {
                         // If depth > 0, the group was never closed — parse error
                         if depth > 0 {
                             PENDING_REGEX_ERROR.with(|e| {
-                                *e.borrow_mut() = Some(RuntimeError::typed("X::Comp::Group", {
-                                    let mut attrs = ValueMap::default();
-                                    attrs.insert(
-                                        "message".to_string(),
-                                        Value::str("Unmatched ( in regex".to_string()),
-                                    );
-                                    attrs
-                                }));
+                                *e.borrow_mut() = Some(make_unclosed_group_error('(', ')'));
                             });
                             return None;
                         }
@@ -4920,8 +4919,14 @@ impl RegexParser<'_> {
                         // which is why `Code::Coverable` (and `Code::Coverage` /
                         // `Test::Coverage` through it) failed at the `while` FAR
                         // above the regex that actually broke (#7954).
-                        let (group_pattern, _depth) =
+                        let (group_pattern, depth) =
                             Self::scan_regex_group_body(&mut chars, '[', ']');
+                        if depth > 0 {
+                            PENDING_REGEX_ERROR.with(|e| {
+                                *e.borrow_mut() = Some(make_unclosed_group_error('[', ']'));
+                            });
+                            return None;
+                        }
                         // An empty non-capturing group `[]` is a null regex.
                         if group_pattern.trim().is_empty() {
                             PENDING_REGEX_ERROR
@@ -5203,6 +5208,7 @@ impl RegexParser<'_> {
             }
             let mut starstar_frugal = false;
             let mut starstar_ratchet = false;
+            let mut starstar_greedy = false;
             if let Some(q) = chars.peek().copied() {
                 quant = match q {
                     '*' => {
@@ -5232,6 +5238,7 @@ impl RegexParser<'_> {
                                 }
                                 Some(&'!') => {
                                     chars.next();
+                                    starstar_greedy = true;
                                     false
                                 }
                                 _ => false,
@@ -5323,15 +5330,16 @@ impl RegexParser<'_> {
             } else {
                 false
             };
-            // `*!`, `+!`, `?!`: explicit greedy marker, which also allows
+            // `*!`, `+!`, `?!`, `**!2`: explicit greedy marker, which also allows
             // backtracking into this quantifier even under `:ratchet`.
-            let explicit_greedy = !token_frugal
-                && !matches!(quant, RegexQuant::One)
-                && chars.peek() == Some(&'!')
-                && {
-                    chars.next();
-                    true
-                };
+            let explicit_greedy = starstar_greedy
+                || !token_frugal
+                    && !matches!(quant, RegexQuant::One)
+                    && chars.peek() == Some(&'!')
+                    && {
+                        chars.next();
+                        true
+                    };
             // Handle per-token backtracking control. `:` commits to this
             // token; `:!` allows backtracking and `:?` makes it frugal.
             // In Validate mode a `:` immediately followed by an identifier/digit
@@ -5655,7 +5663,7 @@ impl RegexParser<'_> {
                     hash_capture: None,
                     secondary_named_capture: None,
                     force_list_capture: false,
-                    ratchet: ratchet || outer_commits,
+                    ratchet: outer_commits.unwrap_or(ratchet),
                     frugal: outer_frugal,
                     separator,
                     from_runtime_interpolation: false,

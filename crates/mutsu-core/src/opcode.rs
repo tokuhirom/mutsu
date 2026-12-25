@@ -81,6 +81,8 @@ static REFLECTIVE_NAME_ACCESS_SEEN: AtomicBool = AtomicBool::new(false);
 /// local stores need the env write only when this latch is set or the chunk's
 /// own flag says it (or a closure/routine nested in it) holds the `EVAL`
 /// ([`CompiledCode::mirrors_all_params`], #14337, #15048).
+// Process flag: the reader names a variable of a caller at run time, so any frame that
+// calls anything may be the one it reads; the frame cannot tell beforehand.
 static NON_EVAL_REFLECTIVE_SEEN: AtomicBool = AtomicBool::new(false);
 
 /// Process-global latch: some compiled code reads the *immediate* caller's frame
@@ -92,12 +94,16 @@ static NON_EVAL_REFLECTIVE_SEEN: AtomicBool = AtomicBool::new(false);
 /// local store to write `env` (#14337, #15048).
 /// Deeper (`CALLER::CALLER::`) and cascading (`CALLERS::`) readers keep
 /// [`NON_EVAL_REFLECTIVE_SEEN`].
+// Process flag: as `NON_EVAL_REFLECTIVE_SEEN`: whoever this body calls, at any later
+// time, may be the reader.
 static CALLER_FRAME_READ_SEEN: AtomicBool = AtomicBool::new(false);
 
 /// Process-global latch: some compiled code calls `callframe` and names a
 /// `my` method (#21699). A TRIR frame keeps its lexicals in registers, so
 /// `callframe(N).my` cannot read them. While this is set every TRIR door
 /// declines and routines run as bytecode.
+// Process flag: `callframe(N)` counts frames at run time, so any live frame may be the
+// one whose lexicals it lists.
 static CALLFRAME_SEEN: AtomicBool = AtomicBool::new(false);
 
 /// See [`CALLFRAME_SEEN`].
@@ -1338,6 +1344,23 @@ pub enum CodeVarStore {
     Assign,
     Bind,
     Constant,
+}
+
+/// The parts of a list assignment to targets only the run time can size
+/// ([`OpCode::ListAssignStep`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+#[bincode(decode_context = "crate::precomp_codec::DecodeCtx")]
+pub enum ListAssignStep {
+    /// `[target, index] → [index, width]`: the subscript with its `*` and
+    /// Ranges settled for `target`, as a list, and how many elements it
+    /// selects.
+    Width { is_positional: bool },
+    /// `[list] → [list]`: the values, read before any target is written. A
+    /// lazy list stays as it is.
+    Snapshot,
+    /// `[list, width] → [rest, values]`: the values of a target of `width`
+    /// past the first `offset`, and what follows them.
+    Take { offset: u32 },
 }
 
 /// What [`OpCode::HeldCells`] makes of an Array.
@@ -3190,6 +3213,9 @@ pub enum OpCode {
     /// compiler emits as this op instead of a by-name call
     /// (`Interpreter::list_assign_rhs_value` is the one implementation).
     ListAssignRhs,
+    /// A step of a list assignment with a slice among its targets whose
+    /// width the source does not say (`(@a[@i], $b) = …`).
+    ListAssignStep(ListAssignStep),
     /// Mark a sunk `start` promise for Raku's deferred unhandled-exception
     /// diagnostic, then let the following `SinkPop` discard its value.
     MarkPromiseSink,
@@ -6047,10 +6073,13 @@ pub enum OpCode {
     /// `OUTER::` key) for a variable the scope declares further down, so that
     /// `{ OUTER::<$x> = 5 }; my $x` stores into the variable (#23567). A `$`
     /// variable holds the type object `type_idx` names.
+    /// `name_idx`: the variable's own name, published too when a sub of the
+    /// scope can use the variable before its declaration runs.
     /// `rebinds`: a `$OUTER::x := ...` may name it, as in `BoxOuterRef`.
     ShareLaterDecl {
         key_idx: u32,
         type_idx: u32,
+        name_idx: Option<u32>,
         rebinds: bool,
     },
 
@@ -9618,6 +9647,10 @@ pub struct CompiledCode {
     /// Memo of [`Self::declares_inner_routines`]: a function of the ops
     /// alone, asked on every method call (`call_compiled_method_fast`).
     pub declares_inner_routines_memo: std::sync::OnceLock<bool>,
+    /// Memo of the chunk's plain `my` declarations as (op position, slot), in
+    /// op order: what a loop entry releases once a `DESTROY` exists
+    /// (`vm_loop_body_release`).
+    pub plain_decl_ops_memo: std::sync::OnceLock<Box<[(u32, u32)]>>,
     /// Memo of [`Self::body_name_tokens`] (`vm_role_binding_observers`).
     pub body_name_tokens: std::sync::OnceLock<Option<Box<rustc_hash::FxHashSet<Symbol>>>>,
     /// Lazily-built enum-bare env keys (`enum_bare_key`) of
@@ -10689,6 +10722,7 @@ impl CompiledCode {
             capture_hidden_set: std::sync::OnceLock::new(),
             capture_probe_keys: std::sync::OnceLock::new(),
             declares_inner_routines_memo: std::sync::OnceLock::new(),
+            plain_decl_ops_memo: std::sync::OnceLock::new(),
             body_name_tokens: std::sync::OnceLock::new(),
             free_enum_bare_keys: std::sync::OnceLock::new(),
             smartmatch_rhs_names: std::sync::OnceLock::new(),
@@ -10761,7 +10795,7 @@ impl CompiledCode {
     ///
     /// Everything a *name* cannot decide — a `$CALLER::x :=` alias, an atomic
     /// variable, a shared cell, a sigilless alias table — is the dynamic half,
-    /// and is what [`crate::vm::vm_jit::local_read_unspoiled`] answers.
+    /// and is what [`crate::local_read_names::possible`] answers.
     ///
     /// Memoized per chunk for the same reason [`Self::local_attr_key`] is: this
     /// runs on the single most frequent opcode in the VM, and the byte tests

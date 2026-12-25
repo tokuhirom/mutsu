@@ -87,7 +87,7 @@ impl Interpreter {
         // `exec_call_method_mut_op_impl`.
         if arity == 0
             && !self.accessor_ref().get()
-            && !crate::runtime::find_method_intercept::any_user_find_method()
+            && !self.types.find_method_on(class_name)
             && let Some(val) = self.try_accessor_lane(name.sym)
         {
             crate::vm::vm_stats::record_dispatch_entry_outcome("callmethodmut", "accessor");

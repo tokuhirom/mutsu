@@ -45,8 +45,7 @@
 //! - the kernels' global switch on (`kernels_enabled`: JIT on, no profiler).
 //!
 //! A kernel that concatenates also requires, at every `~`, what the `~`
-//! operator's plain-operand path requires (no user `^find_method`, no user
-//! `infix:<~>` in scope), and a self-call requires its method never to have
+//! operator's plain-operand path requires (no user `infix:<~>` in scope), and a self-call requires its method never to have
 //! been wrapped. Each of those is what makes a built-in operator's or a
 //! callee's answer the one the frame would get.
 //!

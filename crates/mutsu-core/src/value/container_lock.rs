@@ -72,6 +72,9 @@ use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 /// Set once a thread that can run user VM code has been spawned; never
 /// cleared. A program that never spawns one skips every lock below.
+// Process flag: a container does not know which threads can reach it. A lane that
+// declines for this flag leaves the access to one that takes the container's
+// lock (ADR-0068), not to the general path.
 static MULTI_MUTATOR_THREADS: AtomicBool = AtomicBool::new(false);
 
 /// Record that a second VM mutator thread now exists. Called from the

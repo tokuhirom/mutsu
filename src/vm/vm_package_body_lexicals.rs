@@ -316,4 +316,27 @@ impl Interpreter {
         }
         result
     }
+
+    /// Make the local `slot` of a routine, which holds the scalar `sym` of the
+    /// body of the class `package` declared there, the entry of that scalar in
+    /// the package's store too. A method of the class reads the variable
+    /// through its capture and `++$x` through the store (#23708).
+    // Cost: O(1); one table write when the store has the name.
+    pub(super) fn share_package_lexical(&mut self, package: &str, sym: Symbol, slot: usize) {
+        let name = sym.as_str();
+        let Some(cell) = self.locals.get(slot).filter(|cell| cell.is_container_ref()) else {
+            return;
+        };
+        if name.starts_with(['@', '%', '&'])
+            || !self.lexicals.package_lexicals.read().contains_name(name)
+        {
+            return;
+        }
+        let cell = cell.clone();
+        self.lexicals.package_lexicals_write(|table| {
+            if let Some(entry) = table.get_value_mut(package, name) {
+                *entry = cell;
+            }
+        });
+    }
 }

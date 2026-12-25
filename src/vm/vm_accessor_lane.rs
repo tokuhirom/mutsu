@@ -182,7 +182,9 @@ impl Interpreter {
         let Some((layout_id, slot)) = resolved else {
             return;
         };
-        if !self.plain_method_lane_class_eligible(class_name) {
+        if !self.plain_method_lane_class_eligible(class_name)
+            || self.types.find_method_on(class_name)
+        {
             return;
         }
         if self

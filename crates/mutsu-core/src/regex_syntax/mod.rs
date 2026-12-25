@@ -10,7 +10,6 @@
 pub mod arg_purity;
 pub mod assertion_scan;
 pub mod build;
-pub mod code_block_scan;
 pub mod code_interp;
 pub mod derived;
 pub mod grapheme;

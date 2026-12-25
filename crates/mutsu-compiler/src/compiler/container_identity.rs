@@ -8,6 +8,7 @@
 //! decide it; the opcodes are in `vm/vm_comparison_container_ops.rs`.
 
 use super::*;
+use crate::ast::var_marks::TermMark;
 
 /// `CORE::<&uc>` spelled as the routine variable `&CORE::uc`.
 // Cost: O(l), l = the length of the name.
@@ -25,12 +26,40 @@ fn setting_routine(operand: &Expr) -> Option<Expr> {
     (stash == "CORE::" && !bare.is_empty()).then(|| Expr::CodeVar(format!("CORE::{bare}")))
 }
 
+/// The scalar that `operand` binds or assigns: `e` for `(my $e := X)`,
+/// `(my $e = X)`, `($e := X)` and `($e = X)`. Not the term `(my \\e := X)`,
+/// which has no container of its own: the value it is bound to is compared.
+// Cost: O(1).
+fn stored_scalar(operand: &Expr) -> Option<&str> {
+    let name = match operand.peel_parens() {
+        Expr::AssignExpr { name, .. } => name,
+        Expr::DoStmt(stmt) => match stmt.as_ref() {
+            Stmt::VarDecl { name, marks, .. } if marks.term == TermMark::No => name,
+            Stmt::BindGroup(group) => match &group[..] {
+                [Stmt::VarDecl { name, marks, .. }] if marks.term == TermMark::No => name,
+                _ => return None,
+            },
+            _ => return None,
+        },
+        _ => return None,
+    };
+    (!name.starts_with(['@', '%', '&', '\\'])).then_some(name)
+}
+
 impl Compiler {
     /// Push whether `left` and `right` are the same container or object, as
     /// a Bool.
     // Cost: O(1) at compile time per operand shape; the emitted opcode's cost
     // is stated on its dispatch arm.
     pub(super) fn compile_container_identity(&mut self, left: &Expr, right: &Expr) {
+        // `(my $e := @b[1]) =:= @b[1]`: store first, then ask about the variable,
+        // which knows its container; the value of the expression does not.
+        let stored = stored_scalar(left).map(|name| Expr::Var(name.to_string()));
+        if stored.is_some() {
+            self.compile_expr(left);
+            self.code.emit(OpCode::Pop);
+        }
+        let left = stored.as_ref().unwrap_or(left);
         // `CORE::<&uc>` is the routine `&CORE::uc` is.
         let (left_routine, right_routine) = (setting_routine(left), setting_routine(right));
         let left = left_routine.as_ref().unwrap_or(left);

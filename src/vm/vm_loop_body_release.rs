@@ -68,7 +68,8 @@ pub(super) fn loop_body_release_slots(
 
 /// The scan half of [`loop_body_release_slots`], out of line so the
 /// latch test is all a loop entry inlines.
-// Cost: O(b), b = the body's opcodes.
+// Cost: O(log d + k), d = plain declarations of the chunk, k = those of the
+// body; the chunk is scanned once.
 #[cold]
 #[inline(never)]
 fn collect_loop_body_release_slots(
@@ -76,18 +77,22 @@ fn collect_loop_body_release_slots(
     start: usize,
     end: usize,
 ) -> Option<Box<[u32]>> {
-    let ops = code.ops.get(start..end.min(code.ops.len()))?;
-    let slots: Vec<u32> = ops
-        .iter()
-        .filter_map(|op| match op {
-            OpCode::SetVarDynamic {
-                dynamic: false,
-                local_slot: Some(slot),
-                reset: DeclReset::Fresh | DeclReset::SeedIfUnbound | DeclReset::Shadow,
-                ..
-            } => Some(*slot),
-            _ => None,
-        })
-        .collect();
-    (!slots.is_empty()).then(|| slots.into_boxed_slice())
+    let decls = code.plain_decl_ops_memo.get_or_init(|| {
+        code.ops
+            .iter()
+            .enumerate()
+            .filter_map(|(ip, op)| match op {
+                OpCode::SetVarDynamic {
+                    dynamic: false,
+                    local_slot: Some(slot),
+                    reset: DeclReset::Fresh | DeclReset::SeedIfUnbound | DeclReset::Shadow,
+                    ..
+                } => Some((ip as u32, *slot)),
+                _ => None,
+            })
+            .collect()
+    });
+    let from = decls.partition_point(|&(ip, _)| (ip as usize) < start);
+    let to = decls.partition_point(|&(ip, _)| (ip as usize) < end);
+    (from < to).then(|| decls[from..to].iter().map(|&(_, slot)| slot).collect())
 }

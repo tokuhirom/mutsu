@@ -564,12 +564,11 @@ impl Interpreter {
         // Plain `Str`/`Int`/`Num` operands, the common `~`: no BOOT box to
         // hllize, no junction to thread, no `.Stringy`/`.Str` to dispatch
         // (`coerce_stringy_operand` answers all three unchanged) and no Blob,
-        // so only a user `infix:<~>` or a user `^find_method` could answer
+        // so only a user `infix:<~>` could answer
         // differently. Each step below declines such operands one probe at a
         // time (~800 Ir per `~`).
         if plain_concat_operand(&left)
             && plain_concat_operand(&right)
-            && !crate::runtime::find_method_intercept::any_user_find_method()
             && !self.user_infix_override("infix:<~>")
         {
             return Ok(crate::builtins::str_prim::concat(left, &right));
