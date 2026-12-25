@@ -211,4 +211,9 @@ pub struct DocComment {
     /// their parameters, apart by the routine's own `.line`.
     #[serde(default)]
     pub line: usize,
+    /// For a type, how many types of its name the unit declares before it,
+    /// and for an attribute that of its class (`None` when unknown): the types
+    /// of sibling scopes share a name, and `.WHY` tells them apart by it.
+    #[serde(default)]
+    pub nth: Option<usize>,
 }

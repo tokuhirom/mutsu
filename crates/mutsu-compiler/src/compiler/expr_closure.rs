@@ -533,6 +533,7 @@ impl Compiler {
     /// the stack.  Evaluate the source location once, store its location in a
     /// raw call temporary, perform the assignment through that location, then
     /// bind the outer element to the temporary.
+    // ast-walkers: allow -- code generation: emits ops while it descends, it asks no question
     fn compile_nested_index_bind_source(
         &mut self,
         target: &Expr,
@@ -743,6 +744,7 @@ impl Compiler {
         rebuilt
     }
 
+    // ast-walkers: allow -- code generation: emits ops while it descends, it asks no question
     pub(super) fn compile_expr_index_assign(
         &mut self,
         target: &Expr,

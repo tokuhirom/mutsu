@@ -2561,14 +2561,17 @@ impl Interpreter {
                         // constructor: `Mu.new` builds a defined, attribute-less
                         // instance of it, as it does for `Any` (rakudo:
                         // `Cool.new.defined` is True, `.raku` is `Cool.new`).
-                        // `UInt` is a subset, not a class: it cannot be
-                        // instantiated (rakudo: "Cannot instantiate a subtype").
+                        // A subset, `UInt` among them, cannot be instantiated.
                         // Rakudo also refuses `Code` and its subclasses
                         // (`Sub`, `Block`, `Method`, `Regex`, ...), `Junction`
                         // and `Failure`: they have no useful empty instance.
+                        if resolved == "UInt" || self.types.is_subset_type_name(&resolved) {
+                            return Err(RuntimeError::new(format!(
+                                "You cannot create an instance of this type ({resolved})"
+                            )));
+                        }
                         let mro = crate::builtin_types::catalog::builtin_type_mro_syms(&resolved);
-                        let refused = resolved == "UInt"
-                            || resolved == "Junction"
+                        let refused = resolved == "Junction"
                             || resolved == "Failure"
                             || mro.as_ref().is_some_and(|m| m.iter().any(|c| *c == crate::sym!("Code")));
                         if !refused

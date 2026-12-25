@@ -78,6 +78,22 @@ fn has_no_identity(op: &str) -> bool {
 }
 
 impl Interpreter {
+    /// `left ∘ right`, which takes Callables alone: the core candidate of the
+    /// operator behind its opcode, its metaoperators and `[∘]`.
+    // Cost: O(p + r), as `compose_callables`.
+    pub(crate) fn compose_operands(
+        &mut self,
+        left: Value,
+        right: Value,
+    ) -> Result<Value, RuntimeError> {
+        if self.type_matches_value("Callable", &left) && self.type_matches_value("Callable", &right)
+        {
+            Ok(self.compose_callables(left, right))
+        } else {
+            Err(routine_no_match("infix:<o>", &[left, right]))
+        }
+    }
+
     /// The answer of the core infix routine `op` for an operand count or an
     /// operand shape its binary body does not cover, or `None` when the caller
     /// goes on. 

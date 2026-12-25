@@ -129,15 +129,21 @@ impl Interpreter {
 
 
 
-    /// `Promise::Vow.__mutsu_run_start(&block)`: run a scheduler-cued `start`
+    /// `__mutsu_run_start($promise, &block)`: run a scheduler-cued `start`
     /// body on the current thread and resolve the vowed promise with its
     /// outcome (Rakudo's `$vow.keep(code())` / `:catch` pair).
     // Cost: O(1) plus the block's own cost.
     pub(in crate::runtime) fn run_cued_start_body(
         &mut self,
-        promise: &SharedPromise,
-        block: Value,
+        args: &[Value],
     ) -> Result<Value, RuntimeError> {
+        let [promise, block] = args else {
+            return Err(RuntimeError::new("__mutsu_run_start takes a promise and a block"));
+        };
+        let ValueView::Promise(promise) = promise.view() else {
+            return Err(RuntimeError::new("__mutsu_run_start takes a promise and a block"));
+        };
+        let block = block.clone();
         promise.set_thread_id(crate::runtime::current_mutsu_thread_id());
         // The body's failure breaks `promise`, so no `CATCH` around the cue
         // site may run for it (ADR-0072): keep it behind a catch marker.
@@ -154,7 +160,7 @@ impl Interpreter {
                 (false, error_val)
             }
         };
-        let _ = self.resolve_promise_dispatching(promise, kept, value, None)?;
+        let _ = self.resolve_promise_dispatching(&promise, kept, value, None)?;
         Ok(Value::NIL)
     }
 
@@ -193,7 +199,7 @@ impl Interpreter {
         let promise = dispatch.promise().clone();
         let id = crate::value::promise_wake::register_user_dispatch(dispatch);
         let dispatcher =
-            vow_method_thunk(&promise, "__mutsu_run_dispatch", Value::int(id as i64));
+            routine_thunk(RUN_DISPATCH, Value::promise(promise), Value::int(id as i64));
         // The dispatcher only runs native subscribers and never throws; the
         // `:catch` is there because Rakudo passes one (a scheduler may branch
         // on it, as `Test::Scheduler` does).
@@ -266,11 +272,36 @@ pub(in crate::runtime) fn strip_start_block_topics(block: Value) -> Value {
     Value::sub_value(crate::gc::Gc::new(new_data))
 }
 
+/// The routine a scheduler-cued `start` block calls ([`promise_start_thunk`]).
+const RUN_START: &str = "__mutsu_run_start";
+/// The routine a scheduler-cued dispatcher calls
+/// ([`Interpreter::cue_user_dispatch`]).
+const RUN_DISPATCH: &str = "__mutsu_run_dispatch";
+
 /// The block a user scheduler is cued with for `start`: its body is
-/// `$vow.__mutsu_run_start(&block)`, which runs `block` and keeps or
+/// `__mutsu_run_start($promise, &block)`, which runs `block` and keeps or
 /// breaks the promise with its outcome.
 fn promise_start_thunk(promise: &SharedPromise, block: Value) -> Value {
-    vow_method_thunk(promise, "__mutsu_run_start", block)
+    routine_thunk(RUN_START, Value::promise(promise.clone()), block)
+}
+
+/// A zero-arg block whose body is `routine($first, $second)`, a call of a
+/// native routine.
+fn routine_thunk(routine: &'static str, first: Value, second: Value) -> Value {
+    // As in `vow_method_thunk`: the arguments ride in the captured env, so
+    // every thunk of one routine shares a single compiled body.
+    let mut env = Env::new();
+    env.insert(THUNK_VOW_VAR.to_string(), first);
+    env.insert(THUNK_ARG_VAR.to_string(), second);
+    let body = vec![crate::ast::Stmt::Expr(crate::ast::Expr::Call {
+        name: Symbol::intern(routine),
+        args: vec![
+            crate::ast::Expr::Var(THUNK_VOW_VAR.to_string()),
+            crate::ast::Expr::Var(THUNK_ARG_VAR.to_string()),
+        ],
+        listop: false,
+    })];
+    synthesized_thunk(&format!("thunk:routine:{routine}"), body, env)
 }
 
 /// A zero-arg block whose body is `$vow.<method>(arg)`, `$vow` being a
@@ -294,12 +325,12 @@ pub(super) fn vow_method_thunk(promise: &SharedPromise, method: &str, arg: Value
     synthesized_thunk(&format!("thunk:vow:{method}"), body, env)
 }
 
-/// `Promise::Vow.__mutsu_run_dispatch($id)`: the body of the block
+/// `__mutsu_run_dispatch($promise, $id)`: the body of the block
 /// [`crate::runtime::Interpreter::cue_user_dispatch`] cued — run the registered dispatch here.
 // Cost: O(s), s = subscribers (each wake also waits for its awaiter's
 // next blocking point, ADR-0105 D3).
-pub(in crate::runtime) fn run_cued_dispatch(id: &Value) -> Value {
-    if let Some(id) = id.as_int()
+pub(in crate::runtime) fn run_cued_dispatch(args: &[Value]) -> Value {
+    if let Some(id) = args.get(1).and_then(Value::as_int)
         && let Some(dispatch) = crate::value::promise_wake::take_user_dispatch(id as u64)
     {
         dispatch.run();

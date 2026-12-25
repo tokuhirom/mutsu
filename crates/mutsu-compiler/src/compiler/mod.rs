@@ -1695,6 +1695,10 @@ pub struct Compiler {
     /// One-shot: the next `push_dynamic_scope_lexical` enters a scope that
     /// does not own its declarations (see [`Self::decl_scope_depth`]).
     pub next_scope_decl_transparent: bool,
+    /// One-shot, read with [`Self::next_scope_decl_transparent`]: that scope
+    /// is a source block all the same, which `OUTER::` counts (the last
+    /// `{ ... }` of a block or an `EVAL`).
+    pub next_scope_is_source_block: bool,
     /// True while compiling the body of a real (non statement-modifier) loop:
     /// each iteration is a fresh block entry, so a bare expression-position
     /// `my @a` / `my %h` there must not reuse the previous iteration's
@@ -2676,6 +2680,7 @@ impl Compiler {
             decl_scope_depth: 0,
             in_real_loop_body: false,
             next_scope_decl_transparent: false,
+            next_scope_is_source_block: false,
             promoted_expr_decl_names: HashSet::new(),
             decl_initializer_aggregates: Vec::new(),
             call_arg_decl_slots: HashSet::new(),
@@ -4183,6 +4188,12 @@ impl Compiler {
         } else {
             self.alloc_local(name)
         };
+        if is_ancestor_shadow
+            && let Some(outer) = prev
+            && outer != u32::MAX
+        {
+            self.code.shadowed_slots.push((slot, outer));
+        }
         // A slot reached by a second declaring scope is one two independent
         // bindings take turns owning. Record it so ADR-0024's block-scope
         // capture declines to box it — see `CompiledCode::multi_scope_slots`.
@@ -4296,6 +4307,13 @@ impl Compiler {
     /// Emit a read of `bare` from the scope `depth` levels out (`$OUTER::x`,
     /// `OUTER::<$x>`, and their `OUTER::OUTER::` chains).
     fn emit_outer_var_access(&mut self, bare: String, depth: usize) {
+        let depth = self.written_outer_depth(&bare, depth);
+        self.emit_outer_scope_read(bare, depth);
+    }
+
+    /// Emit a read of `bare` from the scope `depth` out in the compiler's
+    /// scope chain.
+    fn emit_outer_scope_read(&mut self, bare: String, depth: usize) {
         if self.outer_is_setting(depth) {
             // The unit mainline's `OUTER::` is outside the unit: none of the
             // program's lexicals is there, and rakudo answers Nil (#17898).
@@ -4367,7 +4385,7 @@ impl Compiler {
         }
         // From a nested scope it is the `OUTER::` that many scopes out.
         if let Some(depth) = self.unit_scope_depth().filter(|depth| *depth > 0) {
-            self.emit_outer_var_access(bare, depth);
+            self.emit_outer_scope_read(bare, depth);
             return;
         }
         let res = lex_scope::resolve_unit(
@@ -5868,6 +5886,7 @@ impl Compiler {
     /// value with no container of its own — see
     /// [`crate::opcode::ForLoopSpec::source_items_are_bare`]. Conservative: it
     /// answers `true` only for shapes that can never produce a container.
+    // ast-walkers: allow -- follows the operand that makes the value; an unknown shape answers no
     pub fn for_iterable_yields_bare_items(iterable: &Expr) -> bool {
         match iterable {
             Expr::Grouped(inner) => Self::for_iterable_yields_bare_items(inner),
@@ -5985,6 +6004,7 @@ impl Compiler {
     /// collection shape — a list literal, a `Range`, `.Seq`/`.List`/... —
     /// makes the STORED value itself bare, and those still go through
     /// [`Compiler::for_iterable_yields_bare_items`]'s other arms unchanged.
+    // ast-walkers: allow -- follows the operand that makes the value; an unknown shape answers no
     fn value_expr_denotes_bare_receiver(expr: &Expr) -> bool {
         match expr {
             Expr::Literal(_) => false,
@@ -5993,6 +6013,7 @@ impl Compiler {
         }
     }
 
+    // ast-walkers: allow -- follows the operand that makes the value; an unknown shape answers no
     pub fn receiver_provably_yields_bare_items(&self, iterable: &Expr) -> bool {
         match iterable {
             Expr::Grouped(inner) => self.receiver_provably_yields_bare_items(inner),
@@ -6008,6 +6029,7 @@ impl Compiler {
 
     /// A parenthesised list literal or `Range`, i.e. a receiver that is an
     /// expression rather than a variable.
+    // ast-walkers: allow -- a spine: looks through grouping for a list literal
     fn is_literal_list_receiver(e: &Expr) -> bool {
         match e {
             Expr::Grouped(inner) => Self::is_literal_list_receiver(inner),
@@ -6049,6 +6071,7 @@ impl Compiler {
     /// [`Compiler::for_iterable_yields_bare_items`]. Conservative: an
     /// unrecognised shape answers `false`, which only leaves today's writable
     /// topic in place instead of inventing a throw raku does not have.
+    // ast-walkers: allow -- follows the operand that makes the value; an unknown shape answers no
     fn list_literal_item_is_bare(item: &Expr) -> bool {
         match item {
             Expr::Grouped(inner) => Self::list_literal_item_is_bare(inner),
@@ -6098,6 +6121,7 @@ impl Compiler {
     /// shape only leaves today's behaviour in place instead of inventing a
     /// throw raku does not have.
     // Cost: O(d), d = nesting of parentheses and prefix operators.
+    // ast-walkers: allow -- follows the operand that makes the value; an unknown shape answers no
     pub fn expr_yields_container_less_value(expr: &Expr) -> bool {
         use crate::token_kind::TokenKind;
         const ANSWERS_A_VALUE: &[&str] = &[
@@ -6143,6 +6167,7 @@ impl Compiler {
         }
     }
 
+    // ast-walkers: allow -- a spine: follows the iterable down to the variable it reads
     fn for_iterable_source_name(iterable: &Expr) -> Option<String> {
         match iterable {
             Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_) => iterable.container_var_key(),
@@ -6866,7 +6891,9 @@ impl Compiler {
                             self.emit_unit_tail_result();
                             continue;
                         }
-                        Stmt::ClassDecl { .. } | Stmt::RoleDecl { .. } => {
+                        Stmt::ClassDecl { .. }
+                        | Stmt::RoleDecl { .. }
+                        | Stmt::SubsetDecl { .. } => {
                             self.compile_type_decl_value(stmt);
                             self.emit_unit_tail_result();
                             continue;
@@ -6956,32 +6983,9 @@ impl Compiler {
     /// which a slang's `statement` action merges into the scope: rakudo binds
     /// it before the block runs, so its `ENTER` phaser can call it (ADR-21813
     /// §2.3). Declaring it first runs nothing.
+    // Cost: O(1).
     pub fn is_enter_hoistable_decl(stmt: &Stmt) -> bool {
-        match stmt {
-            Stmt::VarDecl {
-                has_initializer: false,
-                is_state: false,
-                is_our: false,
-                constant: None,
-                bind: None,
-                where_constraint: None,
-                custom_traits,
-                ..
-            } => custom_traits.is_empty(),
-            Stmt::VarDecl {
-                constant: Some(crate::ast::ConstantSigil::Code),
-                expr: Expr::Literal(_) | Expr::Host(_),
-                type_constraint: None,
-                is_state: false,
-                is_our: false,
-                is_export: false,
-                bind: None,
-                where_constraint: None,
-                custom_traits,
-                ..
-            } => custom_traits.is_empty(),
-            _ => false,
-        }
+        crate::ast::prefix_phaser_decls::is_enter_hoistable_decl(stmt)
     }
 
     pub(super) fn compile_phaser_block_scope(&mut self, stmts: &[Stmt], mode: PhaserBlockResult) {
@@ -7253,6 +7257,7 @@ impl Compiler {
                 self.emit_nil_value();
             }
         }
+        self.record_block_scope_protected_slots(idx);
         self.code.patch_block_body_end(idx);
         self.code.patch_block_keep_start(idx);
         {

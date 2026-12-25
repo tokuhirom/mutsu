@@ -62,7 +62,8 @@ fn int(
 fn type_object_zero(name: &str) -> Option<Value> {
     Some(match name {
         "Int" | "IntStr" => Value::int(0),
-        "Rat" | "FatRat" | "RatStr" => Value::rat_raw(0, 1),
+        "Rat" | "RatStr" => Value::rat_raw(0, 1),
+        "FatRat" => Value::fat_rat_raw(0, 1),
         "Num" | "NumStr" | "Complex" | "ComplexStr" => Value::num(0.0),
         _ => return None,
     })

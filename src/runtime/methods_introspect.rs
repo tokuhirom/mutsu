@@ -830,11 +830,14 @@ impl Interpreter {
                 .insert(sub_data.id, pod.clone());
             return Ok(pod);
         }
+        // The types of sibling blocks share a name and a comment key.
+        let lexical_doc = self.lexical_type_doc(target);
         if let ValueView::Instance {
             class_name,
             attributes,
             ..
         } = target.view()
+            && matches!(lexical_doc, LineDoc::Unknown)
             && crate::value::attribute_class::is_attribute_class(class_name)
         {
             let am = attributes.as_map();
@@ -859,6 +862,11 @@ impl Interpreter {
                 .and_then(|m| m.get("__set_why__"))
         {
             return Ok(why.clone());
+        }
+        match lexical_doc {
+            LineDoc::Documented(at) => return Ok(self.listed_doc_why(at, target)),
+            LineDoc::Undocumented => return Ok(Value::NIL),
+            LineDoc::Unknown => {}
         }
         // Return declarator doc comment attached to this type/package/sub
         let mut keys: Vec<String> = match target.view() {
@@ -1167,7 +1175,7 @@ impl Interpreter {
                 continue;
             }
             if let Some(cached) = self.declarator_docs.why_cache.get(&key) {
-                return Ok(cached.clone());
+                return Ok(declarator_docs::documenting(cached.clone(), target));
             }
             if let Some(doc) = self.declarator_docs.doc_comments.get(&key) {
                 let pod = make_pod_declarator(&doc.doc, target.clone());
@@ -1212,9 +1220,9 @@ impl Interpreter {
     /// same object however often it is asked for.
     // Cost: O(|doc|).
     fn listed_doc_why(&mut self, at: usize, target: &Value) -> Value {
-        let cache_key = format!("\u{0}{at}");
+        let cache_key = declarator_docs::listed_key(at);
         if let Some(cached) = self.declarator_docs.why_cache.get(&cache_key) {
-            return cached.clone();
+            return declarator_docs::documenting(cached.clone(), target);
         }
         let pod = make_pod_declarator(&self.declarator_docs.doc_comment_list[at].doc, target.clone());
         self.declarator_docs.why_cache.insert(cache_key, pod.clone());
@@ -1452,7 +1460,10 @@ pub(crate) fn make_pod_declarator(doc: &crate::decl_doc::DeclDoc, wherefore: Val
         (Some(l), None) => l,
         (None, _) => doc.contents(),
     };
-    attrs.insert("contents".to_string(), Value::str(contents));
+    attrs.insert(
+        "contents".to_string(),
+        Value::real_array(vec![Value::str(contents)]),
+    );
     Value::make_instance(crate::sym!("Pod::Block::Declarator"), attrs)
 }
 

@@ -211,15 +211,13 @@ fn lower_with(node: Conditional) -> Result<Stmt, ParseFailure> {
     let is_without = node.kind == ConditionalKind::Without;
     let tmp_name = crate::with_desugar::next_tmp_name();
     let tmp_var = Expr::Var(tmp_name.clone());
-    let ((name, def), body) = topic_parts(node.then);
-    let with_body = with_then_branch(&node.condition, &tmp_var, &name, &def, body)?;
+    let with_body = value_branch(&node.condition, &tmp_var, node.then)?;
     let cond = crate::with_desugar::defined_condition(is_without, &tmp_name, node.condition);
     let else_branch = if !node.clauses.is_empty() {
         let (clauses, else_clause) = lower_chain(node.clauses, node.else_block)?;
         vec![lower_if_chain(clauses, else_clause)?]
     } else if let Some(block) = node.else_block {
-        let ((name, def), body) = topic_parts(block);
-        with_then_branch(&tmp_var, &tmp_var, &name, &def, body)?
+        value_branch(&tmp_var, &tmp_var, block)?
     } else {
         Vec::new()
     };
@@ -267,8 +265,7 @@ fn lower_chain(
             ClauseKind::Orwith => {
                 let tmp = crate::with_desugar::next_tmp_name();
                 let tmp_var = Expr::Var(tmp.clone());
-                let ((name, def), body) = topic_parts(clause.then);
-                let then_branch = with_then_branch(&clause.condition, &tmp_var, &name, &def, body)?;
+                let then_branch = value_branch(&clause.condition, &tmp_var, clause.then)?;
                 last_orwith = Some(tmp_var);
                 lowered.push(IfChainClause {
                     cond: crate::with_desugar::defined_condition(false, &tmp, clause.condition),
@@ -282,23 +279,11 @@ fn lower_chain(
     let Some(block) = else_block else {
         return Ok((lowered, None));
     };
-    let (binding_params, mut body) = block_parts(block)?;
-    let binding_params = match last_orwith {
-        Some(topic) => {
-            // The `else` of an `orwith` topicalizes the last tested value
-            // through `given`, like the clause itself.
-            let mut defs = binding_params.unwrap_or_default();
-            let (name, def) = if defs.len() > 1 {
-                body = super::loop_bind::call_pointy(defs, body, Expr::Var("_".to_string()));
-                (None, None)
-            } else {
-                let def = defs.pop();
-                (def.as_ref().map(|def| def.name.clone()), def)
-            };
-            body = with_then_branch(&topic, &topic, &name, &def, body)?;
-            None
-        }
-        None => binding_params,
+    let (binding_params, body) = match last_orwith {
+        // The `else` of an `orwith` topicalizes the last tested value, like
+        // the clause itself.
+        Some(topic) => (None, value_branch(&topic, &topic, block)?),
+        None => block_parts(block)?,
     };
     Ok((
         lowered,
@@ -307,6 +292,23 @@ fn lower_chain(
             body,
         }),
     ))
+}
+
+/// The branch `block` of a `with`-family clause, which `source` was tested for
+/// and `tmp` holds. The value is its topic or parameter; `-> { ... }` takes
+/// nothing, and the topic stays as it was.
+// Cost: O(p), p = size of the parameters (the body is moved).
+fn value_branch(source: &Expr, tmp: &Expr, block: ParsedBlock) -> Result<Vec<Stmt>, ParseFailure> {
+    let takes_nothing = match &block.params {
+        BlockParams::List(defs) => defs.is_empty(),
+        BlockParams::Topic { name, def } => name.is_none() && def.is_none(),
+        BlockParams::None => false,
+    };
+    if takes_nothing {
+        return Ok(block.body);
+    }
+    let ((name, def), body) = topic_parts(block);
+    with_then_branch(source, tmp, &name, &def, body)
 }
 
 /// A block's parameter list (`None` for a plain block) and its body.
@@ -324,18 +326,24 @@ fn block_parts(block: ParsedBlock) -> Result<(Option<Vec<ParamDef>>, Vec<Stmt>),
 type TopicParam = (Option<String>, Option<ParamDef>);
 
 /// The topic parameter of a `with`-family block and its body: the
-/// parameter's name and declaration (both `None` for a plain block or
-/// `-> { }`). A block with several parameters (`-> $v, $w? { }`) runs as a
+/// parameter's name and declaration (both `None` for a plain block). A block with several parameters (`-> $v, $w? { }`) runs as a
 /// call of the pointy block on the topic, so its signature binds the tested
 /// value as rakudo's does.
 // Cost: O(p), p = size of the parameters (the body is moved).
 fn topic_parts(block: ParsedBlock) -> (TopicParam, Vec<Stmt>) {
+    // A slurpy parameter collects the tested value, which only the signature
+    // binder does.
+    let collects = |def: &ParamDef| def.slurpy || def.double_slurpy || def.onearg;
     match block.params {
         BlockParams::None => ((None, None), block.body),
+        BlockParams::Topic { def: Some(def), .. } if collects(&def) => (
+            (None, None),
+            super::loop_bind::call_pointy(vec![*def], block.body, Expr::Var("_".to_string())),
+        ),
         BlockParams::Topic { name, def } => ((name, def.map(|def| *def)), block.body),
         BlockParams::List(mut defs) => match defs.len() {
             0 => ((None, None), block.body),
-            1 => {
+            1 if !collects(&defs[0]) => {
                 let def = defs.pop();
                 ((def.as_ref().map(|def| def.name.clone()), def), block.body)
             }

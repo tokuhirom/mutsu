@@ -219,10 +219,26 @@ libc = "0.2"
 unicode_names2 = "4"
 # Used only by tests: the scanners that replaced runtime `regex` patterns
 # (#10439) are pinned against those patterns.
-regex = "1.12.3"
+# The features `regex-syntax` has in the library: more would make `cargo build` and
+# `cargo test` recompile each other's work (scripts/check-build-features.sh).
+regex = { version = "1.12.3", default-features = false, features = [
+    "std",
+    "unicode-age",
+    "unicode-bool",
+    "unicode-gencat",
+    "unicode-perl",
+    "unicode-script",
+    "unicode-segment",
+] }
 # Used only by `builtins::emoji_name_gen` to (re)generate and verify the
 # committed CLDR emoji short-name table `builtins::emoji_name_table` (#10437).
 emojis = "0.9"
+
+# Line tables only: backtraces and `gdb` breakpoints by file and line work, and
+# a cold build spends 28 s instead of 84 s in code generation (#23780). To read
+# local variables in `gdb`, build with `CARGO_PROFILE_DEV_DEBUG=full`.
+[profile.dev]
+debug = "line-tables-only"
 
 [profile.release]
 # No debug info in release. Full debuginfo bloats the binary (~250MB vs ~27MB),

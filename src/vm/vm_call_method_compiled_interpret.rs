@@ -840,8 +840,8 @@ impl Interpreter {
         {
             return result;
         }
-        // TODO: compile to bytecode — remaining native receiver shapes (#21132).
-        // This also carries reflection and compile-time calls (ledger §C).
+        // CARRIER: reflection and once-per-declaration compiler/MOP calls, and
+        // the native receivers with no row (#20195). See ledger §C.
         crate::vm::vm_stats::record_method_fallback(method);
         self.vm_call_method_with_values(target, method, args)
     }

@@ -163,7 +163,8 @@ pub fn topic_clause_block(input: &str) -> PResult<'_, ParsedBlock> {
     let start = input;
     let (rest, params) = if input.starts_with("->") || input.starts_with("<->") {
         let (r, (name, def, _, defs, rw_block, _)) = parse_for_params(input)?;
-        if defs.len() > 1 {
+        // A slurpy parameter comes in the list alone.
+        if defs.len() > 1 || (def.is_none() && !defs.is_empty()) {
             let defs = defs
                 .into_iter()
                 .map(|pd| rw_block_param(pd, rw_block))

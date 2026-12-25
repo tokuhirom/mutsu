@@ -87,15 +87,10 @@ fn rewrite_supply_body(mut stmts: Vec<Stmt>, emitter_name: &str) -> Vec<Stmt> {
 /// - a closure the body merely *builds* (`AnonSub`, `Lambda`,
 ///   `AnonSubParams`, a `gather`) runs wherever it is later called, which is
 ///   what the dynamic emitter stack is for;
-/// - a nested routine or type declaration. TODO: compile to bytecode /
-///   capture. `emit`/`done` inside a nested `my sub` defined within the supply
-///   body (`supply { my sub relay($s) { whenever $s { emit … } }; relay(…) }`,
-///   e.g. IO::Notification::Recursive) should forward to this supply's
-///   emitter, but rewriting the sub body to `$emitter.emit(...)` surfaces a
-///   closure-capture gap (the nested sub does not capture the on-demand
-///   Lambda's emitter parameter), so it is left unrewritten for now — such
-///   code parses (the whenever-scope check accepts it) but its nested-sub
-///   `emit` is a runtime no-op;
+/// - a nested routine or type declaration. Its `emit`/`done` reach the
+///   supply that is running when it is called, through the same dynamic
+///   emitter stack (`supply { my sub relay($s) { whenever $s { emit … } };
+///   relay(…) }`, as in IO::Notification::Recursive);
 /// - a `try` body (see the hook);
 /// - a regex tree, a copy of the regex a match runs (#10550).
 struct SupplyBody<'a> {

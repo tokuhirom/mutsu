@@ -1048,6 +1048,12 @@ pub(crate) fn answer_shapeless(
         return call(row(id), interp, target, args, Named::NONE).map(|(result, _)| result);
     }
     let mut interp = interp;
+    if let Some(interp) = interp.as_deref_mut()
+        && shapeless_name_bits(method) & name_bits::COOL_NUMERIC != 0
+        && let Some(result) = interp.cool_instance_number_via_numeric(target, method.as_str(), args)
+    {
+        return Some(result);
+    }
     // A row that declares named arguments (`flat($levels, :hammer)`) is
     // handed them split from the positionals, as the guard step does; the
     // other rows keep reading every argument as a positional.

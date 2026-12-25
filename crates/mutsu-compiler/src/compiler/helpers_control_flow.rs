@@ -187,7 +187,7 @@ impl Compiler {
         // statement, and anything nested in the tail expression, compiles as an
         // ordinary value.
         let rw_branch = std::mem::take(&mut self.rw_tail_branch);
-        let saved = self.push_dynamic_scope_lexical();
+        let saved = self.push_body_scope(stmts);
         if stmts.is_empty() {
             self.emit_nil_value();
             self.pop_dynamic_scope_lexical(saved);
@@ -1233,7 +1233,7 @@ impl Compiler {
     }
 
     fn compile_body_with_implicit_try_inner(&mut self, stmts: &[Stmt], tail_as_value: bool) {
-        let saved = self.push_dynamic_scope_lexical();
+        let saved = self.push_body_scope(stmts);
         // A block's `my TYPE $x` is in effect for the WHOLE block, so register
         // the constraints at entry (see `hoist_typed_var_decls`). This is the
         // shared entry point for if/else branches and loop bodies; the
@@ -1356,13 +1356,22 @@ impl Compiler {
                 decay_failure: std::mem::take(&mut self.next_try_decays_failure),
                 is_bare_block: std::mem::take(&mut self.next_try_is_bare_block),
             };
+            if !traps {
+                self.mark_scope_no_block();
+            }
             let saved_scope = self.push_dynamic_scope_lexical();
+            // The region inside opens the scope of the body.
+            self.mark_scope_no_block();
             self.rw_tail_branch = rw_branch;
             self.compile_phaser_block_scope_inner(body, PhaserBlockResult::Push, Some(region));
             self.pop_dynamic_scope_lexical(saved_scope);
             return;
         }
         let decay_failure = std::mem::take(&mut self.next_try_decays_failure) && traps;
+        // Without `try`, the region is the body of the block just entered.
+        if !traps {
+            self.mark_scope_no_block();
+        }
         let saved = self.push_dynamic_scope_lexical();
         // Detect duplicate CATCH/CONTROL phasers in the same block: Raku
         // requires at most one of each per block (X::Phaser::Multiple).
@@ -1500,6 +1509,7 @@ impl Compiler {
             // discarded the value and read the enclosing `$_` instead, so a
             // routine with `CATCH` plus `LEAVE`/`KEEP` returned `Any`
             // (Red's `automatic-transaction`).
+            self.mark_scope_no_block();
             let saved_scope = self.push_dynamic_scope_lexical();
             self.rw_tail_branch = rw_branch;
             self.compile_phaser_block_scope(&main_stmts, PhaserBlockResult::Push);
@@ -1575,6 +1585,8 @@ impl Compiler {
                             | Stmt::SubDecl { .. }
                             | Stmt::ClassDecl { .. }
                             | Stmt::RoleDecl { .. }
+                            | Stmt::SubsetDecl { .. }
+                            | Stmt::Package { .. }
                             | crate::ast::sequence!(_)
                     ) {
                         self.compile_tail_stmt_value(stmt);
@@ -1807,6 +1819,7 @@ impl Compiler {
     /// unwinding the Rust call stack — the mechanism behind cross-frame
     /// resumable warns. Conservative: anything it does not recognise → false
     /// (falls back to the existing unwinding path).
+    // ast-walkers: allow -- classifies the arms of one CONTROL block; any other shape is unsafe
     fn control_block_is_resume_safe(stmts: &[Stmt]) -> bool {
         let meaningful: Vec<&Stmt> = stmts.iter().filter(|s| !s.is_marker()).collect();
         if meaningful.is_empty() {

@@ -366,8 +366,12 @@ pub(super) fn syntax_message(class_name: &str, attrs: &AttrMap) -> Option<String
                 "" => String::new(),
                 implicit => format!(" (implicit {implicit})"),
             };
+            let maybe = match attr_str(attrs, "maybe").as_str() {
+                "" => String::new(),
+                maybe => format!("{maybe} "),
+            };
             format!(
-                "{} definition of type {}{implicit} needs to be given an initializer",
+                "{} definition of type {}{implicit} needs to be {maybe}given an initializer",
                 attr_str(attrs, "what"),
                 attr_str(attrs, "type")
             )
