@@ -37,7 +37,7 @@ struct Row {
 fn row(routine: &str, args: &[Value]) -> Option<Row> {
     use LoneItem::*;
     // `sort(&by, @values)`: a routine in front of the values is no value.
-    let by = usize::from(args.len() > 1 && args[0].is_sub_value());
+    let by = usize::from(args.len() > 1 && is_code(&args[0]));
     let (lead, lone_item, named): (usize, LoneItem, &'static [&'static str]) = match routine {
         "any" | "all" | "one" | "none" | "slip" | "reverse" => (0, PositionalIsTheList, &[]),
         "unique" | "repeated" | "squish" => (0, IsOneValue, &["as", "with"]),
@@ -57,6 +57,19 @@ fn row(routine: &str, args: &[Value]) -> Option<Row> {
         several: !matches!(routine, "sum" | "permutations") && !(routine == "sort" && by == 1),
         named,
     })
+}
+
+/// Whether `arg` is a routine or a block, one with a role mixed in included.
+// Cost: O(d), d = nested mixins.
+fn is_code(arg: &Value) -> bool {
+    if arg.is_lazy_match_value() {
+        return false;
+    }
+    match arg.view() {
+        ValueView::Sub(..) | ValueView::WeakSub(..) | ValueView::Routine { .. } => true,
+        ValueView::Mixin(inner, ..) => is_code(inner),
+        _ => false,
+    }
 }
 
 /// The arguments of the core routine `name` as its parameters bind them: the
