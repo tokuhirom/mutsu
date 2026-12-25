@@ -558,6 +558,10 @@ impl Interpreter {
         );
         let public_attrs = self.render_public_raku_attrs(values);
         let cycle_hit = self.raku_cycle_guards.leaf.leave(&target_id);
+        let public_attrs = match public_attrs {
+            Ok(parts) => parts,
+            Err(e) => return Some(Err(e)),
+        };
         let body = if public_attrs.is_empty() {
             format!("{}.new", display_name)
         } else {
@@ -1040,7 +1044,12 @@ impl Interpreter {
             // A public attribute of the same name (`has $.gist`) is an
             // accessor method of the class, which wins over `Mu`'s as it does
             // in Rakudo.
-            if !self.has_user_method(class_name.as_str(), method)
+            // A call that none of the user's `multi` candidates accepts runs the
+            // built-in one here (`run_core_type_builtin`).
+            let bypassed = self
+                .dispatch
+                .native_base_bypass_hit(&target, crate::symbol::Symbol::intern(method));
+            if (bypassed || !self.has_user_method(class_name.as_str(), method))
                 && !self.types.has_public_accessor(class_name.as_str(), method)
                 && let Some(result) = self.default_instance_repr(&target, method, &args)
             {
@@ -1050,7 +1059,7 @@ impl Interpreter {
             // built-in base such as `IO::Path`, a wrapped `clone`), unless the
             // class declares `clone` as a method or a public attribute.
             if method == "clone"
-                && !self.has_user_method(class_name.as_str(), method)
+                && (bypassed || !self.has_user_method(class_name.as_str(), method))
                 && !self.types.has_public_accessor(class_name.as_str(), method)
                 && let Some(result) = self.native_instance_clone_value(&target, &args)
             {
@@ -1068,7 +1077,7 @@ impl Interpreter {
                 self.resolve_user_method_or_accessor(&cn_resolved, method),
                 Some(UserMethodOrAccessor::Accessor)
             );
-            if !accessor_wins && self.grammar_has_user_method(&cn_resolved, method) {
+            if !accessor_wins && !bypassed && self.grammar_has_user_method(&cn_resolved, method) {
                 // ADR-0019 F6: try the VM-level direct compiled-dispatch path
                 // first (no `run_instance_method` carrier, no recursion risk —
                 // see `try_dispatch_compiled_method_direct`'s doc comment).

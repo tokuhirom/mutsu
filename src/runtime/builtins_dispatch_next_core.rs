@@ -49,7 +49,13 @@ impl Interpreter {
             method_sym,
             invocant.nanbox_bits(),
         ));
-        let result = match self.try_native_method(&invocant, method_sym, &args) {
+        // An `is Array` instance answers on its storage.
+        let native = if self.delegates_to_array_storage(&invocant, name) {
+            None
+        } else {
+            self.try_native_method(&invocant, method_sym, &args)
+        };
+        let result = match native {
             Some(result) => result,
             // A builtin that needs the interpreter (`sort` with a comparator).
             None => self.call_method_with_values(invocant, name, args),

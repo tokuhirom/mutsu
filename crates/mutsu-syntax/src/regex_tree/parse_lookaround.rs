@@ -1,5 +1,18 @@
 use super::*;
 
+/// `assertion`, or the zero-width `<?...>` / `<!...>` over it when it is written
+/// `explicit`ly as one.
+// Cost: O(1).
+fn under_lookahead(assertion: RegexNode, explicit: bool, negated: bool) -> RegexNode {
+    if !explicit {
+        return assertion;
+    }
+    RegexNode::Extension(RegexExtension::Lookahead {
+        negated,
+        assertion: Box::new(assertion),
+    })
+}
+
 impl Parser {
     // Cost: O(n), n = assertion source; at most 128 prefix wrappers are retained.
     pub(super) fn parse_lookaround(&mut self, sequential_interpolation: bool) -> Option<RegexNode> {
@@ -162,8 +175,9 @@ impl Parser {
         // only the argument-less form in this slice; a non-empty argument
         // list must continue through the legacy parser until its RakuAST
         // argument tree is represented here.
-        if !explicit && self.chars.get(self.pos) == Some(&'&') {
-            return self.parse_callable(start);
+        if self.chars.get(self.pos) == Some(&'&') {
+            let callable = self.parse_callable(start)?;
+            return Some(under_lookahead(callable, explicit, negated));
         }
 
         // `<$(EXPR)>`, `<@(EXPR)>` and `<%(EXPR)>`: the same interpolation over a
@@ -179,11 +193,10 @@ impl Parser {
         // sigil remains observable and gives the runtime parser its
         // type-specific semantics. Keep all three value-sensitive forms on
         // the established parser path.
-        if !explicit
-            && self
-                .chars
-                .get(self.pos)
-                .is_some_and(|ch| matches!(ch, '$' | '@' | '%'))
+        if self
+            .chars
+            .get(self.pos)
+            .is_some_and(|ch| *ch == '$' || !explicit && matches!(ch, '@' | '%'))
         {
             let sigil = self.chars[self.pos];
             self.pos += 1;
@@ -204,11 +217,12 @@ impl Parser {
                 self.pos = start;
                 return None;
             }
-            return Some(RegexNode::RegexValueInterpolation {
+            let value = RegexNode::RegexValueInterpolation {
                 name,
                 sequential: sequential_interpolation,
                 sigil,
-            });
+            };
+            return Some(under_lookahead(value, explicit, negated));
         }
 
         // `<?@name>` and `<!@name>` are the direct array-interpolation
@@ -242,6 +256,7 @@ impl Parser {
                 .chars
                 .get(self.pos + 1)
                 .is_some_and(|ch| matches!(ch, '[' | '-' | '+' | ':'))
+                && !self.chars[self.pos + 1..].starts_with(&[':', ':', '('])
             {
                 self.parse_char_class_assertion()
             } else {

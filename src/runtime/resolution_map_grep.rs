@@ -1429,7 +1429,7 @@ impl Interpreter {
         let mut indices = Vec::new();
         for (i, item) in list_items.into_iter().enumerate() {
             let verdict = self.vm_call_on_value(callback.clone(), vec![item.clone()], None)?;
-            if self.eval_predicate_truthy(&verdict) {
+            if self.eval_predicate_truthy(&verdict)? {
                 found.push(item);
                 indices.push(i);
             }

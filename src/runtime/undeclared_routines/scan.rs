@@ -27,7 +27,8 @@
 
 use crate::ast::{CallArg, Expr, ParamDef, Stmt};
 use crate::ast_visit::{
-    NameKind, Visit, walk_call_arg, walk_expr, walk_param, walk_regex_node, walk_stmt, walk_stmts,
+    NameKind, Visit, walk_call_arg, walk_expr, walk_param, walk_regex_node, walk_regex_tree,
+    walk_stmt, walk_stmts,
 };
 use crate::regex_tree::RegexNode;
 use crate::symbol::Symbol;
@@ -280,6 +281,20 @@ impl<'u> Scan<'u> {
         // `sub term:<x> {...}` declares the bare term `x`.
         if let Some(inner) = term_name(bare) {
             self.declared.insert(inner.to_string());
+        }
+    }
+
+    /// Note a read of the routine `name` as a value (`&name`), where it is a
+    /// plain identifier.
+    // Cost: O(l), l = length of the name.
+    fn record_code_var(&mut self, name: &str) {
+        if !self.bail
+            && name.starts_with(|c: char| c.is_alphabetic() || c == '_')
+            && name
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '\''))
+        {
+            self.code_vars.push((name.to_string(), self.line));
         }
     }
 
@@ -569,14 +584,18 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         // undeclared one at CHECK time like a call (`say &nosuch` is
         // "Undeclared routine"). Only a plain identifier: `&infix:<+>`,
         // `&?ROUTINE`, `&*dyn` and `&Pkg::name` resolve otherwise.
-        if let Expr::CodeVar(name) = expr
-            && !self.bail
-            && name.starts_with(|c: char| c.is_alphabetic() || c == '_')
-            && name
-                .chars()
-                .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '\''))
+        if let Expr::CodeVar(name) = expr {
+            self.record_code_var(name);
+        }
+        // The walk reads the pattern of `s/<&name>/x/` as text only.
+        if let Expr::Subst {
+            tree: Some(tree), ..
+        }
+        | Expr::NonDestructiveSubst {
+            tree: Some(tree), ..
+        } = expr
         {
-            self.code_vars.push((name.clone(), self.line));
+            walk_regex_tree(self, tree);
         }
         // A phaser written without a block opens no scope.
         if let Expr::PhaserExpr { body, .. } = expr
@@ -620,6 +639,10 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         {
             self.visit_name(name, NameKind::Regex);
             return;
+        }
+        // `<&name>` calls the routine `name` as `&name` does.
+        if let RegexNode::Callable { name, .. } = node {
+            self.record_code_var(name);
         }
         walk_regex_node(self, node);
     }

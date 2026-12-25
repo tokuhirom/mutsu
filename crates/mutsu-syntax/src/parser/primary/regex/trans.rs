@@ -30,6 +30,27 @@ pub(super) fn process_trans_escapes(raw: &str) -> Result<String, PError> {
     Ok(result)
 }
 
+/// `tr/a-b/x-y/`: a character, a `-` and another one are Perl's range. A `-`
+/// that comes last, or after an escape or a range, is itself.
+// Cost: O(n), n = length of the half.
+pub(super) fn refuse_hyphen_range(raw: &str) -> Result<(), PError> {
+    let mut rest = raw;
+    while let Some(c) = rest.chars().next() {
+        rest = &rest[c.len_utf8()..];
+        let range_end = rest.strip_prefix("..").unwrap_or(rest);
+        if c == '\\' || range_end.len() < rest.len() {
+            let skipped = range_end.chars().next().map_or(0, char::len_utf8);
+            rest = &range_end[skipped..];
+        } else if rest.starts_with('-') && rest.len() > 1 {
+            return Err(PError::obsolete(
+                "- as character range",
+                ".. (or \\- if you mean a literal hyphen)",
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// The adverbs and the opening delimiter of a `tr` / `TR`.
 pub(super) struct TransHead<'a> {
     /// What follows the opening delimiter.

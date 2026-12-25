@@ -404,7 +404,7 @@ impl Interpreter {
             let rendered = self.call_method_with_values(inner.clone(), "raku", Vec::new())?;
             return Ok(Value::str(format!("$({})", rendered.to_string_value())));
         }
-        if let Some(rendered) = self.raku_repr_with_dispatch(target) {
+        if let Some(rendered) = self.raku_repr_with_dispatch(target)? {
             return Ok(Value::str(rendered));
         }
         Ok(Value::str(
@@ -523,7 +523,7 @@ impl Interpreter {
         // this function's own tail.
         if method == "raku"
             && crate::builtins::methods_0arg::raku_repr::raku_scalar_itemized(&target)
-            && let Some(rendered) = self.raku_repr_with_dispatch(&target)
+            && let Some(rendered) = self.raku_repr_with_dispatch(&target)?
         {
             return Ok(Value::str(rendered));
         }
