@@ -10,6 +10,41 @@
 
 use super::*;
 
+/// Refuse `op`, spelled `op_text`, after a different operator of its level in
+/// one chain: `xor`, `orelse`, `andthen`, `notandthen`, `^^`, `min` and `max`
+/// are list associative, and only identical operators may be. An operator that
+/// associates to the left (`or`, `and`, `||`, `//`) takes whatever comes
+/// before it. `previous` is the operator before it, and becomes this one.
+// Cost: O(|op_text|).
+pub(super) fn reject_mixed_operators<'a>(
+    previous: &mut Option<&'a str>,
+    op: LogicalOp,
+    op_text: &'a str,
+) -> Result<(), PError> {
+    let op_text = op_text.trim();
+    let list_associative = matches!(
+        op,
+        LogicalOp::XorXor
+            | LogicalOp::OrElse
+            | LogicalOp::AndThen
+            | LogicalOp::NotAndThen
+            | LogicalOp::Min
+            | LogicalOp::Max
+    );
+    if let Some(before) = previous.replace(op_text)
+        && list_associative
+        && before != op_text
+    {
+        return Err(syntax_exception(
+            "X::Syntax::NonAssociative",
+            format!(
+                "Only identical operators may be list associative; since '{before}' and '{op_text}' differ, they are non-associative and you need to clarify with parentheses"
+            ),
+        ));
+    }
+    Ok(())
+}
+
 /// Warn when `left`, the first operand of the logical infix spelled
 /// `op_text` (whose expression starts at `at`), is a WhateverCode or the
 /// Whatever.

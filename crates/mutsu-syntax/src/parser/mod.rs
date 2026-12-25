@@ -145,7 +145,6 @@ mod quoted_char;
 pub mod scope_pragma;
 mod sink_bodies;
 mod sink_describe;
-mod sink_operands;
 pub mod sink_warn;
 pub mod soft_sorry;
 mod stmt;
@@ -1233,7 +1232,7 @@ pub(in crate::parser) fn invalidate_term_memos() {
 
 pub use primary::{
     QuoteWordsPart, angle_word_is_numeric_literal, angle_word_literal, angle_words_expr,
-    item_statements_expr, item_statements_parts, normalized_quote, quotewords_spelled_parts,
+    context_statements, context_statements_expr, normalized_quote, quotewords_spelled_parts,
     word_quote_items,
 };
 
