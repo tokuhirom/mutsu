@@ -2175,6 +2175,10 @@ pub enum OpCode {
     /// elements stay reachable (`for |@a { $_++ }`, `(|@a, 5)`): rakudo slips
     /// the containers (#23155).
     ArrayElementCells(u32),
+    /// `MakeSlip` for a `|EXPR` in a capture literal (`\(|@a)`, `\(|%h)`): an
+    /// Array slips its elements' containers, and a Hash named arguments that
+    /// are its entries' containers (#23611).
+    CaptureSlipCells,
     /// Before the `MakeSlip`/`MakeSlipAt` of a `|EXPR` argument: when the
     /// callee binds some positional parameter to the caller's container
     /// (`is rw`, `is raw`, `\x`, `|c`), an Array operand becomes the List of

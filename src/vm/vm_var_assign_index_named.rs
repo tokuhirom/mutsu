@@ -4483,6 +4483,14 @@ impl Interpreter {
             })
             .flatten();
         drop(row_structure);
+        // A Capture's element takes the store itself (`@a[0][0] = 7` over a
+        // `\($x)`).
+        if let Some(stored) = row.as_ref().and_then(|row| {
+            self.store_into_captured_element(row, outer_idx.clone(), outer_positional, &raw_val)
+        }) {
+            self.stack.push(stored?);
+            return Ok(());
+        }
         // `%h<a>[0] = v` over a defined scalar element: index 0 is the
         // element's own container, so this is the single-level `%h<a> = v`,
         // with that store's type check (#23396); any other index is out of
@@ -6333,7 +6341,12 @@ impl Interpreter {
                                     && crate::runtime::quanthash_elem_ref::is_mutable_quanthash(
                                         &arr[i].deref_container(),
                                     );
+                                // A Capture is asked for the argument at the
+                                // next level.
+                                let holds_capture =
+                                    matches!(arr[i].view(), ValueView::Capture { .. });
                                 if !quanthash_takes_store
+                                    && !holds_capture
                                     && let Some(err) = subscript_descent_refusal_at(
                                         &arr[i],
                                         next_positional,
@@ -6362,6 +6375,7 @@ impl Interpreter {
                                         | ValueView::ContainerRef(..)
                                 ) && !crate::vm::vm_storage_backed_instance::is_storage_backed_instance(&arr[i])
                                     && !pair_holds_next
+                                    && !holds_capture
                                     && !quanthash_takes_store;
                                 if needs_viv {
                                     binding_creates_path = true;
@@ -6507,6 +6521,24 @@ hash.insert(
                     }
                 }
             } else {
+                let holder = unsafe { (*current).clone() };
+                if is_bind_value
+                    && let Some(err) =
+                        super::vm_capture_element_store::capture_bind_error(&holder, is_positional)
+                {
+                    return Err(err);
+                }
+                if !is_bind_value
+                    && let Some(stored) = self.store_into_captured_element(
+                        &holder,
+                        indices_val[level].clone(),
+                        is_positional,
+                        &val_unitemized,
+                    )
+                {
+                    stored?;
+                    continue;
+                }
                 // Final level through an object that serves the subscript
                 // protocol itself (`.data<a><b>[1] = v` where the walk reached a
                 // role-mixed JSON item): its `ASSIGN-POS`/`ASSIGN-KEY`, else the

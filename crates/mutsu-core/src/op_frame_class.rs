@@ -255,6 +255,7 @@ impl OpCode {
             | OpCode::SlipPositionals
             | OpCode::MakeListSlip(..)
             | OpCode::ArrayElementCells(..)
+            | OpCode::CaptureSlipCells
             | OpCode::SlipArgCells(..)
             | OpCode::DeSlip
             | OpCode::UnpackCheck { .. }

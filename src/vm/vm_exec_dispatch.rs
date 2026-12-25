@@ -3251,6 +3251,11 @@ impl Interpreter {
                 self.exec_array_element_cells_op(*depth as usize);
                 *ip += 1;
             }
+            // Cost: O(e), e = elements of the slipped Array or Hash.
+            OpCode::CaptureSlipCells => {
+                self.exec_capture_slip_cells_op()?;
+                *ip += 1;
+            }
             // Cost: the callee lookup of `MarkRwArgRefContextCallee`, plus O(e) as
             // `ArrayElementCells` when the callee binds containers.
             OpCode::SlipArgCells(slip) => {

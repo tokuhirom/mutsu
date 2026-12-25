@@ -263,6 +263,12 @@ impl Interpreter {
             self.store_proxy_lvalue(&existing, value.clone())?;
             return Ok(value);
         }
+        // `$o.c[0] = v` for a `.c` that answers a Capture.
+        if let Some(stored) =
+            self.store_into_captured_element(&current, index.clone(), positional, call.value)
+        {
+            return stored;
+        }
         // The element is stored into the aggregate FETCH handed back, in place,
         // and STORE is not called: that is what rakudo does (a Proxy-bound
         // attribute's trigger fires on assigning the attribute, not an
