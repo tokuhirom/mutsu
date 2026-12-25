@@ -777,7 +777,9 @@ impl Compiler {
         if crate::compiled_operator::is_builtin_infix(op)
             && !crate::lexical_builtin_op::meta_runs_bound_dispatcher(op)
         {
-            if let Some(name) = crate::lexical_builtin_op::infix_of_meta(op) {
+            if let Some(name) = crate::lexical_builtin_op::infix_of_meta(op)
+                .or_else(|| crate::lexical_builtin_op::infix_under_metas(op))
+            {
                 self.emit_lex_import_builtin_named(&name);
             }
             return;
@@ -789,6 +791,9 @@ impl Compiler {
                 chain_idx,
                 name_idx,
             });
+        } else if let Some(name) = crate::lexical_builtin_op::infix_under_metas(op) {
+            // `[Z+]` applies the `+` in scope.
+            self.emit_lex_import_builtin_named(&name);
         }
     }
 

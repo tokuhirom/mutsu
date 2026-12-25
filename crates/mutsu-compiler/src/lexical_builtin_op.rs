@@ -415,6 +415,17 @@ pub fn infix_of_meta(op: &str) -> Option<String> {
     is_lexical_infix(op).then(|| format!("infix:<{op}>"))
 }
 
+/// The `infix:<op>` routine under the `Z`, `X` and `R` metaoperators that `op`
+/// starts with (`Z+`, `XR~`), when its user candidates bind lexically.
+// Cost: O(m), m = bytes of `op`.
+pub fn infix_under_metas(op: &str) -> Option<String> {
+    let inner = op.trim_start_matches(['Z', 'X', 'R']);
+    if inner.len() == op.len() {
+        return None;
+    }
+    infix_of_meta(inner)
+}
+
 /// Whether the operator routine `name` binds in a lexical import set
 /// instead of the registry: an `infix:<op>` that is not a built-in
 /// operator, whose every use site reads the set (`LexImportInfix`,
