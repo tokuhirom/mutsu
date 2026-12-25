@@ -179,7 +179,7 @@ fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
             // The next method of the chain takes the values of a rotated List,
             // and the containers of the `.values` of one.
             Some(if link.inner && method == "rotate" {
-                call_helper(CELL_LIST, call)
+                cells_of(&call, HeldCells::ListedList)
             } else {
                 call
             })
@@ -245,7 +245,7 @@ fn link_source(iterable: &Expr, link: Link) -> Option<Expr> {
                     } else {
                         link_source(list, link.below("slip"))?
                     };
-                    vec![call_helper(CELL_LIST, cells)]
+                    vec![cells_of(&cells, HeldCells::ListedList)]
                 }
                 ("map", [block, list]) if denotes_block(block) => {
                     check_root(list)?;
@@ -348,7 +348,7 @@ fn held_source(
         }
     }
     Some(if link.inner && method == "rotate" {
-        call_helper(CELL_LIST, call)
+        cells_of(&call, HeldCells::ListedList)
     } else {
         call
     })
@@ -363,6 +363,8 @@ fn cells_of(held: &Expr, cells: HeldCells) -> Expr {
         HeldCells::ArraySeq => HELD_ARRAY,
         HeldCells::List => HELD_LIST,
         HeldCells::ArrayList => HELD_ARRAY_LIST,
+        HeldCells::ListedSeq => CELLS,
+        HeldCells::ListedList => CELL_LIST,
     };
     call_helper(name, held.clone())
 }
@@ -383,6 +385,21 @@ pub(super) fn held_cells_call(expr: &Expr) -> Option<(&Expr, HeldCells)> {
         _ => return None,
     };
     args.first().map(|held| (held, cells))
+}
+
+/// The list `expr` reads the element containers of, when it is one of the calls
+/// [`cells_of`] builds for a list that is no scalar's.
+// Cost: O(1).
+pub(super) fn listed_cells_call(expr: &Expr) -> Option<(&Expr, HeldCells)> {
+    let Expr::Call { name, args, .. } = expr else {
+        return None;
+    };
+    let cells = match name.as_str() {
+        CELLS => HeldCells::ListedSeq,
+        CELL_LIST => HeldCells::ListedList,
+        _ => return None,
+    };
+    args.first().map(|list| (list, cells))
 }
 
 /// The scalar variable `target` reads the element containers of, when it is one
@@ -734,7 +751,7 @@ fn call_helper(name: &str, list: Expr) -> Expr {
 // Cost: O(n), n = AST nodes of `list`.
 fn containers_arg(list: &Expr) -> Option<Expr> {
     match list {
-        _ if is_array_itself(list) => Some(call_helper(CELLS, array_behind(list).clone())),
+        _ if is_array_itself(list) => Some(cells_of(array_behind(list), HeldCells::ListedSeq)),
         _ => containers_source(list),
     }
 }

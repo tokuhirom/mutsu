@@ -38,6 +38,16 @@ impl Interpreter {
                 .or(method_def.role_origin.as_deref())
                 .map(Symbol::intern);
         }
+        // A mixin runs the methods of the role it holds, and of the roles that
+        // role does, with the held role as the owner. A method of one of the
+        // latter is written in its own role's body.
+        if let Some(role) = method_def.declaring_role()
+            && role != owner_class
+            && self.types.registry().roles.contains_key(owner_class)
+            && self.has_class_scoped_subs(role)
+        {
+            return Some(Symbol::intern(role));
+        }
         // The class body declared subs, method-local types or `my` statics,
         // which a method read resolves through the owner's package; or the
         // class is declared inside a package (`class Searcher` inside `unit
@@ -58,8 +68,7 @@ impl Interpreter {
         // that what its calls resolve to is remembered for the role's package
         // and not for the unit's.
         method_def
-            .role_origin
-            .as_deref()
+            .declaring_role()
             .filter(|role| *role != owner_class && self.has_class_scoped_subs(role))
             .map(Symbol::intern)
     }

@@ -10,7 +10,10 @@ use unicode_normalization::char::is_combining_mark;
 #[test]
 fn extend_test_agrees_with_uniprop_on_every_codepoint() {
     for c in (0..=0x10FFFFu32).filter_map(char::from_u32) {
-        let old = is_combining_mark(c)
+        // The zero width joiner extends a grapheme too (UAX #29, rule GB9),
+        // though its break class is its own.
+        let old = c == '\u{200D}'
+            || is_combining_mark(c)
             || (matches!(
                 crate::ucd::gc::general_category(c),
                 crate::ucd::gc::GeneralCategory::Lm
