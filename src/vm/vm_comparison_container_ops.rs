@@ -263,7 +263,15 @@ impl Interpreter {
                 && Self::bound_value_of_element(v).is_none())
                 || v.hash_entry_ref_denotes_container()
         };
-        let own_cell = match self.find_local_slot(code, name) {
+        // A value its frame boxed for a nested routine is a value too.
+        let slot = self.find_local_slot(code, name);
+        if self.boxed_term_holds_value(
+            slot.map_or(u32::MAX, |slot| slot as u32),
+            crate::symbol::Symbol::intern(name),
+        ) {
+            return false;
+        }
+        let own_cell = match slot {
             Some(slot) => self.locals.get(slot).is_some_and(is_cell),
             None => self.env().get(name).is_some_and(is_cell),
         };

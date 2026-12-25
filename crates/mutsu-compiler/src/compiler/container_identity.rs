@@ -238,20 +238,6 @@ impl Compiler {
                 self.code.emit(OpCode::ContainerEq(4));
                 return;
             }
-            if [left, right].iter().any(
-                |e| matches!(e.peel_parens(), Expr::BareWord(n) if self.names_sigilless_binding(n)),
-            ) {
-                for operand in [left, right] {
-                    match operand.peel_parens() {
-                        Expr::BareWord(n) if self.names_sigilless_binding(n) => {
-                            self.compile_identity_variable(operand)
-                        }
-                        _ => self.compile_expr(operand),
-                    }
-                }
-                self.code.emit(OpCode::ContainerEqRaw);
-                return;
-            }
             self.compile_expr(left);
             self.compile_expr(right);
             let name_idx = self.code.add_constant(Value::str(name));
