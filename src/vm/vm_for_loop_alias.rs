@@ -492,7 +492,7 @@ impl Interpreter {
             .filter(|v| !v.is_nil())
             .or_else(|| self.get_env_with_main_alias(bare))?;
         if raw.is_container_ref() {
-            return Some(raw);
+            return Some(Self::bound_container(raw));
         }
         let cell = crate::gc::Gc::new(crate::value::ContainerCell::new(raw));
         if let Some(ty) = self

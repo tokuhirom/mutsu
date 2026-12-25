@@ -626,14 +626,6 @@ impl Compiler {
                 self.ops.push(RxOp::VarDecl(i));
                 self.has_code = true;
             }
-            RegexAtom::ClosureInterpolation { .. } => {
-                // `<{ … }>`: the code yields a pattern that is matched here, its
-                // first match only (the walk's own single-candidate arm, which
-                // `CapAtom` calls).
-                let i = self.push_atom(&token.atom);
-                self.ops.push(RxOp::CapAtom(i));
-                self.has_code = true;
-            }
             // `:sigspace`'s `<.ws>`: one candidate, captures nothing (a
             // wrapped `ws` method is dispatched by the op itself).
             RegexAtom::WsRule => self.ops.push(RxOp::Ws),
@@ -697,9 +689,9 @@ impl Compiler {
                 self.has_code = true;
                 self.has_call = true;
             }
-            RegexAtom::CodeInterp { .. } => {
-                // `$( … )` / `@( … )`: the code yields a pattern (or a list of
-                // them) matched here, as a frame resumed on demand (so the
+            RegexAtom::CodeInterp { .. } | RegexAtom::ClosureInterpolation { .. } => {
+                // `$( … )` / `@( … )` / `<{ … }>`: the code yields a pattern (or
+                // a list of them) matched here, as a frame resumed on demand (so the
                 // program needs the frame-capable run loop); under ratchet the
                 // atom commits to its first end.
                 let height = token.ratchet.then(|| self.reg());

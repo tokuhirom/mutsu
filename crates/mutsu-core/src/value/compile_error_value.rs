@@ -155,6 +155,12 @@ impl From<crate::ast::parse_failure::ParseFailure> for RuntimeError {
         if let Some((file, text)) = detail.source_file_text {
             err.set_source_file_text(file, text);
         }
+        if !detail.grouped.is_empty() {
+            err.set_grouped(detail.grouped.into_iter().map(Into::into).collect());
+        }
+        if !detail.other_worries.is_empty() {
+            err.set_other_worries(detail.other_worries);
+        }
         err
     }
 }

@@ -13,8 +13,10 @@
 use std::cell::Cell;
 
 use crate::ast::Stmt;
+use crate::ast::parse_failure::ParseFailure;
 use crate::ast_visit::Visit;
 
+use super::fatal_worries::{self, FatalScopes, Worry};
 use super::outer_redecl::{ScopeDiagnostic, UnitScan};
 use super::sink_bodies;
 use super::sink_warn;
@@ -113,18 +115,53 @@ impl UnitPasses {
 
     /// Publish the warnings of a unit whose parse succeeded: the variables
     /// declared twice, then the sink warnings.
-    // Cost: O(w·l), w = warnings found, l = length of the line each is on.
-    pub(super) fn publish_warnings(mut self) {
-        for worry in self.redecl.take_worries() {
+    /// Under `use fatal` they are the unit's compile error instead, which is
+    /// returned.
+    // Cost: O(w·l), w = warnings found, l = length of the line each is on; with
+    // a warning also O(n), n = size of the unit.
+    pub(super) fn publish_warnings(mut self, stmts: &[Stmt]) -> Option<ParseFailure> {
+        let redeclared = self.redecl.take_worries();
+        let sunk = self.sink.map(UnitSink::into_warnings).unwrap_or_default();
+        if !(redeclared.is_empty() && sunk.is_empty()) {
+            let fatal = FatalScopes::of(stmts);
+            let all = sunk
+                .iter()
+                .map(sunk_worry)
+                .chain(redeclared.iter().map(|worry| Worry {
+                    message: format!("Redeclaration of symbol '{}'.", worry.symbol),
+                    line: worry.line,
+                    at: worry.at,
+                    redeclared: Some(worry.symbol.clone()),
+                }));
+            let (errors, worries): (Vec<_>, Vec<_>) = all.partition(|worry| fatal.cover(worry));
+            if !errors.is_empty() {
+                return fatal_worries::failure(errors, &worries);
+            }
+        }
+        for worry in redeclared {
             super::add_parse_worry(
                 format!("Redeclaration of symbol '{}'.", worry.symbol),
                 worry.line,
                 super::primary::span_text::here_pointer(worry.at),
             );
         }
-        if let Some(sink) = self.sink {
-            sink.publish();
-        }
+        let warnings = sunk.into_iter().map(|(_, warning)| warning);
+        super::PARSE_WARNINGS.with(|w| w.borrow_mut().extend(warnings));
+        None
+    }
+}
+
+/// A held sink warning as the worry it reports.
+// Cost: O(m), m = the warning's length.
+fn sunk_worry(((line, at), (_, text)): &Placed) -> Worry {
+    // `WORRY_HEADER`, the message, then where it is.
+    let text = text.strip_prefix(super::WORRY_HEADER).unwrap_or(text);
+    let message = text.rfind("\n    at ").map_or(text, |end| &text[..end]);
+    Worry {
+        message: message.trim_start().replace("\n    ", "\n"),
+        line: *line,
+        at: *at,
+        redeclared: None,
     }
 }
 
@@ -218,16 +255,16 @@ impl UnitSink {
         sink_warn::walk_stmt(stmt, false, &self.line);
     }
 
+    /// The warnings held, in source order.
     // Cost: O(w log w), w = warnings held.
-    fn publish(mut self) {
+    fn into_warnings(mut self) -> Vec<Placed> {
         if !self.value_tail || self.value_known {
             self.walked.append(&mut self.pending);
         }
         self.walked.append(&mut self.after_pending);
         self.walked.append(&mut self.nested);
         self.walked.sort_by_key(|(position, _)| *position);
-        let warnings = self.walked.into_iter().map(|(_, warning)| warning);
-        super::PARSE_WARNINGS.with(|w| w.borrow_mut().extend(warnings));
+        self.walked
     }
 }
 

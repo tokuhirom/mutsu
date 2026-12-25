@@ -279,7 +279,9 @@ impl Interpreter {
         let module_key = format!("{sigil}{module}::{bare}");
         self.set_our_var(module_key.clone(), value.clone());
         self.env_mut().insert(module_key, value.clone());
-        self.register_exported_var(module, format!("{sigil}{bare}"), vec![tag]);
+        let name = format!("{sigil}{bare}");
+        self.record_export_tag_value(&module, &name, &tag, value);
+        self.register_exported_var(module, name, vec![tag]);
     }
 
     /// Export every symbol of the package `source` under `tag` of the module
@@ -346,6 +348,7 @@ impl Interpreter {
                 .to_string(),
             value.clone(),
         );
+        self.record_export_tag_value(&module, name, tag, value);
         self.register_exported_var(module, name.to_string(), vec![tag.to_string()]);
     }
 
@@ -399,6 +402,13 @@ impl Interpreter {
         };
         if entries.is_empty() {
             return;
+        }
+        if !multi {
+            let own = crate::qualified::qualified_text(&current_pkg, resolved_name);
+            let routine = self.resolve_code_var(own.as_str());
+            if !routine.is_nil() {
+                self.record_export_tag_value(&module, &format!("&{resolved_name}"), &tag, &routine);
+            }
         }
         let mut installed = Vec::with_capacity(entries.len());
         for (target_key, def) in entries {
@@ -895,7 +905,7 @@ impl Interpreter {
             .get(module)
             .cloned()
             .unwrap_or_default();
-        let vars = self
+        let mut vars = self
             .module
             .world
             .exported_vars
@@ -1041,6 +1051,12 @@ impl Interpreter {
             {
                 continue;
             }
+            // Stashes that differ on the name: the import binds the requested
+            // one's routine, as it binds an exported `&name` variable.
+            if self.import_selects_tag_routine(module, &name, tags) {
+                vars.entry(format!("&{name}")).or_default().extend(symbol_tags);
+                continue;
+            }
             let is_operator = matches!(
                 name.split_once(":<").map(|(category, _)| category),
                 Some("prefix" | "postfix" | "infix" | "circumfix" | "postcircumfix")
@@ -1115,11 +1131,12 @@ impl Interpreter {
             // The importing block declares it itself (ADR-8751).
             if self.block_binds_imported_var(&name) {
                 self.note_block_bound_import(&name);
+                self.note_block_import_tag(module, &name, tags);
                 self.alias_exported_enum_type(module, &name);
                 continue;
             }
             let target = name.clone();
-            if let Some(value) = self.exported_var_value(module, &name) {
+            if let Some(value) = self.imported_var_value(module, &name, tags) {
                 // An imported ENUM KEY is a package symbol/term, not a `$`-scalar,
                 // so it goes into the enum-key namespace rather than under its own
                 // plain `env` key — which, being sigil-less, is where a same-named
