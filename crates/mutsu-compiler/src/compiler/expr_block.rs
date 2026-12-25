@@ -929,9 +929,11 @@ impl Compiler {
                             .iter()
                             .any(|(t, _)| Self::is_type_named_trait(t))
                     {
+                        let trait_name_idx = self.type_named_trait_const(custom_traits);
                         self.code.emit(OpCode::StashVarDeclInit {
                             keep_raw: raw_init_pending,
                             hash: name.starts_with('%'),
+                            trait_name_idx,
                         });
                     }
                     if let Some(slot) = decl_slot {

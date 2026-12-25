@@ -111,7 +111,7 @@ pub fn parse_dot_assign<'a>(input: &'a str, expr: Expr) -> PResult<'a, Expr> {
     // `.= &sub` / `.= $meth` — mutating method-call-via-sub or dynamic method
     // name (`$x .= &f` means `$x = $x.&f`). The name is a sigiled expression.
     if r.starts_with('&') || r.starts_with('$') || r.starts_with('@') || r.starts_with('%') {
-        let (r_name, name_expr) = crate::parser::primary::var::callee_term(r)?;
+        let (r_name, name_expr) = primary(r)?;
         let (r_after, _) = ws(r_name)?;
         let (r_final, args) = if r_after.starts_with('(') {
             let (r2, _) = parse_char(r_after, '(')?;

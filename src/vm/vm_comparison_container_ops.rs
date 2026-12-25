@@ -121,35 +121,32 @@ impl Interpreter {
             // operand is bound through one they tell the two apart.
             left_name == right_name || !self.bound_slots_differ(left_slot, right_slot)
         } else {
-            // Different binding roots. For most types, this means different
-            // containers → False. But singleton/unboxed types like Package
-            // (type objects) and Sub have no container semantics — two
-            // variables holding the same Package are considered =:=.
-            // Instance values (user objects) are NOT singletons: assignment
-            // copies the reference but creates a new container, so =:= is False.
+            // Different binding roots: two names that own a Scalar are two
+            // containers, whatever the Scalars hold (#24002). A type object or
+            // a routine is its own container, so names bound to it with `:=`
+            // are identical.
+            let owns_scalar = self.operand_denotes_scalar_container(code, left_name)
+                || self.operand_denotes_scalar_container(code, right_name);
             match (left.view(), right.view()) {
-                // The Any type object is excluded from the Package-singleton
-                // shortcut: it is the seed of every uninitialized untyped
-                // scalar (PLAN 8.5 step 3), so two distinct uninitialized
-                // containers would otherwise wrongly compare identical
-                // (S03-operators/identity.t "basic sanity"). The cost — a
-                // rare `my $a := Any; my $b := Any` pair no longer comparing
-                // True — mirrors how the old Nil seed behaved here.
-                (ValueView::Package(a), ValueView::Package(b)) => a == b && a != crate::sym!("Any"),
-                (ValueView::Sub(a), ValueView::Sub(b)) => crate::gc::Gc::ptr_eq(&a, &b),
-                (ValueView::WeakSub(a), ValueView::WeakSub(b)) => crate::gc::WeakGc::ptr_eq(&a, &b),
+                (ValueView::Package(a), ValueView::Package(b)) => !owns_scalar && a == b,
+                (ValueView::Sub(a), ValueView::Sub(b)) => {
+                    !owns_scalar && crate::gc::Gc::ptr_eq(&a, &b)
+                }
+                (ValueView::WeakSub(a), ValueView::WeakSub(b)) => {
+                    !owns_scalar && crate::gc::WeakGc::ptr_eq(&a, &b)
+                }
                 // A `Metamodel::Primitives.create_type` type object is a
                 // singleton like a Package.
-                (ValueView::CustomType(a), ValueView::CustomType(b)) => a.id == b.id,
+                (ValueView::CustomType(a), ValueView::CustomType(b)) => {
+                    !owns_scalar && a.id == b.id
+                }
                 // A `:=` binding of a name to a call's result (`my $h :=
                 // f(@a)`) leaves no Scalar behind: the name *is* the Array,
                 // Hash or object the call handed back, so it is identical to
                 // the variable that routine returned. A name that owns a
                 // Scalar (`my $h = @a`) stays a distinct container.
                 (ValueView::Array(..) | ValueView::Hash(..) | ValueView::Instance { .. }, _) => {
-                    !self.operand_denotes_scalar_container(code, left_name)
-                        && !self.operand_denotes_scalar_container(code, right_name)
-                        && crate::runtime::utils::values_same_object(&left, &right)
+                    !owns_scalar && crate::runtime::utils::values_same_object(&left, &right)
                 }
                 // A RakuAST node is an immutable reference object, like a
                 // Package or Sub: the same node reached through two names (or
@@ -167,8 +164,7 @@ impl Interpreter {
                     // itself: `my $p := Promise.new; my $q := $p` or a
                     // `$!attr := $v` bound in another method (#18024).
                     _ => {
-                        !self.operand_denotes_scalar_container(code, left_name)
-                            && !self.operand_denotes_scalar_container(code, right_name)
+                        !owns_scalar
                             && crate::runtime::utils::values_same_object(
                                 &left.deref_container(),
                                 &right.deref_container(),

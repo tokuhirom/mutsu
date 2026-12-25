@@ -75,12 +75,22 @@ pub fn is_callable_lvalue_target(target: &Expr) -> bool {
         | Expr::ZenSlice(_)
         // `@a[0;1]:!exists = 1` is an immutable `Bool`.
         | Expr::Exists { .. }
-        | Expr::PositionalPair(_) => true,
+        | Expr::PositionalPair(_)
+        // `(do { $x }) = 1`: the block's last statement answers a container.
+        | Expr::DoBlock { .. }
+        | Expr::Try { .. } => true,
         Expr::DoStmt(stmt) => match stmt.as_ref() {
             Stmt::VarDecl { .. } | Stmt::ReadonlyBindGroup(_) => true,
+            Stmt::If { .. } | Stmt::Given { .. } | Stmt::Expr(_) | Stmt::Assign { .. } => true,
             // `(my $x += 1) = 2`, as parsed or expanded.
             Stmt::Ast(node) => {
-                matches!(node.as_ref(), crate::ast::parsed::ParsedStmt::DeclCompound { .. })
+                matches!(
+                    node.as_ref(),
+                    crate::ast::parsed::ParsedStmt::DeclCompound { .. }
+                        | crate::ast::parsed::ParsedStmt::Conditional(_)
+                        | crate::ast::parsed::ParsedStmt::Given { .. }
+                        | crate::ast::parsed::ParsedStmt::Modified(_)
+                )
             }
             stmt => crate::ast::decl_compound_assign::declared(stmt).is_some(),
         },

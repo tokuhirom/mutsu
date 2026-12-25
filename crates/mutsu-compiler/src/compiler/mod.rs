@@ -1087,6 +1087,7 @@ mod topic_container;
 mod topic_writing_matcher;
 mod topicless_with;
 mod typed_scalar_container;
+mod undefine_target;
 mod unit_hidden_names;
 use unit_hidden_names::routine_may_name;
 mod assigned_element;
@@ -2511,10 +2512,9 @@ pub struct Compiler {
     /// interpret-path fallback) leaves it false. Only then may a `&name` read
     /// be recorded as having no lexical binding in scope (`amp_scope`).
     pub lexical_scope_known: bool,
-    /// Suppress incidental Pair capture within ordinary argument expressions.
-    /// A syntactic named argument or a positional data Pair retains its RHS
-    /// container; the callee decides between value binding and aliasing.
-    suppress_pair_capture: bool,
+    /// Whoever reads the Pair this chunk ends with copies its value, so no Pair
+    /// takes its value's container ([`Compiler::seed_copied_pairs`]).
+    copied_pairs: bool,
     /// The address of the `$var` value expression of the `:$var` argument a
     /// `CallMethodMut` site is compiling right now, or 0. That one fat-arrow
     /// emits a lazy `MakeNamedArg` (#19384, `vm_lazy_named_args`); an address
@@ -2893,7 +2893,7 @@ impl Compiler {
             compiling_our_sub: false,
             is_mainline: false,
             lexical_scope_known: false,
-            suppress_pair_capture: false,
+            copied_pairs: false,
             lazy_named_arg_value: 0,
             anon_scalar_as_cell: false,
             anon_scalar_arg: 0,
@@ -2948,21 +2948,6 @@ impl Compiler {
         } else {
             format!("{current}{suffix}")
         }
-    }
-
-    /// Run `f` with the pair-capture-suppression flag set, restoring the previous
-    /// value afterward. Used to mark call-argument position, where `key => $var`
-    /// must pass the value (not a write-through container) to the callee.
-    pub(super) fn with_suppress_pair_capture<R>(
-        &mut self,
-        suppress: bool,
-        f: impl FnOnce(&mut Self) -> R,
-    ) -> R {
-        let saved = self.suppress_pair_capture;
-        self.suppress_pair_capture = suppress;
-        let r = f(self);
-        self.suppress_pair_capture = saved;
-        r
     }
 
     /// Run `f` with the escaping-position flag set to `escaping`, restoring the
@@ -3723,6 +3708,15 @@ impl Compiler {
         // resolve to it through `local_map`.
         let slot = self.alloc_fresh_local(crate::symbol::wk::loop_topic().as_str());
         self.local_map.insert("_".to_string(), slot);
+    }
+
+    /// Tell the chunk that whoever reads the Pair it ends with copies the
+    /// Pair's value: no Pair takes its value's container. Only for a body
+    /// whose one Pair is that one
+    /// ([`for_topic_alias::copied_pair_topic_unobservable`]).
+    // Cost: O(1).
+    pub fn seed_copied_pairs(&mut self) {
+        self.copied_pairs = true;
     }
 
     /// Tell the chunk it is the body of an inline map/grep callback with these
@@ -7321,7 +7315,7 @@ impl Compiler {
                         PhaserBlockResult::Push
                             if rw_branch
                                 && matches!(s, Stmt::Expr(expr)
-                                    if self.return_rw_container_name(expr).is_some()) =>
+                                    if self.names_tail_container(expr)) =>
                         {
                             if let Stmt::Expr(expr) = s {
                                 self.compile_return_rw_arg(expr);
@@ -7331,7 +7325,9 @@ impl Compiler {
                         // trailing `Pop` at the end of this function) so the
                         // LEAVE/KEEP/UNDO/POST sections below can still see it.
                         PhaserBlockResult::Push | PhaserBlockResult::Discard => {
-                            self.compile_last_stmt_as_value(s)
+                            self.rw_tail_branch = rw_branch;
+                            self.compile_last_stmt_as_value(s);
+                            self.rw_tail_branch = false;
                         }
                         // A routine body's tail (ADR-0059: an `is rw` routine
                         // with LEAVE/ENTER phasers still returns its tail's

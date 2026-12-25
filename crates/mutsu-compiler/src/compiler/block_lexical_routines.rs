@@ -62,11 +62,10 @@ fn bare_call_name(op: &mut OpCode) -> Option<&mut u32> {
             Some(name_idx)
         }
         OpCode::MarkRwArgRefContext { callee_idx, .. } => Some(callee_idx),
-        OpCode::SlipArgCells(slip) => match &mut slip.mark.callee {
+        _ => match op.rw_arg_callee_mut()? {
             RwArgCallee::Named { name_idx } => Some(name_idx),
             _ => None,
         },
-        _ => None,
     }
 }
 

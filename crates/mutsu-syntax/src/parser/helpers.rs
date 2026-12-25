@@ -260,7 +260,11 @@ fn pod_begin_without_identifier_error(construct: &str) -> PError {
 
 /// `=begin finish` / `=for end` ...: `X::Syntax::Pod::BeginWithDirective`.
 // Cost: O(1).
-fn pod_begin_with_directive_error(construct: &str, keyword: &str, directive: &str) -> PError {
+pub(super) fn pod_begin_with_directive_error(
+    construct: &str,
+    keyword: &str,
+    directive: &str,
+) -> PError {
     let msg = format!("={keyword} may not be followed by directive '{directive}'");
     let mut attrs = crate::ast::compile_error::ErrAttrs::new();
     attrs.insert(
@@ -321,12 +325,17 @@ fn pod_block<'a>(input: &'a str, margin: &str) -> PResult<'a, &'a str> {
             .find(|c: char| c.is_whitespace())
             .unwrap_or(named.len());
         let word = &named[..word_end];
-        if matches!(
-            word,
-            "begin" | "end" | "for" | "config" | "alias" | "finish"
-        ) {
+        if names_a_directive(word) {
             return Err(pod_begin_with_directive_error(input, keyword, word));
         }
+        if !word.is_empty() && crate::rakuast::pod_unit::header_end(keyword, rest, margin).is_none()
+        {
+            return Err(super::pod_delimited::header_error(input, keyword, named));
+        }
+    }
+
+    if let Some(error) = super::pod_delimited::outside_table_error(input) {
+        return Err(error);
     }
 
     // An `=end` no `=begin` opened (#18369).
@@ -351,6 +360,13 @@ fn pod_block<'a>(input: &'a str, margin: &str) -> PResult<'a, &'a str> {
         let body = rest.get(begin_line_end + 1..).unwrap_or_default();
         super::pod_delimited::skip_body(input, body, target, margin)
     } else {
+        // These hold no text: the code goes on after their header.
+        if matches!(keyword, "alias" | "config" | "counter" | "place") {
+            return match crate::rakuast::pod_unit::header_end(keyword, rest, margin) {
+                Some(end) => Ok((&rest[end..], "")),
+                None => Err(PError::infix_in_term_position("=", input)),
+            };
+        }
         // An abbreviated `=formula` holds one line only (the rest of its own
         // line, else the next non-blank line); what follows is code.
         if keyword == "formula" {
@@ -400,6 +416,16 @@ fn pod_block<'a>(input: &'a str, margin: &str) -> PResult<'a, &'a str> {
         }
         Ok((rest, ""))
     }
+}
+
+/// Whether a `=begin` or `=for` refuses `word` as the name of its block: it
+/// is a directive.
+// Cost: O(1).
+pub(super) fn names_a_directive(word: &str) -> bool {
+    matches!(
+        word,
+        "begin" | "end" | "for" | "config" | "alias" | "finish" | "row" | "column"
+    )
 }
 
 pub(super) fn parse_pod_directive_line(line: &str) -> Option<(&str, &str)> {
@@ -495,6 +521,25 @@ pub(super) fn is_loop_label_name(name: &str) -> bool {
         return false;
     }
     chars.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+}
+
+/// Refuse a `.=` where a term is expected that no method name follows
+/// immediately: `.= uc` and `.=5` have the infix `.=`, only `.=uc` is the
+/// topic's method call.
+// Cost: O(1).
+pub(super) fn refuse_dotty_infix(input: &str) -> Result<(), super::parse_result::PError> {
+    let Some(after) = input.strip_prefix(".=") else {
+        return Ok(());
+    };
+    let starts_name = |c: char| {
+        is_raku_identifier_start(c) || matches!(c, '"' | '\'' | '\u{201C}' | '&' | '$' | '@' | '%')
+    };
+    if after.starts_with(starts_name) {
+        return Ok(());
+    }
+    Err(super::parse_result::PError::infix_in_term_position(
+        ".=", input,
+    ))
 }
 
 /// Raku identifier start: underscore or Unicode alphabetic character.

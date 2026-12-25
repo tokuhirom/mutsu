@@ -336,6 +336,7 @@ impl crate::runtime::topic_state::TopicState {
             var: self.topic_source_var.take(),
             owner: self.topic_owner.take(),
             copied_pair_body: std::mem::take(&mut self.copied_pair_body),
+            element: self.topic_element.take(),
         }
     }
 
@@ -346,5 +347,6 @@ impl crate::runtime::topic_state::TopicState {
         self.topic_source_var = saved.var;
         self.topic_owner = saved.owner;
         self.copied_pair_body = saved.copied_pair_body;
+        self.topic_element = saved.element;
     }
 }

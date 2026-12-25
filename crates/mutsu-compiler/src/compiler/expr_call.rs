@@ -828,6 +828,20 @@ impl Compiler {
             });
             return;
         }
+        // `(do { $x }) = v`, `(if $c { $x } else { $y }) = v`: the container the
+        // last statement answers is assigned.
+        if let Some(crate::lvalue_call::LvalueCall::AssignCallable(call)) =
+            crate::lvalue_call::classify(name.as_str(), args)
+            && args.len() == 3
+            && Self::is_bind_container_block(call.callable)
+            && !matches!(call.callable, Expr::Grouped(_) | Expr::PhaserExpr { .. })
+            && !matches!(call.callable, Expr::DoStmt(stmt)
+                if crate::ast::decl_compound_assign::declared(stmt).is_some())
+        {
+            let result = self.assign_to_call_result(call.callable.clone(), call.value.clone());
+            self.compile_expr(&result);
+            return;
+        }
         // (state $x) = expr  /  (state @x) = expr  /  (state %x) = expr
         // The parser emits __mutsu_assign_callable_lvalue(DoStmt(VarDecl{..}), [], rhs).
         // We compile this as: declare the state var, then unconditionally assign the RHS.
@@ -1864,6 +1878,8 @@ impl Compiler {
                     };
                     self.compile_expr(&assign_expr);
                 }
+            } else if !matches!(&args[0], Expr::Literal(_)) {
+                self.compile_expr(&super::undefine_target::undefine_call(&args[0]));
             } else {
                 // Evaluate the expression and check at runtime whether the
                 // result is mutable.  Immutable values (Bool, Int, etc.)

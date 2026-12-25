@@ -1518,6 +1518,8 @@ pub enum BinaryForm {
     /// as an `ApplyInfix` over a `QuotedString` (a bare `a => 1` is a
     /// `FatArrow`). Spelled like [`BinaryForm::Infix`] everywhere else.
     QuotedKey,
+    /// `a xor b`, the loose spelling of `a ^^ b`, whose operator it shares.
+    LooseXor,
     /// The `%h does R` of `my %h does R = init`: the declaration's own
     /// initializer assignment follows, so the role's `STORE` receives it with
     /// `:INITIALIZE`. Spelled like [`BinaryForm::Infix`] everywhere else.
@@ -1918,8 +1920,9 @@ pub enum Expr {
         /// True for a call written as sugar, without a `.name` of its own:
         /// a method call on the topic (`.say`, raku's `Term::TopicCall`, whose
         /// `target` is then `$_`), the item contextualizer (`$[1, 2]`, `${...}`)
-        /// and the `lazy` / `hyper` / `race` statement prefixes. The compiler
-        /// does not read it.
+        /// the `lazy` / `hyper` / `race` statement prefixes, and the
+        /// `Array.new(shape => ...)` of a shaped declaration
+        /// (`ast::shaped_decl`), the one the compiler reads.
         sugar: bool,
     },
     DynamicMethodCall {
@@ -4220,6 +4223,7 @@ pub mod decl_compound_assign;
 pub mod decl_modifier;
 pub mod decl_tail;
 pub mod declared_root;
+mod default_at_begin;
 pub mod does_target;
 pub mod dotty_assign;
 pub(crate) mod element_writes;
@@ -4237,6 +4241,7 @@ pub mod outer_topic;
 pub mod package_header;
 pub mod parsed;
 mod placeholder_kind;
+pub(crate) mod placeholder_names;
 pub mod placeholders;
 pub mod prefix_phaser_decls;
 pub mod react_close;
