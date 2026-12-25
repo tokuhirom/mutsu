@@ -77,11 +77,8 @@ impl Interpreter {
         let ValueView::ContainerRef(arc) = cell.view() else {
             return Ok(false);
         };
-        if !self.mark_ctx.store_flags_clear()
-            || !self.lexicals.escaping_our_lexical_names.is_empty()
-            || !self.coherence.pending_alias_bind_names.is_empty()
-            || crate::runtime::runtime_var_meta::env_type_constraint_seen_for(sym)
-        {
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        if !self.mark_ctx.store_flags_clear() {
             return Ok(false);
         }
         if !self
@@ -91,23 +88,7 @@ impl Interpreter {
         {
             return Ok(false);
         }
-        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
-        if crate::runtime::atomic_names::atomic_name_possible(name)
-            || crate::sigilless_alias_index::alias_key_possible(
-                crate::meta_ns::MetaNs::SigillessAlias.key(sym),
-            )
-            || (crate::env::sigilless_readonly_keys_possible()
-                && crate::sigilless_alias_index::alias_key_possible(
-                    crate::meta_ns::MetaNs::SigillessReadonly.key(sym),
-                ))
-            || !crate::sigilless_alias_index::aliases_of(sym).is_empty()
-            // A package `our $x` a module routine names bare: its by-name
-            // store finds the package cell (`vm_our_package_vars`), which the
-            // closure's frozen entry need not be (an `EVAL`'d unit captures
-            // the loading script's same-named lexical).
-            || (!self.lexicals.our_scalar_cell_names.is_empty()
-                && self.lexicals.our_scalar_cell_names.contains(name))
-        {
+        if !self.captured_name_is_plain(name, sym) {
             return Ok(false);
         }
         let plain_content = match arc.published_value() {
@@ -163,7 +144,7 @@ impl Interpreter {
     /// in the order `free_var_nonlocal_decision` resolves it, is the cell
     /// this lane writes.
     #[cfg(debug_assertions)]
-    fn debug_assert_upvalue_cell_is_binding(
+    pub(super) fn debug_assert_upvalue_cell_is_binding(
         &self,
         name: &str,
         sym: Symbol,
