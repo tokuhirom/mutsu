@@ -13717,7 +13717,10 @@ impl CompiledCode {
     pub fn op_code_var_read_const_idx(op: &OpCode) -> Option<u32> {
         match op {
             OpCode::GetCodeVar(idx) | OpCode::GetCodeVarLocal { name_idx: idx, .. } => Some(*idx),
-            OpCode::CallOnCodeVar { name_idx, .. } => Some(*name_idx),
+            // `@a >>[&f]>> @b` calls the lexical `&f`.
+            OpCode::CallOnCodeVar { name_idx, .. } | OpCode::HyperFuncOp { name_idx, .. } => {
+                Some(*name_idx)
+            }
             _ => None,
         }
     }
