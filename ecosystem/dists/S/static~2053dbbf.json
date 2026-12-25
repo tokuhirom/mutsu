@@ -14,7 +14,7 @@
         "nok": 0,
         "ok": 28,
         "plan": 28,
-        "secs": 0.73,
+        "secs": 0.88,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -24,7 +24,7 @@
         "nok": 0,
         "ok": 28,
         "plan": 28,
-        "secs": 4.11,
+        "secs": 5.99,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -36,7 +36,7 @@
         "nok": 0,
         "ok": 38,
         "plan": 38,
-        "secs": 1.42,
+        "secs": 2.16,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -46,7 +46,7 @@
         "nok": 0,
         "ok": 38,
         "plan": 38,
-        "secs": 7.98,
+        "secs": 9.73,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -58,7 +58,7 @@
         "nok": 0,
         "ok": 24,
         "plan": 24,
-        "secs": 0.77,
+        "secs": 1.27,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -68,7 +68,7 @@
         "nok": 0,
         "ok": 24,
         "plan": 24,
-        "secs": 3.86,
+        "secs": 5.91,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -80,7 +80,7 @@
         "nok": 0,
         "ok": 35,
         "plan": 35,
-        "secs": 1.07,
+        "secs": 1.83,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -90,7 +90,7 @@
         "nok": 0,
         "ok": 35,
         "plan": 35,
-        "secs": 5.38,
+        "secs": 8.95,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -102,7 +102,7 @@
         "nok": 0,
         "ok": 20,
         "plan": 20,
-        "secs": 0.5,
+        "secs": 0.68,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -112,29 +112,30 @@
         "nok": 0,
         "ok": 20,
         "plan": 20,
-        "secs": 2.69,
+        "secs": 3.96,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "partial",
       "mutsu": {
-        "nok": 0,
-        "ok": 33,
+        "first_failure": "are Real diagnostic diagnostic",
+        "nok": 1,
+        "ok": 32,
         "plan": 33,
-        "secs": 1.12,
+        "secs": 2.07,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "fail"
       },
       "path": "t/06-regressions.rakutest",
       "raku": {
         "nok": 0,
         "ok": 33,
         "plan": 33,
-        "secs": 5.3,
+        "secs": 8.88,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -146,7 +147,7 @@
         "nok": 0,
         "ok": 38,
         "plan": 38,
-        "secs": 0.35,
+        "secs": 0.62,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -156,7 +157,7 @@
         "nok": 0,
         "ok": 38,
         "plan": 38,
-        "secs": 1.72,
+        "secs": 3.1,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -168,7 +169,7 @@
         "nok": 0,
         "ok": 444,
         "plan": 444,
-        "secs": 7.78,
+        "secs": 12.31,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -178,7 +179,7 @@
         "nok": 0,
         "ok": 444,
         "plan": 444,
-        "secs": 33.06,
+        "secs": 57.47,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -190,7 +191,7 @@
         "nok": 0,
         "ok": 218,
         "plan": 218,
-        "secs": 3.89,
+        "secs": 6.2,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -200,7 +201,7 @@
         "nok": 0,
         "ok": 218,
         "plan": 218,
-        "secs": 17.26,
+        "secs": 28.61,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -212,7 +213,7 @@
         "nok": 0,
         "ok": 180,
         "plan": 180,
-        "secs": 2.68,
+        "secs": 4.66,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -222,7 +223,7 @@
         "nok": 0,
         "ok": 180,
         "plan": 180,
-        "secs": 12.83,
+        "secs": 22.49,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -234,7 +235,7 @@
         "nok": 0,
         "ok": 200,
         "plan": 200,
-        "secs": 2.44,
+        "secs": 4.42,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -244,7 +245,7 @@
         "nok": 0,
         "ok": 200,
         "plan": 200,
-        "secs": 11.51,
+        "secs": 20.42,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -256,7 +257,7 @@
         "nok": 0,
         "ok": 80,
         "plan": 80,
-        "secs": 1.45,
+        "secs": 2.32,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -266,7 +267,7 @@
         "nok": 0,
         "ok": 80,
         "plan": 80,
-        "secs": 6.05,
+        "secs": 10.31,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -278,7 +279,7 @@
         "nok": 0,
         "ok": 206,
         "plan": 206,
-        "secs": 2.57,
+        "secs": 4.32,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -288,7 +289,7 @@
         "nok": 0,
         "ok": 206,
         "plan": 206,
-        "secs": 11.96,
+        "secs": 20.86,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -298,11 +299,11 @@
       "cmp": "no_baseline",
       "path": "t/14-cli.rakutest",
       "raku": {
-        "first_failure": "Failed to remove the file '/tmp/static-cli-2-1798162901': Failed to delete file: read-only file system",
+        "first_failure": "Failed to remove the file '/tmp/static-cli-2-1798213234': Failed to delete file: read-only file system",
         "nok": 0,
         "ok": 0,
         "plan": null,
-        "secs": 0.45,
+        "secs": 0.82,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -314,7 +315,7 @@
         "nok": 0,
         "ok": 630,
         "plan": 630,
-        "secs": 10.02,
+        "secs": 15.78,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -324,7 +325,7 @@
         "nok": 0,
         "ok": 630,
         "plan": 630,
-        "secs": 44.42,
+        "secs": 76.38,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -343,7 +344,7 @@
     "date": "2026-12-25",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "3f57da6b",
+    "mutsu_commit": "e8083da8",
     "mutsu_version": "2.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -354,13 +355,13 @@
     "index": "fez",
     "url": "https://360.zef.pm/S/TA/STATIC/2459b1308761d3f081998163346a13151e0f72b0.tar.gz"
   },
-  "status": "green",
+  "status": "partial",
   "totals": {
     "baseline_assertions": 2174,
     "baseline_files": 14,
-    "mutsu_assertions": 2174,
-    "parity_files": 14,
-    "regressed_files": 0
+    "mutsu_assertions": 2173,
+    "parity_files": 13,
+    "regressed_files": 1
   },
   "version": "0.0.1"
 }

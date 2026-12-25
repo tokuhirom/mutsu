@@ -20,23 +20,22 @@
   "dist": "Injector",
   "files": [
     {
-      "cmp": "regression",
+      "cmp": "parity",
       "mutsu": {
-        "first_failure": "Type 'C1' is not declared",
         "nok": 0,
-        "ok": 0,
-        "plan": null,
-        "secs": 0.26,
+        "ok": 10,
+        "plan": 10,
+        "secs": 0.18,
         "skip": 0,
         "todo": 0,
-        "verdict": "die"
+        "verdict": "pass"
       },
       "path": "t/02-test.rakutest",
       "raku": {
         "nok": 0,
         "ok": 10,
         "plan": 10,
-        "secs": 2.73,
+        "secs": 2.03,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -60,7 +59,7 @@
     "date": "2026-12-25",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "3f57da6b",
+    "mutsu_commit": "e8083da8",
     "mutsu_version": "2.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -71,13 +70,13 @@
     "index": "fez",
     "url": "https://360.zef.pm/I/NJ/INJECTOR/a64c5a894cc53adcad9c17e8c0852cd04a3f6e67.tar.gz"
   },
-  "status": "red",
+  "status": "green",
   "totals": {
     "baseline_assertions": 10,
     "baseline_files": 1,
-    "mutsu_assertions": 0,
-    "parity_files": 0,
-    "regressed_files": 1
+    "mutsu_assertions": 10,
+    "parity_files": 1,
+    "regressed_files": 0
   },
   "version": "0.0.3"
 }

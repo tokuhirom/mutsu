@@ -14,22 +14,23 @@
   "dist": "CSS::Specification",
   "files": [
     {
-      "cmp": "parity",
+      "cmp": "partial",
       "mutsu": {
-        "nok": 0,
-        "ok": 37,
+        "first_failure": "rule-spec: <color-stop-list> = <linear-color-stop> , [ <linear-color-hint>? , <linear-color-stop> ] \\#?",
+        "nok": 2,
+        "ok": 35,
         "plan": 37,
-        "secs": 0.56,
+        "secs": 0.5,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "fail"
       },
       "path": "t/00basic.t",
       "raku": {
         "nok": 0,
         "ok": 37,
         "plan": 37,
-        "secs": 6.8,
+        "secs": 4.73,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -41,7 +42,7 @@
         "nok": 0,
         "ok": 47,
         "plan": 47,
-        "secs": 0.44,
+        "secs": 0.23,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -51,7 +52,7 @@
         "nok": 0,
         "ok": 47,
         "plan": 47,
-        "secs": 10.03,
+        "secs": 7.01,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -73,7 +74,7 @@
     "date": "2026-12-25",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "3f57da6b",
+    "mutsu_commit": "e8083da8",
     "mutsu_version": "2.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -84,13 +85,13 @@
     "index": "fez",
     "url": "https://360.zef.pm/C/SS/CSS_SPECIFICATION/3bd1765cd4215cdc9804035aceff3a5df4370cb9.tar.gz"
   },
-  "status": "green",
+  "status": "partial",
   "totals": {
     "baseline_assertions": 84,
     "baseline_files": 2,
-    "mutsu_assertions": 84,
-    "parity_files": 2,
-    "regressed_files": 0
+    "mutsu_assertions": 82,
+    "parity_files": 1,
+    "regressed_files": 1
   },
   "version": "0.6.0"
 }

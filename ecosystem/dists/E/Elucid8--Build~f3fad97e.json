@@ -43,45 +43,22 @@
     "unresolved": []
   },
   "dist": "Elucid8::Build",
-  "files": [
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 7,
-        "plan": 7,
-        "secs": 2.92,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/sanity.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 7,
-        "plan": 7,
-        "secs": 47.39,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    }
-  ],
+  "files": [],
   "load": {
-    "Elucid8-Build": "ok",
+    "Elucid8-Build": "raku_also_fails",
     "Elucid8-Gather": "ok",
     "Elucid8-Utilities": "ok",
-    "Elucid8::Plugin::HTML::AutoIndex": "ok",
-    "Elucid8::Plugin::HTML::Favicon": "ok",
-    "Elucid8::Plugin::HTML::SiteMap": "ok",
-    "Elucid8::Plugin::HTML::UISwitcher": "ok"
+    "Elucid8::Plugin::HTML::AutoIndex": "Package 'PCellTracker' already has a method 'LOCK' (did you mean to declare a multi method?)",
+    "Elucid8::Plugin::HTML::Favicon": "Package 'PCellTracker' already has a method 'LOCK' (did you mean to declare a multi method?)",
+    "Elucid8::Plugin::HTML::SiteMap": "Package 'PCellTracker' already has a method 'LOCK' (did you mean to declare a multi method?)",
+    "Elucid8::Plugin::HTML::UISwitcher": "Package 'PCellTracker' already has a method 'LOCK' (did you mean to declare a multi method?)"
   },
   "measured": {
     "attempts": 3,
     "date": "2026-12-25",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "3f57da6b",
+    "mutsu_commit": "e8083da8",
     "mutsu_version": "2.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -92,12 +69,12 @@
     "index": "fez",
     "url": "https://360.zef.pm/E/LU/ELUCID8_BUILD/60f218b08ae62d689e7757a6f3850d8b5f5d5c2c.tar.gz"
   },
-  "status": "green",
+  "status": "blocked_load",
   "totals": {
-    "baseline_assertions": 7,
-    "baseline_files": 1,
-    "mutsu_assertions": 7,
-    "parity_files": 1,
+    "baseline_assertions": 0,
+    "baseline_files": 0,
+    "mutsu_assertions": 0,
+    "parity_files": 0,
     "regressed_files": 0
   },
   "version": "0.13.5"

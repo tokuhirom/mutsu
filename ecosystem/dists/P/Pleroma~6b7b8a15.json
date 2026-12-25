@@ -33,45 +33,16 @@
     "unresolved": []
   },
   "dist": "Pleroma",
-  "files": [
-    {
-      "cmp": "no_baseline",
-      "path": "t/01-basic.rakutest",
-      "raku": {
-        "first_failure": "Posting a status.",
-        "nok": 3,
-        "ok": 0,
-        "plan": 3,
-        "secs": 2.37,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "fail"
-      }
-    },
-    {
-      "cmp": "no_baseline",
-      "path": "t/10-Pleroma.t",
-      "raku": {
-        "first_failure": "No such symbol 'IO::Socket::SSL'",
-        "nok": 2,
-        "ok": 0,
-        "plan": null,
-        "secs": 2.4,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "die"
-      }
-    }
-  ],
+  "files": [],
   "load": {
-    "Pleroma": "ok"
+    "Pleroma": "Failed to parse module 'Pleroma': Redeclaration of symbol 'Pleroma'. [at Pleroma-0.1.2/lib/Pleroma.rakumod:8]"
   },
   "measured": {
     "attempts": 3,
     "date": "2026-12-25",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "3f57da6b",
+    "mutsu_commit": "e8083da8",
     "mutsu_version": "2.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
@@ -82,7 +53,7 @@
     "index": "fez",
     "url": "https://360.zef.pm/P/LE/PLEROMA/12bae9ad43aa146784ce23650a9d57dd3c5074c5.tar.gz"
   },
-  "status": "no_baseline",
+  "status": "blocked_load",
   "totals": {
     "baseline_assertions": 0,
     "baseline_files": 0,

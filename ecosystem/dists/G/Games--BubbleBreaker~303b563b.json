@@ -1,24 +1,33 @@
 {
+  "axis": "native",
+  "deps": {
+    "bundled_would_supply": [],
+    "mode": "flat-closure",
+    "resolved": [
+      "SDL"
+    ],
+    "unresolved": []
+  },
   "dist": "Games::BubbleBreaker",
   "files": [],
+  "load": {},
   "measured": {
     "attempts": 3,
     "date": "2026-12-25",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "3f57da6b",
+    "mutsu_commit": "e8083da8",
     "mutsu_version": "2.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
     "sandbox": "bwrap"
   },
-  "note": "harness error: HTTPError: HTTP Error 503: Backend.max_conn reached",
   "schema": 1,
   "source": {
     "index": "fez",
     "url": "https://360.zef.pm/G/AM/GAMES_BUBBLEBREAKER/dc93f5eacc894016f2d6c4175e79e073b8cca2be.tar.gz"
   },
-  "status": "skipped",
+  "status": "no_baseline",
   "totals": {
     "baseline_assertions": 0,
     "baseline_files": 0,
