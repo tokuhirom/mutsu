@@ -1394,28 +1394,32 @@ impl Compiler {
                 continue;
             }
             let kind = crate::opcode::classify_deferred_body_op_kind(&raw);
-            // A `BEGIN` runs in the role's own package at declaration, so it
-            // compiles there too (#21001).
-            let chunk = if matches!(
-                kind,
-                crate::opcode::DeferredBodyOpKind::TypeDecl
-                    | crate::opcode::DeferredBodyOpKind::Begin
-            ) {
-                // A `BEGIN` reads and writes the declaring scope's lexicals,
-                // as a class body statement does, not same-named variables of
-                // the role's package.
-                let lexicals = if kind == crate::opcode::DeferredBodyOpKind::Begin {
-                    self.package_chunk_lexicals(body)
-                } else {
-                    PackageChunkLexicals::default()
-                };
+            let chunk = if kind == crate::opcode::DeferredBodyOpKind::TypeDecl {
                 Some(self.compile_decl_stmts_chunk_in_package(
                     std::slice::from_ref(raw.as_ref()),
                     package_name,
                     &std::collections::HashSet::new(),
                     &std::collections::HashMap::new(),
-                    &lexicals,
+                    &PackageChunkLexicals::default(),
                     None,
+                ))
+            } else if kind == crate::opcode::DeferredBodyOpKind::Begin {
+                // A `BEGIN` runs in the role's own package at declaration, so
+                // it compiles there too (#21001). It reads and writes the
+                // lexicals around the role, as a class body statement does,
+                // not same-named variables of the role's package -- also
+                // where an `EVAL`'s caller declares them.
+                let mut chunk_compiler = self.package_chunk_compiler(
+                    package_name,
+                    &std::collections::HashSet::new(),
+                    &std::collections::HashMap::new(),
+                    &self.package_chunk_lexicals(body),
+                    None,
+                );
+                chunk_compiler.package_runtime_our_names = Some(Self::package_body_our_names(body));
+                Some(Self::compile_decl_chunk(
+                    chunk_compiler,
+                    std::slice::from_ref(raw.as_ref()),
                 ))
             } else if Self::role_statement_compiles_at_declaration(&raw) {
                 let mut chunk_compiler = self.package_chunk_compiler(
