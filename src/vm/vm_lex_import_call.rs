@@ -399,7 +399,11 @@ impl Interpreter {
             return Ok(false);
         };
         let callable = match target {
-            crate::runtime::lexical_imports::LexicalImport::Code(value) => value,
+            // The routine itself: the family's dispatcher would hand a call it
+            // cannot take (`[+] 5`) to the built-in operator.
+            crate::runtime::lexical_imports::LexicalImport::Code(value) => {
+                super::vm_lex_import_builtin_op::routine_replacing_core(&value).unwrap_or(value)
+            }
             crate::runtime::lexical_imports::LexicalImport::Routine(def) => {
                 self.sub_value_from_function_def((*def).clone())
             }

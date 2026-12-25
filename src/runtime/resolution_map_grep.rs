@@ -10,7 +10,7 @@ use crate::core_ext::MapGrepPlanSlotSourceExt;
 /// visible through the caller's routine-scoped `$/.`  The shared env mirror is
 /// not enough when that variable has a compiled local slot, so refresh the
 /// current bytecode frame's match slots after publishing the value.
-fn writeback_current_match_locals(vm: &mut Interpreter) {
+pub(crate) fn writeback_current_match_locals(vm: &mut Interpreter) {
     if vm.current_code == 0 {
         return;
     }

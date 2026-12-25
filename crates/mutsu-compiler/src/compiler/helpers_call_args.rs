@@ -49,6 +49,10 @@ impl Compiler {
         {
             return;
         }
+        if Self::is_outer_entry(arg) {
+            self.compile_outer_entry_cell(arg);
+            return;
+        }
         let saved_rw = self.rw_return_operand;
         self.rw_return_operand = true;
         match arg {
@@ -172,6 +176,12 @@ impl Compiler {
                 if let Some(name) = cell_name.filter(|_| !readonly_param) {
                     self.emit_wrap_var_ref(&name);
                     self.code.emit(OpCode::CaptureVarCell);
+                } else if let Expr::Var(name) = arg.peel_parens()
+                    && name.starts_with('*')
+                    && !self.rw_tail_block
+                    && !self.rw_tail_elems_only
+                {
+                    self.emit_dynamic_variable_cell(name);
                 }
                 if readonly_param {
                     self.code.emit(OpCode::MarkReadonlyRwTail);

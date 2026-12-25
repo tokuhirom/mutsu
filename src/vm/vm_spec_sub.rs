@@ -231,7 +231,7 @@ impl Interpreter {
         let done = self.run_sub_spec(
             cf,
             entry,
-            args,
+            &args,
             (compiled_fns, func_name_sym, value_only_result),
             resume,
         )?;
@@ -248,25 +248,25 @@ impl Interpreter {
         &mut self,
         cf: &CompiledFunction,
         entry: &SubEntry,
-        args: Vec<Value>,
+        args: &[Value],
         (compiled_fns, func_name_sym, value_only_result): (&CompiledFns, Symbol, bool),
         resume: &mut Option<Box<SpecResume>>,
     ) -> Option<Result<Value, RuntimeError>> {
         if !self.spec_process_gates_ok(&entry.atomic_names) {
             return None;
         }
-        let spec = entry.compiled(&cf.code, &args, func_name_sym)?;
+        let spec = entry.compiled(&cf.code, args, func_name_sym)?;
         if !spec
             .entry_tuple
             .iter()
-            .zip(&args)
+            .zip(args)
             .all(|(kind, arg)| crate::opcode::spec_profile::observed_kind(arg) == *kind)
         {
             super::vm_spec_tier::record_tuple_miss();
             return None;
         }
         if !spec.args_proved.load(Relaxed) {
-            if !self.lean_args_ok(&entry.def, &args) {
+            if !self.lean_args_ok(&entry.def, args) {
                 return None;
             }
             if spec.kinds_fix_arg_gate() && self.param_types_fix_arg_gate(&entry.def) {
@@ -280,7 +280,7 @@ impl Interpreter {
             body: &cf.code,
             fns: Some(compiled_fns),
             receiver: &Value::NIL,
-            args: &args,
+            args,
             upvalues: &[],
             frame: None,
             light: None,

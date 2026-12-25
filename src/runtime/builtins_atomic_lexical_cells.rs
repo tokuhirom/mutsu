@@ -147,8 +147,16 @@ impl Interpreter {
         // A slot that already holds a cell IS the binding's shared cell. (The
         // by-name lookup finds it through `env`, which a shadowed binding does
         // not own.)
+        // The temporary that holds what the target of a `cas` answered is bound
+        // to that container; the atomic operates on the container itself.
         if let ValueView::ContainerRef(cell) = self.locals.get(slot)?.view() {
-            return Some(cell.clone());
+            let mut cell = cell.clone();
+            if crate::ast::call_result::is_call_result_name(name) {
+                while let ValueView::ContainerRef(bound) = cell.load().view() {
+                    cell = bound.clone();
+                }
+            }
+            return Some(cell);
         }
         // Peek at the legacy lane without retiring yet -- see the
         // seed-and-retire protocol in the doc comment of

@@ -36,6 +36,16 @@ fn stash_entry(stash: &str, key: Expr) -> Expr {
     }
 }
 
+/// The container `DYNAMIC::{key}` finds for a key that is no `$*x`.
+// Cost: O(1).
+fn dynamic_entry(key: Expr) -> Expr {
+    Expr::Call {
+        name: Symbol::intern("__mutsu_dynamic_entry"),
+        listop: false,
+        args: vec![key],
+    }
+}
+
 /// Whether `key` is read back from [`Compiler::hold_stash_key`]: the choice was
 /// made, and the lookup by name is what is left.
 // Cost: O(1).
@@ -547,15 +557,18 @@ impl Compiler {
         }
     }
 
-    /// The variable `DYNAMIC::{key}` names: `$*x` under a literal `$*x`, and
-    /// `$::(...)` under any other key with the sigil of a scalar.
+    /// The variable `DYNAMIC::{key}` names: `$*x` under a literal `$*x`,
+    /// `$::(...)` under any other key that spells a dynamic, and what the
+    /// dynamic scope finds under a plain one.
     // Cost: O(n), n = size of `key`.
     fn dynamic_variable_source(&mut self, key: &Expr) -> Expr {
         if let Expr::Literal(lit) = key
             && let Some(name) = lit.as_str().and_then(|key| key.strip_prefix('$'))
-            && name.starts_with('*')
         {
-            return Expr::Var(name.to_string());
+            if name.starts_with('*') && self.local_map.contains_key(name) {
+                return Expr::Var(name.to_string());
+            }
+            return dynamic_entry(key.clone());
         }
         let (_, held) = self.outside_container_position(|c| c.hold_stash_key(key));
         let method = |name: &str, arg: Literal| {
@@ -574,7 +587,7 @@ impl Compiler {
                 sigil: "$".to_string(),
                 expr: method("substr", Literal::int(1)),
             }),
-            else_expr: Box::new(stash_entry("DYNAMIC::", held.clone())),
+            else_expr: Box::new(dynamic_entry(held.clone())),
         }
     }
 
@@ -615,6 +628,16 @@ impl Compiler {
                 return None;
             }
             return Some(entry(&stash, key));
+        }
+        // A caller's variables are known when it calls.
+        let callers = stash.replace("CALLERS::", "").replace("CALLER::", "");
+        if sigil.is_empty() && callers.is_empty() && !self.in_immediate_block() {
+            let (_, held) = self.outside_container_position(|c| c.hold_stash_key(&key));
+            return Some(Expr::Call {
+                name: Symbol::intern("__mutsu_caller_entry"),
+                listop: false,
+                args: vec![Expr::Literal(Literal::str(stash)), held],
+            });
         }
         let keys = self.stash_variable_keys(&stash)?;
         let (_, held) = self.outside_container_position(|c| c.hold_stash_key(&key));
@@ -824,14 +847,16 @@ impl Compiler {
         Some(assigned)
     }
 
-    /// Whether `expr` is the entry of an enclosing scope under a literal key,
-    /// `OUTER::<$x>` or `$OUTER::x`, whose read answers a value.
+    /// Whether `expr` is the entry of an enclosing scope or a caller's frame
+    /// under a literal key, `OUTER::<$x>` or `$CALLER::x`, whose read answers
+    /// a value. A dynamic variable of an enclosing scope (`OUTER::<$*x>`) is
+    /// not one: it is not among the scope's own slots.
     // Cost: O(d), d = the parentheses around `expr`.
     pub(super) fn is_outer_entry(expr: &Expr) -> bool {
-        let outer = |stash: &str| {
-            ["OUTER::", "OUTERS::", "UNIT::"]
-                .iter()
-                .any(|scope| stash.starts_with(scope))
+        let entry = |stash: &str, dynamic: bool| {
+            let names = |scopes: &[&str]| scopes.iter().any(|scope| stash.starts_with(scope));
+            names(&["CALLER::", "CALLERS::", "CLIENT::"])
+                || (!dynamic && names(&["OUTER::", "OUTERS::", "UNIT::"]))
         };
         match expr.peel_parens() {
             Expr::Index {
@@ -839,14 +864,36 @@ impl Compiler {
                 index,
                 is_positional: false,
                 ..
-            } => {
-                matches!(target.as_ref(), Expr::PseudoStash(stash) if outer(stash))
-                    && matches!(index.as_ref(), Expr::Literal(key)
-                        if key.as_str().is_some_and(|key| key.starts_with('$')))
-            }
-            Expr::Var(name) => outer(name),
+            } => match (target.as_ref(), index.as_ref()) {
+                (Expr::PseudoStash(stash), Expr::Literal(key)) => key
+                    .as_str()
+                    .is_some_and(|key| key.starts_with('$') && entry(stash, key.starts_with("$*"))),
+                _ => false,
+            },
+            Expr::Var(name) => entry(name, name.contains("::*")),
             _ => false,
         }
+    }
+
+    /// Whether `expr` is a pseudo-package's entry or a symbolic name.
+    // Cost: O(d), d = the parentheses around `expr`.
+    pub(super) fn names_symbolic_variable(expr: &Expr) -> bool {
+        match expr.peel_parens() {
+            Expr::Index { target, .. } => matches!(target.as_ref(), Expr::PseudoStash(_)),
+            Expr::SymbolicDeref { .. } => true,
+            _ => false,
+        }
+    }
+
+    /// Whether the target of a `cas` answers its container only when it runs:
+    /// an entry of a pseudo-package, a symbolic name or a routine's result.
+    // Cost: O(d), d = the parentheses around `target`.
+    pub(super) fn cas_target_is_held(target: &Expr) -> bool {
+        Self::names_symbolic_variable(target)
+            || matches!(
+                target.peel_parens(),
+                Expr::Ternary { .. } | Expr::Call { .. } | Expr::CallOn { .. }
+            )
     }
 
     /// Turn the entry just read ([`Self::is_outer_entry`]) into its variable's
@@ -860,6 +907,33 @@ impl Compiler {
         })
     }
 
+    /// Compile the entry `expr` ([`Self::is_outer_entry`]) as its variable's
+    /// cell, or as its value when no variable is known to hold it.
+    // Cost: O(l), l = the length of the names.
+    pub(super) fn compile_outer_entry_cell(&mut self, expr: &Expr) {
+        self.outside_container_position(|c| c.compile_expr(expr));
+        self.emit_outer_entry_cell();
+    }
+
+    /// The dynamic variable `name` just read: its container, this frame's own
+    /// or that of the caller that has it.
+    // Cost: O(1).
+    pub(super) fn emit_dynamic_variable_cell(&mut self, name: &str) {
+        if self.local_map.contains_key(name) {
+            self.emit_wrap_var_ref(name);
+            self.code.emit(OpCode::CaptureVarCell);
+            return;
+        }
+        let name_idx = self
+            .code
+            .add_constant(crate::value::Value::str(name.to_string()));
+        self.code.emit(OpCode::CallerVarCell {
+            name_idx,
+            depth: 1,
+            outward: true,
+        });
+    }
+
     /// The op that read the entry just compiled.
     // Cost: O(1).
     fn outer_entry_read(&self) -> Option<OpCode> {
@@ -870,7 +944,11 @@ impl Compiler {
             .rfind(|op| !matches!(op, OpCode::ContainerizePair))?;
         matches!(
             read,
-            OpCode::GetOuterVar { .. } | OpCode::GetOuterCapture { .. }
+            OpCode::GetOuterVar { .. }
+                | OpCode::GetOuterCapture { .. }
+                | OpCode::GetCallerOuterVar { .. }
+                | OpCode::GetCallerVar { .. }
+                | OpCode::GetCallersVar { .. }
         )
         .then(|| read.clone())
     }
@@ -883,7 +961,27 @@ impl Compiler {
                 self.code.emit(OpCode::Pop);
                 self.code.emit(OpCode::GetCallTempRaw(key_idx));
             }
-            OpCode::GetOuterVar { name_idx, slot, .. } => {
+            OpCode::GetCallerVar { name_idx, depth } => {
+                self.code.emit(OpCode::CallerVarCell {
+                    name_idx,
+                    depth,
+                    outward: false,
+                });
+            }
+            OpCode::GetCallersVar {
+                name_idx,
+                depth,
+                cascade,
+            } => {
+                self.code.emit(OpCode::CallerVarCell {
+                    name_idx,
+                    depth,
+                    outward: cascade
+                        || super::compile_inputs::current_language_version_starts_with("6.e"),
+                });
+            }
+            OpCode::GetOuterVar { name_idx, slot, .. }
+            | OpCode::GetCallerOuterVar { name_idx, slot, .. } => {
                 if let Some(slot) = slot {
                     self.code.emit(OpCode::wrap_var_ref(name_idx, slot));
                 } else {
@@ -956,6 +1054,31 @@ impl Compiler {
             self.compile_expr(&var_of(&source));
             return true;
         }
+        // `CALLER::<$x>.VAR`
+        if Self::is_outer_entry(target) {
+            self.compile_outer_entry_cell(target);
+            let key = match target.peel_parens() {
+                Expr::Index { index, .. } => match index.as_ref() {
+                    Expr::Literal(key) => key.as_str().unwrap_or_default().to_string(),
+                    _ => String::new(),
+                },
+                Expr::Var(name) => format!("${}", name.rsplit("::").next().unwrap_or(name)),
+                _ => String::new(),
+            };
+            let key_idx = self.code.add_constant(crate::value::Value::str(key));
+            self.code.emit(OpCode::LoadConst(key_idx));
+            let name_idx = self.code.add_constant(crate::value::Value::str(
+                "__mutsu_entry_var_meta".to_string(),
+            ));
+            self.code.emit(OpCode::CallFunc {
+                name_idx,
+                arity: 2,
+                arg_sources_idx: None,
+                literal_native_args: 0,
+                static_arg_types: crate::opcode::StaticArgTypes::NONE,
+            });
+            return true;
+        }
         // `(do { $x }).VAR`: the container the block answers.
         if Self::is_block_argument(target.peel_parens())
             && self.compile_bind_through_block(target.peel_parens(), true, false)
@@ -996,6 +1119,10 @@ impl Compiler {
             .or_else(|| self.assigned_element_source(elem))
         {
             self.compile_list_choice_arm(&source);
+            return true;
+        }
+        if Self::is_outer_entry(elem) {
+            self.compile_outer_entry_cell(elem);
             return true;
         }
         self.compile_container_choice(elem, Self::compile_list_choice_arm)
