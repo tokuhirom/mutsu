@@ -24,3 +24,5 @@ A sweep found ten distributions that had stopped passing. Nine needed a fix
 - `$p<c>[0] = 9` stores into the array a Pair in `$p` holds also when a closure
   uses `$p`; the store was lost.
 - `my @a is default(1) will enter { .push(42) }` keeps what the phaser pushed.
+- `slip($s, 4)` and other list routines take the elements of a Slip in `$s`
+  also in a routine or block that hands out a container.
