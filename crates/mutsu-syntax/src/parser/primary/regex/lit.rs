@@ -1061,7 +1061,10 @@ pub(in crate::parser::primary) fn topic_method_call(input: &str) -> PResult<'_, 
     if let Some(after_colons) = r.strip_prefix("::")
         && !after_colons.starts_with(|c: char| c.is_alphanumeric() || c == '_')
     {
-        return Err(PError::malformed("class-qualified postfix call"));
+        return Err(PError::malformed(
+            "class-qualified postfix call",
+            after_colons,
+        ));
     }
     // Topic superscript powers use the same postfix syntax as explicit
     // invocants: `.³` means `$_ ** 3`, not a method named `³`. List::Divvy

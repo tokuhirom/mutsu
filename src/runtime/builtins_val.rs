@@ -29,7 +29,7 @@ impl Interpreter {
             return self.val_of_each(&positionals);
         };
         let value = arg.deref_container();
-        let value = value.descalarize().clone();
+        let value = value.descalarize().clone().with_instance_itemized(false);
         match value.view() {
             // `val(|@list)`: a list of one gives `val` of its element.
             ValueView::Slip(items) => {

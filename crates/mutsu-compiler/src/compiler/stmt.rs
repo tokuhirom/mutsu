@@ -2329,10 +2329,10 @@ impl Compiler {
                         // an `our` var declared inside a closure leaks the shadowing
                         // value back to the caller.
                         if *is_our
-                            && scalar_bind_decont
+                            && (scalar_bind_decont || is_bound_container_vardecl)
                             && self.qualify_our_storage_name(spelled, name) == *name
                         {
-                            // A file-scope `our $x := EXPR` rebinds the short
+                            // A file-scope `our $x := EXPR`, or `our @x`, rebinds the short
                             // name; the package's own container stays unbound,
                             // as in rakudo. The two spell the same store key
                             // here, so a second store would assign through the
@@ -4497,9 +4497,12 @@ impl Compiler {
                 body,
                 lexicals,
                 our_names,
+                constants,
                 decl,
             } => {
-                self.compile_package_runtime_body(*name, body, lexicals, our_names, *decl);
+                self.compile_package_runtime_body(
+                    *name, body, lexicals, our_names, constants, *decl,
+                );
             }
 
             // ADR-0048 Phase 2: no phaser body takes a signature in raku
@@ -4975,14 +4978,6 @@ impl Compiler {
                 if name_expr.is_none() {
                     self.trir_forward_declare(*name, None);
                 }
-                // `my method m($s: ...)` outside a class: the routine it is,
-                // with `self` and `$s` both bound.
-                if param_defs.first().is_some_and(|p| p.is_invocant)
-                    && let Some(routine) = super::method_sub_forms::lexical_method_routine(stmt)
-                {
-                    self.compile_stmt(&routine);
-                    return;
-                }
                 // Top-level/package method declarations should still produce callable
                 // code objects (&name), so lower them through sub registration.
                 //
@@ -5025,6 +5020,10 @@ impl Compiler {
                 if param_defs.len() > params.len() {
                     params.extend(param_defs.last().map(|def| def.name.clone()));
                 }
+                let with_self = is_lexical
+                    .then(|| crate::compile_shared::body_with_self(param_defs, body))
+                    .flatten();
+                let body = with_self.as_ref().unwrap_or(body);
                 let (sub_params, mut sub_param_defs) = if is_lexical {
                     crate::compile_shared::method_sub_form_params(&params, param_defs)
                 } else {

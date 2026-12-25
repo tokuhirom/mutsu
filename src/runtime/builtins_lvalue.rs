@@ -821,6 +821,14 @@ impl Interpreter {
             return self.assign_callable_lvalue_with_values(callable, call_args, value);
         }
 
+        // A built-in routine runs like any other, and what it answers is
+        // assigned to: `push(@a, 1) = 7, 8` stores into `@a`, and `uc($s) = 1`
+        // names the immutable value (#23819).
+        if Self::is_builtin_function(name) {
+            let result = self.call_function(name, call_args)?;
+            return self.assign_through_rw_result(result, value);
+        }
+
         Err(RuntimeError::new(format!("Unknown call: {}", name)))
     }
 

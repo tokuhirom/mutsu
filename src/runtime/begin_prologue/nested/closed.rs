@@ -133,6 +133,8 @@ pub(crate) struct UnitReach<'a> {
     /// plain `our` variable of a package the unit finished ahead of the
     /// `BEGIN` (ADR-20414 B1).
     pub(crate) package_our: &'a dyn Fn(&str) -> bool,
+    /// The unit's `our` variables and literal constants so far.
+    pub(crate) unit_names: &'a crate::parser::UnitNames,
     /// The stash entry's name of this variable (the compiler's name) when
     /// its innermost declaration around the `BEGIN` is a plain `our` of a
     /// scope inside the unit's top level (ADR-20414 B1).
@@ -331,7 +333,7 @@ pub(crate) fn begin_body_core_names(
                 None if matches!(kind, NameKind::Term)
                     && reach.unit_pad
                     && (reach.unit_var)(name)
-                    && crate::parser::unit_constant(name) =>
+                    && reach.unit_names.constant(name) =>
                 {
                     if !unit_consts.contains(name) {
                         unit_consts.push(name.clone());
@@ -396,7 +398,7 @@ pub(crate) fn begin_body_core_names(
             if matches!(kind, NameKind::Term)
                 && reach.unit_pad
                 && (reach.unit_var)(name)
-                && (crate::parser::unit_constant(name) || (reach.scope_constant)(name))
+                && (reach.unit_names.constant(name) || (reach.scope_constant)(name))
             {
                 if !unit_consts.contains(name) {
                     unit_consts.push(name.clone());
@@ -514,7 +516,7 @@ pub(crate) fn begin_body_core_names(
             None if reach.unit_pad
                 && let Some(bare) = global_stash_var(free.as_str())
                 && (reach.unit_var)(&bare)
-                && crate::parser::unit_our_var(&bare) =>
+                && reach.unit_names.our_var(&bare) =>
             {
                 push_unique(&mut unit_vars, bare);
             }

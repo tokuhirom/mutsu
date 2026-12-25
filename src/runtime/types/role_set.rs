@@ -473,7 +473,7 @@ pub(in crate::runtime) fn unresolved_multi_error(
         format!(
             // The unpaired quote is rakudo's.
             "Multi method '{method}' with signature :{}' must be resolved by class {class_name} because it exists in multiple roles ({})",
-            format_method_def_signature(def, &class_name),
+            format_method_def_signature(def, &class_name, None),
             roles.join(", ")
         ),
     )
@@ -491,7 +491,7 @@ pub(in crate::runtime) fn unimplemented_multi_error(
         "X::Role::Unimplemented::Multi",
         format!(
             "Multi method '{method}' with signature :{} must be implemented by {class_name} because it is required by a role",
-            format_method_def_signature(def, &class_name)
+            format_method_def_signature(def, &class_name, None)
         ),
     )
 }

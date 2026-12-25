@@ -98,14 +98,6 @@ fn sub_form(stmt: &Stmt) -> Option<Stmt> {
     })
 }
 
-/// The routine a `my method` declared outside a type is.
-// Cost: O(n), n = size of the declaration.
-pub(super) fn lexical_method_routine(stmt: &Stmt) -> Option<Stmt> {
-    matches!(stmt, Stmt::MethodDecl { is_my: true, .. })
-        .then(|| sub_form(stmt))
-        .flatten()
-}
-
 /// Declare the `my`/`our` methods of a class or role body as routines. A `my
 /// method` is no method of the type, so its routine takes its place; an `our
 /// method` keeps its declaration. In a role body (`in_role`) an `our method`

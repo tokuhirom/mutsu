@@ -1827,12 +1827,11 @@ impl Interpreter {
                                 nominal_type_object_name_for_constraint(&constraint)
                             );
                             let reset_value = Value::package(Symbol::intern(&nominal));
-                            let err = runtime::utils::definite_type_check_assignment_error(
+                            return Err(self.type_check_assignment_failure(
                                 &name,
                                 &constraint,
                                 &reset_value,
-                            );
-                            return Err(self.with_complaint(err));
+                            ));
                         }
                         val = if constraint_from_cell {
                             self.typed_scalar_nil_seed_value_with_base(

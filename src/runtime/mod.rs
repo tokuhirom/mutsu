@@ -509,6 +509,17 @@ pub(crate) fn flatten_splice_replacement_args(args: &[Value]) -> Vec<Value> {
     let single = args.len() == 1;
     let mut out: Vec<Value> = Vec::new();
     for arg in args {
+        // A lone Range or list object in a `$` container is the list too.
+        let storage = if single {
+            arg.list_subclass_storage()
+        } else {
+            None
+        };
+        let arg = match &storage {
+            Some(list) => list,
+            None if single && arg.descalarize().is_range() => arg.descalarize(),
+            None => arg,
+        };
         match arg.view() {
             // A Slip flattens regardless of how many arguments there are.
             ValueView::Slip(vals) => out.extend(vals.iter().cloned()),
@@ -2052,11 +2063,6 @@ pub struct Interpreter {
     /// that push a `CallFrameEntry` restore it on pop from the entry's `line`;
     /// the frame-less VM fast paths save/restore it manually.
     pub(crate) cur_source_line: i64,
-    /// Source location at which this worker interpreter was spawned. A worker
-    /// starts with an empty routine stack, so an anonymous callback can have no
-    /// rendered frame of its own; this origin supplies its enclosing location
-    /// without inventing a mainline frame for every worker backtrace.
-    pub(crate) thread_spawn_origin: Option<(Symbol, u32)>,
     /// Recycled *argument* buffers for the named/spec light call paths, which
     /// need a contiguous `Vec<Value>` of the drained arguments rather than a
     /// frame's slot array. These used to borrow the locals pool, which conflated
