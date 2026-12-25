@@ -89,17 +89,6 @@ impl Interpreter {
             ));
         }
 
-        if squish {
-            let source_values = self.supply_get_values(attributes)?;
-            let squished = self.dispatch_squish(Value::array(source_values), args)?;
-            let items = match squished.view() {
-                ValueView::Array(items, ..) => items.to_vec(),
-                ValueView::Seq(items) => items.to_vec(),
-                _ => vec![squished.clone()],
-            };
-            return Ok(self.make_supply_from_values(items, attributes));
-        }
-
         // For non-supplier or non-expires case, filter values directly
         let mut seen_keys: Vec<Value> = Vec::new();
         let mut unique_items: Vec<Value> = Vec::new();
@@ -118,17 +107,25 @@ impl Interpreter {
                         None => values_identical(seen, &key),
                     };
                     if is_same {
-                        return Ok(None);
+                        return Ok((key, true));
                     }
                 }
-                Ok(Some(key))
+                Ok((key, false))
             });
             match checked {
-                Ok(Some(key)) => {
-                    seen_keys.push(key);
-                    unique_items.push(item);
+                Ok((key, repeated)) => {
+                    // `squish` compares each value with the one right before
+                    // it, `unique` with every one kept.
+                    if squish {
+                        seen_keys.clear();
+                    }
+                    if squish || !repeated {
+                        seen_keys.push(key);
+                    }
+                    if !repeated {
+                        unique_items.push(item);
+                    }
                 }
-                Ok(None) => {}
                 Err(err) => {
                     quit = Some(super::methods_supply_dispatch::supply_stage_quit_reason(err)?);
                     break;

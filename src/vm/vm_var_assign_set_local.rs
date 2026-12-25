@@ -185,9 +185,7 @@ impl Interpreter {
             // is a `List` that renders `(...)` (ADR-19760 §6).
             // So does one that waits for its values (`$channel.list`).
             ValueView::LazyList(list)
-                if list.coroutine.is_some()
-                    || list.is_genuinely_lazy()
-                    || list.is_cat_pull() =>
+                if list.coroutine.is_some() || list.is_genuinely_lazy() || list.is_cat_pull() =>
             {
                 raw_popped.clone()
             }

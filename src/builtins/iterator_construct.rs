@@ -56,8 +56,7 @@ pub(crate) fn build_iterator_instance(target: &Value) -> Value {
     // (#10782).
     // A list pulled from a channel, a supply or a handle waits for its values,
     // so it is no more read here than a lazy one, though `.is-lazy` is False.
-    let on_demand =
-        lazy || matches!(target.view(), ValueView::LazyList(ll) if ll.is_cat_pull());
+    let on_demand = lazy || matches!(target.view(), ValueView::LazyList(ll) if ll.is_cat_pull());
     let pull_source = if on_demand {
         match target.view() {
             ValueView::LazyList(_) => Some(target.clone()),
