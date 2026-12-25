@@ -842,7 +842,7 @@ impl Interpreter {
         // So does the check of the types its declarations name.
         let undeclared_types = self
             .check_mainline_undeclared_types(&body_main)
-            .and_then(|()| unknown_traits);
+            .and(unknown_traits);
         let prologue_len = crate::runtime::phasers::reorder_phasers(&mut body_main);
         self.update_raku_version_from_parser();
         self.check_eval_param_type_constraints(&body_main)?;
@@ -930,14 +930,15 @@ impl Interpreter {
                 (end > 0, if end > 0 { end + 1 } else { 0 })
             }
             Err(err) => {
-                if prologue_len > 0 {
-                    self.run_begin_prologue_only(&body_main[..prologue_len])
-                        .map_err(|e| {
-                            crate::runtime::undeclared_routines::at_compile_time(
-                                e,
-                                self.current_source_line(),
-                            )
-                        })?;
+                if prologue_len > 0
+                    && let Err(e) = self.run_begin_prologue_only(&body_main[..prologue_len])
+                    // The declaration the check refused is in it too.
+                    && e.message != err.message
+                {
+                    return Err(crate::runtime::undeclared_routines::at_compile_time(
+                        e,
+                        self.current_source_line(),
+                    ));
                 }
                 return Err(err);
             }
