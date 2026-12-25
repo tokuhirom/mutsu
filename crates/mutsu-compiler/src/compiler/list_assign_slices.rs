@@ -173,7 +173,21 @@ impl Compiler {
             one_value: targets.iter().map(|(_, one)| *one).collect(),
         };
         for (at, (target, _)) in targets.iter().enumerate() {
-            let (target, width) = match target {
+            // `@a[f][g]`: the inner subscripts run here as well, once.
+            let mut target = target.clone();
+            if let Expr::Index {
+                target: container,
+                index,
+                ..
+            } = &mut target
+            {
+                for declaration in
+                    crate::rakuast::compound::expansion::hoist_inner_subscripts(container, index)
+                {
+                    self.compile_stmt(&declaration);
+                }
+            }
+            let (target, width) = match &target {
                 Expr::Index {
                     target: container,
                     index,

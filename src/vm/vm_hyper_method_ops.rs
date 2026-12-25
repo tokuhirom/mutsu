@@ -414,6 +414,30 @@ impl Interpreter {
         } else {
             target
         };
+        // `$x>>++` on one item hands the step its value, not its container.
+        if matches!(method_raw, "postfix:<++>" | "postfix:<-->") {
+            let item = if target.is_hash_entry_ref_value() {
+                target.hash_entry_read()
+            } else {
+                target.deref_container()
+            };
+            let item = item.descalarize();
+            if is_single_item(item) {
+                return Err(
+                    crate::runtime::incdec_rw_sub::incdec_requires_mutable_error(
+                        method_raw,
+                        Some(item),
+                    ),
+                );
+            }
+            // The values of a hash are stepped where they are stored.
+            if matches!(item.view(), ValueView::Hash(_)) {
+                let method = Symbol::intern(method_raw);
+                let old = self.hyper_step_nested(item, method_raw, method, false)?;
+                self.stack.push(old);
+                return Ok(());
+            }
+        }
         // Hyper method/postfix on a Hash applies to each *value*, preserving the
         // keys: `%h>>.uc` and `%h>>!` yield a Hash, not a list of pairs.
         let hash_source = if matches!(target.view(), ValueView::Hash(..)) {
@@ -591,6 +615,13 @@ impl Interpreter {
                     "containerref-postfix",
                 );
                 let inner = cell.load();
+                // An element that is a list or a hash is descended into.
+                if steps_in_place(&inner) {
+                    let old = self.hyper_step_nested(&inner, &method, method_sym, false)?;
+                    results.push(itemize_if_descended(&inner, old));
+                    continue;
+                }
+                let inner = Self::normalize_incdec_source(inner);
                 let new_val = if method == "postfix:<++>" {
                     self.increment_value_smart(&inner)?
                 } else {
@@ -1396,10 +1427,21 @@ impl Interpreter {
             },
             ValueView::Seq(elements) => (elements.to_vec(), ArrayKind::List),
             ValueView::Slip(elements) => (elements.to_vec(), ArrayKind::List),
-            ValueView::Hash(_) => {
-                return Ok(self
-                    .hyper_method_apply_recursive(item, method, method_sym, &[], skip_native)?
-                    .0);
+            ValueView::Hash(map) => {
+                // The elements of a `Map` have no containers.
+                let cells = if item.is_immutable_map() {
+                    map.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
+                } else {
+                    item.hash_element_cells(|key, cell| (key.to_string(), cell))
+                        .unwrap_or_default()
+                };
+                let mut old = crate::value::user_key_map::with_capacity(cells.len());
+                for (key, cell) in cells {
+                    let value = self.hyper_step_nested(&cell, method, method_sym, skip_native)?;
+                    old.insert(key, itemize_if_descended(&cell, value));
+                }
+                return hash_with_replaced_map(item, old)
+                    .ok_or_else(|| RuntimeError::new("Hash hyper source disappeared"));
             }
             _ => {
                 return Err(
@@ -1822,15 +1864,33 @@ fn holds_bare_elements(target: &Value) -> bool {
     }
 }
 
+/// Whether a hyper over `value` runs on the value itself: a plain scalar value
+/// or a type object.
+// Cost: O(1).
+fn is_single_item(value: &Value) -> bool {
+    matches!(
+        value.view(),
+        ValueView::Int(_)
+            | ValueView::BigInt(_)
+            | ValueView::Num(_)
+            | ValueView::Str(_)
+            | ValueView::Bool(_)
+            | ValueView::Rat(..)
+            | ValueView::Nil
+            | ValueView::Package(_)
+    )
+}
+
 /// Whether `>>++` descends into `item` through its elements' own containers: a
-/// nested List, Seq or Array, but not one with native or multi-dimensional
-/// storage, whose elements have no cells to hand out.
+/// nested List, Seq, Array or Hash, but not one with native or
+/// multi-dimensional storage, whose elements have no cells to hand out.
 // Cost: O(1).
 fn steps_in_place(item: &Value) -> bool {
     match item.view() {
         ValueView::Array(_, ArrayKind::List | ArrayKind::ItemList)
         | ValueView::Seq(_)
-        | ValueView::Slip(_) => true,
+        | ValueView::Slip(_)
+        | ValueView::Hash(_) => true,
         ValueView::Array(..) => Interpreter::promotable_array_len(item).is_some(),
         _ => false,
     }

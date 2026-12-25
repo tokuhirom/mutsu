@@ -757,6 +757,14 @@ impl Interpreter {
             }
         }
 
+        if let Some(refused) = name
+            .strip_prefix("infix:<")
+            .and_then(|op| op.strip_suffix('>'))
+            .and_then(crate::runtime::removed_operators::removed_infix_error)
+        {
+            return Err(refused);
+        }
+
         let suggestions = self.types.suggest_routine_names(name);
         Err(RuntimeError::undeclared_routine_symbols(
             name,
