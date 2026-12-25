@@ -1,5 +1,4 @@
 use super::*;
-use crate::meta_ns::MetaNs;
 
 /// How deep `type_matches_value_why` may nest in itself (a subset whose base
 /// leads back to it, an alias cycle). A legitimate check nests a handful of
@@ -98,74 +97,6 @@ impl Interpreter {
                 &self.type_arg_value_from_name(actual),
                 &self.type_arg_value_from_name(expected),
             )
-    }
-
-
-
-
-    pub(in crate::runtime) fn class_composes_parameterised_role(
-        &mut self,
-        class_name: &str,
-        constraint_base: &str,
-        expected: &[Value],
-    ) -> bool {
-        let mut candidates: Vec<String> = self
-            .types.class_mro(class_name)
-            .iter()
-            .map(|s| s.resolve())
-            .collect();
-        if !candidates.iter().any(|c| c == class_name) {
-            candidates.insert(0, class_name.to_string());
-        }
-        let composed: Vec<String> = candidates
-            .iter()
-            .filter_map(|c| self.types.registry().class_composed_roles.get(c).cloned())
-            .flatten()
-            .collect();
-        if composed.is_empty() {
-            return false;
-        }
-        for role in composed {
-            // A role mixed in with arguments (`$o does R[Int]`) is keyed
-            // `R[Int]\u{0}<argument identity>` (`parameterized_mixin_role_key`):
-            // its type is the part before the NUL.
-            let spelled = role
-                .find("]\u{0}")
-                .map_or(role.as_str(), |at| &role[..=at]);
-            let Some((role_base, role_args)) = Self::parse_parametric_type_name(spelled) else {
-                continue;
-            };
-            // A named argument (`does R[Int,Str,:value-type]`) is not part of
-            // the curried role's type identity: Rakudo names that role
-            // `R[Int,Str]`, so an instance satisfies an `R[Int,Str]`
-            // constraint (Rake's tests do exactly this).
-            let actual: Vec<Value> = role_args
-                .iter()
-                .filter(|arg| !is_named_type_arg_spelling(arg))
-                .map(|arg| self.type_arg_value_from_name(arg))
-                .collect();
-            // Either the composed role IS the constrained one, or it inherits
-            // from it and carries its arguments through (`role S[::T] does R[T]`).
-            let actual = if role_base == constraint_base {
-                Some(actual)
-            } else {
-                self.role_parent_args_for(&role_base, &actual, constraint_base)
-            };
-            if let Some(actual) = actual
-                && actual.len() == expected.len()
-                && actual.iter().zip(expected.iter()).all(|(a, e)| {
-                    // A *value* type parameter (`role R[$x]`, composed as
-                    // `R[42]`) has no type object to subtype-check: the
-                    // registry only kept its spelling, so compare spellings.
-                    self.parametric_arg_subtypes(a, e)
-                        || super::registration_class::type_value_name(a)
-                            == super::registration_class::type_value_name(e)
-                })
-            {
-                return true;
-            }
-        }
-        false
     }
 
     pub(in crate::runtime) fn normalize_type_capture_value(&self, value: Value) -> Value {
@@ -620,6 +551,14 @@ impl Interpreter {
                     crate::runtime::types::strip_type_smiley(&resolved_constraint);
                 return self.type_matches_value(base, &Value::package(Symbol::intern(elem)));
             }
+        }
+
+        // An object of a class that does `Positional[Int]` is one, however it
+        // came to do it.
+        if matches!(name.as_bytes().first(), Some(b'@' | b'%')) {
+            let role = if name.starts_with('@') { "Positional" } else { "Associative" };
+            let (base, _smiley) = crate::runtime::types::strip_type_smiley(&resolved_constraint);
+            return self.does_spelled_role(role, base, value) == Some(true);
         }
 
         // A typed aggregate parameter requires the argument's container type
@@ -1967,7 +1906,8 @@ impl Interpreter {
                     // their type object is a `ParametricRole`, compared with the
                     // constraint by the role-argument check further down.
                     if !matches!(value.view(), ValueView::ParametricRole { .. }) {
-                        return false;
+                        return matches!(base, "Positional" | "Associative")
+                            && self.does_spelled_role(base, inner, value) == Some(true);
                     }
                 }
                 "buf8" | "blob8" | "buf16" | "buf32" | "buf64" | "blob16" | "blob32" | "blob64" => {
@@ -2031,7 +1971,8 @@ impl Interpreter {
                         return false;
                     }
                     if !matches!(value.view(), ValueView::ParametricRole { .. }) {
-                        return false;
+                        return matches!(base, "Positional" | "Associative")
+                            && self.does_spelled_role(base, inner, value) == Some(true);
                     }
                 }
                 "Callable" | "Code" | "Sub" | "Routine" | "Block" | "Method" => {
@@ -2176,45 +2117,13 @@ impl Interpreter {
         if let Some(subset) = subset {
             return self.check_registered_subset(constraint, &subset, value, why);
         }
-        if let Some((constraint_base, constraint_args)) =
-            Self::parse_parametric_type_name(constraint)
-            && self.types.is_role_type_name(&constraint_base)
-            && let ValueView::Mixin(_, mixins) = value.view()
+        // `R[Int]` is done by what composed or mixed in that application of
+        // `R`, or a role that is itself declared to do it.
+        if let Some((base, inner)) = crate::runtime::types::parse_generic_constraint(constraint)
+            && self.types.is_role_type_name(base)
+            && let Some(does) = self.does_spelled_role(base, inner, value)
         {
-            let key = MetaNs::RoleTypeargs.str_key_for_str(&constraint_base);
-            if value.does_check(&constraint_base)
-                && let Some(ValueView::Array(actual_args, ..)) = mixins.get(key).map(Value::view)
-            {
-                let expected_args = constraint_args
-                    .iter()
-                    .map(|arg| self.type_arg_value_from_name(arg))
-                    .collect::<Vec<_>>();
-                if actual_args.len() == expected_args.len()
-                    && actual_args
-                        .iter()
-                        .zip(expected_args.iter())
-                        .all(|(actual, expected)| self.parametric_arg_subtypes(actual, expected))
-                {
-                    return true;
-                }
-            }
-        }
-        // An instance of a class that composed the parameterisation directly
-        // (`class W does R[Int]`, or the punned class `R[Int]` built for
-        // `R[Int].new`) records `R[Int]` in `class_composed_roles`, not in the
-        // `__mutsu_role_typeargs__` markers the mixin branch above reads.
-        if let Some((constraint_base, constraint_args)) =
-            Self::parse_parametric_type_name(constraint)
-            && self.types.is_role_type_name(&constraint_base)
-            && let Some(class_name) = instance_class_name_of(value)
-        {
-            let expected: Vec<Value> = constraint_args
-                .iter()
-                .map(|arg| self.type_arg_value_from_name(arg))
-                .collect();
-            if self.class_composes_parameterised_role(&class_name, &constraint_base, &expected) {
-                return true;
-            }
+            return does;
         }
         if let ValueView::ParametricRole {
             base_name,
@@ -2224,21 +2133,18 @@ impl Interpreter {
             if let Some((constraint_base, constraint_args)) =
                 Self::parse_parametric_type_name(constraint)
             {
-                let actual_args = if base_name.as_str() == constraint_base {
-                    Some(type_args.clone())
-                } else {
-                    self.role_parent_args_for(base_name.as_str(), type_args, &constraint_base)
-                };
-                if let Some(actual_args) = actual_args {
-                    let expected_args = constraint_args
-                        .iter()
-                        .map(|arg| self.type_arg_value_from_name(arg))
-                        .collect::<Vec<_>>();
-                    return self.parametric_args_conform(
-                        &constraint_base,
-                        &actual_args,
-                        &expected_args,
-                    );
+                let expected_args = constraint_args
+                    .iter()
+                    .map(|arg| self.type_arg_value_from_name(arg))
+                    .collect::<Vec<_>>();
+                let does = self.role_application_does(
+                    base_name.as_str(),
+                    type_args,
+                    &constraint_base,
+                    Some(&expected_args),
+                );
+                if does || self.types.is_role_type_name(&constraint_base) {
+                    return does;
                 }
             }
             let constraint_base = Self::parse_parametric_type_name(constraint)
@@ -2246,9 +2152,7 @@ impl Interpreter {
                 .unwrap_or_else(|| crate::runtime::types::optional_type_object_name(constraint));
             if base_name.as_str() == constraint_base
                 || self.types.role_is_subtype(base_name.as_str(), &constraint_base)
-                || self
-                    .role_parent_args_for(base_name.as_str(), type_args, &constraint_base)
-                    .is_some()
+                || self.role_application_does(base_name.as_str(), type_args, &constraint_base, None)
             {
                 return true;
             }
@@ -2305,34 +2209,6 @@ impl Interpreter {
                 self.resolve_lexical_type_key(&package_str)
                     .unwrap_or_else(|| package_str.to_string())
             };
-            if let Some((actual_base, actual_args)) =
-                Self::parse_parametric_type_name(package_name.as_str())
-                && let Some((constraint_base, constraint_args)) =
-                    Self::parse_parametric_type_name(constraint)
-            {
-                let actual_args = actual_args
-                    .iter()
-                    .map(|arg| self.type_arg_value_from_name(arg))
-                    .collect::<Vec<_>>();
-                if let Some(parent_args) =
-                    self.role_parent_args_for(&actual_base, &actual_args, &constraint_base)
-                {
-                    let expected_args = constraint_args
-                        .iter()
-                        .map(|arg| self.type_arg_value_from_name(arg))
-                        .collect::<Vec<_>>();
-                    if parent_args.len() == expected_args.len()
-                        && parent_args
-                            .iter()
-                            .zip(expected_args.iter())
-                            .all(|(actual, expected)| {
-                                self.parametric_arg_subtypes(actual, expected)
-                            })
-                    {
-                        return true;
-                    }
-                }
-            }
             let subset_base = self
                 .types.registry()
                 .subsets
@@ -2698,40 +2574,6 @@ impl Interpreter {
         }
         // Mixin allomorphic types: check both inner type and mixin type keys
         if let ValueView::Mixin(inner, mixins) = value.view() {
-            if let Some((constraint_base, constraint_args)) =
-                Self::parse_parametric_type_name(constraint)
-            {
-                let expected_args = constraint_args
-                    .iter()
-                    .map(|arg| self.type_arg_value_from_name(arg))
-                    .collect::<Vec<_>>();
-                for (key, mixin_value) in mixins.iter() {
-                    let Some(actual_base) = key.strip_prefix("__mutsu_role_typeargs__") else {
-                        continue;
-                    };
-                    let ValueView::Array(actual_args, ..) = mixin_value.view() else {
-                        continue;
-                    };
-                    let comparable_actual_args = if actual_base == constraint_base {
-                        actual_args.to_vec()
-                    } else if let Some(parent_args) =
-                        self.role_parent_args_for(actual_base, &actual_args, &constraint_base)
-                    {
-                        parent_args
-                    } else if self.types.role_is_subtype(actual_base, &constraint_base) {
-                        actual_args.to_vec()
-                    } else {
-                        continue;
-                    };
-                    if comparable_actual_args.len() == expected_args.len()
-                        && comparable_actual_args.iter().zip(expected_args.iter()).all(
-                            |(actual, expected)| self.parametric_arg_subtypes(actual, expected),
-                        )
-                    {
-                        return true;
-                    }
-                }
-            }
             // Check allomorphic type names first (IntStr, NumStr, RatStr, ComplexStr, Allomorph)
             if value.isa_check(constraint) {
                 return true;
@@ -2881,27 +2723,10 @@ fn plain_quoted_literal(spelling: &str) -> Option<&str> {
     Some(inner)
 }
 
-/// The class name behind an instance value, looking through a `but`/role
-/// mixin wrapper. `None` for anything that is not an instance.
-fn instance_class_name_of(value: &Value) -> Option<String> {
-    match value.view() {
-        ValueView::Instance { class_name, .. } => Some(class_name.resolve()),
-        ValueView::Mixin(inner, _) => instance_class_name_of(inner.as_ref()),
-        _ => None,
-    }
-}
-
-/// Does `class_name` (or anything in its MRO) compose `base[args...]` with
-/// type arguments that satisfy `constraint_args`?
-///
-/// `class_composed_roles` stores the *parameterised* spelling of each
-/// composed role (`R[Int]`), which is what makes `$obj ~~ R[Int]` decidable
-/// for a real instance — the role's type arguments are not recorded anywhere
-/// on the instance itself.
 /// Whether one argument of a curried role's recorded name is a named
 /// argument (`:value-type`, `:v(1)`) rather than a positional type.
 // Cost: O(1).
-fn is_named_type_arg_spelling(arg: &str) -> bool {
+pub(super) fn is_named_type_arg_spelling(arg: &str) -> bool {
     arg.starts_with(':') || arg.contains('\t') || arg.contains("=>")
 }
 

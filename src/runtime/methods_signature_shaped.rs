@@ -45,9 +45,8 @@ impl Interpreter {
         }
         let base = name[..base_end].trim().to_string();
         let inner = &name[base_end + 1..name.len() - 1];
-        let args = inner
-            .split(',')
-            .map(|part| part.trim())
+        let args = crate::runtime::types::split_generic_args(inner)
+            .into_iter()
             .filter(|part| !part.is_empty())
             .map(ToOwned::to_owned)
             .collect::<Vec<_>>();
