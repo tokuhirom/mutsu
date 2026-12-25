@@ -618,6 +618,7 @@ impl<'a> TypeArgs<'a> {
                 &self.visible,
                 &self.pending,
                 &self.captures,
+                |name| self.is_known(name),
             )
         {
             self.report(UndeclaredType::Argument(name));

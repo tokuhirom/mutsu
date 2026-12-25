@@ -140,19 +140,14 @@ impl Interpreter {
         }
         let (l, r) = super::coerce_numeric(left, right);
         // Complex numbers cannot be ordered; throw if either operand has non-zero imaginary part
-        if let ValueView::Complex(_, im) = l.view()
-            && im != 0.0
-        {
-            return Err(RuntimeError::new(
-                "Cannot convert Complex to Real: imaginary part not zero",
-            ));
-        }
-        if let ValueView::Complex(_, im) = r.view()
-            && im != 0.0
-        {
-            return Err(RuntimeError::new(
-                "Cannot convert Complex to Real: imaginary part not zero",
-            ));
+        for operand in [&l, &r] {
+            if let ValueView::Complex(re, im) = operand.view()
+                && im != 0.0
+            {
+                return Err(crate::builtins::methods_0arg::complex_not_real_error(
+                    re, im, "Real", operand,
+                ));
+            }
         }
         if let (Some(a), Some(b)) = (super::to_big_rat_parts(&l), super::to_big_rat_parts(&r))
             && (matches!(

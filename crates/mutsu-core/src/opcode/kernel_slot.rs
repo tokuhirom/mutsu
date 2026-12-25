@@ -272,6 +272,14 @@ impl ObjPrograms {
 /// slot and its lanes' kinds.
 pub type VirtDecl = (u32, u32, Box<[SlotKind]>);
 
+/// A free scalar a loop kernel reads: a closure's captured variable (its
+/// upvalue index) or a routine-nested sub's (the slot holding its binding).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FreeRead {
+    Upvalue(u32),
+    LexFree(u32),
+}
+
 /// A compiled loop kernel (ADR-19288 D5), specialized to the kinds its carried
 /// slots held at entry.
 #[derive(Debug)]
@@ -320,6 +328,9 @@ pub struct LoopKernelInfo {
     /// free-variable reads. The entry fills each one's slot as the op's
     /// first read of a call would (`vm_kernel_upvalue`).
     pub lex_free_sites: Box<[u32]>,
+    /// The free scalars the kernel reads inline, in the order its code
+    /// indexes the entry's word addresses by (`vm_loop_kernel_free_read`).
+    pub free_reads: Box<[FreeRead]>,
     /// The inlined method calls and accessor reads on objects and the
     /// scalar-replaced constructions (ADR-22416), as resolved when the
     /// kernel was compiled. The entry runs the kernel only when resolving

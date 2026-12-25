@@ -78,7 +78,7 @@ impl Interpreter {
             return None;
         };
         if !data
-            .source_file_sym()
+            .source_file
             .or_else(|| code_source_file(body))
             .is_some_and(is_pinned_nativecall_source)
         {

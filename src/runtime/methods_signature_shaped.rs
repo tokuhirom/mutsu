@@ -348,7 +348,10 @@ impl crate::runtime::type_state::TypeState {
                 // A non-integer numeric shape (`my @a[2.5]`) coerces toward Int
                 // in the per-dimension loop below (raku: `my Int @a[2.5]` is a
                 // 2-element array).
-                ValueView::Num(_) | ValueView::Rat(_, _) => vec![shape_val.clone()],
+                ValueView::Num(_)
+                | ValueView::Rat(_, _)
+                | ValueView::Str(_)
+                | ValueView::Complex(..) => vec![shape_val.clone()],
                 ValueView::Package(name) => {
                     // Enum type as shape: use the number of enum variants
                     if let Some(variants) = self.registry().enum_types.get(name.as_str()) {
@@ -375,6 +378,7 @@ impl crate::runtime::type_state::TypeState {
             // `shape => [...]` Pair falls through to being a stray array element
             // and native-array element type-checking dies "Cannot unbox a Pair").
             let dim = dim.deref_container();
+            let dim = super::count_argument::count_as_real(&dim)?.unwrap_or(dim);
             let n = match dim.view() {
                 ValueView::Int(i) if i > 0 => i as usize,
                 ValueView::Int(i) => {

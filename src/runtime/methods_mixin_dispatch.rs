@@ -1132,6 +1132,20 @@ impl Interpreter {
         {
             return Some(str_result);
         }
+        // `Int.raku` and `Complex.raku` are written with the same `.Str`; an
+        // allomorph's own form names both halves.
+        if method == "raku"
+            && args.is_empty()
+            && crate::value::types::allomorph_type_name(inner, mixins).is_none()
+            && crate::builtins::method_table::gist_str::raku_of_str(inner.as_ref(), "").is_some()
+            && let Some(str_result) = self.dispatch_mixin_method_call(target, "Str", vec![])
+        {
+            return Some(str_result.map(|text| {
+                let text = text.to_string_value();
+                crate::builtins::method_table::gist_str::raku_of_str(inner.as_ref(), &text)
+                    .map_or(Value::NIL, Value::str)
+            }));
+        }
         // `can`, `does` and `isa` answer the mixin as itself: `Mu`'s rows
         // that declare it (`MIXIN_SELF`, ADR-11276 §9.233), before the call
         // is delegated to the inner value below.
