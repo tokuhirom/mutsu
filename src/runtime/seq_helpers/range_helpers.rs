@@ -277,12 +277,16 @@ impl Interpreter {
         if Self::range_has_string_endpoints(range) {
             let v_str = val.to_string_value();
             let (r_start, r_end) = range_raw_endpoints(range);
-            let start_is_whatever = matches!(
-                r_start.view(),
-                ValueView::Whatever | ValueView::HyperWhatever
-            );
-            let end_is_whatever =
-                matches!(r_end.view(), ValueView::Whatever | ValueView::HyperWhatever);
+            let start_is_whatever = match r_start.view() {
+                ValueView::Whatever | ValueView::HyperWhatever => true,
+                ValueView::Num(n) => n == f64::NEG_INFINITY,
+                _ => false,
+            };
+            let end_is_whatever = match r_end.view() {
+                ValueView::Whatever | ValueView::HyperWhatever => true,
+                ValueView::Num(n) => n == f64::INFINITY,
+                _ => false,
+            };
             let (r_min_s, r_max_s) = Self::range_raw_string_bounds(range);
             let min_ok = if start_is_whatever {
                 true

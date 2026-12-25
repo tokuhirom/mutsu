@@ -139,7 +139,6 @@ impl Interpreter {
         }
         if !self.coherence.pending_rw_writeback_sources.is_empty()
             || !self.coherence.pending_local_updates.is_empty()
-            || crate::runtime::find_method_intercept::any_user_find_method()
         {
             return None;
         }
@@ -158,7 +157,10 @@ impl Interpreter {
             return None;
         }
         // A wrapped built-in method runs its wrapper, not the row (#12506).
-        if self.types.wrap_chains_may_reach(&self.stack[base]) {
+        // A user `^find_method` answers every name of its class.
+        if self.types.wrap_chains_may_reach(&self.stack[base])
+            || self.types.find_method_for(&self.stack[base])
+        {
             return None;
         }
         // An aggregate `does` composed roles onto answers through its roles

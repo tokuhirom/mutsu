@@ -58,7 +58,6 @@ impl Interpreter {
             || arg_sources_idx.is_some()
             || self.accessor_ref().get()
             || self.async_state.gather_items_len() != 0
-            || crate::runtime::find_method_intercept::any_user_find_method()
             || self.types.pending_proxy_subclass_attr.is_some()
         {
             return None;

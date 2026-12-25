@@ -101,7 +101,7 @@ impl Interpreter {
             },
         };
         (class.as_str() != "Failure"
-            && !crate::runtime::find_method_intercept::any_user_find_method()
+            && !self.types.find_method_on(class)
             && !self.has_user_method_memo(class, crate::sym!("defined")))
         .then_some(answer)
     }

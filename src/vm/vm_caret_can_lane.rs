@@ -33,7 +33,6 @@ impl Interpreter {
             || modifier_idx.map(|idx| crate::vm::vm_value_helpers::const_str(code, idx))
                 != Some("^")
             || self.types.registry().method_name_ever_wrapped("can")
-            || crate::runtime::find_method_intercept::any_user_find_method()
         {
             return None;
         }

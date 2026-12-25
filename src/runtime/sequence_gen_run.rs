@@ -239,6 +239,15 @@ impl Interpreter {
                         }
                     }
                 }
+                SeqMode::ExactStep(_) | SeqMode::ExactRatio(_) => {
+                    let Some(next) = result
+                        .last()
+                        .and_then(|last| super::sequence_exact::exact_next(&g.mode, last))
+                    else {
+                        break;
+                    };
+                    next
+                }
                 SeqMode::Undeducible(seeds) => {
                     return Err(super::sequence::sequence_deduction_error(seeds));
                 }
@@ -319,6 +328,14 @@ impl Interpreter {
                                     result.push(item);
                                 }
                                 outcome.endpoint_reached = true;
+                                should_break = true;
+                                continue;
+                            }
+                            if let Some(last) = result.last()
+                                && super::sequence_exact::exact_term_is_past(
+                                    &g.mode, last, &item, ep,
+                                )
+                            {
                                 should_break = true;
                                 continue;
                             }
@@ -433,7 +450,10 @@ impl Interpreter {
                                             }
                                         }
                                     }
-                                    SeqMode::Closure | SeqMode::Undeducible(_) => {}
+                                    SeqMode::Closure
+                                    | SeqMode::ExactStep(_)
+                                    | SeqMode::ExactRatio(_)
+                                    | SeqMode::Undeducible(_) => {}
                                 }
                             }
                         }
