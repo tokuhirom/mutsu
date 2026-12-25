@@ -223,9 +223,13 @@ impl Interpreter {
         if spec.source_var_names.is_empty() || spec.topic_slot_only || spec.param_slot_only {
             return;
         }
+        // The loop keeps no item when the names do not line up with its items.
+        let Some(item) = item else {
+            return;
+        };
         if spec.chunks_items() {
-            self.write_back_to_source_vars_multi(code, spec, idx, arity.max(1), item);
-        } else if !item.is_some_and(Value::is_container_ref) {
+            self.write_back_to_source_vars_multi(code, spec, idx, arity.max(1), Some(item));
+        } else if !item.is_container_ref() {
             self.write_back_to_source_var(
                 code,
                 &spec.source_var_names,

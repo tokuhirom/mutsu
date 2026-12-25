@@ -196,6 +196,7 @@ impl crate::runtime::io_state::IoState {
             .map_err(|e| RuntimeError::new(format!("accept failed: {}", e)))?;
         // Create a new handle for the accepted connection
         let state = super::super::IoHandleState {
+            given_nl_in: None,
             target: super::super::IoHandleTarget::Socket,
             mode: super::super::IoHandleMode::ReadWrite,
             path: None,

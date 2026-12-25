@@ -31,24 +31,10 @@ impl Interpreter {
         {
             match self.method_counts(target, method_sym, args) {
                 Ok(None) => {}
-                Ok(Some(read)) => {
-                    let native = self.try_native_method(target, method_sym, &read);
-                    // A native decline leaves the call to the general path,
-                    // which reads the counts itself. An object is asked only
-                    // once, so that path gets what it answered.
-                    if native.is_some()
-                        || !args
-                            .iter()
-                            .any(crate::runtime::count_argument::is_asked_object)
-                    {
-                        return native;
-                    }
-                    return Some(self.try_compiled_method_or_interpret_sym(
-                        target.clone(),
-                        method_sym,
-                        read,
-                    ));
-                }
+                // A decline leaves the call to the by-name path, which reads
+                // the counts itself; a call site reads them ahead of both
+                // (`counts_read_ahead`).
+                Ok(Some(read)) => return self.try_native_method(target, method_sym, &read),
                 Err(e) => return Some(Err(e)),
             }
         }

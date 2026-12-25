@@ -451,6 +451,7 @@ impl Interpreter {
                     };
                     Ok(())
                 })?;
+                self.keep_given_nl_in(&handle, &flag_args)?;
                 return Ok(handle);
             }
         }
@@ -496,7 +497,10 @@ impl Interpreter {
             // The handle's `.path` is the path as written, as in Rakudo.
             Some(Path::new(&path)),
         ) {
-            Ok(handle) => Ok(handle),
+            Ok(handle) => {
+                self.keep_given_nl_in(&handle, &flag_args)?;
+                Ok(handle)
+            }
             // Raku returns a Failure (wrapping the exception) when open() fails,
             // rather than dying immediately. Sinking/using the Failure later
             // throws the exception. Preserve any specific exception type the

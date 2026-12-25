@@ -103,6 +103,7 @@ impl Interpreter {
         path: Option<String>,
     ) -> Value {
         let state = IoHandleState {
+            given_nl_in: None,
             target,
             mode,
             path,

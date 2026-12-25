@@ -2838,6 +2838,16 @@ impl RegexParser<'_> {
                         RegexAtom::RightWordBoundary
                     }
                     '<' => {
+                        // No assertion starts with a quote (`<"b">`, `<?'b'>`).
+                        if mode == RegexParseMode::Validate
+                            && let Some(refused) = quoted_assertion(&chars)
+                        {
+                            push_regex_sorrow(unrecognized_metachar_exception('<'));
+                            push_regex_sorrow(unrecognized_metachar_exception(refused));
+                            PENDING_REGEX_ERROR
+                                .with(|e| *e.borrow_mut() = Some(regex_unparseable_error()));
+                            return None;
+                        }
                         // `<.[b]>`, `<.:Lu>`, `<.+:N>`: a leading `.` before a
                         // character-class form is the implicit positive half
                         // of the class (rakudo gives the same tree as without
@@ -4947,12 +4957,8 @@ impl RegexParser<'_> {
                                 });
                             } else if has_sorrows {
                                 push_regex_sorrow(unrecognized_metachar_exception(other));
-                                let mut panic_err = RuntimeError::new(
-                                    "Unable to parse regex; couldn't find final '/'",
-                                );
-                                panic_err.exception =
-                                    Some(Box::new(regex_unparseable_panic_value()));
-                                PENDING_REGEX_ERROR.with(|e| *e.borrow_mut() = Some(panic_err));
+                                PENDING_REGEX_ERROR
+                                    .with(|e| *e.borrow_mut() = Some(regex_unparseable_error()));
                             } else {
                                 PENDING_REGEX_ERROR.with(|e| {
                                     *e.borrow_mut() = Some(make_unrecognized_metachar_error(other));
@@ -5504,6 +5510,20 @@ impl RegexParser<'_> {
             exact_mark: false,
         }))
     }
+}
+
+/// The character rakudo refuses after the `<` that `rest` follows, when a quote
+/// stands where the name of an assertion would: the `?` or `!` of `<?"b">`,
+/// the quote itself without one.
+// Cost: O(1).
+fn quoted_assertion(rest: &std::iter::Peekable<std::str::Chars>) -> Option<char> {
+    let mut rest = rest.clone();
+    let first = rest.next()?;
+    let name = match first {
+        '?' | '!' => rest.next()?,
+        _ => first,
+    };
+    matches!(name, '"' | '\'').then_some(first)
 }
 
 /// Whether the `=` just read from `source` (`rest` is what follows it) aliases
