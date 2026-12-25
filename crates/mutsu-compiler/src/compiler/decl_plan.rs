@@ -443,9 +443,10 @@ impl Compiler {
         let saved_our_code_vars = self.class_body_our_code_vars.clone();
         self.class_body_our_code_vars
             .extend(Self::body_our_code_var_names(body));
-        let body_plan = self.within_class_body_names(body, |c| {
+        let mut body_plan = self.within_class_body_names(body, |c| {
             c.compile_class_body_plan(body, package_name.as_deref(), *is_hidden, &method_writes)
         });
+        super::class_body_order::run_statements_after_attributes(&mut body_plan, body, *name);
         self.class_body_our_code_vars = saved_our_code_vars;
         self.type_body_constants = saved_constants;
         let attr_reads = self.attr_decl_free_var_syms(&attr_decls);

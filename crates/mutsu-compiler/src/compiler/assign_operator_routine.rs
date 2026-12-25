@@ -28,11 +28,23 @@ fn assigned_operator(name: &str) -> Option<&str> {
     crate::rakuast::hyper_assign::assignment_metaop_base(op)
 }
 
-/// Whether a declaration of `name` replaces a derived assignment operator.
+/// Whether a declaration of `name` replaces a derived assignment operator, or
+/// the Unicode operator one is derived from.
 // Cost: O(k), k = length of `name`.
-pub fn declares_assign_operator(name: &str) -> bool {
-    assigned_operator(name.trim_start_matches('&')).is_some()
+pub fn replaces_assign_operator(name: &str) -> bool {
+    let name = name.trim_start_matches('&');
+    assigned_operator(name).is_some()
+        || UNICODE_OPERATORS
+            .iter()
+            .any(|(_, _, routine)| *routine == name)
 }
+
+/// The Unicode spelling of an operator, the operator it is, and its routine.
+const UNICODE_OPERATORS: [(&str, &str, &str); 3] = [
+    ("×", "*", "infix:<×>"),
+    ("÷", "/", "infix:<÷>"),
+    ("−", "-", "infix:<−>"),
+];
 
 impl Compiler {
     /// `infix:<+=>($x, 5)` over a variable is the assignment `$x += 5`.
@@ -45,7 +57,8 @@ impl Compiler {
         ] = args
             && !matches!(source, Expr::Unary { .. })
             && !matches!(source, Expr::Binary { op, .. } if *op == TokenKind::FatArrow)
-            && let Some(op) = assigned_operator(name).and_then(CompoundAssignOp::from_op_name)
+            && let Some(op) = assigned_operator(name)
+                .and_then(|op| CompoundAssignOp::from_op_name(self.ascii_operator(op)))
         {
             return build_compound_assign_expr(target.clone(), op, source.clone()).ok();
         }
@@ -55,11 +68,24 @@ impl Compiler {
         })
     }
 
+    /// `*` for `×`, `/` for `÷` and `-` for `−`, unless the program has an
+    /// operator of that name of its own.
+    // Cost: O(1).
+    fn ascii_operator<'n>(&self, op: &'n str) -> &'n str {
+        let Some((_, ascii, routine)) = UNICODE_OPERATORS.iter().find(|(name, ..)| *name == op)
+        else {
+            return op;
+        };
+        let own = !self.fold_ctx.derives_assign_operator(routine)
+            || super::compile_inputs::is_imported_function(routine);
+        if own { op } else { ascii }
+    }
+
     /// The operator under the `=` of `name`, when `name` is an assignment
     /// operator the program neither declares nor imports.
     // Cost: O(k), k = length of `name`, for any other name.
     pub(super) fn derived_assign_operator<'n>(&self, name: &'n str) -> Option<&'n str> {
-        let base = assigned_operator(name)?;
+        let base = self.ascii_operator(assigned_operator(name)?);
         CompoundAssignOp::from_op_name(base)?;
         let derived = self.fold_ctx.derives_assign_operator(name)
             && !super::compile_inputs::is_imported_function(name);
