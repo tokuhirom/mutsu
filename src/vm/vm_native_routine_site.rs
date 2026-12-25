@@ -8,8 +8,15 @@
 //! way there cost as many instructions as the call (#22471).
 //!
 //! The site remembers the routine for one registry write generation, in the
-//! word a builtin's route uses (`CompiledCode::native_call_sites`). What the
-//! name reaches can only change with that generation, except through what is
+//! word a builtin's route uses (`CompiledCode::native_call_sites`). That word
+//! is shared by every thread running the code, and a thread starts at its
+//! parent's generation (`runtime/registry_gen.rs`), while the routine value is
+//! each interpreter's own. So the word holds an id no other site of the
+//! process has, and each interpreter files the routine it reached itself under
+//! that id: a thread that has not called the site yet finds nothing and takes
+//! the general path once.
+//!
+//! What the name reaches can only change with that generation, except through what is
 //! re-checked on each hit:
 //!
 //! - the package the code runs in;
@@ -26,21 +33,36 @@
 use super::*;
 use crate::runtime::dispatch_key;
 use crate::value::routine_cell::DO_BODY_HANDLE;
+use rustc_hash::FxHashMap;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 /// The first site payload that names a native routine; those below it are the
 /// builtin routes of `vm_native_call_site.rs`.
 pub(super) const ROUTE_NATIVE_ROUTINE: u32 = 16;
+
+/// The next unused site id.
+static NEXT_SITE_ID: AtomicU32 = AtomicU32::new(ROUTE_NATIVE_ROUTINE);
+
+/// A site payload no other site of this process has, or `None` once they have
+/// run out (an id is never used again: a stale one would name another site's
+/// routine).
+// Cost: O(1), one atomic update.
+fn next_site_id() -> Option<u32> {
+    NEXT_SITE_ID
+        .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+        .ok()
+}
 
 /// Bound on remembered routines, for a program that keeps making new ones
 /// without a declaration (`nativecast` signatures in a loop have no name).
 const MAX_TARGETS: usize = 4096;
 
 /// The routines native call sites of this interpreter reached, under one
-/// registry write generation. A site's payload is an index into it.
+/// registry write generation, by site id.
 #[derive(Default)]
 pub(crate) struct NativeRoutineTargets {
     generation: u64,
-    targets: Vec<NativeRoutineTarget>,
+    targets: FxHashMap<u32, NativeRoutineTarget>,
 }
 
 #[derive(Clone)]
@@ -63,15 +85,15 @@ impl Interpreter {
         arity: u32,
     ) -> Option<Result<(), RuntimeError>> {
         let generation = self.types.registry_write_generation();
-        let index = code
+        let site_id = code
             .native_call_sites
-            .cached(code.constants.len(), name_idx as usize, generation)?
-            .checked_sub(ROUTE_NATIVE_ROUTINE)?;
+            .cached(code.constants.len(), name_idx as usize, generation)
+            .filter(|payload| *payload >= ROUTE_NATIVE_ROUTINE)?;
         let memo = &self.caches.native_routine_targets;
         if memo.generation != generation {
             return None;
         }
-        let NativeRoutineTarget { routine, package } = memo.targets.get(index as usize)?.clone();
+        let NativeRoutineTarget { routine, package } = memo.targets.get(&site_id)?.clone();
         let name_sym = code.const_sym(name_idx);
         if self.in_lvalue_assignment
             || self.dispatch.wrap_skip_once.is_some()
@@ -127,14 +149,20 @@ impl Interpreter {
         routine: Value,
         generation: u64,
     ) {
+        if self.types.registry_write_generation() != generation {
+            return;
+        }
         // A site that holds a memo keeps it: its call was one the memo does
-        // not take (a callback, another package).
-        if self.types.registry_write_generation() != generation
-            || code
-                .native_call_sites
-                .cached(code.constants.len(), name_idx as usize, generation)
-                .is_some()
-        {
+        // not take (a callback, another package). Only a routine another
+        // thread remembered is still to be filed here, under the site's id.
+        let known_id =
+            code.native_call_sites
+                .cached(code.constants.len(), name_idx as usize, generation);
+        let memo = &self.caches.native_routine_targets;
+        if known_id.is_some_and(|id| {
+            id < ROUTE_NATIVE_ROUTINE
+                || (memo.generation == generation && memo.targets.contains_key(&id))
+        }) {
             return;
         }
         let name_sym = code.const_sym(name_idx);
@@ -172,14 +200,19 @@ impl Interpreter {
         if memo.targets.len() >= MAX_TARGETS {
             return;
         }
-        let index = memo.targets.len() as u32;
-        memo.targets.push(NativeRoutineTarget { routine, package });
-        code.native_call_sites.remember(
-            code.constants.len(),
-            name_idx as usize,
-            generation,
-            ROUTE_NATIVE_ROUTINE + index,
-        );
+        let Some(site_id) = known_id.or_else(next_site_id) else {
+            return;
+        };
+        memo.targets
+            .insert(site_id, NativeRoutineTarget { routine, package });
+        if known_id.is_none() {
+            code.native_call_sites.remember(
+                code.constants.len(),
+                name_idx as usize,
+                generation,
+                site_id,
+            );
+        }
     }
 
     /// Whether `env` binds `&name` to `routine` itself, or not at all.

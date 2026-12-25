@@ -5,13 +5,17 @@ use NativeCall;
 # next calls (#22471). Whatever changes what the name means, or what the
 # routine does, has to be seen by the same site.
 
-plan 21;
+plan 22;
 
 sub abs(int32 --> int32) is native { * }
 sub cabs(num64 --> num64) is native('m', v6) is symbol('fabs') { * }
 sub strlen(Str --> size_t) is native { * }
 sub frexp(num64, int32 is rw --> num64) is native('m', v6) { * }
 sub qsort(CArray[int32], size_t, size_t, &cmp (Pointer, Pointer --> int32)) is native { * }
+module Rounding {
+    our sub c-floor(num64 --> num64) is native('m', v6) is symbol('floor') { * }
+    our sub c-ceil(num64 --> num64) is native('m', v6) is symbol('ceil') { * }
+}
 
 # One site, many calls, changing arguments.
 is (1 .. 5).map({ cabs(-$_.Num) }).join(','), '1,2,3,4,5', 'a site called with changing arguments';
@@ -87,6 +91,25 @@ is (A but Caller).call-f(2.5e0), 2e0, 'through a role';
     sub threaded($x) { cabs($x) }
     my @r = await (^4).map: -> $t { start { my $s = 0e0; $s += threaded(-$t.Num) for ^50; $s } };
     is @r.join(','), '0,50,100,150', 'the same site from several threads';
+
+    # Each thread reaches a site of its own first, then the other's. A
+    # qualified name has no `&name` in scope that could tell them apart.
+    sub down($x) { Rounding::c-floor($x) }
+    sub up($x) { Rounding::c-ceil($x) }
+    Rounding::c-floor(0e0);
+    Rounding::c-ceil(0e0);
+    my @first = Promise.new, Promise.new;
+    my @orders = await (^2).map: -> $t {
+        start {
+            my $ok = True;
+            $ok &&= ($t ?? up(1.5e0) == 2 !! down(1.5e0) == 1) for ^3;
+            @first[$t].keep;
+            await @first[1 - $t];
+            $ok &&= up(1.5e0) == 2 && down(1.5e0) == 1 for ^3;
+            $ok
+        }
+    };
+    ok @orders.all, 'a site another thread reached first';
 }
 
 is abs(-5), 5, 'a routine named like a core one';
