@@ -50,6 +50,8 @@ impl BindingFlags {
     const SIMPLE_HASH_LOCAL: u16 = 0b1_0000_0000;
     /// See [`BindingFlags::marked_readonly`].
     const MARKED_READONLY: u16 = 0b10_0000_0000;
+    /// See [`BindingFlags::typed_readonly_param`].
+    const TYPED_READONLY_PARAM: u16 = 0b100_0000_0000;
 
     #[inline]
     pub fn new(plain_local: bool, simple_scalar_local: bool) -> Self {
@@ -160,6 +162,20 @@ impl BindingFlags {
     #[inline]
     pub fn marked_readonly(self) -> bool {
         self.0 & Self::MARKED_READONLY != 0
+    }
+
+    /// Whether the slot is a read-only `$` parameter with a declared type
+    /// below `Any` (`Int $x`). A type object it holds is what an element store
+    /// cannot modify; without such a type the parameter is what is read-only.
+    #[inline]
+    pub fn typed_readonly_param(self) -> bool {
+        self.0 & Self::TYPED_READONLY_PARAM != 0
+    }
+
+    /// Record that the slot is a typed read-only parameter's.
+    #[inline]
+    pub fn note_typed_readonly_param(&mut self) {
+        self.0 |= Self::TYPED_READONLY_PARAM;
     }
 
     /// Record a read-only mark of the slot's variable.

@@ -193,7 +193,7 @@ impl Interpreter {
                 && (is_real_array || !(body.is_gather_source() || body.is_map_grep_source()))
             {
                 let body = std::sync::Arc::clone(&body);
-                self.reify_seq_body(&body)?;
+                self.pull_seq_body(&body)?;
                 val.clone()
             } else if is_real_array && let Some(forced) = self.force_finite_lazy_element(&val)? {
                 // Array literals (`[...]`) are eager: a finite gather/take or
@@ -623,7 +623,7 @@ impl Interpreter {
     /// closures share (`Self::binding_cell_of`), which a `:=` through the
     /// other name would reseat.
     // Cost: O(c), c = binding cells chained in front of the value cell.
-    pub(super) fn bound_container(cell: Value) -> Value {
+    pub(crate) fn bound_container(cell: Value) -> Value {
         match cell.view() {
             ValueView::ContainerRef(arc) if Self::binding_cell_of(&cell).is_some() => {
                 Value::container_ref(Self::value_cell_of(&arc))
@@ -845,13 +845,13 @@ impl Interpreter {
         (cell, true)
     }
 
-    pub(super) fn exec_make_capture_op(&mut self, code: &CompiledCode, n: u32) {
+    pub(super) fn exec_make_capture_op(&mut self, code: &CompiledCode, n: u32, slips: u32) {
         let n = n as usize;
         let start = self.stack.len() - n;
         let raw: Vec<Value> = self.stack.drain(start..).collect();
         let mut positional = Vec::new();
         let mut named = ValueMap::default();
-        for val in raw {
+        for (i, val) in raw.into_iter().enumerate() {
             // A `WrapVarRef`-tagged scalar variable positional (`\($a)`): capture
             // the variable's *container* so `$c[0]` aliases `$a` and `$c[0]++`
             // writes through. Box the named local into a shared `ContainerRef`
@@ -908,7 +908,8 @@ impl Interpreter {
                 // silently dissolved every nested capture literal -- XML's
                 // `make-xml('rss', \('channel', \('title', 'x')))` built one
                 // flat element instead of a tree.)
-                ValueView::Slip(items) => {
+                // A Slip that is an item of its own (`\(slip(1, 2))`) stays one.
+                ValueView::Slip(items) if i >= 32 || slips & (1 << i) != 0 => {
                     for item in items.iter() {
                         match item.view() {
                             ValueView::Pair(k, v) => {

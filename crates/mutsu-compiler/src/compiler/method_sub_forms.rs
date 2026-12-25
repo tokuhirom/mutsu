@@ -20,9 +20,10 @@ pub fn is_method_sub_form_mark(name: &str) -> bool {
 
 /// The routine declaration of a type body's `my`/`our` method. `None` for
 /// every other statement, and for a declaration Raku installs no short name
-/// for: a multi candidate, a computed name, a private method.
+/// for: a multi candidate, a computed name, a private method. The implicit
+/// invocant takes an object of `class`.
 // Cost: O(n), n = size of the declaration.
-fn sub_form(stmt: &Stmt) -> Option<Stmt> {
+fn sub_form(stmt: &Stmt, class: Option<Symbol>) -> Option<Stmt> {
     let Stmt::MethodDecl {
         name,
         name_expr: None,
@@ -52,8 +53,12 @@ fn sub_form(stmt: &Stmt) -> Option<Stmt> {
     // A method takes any other named argument (`*%_`).
     let effective = crate::method_signature_shared::effective_method_param_defs(param_defs, false);
     let (mut defs, aliases) = crate::parser::method_literal_params(effective);
+    let declared_receiver = param_defs.first().is_some_and(|p| p.is_invocant);
     if let Some(receiver) = defs.first_mut() {
         receiver.is_invocant = true;
+        if !declared_receiver && receiver.type_constraint.is_none() {
+            receiver.type_constraint = class.map(|class| class.as_str().to_string());
+        }
     }
     let literal = crate::parser::anon_method_expr(
         Vec::new(),
@@ -108,15 +113,19 @@ fn sub_form(stmt: &Stmt) -> Option<Stmt> {
 /// Declare the `my`/`our` methods of a class or role body as routines. A `my
 /// method` is no method of the type, so its routine takes its place; an `our
 /// method` keeps its declaration. In a role body (`in_role`) an `our method`
-/// is an error that names the method, so it gets no routine. Whether there was
-/// one.
+/// is an error that names the method, so it gets no routine. `class` is the
+/// class's name, if it has one. Whether there was a method to declare.
 // Cost: O(n), n = the body's top-level statements and the methods copied.
-pub(super) fn add_method_sub_forms(body: &mut Vec<Stmt>, in_role: bool) -> bool {
+pub(super) fn add_method_sub_forms(
+    body: &mut Vec<Stmt>,
+    in_role: bool,
+    class: Option<Symbol>,
+) -> bool {
     let mut added = false;
     let mut at = 0;
     while at < body.len() {
         let refused = in_role && matches!(&body[at], Stmt::MethodDecl { is_our: true, .. });
-        if !refused && let Some(routine) = sub_form(&body[at]) {
+        if !refused && let Some(routine) = sub_form(&body[at], class) {
             added = true;
             if matches!(&body[at], Stmt::MethodDecl { is_my: true, .. }) {
                 body[at] = routine;

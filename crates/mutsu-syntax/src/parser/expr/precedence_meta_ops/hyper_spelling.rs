@@ -2,6 +2,8 @@
 //! recognising its markers and extracting the base operator, split out of
 //! `hyper_concat` so that file stays a parser of hyper *expressions*.
 
+use crate::ast::Expr;
+
 /// The right-delimiter markers a hyper operator may close with, paired with the
 /// `dwim_right` they imply and their byte length. An "outward pointing" closer
 /// (`>>` / `\u{00BB}`) is the DWIM one; an inward `<<` / `\u{00AB}` is strict.
@@ -78,23 +80,6 @@ fn parse_hyper_op_spelling(input: &str) -> Option<(String, bool, bool, usize)> {
         ));
     }
 
-    // `@a >>[&infix:<~>]=>> 3`: the brackets delimit the routine's name, which
-    // may hold marker characters of its own.
-    if after_left.starts_with("[&")
-        && let Some(close) = after_left.find("]=")
-        && !after_left[..close].contains(char::is_whitespace)
-        && let Some((_, dwim_right, right_len)) = HYPER_RIGHT_MARKERS
-            .iter()
-            .find(|(marker, ..)| after_left[close + 2..].starts_with(*marker))
-    {
-        return Some((
-            after_left[..close + 2].to_string(),
-            dwim_left,
-            *dwim_right,
-            left_len + close + 2 + right_len,
-        ));
-    }
-
     // Search for right delimiter within the operator string
     let mut search_limit = after_left.len().min(10);
     // Ensure we don't slice in the middle of a multi-byte UTF-8 character
@@ -154,73 +139,48 @@ fn parse_hyper_op_spelling(input: &str) -> Option<(String, bool, bool, usize)> {
     None
 }
 
-/// Parse hyper operator with function reference: `>>[&func]<<`, `<<[&func]>>`, etc.
-/// Returns (func_name, dwim_left, dwim_right, total_consumed_length)
-pub(super) fn parse_hyper_func_op(input: &str) -> Option<(String, bool, bool, usize)> {
-    // Determine left delimiter and dwim_left
-    let (dwim_left, left_len, after_left) = if let Some(r) = input.strip_prefix('\u{00BB}') {
-        (false, '\u{00BB}'.len_utf8(), r)
-    } else if let Some(r) = input.strip_prefix('\u{00AB}') {
-        (true, '\u{00AB}'.len_utf8(), r)
-    } else if let Some(r) = input.strip_prefix(">>") {
-        (false, 2, r)
-    } else {
-        let r = input.strip_prefix("<<")?;
-        (true, 2, r)
-    };
+/// A hyper operator over a routine: `>>[&func]<<`, `>>[&($code)]=>>`.
+pub(super) struct HyperRoutineOp {
+    /// The `&` term between the brackets.
+    pub callable: Expr,
+    pub assigns: bool,
+    pub dwim_left: bool,
+    pub dwim_right: bool,
+    pub len: usize,
+}
 
-    // Check for [&func] pattern (e.g. [&infix:<+>])
-    if !after_left.starts_with("[&") {
+/// Parse a hyper operator over a routine.
+// Cost: O(k), k = length of the operator.
+pub(super) fn parse_hyper_routine_op(input: &str) -> Option<HyperRoutineOp> {
+    let (dwim_left, _, after_left) = strip_hyper_left(input)?;
+    let term = after_left
+        .strip_prefix('[')
+        .filter(|term| term.starts_with('&'))?;
+    let (rest, callable) = crate::parser::primary::var::code_var(term).ok()?;
+    // A bare `&` is the junction infix.
+    if matches!(&callable, Expr::CodeVar(name) if crate::ast::anon_state::is_code(name)) {
         return None;
     }
-    let bracket_content = &after_left[2..]; // skip "[&"
-    let end = bracket_content.find(']')?;
-    let name = &bracket_content[..end];
-    // Allow alphanumeric, hyphens, underscores, and operator-style names like infix:<+>
-    if name.is_empty()
-        || !name.chars().all(|c| {
-            c.is_alphanumeric()
-                || matches!(
-                    c,
-                    '-' | '_'
-                        | ':'
-                        | '<'
-                        | '>'
-                        | '+'
-                        | '*'
-                        | '/'
-                        | '~'
-                        | '%'
-                        | '!'
-                        | '?'
-                        | '|'
-                        | '^'
-                        | '='
-                        | '.'
-                        | '&'
-                        | ','
-                        | '\\'
-                )
-        })
-    {
-        return None;
-    }
-    let after_bracket = &after_left[2 + end + 1..]; // skip "[&name]"
-    let bracket_len = 2 + end + 1;
-
-    // Determine right delimiter and dwim_right
-    let (dwim_right, right_len) = if let Some(_r) = after_bracket.strip_prefix('\u{00BB}') {
-        (true, '\u{00BB}'.len_utf8())
-    } else if let Some(_r) = after_bracket.strip_prefix('\u{00AB}') {
-        (false, '\u{00AB}'.len_utf8())
-    } else if after_bracket.starts_with(">>") {
-        (true, 2)
-    } else if after_bracket.starts_with("<<") {
-        (false, 2)
-    } else {
-        return None;
+    let rest = rest.strip_prefix(']')?;
+    let (rest, assigns) = match rest.strip_prefix('=') {
+        Some(rest) => (rest, true),
+        None => (rest, false),
     };
-
-    let total_len = left_len + bracket_len + right_len;
-    Some((name.to_string(), dwim_left, dwim_right, total_len))
+    let (_, dwim_right, right_len) = HYPER_RIGHT_MARKERS
+        .iter()
+        .find(|(marker, ..)| rest.starts_with(*marker))?;
+    // `@a >>[&f]>>= 3`: the assignment metaoperator over the whole operator.
+    let after = &rest[*right_len..];
+    let sign = if assigns {
+        None
+    } else {
+        crate::parser::stmt::assign::assign_sign_len(after)
+    };
+    Some(HyperRoutineOp {
+        callable,
+        assigns: assigns || sign.is_some(),
+        dwim_left,
+        dwim_right: *dwim_right,
+        len: input.len() - after.len() + sign.unwrap_or(0),
+    })
 }

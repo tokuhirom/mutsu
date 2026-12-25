@@ -65,12 +65,24 @@ impl<'ast> crate::ast_visit::Visit<'ast> for LeadingSlurpyReads {
 
     fn visit_name(&mut self, name: &str, kind: crate::ast_visit::NameKind) {
         match kind {
-            _ if self.block_seen || name != "_" => {}
+            _ if self.block_seen => {}
+            // An assignment declares the parameter as a read does.
+            crate::ast_visit::NameKind::AssignTarget if name == "@_" => self.array = true,
+            crate::ast_visit::NameKind::AssignTarget if name == "%_" => self.hash = true,
+            _ if name != "_" => {}
             crate::ast_visit::NameKind::ArrayVar => self.array = true,
             crate::ast_visit::NameKind::HashVar => self.hash = true,
             _ => {}
         }
     }
+}
+
+/// The `@_` around a loop whose block declares its own.
+pub(super) struct OuterArgsState {
+    saved: u32,
+    own: bool,
+    enclosing: bool,
+    slot: Option<u32>,
 }
 
 impl Compiler {
@@ -119,6 +131,17 @@ impl Compiler {
         self.implicit_named_underscore &= !reads.hash;
     }
 
+    /// [`Self::note_implicit_slurpy_read`] for an assignment statement.
+    // Cost: O(1).
+    pub(super) fn note_implicit_slurpy_store(&mut self, stmt: &Stmt) {
+        if (self.implicit_underscore || self.implicit_named_underscore)
+            && let Stmt::Assign { name, .. } = stmt
+        {
+            self.implicit_underscore &= name != "@_";
+            self.implicit_named_underscore &= name != "%_";
+        }
+    }
+
     /// [`Self::note_implicit_slurpy_read`] for the statement of a prefix.
     // Cost: O(n), n = size of `stmts`.
     pub(super) fn note_implicit_slurpy_reads(&mut self, stmts: &[Stmt]) {
@@ -154,8 +177,107 @@ impl Compiler {
     // Cost: O(n), n = size of the condition and the branch.
     pub(super) fn branch_takes_own_args(&mut self, cond: &Expr, branch: &[Stmt]) -> bool {
         self.note_implicit_slurpy_read(cond);
-        crate::ast::implicit_args::auto_signature_uses(branch).0
+        self.block_takes_own_args(branch)
+    }
+
+    /// Whether a block with this `body` declares an `@_` of its own.
+    // Cost: O(n), n = size of the body's own placeholder scope.
+    pub(super) fn block_takes_own_args(&self, body: &[Stmt]) -> bool {
+        crate::ast::implicit_args::auto_signature_uses(body).0
             && !self.implicit_slurpy_is_declared_outside("@_")
+    }
+
+    /// Compile a `given` whose block takes the topic as its `@_`: the topic is
+    /// bound where the block's placeholders are ([`Self::emit_given_args`]).
+    /// The block leaves `$_` alone, as one with a signature does.
+    /// False when the block takes none, and nothing is emitted.
+    // Cost: O(n), n = size of the body (copied when it takes the topic), plus
+    // `compile`.
+    pub(super) fn given_with_own_args(
+        &mut self,
+        topic: &Expr,
+        body: &[Stmt],
+        is_statement_modifier: bool,
+        compile: impl FnOnce(&mut Self, &Stmt),
+    ) -> bool {
+        if is_statement_modifier
+            || self.given_binds_args
+            || !self.branch_takes_own_args(topic, body)
+        {
+            return false;
+        }
+        let mut own_body = Vec::with_capacity(body.len() + 1);
+        own_body.push(crate::rakuast::pointy_bind::hidden_topic_arg());
+        own_body.extend_from_slice(body);
+        let given = Stmt::Given {
+            topic: topic.clone(),
+            body: own_body,
+            is_statement_modifier,
+            with_kind: None,
+        };
+        let saved = self.emit_args_save();
+        self.given_binds_args = true;
+        self.with_own_args(|c| compile(c, &given));
+        self.given_binds_args = false;
+        self.emit_if_args_restore(saved);
+        true
+    }
+
+    /// Bind the `@_` of a `given` block to a copy of the topic on the stack.
+    // Cost: O(1).
+    pub(super) fn emit_given_args(&mut self, topic: &Expr) {
+        if std::mem::take(&mut self.given_binds_args) {
+            self.code.emit(OpCode::Dup);
+            self.emit_block_args_bind(topic);
+        }
+    }
+
+    /// Keep the enclosing `@_` while a loop whose block has its own runs.
+    // Cost: O(1) to emit.
+    pub(super) fn begin_own_args(&mut self) -> OuterArgsState {
+        OuterArgsState {
+            saved: self.emit_args_save(),
+            own: std::mem::replace(&mut self.implicit_underscore, true),
+            enclosing: std::mem::replace(&mut self.enclosing_underscore_implicit, true),
+            slot: self.local_map.get("@_").copied(),
+        }
+    }
+
+    /// Put back what [`Self::begin_own_args`] kept.
+    // Cost: O(1) to emit.
+    pub(super) fn end_own_args(&mut self, outer: OuterArgsState) {
+        self.implicit_underscore = outer.own;
+        self.enclosing_underscore_implicit = outer.enclosing;
+        self.emit_if_args_restore(outer.saved);
+        self.restore_args_slot(outer.slot);
+    }
+
+    /// Name the `@_` slot of the enclosing code again, or none: the `@_` of a
+    /// block is not visible after it.
+    // Cost: O(1).
+    fn restore_args_slot(&mut self, slot: Option<u32>) {
+        match slot {
+            Some(slot) => {
+                self.local_map.insert("@_".to_string(), slot);
+            }
+            None => {
+                self.local_map.remove("@_");
+            }
+        }
+    }
+
+    /// Compile `body` as code that declares an `@_` of its own: a block in it
+    /// that comes before the first read takes another one.
+    // Cost: that of `body`.
+    pub(super) fn with_own_args<R>(&mut self, body: impl FnOnce(&mut Self) -> R) -> R {
+        let own = std::mem::replace(&mut self.implicit_underscore, true);
+        let enclosing = std::mem::replace(&mut self.enclosing_underscore_implicit, true);
+        let slot = self.local_map.get("@_").copied();
+        let result = body(self);
+        self.restore_args_slot(slot);
+        self.implicit_underscore = own;
+        self.enclosing_underscore_implicit = enclosing;
+        result
     }
 
     /// Compile AnonSubParams expression.

@@ -760,6 +760,7 @@ mod str_body;
 pub mod str_increment;
 pub mod str_iter;
 pub mod str_numeric;
+pub mod string_range;
 pub mod supply_class;
 mod sync_cell;
 pub mod temporal_core;
@@ -2063,8 +2064,10 @@ pub struct SubData {
     pub is_decl_expr_thunk: bool,
     /// Source line number (1-based) where this block/sub was defined.
     pub source_line: Option<u32>,
-    /// Source file path where this block/sub was defined.
-    pub source_file: Option<String>,
+    /// Source file path where this block/sub was defined (`None` = the main
+    /// script). A symbol, because every closure creation records it and every
+    /// closure call puts it on the routine frame it pushes (#8302, #23858).
+    pub source_file: Option<Symbol>,
     /// Free variables that were declared in an enclosing *loop body* when this
     /// closure was created (see `VM::loop_local_vars`). Each loop iteration is a
     /// fresh binding, so at call time these names are read from this closure's own
@@ -2116,16 +2119,6 @@ pub struct SubData {
     /// Lazily-built [`ParamNameSyms`] for this code object — see
     /// [`SubData::param_name_syms`].
     pub param_name_syms_cache: std::sync::OnceLock<Arc<ParamNameSyms>>,
-    /// Lazily-interned [`Self::source_file`] — see [`SubData::source_file_sym`].
-    /// Mirrors `CompiledFunction::source_file_sym_cache`.
-    ///
-    /// Both caches memoize a pure function of fields that are immutable once a
-    /// code object is shared. A construction site that assigns `source_file`,
-    /// `params` or `param_defs` *after* `Self::new_code_object` — notably
-    /// `sub_with_source_file`, which clones a `SubData` to stamp a `whenever`
-    /// body's defining file — must re-arm the matching cache, exactly as
-    /// `CompiledFunction::stamp_source_file` does.
-    pub source_file_sym_cache: std::sync::OnceLock<Option<Symbol>>,
     /// Set on a closure clone whose body declares `state` variables: those
     /// live in the interpreter's store keyed by this clone's `id`, and the
     /// guard (shared by every Rust-level copy of this `SubData`) reports the
@@ -2455,16 +2448,6 @@ impl SubData {
                 light_call_legacy,
             })
         })
-    }
-
-    /// The declaring source file as a `Symbol` (`None` = the main script),
-    /// interned once per code object. Every closure call records it on the
-    /// routine frame it pushes, so interning the path string per call was pure
-    /// waste (#8302). Mirrors `CompiledFunction::source_file_sym`.
-    pub fn source_file_sym(&self) -> Option<Symbol> {
-        *self
-            .source_file_sym_cache
-            .get_or_init(|| self.source_file.as_deref().map(Symbol::intern))
     }
 
     /// Whether this is a routine or a block, as its signature's untyped
@@ -4060,10 +4043,13 @@ pub struct MapGrepSpec {
 pub enum PipeAdaptor {
     /// `.skip(n)`: drop the first `remaining` source elements.
     Skip { remaining: usize },
-    /// `.map` with a callback taking `arity` (> 1) positionals per call.
-    /// The callback is the owning spec's `func`.
+    /// `.map` or `.grep` with a callback taking `arity` (> 1) positionals per
+    /// call. The callback is the owning spec's `func`.
     MultiMap {
         arity: usize,
+        /// A `.grep`: the elements themselves, as one list, when the callback
+        /// says so.
+        grep: bool,
         /// How many of the `arity` positionals are required: a final chunk
         /// shorter than `arity` still calls the callback when it covers them
         /// (`-> $a, $b? { }` over an odd number of elements).
@@ -4074,10 +4060,11 @@ pub enum PipeAdaptor {
     },
     /// `.rotor` / `.batch`: a cycle of `(count, gap)` chunk specs.
     Chunk {
-        specs: Vec<(usize, i64)>,
-        next_spec: usize,
+        cycle: RotorCycle,
+        /// How many specs were used, across all rounds of the cycle.
+        turn: usize,
         partial: bool,
-        emitted: bool,
+        window: list_gen_rotor::RotorWindow,
     },
     /// `.unique` / `.repeated` / `.squish`.
     Distinct(Box<DistinctState>),
@@ -4127,6 +4114,17 @@ pub enum PipeAdaptor {
     /// Placeholder left in the spec while a step runs (the real state is
     /// moved out for the step), so a re-entrant pull is detected.
     Busy,
+}
+
+/// The specs of a [`PipeAdaptor::Chunk`], used again from the first one after
+/// the last.
+#[derive(Debug, Clone)]
+pub enum RotorCycle {
+    /// Specs known beforehand (at least one).
+    Fixed(Vec<list_gen_rotor::RotorSpec>),
+    /// A list read one spec at a time, because it may not end
+    /// (`(1..*).map(* + 1)`). `len` is its length once its end was seen.
+    Pulled { list: Value, len: Option<usize> },
 }
 
 /// Which `unique`-family method a [`PipeAdaptor::Distinct`] implements.

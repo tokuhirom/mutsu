@@ -12,6 +12,7 @@ use super::if_branch::{
     ElseClause, IfChainClause, if_pointy_clause, lower_if_chain, unless_clause,
 };
 use super::loop_bind::collects;
+use super::placeholder_block::with_placeholder_params;
 use super::with_branch::with_then_branch;
 use crate::ast::parse_failure::ParseFailure;
 use crate::ast::parsed::{
@@ -29,29 +30,7 @@ pub fn lower_parsed(
     match node {
         ParsedStmt::Lowered { stmt, .. } => Ok(*stmt),
         ParsedStmt::Conditional(c) => lower(c),
-        ParsedStmt::Given { topic, block } => {
-            let body = match block.params {
-                BlockParams::Topic { def: Some(def), .. } if collects(&def) => {
-                    let (def, body) = super::loop_bind::collecting_topic(*def, block.body);
-                    super::pointy_bind::given_pointy_body(def, body)
-                }
-                BlockParams::Topic { def: Some(def), .. } => {
-                    super::pointy_bind::given_pointy_body(*def, block.body)
-                }
-                // `-> $a, $b?` binds its parameters; `-> { }` takes none, so
-                // calling it with the topic dies, as on rakudo (#22971).
-                BlockParams::List(defs) if defs.len() != 1 => {
-                    super::loop_bind::call_pointy(defs, block.body, Expr::Var("_".to_string()))
-                }
-                _ => block.body,
-            };
-            Ok(Stmt::Given {
-                topic,
-                body,
-                is_statement_modifier: false,
-                with_kind: None,
-            })
-        }
+        ParsedStmt::Given { topic, block } => Ok(given_block(topic, block)),
         ParsedStmt::When { condition, block } => Ok(Stmt::When {
             cond: condition,
             body: block.body,
@@ -81,10 +60,23 @@ pub fn lower_parsed(
             name,
             phasers,
         } => Ok(super::will_decl::wrap(*decl, &name, phasers)),
-        ParsedStmt::DeclTail { head, tail } => Ok(crate::ast::decl_tail::expand(
-            super::signature_expand::lower_pending(*head)?,
-            tail,
-        )),
+        ParsedStmt::DeclTail { head, tail } => {
+            let head = match *head {
+                Stmt::Ast(node) => match *node {
+                    ParsedStmt::WillDecl {
+                        decl,
+                        name,
+                        phasers,
+                    } => super::will_decl::wrap(*decl, &name, phasers),
+                    other => Stmt::Ast(Box::new(other)),
+                },
+                other => other,
+            };
+            Ok(crate::ast::decl_tail::expand(
+                super::signature_expand::lower_pending(head)?,
+                tail,
+            ))
+        }
         ParsedStmt::DeclCompound { decl, op, source } => {
             super::decl_compound_assign::lower_parsed(*decl, op, source)
         }
@@ -156,7 +148,8 @@ pub fn lower_parsed(
         ParsedStmt::BindDecl(decl) => Ok(crate::ast::bind_decl::expand(*decl)),
         ParsedStmt::Modified(m) => super::modifier_lower::lower(m),
         ParsedStmt::WhileLoop(w) => {
-            let defs = match w.block.params {
+            let block = with_placeholder_params(w.block);
+            let defs = match block.params {
                 BlockParams::None => None,
                 BlockParams::Topic { def, .. } => Some(def.into_iter().map(|d| *d).collect()),
                 BlockParams::List(defs) => Some(defs),
@@ -164,7 +157,7 @@ pub fn lower_parsed(
             let mut stmt = super::loop_bind::loop_pointy_clause(
                 w.condition,
                 defs,
-                w.block.body,
+                block.body,
                 w.until,
                 w.label,
             )?;
@@ -175,6 +168,29 @@ pub fn lower_parsed(
             }
             Ok(stmt)
         }
+    }
+}
+
+/// `given TOPIC BLOCK`.
+// Cost: O(n), n = size of the block.
+pub(super) fn given_block(topic: Expr, block: ParsedBlock) -> Stmt {
+    let block = with_placeholder_params(block);
+    let body = match block.params {
+        BlockParams::Topic { def: Some(def), .. } => {
+            super::pointy_bind::given_pointy_body(*def, block.body)
+        }
+        // `-> $a, $b?` binds its parameters; `-> { }` takes none, so
+        // calling it with the topic dies, as on rakudo (#22971).
+        BlockParams::List(defs) if defs.len() != 1 || defs[0].named => {
+            super::pointy_bind::call_with_topic(defs, block.body)
+        }
+        _ => block.body,
+    };
+    Stmt::Given {
+        topic,
+        body,
+        is_statement_modifier: false,
+        with_kind: None,
     }
 }
 
@@ -312,6 +328,7 @@ fn value_branch(source: &Expr, tmp: &Expr, block: ParsedBlock) -> Result<Vec<Stm
     if takes_nothing {
         return Ok(block.body);
     }
+    let block = with_placeholder_params(block);
     let ((name, def), body) = topic_parts(block);
     with_then_branch(source, tmp, &name, &def, body)
 }
@@ -319,6 +336,7 @@ fn value_branch(source: &Expr, tmp: &Expr, block: ParsedBlock) -> Result<Vec<Stm
 /// A block's parameter list (`None` for a plain block) and its body.
 // Cost: O(1) (the body is moved).
 fn block_parts(block: ParsedBlock) -> Result<(Option<Vec<ParamDef>>, Vec<Stmt>), ParseFailure> {
+    let block = with_placeholder_params(block);
     let params = match block.params {
         BlockParams::None => None,
         BlockParams::List(defs) => Some(defs),
@@ -338,29 +356,23 @@ type TopicParam = (Option<String>, Option<ParamDef>);
 fn topic_parts(block: ParsedBlock) -> (TopicParam, Vec<Stmt>) {
     match block.params {
         BlockParams::None => ((None, None), block.body),
-        BlockParams::Topic { def: Some(def), .. } if collects(&def) => {
-            collecting_topic_parts(*def, block.body)
-        }
+        BlockParams::Topic { def: Some(def), .. } if collects(&def) => (
+            (None, None),
+            super::pointy_bind::call_with_topic(vec![*def], block.body),
+        ),
         BlockParams::Topic { name, def } => ((name, def.map(|def| *def)), block.body),
         BlockParams::List(mut defs) => match defs.len() {
             0 => ((None, None), block.body),
-            1 if collects(&defs[0]) => collecting_topic_parts(defs.remove(0), block.body),
-            1 => {
+            1 if !collects(&defs[0]) => {
                 let def = defs.pop();
                 ((def.as_ref().map(|def| def.name.clone()), def), block.body)
             }
             _ => (
                 (None, None),
-                super::loop_bind::call_pointy(defs, block.body, Expr::Var("_".to_string())),
+                super::pointy_bind::call_with_topic(defs, block.body),
             ),
         },
     }
-}
-
-// Cost: O(1) (the parts are moved).
-fn collecting_topic_parts(def: ParamDef, body: Vec<Stmt>) -> (TopicParam, Vec<Stmt>) {
-    let (def, body) = super::loop_bind::collecting_topic(def, body);
-    ((Some(def.name.clone()), Some(def)), body)
 }
 
 /// `loop` keeps its header; `repeat` holds its pointy parameter in the loop's
@@ -381,12 +393,13 @@ fn lower_loop(l: crate::ast::parsed::LoopStmt) -> Result<Stmt, ParseFailure> {
         });
     }
     let until = l.kind == LoopKind::RepeatUntil;
-    let (param, def) = match l.block.params {
+    let block = with_placeholder_params(l.block);
+    let (param, def) = match block.params {
         BlockParams::Topic { name, def } => (name, def.map(|def| *def)),
         _ => (None, None),
     };
     let collecting = def.as_ref().is_some_and(collects);
-    let (param, body) = super::loop_bind::repeat_pointy_body(param, def, l.block.body);
+    let (param, body) = super::loop_bind::repeat_pointy_body(param, def, block.body);
     let (init, step) = super::loop_bind::repeat_param_clause(param, collecting);
     let cond = l.condition.map(|cond| {
         if until {

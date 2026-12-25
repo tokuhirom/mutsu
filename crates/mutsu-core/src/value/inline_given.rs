@@ -22,4 +22,5 @@ pub struct InlineGivenScope {
 pub struct TopicSource {
     pub var: Option<String>,
     pub owner: Option<std::sync::Arc<str>>,
+    pub copied_pair_body: usize,
 }

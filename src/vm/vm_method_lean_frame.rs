@@ -86,6 +86,10 @@ pub(crate) enum LeanShapes {
     /// [`Self::Method`] for a guarded plan (`vm_method_call_plan_where`),
     /// whose guard decides the parameters' `where` clauses.
     GuardedMethod,
+    /// [`Self::Method`] with a `*@x` too, which the lean frame does not bind:
+    /// a call the fast binder's frame runs, from a body that could not see
+    /// the difference (`MethodCallPlan::lean_but_slurpy`).
+    SlurpyMethod,
     /// A construction phase step (`BUILD`/`TWEAK`, `ctor_phase_plan`): also
     /// optional, untyped, default-less attributive named parameters
     /// (`:$!x`, `:@!x`, `:%!x`), bound by the fast binders' shared named arm
@@ -165,7 +169,10 @@ pub(crate) fn lean_frame_eligible_with(
                 shapes != LeanShapes::PhaseStep,
             )
                 || (shapes == LeanShapes::PhaseStep && lean_attributive_named_ok(pd))
-                || (shapes == LeanShapes::Method && lean_plain_named_ok(def, idx, pd)))
+                || (matches!(shapes, LeanShapes::Method | LeanShapes::SlurpyMethod)
+                    && lean_plain_named_ok(def, idx, pd))
+                || (shapes == LeanShapes::SlurpyMethod
+                    && crate::vm::vm_method_array_slurpy::method_array_slurpy_light(pd)))
                 && pd.type_constraint.as_deref().is_none_or(|tc| {
                     // A builtin type, or a user class (not a role, subset or
                     // enum, whose checks read more than the instance's class),
@@ -497,7 +504,7 @@ impl Interpreter {
         drop(args);
 
         let class_val = Value::package(owner_sym);
-        self.inject_class_body_statics_sym(owner_sym);
+        self.inject_method_body_statics(owner_sym, method_def);
         self.insert_fast_param_values_by_name(
             &param_values,
             method_def,
@@ -704,12 +711,16 @@ impl Interpreter {
         } else {
             let current_env = self.take_env();
             let class_body_static_names = self.lexicals.class_body_static_names.snapshot();
+            let statics_owner = self
+                .types
+                .role_method_scope(owner_sym, method_def)
+                .unwrap_or(owner_sym);
             let carried = self
                 .coherence
                 .carried_runtime_name_writes(&current_env, &|s: &str| {
                     lean_frame_owns_name(s, method_def, cc)
                         || class_body_static_names
-                            .get(owner_class)
+                            .get(statics_owner.as_str())
                             .is_some_and(|names| names.contains(s))
                         || attrs_cell.as_ref().is_some_and(|c| {
                             super::vm_method_dispatch::attr_twigil_local(&c.as_map(), s)
@@ -807,12 +818,11 @@ impl crate::runtime::type_state::TypeState {
 /// Whether the lean frame binds every parameter of `def` without the call's
 /// argument sources: an aggregate reads its source
 /// (`light_aggregate_param_value`); the invocant, a scalar, a named parameter
-/// (`bind_named_param_fast`) and the skipped `*%_` never do.
+/// (`bind_named_param_fast`), the skipped `*%_` and a `*@x`, whose Array is
+/// a fresh one (`bind_array_slurpy`), never do.
 // Cost: O(p), p = parameters; once per plan.
 pub(super) fn lean_reads_no_arg_sources(def: &crate::runtime::MethodDef) -> bool {
-    def.param_defs.iter().all(|pd| {
-        !(pd.name.starts_with('@') || pd.name.starts_with('%'))
-            || (pd.slurpy && pd.name.starts_with('%'))
-            || pd.named
-    })
+    def.param_defs
+        .iter()
+        .all(|pd| !(pd.name.starts_with('@') || pd.name.starts_with('%')) || pd.slurpy || pd.named)
 }

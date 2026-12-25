@@ -980,7 +980,7 @@ impl Interpreter {
         // A type takes its arguments as they are (`R[%h]`).
         if !self.stack.last().is_some_and(Value::is_package_value) {
             index = if is_positional {
-                self.aggregate_index_to_int(index)?
+                self.converted_subscript(index)?
             } else {
                 crate::vm::vm_positional_index_key::hash_key_slice(index)
             };
@@ -1113,6 +1113,16 @@ impl Interpreter {
         // pays one relaxed check.
         if target.is_proxy_value() {
             target = loan_env!(self, auto_fetch_proxy(&target))?;
+        }
+        // A slice by strings (`(^10)["1", "2"]`) names elements by number; an
+        // object's own `AT-POS` is handed the strings as written.
+        if is_positional
+            && matches!(index.view(), ValueView::Array(..))
+            && (target.is_range()
+                || matches!(target.view(), ValueView::Array(..) | ValueView::Seq(..))
+                || Self::is_buf_value(&target))
+        {
+            index = self.positional_index_to_store(index)?;
         }
         // An array with a lazy tail reifies what the subscript reads
         // (ADR-19760); the arms below read the reified `items`.
@@ -1479,7 +1489,7 @@ impl Interpreter {
                     prefix_pulled = true;
                 }
                 None => {
-                    self.reify_seq_body(&body)?;
+                    self.pull_seq_body(&body)?;
                 }
             }
             // `body` is shared by `target` (both alias the same
@@ -1898,6 +1908,10 @@ impl Interpreter {
             }
         }
         if !is_positional && let Some(result) = self.pair_key_slice(&target, &index) {
+            self.stack.push(result);
+            return Ok(());
+        }
+        if is_positional && let Some(result) = self.one_item_computed_subscript(&target, &index)? {
             self.stack.push(result);
             return Ok(());
         }
@@ -2356,24 +2370,6 @@ impl Interpreter {
                     self.typed_container_default(&Value::hash_with_data(items.clone()))
                 } else {
                     v
-                }
-            }
-            // WhateverCode positional index on Hash: {}[*-1]
-            // Treat hash as a list of pairs with elems = hash.len()
-            (ValueView::Hash(items), ValueView::Sub(data)) => {
-                let len = items.len() as i64;
-                let idx = self.call_subscript_code_checked(&data, len)?;
-                crate::vm::vm_var_ops::throw_if_failure(&idx)?;
-                match idx.view() {
-                    ValueView::Int(i) if i < 0 => make_out_of_range_failure(i),
-                    ValueView::Int(i) => {
-                        let pairs: Vec<Value> = items
-                            .iter()
-                            .map(|(k, v)| Value::pair(k.clone(), v.clone()))
-                            .collect();
-                        pairs.get(i as usize).cloned().unwrap_or(Value::NIL)
-                    }
-                    _ => Value::NIL,
                 }
             }
             (ValueView::Hash(items), _) => {
@@ -3934,7 +3930,8 @@ impl Interpreter {
                 // and every attribute default derived from it went missing.
                 let spread = |v: &Value, out: &mut Vec<Value>| match v.view() {
                     ValueView::Slip(items) => out.extend(items.iter().cloned()),
-                    _ => out.push(v.clone()),
+                    // The role takes the value of a variable (`R[$t]`).
+                    _ => out.push(v.deref_container()),
                 };
                 let mut type_args = Vec::new();
                 match index.view() {
@@ -3968,7 +3965,9 @@ impl Interpreter {
             // parametric-dispatch machinery treats `<...>` and `[...]`
             // identically, which is why the role arm above already runs first
             // and is unconditional on `is_positional`.
+            // `Hash[Int]<k>` is `Int`, what a missing element of one is.
             (ValueView::Package(_), idx) if !is_positional => {
+                let missing = self.missing_value_of_type(&target);
                 // A SLICE of keys answers a matching-length list of Any, exactly
                 // like the positional arm below: `my $h; $h<a b c>` is
                 // `(Any, Any, Any)` in raku, and collapsing it to a single `Any`
@@ -3976,13 +3975,10 @@ impl Interpreter {
                 // (`$h<a b c> »=» 42`) needs to know how many slots it is
                 // distributing over.
                 match idx {
-                    ValueView::Array(items, kind) if !kind.is_itemized() => Value::array(
-                        items
-                            .iter()
-                            .map(|_| Value::package(crate::symbol::wk::any()))
-                            .collect(),
-                    ),
-                    _ => Value::package(crate::symbol::wk::any()),
+                    ValueView::Array(items, kind) if !kind.is_itemized() => {
+                        Value::array(items.iter().map(|_| missing.clone()).collect())
+                    }
+                    _ => missing,
                 }
             }
             // Parameterizing a user-declared class / package / module that is NOT
@@ -4142,6 +4138,7 @@ impl Interpreter {
                 }
                 match i {
                     Some(0) => target.clone(),
+                    Some(i) if i < 0 => make_scalar_effective_index_failure(i),
                     _ => Value::NIL,
                 }
             }
@@ -4225,6 +4222,12 @@ pub(super) fn make_scalar_index_out_of_range_failure(index: i64) -> Value {
     RuntimeError::out_of_range_failure("Index", Value::int(index), "0..0")
 }
 
+/// Create a Failure wrapping X::OutOfRange for a scalar value indexed from the
+/// end past its only item, e.g. `5[*-2]`.
+pub(super) fn make_scalar_effective_index_failure(index: i64) -> Value {
+    RuntimeError::out_of_range_failure("Effective index", Value::int(index), "0..0")
+}
+
 /// The first index a Range subscript addresses, without reifying it (the
 /// range may be lazy, as in `'foo'[2..*]`).
 pub(super) fn range_start_index(index: &Value) -> i64 {
@@ -4288,7 +4291,7 @@ pub(super) fn numeric_index_to_int(n: &Value) -> i64 {
 /// ized, as `Any.AT-POS` is) and every other index answers the out-of-range
 /// Failure. An index list reads each of its elements this way, so a slice
 /// keeps its shape.
-fn one_element_positional_read(target: &Value, index: &Value) -> Value {
+pub(super) fn one_element_positional_read(target: &Value, index: &Value) -> Value {
     if let ValueView::Array(indices, ..) = index.view() {
         return Value::array(
             indices
@@ -4341,7 +4344,7 @@ fn lazy_index_selects_many(index: &Value) -> bool {
 /// Whether a positional subscript calls a `WhateverCode` with the target's
 /// element count: the index is one, or a list holding one (`@a[0, *-1]`).
 // Cost: O(k), k = elements of a list index.
-fn index_needs_target_elems(index: &Value) -> bool {
+pub(super) fn index_needs_target_elems(index: &Value) -> bool {
     match index.view() {
         ValueView::Sub(_) => true,
         ValueView::Array(items, _) => items

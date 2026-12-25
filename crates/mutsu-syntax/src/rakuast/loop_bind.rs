@@ -18,6 +18,11 @@ pub fn loop_pointy_clause(
     is_until: bool,
     label: Option<String>,
 ) -> Result<Stmt, ParseFailure> {
+    // The compiler binds a placeholder that is only read to the condition.
+    let defs = defs.filter(|defs| match defs.as_slice() {
+        [def] => !def.name.starts_with('^') || writes_readonly_param(def, &body),
+        _ => true,
+    });
     // `while COND -> $a, $b? { }`: the block is called with the condition
     // value alone, and its own signature binds it.
     // So is a block that writes its read-only parameter: the binder refuses that.
@@ -27,13 +32,10 @@ pub fn loop_pointy_clause(
     }) {
         let tmp = format!("mutsu-while-arg-{}", next_call_arg());
         let body = call_pointy(defs.clone(), body, Expr::Var(tmp.clone()));
-        return Ok(expand_loop(
-            cond,
-            Some(super::lower::positional_param(&tmp)),
-            body,
-            is_until,
-            label,
-        ));
+        // Bound, not assigned: a List a slurpy collects is not itemized.
+        let mut param = super::lower::positional_param(&tmp);
+        param.traits.push("rw".to_string());
+        return Ok(expand_loop(cond, Some(param), body, is_until, label));
     }
     Ok(expand_loop(
         cond,
@@ -107,16 +109,6 @@ fn is_plain_scalar_param(def: &ParamDef) -> bool {
 fn next_call_arg() -> usize {
     static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-}
-
-/// The parameter and body of a `given` / `with` block whose one parameter `def`
-/// collects the topic: a call of the block on a hidden parameter, so its `$_` is
-/// the enclosing topic.
-// Cost: O(1) (the parts are moved).
-pub(super) fn collecting_topic(def: ParamDef, body: Vec<Stmt>) -> (ParamDef, Vec<Stmt>) {
-    let tmp = format!("mutsu-topic-arg-{}", next_call_arg());
-    let body = call_pointy(vec![def], body, Expr::Var(tmp.clone()));
-    (super::lower::positional_param(&tmp), body)
 }
 
 /// `body` as a pointy block with `defs`, called with `arg`: a control block

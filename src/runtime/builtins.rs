@@ -367,17 +367,15 @@ impl Interpreter {
                 args.first()
                     .is_some_and(|target| target.with_deref(crate::value::shaped_hash::shaped_hash_dims).is_some()),
             )),
-            "__mutsu_multidim_adverb" => self.builtin_multidim_adverb(&args),
             "__mutsu_multidim_subscript_adverb" => self.builtin_multidim_subscript_adverb(&args),
             "__mutsu_multidim_exists_adverb" => self.builtin_multidim_exists_adverb(&args),
-            "__mutsu_multidim_delete" => self.builtin_multidim_delete(&mut args),
+            "__mutsu_multidim_delete" => self.builtin_multidim_delete(&args),
             "__mutsu_multidim_delete_assoc" => self.builtin_multidim_delete_assoc(&args),
-            "__mutsu_multidim_dynamic_adverb" => self.builtin_multidim_dynamic_adverb(&mut args),
             "__mutsu_multidim_subscript_adverb_dyn" => {
-                self.builtin_multidim_subscript_adverb_dyn(&mut args)
+                self.builtin_multidim_subscript_adverb_dyn(&args)
             }
             "__mutsu_multidim_exists_adverb_dyn" => {
-                self.builtin_multidim_exists_adverb_dyn(&mut args)
+                self.builtin_multidim_exists_adverb_dyn(&args)
             }
             "__mutsu_stub_die" => self.builtin_stub_die(&args),
             "__mutsu_stub_fatal" => self.builtin_stub_fatal(&args),
@@ -463,6 +461,29 @@ impl Interpreter {
                     self.cur_source_line,
                 );
                 Ok(Value::NIL)
+            }
+            // `push @a, |$x`: the arguments are the routine's name, `@a` and `$x`.
+            // Cost: O(1), or O(n) of the named arguments when it refuses.
+            "__mutsu_push_refuse_slipped_named" => {
+                let operand = args.get(2).map(Value::deref_container).unwrap_or(Value::NIL);
+                let named: Vec<Value> = match operand.view() {
+                    ValueView::Pair(..) | ValueView::ValuePair(..) => vec![operand.clone()],
+                    ValueView::Hash(map) => map
+                        .iter()
+                        .map(|(key, value)| Value::pair(key.to_string(), value.clone()))
+                        .collect(),
+                    ValueView::Capture { named, .. } => named
+                        .iter()
+                        .map(|(key, value)| Value::pair(key.to_string(), value.clone()))
+                        .collect(),
+                    _ => Vec::new(),
+                };
+                if named.is_empty() {
+                    return Ok(Value::NIL);
+                }
+                let mut call = args[..2].to_vec();
+                call.extend(named);
+                self.call_function("__mutsu_push_named_no_match", call)
             }
             // Cost: O(a), a = arguments (one type name each).
             "__mutsu_push_named_no_match" => {

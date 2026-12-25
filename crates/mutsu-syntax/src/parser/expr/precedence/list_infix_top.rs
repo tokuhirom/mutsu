@@ -138,7 +138,7 @@ fn item_expr_inner(input: &str, mode: ExprMode, allow_assign: bool) -> PResult<'
 }
 
 /// The top-level list-infix layer: `Z`, `X`, their meta-ops, infixed functions,
-/// the sequence operator (`...`/`...^`), and the feed operators. Sits just below
+/// and the sequence operator (`...`/`...^`). Sits just below
 /// the loose word-logicals (`and`/`or`) and just above the item level
 /// ([`item_expr`]). Each operand is parsed at the item level, so list-infix is
 /// correctly looser than comparison / `&&` / `||` / `min` / item assignment.
@@ -148,24 +148,12 @@ fn item_expr_inner(input: &str, mode: ExprMode, allow_assign: bool) -> PResult<'
 /// post-parse comma lift, so this layer is a straight pass-through to the item
 /// level there (preserving the previous behaviour).
 pub fn list_infix_top(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
-    list_infix_top_feeds(input, mode, true)
-}
-
-/// [`list_infix_top()`] without the sequencer-level feed operators (`==>`,
-/// `<==`, ...): rakudo's `EXPR('e=')`, the item of a parenthesized argument
-/// list (#18628).
-// Cost: O(n), n = length of the expression.
-pub fn list_infix_top_no_feed(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
-    list_infix_top_feeds(input, mode, false)
-}
-
-fn list_infix_top_feeds(input: &str, mode: ExprMode, allow_feed: bool) -> PResult<'_, Expr> {
     if matches!(mode, ExprMode::ListopArg | ExprMode::NoSequenceNoFeed) {
         return assign_not_expr_mode(input, mode);
     }
 
     let (rest, left) = item_expr(input, mode)?;
-    list_infix_after(input, rest, left, mode, allow_feed)
+    list_infix_after(input, rest, left, mode)
 }
 
 /// The list-infix operators after `left`, a complete item-level operand of the
@@ -176,7 +164,6 @@ pub fn list_infix_after<'a>(
     mut rest: &'a str,
     mut left: Expr,
     mode: ExprMode,
-    allow_feed: bool,
 ) -> PResult<'a, Expr> {
     let operand = ListInfixOperand::Item(mode);
     let mut current_assoc_key: Option<String> = None;
@@ -224,13 +211,12 @@ pub fn list_infix_after<'a>(
             continue;
         }
 
-        // Z/X/meta/infix-func operators (and feed operators) via the shared loop.
+        // Z/X/meta/infix-func operators via the shared loop.
         let new_rest = parse_list_infix_loop_with_operand(
             rest,
             input,
             &mut left,
             &mut current_assoc_key,
-            allow_feed,
             operand,
         )?;
         if new_rest.len() < rest.len() {

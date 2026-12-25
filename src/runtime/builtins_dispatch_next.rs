@@ -929,6 +929,7 @@ impl Interpreter {
         {
             let frame_idx = self.dispatch.method_dispatch_stack.len() - 1;
             let is_override = override_args.is_some();
+            self.dispatch_parent_multis(frame_idx, override_args.as_deref())?;
             // ADR-0019 E9b-2 decision 3: lazy mid-MRO wrap splice. When the
             // front entry is an un-spliced Candidate that itself carries a
             // method-level wrap chain (e.g. `^find_method(...).wrap(...)` on
@@ -992,6 +993,7 @@ impl Interpreter {
                     owner,
                     def,
                     wraps_spliced: true,
+                    unmatched: false,
                 });
                 self.dispatch.method_dispatch_stack[frame_idx]
                     .remaining
@@ -1961,7 +1963,7 @@ impl Interpreter {
             data.compiled_code = Some(code.clone());
             data.compiled_fns = Some(def.compiled_fns.clone().unwrap_or_default());
         }
-        data.source_file.clone_from(&def.source_file);
+        data.source_file = def.source_file.as_deref().map(Symbol::intern);
         // An `is raw` candidate hands back its container through the callee
         // too (`my \r := nextcallee()(self, |c)`), as through a direct call.
         data.is_raw = def.is_raw;
@@ -1999,6 +2001,7 @@ impl Interpreter {
         // the caller supplies the invocant explicitly (`nextone(self, $key)`),
         // so the candidate is returned as a plain routine value.
         if innermost == Some(DispatchFrameKind::Method) {
+            self.choose_unmatched_parent_multi()?;
             let method_name = self
                 .dispatch
                 .samewith_context_stack

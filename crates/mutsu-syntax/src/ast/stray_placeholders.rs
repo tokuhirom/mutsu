@@ -380,6 +380,8 @@ impl StrayFinder {
 
     /// A statement with a block body: its header is read in this scope, its
     /// body in one of its own.
+    // ast-walkers: allow -- it goes on through the visitor, and calls itself
+    // only for the statement a parsed `for` wraps.
     // Cost: O(n), n = size of the statement.
     fn visit_body_stmt(&mut self, stmt: &Stmt) {
         if !super::placeholders::has_block_body(stmt)

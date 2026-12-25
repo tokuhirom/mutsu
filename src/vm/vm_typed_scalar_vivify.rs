@@ -179,6 +179,9 @@ impl Interpreter {
             // A typed parameter's type object has no `AT-POS` that vivifies
             // into the caller, so it is itself what cannot be modified.
             let names_the_value = typed
+                || target_slot
+                    .and_then(|slot| code.binding_descs.get(slot as usize))
+                    .is_some_and(|desc| desc.flags.typed_readonly_param())
                 || matches!(err.exception_value().view(),
                     ValueView::Instance { class_name, .. }
                         if class_name.resolve() == "X::Assignment::RO");

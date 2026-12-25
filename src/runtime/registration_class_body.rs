@@ -58,6 +58,9 @@ pub(super) struct ClassBodyCx<'a> {
     /// The ambient program-wide compiled-function pool (ADR-0019 D3-8b); see
     /// `ClassDeclModifiers::compiled_fns`.
     pub(super) compiled_fns: &'a crate::opcode::CompiledFns,
+    /// The whole body: a role the body composes (`also does`) may run its own
+    /// before a declaration that stands further down.
+    pub(super) body_plan: &'a [crate::opcode::ClassBodyOp],
     /// See [`super::registration_class::ClassDeclModifiers::is_hoisted_shell`].
     pub(super) is_hoisted_shell: super::registration_class::HoistedShell,
     /// Deferred `compose` hooks queued by `apply_attribute_traits` (#8845) —
@@ -216,6 +219,7 @@ impl Interpreter {
             method_decls,
             method_name_chunk_idx: 0,
             compiled_fns,
+            body_plan,
             is_hoisted_shell,
             pending_attr_composes: Vec::new(),
             type_aliases: body_type_aliases(body_plan),
@@ -373,6 +377,13 @@ impl Interpreter {
                         if plan.is_export {
                             self.export_token_decl(plan.name.as_str(), &plan.export_tags, plan.is_my);
                         }
+                        self.apply_regex_is_traits(super::regex_traits::TraitedRegex {
+                            name: plan.name.as_str(),
+                            param_defs: &plan.param_defs,
+                            body: &plan.raw_body,
+                            source_line: plan.source_line,
+                            traits: &plan.custom_traits,
+                        })?;
                     }
                     crate::opcode::ClassBodyOp::ClassSub {
                         chunk: Some(chunk),

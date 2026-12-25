@@ -6,8 +6,6 @@ use crate::value::AttrMap;
 use crate::vm::vm_method_fast_gate::MethodFastGate;
 use crate::vm::vm_method_frame_plan::LocalInit;
 
-pub(crate) const ATTR_ALIAS_META_PREFIX: &str = "__mutsu_attr_alias::";
-
 impl Interpreter {
     /// Call a compiled method body (MethodDef with compiled_code).
     /// Mirrors `Interpreter::run_resolved_method_celled` but executes bytecode.
@@ -151,22 +149,11 @@ impl Interpreter {
         // the attributes off `self`'s cell and must see the re-read fields too.
         self.seed_cstruct_fields_for_method(receiver_class_name, Some(&base));
         let gate = if skip_constraint_recheck {
-            self.method_fast_gate_with::<true>(
-                method_def,
-                cc,
-                owner_class,
-                &base,
-                attributes,
-                &args,
-            )
+            self.method_fast_gate_with::<true>(method_def, cc, owner_class, &base, &args)
         } else {
-            self.method_fast_gate(method_def, cc, owner_class, &base, attributes, &args)
+            self.method_fast_gate(method_def, cc, owner_class, &base, &args)
         };
-        let MethodFastGate {
-            can_skip_merge,
-            has_attr_aliases,
-            ..
-        } = gate;
+        let MethodFastGate { can_skip_merge, .. } = gate;
         if gate.fast {
             // A container parameter's caller variable becomes its shared cell
             // while the caller's frame is still current
@@ -587,7 +574,7 @@ impl Interpreter {
         if owner_has_defaults || receiver_has_defaults {
             for attr_name in attributes.keys() {
                 let attr_name = attr_name.as_str();
-                if attr_name.contains('\0') || attr_name.starts_with(ATTR_ALIAS_META_PREFIX) {
+                if attr_name.contains('\0') {
                     continue;
                 }
                 // Check both the owner class and the receiver class for defaults
@@ -608,7 +595,7 @@ impl Interpreter {
         // wins (it simply overwrites), while an unrelated CALLER lexical that
         // happens to share the name does not: the statics are the class's own
         // lexicals and the method body is inside their scope.
-        self.inject_class_body_statics_sym(owner_sym);
+        self.inject_method_body_statics(owner_sym, method_def);
         // A role method's own composition bindings (its type parameters and the
         // role-body lexicals persisted with the composition) are closer than the
         // statics of a class the role is declared in: `class C { my \iv = 1;
@@ -1038,6 +1025,10 @@ impl Interpreter {
                 // `@needed`). The light-call merge already excludes these via
                 // `declared_locals`.
                 let class_body_static_names = self.lexicals.class_body_static_names.snapshot();
+                let statics_owner = self
+                    .types
+                    .role_method_scope(owner_sym, method_def)
+                    .unwrap_or(owner_sym);
                 // The type parameters of the roles the receiver class composes are
                 // bound while an instance is constructed, so a class's own TWEAK /
                 // BUILD frame sees them; they are not the caller's variables
@@ -1079,10 +1070,9 @@ impl Interpreter {
                             .is_some_and(|b| b.iter().any(|(n, _)| n == s))
                         || class_role_param_names.iter().any(|n| n == s)
                         || class_body_static_names
-                            .get(owner_class)
+                            .get(statics_owner.as_str())
                             .is_some_and(|names| names.contains(s))
                         || attr_twigil_local(attributes, s)
-                        || (has_attr_aliases && attr_alias_local(attributes, s))
                         // Sigilless alias/readonly markers for a method parameter
                         // are frame-local bookkeeping. A raw parameter may reuse a
                         // caller's name, so merging `__mutsu_sigilless_alias::p`
@@ -1575,7 +1565,7 @@ impl Interpreter {
         // they keep the late injection below.
         let construction_phase = matches!(method_name, "BUILD" | "TWEAK");
         if !construction_phase {
-            self.inject_class_body_statics_sym(owner_sym);
+            self.inject_method_body_statics(owner_sym, method_def);
         }
         // A role method's composition bindings, installed into the overlay
         // before the parameters bind (a `T`-typed parameter resolves `T`
@@ -2001,6 +1991,9 @@ impl Interpreter {
                             pd.is_some_and(|pd| pd.is_invocant),
                         ));
                     }
+                    if let Some(err) = pd.and_then(|pd| self.enum_param_mismatch(pd, &val)) {
+                        return Err(err);
+                    }
                     return Err(self
                         .typecheck_binding_parameter_failure(
                             &crate::runtime::types::param_display_name(pd.unwrap()),
@@ -2105,7 +2098,7 @@ impl Interpreter {
         // bindings; as in the full binder, a role method's own bindings are
         // closer than the statics of a class the role is declared in.
         if construction_phase {
-            self.inject_class_body_statics_sym(owner_sym);
+            self.inject_method_body_statics(owner_sym, method_def);
             if owner_is_role && has_role_bindings {
                 self.apply_method_role_bindings(method_def);
             }
@@ -2596,6 +2589,10 @@ impl Interpreter {
                     // NOT leak to the caller): frame fixtures, params, attribute
                     // twigil forms, and compiled locals.
                     let class_body_static_names = self.lexicals.class_body_static_names.snapshot();
+                    let statics_owner = self
+                        .types
+                        .role_method_scope(owner_sym, method_def)
+                        .unwrap_or(owner_sym);
                     let is_method_local = |s: &str| -> bool {
                         matches!(s, "self" | "__ANON_STATE#" | "?CLASS" | "?ROLE" | "_")
                                 || method_def.params.iter().any(|p| p == s)
@@ -2618,7 +2615,7 @@ impl Interpreter {
                                 || cc.env_only_decls.iter().any(|n| n == s)
                                 || dynamic_decl_local(&cc.locals, s)
                                 || class_body_static_names
-                                    .get(owner_class)
+                                    .get(statics_owner.as_str())
                                     .is_some_and(|names| names.contains(s))
                                 || attrs_cell
                                     .as_ref()
@@ -2915,8 +2912,7 @@ pub(crate) fn cheaply_unchanged(old: &Value, new: &Value) -> bool {
 /// True if `s` is an attribute-twigil env key (`!x` / `.x` / `@!x` / `@.x` /
 /// `%!x` / `%.x`) whose bare name is an attribute of this instance. Predicate
 /// form of the former per-call set build, which inserted all 6 twigil forms
-/// for every attribute key (skipping class-qualified `"C\0attr"` storage keys
-/// and `__mutsu_attr_alias::` metadata keys).
+/// for every attribute key (skipping class-qualified `"C\0attr"` storage keys).
 /// A `my $*x` declared in the method frame is stored under both `*x` (its
 /// compiled local) and `$*x`; the `$*x` spelling is as frame-local as `*x`, so
 /// the merge must not hand the method's `my $*OUT` back to the caller (where
@@ -2933,25 +2929,7 @@ pub(super) fn attr_twigil_local(attributes: &AttrMap, s: &str) -> bool {
         [b'!' | b'.', ..] => &s[1..],
         _ => return false,
     };
-    !bare.contains('\0')
-        && !bare.starts_with(ATTR_ALIAS_META_PREFIX)
-        && attributes.contains_key(bare)
-}
-
-/// True if `s` is a sigilless-attribute alias name for this instance: either
-/// the alias name stored as the value of a `__mutsu_attr_alias::<attr>` key,
-/// or the `<attr>` suffix of such a key. Predicate form of the former set
-/// build's alias branch (slow path only — the fast path gate excludes
-/// alias-carrying instances).
-fn attr_alias_local(attributes: &AttrMap, s: &str) -> bool {
-    attributes.iter().any(|(k, v)| {
-        let k = k.as_str();
-        !k.contains('\0')
-            && k.strip_prefix(ATTR_ALIAS_META_PREFIX)
-                .is_some_and(|actual| {
-                    actual == s || matches!(v.view(), ValueView::Str(alias) if alias.as_str() == s)
-                })
-    })
+    !bare.contains('\0') && attributes.contains_key(bare)
 }
 
 /// True if `s` has the SHAPE of an attribute-twigil env key (`!x` / `.x` /

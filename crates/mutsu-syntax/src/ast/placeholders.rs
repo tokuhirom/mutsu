@@ -168,6 +168,12 @@ pub fn walk_stmt_placeholder_scope<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, stm
 /// `{}` value, a `do {}` block.
 // Cost: O(n), n = size of the part of `expr` in the enclosing placeholder scope.
 pub fn walk_expr_placeholder_scope<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, expr: &'ast Expr) {
+    if let Some(body) = super::placeholder_kind::blockless_start_body(expr) {
+        for stmt in body {
+            v.visit_stmt(stmt);
+        }
+        return;
+    }
     if opens_own_scope(expr) && placeholder_body_kind_expr(expr) != PlaceholderBodyKind::Transparent
     {
         return;
@@ -259,6 +265,12 @@ fn placeholder_sort_key(name: &str) -> &str {
         .unwrap_or(without_sigil)
 }
 
+/// Whether the declared `name` is a placeholder a block has as its parameter.
+// Cost: O(1).
+fn is_bound_placeholder(name: &str) -> bool {
+    name.trim_start_matches(['@', '%', '&']).starts_with('^')
+}
+
 /// Sort by the name component, so `$^a`, `@^a`, `%^a`, `&^a` all sort as `a`.
 fn sorted(mut names: Vec<String>) -> Vec<String> {
     names.sort_by(|a, b| placeholder_sort_key(a).cmp(placeholder_sort_key(b)));
@@ -280,6 +292,9 @@ struct PlaceholderCollector {
     reads: bool,
     targets: bool,
     out: Vec<String>,
+    /// The placeholders the body declares: a control statement's block has its
+    /// parameters as declarations at its head (`rakuast::placeholder_block`).
+    bound: Vec<String>,
 }
 
 impl PlaceholderCollector {
@@ -289,9 +304,13 @@ impl PlaceholderCollector {
             reads,
             targets,
             out: Vec::new(),
+            bound: Vec::new(),
         };
         for stmt in stmts {
             c.visit_stmt(stmt);
+        }
+        if !c.bound.is_empty() {
+            c.out.retain(|name| !c.bound.contains(name));
         }
         c.out
     }
@@ -340,8 +359,9 @@ impl<'ast> Visit<'ast> for PlaceholderCollector {
             // they run, in this block's scope.
             NameKind::Source if self.reads => collect_placeholders_in_str(name, &mut self.out),
             // `$^a = 1`: an assignment target still declares the parameter.
-            NameKind::AssignTarget | NameKind::VarDecl if self.targets => {
-                push_if_placeholder(name, &mut self.out)
+            NameKind::AssignTarget if self.targets => push_if_placeholder(name, &mut self.out),
+            NameKind::VarDecl if self.scope == Scope::Own && is_bound_placeholder(name) => {
+                push_unique(name.to_string(), &mut self.bound)
             }
             _ => {}
         }
@@ -425,7 +445,7 @@ pub fn placeholder_params(names: &[String], of_block: bool) -> Vec<super::ParamD
 /// The parameters the placeholders `names` of a block with `body` declare,
 /// followed by the `*@_` / `*%_` its body reads.
 // Cost: O(n), n = size of `body` outside nested routine declarations.
-pub(super) fn placeholder_param_defs(
+pub(crate) fn placeholder_param_defs(
     names: Vec<String>,
     body: &[Stmt],
 ) -> (Vec<String>, Vec<super::ParamDef>) {
@@ -456,6 +476,8 @@ pub fn collect_where_assign_placeholders(stmts: &[Stmt]) -> Vec<String> {
 /// [`collect_unattached_placeholders`].
 struct UnattachedCollector {
     out: Vec<String>,
+    /// See `PlaceholderCollector::bound`.
+    bound: Vec<String>,
 }
 
 impl<'ast> Visit<'ast> for UnattachedCollector {
@@ -480,6 +502,12 @@ impl<'ast> Visit<'ast> for UnattachedCollector {
                 ..
             }
         );
+        if let Some(body) = super::placeholder_kind::blockless_start_body(expr) {
+            for stmt in body {
+                self.visit_stmt(stmt);
+            }
+            return;
+        }
         if opens_own_scope(expr) && !whatever_code && !is_blockless_prefix(expr) {
             return;
         }
@@ -505,6 +533,9 @@ impl<'ast> Visit<'ast> for UnattachedCollector {
                 push_unique(name.to_string(), &mut self.out);
                 return;
             }
+            NameKind::VarDecl if is_bound_placeholder(name) => {
+                return push_unique(placeholder_display_name(name.to_string()), &mut self.bound);
+            }
             _ => return,
         };
         let implicit_slurpy = name == "_" && matches!(sigil, '@' | '%');
@@ -525,9 +556,15 @@ impl<'ast> Visit<'ast> for UnattachedCollector {
 /// genuinely used where no signature can capture it.
 // Cost: O(n), n = size of the current scope's own part of `stmts`.
 pub fn collect_unattached_placeholders(stmts: &[Stmt]) -> Vec<String> {
-    let mut c = UnattachedCollector { out: Vec::new() };
+    let mut c = UnattachedCollector {
+        out: Vec::new(),
+        bound: Vec::new(),
+    };
     for stmt in stmts {
         c.visit_stmt(stmt);
+    }
+    if !c.bound.is_empty() {
+        c.out.retain(|name| !c.bound.contains(name));
     }
     c.out
 }

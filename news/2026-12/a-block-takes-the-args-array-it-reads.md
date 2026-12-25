@@ -1,4 +1,4 @@
-# A `for`, `given` or `while` block has an `@_` of its own
+# Every block that reads `@_` declares it as its own slurpy
 
 `sub f { for 1, 2 { say @_ } }` printed the arguments of `f` for each element.
 `@_` belongs to the innermost block that can take a signature, as in Rakudo:
@@ -9,3 +9,5 @@ has read it.
 
 `given 5 -> *@_ { }`, `while f() -> *@_ { }` and the values of
 `(while f() -> $x { ... })` work now, too.
+- A `start` without a block reads the placeholders of the block around it
+  (`{ await start $^a + $^b }`).

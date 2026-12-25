@@ -946,6 +946,7 @@ impl Interpreter {
     ) -> bool {
         cf.code.links_frame_to_unit()
             && !cf.code.declared_in_block
+                && !crate::vm::vm_call_state_seed::depends_on_clone(&cf.code)
                 // The body resolves nothing through the env (#18083): no free
                 // variable and no lexical sub. A routine declared in a block
                 // or loop body reads that block's lexicals only through the
@@ -1178,7 +1179,7 @@ impl Interpreter {
             // Lexical to the unit that declared it: bareword visibility
             // (`module_name_hidden_here`) follows the executing unit, not the
             // unit of whoever calls `.build`.
-            let entered = self.enter_source_file(data.source_file.as_deref());
+            let entered = self.enter_source_file(data.source_file.map(|f| f.as_str()));
             // A frame of its own: the thunk is lexical to the unit that declared
             // it, so the calling routine's frame (a module's top-level sub) must
             // not hide that unit's block-scoped imports from it.

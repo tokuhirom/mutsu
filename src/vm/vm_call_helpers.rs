@@ -262,7 +262,7 @@ impl Interpreter {
             }
             return args;
         }
-        let plain_args: Vec<Value> = raw_args.iter().cloned().map(unwrap_var_ref_arg).collect();
+        let plain_args = self.plain_call_args(name_sym, &raw_args);
         // A core routine's name the main program redeclared (`sub make` in a
         // script) is hidden from every other compunit
         // (`runtime/main_unit_routines.rs`): a module's `make %hash` reaches

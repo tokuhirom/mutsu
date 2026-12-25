@@ -632,7 +632,11 @@ impl Interpreter {
                         // MRO dispatch path (`resolve_method_with_owner_impl`). Without
                         // this, a punned role's `:D:` candidate never won over `:U:`
                         // because this filter never looked at the invocant at all.
-                        let binds = sole_private
+                        //
+                        // An only method takes the call whatever its
+                        // arguments: one that does not bind raises its own
+                        // binding error, not `X::Multi::NoMatch` (#24026).
+                        let binds = sole_non_multi
                             || match self.method_args_match_for_invocant(
                                 role_name,
                                 &def,
@@ -878,7 +882,7 @@ impl Interpreter {
                 let ranked: Vec<(Symbol, std::sync::Arc<MethodDef>)> = match self
                     .matched_deferral_candidates(bc, lookup_name, &args, target, None)
                 {
-                    Ok(ranked) => ranked,
+                    Ok((ranked, _)) => ranked,
                     Err(e) => return Some(Err(e)),
                 }
                 .into_iter()
@@ -1131,6 +1135,20 @@ impl Interpreter {
             && let Some(str_result) = self.dispatch_mixin_method_call(target, "Str", vec![])
         {
             return Some(str_result);
+        }
+        // `Int.raku` and `Complex.raku` are written with the same `.Str`; an
+        // allomorph's own form names both halves.
+        if method == "raku"
+            && args.is_empty()
+            && crate::value::types::allomorph_type_name(inner, mixins).is_none()
+            && crate::builtins::method_table::gist_str::raku_of_str(inner.as_ref(), "").is_some()
+            && let Some(str_result) = self.dispatch_mixin_method_call(target, "Str", vec![])
+        {
+            return Some(str_result.map(|text| {
+                let text = text.to_string_value();
+                crate::builtins::method_table::gist_str::raku_of_str(inner.as_ref(), &text)
+                    .map_or(Value::NIL, Value::str)
+            }));
         }
         // `can`, `does` and `isa` answer the mixin as itself: `Mu`'s rows
         // that declare it (`MIXIN_SELF`, ADR-11276 §9.233), before the call

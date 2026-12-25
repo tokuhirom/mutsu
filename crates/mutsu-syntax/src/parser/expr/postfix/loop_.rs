@@ -24,6 +24,7 @@ use crate::parser::expr::{expression, expression_no_sequence, listop_arg_expr_li
 use crate::parser::helpers::{consume_unspace, is_ident_char, split_angle_words, ws};
 use crate::parser::parse_result::{PError, PResult, parse_char, take_while1};
 use crate::parser::primary::ident::predicates::next_is_bareword_fat_arrow_pair;
+use crate::parser::primary::var::callee_term;
 use crate::parser::primary::{colonpair_expr, parse_block_body, parse_call_arg_list, primary};
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
@@ -1407,7 +1408,7 @@ fn postfix_expr_loop_from<'a>(
             }
             if r.starts_with('$') || r.starts_with('@') || r.starts_with('%') || r.starts_with('&')
             {
-                let (r, name_expr) = primary(r)?;
+                let (r, name_expr) = callee_term(r)?;
                 let r = consume_unspace(r);
                 if r.starts_with('(') {
                     let (r, _) = parse_char(r, '(')?;
@@ -2478,7 +2479,7 @@ fn postfix_expr_loop_from<'a>(
         // any other value.
         if rest.starts_with("{**}")
             && crate::parser::current_language_version_starts_with("6.e")
-            && matches!(&expr, Expr::HashVar(_) | Expr::Var(_) | Expr::Index { .. })
+            && brace_is_postcircumfix(&expr, term_ends_with_ws)
         {
             let r = &rest[4..];
             let (r_adv, _) = ws(r)?;
@@ -2531,7 +2532,7 @@ fn postfix_expr_loop_from<'a>(
         // apply unchanged.
         if rest.starts_with("{||")
             && crate::parser::current_language_version_starts_with("6.e")
-            && matches!(&expr, Expr::HashVar(_) | Expr::Var(_) | Expr::Index { .. })
+            && brace_is_postcircumfix(&expr, term_ends_with_ws)
         {
             let r = &rest[3..];
             let (r, _) = ws(r)?;

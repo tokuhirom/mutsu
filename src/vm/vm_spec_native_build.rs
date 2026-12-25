@@ -5,6 +5,7 @@ use super::vm_spec_body::{MAX_SPEC_LOCALS, SOp, SpecBody};
 use super::vm_spec_native::{CTX, ST_EXIT, ST_OFF_END, spec_native_step};
 use super::vm_spec_native_ops::Emit;
 use super::vm_spec_native_reads::Reads;
+use super::vm_spec_native_str::{NativeStrCmp, native_str_cmps};
 use super::vm_spec_native_words::Word;
 use super::vm_spec_ops::IndexFrom;
 use super::*;
@@ -22,15 +23,20 @@ pub(super) fn lower(spec: &SpecBody, body: &CompiledCode) -> Option<usize> {
     }
     // A body whose ops mostly go back to the executor gains nothing from
     // native control flow and pays a call per op: keep it on the executor.
-    let inline = spec
-        .ops
-        .iter()
-        .filter(|op| emits_inline(op, spec, body))
+    let strs = native_str_cmps(spec, body);
+    let inline = (0..spec.ops.len())
+        .filter(|&i| covered(&strs, i) || emits_inline(&spec.ops[i], spec, body))
         .count();
     if inline * 2 < spec.ops.len() {
         return None;
     }
-    super::vm_jit_compile::with_engine(|module, n| build(module, n, spec, body))
+    super::vm_jit_compile::with_engine(|module, n| build(module, n, (spec, body), &strs))
+}
+
+/// Whether op `i` is part of a string comparison `strs` emits.
+// Cost: O(1).
+fn covered(strs: &[Option<NativeStrCmp>], i: usize) -> bool {
+    (i.saturating_sub(2)..=i).any(|at| strs[at].is_some_and(|s| at + s.width > i))
 }
 
 /// Whether `build` emits `op` itself (for some operand shapes).
@@ -83,7 +89,7 @@ fn free_const_word(body: &CompiledCode, idx: u32) -> Option<u64> {
 /// first op, a jump's target, and the op after a branch or after one that goes
 /// (or for an object goes) to the executor.
 // Cost: O(n), n = ops.
-fn leaders(spec: &SpecBody, body: &CompiledCode) -> Vec<bool> {
+fn leaders(spec: &SpecBody, body: &CompiledCode, strs: &[Option<NativeStrCmp>]) -> Vec<bool> {
     let ops = &spec.ops;
     let mut leads = vec![false; ops.len()];
     let mut mark = |t: usize| {
@@ -106,11 +112,17 @@ fn leaders(spec: &SpecBody, body: &CompiledCode) -> Vec<bool> {
                 mark(usize::from(end));
                 mark(i + 1);
             }
+            SOp::Try(t) => {
+                if let Some(region) = spec.tries.get(usize::from(t)) {
+                    mark(usize::from(region.end_pc));
+                }
+                mark(i + 1);
+            }
             SOp::ForNext { body, .. } => {
                 mark(usize::from(body));
                 mark(i + 1);
             }
-            _ if !emits_inline(op, spec, body) => mark(i + 1),
+            _ if !covered(strs, i) && !emits_inline(op, spec, body) => mark(i + 1),
             _ => {}
         }
     }
@@ -268,8 +280,8 @@ fn const_word(b: &mut FunctionBuilder, body: &CompiledCode, idx: u32) -> Option<
 fn build(
     module: &mut cranelift_jit::JITModule,
     n: u64,
-    spec: &SpecBody,
-    body: &CompiledCode,
+    (spec, body): (&SpecBody, &CompiledCode),
+    strs: &[Option<NativeStrCmp>],
 ) -> Option<usize> {
     let config = module.target_config();
     let ptr = config.pointer_type();
@@ -297,7 +309,7 @@ fn build(
     b.append_block_params_for_function_params(entry);
     // Only a leader (`leaders`) has a block to enter it by: every other op's
     // operands may be in registers where the code reaches it.
-    let blocks: Vec<Option<Block>> = leaders(spec, body)
+    let blocks: Vec<Option<Block>> = leaders(spec, body, strs)
         .into_iter()
         .map(|leads| leads.then(|| b.create_block()))
         .collect();
@@ -323,6 +335,7 @@ fn build(
         ctx_locals: CTX.locals,
         ctx_args: CTX.args,
         ctx_receiver: CTX.receiver,
+        ctx_constants: CTX.constants,
         reads: Reads::import(&mut b, module.isa().default_call_conv(), ptr),
     };
     b.ins().jump(dispatch, &[start.into()]);
@@ -361,6 +374,13 @@ fn build(
             i += 1;
             continue;
         };
+        if let Some(op) = strs[i] {
+            let slow = b.create_block();
+            slows.push((slow, i, held.clone()));
+            held.push(e.str_cmp(&mut b, op, slow));
+            i += op.width;
+            continue;
+        }
         let op = spec.ops[i];
         if !emits_inline(&op, spec, body) {
             e.flush(&mut b, held);

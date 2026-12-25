@@ -199,7 +199,7 @@ impl Interpreter {
                                 .or_else(|| self.env.get(&bare_name).cloned())
                                 .or_else(|| self.regex_package_chain_var_fallback(&sigiled_name))
                                 .unwrap_or(Value::NIL);
-                            let value = value.into_deref();
+                            let value = value.into_deref().without_regex_roles();
                             let entries: Vec<String> = match value.view() {
                                 ValueView::Array(items, ..) => items
                                     .iter()
@@ -365,7 +365,7 @@ impl Interpreter {
                             .or_else(|| self.env.get(&format!("${name}")).cloned())
                             .or_else(|| self.regex_package_chain_var_fallback(&format!("${name}")))
                             .unwrap_or(Value::NIL);
-                        let value = value.into_deref();
+                        let value = value.into_deref().without_regex_roles();
                         check_hash_in_regex(&value)?;
                         // The `"..."` tokenizer arm strips the mark and makes
                         // the whole literal a non-declarative atom.
@@ -479,7 +479,7 @@ impl Interpreter {
                         .or_else(|| self.env.get(&format!("${name}")).cloned())
                         .or_else(|| self.regex_package_chain_var_fallback(&format!("${name}")))
                         .unwrap_or(Value::NIL);
-                    let value = value.into_deref();
+                    let value = value.into_deref().without_regex_roles();
                     check_hash_in_regex(&value)?;
                     let inside_qq = quotes.inside_double(&chars, i);
                     // A dynamic variable is read where the cursor reaches it
@@ -590,14 +590,7 @@ impl Interpreter {
                         // by the scalar, so strip the item wrapper before
                         // reading through a shared cell.
                         let value = value.into_descalarized().into_deref();
-                        let elements = match value.view() {
-                            ValueView::Array(arr, _) => arr.as_ref().clone(),
-                            ValueView::Seq(items) => crate::value::ArrayData::new(items.to_vec()),
-                            ValueView::Slip(items) => {
-                                crate::value::ArrayData::new(items.to_vec())
-                            }
-                            _ => crate::value::ArrayData::new(vec![value]),
-                        };
+                        let elements = self.interpolated_elements(value);
                         // TODO: unlike bare `@name` below, a Regex-valued
                         // element here (`@$var` dereferences a scalar, not a
                         // named array variable) has no `<@name>` tokenizer
@@ -660,12 +653,7 @@ impl Interpreter {
                     // `Scalar(ContainerRef(cell))`; bare `@name` needs the
                     // aggregate behind that wrapper for alternation.
                     let value = value.into_descalarized().into_deref();
-                    let elements = match value.view() {
-                        ValueView::Array(arr, _) => arr.as_ref().clone(),
-                        ValueView::Seq(items) => crate::value::ArrayData::new(items.to_vec()),
-                        ValueView::Slip(items) => crate::value::ArrayData::new(items.to_vec()),
-                        _ => crate::value::ArrayData::new(vec![value]),
-                    };
+                    let elements = self.interpolated_elements(value);
                     // A Regex-valued element: reroute the whole alternation
                     // through the `<@var>` tokenizer arm (which strips each
                     // element's captures — see `array_var_alternation_atom`)
@@ -843,6 +831,24 @@ fn regex_quote_in_dq(chars: &[char], at: usize) -> bool {
         }
     }
     in_dq
+}
+
+impl Interpreter {
+    /// The elements an interpolated array alternates over, each regex among
+    /// them (a named one, or one with roles) as its plain `Regex` value.
+    // Cost: O(e), e = elements.
+    fn interpolated_elements(&self, value: Value) -> Vec<Value> {
+        let items = match value.view() {
+            ValueView::Array(items, _) => items.iter().cloned().collect(),
+            ValueView::Seq(items) => items.to_vec(),
+            ValueView::Slip(items) => items.to_vec(),
+            _ => vec![value],
+        };
+        items
+            .into_iter()
+            .map(|item| self.regex_routine_as_regex_value(item))
+            .collect()
+    }
 }
 
 pub(super) fn push_value_as_regex_pattern(value: &Value, out: &mut String) {

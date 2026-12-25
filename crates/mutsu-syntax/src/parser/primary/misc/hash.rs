@@ -1,12 +1,16 @@
 use super::*;
 use crate::ast::Expr;
-use crate::parser::expr::expression;
+use crate::parser::expr::{expression, expression_no_feed};
 use crate::parser::helpers::split_angle_words;
 use crate::parser::parse_result::{PError, PResult, parse_char};
 use crate::parser::primary::string::{double_quoted_string, single_quoted_string};
 
 /// Parse hash literal body: key => val, :name(val), ... }
-pub fn parse_hash_literal_body(input: &str) -> PResult<'_, Expr> {
+///
+/// `None` when a feed operator follows an element: `{ a => 1 ==> f() }` holds a
+/// feed, not a list of pairs, so the braces are a block.
+// Cost: O(n), n = length of the body.
+pub fn parse_hash_literal_body(input: &str) -> PResult<'_, Option<Expr>> {
     let mut pairs = Vec::new();
     let mut spread_args = Vec::new();
     let mut rest = input;
@@ -16,8 +20,11 @@ pub fn parse_hash_literal_body(input: &str) -> PResult<'_, Expr> {
     let mut positional = false;
     loop {
         let (r, _) = ws_inner(rest);
+        if crate::parser::expr::starts_with_feed(r) {
+            return Ok((r, None));
+        }
         if positional && !r.starts_with('}') {
-            let (r, item) = expression(r)?;
+            let (r, item) = expression_no_feed(r)?;
             spread_args.push(item);
             rest = skip_separator(r);
             continue;
@@ -27,7 +34,10 @@ pub fn parse_hash_literal_body(input: &str) -> PResult<'_, Expr> {
                 return Err(PError::expected("hash value"));
             }
             if spread_args.is_empty() {
-                return Ok((rest, Expr::Hash(pairs, crate::ast::HashSpelling::Composer)));
+                return Ok((
+                    rest,
+                    Some(Expr::Hash(pairs, crate::ast::HashSpelling::Composer)),
+                ));
             }
             // `spread_args` already holds the pairs that came before each spread, in
             // source order; only the trailing pairs are left in `pairs`. A
@@ -38,10 +48,10 @@ pub fn parse_hash_literal_body(input: &str) -> PResult<'_, Expr> {
             elements.extend(hash_args_from_pairs(pairs));
             return Ok((
                 rest,
-                Expr::Contextualizer {
+                Some(Expr::Contextualizer {
                     kind: crate::ast::ContextKind::HashComposer,
                     inner: Box::new(Expr::ArrayLiteral(elements)),
-                },
+                }),
             ));
         }
 
@@ -54,7 +64,7 @@ pub fn parse_hash_literal_body(input: &str) -> PResult<'_, Expr> {
             let (r_after_pair, _) = ws_inner(r_after_pair);
             let r_after_value = if let Some(after_arrow) = r_after_pair.strip_prefix("=>") {
                 let (after_arrow, _) = ws_inner(after_arrow);
-                let (after_arrow, explicit_val) = expression(after_arrow)?;
+                let (after_arrow, explicit_val) = expression_no_feed(after_arrow)?;
                 val = Some(explicit_val);
                 after_arrow
             } else {
@@ -73,7 +83,7 @@ pub fn parse_hash_literal_body(input: &str) -> PResult<'_, Expr> {
         }
 
         if let Some(key) = pending_key.take() {
-            let (r, val) = expression(r)?;
+            let (r, val) = expression_no_feed(r)?;
             pairs.push((key, Some(val)));
             let (r, _) = ws_inner(r);
             if let Some(stripped) = r.strip_prefix(',') {
@@ -90,7 +100,7 @@ pub fn parse_hash_literal_body(input: &str) -> PResult<'_, Expr> {
             let (after_key, _) = ws_inner(r_key);
             if let Some(after_arrow) = after_key.strip_prefix("=>") {
                 let (after_arrow, _) = ws_inner(after_arrow);
-                let (r_val, val) = expression(after_arrow)?;
+                let (r_val, val) = expression_no_feed(after_arrow)?;
                 let val = match &written {
                     Some((written, form)) => written_key_value(written, val, *form),
                     None => val,
@@ -130,7 +140,7 @@ pub fn parse_hash_literal_body(input: &str) -> PResult<'_, Expr> {
             }
         }
 
-        let (r, item) = expression(r)?;
+        let (r, item) = expression_no_feed(r)?;
         match item {
             Expr::HashVar(name) => {
                 spread_args.extend(hash_args_from_pairs(std::mem::take(&mut pairs)));
@@ -452,7 +462,7 @@ fn parse_colon_pair_entry_legacy(input: &str) -> PResult<'_, (String, Option<Exp
                 r = r2;
             }
             let (r, _) = parse_char(r, ')')?;
-            return Ok((r, (name, Some(Expr::ArrayLiteral(items)))));
+            return Ok((r, (name, Some(crate::parser::list_or_feed(items)))));
         }
         let (r, _) = parse_char(r, ')')?;
         return Ok((r, (name, Some(first))));

@@ -152,24 +152,43 @@ impl ListGen {
     }
 
     /// How many elements an unread cursor will yield, when that is known
-    /// without pulling: an Array's `.keys` (its count at the call) or a
-    /// hash's `.keys` / `.values` (the count of the node it holds, which is
-    /// what the first read will snapshot; Rakudo's `count-only`).
-    // Cost: O(1).
-    pub fn known_count(&self) -> Option<usize> {
-        match self {
+    /// without pulling: an Array's `.keys` (its count at the call), a hash's
+    /// `.keys` / `.values` (the count of the node it holds, which is what the
+    /// first read will snapshot; Rakudo's `count-only`), or the permutations
+    /// or combinations of a list, which can be too many to make.
+    // Cost: O(1); O(n) big-number steps for the permutations or combinations of
+    // n elements.
+    pub fn known_count(&self) -> Option<Value> {
+        let count = match self {
             ListGen::Positional {
                 mode: PositionalMode::Keys,
                 end: Some(end),
                 pos,
                 pending: None,
                 ..
-            } => Some(end.saturating_sub(*pos)),
+            } => end.saturating_sub(*pos),
             ListGen::Mappy {
                 hash, buf: None, ..
-            } => Some(crate::value::list_gen_mappy::mappy_len(hash)),
-            _ => None,
-        }
+            } => crate::value::list_gen_mappy::mappy_len(hash),
+            ListGen::Permutations { items, next } => {
+                let unread = next.as_ref()?.iter().copied().eq(0..items.len());
+                return unread.then(|| {
+                    let count = (1..=items.len()).map(num_bigint::BigInt::from).product();
+                    Value::from_bigint(count)
+                });
+            }
+            ListGen::Combinations {
+                items,
+                k,
+                k_max,
+                next,
+            } => {
+                let unread = next.as_ref()?.iter().copied().eq(0..*k);
+                return unread.then(|| combination_count(items.len(), *k, *k_max));
+            }
+            _ => return None,
+        };
+        Some(Value::int(count as i64))
     }
 
     /// `.batch(size)` of the live Array `array` (`size >= 1`).
@@ -355,7 +374,7 @@ impl ListGen {
                 let end = (*pos + *size).min(items.len());
                 let mut chunk = items[*pos..end].to_vec();
                 if *cells {
-                    chunk_cells(array, *pos, &mut chunk);
+                    chunk_cells(array, *pos..end, &mut chunk);
                 }
                 *pos = end;
                 Some(Value::array(chunk))
@@ -371,7 +390,7 @@ impl ListGen {
                 match (&*items, chunk.view()) {
                     (MapGrepItems::Live(array), ValueView::Array(values, _)) if *cells => {
                         let mut chunk = values.to_vec();
-                        chunk_cells(array, state.chunk_start(), &mut chunk);
+                        chunk_cells(array, state.last_indices().iter().copied(), &mut chunk);
                         Some(Value::array(chunk))
                     }
                     _ => Some(chunk),
@@ -535,15 +554,29 @@ fn positional_item(array: &Value, i: usize) -> Value {
     }
 }
 
-/// Replace each of `chunk`, the elements of `array` from `start` on, by its own
+/// Replace each of `chunk`, the elements of `array` at `indices`, by its own
 /// container, promoting the slot in place.
 // Cost: O(c), c = elements of the chunk.
-fn chunk_cells(array: &Value, start: usize, chunk: &mut [Value]) {
-    for (offset, item) in chunk.iter_mut().enumerate() {
-        if let Some(cell) = array.array_slot_ref(start + offset, true) {
+fn chunk_cells(array: &Value, indices: impl Iterator<Item = usize>, chunk: &mut [Value]) {
+    for (index, item) in indices.zip(chunk.iter_mut()) {
+        if let Some(cell) = array.array_slot_ref(index, true) {
             *item = cell;
         }
     }
+}
+
+/// How many combinations of `k_min..=k_max` of `n` elements there are.
+// Cost: O(k_max) big-number steps.
+fn combination_count(n: usize, k_min: usize, k_max: usize) -> Value {
+    let mut of_size = num_bigint::BigInt::from(1);
+    let mut total = num_bigint::BigInt::from(0);
+    for k in 0..=k_max {
+        if k >= k_min {
+            total += &of_size;
+        }
+        of_size = of_size * n.saturating_sub(k) / (k + 1);
+    }
+    Value::from_bigint(total)
 }
 
 /// Step `idx` (a strictly increasing size-k index vector over `n` elements) to

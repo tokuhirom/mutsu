@@ -119,9 +119,29 @@ impl<'ast> Visit<'ast> for Finder {
                 !crate::compile_time_loader::is_parse_stamp_trait(name)
                     && name != crate::op_prec::PREC_TRAIT
             }),
-            Stmt::ClassDecl { custom_traits, .. }
-            | Stmt::RoleDecl { custom_traits, .. }
-            | Stmt::Package { custom_traits, .. } => !custom_traits.is_empty(),
+            Stmt::TokenDecl { custom_traits, .. } | Stmt::RuleDecl { custom_traits, .. } => {
+                custom_traits
+                    .iter()
+                    .any(|(name, _)| !name.starts_with("__"))
+            }
+            // `class C is flagged`: a lowercase parent no type answers to is
+            // a trait for the unit's `trait_mod:<is>`.
+            Stmt::ClassDecl {
+                custom_traits,
+                parents,
+                does_parents,
+                ..
+            } => {
+                !custom_traits.is_empty()
+                    || parents.iter().any(|parent| {
+                        parent.starts_with(|c: char| c.is_lowercase())
+                            && !does_parents.contains(parent)
+                            && !names_type(parent)
+                    })
+            }
+            Stmt::RoleDecl { custom_traits, .. } | Stmt::Package { custom_traits, .. } => {
+                !custom_traits.is_empty()
+            }
             Stmt::HasDecl { unknown_traits, .. } => !unknown_traits.is_empty(),
             // A `use` the parse loaded has `site` set; its load already ran, in
             // source order. A `use lib` of paths the parse folds (a literal,

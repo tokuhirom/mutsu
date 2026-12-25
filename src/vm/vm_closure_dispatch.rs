@@ -260,7 +260,7 @@ impl Interpreter {
         topic: ClosureTopic,
         compiled_fns: &CompiledFns,
     ) -> Result<Value, RuntimeError> {
-        let unit = self.io.unit_of_source_sym(data.source_file_sym());
+        let unit = self.io.unit_of_source_sym(data.source_file);
         let saved_unit = std::mem::replace(&mut self.current_unit, unit);
         // The body's `exec_one` points `current_code` at `cc`, which the
         // caller may free as soon as this returns (a `where * > 3` WhateverCode
@@ -810,7 +810,7 @@ impl Interpreter {
         let routine_base = self.routine_stack_len();
         let call_line = self.current_source_line();
         let call_file = self.executing_source_file_sym();
-        let def_file = data.source_file_sym();
+        let def_file = data.source_file;
         if cc.is_pointy_block || data.is_bare_block {
             // Bare blocks and pointy blocks are NOT routine boundaries.
             // Push a marker name so &?ROUTINE skips them and finds the
@@ -1426,24 +1426,7 @@ impl Interpreter {
         // `self.set_current_package(p)` statement near this function's end --
         // means the restore also runs when a Rust panic unwinds through the
         // body loop below, not just on normal completion.
-        let pkg_guard = {
-            let pkg = data.package.as_str();
-            // `GLOBAL` counts: a block declared at file scope and *invoked from
-            // a module* (`Test::Util`'s `group-of` calling the caller's block)
-            // must still declare its classes in `GLOBAL`, not in the module's
-            // package. Skipping the restore for GLOBAL left the callee's package
-            // in place, so `group-of { … my class Foo {} … }` named the class
-            // `Test::Util::Foo` and every message quoting it diverged from raku
-            // (roast/integration/error-reporting.t).
-            if !pkg.is_empty()
-                && !crate::runtime::utils::has_routine_scope_marker(pkg)
-                && data.package != self.current_package_sym()
-            {
-                Some(self.enter_package_guarded_sym(data.package))
-            } else {
-                None
-            }
-        };
+        let pkg_guard = self.enter_closure_package(data);
         // `samewith` is lexical to the routine containing it. An anonymous
         // `sub` has no registry name to restart through, so retain the
         // callable value for the duration of this routine frame. Bare and

@@ -496,7 +496,6 @@ impl Interpreter {
         method_name: &str,
         boundary_owner: Option<Symbol>,
     ) -> Vec<String> {
-        let mut sigs = Vec::new();
         let mro = self.types.mro_readonly(receiver_class_name);
         let truncate_at =
             boundary_owner.and_then(|owner| mro.iter().position(|cn| Symbol::intern(cn) == owner));
@@ -504,6 +503,9 @@ impl Interpreter {
             Some(pos) => &mro[..=pos],
             None => &mro[..],
         };
+        // Rakudo lists the candidates of the ancestors first, each under its own
+        // class, up to the nearest one whose method is no `multi`.
+        let mut by_class: Vec<Vec<String>> = Vec::new();
         for cn in mro {
             let is_ancestor = cn.as_str() != receiver_class_name;
             let registry = self.types.registry();
@@ -512,18 +514,21 @@ impl Interpreter {
             };
             // Rendering looks subsets up in the same registry.
             drop(registry);
-            for def in &overloads {
-                if def.is_private || (def.is_my && is_ancestor) {
-                    continue;
-                }
-                sigs.push(format_method_def_signature(
-                    def,
-                    receiver_class_name,
-                    Some(self),
-                ));
+            if is_ancestor && overloads.iter().any(|def| !def.is_multi && !def.is_private) {
+                break;
             }
+            // The class's own candidates come before the ones a role brought.
+            let (own, composed): (Vec<_>, Vec<_>) =
+                overloads.iter().partition(|def| def.role_origin.is_none());
+            by_class.push(
+                own.into_iter()
+                    .chain(composed)
+                    .filter(|def| !(def.is_private || (def.is_my && is_ancestor)))
+                    .map(|def| format_method_def_signature(def, cn, Some(self)))
+                    .collect(),
+            );
         }
-        sigs
+        by_class.into_iter().rev().flatten().collect()
     }
 
 }
@@ -622,7 +627,10 @@ pub(crate) fn format_method_def_signature(
             crate::runtime::methods_classhow_lookup::make_invocant_param(receiver_class_name),
         ),
     }
-    if !defs.iter().any(|pd| pd.slurpy && pd.name.starts_with('%')) {
+    if !defs.iter().any(|pd| {
+        pd.slurpy
+            && (pd.name.starts_with('%') || crate::value::signature::is_capture_param(pd))
+    }) {
         defs.push(crate::runtime::methods_classhow_lookup::implicit_named_slurpy_param());
     }
     let info = param_defs_to_sig_info(&defs, def.return_type.clone(), SigHome::Routine);

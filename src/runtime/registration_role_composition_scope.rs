@@ -13,6 +13,11 @@
 //! `K::&role:R`, and the role's methods composed into `K` run in that scope
 //! (`method_body_package`). Any other role's methods run in the role's own
 //! package, where its one registration of the `sub`s is.
+//!
+//! The body's variables are statics of `K`. When the class's body or another
+//! role's declares one of the names too, they are statics of the scope instead
+//! (`role_body_lexicals_home`), so each body keeps its own (#24086).
+//!
 //! It is a routine-scoped package name (the `::&` marker), so a lookup from it
 //! tries the scope, then `K`, then `K`'s enclosing packages, as a lookup from a
 //! nested sub's scope does; the per-package call caches tell it apart from `K`.

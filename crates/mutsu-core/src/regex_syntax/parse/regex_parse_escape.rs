@@ -1,4 +1,4 @@
-//! The bracketed codepoint escapes of a regex (`\x[…]`, `\o[…]`).
+//! The codepoint escapes of a regex (`\x[…]`, `\o[…]`, `\c[…]`).
 //!
 //! As in a string, the brackets may hold a comma-separated list, which is a
 //! run of codepoints: `/\x[21,21]/` matches `!!`, and whitespace around each
@@ -6,30 +6,94 @@
 //! string is (`\x[61,62]**2` matches `abab`); rakudo's `.AST` shows it as one
 //! `CharClass::Specified` with all the characters.
 
-/// Read the `[…]` after `\x` / `\o` (the `[` not yet consumed) and decode it
-/// in `radix`: the codepoints, or `None` when the body is empty or a part is
-/// not a number of that radix / not a codepoint.
-// Cost: O(k), k = length of the bracketed body.
-pub fn bracketed_codepoints(
+use crate::char_escape::{CharEscapeError, EscapeHome};
+
+/// Read the body of the escape `letter` from `chars`, which stand after the
+/// letter: the numbers it lists. A surrogate is still among them, because a
+/// character class may use one as a range endpoint.
+// Cost: O(k), k = length of the body.
+pub fn take_codepoints(
     chars: &mut std::iter::Peekable<std::str::Chars<'_>>,
-    radix: u32,
-) -> Option<Vec<char>> {
-    chars.next(); // '['
-    let mut body = String::new();
-    for ch in chars.by_ref() {
-        if ch == ']' {
-            break;
-        }
-        body.push(ch);
+    letter: char,
+) -> Result<Vec<u32>, CharEscapeError> {
+    let body = crate::char_escape::escape_body(chars.clone());
+    let escape = crate::char_escape::read(letter, &body)?;
+    for _ in body[..escape.len].chars() {
+        chars.next();
     }
-    body.split(',')
-        .map(|part| {
-            u32::from_str_radix(part.trim(), radix)
-                .ok()
-                .and_then(char::from_u32)
+    Ok(escape.codepoints)
+}
+
+/// [`take_codepoints`] as the text they spell.
+// Cost: O(k), k = length of the body.
+pub fn take_text(
+    chars: &mut std::iter::Peekable<std::str::Chars<'_>>,
+    letter: char,
+) -> Result<String, CharEscapeError> {
+    crate::char_escape::CharEscape {
+        codepoints: take_codepoints(chars, letter)?,
+        len: 0,
+    }
+    .text()
+}
+
+/// The atom of `\x61`, `\c[NAME]`, … (a run of codepoints) or of the negated
+/// `\X61`, … (any other character).
+// Cost: O(k), k = length of the body.
+pub fn take_escape_atom(
+    chars: &mut std::iter::Peekable<std::str::Chars<'_>>,
+    letter: char,
+    ignore_case: bool,
+    ignore_mark: bool,
+) -> Result<super::RegexAtom, CharEscapeError> {
+    use super::{CharClass, ClassItem, RegexAtom};
+    let text = take_text(chars, letter)?;
+    let atom = if !letter.is_ascii_uppercase() {
+        super::regex_parse::regex_single_quote_atom(text, ignore_case)
+    } else if text.chars().nth(1).is_some() {
+        negated_run(text)
+    } else {
+        RegexAtom::CharClass(CharClass {
+            negated: true,
+            items: text.chars().map(ClassItem::Char).collect(),
         })
-        .collect::<Option<Vec<char>>>()
-        .filter(|codepoints| !codepoints.is_empty())
+    };
+    Ok(codepoint_escape_atom(atom, ignore_case, ignore_mark))
+}
+
+/// `\C[CR,LF]`: the list is a run here too, so this is a character where that
+/// run does not start.
+// Cost: O(n), n = length of the run.
+fn negated_run(run: String) -> super::RegexAtom {
+    use super::{RegexAtom, RegexPattern, RegexPatternSyntax};
+    let not_the_run = RegexAtom::Lookaround {
+        pattern: RegexPattern::single_token(super::regex_parse::regex_single_quote_atom(
+            run, false,
+        )),
+        negated: true,
+        is_behind: false,
+    };
+    RegexAtom::Group(RegexPattern::from_syntax(RegexPatternSyntax {
+        tokens: [not_the_run, RegexAtom::Any]
+            .into_iter()
+            .flat_map(|atom| RegexPattern::single_token(atom).tokens.clone())
+            .collect(),
+        anchor_start: false,
+        anchor_end: false,
+        ignore_case: false,
+        ignore_mark: false,
+        exact_mark: false,
+    }))
+}
+
+/// Leave the error of a malformed escape for the parse's caller.
+// Cost: O(n), n = length of the message.
+pub fn report_escape(error: &CharEscapeError, home: EscapeHome) {
+    super::regex_parse::PENDING_REGEX_ERROR.with(|e| {
+        *e.borrow_mut() = Some(crate::regex_diagnostics::make_char_escape_error(
+            error, home,
+        ))
+    });
 }
 
 /// A codepoint escape's atom (`\x61`, `\x[61,62]`, `\o[141]`, `\c[NAME]`,

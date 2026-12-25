@@ -518,7 +518,7 @@ impl Interpreter {
                 outer_id: data.env.callable_id().unwrap_or(0) as u64,
             }
         };
-        let def_file = data.source_file_sym();
+        let def_file = data.source_file;
         self.push_block_frame(data.package, name, line, file, def_file, kind);
     }
 
@@ -885,9 +885,14 @@ impl Interpreter {
         // A method body run as a function (a `my method` code object called as
         // a sub, a Proxy's `FETCH`) has no record of its own: its invocant is
         // its `self` parameter, a local of the running code.
+        // One that names its invocant binds the term `self` to it
+        // (`compile_shared::body_with_self`).
         let self_sym = crate::symbol::wk::self_();
         if let Some(code) = self.running_code()
-            && let Some(&slot) = code.local_slots_of(self_sym).first()
+            && let Some(&slot) = code.local_slots_of(self_sym).first().or_else(|| {
+                code.local_slots_of(crate::term_names::term_key_sym(self_sym))
+                    .first()
+            })
             && let Some(value) = self.locals.get(slot as usize)
             && !value.is_nil()
         {
@@ -1620,6 +1625,28 @@ impl Interpreter {
         }
     }
 
+    /// Switch to the package the closure `data` was written in, for its body.
+    /// `None` when that package is already current.
+    ///
+    /// `GLOBAL` counts: a block declared at file scope and *invoked from a
+    /// module* (`Test::Util`'s `group-of` calling the caller's block) must
+    /// still declare its classes in `GLOBAL`, not in the module's package.
+    /// Skipping the restore for GLOBAL left the callee's package in place, so
+    /// `group-of { … my class Foo {} … }` named the class `Test::Util::Foo`
+    /// and every message quoting it diverged from raku
+    /// (roast/integration/error-reporting.t).
+    // Cost: O(1).
+    pub(crate) fn enter_closure_package(
+        &mut self,
+        data: &crate::value::SubData,
+    ) -> Option<CurrentPackageGuard> {
+        let pkg = data.package.as_str();
+        (data.package != self.current_package_sym()
+            && !pkg.is_empty()
+            && !crate::runtime::utils::has_routine_scope_marker(pkg))
+        .then(|| self.enter_package_guarded_sym(data.package))
+    }
+
     /// The packages a *bare* (unqualified) routine name is looked up in. A
     /// method's declaring compunit package follows its owning class, before
     /// unrelated enclosing namespaces; the walk always ends at `GLOBAL`.
@@ -1729,9 +1756,10 @@ pub(crate) fn function_invocant_arg(
     let implicit = match param_defs.first() {
         Some(pd) => {
             (pd.name == "self" && pd.is_implicit_invocant())
-                // `method m { ... }` handed out as an object (`^find_method`)
-                // keeps its anonymous invocant slot.
-                || (pd.is_invocant && pd.name.is_empty())
+                // An invocant the declaration names (`method m($s: $x)`), or
+                // the anonymous one of a method handed out as an object
+                // (`^find_method`).
+                || pd.is_invocant
         }
         None => {
             params.first().is_some_and(|p| p == "self")

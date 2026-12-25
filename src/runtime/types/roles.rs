@@ -160,7 +160,7 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<Value, RuntimeError> {
-        if let Some(cell) = self.types.method_object_cell(&left) {
+        if let Some(cell) = self.declaration_cell_of(&left) {
             return self.does_on_method_object(&cell, left, |this, view| {
                 this.eval_does_values(view, right)
             });
@@ -191,7 +191,7 @@ impl Interpreter {
         left: Value,
         roles: &[Value],
     ) -> Result<Value, RuntimeError> {
-        if let Some(cell) = self.types.method_object_cell(&left) {
+        if let Some(cell) = self.declaration_cell_of(&left) {
             return self.does_on_method_object(&cell, left, |this, view| {
                 this.eval_does_values_list(view, roles)
             });
@@ -670,14 +670,6 @@ impl Interpreter {
                     // every later call of a mixed-in method reads it empty.
                     let mut declared: HashSet<String> = HashSet::new();
                     crate::runtime::registration_class_augment::collect_role_body_declared_names(&ops, &mut declared);
-                    for ancestor in self.types.role_ancestor_names(role_name) {
-                        if let Some(parent) = self.types.registry().roles.get(&ancestor).cloned() {
-                            crate::runtime::registration_class_augment::collect_role_body_declared_names(
-                                &parent.deferred_body,
-                                &mut declared,
-                            );
-                        }
-                    }
                     // `::?CLASS` in the body is the type being composed, which
                     // has only its parent's methods yet: the value's base type
                     // (`my &AT-KEY := ::?CLASS.^find_method('AT-KEY')` in a
@@ -692,11 +684,12 @@ impl Interpreter {
                             decl_file.as_deref(),
                         )
                         .and_then(|()| {
+                            // An ancestor's body keeps its own (below).
+                            self.persist_role_body_lexicals(role_name, &declared);
                             self.run_composed_role_ancestor_bodies(role_name, role_name)
                         });
                     self.end_scoped_fixtures(class_scope);
                     body_result?;
-                    self.persist_role_body_lexicals(role_name, &declared);
                     self.restore_role_body_constant_bindings(saved_constants);
                     self.run_role_body_block(
                         role_name,

@@ -140,11 +140,11 @@ say "scan-token={scan-token($quoted, 1)}";
 # same exception the general binder does, or decline to it.
 my sub takes-int(int $n) { nqp::add_i($n, 1) }
 say "int-from-bool={takes-int(True)},{takes-int(False)}";
-say "int-from-str={(try takes-int('7')) // 'FAILED: ' ~ ($! ~~ Exception ?? $!.^name !! 'unknown')}";
+say "int-from-str={(try takes-int($ = '7')) // 'FAILED: ' ~ ($! ~~ Exception ?? $!.^name !! 'unknown')}";
 say "int-from-type={(try takes-int(Int)) // 'FAILED: ' ~ ($! ~~ Exception ?? $!.^name !! 'unknown')}";
 
 my sub takes-str(str $s) { nqp::chars($s) }
-say "str-from-int={(try takes-str(42)) // 'FAILED: ' ~ ($! ~~ Exception ?? $!.^name !! 'unknown')}";
+say "str-from-int={(try takes-str($ = 42)) // 'FAILED: ' ~ ($! ~~ Exception ?? $!.^name !! 'unknown')}";
 
 # A very large `Int` argument is outside native `int` range.
 say "int-huge={(try takes-int(10**30)) // 'FAILED'}";
