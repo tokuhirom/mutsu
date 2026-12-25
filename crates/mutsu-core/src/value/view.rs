@@ -826,6 +826,12 @@ impl Value {
         self.0.is_nil()
     }
 
+    /// Whether this is `Nil` or `Nil` with a role mixed in (`Nil but R`).
+    // Cost: O(1).
+    pub fn is_nil_object(&self) -> bool {
+        self.is_nil() || matches!(self.view(), ValueView::Mixin(inner, _) if inner.is_nil())
+    }
+
     /// Whether this is a Junction (any flavour). A pure tag probe — unlike a
     /// `view()` match it cannot materialize a lazy Match, so dispatch-path
     /// junction scans must use this as their gate.

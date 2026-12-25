@@ -103,6 +103,11 @@ impl Interpreter {
                 None => self.call_method_with_values(number, "Bridge", vec![]).ok()?,
             };
         }
+        // `5 but R` answers itself too: the directive formats the number the
+        // role is mixed into.
+        while let ValueView::Mixin(inner, _) = number.view() {
+            number = inner.as_ref().clone();
+        }
         if !is_plain_number(&number, int) {
             number = self.call_method_with_values(number, "Num", vec![]).ok()?;
         }

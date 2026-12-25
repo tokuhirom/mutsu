@@ -91,7 +91,7 @@ use crate::ast_visit::NameKind;
 pub(crate) use closed::{ClosedBegin, UnitReach, begin_body_core_names, closure_captures_any};
 pub(crate) use routine_copy::closed_scope_token;
 use cell_ast::{
-    clone_decl_from_cell, decl_from_cell, read_var, renamed_static_decl, sigil_of, static_scalar, untyped_cell_decl,
+    clone_decl_from_cell, decl_from_cell, read_var, renamed_static_decl, sigil_of, value_slot, untyped_cell_decl,
 };
 use decls::TypeDecl;
 use routines::{Access, Dependencies, FrameBlock, Routine};
@@ -477,7 +477,7 @@ impl Walker<'_> {
         let mut inner = Vec::new();
         match slot {
             Some(slot) => {
-                self.lifted.decls.push(static_scalar(slot));
+                self.lifted.decls.push(value_slot(slot));
                 // A slot that takes a container is bound to it (`slot_value`
                 // reads it back as the container).
                 let op = if crate::runtime::phasers::ends_with_own_scalar(body) {

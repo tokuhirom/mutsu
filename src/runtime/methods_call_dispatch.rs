@@ -1060,6 +1060,19 @@ impl Interpreter {
             // If mixin dispatch didn't handle it, check for mixin __mutsu_attr__ and
             // delegate to inner value at the end (handled later in this function)
         }
+        // `Nil but R` answers a method that neither has as `Nil` does.
+        if let ValueView::Mixin(inner, _) = target.view()
+            && inner.is_nil()
+            && !method.starts_with('^')
+            && !self.user_shadows_builtin(inner, Symbol::intern(method), &args)?
+            && let Some((_, answer)) = self.nil_protocol_step(
+                method,
+                &args,
+                crate::vm::vm_dispatch_protocol::NilSteps::VerdictsAndAbsorb,
+            )
+        {
+            return answer;
+        }
         if !method.starts_with('^')
             && let Some(plain) = crate::value::types::allomorph_under_mixin(&target)
         {
