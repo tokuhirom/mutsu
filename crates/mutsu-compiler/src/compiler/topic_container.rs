@@ -108,7 +108,7 @@ impl Compiler {
     /// A `with`'s once-evaluated condition as the topic of a writable
     /// parameter: the temp's raw content, a container included.
     // Cost: O(1).
-    pub(super) fn with_temp_topic<'e>(topic: &'e Expr, pointy_rw: bool) -> &'e Expr {
+    pub(super) fn with_temp_topic(topic: &Expr, pointy_rw: bool) -> &Expr {
         match topic {
             Expr::Itemize(inner)
                 if pointy_rw
