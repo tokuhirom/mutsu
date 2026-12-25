@@ -21,7 +21,6 @@ impl Interpreter {
         var_name_idx: Option<u32>,
         mode: TypeCheckMode,
         has_explicit_initializer: bool,
-        smiley_from_pragma: bool,
     ) -> Result<(), RuntimeError> {
         let (bind_mode, feeds_decl_store) = match mode {
             TypeCheckMode::Assignment { feeds_decl_store } => (false, feeds_decl_store),
@@ -403,6 +402,15 @@ impl Interpreter {
             }
             // Infinite ranges and non-matching types fall through to normal check
         }
+        // `our Int:D ($a, $b)` reads the package symbol back, which holds the
+        // type object until a value is assigned.
+        if !bind_mode
+            && !has_explicit_initializer
+            && matches!(value.view(), ValueView::Package(_))
+            && self.is_definite_constraint(constraint)
+        {
+            return Ok(());
+        }
         if value.is_nil() && self.is_definite_constraint(constraint) {
             if has_explicit_initializer {
                 // The declaration DID write an initializer expression — it just
@@ -423,18 +431,7 @@ impl Interpreter {
             // type does. Only raise MissingInitializer when one is truly required;
             // otherwise the Nil (type-object) default is allowed at declaration.
             if self.constraint_requires_initializer(constraint) {
-                // A `:D` the source did not write came from `use variables :D`
-                // (`Compiler::variables_pragma_constraint` added it), and
-                // rakudo reports it as `implicit`.
-                let implicit = smiley_from_pragma
-                    .then(|| crate::runtime::types::strip_type_smiley(constraint).1)
-                    .flatten()
-                    .map(|smiley| format!("{smiley} by pragma"));
-                return Err(RuntimeError::missing_initializer(
-                    constraint,
-                    "variable",
-                    implicit.as_deref(),
-                ));
+                return Err(RuntimeError::missing_initializer(constraint));
             }
             return Ok(());
         }
@@ -449,19 +446,13 @@ impl Interpreter {
         // that type binds the value unboxed, so only the declaration is
         // refused here.
         if !bind_mode
+            && has_explicit_initializer
             && !shadowed_by_subset
             && !value.is_nil()
             && crate::runtime::types::strip_type_smiley(constraint).1 == Some(":D")
             && (crate::runtime::native_types::is_native_int_type(base_constraint)
                 || matches!(base_constraint, "num" | "num32" | "num64" | "str"))
         {
-            // No initializer: the value seen is the type's default, and the
-            // declaration is what rakudo refuses.
-            if !has_explicit_initializer {
-                return Err(RuntimeError::missing_initializer(
-                    constraint, "variable", None,
-                ));
-            }
             return Err(self.typecheck_assignment_failure(constraint, &value, var_name));
         }
         // `my MyByte $x;` where `MyByte` is a constant alias of a native type the

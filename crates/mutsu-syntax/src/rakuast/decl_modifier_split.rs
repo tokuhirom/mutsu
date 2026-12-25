@@ -522,11 +522,7 @@ fn rebind_staged_decls(decl: &SignatureDecl) -> Result<Option<Vec<Stmt>>, ParseF
                 expr,
                 custom_traits,
                 ..
-            } if matches!(
-                name.as_str(),
-                "@__destructure_tmp__" | "%__destructure_tmp__"
-            ) =>
-            {
+            } if crate::ast::signature_decl::is_staging_name(&name) => {
                 staged = true;
                 out.push(Stmt::VarDecl {
                     marks: Default::default(),

@@ -3,6 +3,7 @@ mod call_assign_target;
 pub use call_assign_target::call_assign_invocant;
 mod constant_subset;
 mod default_trait;
+mod definite_init;
 pub mod destructure;
 mod duplicate_trait;
 mod enum_decl;

@@ -150,7 +150,7 @@ impl Interpreter {
             // interpolation falls back to it the same way).
             .or_else(|| self.regex_package_chain_var_fallback(&sigiled));
         let val = val.map(|v| {
-            self.regex_routine_as_regex_value(v.into_deref())
+            self.interpolated_regex_value(v.into_deref())
         });
         // An unbound dynamic variable matches nothing, as its spliced `<!>`
         // did (rakudo dies with "Dynamic variable $*x not found").
