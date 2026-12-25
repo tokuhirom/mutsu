@@ -362,6 +362,7 @@ pub(crate) use vm_data_io_ops::{OutputKind, refuse_joined_junction};
 mod vm_array_share_mark;
 mod vm_attr_share;
 mod vm_backtrace;
+mod vm_backtrace_text;
 pub(crate) use vm_backtrace::setting_frame;
 mod vm_assign_through_local;
 mod vm_attr_detach;
@@ -549,6 +550,8 @@ mod vm_loop_kernel;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_bind;
 #[cfg(feature = "jit")]
+mod vm_loop_kernel_branch;
+#[cfg(feature = "jit")]
 mod vm_loop_kernel_call;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_call_emit;
@@ -598,6 +601,8 @@ mod vm_loop_kernel_types;
 mod vm_loop_kernel_typing;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_undo;
+#[cfg(feature = "jit")]
+mod vm_loop_kernel_uniprop;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_val;
 #[cfg(feature = "jit")]
@@ -743,6 +748,7 @@ pub(crate) mod vm_undefined_operands;
 mod vm_user_infix_candidates;
 mod vm_user_iterator_lazy;
 pub(crate) use vm_slot_type_constraint::StoreDecl;
+mod vm_aggregate_assign_form;
 mod vm_attr_owner;
 pub(crate) mod vm_capture_element_store;
 mod vm_index_bind_result;
@@ -845,18 +851,22 @@ mod vm_smartmatch_value_ops;
 mod vm_spec_attr_typed_store;
 mod vm_spec_body;
 mod vm_spec_body_finish;
+mod vm_spec_body_given;
 mod vm_spec_body_hash;
 mod vm_spec_body_kinds;
 mod vm_spec_body_loop;
 mod vm_spec_body_make;
 mod vm_spec_body_shape;
 mod vm_spec_body_typed;
+mod vm_spec_call_direct;
+pub(crate) mod vm_spec_call_memo;
 mod vm_spec_call_resolve;
 mod vm_spec_closure;
 mod vm_spec_exec;
 mod vm_spec_exec_action;
 mod vm_spec_exec_agg;
 mod vm_spec_exec_arith;
+mod vm_spec_exec_array_decl;
 mod vm_spec_exec_attr_hash;
 mod vm_spec_exec_call;
 mod vm_spec_exec_guard;
@@ -866,6 +876,7 @@ mod vm_spec_exec_make;
 mod vm_spec_exec_named;
 mod vm_spec_exec_new;
 mod vm_spec_exec_typed;
+mod vm_spec_leaf_call;
 #[cfg(feature = "jit")]
 mod vm_spec_leaf_closure;
 mod vm_spec_loop_run;

@@ -474,6 +474,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let mut index = self.itemized_seq_subscript(index)?;
         index = self.seq_subscript_as_list(index)?;
+        index = crate::vm::vm_positional_index_key::slip_subscript(index);
         if is_positional {
             index = self.positional_index_to_store(index)?;
         }

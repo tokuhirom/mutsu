@@ -110,12 +110,12 @@ impl Interpreter {
                     list,
                     items: str_items,
                 }),
-                items.len() >= HOT_LIST_ITEMS,
+                (items.len() >= HOT_LIST_ITEMS, true),
                 compiled_fns,
             )? {
                 LoopOutcome::Declined => None,
                 LoopOutcome::Done => Some(items.len()),
-                LoopOutcome::Bailed(at) => Some(usize::try_from(at).unwrap_or(0)),
+                LoopOutcome::Bailed(at, _) => Some(usize::try_from(at).unwrap_or(0)),
             },
         )
     }

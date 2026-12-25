@@ -147,8 +147,11 @@ pub(crate) fn native_function_2arg(
         // Returns `None` too when an element may carry a user-defined `.Str`,
         // so the interpreter's `builtin_join` dispatches it (see
         // `join_needs_interpreter`).
+        // A separator that is no plain scalar is bound there too: `Str(Cool)`
+        // refuses some.
         "join"
-            if !super::flat::join_needs_interpreter(arg1)
+            if arg1.is_scalar_leaf()
+                && !super::flat::join_needs_interpreter(arg1)
                 && !super::flat::join_needs_interpreter(arg2) =>
         {
             join_flat(&arg1.to_string_value(), std::slice::from_ref(arg2))
