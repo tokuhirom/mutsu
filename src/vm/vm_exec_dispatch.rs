@@ -5732,8 +5732,7 @@ impl Interpreter {
             // -- Given/When control --
             // Cost: O(1).
             OpCode::Proceed => {
-                self.note_control_raise();
-                return Err(RuntimeError::proceed_signal());
+                return Err(self.proceed_error());
             }
             // Cost: O(1).
             OpCode::Succeed => {
