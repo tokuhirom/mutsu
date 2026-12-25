@@ -16,7 +16,7 @@
         "nok": 0,
         "ok": 60,
         "plan": 60,
-        "secs": 0.11,
+        "secs": 0.17,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -26,29 +26,30 @@
         "nok": 0,
         "ok": 60,
         "plan": 60,
-        "secs": 0.68,
+        "secs": 1.19,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "No such method 'push' for invocant of type 'Array'. Did you mean any of",
         "nok": 0,
-        "ok": 24,
-        "plan": 24,
-        "secs": 0.11,
+        "ok": 0,
+        "plan": null,
+        "secs": 0.13,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/min-interval.rakutest",
       "raku": {
         "nok": 0,
         "ok": 24,
         "plan": 24,
-        "secs": 1.8,
+        "secs": 3.03,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -60,11 +61,11 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-24",
+    "date": "2026-12-25",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "0013f5e4",
-    "mutsu_version": "1.0.0",
+    "mutsu_commit": "3f57da6b",
+    "mutsu_version": "2.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
     "sandbox": "bwrap"
@@ -74,13 +75,13 @@
     "index": "fez",
     "url": "https://360.zef.pm/C/ON/CONCURRENT_PROGRESS/c2b1dec774d24434d4ad4880d3e819d209885e61.tar.gz"
   },
-  "status": "green",
+  "status": "partial",
   "totals": {
     "baseline_assertions": 84,
     "baseline_files": 2,
-    "mutsu_assertions": 84,
-    "parity_files": 2,
-    "regressed_files": 0
+    "mutsu_assertions": 60,
+    "parity_files": 1,
+    "regressed_files": 1
   },
   "version": "1.2"
 }

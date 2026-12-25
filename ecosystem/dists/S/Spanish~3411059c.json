@@ -16,7 +16,7 @@
         "nok": 3,
         "ok": 66,
         "plan": 69,
-        "secs": 24.24,
+        "secs": 22.95,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -29,29 +29,30 @@
         "nok": 0,
         "ok": 45,
         "plan": 50,
-        "secs": 1.13,
+        "secs": 1.15,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
       }
     },
     {
-      "cmp": "parity",
+      "cmp": "regression",
       "mutsu": {
+        "first_failure": "Cannot resolve caller infix:<o>(Bool:D, Bool:D); none of these signatures matches:",
         "nok": 0,
-        "ok": 30,
+        "ok": 13,
         "plan": 30,
-        "secs": 0.11,
+        "secs": 0.16,
         "skip": 0,
         "todo": 0,
-        "verdict": "pass"
+        "verdict": "die"
       },
       "path": "t/03-operators.t",
       "raku": {
         "nok": 0,
         "ok": 30,
         "plan": 30,
-        "secs": 1.2,
+        "secs": 1.17,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -64,11 +65,11 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-24",
+    "date": "2026-12-25",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "0013f5e4",
-    "mutsu_version": "1.0.0",
+    "mutsu_commit": "3f57da6b",
+    "mutsu_version": "2.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
     "sandbox": "bwrap"
@@ -78,13 +79,13 @@
     "index": "fez",
     "url": "https://360.zef.pm/S/PA/SPANISH/4e0fda441ada1eca1a6520245e11a5f060fbfc52.tar.gz"
   },
-  "status": "green",
+  "status": "red",
   "totals": {
     "baseline_assertions": 30,
     "baseline_files": 1,
-    "mutsu_assertions": 30,
-    "parity_files": 1,
-    "regressed_files": 0
+    "mutsu_assertions": 13,
+    "parity_files": 0,
+    "regressed_files": 1
   },
   "version": "0.0.2"
 }

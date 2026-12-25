@@ -1,145 +1,29 @@
 {
-  "axis": "pure",
-  "deps": {
-    "bundled_would_supply": [],
-    "mode": "flat-closure",
-    "resolved": [
-      "AttrX::Lazy",
-      "Chemistry::Stoichiometry",
-      "Clipboard",
-      "DSL::English::DataQueryWorkflows",
-      "DSL::Shared",
-      "Data::Generators",
-      "Data::Reshapers",
-      "Data::TypeSystem",
-      "Hash::Merge",
-      "JSON::Class",
-      "JSON::Fast",
-      "JSON::Marshal",
-      "JSON::Name",
-      "JSON::OptIn",
-      "JSON::Unmarshal",
-      "License::SPDX",
-      "Lingua::EN::Stem::Porter",
-      "Lingua::NumericWordForms",
-      "META6",
-      "Math::DistanceFunctions::Edit",
-      "Math::Matrix",
-      "Math::SpecialFunctions",
-      "NativeHelpers::Array",
-      "Pretty::Table",
-      "Statistics::Distributions",
-      "Test::META",
-      "Text::Levenshtein::Damerau",
-      "Text::Wrap",
-      "Trap",
-      "URI",
-      "silently"
-    ],
-    "unresolved": []
-  },
   "dist": "Grammar::TokenProcessing",
-  "files": [
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 6,
-        "plan": 6,
-        "secs": 2.38,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/01-token-definitions-parsing.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 6,
-        "plan": 6,
-        "secs": 34.05,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 4,
-        "plan": 4,
-        "secs": 1.55,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/02-comprehensive-token-definitions-parsing.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 4,
-        "plan": 4,
-        "secs": 4.59,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    },
-    {
-      "cmp": "parity",
-      "mutsu": {
-        "nok": 0,
-        "ok": 6,
-        "plan": 6,
-        "secs": 1.32,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      },
-      "path": "t/06-rule-to-regex-conversion.rakutest",
-      "raku": {
-        "nok": 0,
-        "ok": 6,
-        "plan": 6,
-        "secs": 4.22,
-        "skip": 0,
-        "todo": 0,
-        "verdict": "pass"
-      }
-    }
-  ],
-  "load": {
-    "Grammar::TokenProcessing": "ok",
-    "Grammar::TokenProcessing::Actions::EBNF": "ok",
-    "Grammar::TokenProcessing::Actions::EnhancedTokens": "ok",
-    "Grammar::TokenProcessing::Actions::RandomSentence": "ok",
-    "Grammar::TokenProcessing::Actions::TokenNames": "ok",
-    "Grammar::TokenProcessing::Actions::Tokens": "ok",
-    "Grammar::TokenProcessing::Actions::TokensHash": "ok",
-    "Grammar::TokenProcessing::ComprehensiveGrammar": "ok",
-    "Grammar::TokenProcessing::Grammar": "ok"
-  },
+  "files": [],
   "measured": {
     "attempts": 3,
-    "date": "2026-12-24",
+    "date": "2026-12-25",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "0013f5e4",
-    "mutsu_version": "1.0.0",
+    "mutsu_commit": "3f57da6b",
+    "mutsu_version": "2.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
     "sandbox": "bwrap"
   },
+  "note": "harness error: HTTPError: HTTP Error 503: Backend.max_conn reached",
   "schema": 1,
   "source": {
     "index": "fez",
     "url": "https://360.zef.pm/G/RA/GRAMMAR_TOKENPROCESSING/5333c739dacf7be78a37eb86f4c5c6c52aa96051.tar.gz"
   },
-  "status": "green",
+  "status": "skipped",
   "totals": {
-    "baseline_assertions": 16,
-    "baseline_files": 3,
-    "mutsu_assertions": 16,
-    "parity_files": 3,
+    "baseline_assertions": 0,
+    "baseline_files": 0,
+    "mutsu_assertions": 0,
+    "parity_files": 0,
     "regressed_files": 0
   },
   "version": "0.1.11"

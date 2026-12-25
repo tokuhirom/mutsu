@@ -65,7 +65,7 @@
         "nok": 1,
         "ok": 0,
         "plan": 6,
-        "secs": 14.8,
+        "secs": 75.9,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -79,7 +79,7 @@
         "nok": 0,
         "ok": 5,
         "plan": 8,
-        "secs": 5.09,
+        "secs": 6.99,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -93,7 +93,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 2,
-        "secs": 4.01,
+        "secs": 5.53,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -107,7 +107,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 1,
-        "secs": 4.06,
+        "secs": 5.62,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -121,7 +121,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 1,
-        "secs": 4.21,
+        "secs": 2.48,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -135,7 +135,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 1,
-        "secs": 4.44,
+        "secs": 5.74,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -149,7 +149,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 1,
-        "secs": 4.17,
+        "secs": 2.73,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -163,7 +163,7 @@
         "nok": 11,
         "ok": 1,
         "plan": 13,
-        "secs": 6.5,
+        "secs": 10.59,
         "skip": 0,
         "todo": 0,
         "verdict": "fail"
@@ -177,7 +177,7 @@
         "nok": 0,
         "ok": 2,
         "plan": 14,
-        "secs": 5.51,
+        "secs": 6.76,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -191,7 +191,7 @@
         "nok": 0,
         "ok": 0,
         "plan": 14,
-        "secs": 5.43,
+        "secs": 5.75,
         "skip": 0,
         "todo": 0,
         "verdict": "die"
@@ -212,11 +212,11 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-24",
+    "date": "2026-12-25",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
-    "mutsu_commit": "0013f5e4",
-    "mutsu_version": "1.0.0",
+    "mutsu_commit": "3f57da6b",
+    "mutsu_version": "2.0.0",
     "raku_backend": "moar 2026.11",
     "raku_version": "2026.11",
     "sandbox": "bwrap"

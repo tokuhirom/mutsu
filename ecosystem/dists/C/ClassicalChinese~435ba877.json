@@ -14,7 +14,7 @@
         "nok": 0,
         "ok": 56,
         "plan": 56,
-        "secs": 0.2,
+        "secs": 0.37,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -24,7 +24,7 @@
         "nok": 0,
         "ok": 56,
         "plan": 56,
-        "secs": 15.56,
+        "secs": 20.87,
         "skip": 0,
         "todo": 0,
         "verdict": "pass"
@@ -40,7 +40,7 @@
   },
   "measured": {
     "attempts": 3,
-    "date": "2026-12-24",
+    "date": "2026-12-25",
     "harness": 4,
     "host": "gha-ubuntu24-4c",
     "mutsu_commit": "3f57da6b",
