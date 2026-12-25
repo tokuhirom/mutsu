@@ -110,7 +110,10 @@ impl Interpreter {
                     .map(|tc| self.attribute_reported_constraint(class, bare, &tc));
                 // The binder adds the element default
                 // (`keep_attribute_element_default`).
-                self.apply_attr_container_element_type_with(name, value, false, constraint)
+                let value =
+                    self.apply_attr_container_element_type_with(name, value, false, constraint)?;
+                value.note_vivified();
+                Ok(value)
             }
             // `&!f`: the parameter's own check has seen a Callable.
             '&' => Ok(value),
