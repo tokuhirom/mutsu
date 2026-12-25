@@ -3332,8 +3332,10 @@ pub enum OpCode {
     /// Build a Hash from `count` Pair values on the stack (from `%(k=>v, ...)` syntax).
     MakeHashFromPairs(u32),
     /// Create a Capture from `count` items on stack. Pair values become named args,
-    /// non-Pair values become positional args. Slip values are flattened.
-    MakeCapture(u32),
+    /// non-Pair values become positional args. `slips` has bit `i` set when item
+    /// `i` is a `|EXPR`, whose Slip is flattened; one past the 32nd item is
+    /// flattened whatever it is.
+    MakeCapture { count: u32, slips: u32 },
 
     // -- I/O --
     /// The `say` statement. Stack: `[a1, …, an] → []` (`n` = the operand, the

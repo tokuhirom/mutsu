@@ -47,12 +47,7 @@ impl Interpreter {
         let ValueView::Hash(map) = target.view() else {
             return idx;
         };
-        if map.key_type.is_none()
-            || matches!(
-                idx.view(),
-                ValueView::Whatever | ValueView::Nil | ValueView::Package(_)
-            )
-        {
+        if map.key_type.is_none() || matches!(idx.view(), ValueView::Whatever | ValueView::Nil) {
             return idx;
         }
         // A slice names one entry per element.
