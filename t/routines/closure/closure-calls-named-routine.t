@@ -3,7 +3,7 @@ use Test;
 # A block that calls routines by name: which routine and which variables the
 # call reaches, whoever calls the block (#23854).
 
-plan 46;
+plan 48;
 
 sub add($a, $b) { $a + $b }
 sub bump($a is rw) { $a = $a + 1 }
@@ -126,4 +126,13 @@ sub twice(&c, $v) { c($v); c($v) }
     is e(3), 3, 'a typed parameter';
     throws-like { e('q') }, X::TypeCheck::Binding, 'refuses another type';
     is e(4), 4, 'and the block works afterwards';
+}
+{
+    sub above($x) { callframe(2).line + $x }
+    my &f = -> $x { above($x) };
+    my @lines = (^2).map: { f(0) };
+    is @lines[1], $?LINE - 1, 'callframe counts the block';
+    my &g = { my sub mine($x) { callframe(2).line + $x }; -> $x { mine($x) } }();
+    my @more = (^2).map: { g(0) };
+    is @more[1], $?LINE - 1, "and around the block's own routine";
 }

@@ -642,6 +642,8 @@ impl Interpreter {
             ClosureSpec::Declined => {}
         }
 
+        // A callee's `callframe(2)` counts this frame.
+        let pushed_caller_frame = self.push_light_call_caller_frame(locals_base.base());
         // A body with a `my` gets what a light routine call gives its own
         // (`call_compiled_function_positional_light`): an env tier the
         // declaration's by-name clears stay in, a readonly scope that journals
@@ -731,6 +733,7 @@ impl Interpreter {
             Err(payload) => {
                 self.unwind_call_frames_to(entry_call_depth);
                 self.finish_closure_light_env(cc, caller_env);
+                self.pop_light_call_caller_frame(pushed_caller_frame);
                 self.finish_closure_light(
                     saved_stack_depth,
                     routine_base,
@@ -743,6 +746,7 @@ impl Interpreter {
             }
         };
         self.finish_closure_light_env(cc, caller_env);
+        self.pop_light_call_caller_frame(pushed_caller_frame);
         self.finish_closure_light(
             saved_stack_depth,
             routine_base,
