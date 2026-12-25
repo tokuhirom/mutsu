@@ -514,6 +514,12 @@ pub(super) enum SOp {
     /// `@x = |e` (`MakeListSlip`, `CheckReadOnly`, `SetLocal`) on the run's own
     /// `@` `k`: a plain Array's elements, refilled in place.
     SlipRefill(u8),
+    /// `e>>.name` for a pure method of plain scalars, by its name constant
+    /// (`vm_spec_hyper`).
+    HyperScalar(u32),
+    /// `[op] |e` for the built-in `+` or `*` (`vm_spec_reduce`); `import` is the
+    /// body op that asks whether an import binds the operator.
+    ReduceSlip { op: u8, import: Option<u16> },
     /// `@a[$i]` passed to the code value this many arguments below it.
     IndexArgCode(u8),
     /// `%h{key} = v` (key, value) into the body's own `%` `k`.

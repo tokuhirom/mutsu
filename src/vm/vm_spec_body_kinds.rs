@@ -94,6 +94,8 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::HashStore(_)
         | SOp::SeedSet { .. }
         | SOp::SlipRefill(_)
+        | SOp::ReduceSlip { .. }
+        | SOp::HyperScalar(_)
         | SOp::ImportWord { .. }
         | SOp::IndexRecv(_)
         | SOp::Itemize
@@ -208,6 +210,8 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::ImportWord { .. }
             | SOp::IndexRecv(_)
             | SOp::SlipRefill(_)
+            | SOp::ReduceSlip { .. }
+            | SOp::HyperScalar(_)
             | SOp::HashRowStore(_)
             | SOp::AttrElemStore(_)
     )

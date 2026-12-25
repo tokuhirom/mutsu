@@ -504,6 +504,14 @@ impl Interpreter {
                     {
                         stack.set_top(v)?;
                     }
+                    // A generated accessor the lane has not met.
+                    AccessorRead::NotHeld
+                        if let Some(Ok(v)) =
+                            self.try_plain_accessor_value(stack.peek(0)?, name) =>
+                    {
+                        self.note_accessor_lane(stack.peek(0)?, name);
+                        stack.set_top(v)?;
+                    }
                     AccessorRead::NotHeld if run.spec.calls() && !run.spec.is_leaf() => {
                         return self.spec_call(run, (at, 0, name), stack, stores, effected);
                     }
@@ -605,16 +613,24 @@ impl Interpreter {
             }
             SOp::LocalGet(k) => stack.push(locals.get(usize::from(k))?.clone())?,
             SOp::LocalSet(k) => {
-                // An item-ish value (an aggregate held in a scalar) reads
-                // back itemized from a real `my`: refuse it.
                 // An assignment stores the container's value.
                 let v = stack.peek(0)?.deref_container();
-                if !(v.is_inert_scalar_store_payload()
-                    || v.plain_instance_class().is_some()
-                    || matches!(v.view(), ValueView::Sub(_)))
-                {
-                    return None;
-                }
+                let v = match v.view() {
+                    // Item context keeps the Array or List it is, itemized.
+                    ValueView::Array(a, kind)
+                        if !kind.is_lazy() && !a.is_lazy() && !a.composition.is_composed() =>
+                    {
+                        Self::itemize_scalar_store_value(v)
+                    }
+                    ValueView::Sub(_) => v,
+                    _ if v.is_inert_scalar_store_payload()
+                        || v.plain_instance_class().is_some() =>
+                    {
+                        v
+                    }
+                    // Any other aggregate is the frame's to itemize.
+                    _ => return None,
+                };
                 stack.pop()?;
                 *locals.get_mut(usize::from(k))? = v;
             }
@@ -629,6 +645,14 @@ impl Interpreter {
             SOp::SlipRefill(k) => {
                 self.spec_slip_refill(locals.get(usize::from(k))?, stack.peek(0)?)?;
                 stack.pop()?;
+            }
+            SOp::HyperScalar(name) => {
+                let v = self.spec_hyper_scalar(body.const_sym(name), stack.peek(0)?)?;
+                stack.set_top(v)?;
+            }
+            SOp::ReduceSlip { op, import } => {
+                let v = self.spec_reduce_slip(body, (op, import), stack.peek(0)?)?;
+                stack.set_top(v)?;
             }
             SOp::TempSet(k) => {
                 let v = stack.peek(0)?;
