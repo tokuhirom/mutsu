@@ -2,6 +2,7 @@
 //! metamethod. The rows that reach them are `method_table/ctors_mop/class_how.rs`.
 
 use super::*;
+use super::role_concretizations::base_role_name;
 
 impl Interpreter {
     // Cost: O(m), m = the members (methods, attributes, parents) of the type the call reads.
@@ -25,78 +26,32 @@ impl Interpreter {
                 }
                 _ => args[1].to_string_value(),
             };
-            let base_role_name = role_name
-                .split_once('[')
-                .map(|(b, _)| b)
-                .unwrap_or(role_name.as_str());
             // Check for :local named arg
             let local_only = args[2..].iter().any(
                 |a| matches!(a.view(), ValueView::Pair(k, v) if k == "local" && v.truthy()),
             );
-            // Check direct composed roles and transitive sub-roles
-            let check_transitive =
-                |class_composed: &crate::runtime::registry_composed_role_table::ComposedRoleTable,
-                 role_parents: &crate::runtime::registry_sharded_map::ShardedMap<String, Vec<String>>,
-                 cn: &str|
-                 -> Option<Value> {
-                    let composed = class_composed.get(cn).cloned().unwrap_or_default();
-                    // Check direct matches
-                    for cr in &composed {
-                        let cr_base = cr.split_once('[').map(|(b, _)| b).unwrap_or(cr.as_str());
-                        if *cr == role_name || cr_base == base_role_name {
-                            return Some(Value::package(Symbol::intern(cr_base)));
-                        }
-                    }
-                    // Check transitive sub-roles
-                    let mut stack: Vec<String> = composed
-                        .iter()
-                        .map(|cr| {
-                            cr.split_once('[')
-                                .map(|(b, _)| b)
-                                .unwrap_or(cr.as_str())
-                                .to_string()
-                        })
-                        .collect();
-                    let mut seen = std::collections::HashSet::new();
-                    while let Some(rn) = stack.pop() {
-                        if !seen.insert(rn.clone()) {
-                            continue;
-                        }
-                        if let Some(rp) = role_parents.get(&rn) {
-                            for p in rp {
-                                let p_base =
-                                    p.split_once('[').map(|(b, _)| b).unwrap_or(p.as_str());
-                                if p_base == base_role_name || *p == role_name {
-                                    return Some(Value::package(Symbol::intern(p_base)));
-                                }
-                                stack.push(p_base.to_string());
-                            }
-                        }
-                    }
-                    None
-                };
-            if let Some(result) = check_transitive(
-                &self.types.registry().class_composed_roles,
-                &self.types.registry().role_parents,
-                &class_name,
-            ) {
-                return Ok(result);
+            // A concretization belongs to the class that composed its role, whose
+            // others it can be asked for.
+            let class_name = super::role_concretizations::concretization_owner(&class_name).unwrap_or(class_name);
+            // A mixin's roles are those of a class of its own above the value's.
+            if let ValueView::Mixin(_, mixins) = args[0].view()
+                && let Some(role) =
+                    crate::value::types::mixin_roles_applied_last_first(mixins, &class_name)
+                        .into_iter()
+                        .find(|role| base_role_name(role) == base_role_name(&role_name))
+            {
+                return Ok(self.role_concretization(&format!("{class_name}+{{{role}}}"), &role));
             }
-            if !local_only {
-                let mro = self.types.class_mro(&class_name);
-                for cn in mro[1..].iter().map(|s| s.as_str()) {
-                    if let Some(result) = check_transitive(
-                        &self.types.registry().class_composed_roles,
-                        &self.types.registry().role_parents,
-                        cn,
-                    ) {
-                        return Ok(result);
-                    }
+            let mro = self.types.class_mro(&class_name);
+            let levels = if local_only { mro.len().min(1) } else { mro.len() };
+            for class in mro[..levels].iter().map(|s| s.as_str()) {
+                if let Some(role) = self.composed_role_spelled(class, &role_name) {
+                    return Ok(self.role_concretization(class, &role));
                 }
             }
             Err(RuntimeError::new(format!(
-                "No concretization of {} found for {}",
-                role_name, class_name
+                "No concretization found for {}",
+                super::methods_signature_errors::declared_class_name(&role_name)
             )))
     }
 
