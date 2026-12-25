@@ -498,21 +498,36 @@ pub(super) fn parse_regex_declarative_prefix(pattern: &str) -> (Vec<(String, Str
         let Some(after_colon) = rest.strip_prefix(':') else {
             break;
         };
-        let name_len = after_colon
-            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+        // `:!i`, `:1i`: a negation or a number before the name.
+        let name_start = after_colon
+            .find(|c: char| !(c.is_ascii_digit() || c == '!'))
             .unwrap_or(after_colon.len());
+        let name_len = after_colon[name_start..]
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+            .unwrap_or(after_colon.len() - name_start);
         if name_len == 0 {
             break;
         }
-        let name = &after_colon[..name_len];
+        let name_end = name_start + name_len;
         if !matches!(
-            name,
+            &after_colon[name_start..name_end],
             "ratchet" | "ignorecase" | "ignoremark" | "sigspace" | "i" | "m" | "s" | "r" | "x"
         ) {
             break;
         }
-        preserved_adverbs.push(format!(":{name}"));
-        rest = &after_colon[name_len..];
+        // `:i(1)`: the number belongs to the adverb. A negated adverb and one
+        // with a number in front take none, so the group is the next atom.
+        let after_name = &after_colon[name_end..];
+        let arg_len = after_name
+            .strip_prefix('(')
+            .filter(|_| name_start == 0)
+            .and_then(|arg| {
+                let digits = arg.bytes().take_while(u8::is_ascii_digit).count();
+                (digits > 0 && arg[digits..].starts_with(')')).then_some(digits + 2)
+            })
+            .unwrap_or(0);
+        preserved_adverbs.push(format!(":{}", &after_colon[..name_end + arg_len]));
+        rest = &after_name[arg_len..];
     }
     loop {
         let trimmed = rest.trim_start();

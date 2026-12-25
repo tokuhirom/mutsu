@@ -213,7 +213,7 @@ impl Interpreter {
         if !(pure_builtin(name, 1) || pure_builtin(name, 2))
             || self.name_caches_skipped(name)
             || name.with_str(|n| self.env().frame_activation_binds_routine(n))
-            || crate::parser::static_outer_latch::static_outer_observed()
+            || body.may_declare_static_view_routine()
         {
             return false;
         }
