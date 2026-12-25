@@ -678,7 +678,7 @@ impl Interpreter {
                 Value::seq(items)
             });
         }
-        self.reify_hyper_stage(&value)?;
+        let value = self.take_hyper_seq(value)?;
         let ValueView::Seq(body) = value.view() else {
             return Ok(value);
         };

@@ -260,6 +260,7 @@ pub(crate) use vm_qualified_method_lane::QualifiedMethodMemo;
 mod vm_seq_consumer_lane;
 mod vm_seq_map_lane;
 mod vm_seq_nested_store;
+mod vm_hyper_seq_read;
 mod vm_seq_store_consume;
 mod vm_shapeless_site_lane;
 pub(crate) use vm_attr_type_constraint::AttrTypeConstraintCache;

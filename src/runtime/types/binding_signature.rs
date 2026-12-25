@@ -534,10 +534,9 @@ impl Interpreter {
     /// `.iterator` and keep using it.
     pub(crate) fn coerce_positional_bind_failover(&mut self, value: Value) -> Result<Value, RuntimeError> {
         // A hyper or race sequence binds through `.cache`, as rakudo's binder
-        // does: its body is reified from birth, so the cached List is read
-        // without claiming the sequence's one-shot iterator, and the same
-        // HyperSeq binds again later (roast S06-signature/passing-arrays.t).
-        self.reify_hyper_stage(&value)?;
+        // does, so the same HyperSeq binds again later (roast
+        // S06-signature/passing-arrays.t).
+        self.read_hyper_seq(&value, crate::value::HyperRead::Cache)?;
         if let Some(list) = crate::runtime::methods_hyper_seq_rows::hyper_seq_as_list(&value) {
             return Ok(list);
         }
@@ -1906,6 +1905,7 @@ impl Interpreter {
                     // empty seed and answered `()`. Tag-probed, so this is one
                     // relaxed check for every other argument shape.
                     self.pulling_for_binding(|vm| vm.reify_map_grep_seq(&single))?;
+                    self.read_hyper_seq(&single, crate::value::HyperRead::Iterator)?;
                     // A plain gather is read whole here too (ADR-11678).
                     self.pulling_for_binding(|vm| vm.reify_gather_seq(&single))?;
                     // The `gather` / sequence-operator twin of the `.map`/`.grep`
@@ -2498,6 +2498,12 @@ impl Interpreter {
                     // branch above binds it lazily and `continue`s.
                     for arg in &args[positional_idx..] {
                         self.pulling_for_binding(|vm| vm.reify_map_grep_seq(arg))?;
+                        if matches!(
+                            arg.view(),
+                            ValueView::HyperSeq(_) | ValueView::RaceSeq(_)
+                        ) {
+                            self.read_hyper_seq(arg, crate::value::HyperRead::Cache)?;
+                        }
                         self.pulling_for_binding(|vm| vm.reify_gather_seq(arg))?;
                         self.pulling_for_binding(|vm| {
  vm.pull_nested_slurpy_seqs(arg.unwrap_varref(), true)

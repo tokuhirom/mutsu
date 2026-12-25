@@ -965,7 +965,7 @@ impl Interpreter {
             let target = self.stack[at].descalarize();
             if target.holds_seq_body() && !target.is_seq_value() {
                 let target = target.clone();
-                self.reify_hyper_stage(&target)?;
+                self.read_hyper_seq(&target, crate::value::HyperRead::Cache)?;
             }
             if let Some(list) = crate::runtime::methods_hyper_seq_rows::hyper_seq_as_list(
                 self.stack[at].descalarize(),

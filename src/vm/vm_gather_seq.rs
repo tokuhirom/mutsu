@@ -126,7 +126,7 @@ impl Interpreter {
             return Ok(value);
         }
         let Some(body) = plain_seq_body(&value, item) else {
-            return Ok(value);
+            return self.take_hyper_seq(value);
         };
         if body.is_consumed() {
             return Err(crate::value::seq_consumed_error());
@@ -195,8 +195,9 @@ impl Interpreter {
         }
         let args = self.read_gather_args(builtin_gather_read(name), args)?;
         Ok(std::borrow::Cow::Owned(if iterates_hyper_seq(name) {
+            let read = function_hyper_read(name);
             for arg in args.iter().filter(|arg| is_hyper_seq(arg)) {
-                self.reify_hyper_stage(arg)?;
+                self.read_hyper_seq(arg, read)?;
             }
             args.iter().map(hyper_seq_elements).collect()
         } else {
@@ -491,6 +492,22 @@ fn iterates_hyper_seq(name: &str) -> bool {
             | "end"
             | "splice"
     )
+}
+
+/// How builtin routine `name` reads a hyper or race sequence passed to it: one
+/// that takes its arguments in a `*@` slurpy caches the sequence, one that
+/// calls the method of its name consumes it (rakudo 2026.11).
+// Cost: O(1).
+fn function_hyper_read(name: &str) -> crate::value::HyperRead {
+    use crate::value::HyperRead;
+    if matches!(
+        name,
+        "slip" | "sort" | "reverse" | "join" | "set" | "bag" | "mix" | "rotate"
+    ) {
+        HyperRead::Cache
+    } else {
+        HyperRead::Iterator
+    }
 }
 
 /// Whether `value` is a `Seq` whose source an earlier read already took.

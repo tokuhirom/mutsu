@@ -392,7 +392,11 @@ impl Interpreter {
         // sharing it can restructure it meanwhile, so read a copy taken under
         // its stripe (ADR-0068 §16, #13079).
         let val = crate::value::container_read::shared_snapshot(&val).unwrap_or(val);
-        self.reify_hyper_stage(&val)?;
+        let val = if val.holds_seq_body() && !val.is_seq_value() {
+            self.take_hyper_seq(val.descalarize().clone())?
+        } else {
+            val
+        };
         let items = match val.view() {
             // ADR-0021 I4: `|@l` / `|$list` produce POSITIONAL arguments even
             // when an element happens to be a Pair (e.g. a literal `x => 1`
