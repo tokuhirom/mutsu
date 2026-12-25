@@ -12,6 +12,22 @@ use super::*;
 use crate::ast::{ParamDef, PhaserKind, attr_twigils};
 use crate::ast_visit::{NameKind, Visit, walk_expr, walk_param, walk_stmt, walk_stmts};
 
+/// The setting's roles that declare no attribute. Others do: `Enumeration` has
+/// `$!key`, `Rational` has `$!numerator`, `Dateish` has `$!year`.
+const BARE_ROLES: &[&str] = &[
+    "Positional",
+    "Associative",
+    "Callable",
+    "Iterable",
+    "Iterator",
+    "PredictiveIterator",
+    "Numeric",
+    "Real",
+    "Stringy",
+    "Sequence",
+    "PositionalBindFailover",
+];
+
 /// What a class or role body says about the attributes its code may name.
 #[derive(Default)]
 struct DeclaredAttributes {
@@ -90,8 +106,7 @@ impl UnitAttributes {
                     names.extend(found.names.iter().cloned());
                     queue.extend(found.roles.iter().map(|role| plain_name(role)));
                 }
-                // The setting's roles declare no attribute a class may name.
-                None if crate::compile_shared::is_builtin_role_name(&name) => {}
+                None if BARE_ROLES.contains(&name.as_str()) => {}
                 None => return None,
             }
         }
