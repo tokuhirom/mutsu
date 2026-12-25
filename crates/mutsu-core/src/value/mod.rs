@@ -604,6 +604,7 @@ pub mod cell_publish;
 pub mod cell_snapshot;
 pub mod cell_snapshot_stats;
 pub mod compare;
+pub mod container_lane;
 pub mod container_lock;
 pub mod container_read;
 mod dispatch_shape;

@@ -210,6 +210,7 @@ impl Interpreter {
             | OpCode::StrShiftRight
             | OpCode::XorXor => self.exec_ops_group_06(code, ip, compiled_fns),
             OpCode::CoerceToList
+            | OpCode::DecontBelow(..)
             | OpCode::Dup
             | OpCode::ListAssignRhs
             | OpCode::ListToSeq

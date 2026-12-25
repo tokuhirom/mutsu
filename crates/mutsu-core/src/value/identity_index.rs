@@ -165,7 +165,8 @@ fn identity_bucket(value: &Value) -> Option<u64> {
                 && let ValueView::Instance { attributes, .. } = value.view()
             {
                 // An ObjAt is `===` by its identity text, a metaobject by the
-                // type it introspects, a Version subclass by its value.
+                // type it introspects, a subclass of a value type
+                // (Version, Int, Str, Set, ...) by its value.
                 if matches!(name, "ObjAt" | "ValueObjAt") {
                     (29u8, name, attributes.as_map().objat_which()).hash(&mut hasher);
                     return Some(hasher.finish());
@@ -184,7 +185,9 @@ fn identity_bucket(value: &Value) -> Option<u64> {
                     (32u8, name, bytes).hash(&mut hasher);
                     return Some(hasher.finish());
                 }
-                if attributes.contains_key("__mutsu_version_value") {
+                if attributes.contains_key("__mutsu_version_value")
+                    || crate::value::numeric_payload::identity_payload_of(&attributes).is_some()
+                {
                     (31u8, name).hash(&mut hasher);
                     crate::value::which_key::value_which_key(value).hash(&mut hasher);
                     return Some(hasher.finish());

@@ -3155,6 +3155,13 @@ pub enum OpCode {
     /// Emitted after the operands of a call or operator whose later operand
     /// writes the variable an earlier one read (#23322).
     ReplaceBelow(u32),
+    /// Replace the entry `n` below the top of the stack by the value its
+    /// container holds: `DecontBelow(1)` is `[c, v] → [value of c, v]`. An
+    /// entry that is no container stays.
+    ///
+    /// Emitted after the elements of `[...]` when one of them handed out its
+    /// container to show a later one's write (#23342).
+    DecontBelow(u32),
     /// Discard the top of the stack. Stack: `[v] → []`.
     ///
     /// A lazy list popped here is forced first, since discarding it is sink
@@ -6985,67 +6992,6 @@ fn role_body_is_stub(body: &[Stmt]) -> bool {
         matches!(s, Stmt::Expr(Expr::Call { name, .. })
             if crate::ast::stub::is_marker(name.as_str()))
     })
-}
-
-/// The first our-scoped declaration kind found in a role body (ADR-0019
-/// D7-1/D9-1), mirroring `Interpreter::check_role_body_our_scoped_decls`'s
-/// scan: an implicitly our-scoped `class`/`subset`/`enum`/`role`, or an
-/// explicit `our sub`/`our variable`/`our method`/`constant`, is forbidden
-/// inside a role body. `None` when the body has no violation. Precomputed
-/// at plan lowering instead of re-walked on every registration;
-/// `register_role_decl` raises `X::Declaration::OurScopeInRole` from this
-/// fact instead of constructing it inline.
-fn role_body_our_scope_violation(body: &[Stmt]) -> Option<&'static str> {
-    for stmt in crate::ast::scope_members(body) {
-        let declaration = match stmt {
-            // A `my class`/`my subset`/`my enum`/`my role` inside a role is
-            // lexically scoped and private to the role body, which is
-            // allowed; only an implicitly our-scoped declaration is
-            // forbidden.
-            Stmt::ClassDecl {
-                is_lexical: false, ..
-            } => Some("class"),
-            Stmt::ClassDecl { .. } => None,
-            Stmt::SubsetDecl { is_my: true, .. } => None,
-            Stmt::SubsetDecl { .. } => Some("subset"),
-            Stmt::EnumDecl { is_my: true, .. } => None,
-            // An anonymous `enum <A B>` installs no package symbol, so there is
-            // nothing ambiguous to complain about (rakudo accepts it).
-            Stmt::EnumDecl { name, .. } if name.as_str().is_empty() => None,
-            Stmt::EnumDecl { .. } => Some("enum"),
-            Stmt::RoleDecl {
-                is_lexical: true, ..
-            } => None,
-            Stmt::RoleDecl { .. } => Some("role"),
-            Stmt::VarDecl {
-                is_our: true,
-                constant,
-                ..
-            } => {
-                if constant.is_some() {
-                    Some("constant")
-                } else {
-                    Some("variable")
-                }
-            }
-            Stmt::SubDecl {
-                scope: crate::ast::SubScope::Our,
-                ..
-            } => Some("sub"),
-            Stmt::MethodDecl { is_our: true, .. } => Some("method"),
-            // `our $.attr` / `our @.attr` / `our %.attr` — an our-scoped
-            // class attribute — is rejected exactly like `our $x`, with the
-            // same generic "variable" message (verified against raku: both
-            // report "Cannot declare our-scoped variable inside of a role").
-            // `my $.attr` (`is_my`) and a plain `has $.attr` are unaffected.
-            Stmt::HasDecl { is_our: true, .. } => Some("variable"),
-            _ => None,
-        };
-        if declaration.is_some() {
-            return declaration;
-        }
-    }
-    None
 }
 
 /// Precompute a typed `CompiledMethodDecl` for each top-level `method`/
@@ -16722,8 +16668,8 @@ impl CompiledCode {
             decl.compiled_routine_key = key;
         }
         let is_stub = role_body_is_stub(body);
-        let our_scope_violation =
-            role_body_our_scope_violation(body).map(crate::static_str::StaticStr);
+        let our_scope_violation = crate::ast::role_our_scope::first_our_scoped_in_role(body)
+            .map(crate::static_str::StaticStr);
         let body_plan = role_body_plan(body);
         let deferred_raw = || {
             body_plan.iter().filter_map(|op| match op {

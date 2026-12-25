@@ -10,10 +10,12 @@
 # the manifest without it. docker.yml only runs on a tag, so PR CI does not
 # catch it. Again for linker/: crates/mutsu-cli's build.rs and src/main.rs
 # read linker/startup-text.ld, added by #19203. The binaries and their build
-# script live under crates/mutsu-cli since ADR-20842.)
+# script live under crates/mutsu-cli since ADR-20842. Again for the library's
+# own build.rs, added by #23626.)
 *
 !Cargo.toml
 !Cargo.lock
+!build.rs
 !src/
 !vendor/
 !crates/
