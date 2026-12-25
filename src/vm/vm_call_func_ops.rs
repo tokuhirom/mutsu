@@ -2537,8 +2537,7 @@ impl Interpreter {
                 crate::lvalue_call_values::classify_values(name, &args)
             && let Some(callee) = call.routine.as_str()
         {
-            if let Some(callable) = self.assigned_code_variable(code, callee)
-            {
+            if let Some(callable) = self.assigned_code_variable(code, callee) {
                 let call_args = Self::sub_call_args_from_value(Some(call.call_args));
                 let value = call.last.clone();
                 let result = loan_env!(
