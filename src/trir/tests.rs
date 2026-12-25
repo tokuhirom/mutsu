@@ -10,9 +10,16 @@ use super::{TrChunk, TrOp};
 use crate::ast::Stmt;
 use crate::trir_compile::TrirCompiler;
 
+/// The statements of `src`, which may use `nqp::` ops without the pragma.
+fn parse_test_source(src: &str) -> Vec<Stmt> {
+    crate::parser::nqp_ops::with_own_source(|| crate::parse_dispatch::parse_source(src))
+        .expect("test source must parse")
+        .0
+}
+
 /// Compile the first `sub` declaration in `src` to TRIR, or `None`.
 fn chunk_of(src: &str) -> Option<TrChunk> {
-    let (stmts, _) = crate::parse_dispatch::parse_source(src).expect("test source must parse");
+    let stmts = parse_test_source(src);
     first_sub_chunk(&stmts).expect("test source declares no sub")
 }
 

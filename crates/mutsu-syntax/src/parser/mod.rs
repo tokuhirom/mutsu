@@ -132,6 +132,7 @@ pub mod helpers;
 pub mod infix_stopper;
 pub(in crate::parser) mod memo;
 pub mod no_execute;
+pub mod nqp_ops;
 mod outer_redecl;
 pub mod p6_frame_state;
 pub use stmt::decl::typed_default_expr;
