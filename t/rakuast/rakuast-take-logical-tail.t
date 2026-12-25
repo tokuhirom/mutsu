@@ -5,7 +5,7 @@ use Test;
 plan 5;
 
 my $ast = Q[gather { take 2 andthen 3 }].AST;
-ok $ast.raku.contains('RakuAST::ApplyInfix.new('),
+ok $ast.raku.contains('RakuAST::ApplyListInfix.new('),
     'take with a loose word-logical is one infix expression';
 ok $ast.raku.contains('RakuAST::Call::Name::WithoutParentheses.new('),
     'the left operand remains the bare take call';

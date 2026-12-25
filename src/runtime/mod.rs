@@ -820,7 +820,9 @@ include!("modules_utilities.rs");
 pub(crate) use self::call_site::CallSite;
 pub(crate) use self::callframe_stack::{LightCallerFrame, LightFrameStub};
 pub(crate) use self::locals::Locals;
-pub(crate) use self::methods_subscript_protocol::{refuse_map_assignment, refuse_map_removal};
+pub(crate) use self::methods_subscript_protocol::{
+    refuse_map_assignment, refuse_map_assignment_of, refuse_map_removal,
+};
 pub(crate) use self::output_sink::OutputSink;
 pub(crate) use self::regex_types::*;
 pub(crate) use self::registration_class::{ClassDeclModifiers, HoistedShell};

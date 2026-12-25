@@ -262,6 +262,9 @@ impl Interpreter {
         let saved_types = self.save_role_type_bindings(role_name, deferred_body_ops);
         let mut declared_types = HashSet::new();
         self.set_current_package(role_name.to_string());
+        // The keys of the body's enums are its own: another role of the same
+        // block may declare the same ones.
+        self.types.push_enum_scope();
         for op in deferred_body_ops {
             if !wanted(&op.raw) {
                 continue;
@@ -339,6 +342,7 @@ impl Interpreter {
                 if let Some(saved) = outer_bindings {
                     self.restore_constant_bindings(saved);
                 }
+                self.types.pop_enum_scope();
                 self.restore_role_type_bindings(saved_types);
                 self.set_current_package(saved_package);
                 return Err(error);
@@ -378,6 +382,7 @@ impl Interpreter {
                 self.register_exported_var(pkg, short, tags);
             }
         }
+        self.types.pop_enum_scope();
         self.persist_role_body_lexicals(role_name, &declared_types);
         self.restore_role_type_bindings(saved_types);
         self.set_current_package(saved_package);

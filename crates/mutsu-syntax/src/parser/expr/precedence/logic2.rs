@@ -105,7 +105,7 @@ pub fn flipflop_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
 /// || , ^^ , and //
 pub fn or_or_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
     let (mut rest, mut left) = and_and_expr_mode(input, mode)?;
-    let mut last_list_assoc_op: Option<LogicalOp> = None;
+    let mut chain = None;
     // Whether `left` is an application this loop built (#18907).
     let mut built_here = false;
     let mut shifted = Shifted::default();
@@ -160,36 +160,13 @@ pub fn or_or_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
             break;
         };
         reject_list_op_after_reversed(&left, built_here_before, &r[..len])?;
-        if matches!(op, LogicalOp::Min | LogicalOp::Max) {
-            if let Some(prev) = last_list_assoc_op
-                && prev != op
-            {
-                {
-                    let lhs = match prev {
-                        LogicalOp::Min => "min",
-                        LogicalOp::Max => "max",
-                        _ => unreachable!(),
-                    };
-                    let rhs = match op {
-                        LogicalOp::Min => "min",
-                        LogicalOp::Max => "max",
-                        _ => unreachable!(),
-                    };
-                    return Err(syntax_exception(
-                        "X::Syntax::NonAssociative",
-                        format!(
-                            "Only identical operators may be list associative; since '{}' and '{}' differ, they are non-associative and you need to clarify with parentheses",
-                            lhs, rhs
-                        ),
-                    ));
-                }
-            }
-            last_list_assoc_op = Some(op);
-        }
+        super::logic_worry::reject_mixed_operators(&mut chain, op, &r[..len])?;
         super::logic_worry::warn_uncurried_whatever(&left, &r[..len], input);
         let form = crate::parser::expr::operators::sequential_form(r);
+        let written = r;
         let r = &r[len..];
         let (r, _) = ws(r)?;
+        let start = r;
         let (r, right) = if mode == ExprMode::Full {
             if is_loose_not_or_so_prefix(r) {
                 not_expr_mode(r, mode).map_err(|err| {
@@ -213,6 +190,10 @@ pub fn or_or_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         } else {
             and_and_expr_mode(r, mode)?
         };
+        crate::parser::primary::sunk_spans::note_operand(start, r);
+        if matches!(op, LogicalOp::Min | LogicalOp::Max) {
+            crate::parser::primary::sunk_spans::note_infix(written, r);
+        }
         let binary = Expr::Binary {
             left: Box::new(left),
             op: op.token_kind(),
@@ -326,6 +307,7 @@ pub fn and_and_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         // `A && not B` / `A && so B`: loose unary `not`/`so` on the RHS of a
         // tight operator binds LOOSELY (`A && (not (B ...))`), so delegate to the
         // loose-unary parser instead of the tighter comparison operand.
+        let start = r;
         let (r, right) = if is_loose_not_or_so_prefix(r) {
             not_expr_mode(r, mode)?
         } else if mode == ExprMode::Full {
@@ -335,6 +317,7 @@ pub fn and_and_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         } else {
             comparison_expr_mode(r, mode)?
         };
+        crate::parser::primary::sunk_spans::note_operand(start, r);
         let binary = Expr::Binary {
             left: Box::new(left),
             op: op.token_kind(),
@@ -514,6 +497,7 @@ fn junctive_level(input: &str, mode: ExprMode, and_level: bool) -> PResult<'_, E
                     },
                 ));
             }
+            let written = r;
             let r = &r[len..];
             let (r, _) = ws(r)?;
             let (r, right) = if mode == ExprMode::Full {
@@ -527,6 +511,7 @@ fn junctive_level(input: &str, mode: ExprMode, and_level: bool) -> PResult<'_, E
             } else {
                 operand_of(r, mode, and_level, next_fn)?
             };
+            crate::parser::primary::sunk_spans::note_infix(written, r);
             left = Expr::Binary {
                 left: Box::new(left),
                 op: op.token_kind(),

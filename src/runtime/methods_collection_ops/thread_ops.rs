@@ -55,7 +55,8 @@ impl Interpreter {
         app_lifetime: bool,
     ) -> Value {
         let mut attrs = HashMap::new();
-        attrs.insert("code".to_string(), code);
+        // `Thread.new(code => $c)` names the variable's container.
+        attrs.insert("code".to_string(), code.deref_container());
         attrs.insert("id".to_string(), Value::int(super::next_thread_id() as i64));
         attrs.insert("name".to_string(), Value::str(name));
         attrs.insert("app_lifetime".to_string(), Value::truth(app_lifetime));
@@ -112,7 +113,7 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         // Immediate stdout so the thread's output lands in real chronological
         // order relative to the main thread's direct writes.
-        let mut thread_interp = self.fork_for_callback();
+        let mut thread_interp = self.fork_for_new_dynamic_scope();
         thread_interp.io.set_immediate_stdout(true);
         let mutsu_tid = thread_id as i64;
         // Use the large user-code stack (matches `start {}` / Promise / Supply

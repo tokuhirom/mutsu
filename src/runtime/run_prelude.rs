@@ -88,6 +88,7 @@ impl Interpreter {
             body_fp_cache: std::sync::OnceLock::new(),
             captured_readonly_host: Default::default(),
             body_facts_cache: std::sync::OnceLock::new(),
+            composed_role: None,
             routine_host: Default::default(),
         };
         self.otf_compile_function_def_in_sets(&tmp_def, import_sets)

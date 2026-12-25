@@ -38,6 +38,8 @@ impl Interpreter {
                 | ValueView::Routine { .. }
                 | ValueView::Regex(_)
                 | ValueView::RegexWithAdverbs(_)
+                | ValueView::Channel(_)
+                | ValueView::Promise(_)
         ) || target.is_range()
             || (matches!(target.view(), ValueView::Enum { .. })
                 && Self::enum_aggregate_base(target, method).is_none());
