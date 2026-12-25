@@ -129,6 +129,8 @@ impl Interpreter {
         let mut current = Step::Value(root.clone());
         let mut closing = None;
         let mut through_values = false;
+        // The item last stepped to is a value that sits in no container.
+        let mut bare = false;
         for level in 0..=last {
             let index = &indices[level];
             let held = match &current {
@@ -148,6 +150,12 @@ impl Interpreter {
                     return Err(RuntimeError::bind_lhs());
                 }
                 match self.one_item_store_target(held, index)? {
+                    OneItemStore::Item if bare && level == last => {
+                        return Err(self.assignment_ro_error_for(held.clone()));
+                    }
+                    OneItemStore::Slice(1..) if bare && level == last => {
+                        return Err(RuntimeError::new("Cannot assign to an immutable value"));
+                    }
                     OneItemStore::Item => {}
                     // `$x[0,][0]`: a List of the item, left to the store.
                     OneItemStore::Slice(_) | OneItemStore::Pairs if level < last => {
@@ -188,6 +196,9 @@ impl Interpreter {
                 }
                 break;
             }
+            bare = held
+                .as_ref()
+                .is_some_and(|held| element_is_bare(held, index));
             current = match held {
                 Some(held) => self.chain_step(&held, index, positional[level])?,
                 None => Step::Undefined,
@@ -295,4 +306,30 @@ fn positions_of_all(target: Option<&Value>) -> Option<Value> {
         Some(_) => return None,
     };
     Some(Value::array((0..count).map(Value::int).collect()))
+}
+
+/// `container[index]` or `container{index}` holds a value with no container
+/// around it: an element of a List or a Map, or one bound to a value.
+// Cost: O(1).
+fn element_is_bare(container: &Value, index: &Value) -> bool {
+    let (element, immutable) = match (container.view(), index.view()) {
+        (ValueView::Array(items, kind), ValueView::Int(at)) => (
+            usize::try_from(at)
+                .ok()
+                .and_then(|at| items.items().get(at).cloned()),
+            !kind.is_real_array(),
+        ),
+        (ValueView::Hash(map), ValueView::Str(key)) => (
+            map.get(key.as_str()).cloned(),
+            map.declared_type.as_deref() == Some("Map") || map.bare_values,
+        ),
+        _ => return false,
+    };
+    element.is_some_and(|element| match element.view() {
+        ValueView::ContainerRef(cell) => {
+            cell.readonly_kind() == Some(crate::ast::ReadonlyKind::Immutable)
+        }
+        ValueView::Scalar(_) => false,
+        _ => immutable && !element.is_proxy_value(),
+    })
 }
