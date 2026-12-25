@@ -14,3 +14,6 @@ from 8.9 to 5.2 µs a call, and Anton Antonov's Quantile-regression benchmark fr
 
 `[*] |$x` also gets back the time it lost on December 24th, when a reduction began to leave out the
 named arguments a slip holds: the check is an instruction now, not a call.
+
+Loading a module with an `is native` sub (NativeCall rebinds that sub's `$!do`) no longer turns off
+the call cache of every imported `multi`.

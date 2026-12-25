@@ -57,7 +57,10 @@ impl Interpreter {
         };
         let data: &Gc<SubData> = &data;
         if !enabled()
-            || crate::value::RoutineCell::any_wrapped()
+            // A native routine's `$!do` rebind (#22598) concerns only the calls of
+            // that routine, which the candidate's own call looks at.
+            || crate::value::RoutineCell::any_rewrapped()
+            || data.routine_cell.has_wrappers()
             || crate::value::RoutineCell::any_composed()
             || self.in_lvalue_assignment
             || self.stack.len() < arity

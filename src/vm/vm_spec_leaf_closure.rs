@@ -127,7 +127,7 @@ impl Interpreter {
             || !data.assumed_named.is_empty()
             || data.params.len() != args.len()
             || data.routine_cell.get().is_some()
-            || crate::value::RoutineCell::any_wrapped()
+            || data.routine_cell.has_wrappers()
             || self.caches.nextcallee_chain_template.is_some()
             || !self.dispatch.lexical_operator_scopes.is_empty()
             || !self.dispatch.user_declared_infix_ops.is_empty()

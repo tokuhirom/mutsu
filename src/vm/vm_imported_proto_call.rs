@@ -113,7 +113,10 @@ impl Interpreter {
     // Cost: O(1) for the scope that asked last; otherwise O(c), c = candidates.
     fn imported_proto_family_name(&mut self, name: Symbol, data: &Gc<SubData>) -> Option<Symbol> {
         if !crate::runtime::imported_multi_cache::enabled()
-            || crate::value::RoutineCell::any_wrapped()
+            // A native routine's `$!do` rebind (#22598) concerns only the calls of
+            // that routine, which the candidate's own call looks at.
+            || crate::value::RoutineCell::any_rewrapped()
+            || data.routine_cell.has_wrappers()
             || crate::value::RoutineCell::any_composed()
             || self.in_lvalue_assignment
             || !self.dispatch.grown_family_dispatch.is_empty()
