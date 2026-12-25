@@ -1523,12 +1523,14 @@ impl Interpreter {
                             )
                         } else if !named_share
                             && !call_has_named
-                            && self.is_positional_light_call_eligible(
+                            // This cache holds no multi candidate.
+                            && self.is_positional_light_call_eligible_where(
                                 &cf,
                                 name_str,
                                 Self::positional_light_argc(&args),
                                 &args,
                                 Some(code),
+                                super::vm_call_eligibility::LightBindTrust::OnlyRoutine,
                             )
                         {
                             // Promote to the ultra-fast positional cache at the
@@ -2675,14 +2677,15 @@ impl Interpreter {
                 // this general path instead of reaching the cached dispatch,
                 // which tries TRIR itself first (#17441).
                 let positional_light = !call_has_named
-                    && self.is_positional_light_call_eligible(
+                    && !self.has_multi_candidates_cached_sym(name_sym)
+                    && self.is_positional_light_call_eligible_where(
                         cf,
                         name,
                         Self::positional_light_argc(&args),
                         &args,
                         Some(code),
+                        super::vm_call_eligibility::LightBindTrust::OnlyRoutine,
                     )
-                    && !self.has_multi_candidates_cached_sym(name_sym)
                     && !loan_env!(self, routine_is_test_assertion_by_name(name, &args))
                     && !self.routine_is_wrapped_mut(name);
                 if positional_light {
@@ -2850,14 +2853,25 @@ impl Interpreter {
                         )
                     );
                     self.dispatch.push_samewith_context(name, None, None);
-                    let result = self.call_compiled_function_positional_light(
-                        cf,
-                        &args,
-                        compiled_fns,
-                        (name, name_sym),
-                        Some(code),
-                        site,
-                    );
+                    let result = if where_verified {
+                        self.call_compiled_function_positional_light_wheres_run(
+                            cf,
+                            &args,
+                            compiled_fns,
+                            (name, name_sym),
+                            Some(code),
+                            site,
+                        )
+                    } else {
+                        self.call_compiled_function_positional_light(
+                            cf,
+                            &args,
+                            compiled_fns,
+                            (name, name_sym),
+                            Some(code),
+                            site,
+                        )
+                    };
                     self.dispatch.pop_samewith_context();
                     if pushed_dispatch {
                         self.dispatch.pop_multi_dispatch();

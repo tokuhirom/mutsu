@@ -915,10 +915,17 @@ impl Interpreter {
     /// parse writes the full name for a type of an `our` package
     /// (`parser::type_qualify`); a `my` one has a storage name only the run
     /// time knows (`Forest\0<id>::Frog`).
-    // Cost: O(1) when no running package is lexical, else O(d), d = its
-    // nesting depth.
+    // Cost: O(1) when no running package is lexical (one atomic load per
+    // package), else O(d), d = its nesting depth.
     pub(crate) fn type_of_lexical_package(&self, name: &str) -> Option<String> {
-        if name.is_empty()
+        static HAS_STORAGE_NAME: crate::symbol::SymbolMemo = crate::symbol::SymbolMemo::new();
+        let packages = self.running_package_candidate_syms().map(|package| {
+            package.filter(|package| {
+                HAS_STORAGE_NAME.get(*package, |text| u16::from(text.contains('\u{0}'))) != 0
+            })
+        });
+        if packages.iter().all(Option::is_none)
+            || name.is_empty()
             || name.contains(['[', '(', '{', ':'])
             || self.has_type_direct(name)
                 && !self
@@ -928,16 +935,11 @@ impl Interpreter {
         {
             return None;
         }
-        self.running_package_candidates()
+        let name = crate::symbol::Symbol::intern(name);
+        packages
             .into_iter()
             .flatten()
-            .filter(|package| package.contains('\u{0}'))
-            .find_map(|package| {
-                self.resolve_type_in_scope_chain(
-                    crate::symbol::Symbol::intern(package),
-                    crate::symbol::Symbol::intern(name),
-                )
-            })
+            .find_map(|package| self.resolve_type_in_scope_chain(package, name))
     }
 
     /// The declared type `name` names when looked up from `start` and each

@@ -308,6 +308,15 @@ impl Compiler {
                         self.compile_expr(&changed(Expr::Var(name.clone())));
                         return true;
                     }
+                    // `(my $y ~= "x") ~~ s///`
+                    stmt if let Some(Stmt::VarDecl { name, .. }) =
+                        crate::ast::decl_compound_assign::declared(stmt)
+                        && scalar(name) =>
+                    {
+                        self.compile_stmt(stmt);
+                        self.compile_expr(&changed(Expr::Var(name.clone())));
+                        return true;
+                    }
                     Stmt::BindGroup(stmts)
                         if let Some(Stmt::VarDecl { name, .. }) = stmts.first()
                             && scalar(name) =>

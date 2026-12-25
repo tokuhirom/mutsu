@@ -669,6 +669,7 @@ impl Interpreter {
                 unit_scoped: false,
                 fixtures_floor: 0,
                 value_only_result: false,
+                display: Default::default(),
             };
             interp.record_profile_routine_frame(&frame);
             interp.routine_stack.push(frame);
