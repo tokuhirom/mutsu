@@ -98,12 +98,7 @@ impl Interpreter {
                 return Ok(());
             }
         }
-        // Phase 3 Stage 2c (ii): a sigilless attribute (`has $x`) compiles
-        // to a bare `Var("x")` that reads via GetGlobal (it is not a method
-        // local), so route it to `self`'s shared cell here too — otherwise
-        // a read after a nested-frame mutation sees the stale entry copy.
-        // `read_self_attr_cell` is gated on `sigilless_attrs_active`, so
-        // non-sigilless programs pay only a string check.
+        // A twigiled attribute reads `self`'s shared cell.
         if let Some(cell_val) = self.read_self_attr_cell(name) {
             self.stack.push(cell_val);
             *ip += 1;
@@ -271,7 +266,6 @@ impl Interpreter {
     pub(super) fn topic_lives_in_env(&self, code: &CompiledCode) -> bool {
         if (self.lexicals.atomic_var_seen()
             && crate::runtime::atomic_names::atomic_name_possible("_"))
-            || self.sigilless_attr_possible("_")
             || !self.lexicals.escaping_our_lexical_names.is_empty()
         {
             return false;

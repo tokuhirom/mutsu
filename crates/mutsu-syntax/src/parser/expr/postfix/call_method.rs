@@ -139,7 +139,7 @@ fn parse_bracket_indices_body(input: &str) -> PResult<'_, ParsedBracketIndex> {
             }
         }
     }
-    let (r, first) = crate::parser::expr::expression(input)?;
+    let (r, first) = crate::parser::expr::expression_no_feed(input)?;
     // A bracket subscript is a semilist, so its first expression can carry an
     // inline statement modifier just like an array or parenthesized composer:
     // `%h{S/b/c/ with $key}`. The ordinary expression parser deliberately
@@ -168,7 +168,7 @@ fn parse_bracket_indices_body(input: &str) -> PResult<'_, ParsedBracketIndex> {
                 r = r3;
                 continue;
             }
-            let (r3, next) = crate::parser::expr::expression(r3)?;
+            let (r3, next) = crate::parser::expr::expression_no_feed(r3)?;
             // `@a[0, 2 ... *]` — the sequence operator's seed is the WHOLE
             // preceding comma list, not just its immediate left operand
             // (raku parses this as `(0, 2) ... *`). When a comma item turns out
@@ -193,6 +193,19 @@ fn parse_bracket_indices_body(input: &str) -> PResult<'_, ParsedBracketIndex> {
             } else {
                 current_dim.push(next);
             }
+            r = r3;
+            continue;
+        }
+        if crate::parser::expr::starts_with_feed(r2) {
+            // `@a[0, 1 ==> f()]`: the dimension so far is the feed's source.
+            let source = if current_dim.len() == 1 && !has_trailing_comma {
+                current_dim.remove(0)
+            } else {
+                Expr::ArrayLiteral(std::mem::take(&mut current_dim))
+            };
+            let (r3, feed) = crate::parser::expr::feed_tail(r2, source)?;
+            current_dim = vec![feed];
+            has_trailing_comma = false;
             r = r3;
             continue;
         }
@@ -228,7 +241,7 @@ fn parse_bracket_indices_body(input: &str) -> PResult<'_, ParsedBracketIndex> {
                     },
                 ));
             }
-            let (r3, next) = crate::parser::expr::expression(r3)?;
+            let (r3, next) = crate::parser::expr::expression_no_feed(r3)?;
             current_dim.push(next);
             r = r3;
             continue;

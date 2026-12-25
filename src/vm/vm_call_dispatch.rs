@@ -774,9 +774,21 @@ impl Interpreter {
         // name all over again. For a value-dependent `multi` (a `where`
         // constraint, a subset, a literal) that second resolution was not
         // cacheable and re-ran user code (#7886).
+        // A qualified call (`Inner::k(3)`) gathers the candidates by its whole
+        // spelling: the short name finds none from the calling package, which
+        // left `callsame` without a dispatcher.
+        let frame_sym = cache_name
+            .filter(|spelled| crate::qualified::is_qualified(*spelled))
+            .unwrap_or(name_sym);
         let pushed_dispatch = loan_env!(
             self,
-            push_multi_dispatch_frame_with_winner_sym(&name, name_sym, &args, Some(def), site)
+            push_multi_dispatch_frame_with_winner_sym(
+                frame_sym.as_str(),
+                frame_sym,
+                &args,
+                Some(def),
+                site
+            )
         );
 
         // Prefer the routine's own nested-sub table over the caller's: a
@@ -865,7 +877,7 @@ impl Interpreter {
         // gives it; its name-keyed cache is not populated here.
         let named_light = unit_admits_light
             && !light_eligible
-            && crate::vm::vm_call_eligibility::is_light_call_eligible(&cf, &name)
+            && crate::vm::vm_call_eligibility::is_light_call_eligible(&cf, &name, light_trust)
             && !self.named_light_call_needs_binder(&cf, &args, arg_sources.as_deref())
             && !loan_env!(self, routine_is_test_assertion_by_name(&name, &args))
             && !self.routine_is_wrapped_mut(&name);

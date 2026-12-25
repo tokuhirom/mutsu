@@ -2,6 +2,7 @@ mod op_class;
 pub use op_class::{no_infix_at, no_tight_infix_at, note_user_infix_symbol};
 mod operators;
 pub(in crate::parser) use operators::parse_word_logical_op;
+pub(in crate::parser) use precedence::{feed_tail, starts_with_feed};
 mod postfix;
 pub mod precedence;
 pub mod precedence_meta_ops;
@@ -60,8 +61,8 @@ use precedence::ternary;
 // out of the parser per ADR-0033) also calls them.
 use whatever::fat_arrow_curries;
 pub use whatever::{
-    contains_whatever, contains_xx_with_bare_whatever, is_frozen_whatever, is_whatever,
-    is_whatever_operand, operator_call_operands, prime_before_non_currying,
+    contains_whatever, contains_xx_with_bare_whatever, curries_as_operand, is_frozen_whatever,
+    is_whatever, is_whatever_operand, operator_call_operands, prime_before_non_currying,
     should_wrap_whatevercode,
 };
 
@@ -124,13 +125,24 @@ fn list_infix_after_conditional<'a>(
     mode: operators::ExprMode,
 ) -> PResult<'a, Expr> {
     if matches!(expr, Expr::Ternary { .. }) {
-        precedence::list_infix_after(input, rest, expr, mode, true)
+        precedence::list_infix_after(input, rest, expr, mode)
     } else {
         Ok((rest, expr))
     }
 }
 
+/// One expression: a comma element, with the feed operators after it. A feed is
+/// looser than the comma, so a list parser hands its items to
+/// `lift_feed_in_list`.
+// Cost: O(n), n = length of the expression.
 pub(super) fn expression(input: &str) -> PResult<'_, Expr> {
+    let (rest, expr) = expression_no_feed(input)?;
+    precedence::feed_tail(rest, expr)
+}
+
+/// [`expression`] without the feed operators: one item of a feed's operand.
+// Cost: O(n), n = length of the expression.
+pub(super) fn expression_no_feed(input: &str) -> PResult<'_, Expr> {
     let memoize = !crate::ast::left_sigil::inherits_at(input);
     if memoize && let Some(cached) = EXPR_MEMO.get(input) {
         return cached;
@@ -369,24 +381,18 @@ fn no_assign_term<'a>(input: &str, rest: &'a str, mut expr: Expr) -> PResult<'a,
 ///
 /// Applies the same fat-arrow (`=>`) and WhateverCode wrapping as [`expression`].
 /// The parse entry is the list-infix layer ([`list_infix_top`](crate::parser::expr::precedence::list_infix_top)), which is the
-/// precedence tier just below the word-logicals.
+/// precedence tier just below the word-logicals. A feed operator is looser
+/// still and stays in the stream too: `parse_statement_modifier` takes it for a
+/// statement, [`expression`] for an expression.
 pub(in crate::parser) fn expression_no_word_logical(input: &str) -> PResult<'_, Expr> {
-    expression_no_word_logical_feeds(input, true)
+    arglist_item_expr(input)
 }
 
-/// [`expression_no_word_logical`] without the feed operators either: one
+/// One
 /// argument of a parenthesized argument list, rakudo's `EXPR('e=')` (#18628).
 // Cost: O(n), n = length of the expression.
 pub(in crate::parser) fn arglist_item_expr(input: &str) -> PResult<'_, Expr> {
-    expression_no_word_logical_feeds(input, false)
-}
-
-fn expression_no_word_logical_feeds(input: &str, allow_feed: bool) -> PResult<'_, Expr> {
-    let (rest, mut expr) = if allow_feed {
-        precedence::list_infix_top(input, operators::ExprMode::Full)?
-    } else {
-        precedence::list_infix_top_no_feed(input, operators::ExprMode::Full)?
-    };
+    let (rest, mut expr) = precedence::list_infix_top(input, operators::ExprMode::Full)?;
     let (r, _) = ws(rest)?;
     if r.starts_with("=>") && !r.starts_with("==>") {
         let r = &r[2..];
@@ -446,6 +452,14 @@ pub(in crate::parser) fn item_assignment_value(input: &str) -> PResult<'_, Expr>
 }
 
 pub(in crate::parser) fn expression_no_sequence(input: &str) -> PResult<'_, Expr> {
+    let (rest, expr) = expression_no_sequence_or_feed(input)?;
+    precedence::feed_tail(rest, expr)
+}
+
+/// [`expression_no_sequence`] without the feed operators: an operand of a
+/// sequence, which is tighter than a feed.
+// Cost: O(n), n = length of the expression.
+pub(in crate::parser) fn expression_no_sequence_or_feed(input: &str) -> PResult<'_, Expr> {
     // Same as expression but skip memo and don't include sequence
     let mode = operators::ExprMode::NoSequence;
     let (rest, expr) = precedence::ternary_mode(input, mode)?;
@@ -666,8 +680,7 @@ pub(in crate::parser) fn extend_listop_arg_list_infix<'a>(
 ) -> PResult<'a, Expr> {
     let mut expr = expr;
     let mut assoc_key: Option<String> = None;
-    let rest =
-        precedence::parse_list_infix_loop_no_feed(rest, orig_input, &mut expr, &mut assoc_key)?;
+    let rest = precedence::parse_list_infix_loop(rest, orig_input, &mut expr, &mut assoc_key)?;
     Ok((rest, expr))
 }
 

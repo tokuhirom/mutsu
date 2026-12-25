@@ -53,6 +53,8 @@ pub(super) struct NativeCtx {
     args: *const Value,
     /// The call's receiver (read only).
     receiver: *const Value,
+    /// The constants of the body's code (read only).
+    constants: *const Value,
 }
 /// The offsets native code reads and writes `NativeCtx` at.
 pub(super) struct CtxOffsets {
@@ -61,6 +63,7 @@ pub(super) struct CtxOffsets {
     pub(super) jump: i32,
     pub(super) args: i32,
     pub(super) receiver: i32,
+    pub(super) constants: i32,
 }
 pub(super) const CTX: CtxOffsets = CtxOffsets {
     stack: std::mem::offset_of!(NativeCtx, stack) as i32,
@@ -68,6 +71,7 @@ pub(super) const CTX: CtxOffsets = CtxOffsets {
     jump: std::mem::offset_of!(NativeCtx, jump) as i32,
     args: std::mem::offset_of!(NativeCtx, args) as i32,
     receiver: std::mem::offset_of!(NativeCtx, receiver) as i32,
+    constants: std::mem::offset_of!(NativeCtx, constants) as i32,
 };
 
 /// The Rust side of one native run, behind `NativeCtx::env`.
@@ -163,6 +167,7 @@ pub(super) fn run_native(
         env: (&mut env as *mut StepEnv<'_, '_>).cast(),
         args: run.args.as_ptr(),
         receiver: run.receiver as *const Value,
+        constants: run.body.constants.as_ptr(),
     };
     // SAFETY: `entry` is a function `lower` built with the signature
     // `extern "C" fn(*mut NativeCtx, u32) -> u32`, finalized in the
