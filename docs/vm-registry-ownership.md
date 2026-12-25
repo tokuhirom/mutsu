@@ -176,7 +176,7 @@ Holding/duplication: `Interpreter.registry: Arc<RwLock<Registry>>` + `registry()
     block A=`resolve_role_key` (env+lock re-entry) / block B=`roles.contains_key`, and the match is `type_matches` /
     exact `== constraint`, differing non-trivially, and calling the `resolve_role_key` gate from inside a Registry method
     (while the read guard is held) would deadlock since std `RwLock` is non-reentrant.
-  - **Not converted (deliberately)**: `resolve_all_methods_with_owner`'s class-OR-role `.or_else` fallback (not same-shaped),
+  - **Not converted (deliberately)**: the former per-level MRO walk's class-OR-role `.or_else` fallback (not same-shaped),
     the private zero-arg fast path (a hot-path optimization that clones only the 1 matched item via a borrow scan = avoids a
     full-Vec clone regression).
   - **Out of scope (separate matter)**: the composed-role walks in `methods_classhow.rs`/`methods_walk.rs` differ structurally

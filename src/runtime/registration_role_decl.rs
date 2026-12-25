@@ -419,6 +419,7 @@ impl crate::runtime::type_state::TypeState {
         self.registry_mut().clear_user_methods_for_owner(owner);
         self.registry_mut().sync_accessor_entries(owner);
         self.registry_mut().hidden_classes.remove(name);
+        self.set_implementation_detail(name, false);
         if self.registry().class_composed_roles.contains_key(name) {
             self.registry_mut().class_composed_roles.remove(name);
         }

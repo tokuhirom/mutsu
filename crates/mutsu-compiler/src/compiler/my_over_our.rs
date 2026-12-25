@@ -90,8 +90,13 @@ impl Compiler {
         let unit_has_our = self.unit_our_names.as_ref().is_some_and(|n| !n.is_empty());
         let own = unit_has_our.then(|| ClassBodyNames::of(body));
         let saved = std::mem::replace(&mut self.class_body_names, own);
+        let mut beside = super::type_beside_scalar::types_beside_scalars(body);
+        // Those of the bodies further out are visible here as well.
+        beside.extend(self.types_beside_scalars.iter().cloned());
+        let saved_beside = std::mem::replace(&mut self.types_beside_scalars, beside);
         let result = f(self);
         self.class_body_names = saved;
+        self.types_beside_scalars = saved_beside;
         result
     }
 
@@ -109,6 +114,8 @@ impl Compiler {
     // Cost: O(o * s), o = names the unit declares `our`, s = open scopes.
     pub(super) fn inherit_my_over_our(&self, sub: &mut Compiler) {
         sub.unit_our_names.clone_from(&self.unit_our_names);
+        sub.types_beside_scalars
+            .clone_from(&self.types_beside_scalars);
         let Some(names) = self.unit_our_names.as_ref().filter(|n| !n.is_empty()) else {
             return;
         };
