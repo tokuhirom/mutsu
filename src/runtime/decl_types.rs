@@ -749,6 +749,16 @@ pub(crate) enum MethodDefRef<'a> {
     Borrowed(&'a MethodDef),
 }
 
+impl MethodDef {
+    /// The role whose body the method is written in, when it was composed from
+    /// one, without the arguments of the application.
+    // Cost: O(n), n = bytes of the role's name.
+    pub(crate) fn declaring_role(&self) -> Option<&str> {
+        let role = self.original_role.as_deref().or(self.role_origin.as_deref())?;
+        Some(role.split_once('[').map_or(role, |(base, _)| base))
+    }
+}
+
 impl MethodDefRef<'_> {
     /// The def as an `Arc` for a deferral entry.
     // Cost: O(1) for `Shared`; a `MethodDef` clone for `Borrowed`.
