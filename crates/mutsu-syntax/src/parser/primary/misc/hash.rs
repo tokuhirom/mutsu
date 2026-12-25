@@ -71,22 +71,20 @@ pub fn parse_hash_literal_body(input: &str) -> PResult<'_, Option<Expr>> {
         }
 
         // Try colon pair syntax: :name(expr), :name, :!name, :$var, etc.
-        if r.starts_with(':') && !r.starts_with("::") {
+        let colon_pair = if r.starts_with(':') && !r.starts_with("::") {
             if pending_key.is_some() {
                 return Err(PError::expected("hash value"));
             }
-            let (r_after_pair, (key, mut val)) = parse_colon_pair_entry(r)?;
-            let (r_after_pair, _) = ws_inner(r_after_pair);
-            let r_after_value = if let Some(after_arrow) = r_after_pair.strip_prefix("=>") {
-                let (after_arrow, _) = ws_inner(after_arrow);
-                let (after_arrow, explicit_val) = pair_value(after_arrow)?;
-                val = Some(explicit_val);
-                after_arrow
-            } else {
-                r_after_pair
-            };
-            pairs.push((key, val));
-            let (r_after_value, _) = ws_inner(r_after_value);
+            let (after, entry) = parse_colon_pair_entry(r)?;
+            let (after, _) = ws_inner(after);
+            // `{ :a => 3 }`: the pair `:a` is the key, which the general
+            // expression below reads.
+            (!after.starts_with("=>")).then_some((after, entry))
+        } else {
+            None
+        };
+        if let Some((r_after_value, entry)) = colon_pair {
+            pairs.push(entry);
             if let Some(stripped) = r_after_value.strip_prefix(',') {
                 rest = stripped;
             } else {

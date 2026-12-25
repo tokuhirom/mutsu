@@ -15,7 +15,7 @@ use super::ident::{
     parse_ident_with_hyphens, parse_interpolation_qualified_ident_with_hyphens_or_empty,
     parse_qualified_ident_prefix_with_hyphens, parse_qualified_ident_with_hyphens,
 };
-use super::perl5::detect_perl5_scalar_var;
+use super::perl5::{detect_perl5_scalar_var, perl5_scalar_var_error};
 
 static ANON_STATE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -204,7 +204,7 @@ pub fn scalar_var(input: &str) -> PResult<'_, Expr> {
     let (input, _) = parse_char(input, '$')?;
     // Detect Perl 5 special variables and throw X::Syntax::Perl5Var errors.
     if let Some(err) = detect_perl5_scalar_var(input) {
-        return Err(PError::fatal(err));
+        return Err(perl5_scalar_var_error(err, input));
     }
     // Handle $(stmt; expr) — statement block in scalar context
     // Try to parse as a statement list first (for cases like `$(let $a = 23; $a)`)

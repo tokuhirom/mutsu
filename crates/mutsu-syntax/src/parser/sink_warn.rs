@@ -16,9 +16,9 @@
 use super::primary::sunk_spans;
 use super::sink_describe::{
     describe_literal, describe_literal_with_src, distributes_sink, is_callsite_line_marker,
-    is_operator_expr, is_pure_operator_expr, is_term_named_by_text, is_type_name,
-    is_unreported_var, is_word_quote, loose_xor_operands, pure_op_symbol, pure_prefix_symbol,
-    short_circuit_value,
+    is_list_infix_expr, is_operator_expr, is_pure_operator_expr, is_term_named_by_text,
+    is_type_name, is_unreported_var, is_word_quote, loose_xor_operands, pure_op_symbol,
+    pure_prefix_symbol, short_circuit_value,
 };
 use crate::ast::parsed::ParsedStmt;
 use crate::ast::{DoBlockOrigin, Expr, SrcSpan, Stmt};
@@ -378,7 +378,14 @@ fn warn_statement_expr(expr: &Expr, nil_hint: bool, line: i64, span: SrcSpan) {
             .or_else(|| describe_useless(expr))
             .filter(|t| !t.ends_with(is_superscript))
     } else {
-        describe_useless(expr).or_else(|| text().filter(|t| is_term_named_by_text(expr, t)))
+        let dereferenced = matches!(expr, Expr::Var(_)) && !is_unreported_var(expr);
+        let dereferenced = dereferenced
+            .then(text)
+            .flatten()
+            .filter(|t| t.starts_with("$$"));
+        dereferenced
+            .or_else(|| describe_useless(expr))
+            .or_else(|| text().filter(|t| is_term_named_by_text(expr, t)))
     };
     let Some(desc) = desc else {
         return;
@@ -390,7 +397,11 @@ fn warn_statement_expr(expr: &Expr, nil_hint: bool, line: i64, span: SrcSpan) {
         _ => 0,
     };
     let at = if span.is_some() {
-        span.from + quote
+        // Several operands of a list infix: its last operator is pointed at.
+        is_list_infix_expr(expr)
+            .then(|| sunk_spans::last_infix_in(span))
+            .flatten()
+            .unwrap_or(span.from + quote)
     } else {
         span.from
     };
@@ -547,7 +558,7 @@ fn string_spelling(s: &str) -> Option<String> {
 
 /// Whether `c` is a superscript digit or sign.
 // Cost: O(1).
-fn is_superscript(c: char) -> bool {
+pub(super) fn is_superscript(c: char) -> bool {
     matches!(c, '\u{b2}' | '\u{b3}' | '\u{b9}' | '\u{2070}'..='\u{207f}')
 }
 

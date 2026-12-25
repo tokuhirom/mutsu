@@ -256,7 +256,10 @@ const STMT_PARSERS: &[GatedParser] = &[
 ];
 
 fn statement(input: &str) -> PResult<'_, Stmt> {
-    crate::parser::expr::precedence::brace_goal::as_statement(|| statement_inner(input))
+    use crate::parser::expr::precedence;
+    let (input, _) = ws(input)?;
+    precedence::brace_goal::as_statement(|| statement_inner(input))
+        .map_err(|err| precedence::at_expression(err, input))
 }
 
 fn statement_inner(input: &str) -> PResult<'_, Stmt> {

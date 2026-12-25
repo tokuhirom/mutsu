@@ -27,7 +27,8 @@ fn comma_list_of(
     item_context: bool,
     element: fn(&str) -> PResult<'_, Expr>,
 ) -> PResult<'_, Expr> {
-    let (rest, first) = element(input)?;
+    let located = |err, start| crate::parser::expr::precedence::at_comma_list(err, input, start);
+    let (rest, first) = element(input).map_err(|err| located(err, input))?;
     let (r, _) = ws(rest)?;
     if r.starts_with(',') && !r.starts_with(",,") {
         let (r, _) = parse_char(r, ',')?;
@@ -46,7 +47,8 @@ fn comma_list_of(
         let mut sigil =
             crate::ast::left_sigil::after(crate::ast::left_sigil::LeftSigil::Unset, &items[0]);
         let start = r;
-        let (mut r, second) = crate::ast::left_sigil::inherit(r, sigil, || element(r))?;
+        let (mut r, second) = crate::ast::left_sigil::inherit(r, sigil, || element(r))
+            .map_err(|err| located(err, start))?;
         spans.push((start, r));
         sigil = crate::ast::left_sigil::after(sigil, &second);
         items.push(second);
@@ -63,7 +65,8 @@ fn comma_list_of(
                 return Ok((r2, finish_comma_list(items)));
             }
             let start = r2;
-            let (r2, next) = crate::ast::left_sigil::inherit(r2, sigil, || element(r2))?;
+            let (r2, next) = crate::ast::left_sigil::inherit(r2, sigil, || element(r2))
+                .map_err(|err| located(err, start))?;
             spans.push((start, r2));
             sigil = crate::ast::left_sigil::after(sigil, &next);
             items.push(next);

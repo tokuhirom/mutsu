@@ -14,6 +14,21 @@ my @cases =
     'my @a = 1, 2 and 3, 4; say 9'    => ['constant integer 3' => 'my @a = 1, 2 and ',
                                          'constant integer 4' => 'my @a = 1, 2 and 3, '],
     '1 and 2 for ^1'                => ['constant integer 2' => '1 and '],
+    # The last operator of a list-associative infix is pointed at (#24144).
+    '1 | 2 | 3; say 9'                => ['1 | 2 | 3' => '1 | 2 '],
+    '1 | 2 & 3; say 9'                => ['1 | 2 & 3' => '1 '],
+    '1 X 2 X 3; say 9'                => ['1 X 2 X 3' => '1 X 2 '],
+    '1 Zmax 2; say 9'                 => ['1 Zmax 2' => '1 '],
+    '1 max 2; say 9'                  => ['1 max 2' => '1 '],
+    '1 Rmax 2; say 9'                 => ['1 Rmax 2' => '1 '],
+    '1 minmax 2; say 9'               => ['1 minmax 2' => '1 '],
+    '1 (|) 2 (&) 3; say 9'            => ['1 (|) 2 (&) 3' => '1 '],
+    '1 [|] 2; say 9'                  => ['1 [|] 2' => '1 '],
+    '1 [X+] 2; say 9'                 => ['1 [X+] 2' => '1 '],
+    '1 + 2 + 3; say 9'                => ['1 + 2 + 3' => ''],
+    'my $a; $$a; say 9'               => ['$$a' => 'my $a; '],
+    'my $a; %$a; say 9'               => ['%$a' => 'my $a; '],
+    'my $a; $@$a; say 9'              => ['$@$a' => 'my $a; '],
 ;
 
 plan +@cases;

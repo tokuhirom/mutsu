@@ -48,9 +48,10 @@ impl Interpreter {
             || self.try_smart_match(value, endpoint)?)
     }
 
-    /// The sequence after a pair or a type object: two of the same one in a row
+    /// The sequence after a pair, a type object or one Bool: two of the same one in a row
     /// repeat for ever, and any other pair steps with its `.succ` (`.pred`
-    /// when it is after the endpoint), which `Pair` does not have. `None` for
+    /// when it is after the endpoint), which `Pair` does not have (`True.succ`
+    /// is `True`, so `False ... *` goes on with `True`). `None` for
     /// other seeds.
     // Cost: O(s), s = seeds, plus the user methods called.
     pub(super) fn eval_pair_sequence(
@@ -66,7 +67,8 @@ impl Interpreter {
             last.view(),
             ValueView::Pair(..) | ValueView::ValuePair(..)
         );
-        if !is_pair && !matches!(last.view(), ValueView::Package(_)) {
+        let is_bool = seeds.len() == 1 && matches!(last.view(), ValueView::Bool(_));
+        if !is_pair && !is_bool && !matches!(last.view(), ValueView::Package(_)) {
             return Ok(None);
         }
         for (i, seed) in seeds.iter().enumerate() {
@@ -81,7 +83,7 @@ impl Interpreter {
             && crate::value::identity::values_identical(&seeds[seeds.len() - 2], last);
         let step = if repeats {
             "*.self"
-        } else if is_pair {
+        } else if is_pair || is_bool {
             let after = match endpoint {
                 Some(end) => dispatched_cmp_ordering(self, last, end)? == Ordering::Greater,
                 None => false,
