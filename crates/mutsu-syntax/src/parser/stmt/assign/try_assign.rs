@@ -702,10 +702,7 @@ pub(in crate::parser) fn assign_expr_before_word_logical(input: &str) -> PResult
             && let Some(callable) = super::bracket::infix_callable(&op)
             && !matches!(&callable, Expr::CodeVar(name) if !name.contains(':'))
         {
-            let call = Expr::CallOn {
-                target: Box::new(callable),
-                args: vec![var_expr.clone(), rhs],
-            };
+            let call = crate::rakuast::function_meta::assigned_value(&callable, &var_expr, rhs);
             return Ok((rest, super::written_assignment(var_expr, call)));
         }
         let kind = crate::ast::parsed::BracketedMeta::from_spelling(&meta)

@@ -13,7 +13,7 @@
 //! newer Unicode version (#23725).
 
 use crate::builtins::unicode_gc::{GeneralCategory, general_category};
-use crate::runtime::uniprop_value_names::category_members;
+use crate::builtins::uniprop_value_names::category_members;
 use regex_syntax::hir::{Class, HirKind};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -92,7 +92,7 @@ fn resolve_ranges(prop: &str) -> Option<Rc<[(char, char)]>> {
 /// property `regex-syntax` knows.
 // Cost: O(log R) after the first call per `prop`, R = ranges in the class;
 // the first call resolves the class, O(R).
-pub(crate) fn in_property_class(prop: &str, c: char) -> Option<bool> {
+pub fn in_property_class(prop: &str, c: char) -> Option<bool> {
     CLASSES.with(|cache| {
         let mut cache = cache.borrow_mut();
         let members = match cache.get(prop) {

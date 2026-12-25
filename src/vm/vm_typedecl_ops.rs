@@ -1056,7 +1056,8 @@ impl Interpreter {
                                 .class_how_values
                                 .remove(&storage_name);
                         }
-                    })?
+                    })
+                    .map_err(|err| self.composition_error_at_compile_time(err))?
             };
             // The real declaration composes the class here, in source order. An
             // `augment` that ran earlier only saw its hoisted shell and froze the

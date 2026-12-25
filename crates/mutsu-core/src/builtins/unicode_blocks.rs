@@ -12,10 +12,10 @@
 use crate::packed_strs::PackedStrs;
 
 /// The number of blocks.
-pub(crate) const BLOCK_COUNT: usize = 353;
+pub const BLOCK_COUNT: usize = 353;
 
 /// `(first, last)` of every block, ascending; [`block_name`] names it.
-pub(crate) static BLOCK_RANGES: [(u32, u32); BLOCK_COUNT] = [
+pub static BLOCK_RANGES: [(u32, u32); BLOCK_COUNT] = [
     (0x0000, 0x007F),
     (0x0080, 0x00FF),
     (0x0100, 0x017F),
@@ -1716,13 +1716,13 @@ static VALUE_NAME_ENDS: [u16; BLOCK_COUNT] = [
 
 /// The name of block `i` (an index from [`block_index`]).
 // Cost: O(1).
-pub(crate) fn block_name(i: usize) -> &'static str {
+pub fn block_name(i: usize) -> &'static str {
     BLOCK_NAMES.get(i)
 }
 
 /// The value names of block `i`.
 // Cost: O(1) per name.
-pub(crate) fn block_value_names(i: usize) -> impl Iterator<Item = &'static str> {
+pub fn block_value_names(i: usize) -> impl Iterator<Item = &'static str> {
     let start = if i == 0 {
         0
     } else {
@@ -1734,7 +1734,7 @@ pub(crate) fn block_value_names(i: usize) -> impl Iterator<Item = &'static str> 
 /// The index into [`BLOCK_RANGES`] of the block holding `cp`, or `None`
 /// (No_Block).
 // Cost: O(log b), b = blocks (~350).
-pub(crate) fn block_index(cp: u32) -> Option<usize> {
+pub fn block_index(cp: u32) -> Option<usize> {
     BLOCK_RANGES
         .binary_search_by(|&(start, end)| {
             if cp < start {
