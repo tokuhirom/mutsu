@@ -18,6 +18,8 @@
 use super::vm_spec_exec::{SpecRun, SpecStack};
 use super::vm_spec_run::SpecStores;
 use super::*;
+use crate::value::container_lane::LaneGuard;
+use crate::value::container_lock::multi_mutator_threads_live;
 
 /// Constant `name_idx` of `body`, when it names a private `%` attribute
 /// (`%!x`): a by-name store with no local slot.
@@ -60,11 +62,7 @@ impl Interpreter {
         stores: &mut SpecStores,
         effected: &mut bool,
     ) -> Option<()> {
-        if self.io.is_thread_clone()
-            || crate::runtime::shared_store::atomic_lane_entries_exist()
-            || crate::value::container_lock::multi_mutator_threads_live()
-            || self.threads.shared_vars_active
-            || !self.topic_state.quanthash_bind_params.is_empty()
+        if self.attr_container_may_be_shared() || !self.topic_state.quanthash_bind_params.is_empty()
         {
             return None;
         }
@@ -115,7 +113,11 @@ impl Interpreter {
         let ValueView::Hash(old) = current.view() else {
             return None;
         };
-        if !plain_hash_meta(&old) {
+        let old_plain = {
+            let _guard = LaneGuard::node(crate::gc::Gc::as_ptr(&old) as usize)?;
+            plain_hash_meta(&old)
+        };
+        if !old_plain {
             return None;
         }
         let src = stack.peek(0)?;
@@ -128,6 +130,13 @@ impl Interpreter {
         if crate::gc::Gc::ptr_eq(&old, &h) {
             return None;
         }
+        // Once threads exist, a copy made under the source's stripe.
+        let h = if multi_mutator_threads_live() {
+            let _guard = LaneGuard::node(crate::gc::Gc::as_ptr(&h) as usize)?;
+            crate::gc::Gc::new((**h).clone())
+        } else {
+            h.clone()
+        };
         if !plain_hash_meta(&h) {
             return None;
         }
@@ -163,7 +172,7 @@ impl Interpreter {
             return None;
         }
         *effected = true;
-        let mut data = (**h).clone();
+        let mut data = (*h).clone();
         data.value_type = value_type;
         if has_cells {
             let bare = data.bare_values;

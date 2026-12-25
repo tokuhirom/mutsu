@@ -318,6 +318,14 @@ impl RoutineStack {
         }
     }
 
+    /// Let the top frame go on as invocation `id`, and answer the id it had:
+    /// a frame rebuilt from a parked one.
+    // Cost: O(1).
+    pub(crate) fn resume_top_as(&mut self, id: u64) -> Option<u64> {
+        let top = self.frames.last_mut()?;
+        Some(std::mem::replace(&mut top.invocation_id, id))
+    }
+
     pub(crate) fn pop(&mut self) -> Option<RoutineFrame> {
         let frame = *self.frames.last()?;
         self.pop_discard();

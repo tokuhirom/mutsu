@@ -950,6 +950,11 @@ impl Interpreter {
                 .get_sym(crate::symbol::wk::assuming_callee_marker())
                 .cloned()
             {
+                // At once, as the VM's value call does, not through the
+                // instance cascade in front of `CALL-ME`.
+                if let Some(result) = self.try_call_method_object_value(&callee, &call_args) {
+                    return result;
+                }
                 return self.try_compiled_method_or_interpret(callee, "CALL-ME", call_args);
             }
             // A CORE routine value (`&CORE::name`) runs the built-in, never a

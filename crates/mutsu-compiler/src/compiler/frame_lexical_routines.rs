@@ -371,8 +371,10 @@ impl Compiler {
         // A block's frame-lexical routine calling a sibling that keeps the
         // registry path would miss it once the block has exited (an escaped
         // `&g` calling `h`), where the sibling's own activation capture finds
-        // it: such a caller keeps the registry path too, to a fixpoint.
-        if self.in_closure_body && !self.is_routine {
+        // it: such a caller keeps the registry path too, to a fixpoint. So
+        // does a caller of a sibling whose registry entry goes when the
+        // routine returns (`note_registered_lexsubs`).
+        if (self.in_closure_body && !self.is_routine) || !self.registered_lexsubs.is_empty() {
             let declared: HashSet<Symbol> = body
                 .iter()
                 .filter_map(|s| match s {

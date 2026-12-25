@@ -106,6 +106,23 @@ impl Compiler {
         }
     }
 
+    /// [`Self::seed_enclosing_lexsubs`] for an `EVAL`'s unit `body`: a routine
+    /// the unit declares itself hides the outer one.
+    // Cost: O(n * (m + s)), n = `names`, m = the names seeded, s = the unit's
+    // top-level statements.
+    pub fn seed_eval_lexsubs(&mut self, names: impl IntoIterator<Item = Symbol>, body: &[Stmt]) {
+        let own = |name: &Symbol| {
+            crate::ast::scope_members(body).any(|stmt| match stmt {
+                Stmt::SubDecl { name: own, .. }
+                | Stmt::ProtoDecl { name: own, .. }
+                | Stmt::TokenDecl { name: own, .. }
+                | Stmt::RuleDecl { name: own, .. } => own == name,
+                _ => false,
+            })
+        };
+        self.seed_enclosing_lexsubs(names.into_iter().filter(|name| !own(name)));
+    }
+
     /// The name of a declaration a closure may read as a lexical binding: a
     /// `sub` or `multi` with a plain identifier name,
     /// not `our`-scoped, exported, or carrying a user

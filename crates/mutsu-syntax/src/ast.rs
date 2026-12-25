@@ -4170,6 +4170,7 @@ mod chains;
 pub mod implicit_args;
 mod param_default_ref;
 pub mod param_display;
+mod replayable_default;
 pub use param_default_ref::default_reads_earlier_param;
 pub mod core_named_type;
 pub mod decl_compound_assign;
@@ -4234,6 +4235,7 @@ pub use placeholders::{
     collect_placeholders, collect_placeholders_shallow, collect_unattached_placeholders,
     collect_where_assign_placeholders, implicit_placeholder_signature, placeholder_params,
 };
+pub use replayable_default::default_is_replayable;
 pub use scope_members::{scope_members, scope_members_mut};
 pub use tail::{TailSkip, is_nil_valued_tail_phaser, last_value_stmt, last_value_stmt_index};
 pub use virtual_call::first_virtual_call_in_expr;

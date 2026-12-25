@@ -27,6 +27,8 @@
 //! [`AttrStoreKind::PlainArray`]: crate::value::AttrStoreKind::PlainArray
 
 use super::*;
+use crate::value::container_lane::LaneGuard;
+use crate::value::container_lock::container_node_addr;
 use crate::value::{ArrayKind, AttrStoreKind};
 
 impl Interpreter {
@@ -94,7 +96,6 @@ impl Interpreter {
         if !name.starts_with("@!")
             || !self.mark_ctx.store_flags_clear()
             || crate::runtime::atomic_names::atomic_name_possible(name)
-            || self.threads.shared_vars_active
             || self.types.method_class_top_is_role()
         {
             return Ok(false);
@@ -147,7 +148,8 @@ impl Interpreter {
 /// slot `slot` of layout `layout_id`, when it holds a plain real `Array`
 /// with no element type and no default of its own (not a promoted cell, a
 /// tied instance, a lazy or shaped array).
-// Cost: O(1): a read lock, a layout id compare and a slot load.
+// Cost: O(1): a read lock, a layout id compare, a slot load, and the array's
+// stripe once a second mutator thread exists.
 fn plain_array_attr_slot(
     attributes: &crate::gc::Gc<crate::value::InstanceAttrs>,
     layout_id: u32,
@@ -156,17 +158,20 @@ fn plain_array_attr_slot(
     crate::symbol::Symbol,
     crate::gc::Gc<crate::value::ArrayData>,
 )> {
-    let map = attributes.as_map();
-    let layout = map.layout()?;
-    if layout.id() != layout_id
-        || map.has_undeclared()
-        || map.any_detach_on_store()
-        || layout.store_kind(slot) != AttrStoreKind::PlainArray
-    {
-        return None;
-    }
-    let key = layout.key_at(slot);
-    match map.slot(slot)?.view() {
+    let (key, held) = {
+        let map = attributes.as_map();
+        let layout = map.layout()?;
+        if layout.id() != layout_id
+            || map.has_undeclared()
+            || map.any_detach_on_store()
+            || layout.store_kind(slot) != AttrStoreKind::PlainArray
+        {
+            return None;
+        }
+        (layout.key_at(slot), map.slot(slot)?.clone())
+    };
+    let _guard = LaneGuard::node(container_node_addr(&held)?)?;
+    match held.view() {
         ValueView::Array(gc, ArrayKind::Array)
             if gc.value_type.is_none()
                 && gc.declared_type.is_none()

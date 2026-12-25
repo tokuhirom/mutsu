@@ -3,6 +3,7 @@
 //! `vm_array_reassign_lane`).
 
 use super::*;
+use crate::value::container_lock::{ContainerStructGuard, multi_mutator_threads_live};
 use crate::value::{ArrayData, ArrayKind};
 
 impl Interpreter {
@@ -19,6 +20,16 @@ impl Interpreter {
         let Some(rhs) = self.stack.last() else {
             return Ok(None);
         };
+        // The caller looks through the elements, which another thread may be
+        // restructuring under a mutable Array.
+        if multi_mutator_threads_live()
+            && let ValueView::Array(items, ArrayKind::Array) = rhs.view()
+        {
+            let private = Value::array_with_kind(private_source(&items), ArrayKind::Array);
+            let contents = crate::value::array_coerce::coerce_finite_to_array(private);
+            return Ok(Some(contents)
+                .filter(|c| matches!(c.view(), ValueView::Array(_, ArrayKind::Array))));
+        }
         match rhs.view() {
             ValueView::Array(_, ArrayKind::Array | ArrayKind::List) => {}
             // One a `$` variable holds is a single element, and a slipped
@@ -64,6 +75,18 @@ impl Interpreter {
             .map(|rhs| crate::value::array_coerce::coerce_finite_to_array(rhs.clone()));
         Ok(contents.filter(|c| matches!(c.view(), ValueView::Array(_, ArrayKind::Array))))
     }
+}
+
+/// `items`, or once a second mutator thread exists a copy of it made under its
+/// stripe: a node the caller can look through while other threads restructure
+/// the original.
+// Cost: O(1); O(n) once threads exist, n = elements.
+pub(super) fn private_source(items: &crate::gc::Gc<ArrayData>) -> crate::gc::Gc<ArrayData> {
+    if !multi_mutator_threads_live() {
+        return items.clone();
+    }
+    let _guard = ContainerStructGuard::acquire(crate::gc::Gc::as_ptr(items) as usize);
+    crate::gc::Gc::new((**items).clone())
 }
 
 /// Whether an untyped Array keeps the elements of `new` as they are: no

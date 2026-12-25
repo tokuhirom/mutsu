@@ -990,7 +990,8 @@ impl Interpreter {
             let task_claim = self.claim_routine_frame(cf, saved_stack_depth, false);
             let task_frame = !matches!(task_claim, super::vm_task_park::TaskRootClaim::No);
             let resumed = matches!(task_claim, super::vm_task_park::TaskRootClaim::Resume(_));
-            let (mut ip, is_task_root) = self.task_frame_start(task_claim, saved_stack_depth);
+            let (mut ip, is_task_root) =
+                self.task_frame_start(&cf.code, task_claim, saved_stack_depth);
             let mut result = Ok(());
             // The deferred named defaults run in the finished frame, before
             // the body (a resumed frame restored their values with its locals).
@@ -1084,8 +1085,10 @@ impl Interpreter {
                         result = Ok(());
                         break;
                     }
-                    Err(e) => {
-                        if is_task_root && Self::is_await_park(&e) {
+                    Err(mut e) => {
+                        if is_task_root
+                            && self.frame_parks(&mut e, &cf.code, &mut ip, saved_stack_depth)
+                        {
                             self.park_routine_frame(cf, ip);
                         }
                         loan_env!(self, restore_let_saves(let_mark));

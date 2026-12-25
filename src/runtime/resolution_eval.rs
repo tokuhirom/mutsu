@@ -305,8 +305,9 @@ impl Interpreter {
                         .flat_map(|scope| &scope.names)
                         .map(String::as_str),
                 );
-                compiler.seed_enclosing_lexsubs(
+                compiler.seed_eval_lexsubs(
                     self.eval_scope_names().iter().flat_map(|scope| scope.routines.iter().copied()),
+                    body,
                 );
                 // The routines around the `EVAL` call are around the unit too:
                 // their bindings shadow a same-named class/package `my`, in the
