@@ -66,7 +66,8 @@ fn finish_call_arg_group(args: Vec<Expr>) -> Vec<Expr> {
     crate::parser::primary::lift_list_infix_in_arg_list(args)
 }
 
-/// An argument that compound-assigns to a sigilless term (`is(foo -= 1, 255, ...)`).
+/// An argument that compound-assigns to a sigilless term (`is(foo -= 1, 255, ...)`)
+/// or binds one.
 /// `try_parse_assign_expr` only knows sigiled targets, and the full expression
 /// grammar gives a compound assignment a list RHS (`foo -= (1, 255, ...)`), so
 /// parse it the way a listop argument is parsed: item assignment, comma-blind
@@ -80,6 +81,17 @@ pub(in crate::parser) fn sigilless_item_assign_arg(input: &str) -> Option<(&str,
         || !crate::parser::stmt::simple::is_user_declared_value_term(&input[..word_len])
     {
         return None;
+    }
+    // `f(term := 5)`: a bind, which the scope walk refuses (#24375).
+    let word = &input[..word_len];
+    if let Some(value) = input[word_len..].trim_start().strip_prefix(":=") {
+        let (rest, value) = crate::parser::expr::call_arg_expr(value.trim_start()).ok()?;
+        let bind = Expr::AssignExpr {
+            name: crate::term_names::bareword_target_key(word),
+            expr: Box::new(value),
+            is_bind: true,
+        };
+        return Some((rest, bind));
     }
     let (rest, expr) = crate::parser::expr::call_arg_expr(input).ok()?;
     // Only a compound assignment: a plain `=` to a sigilless name is *list*
