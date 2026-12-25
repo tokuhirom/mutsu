@@ -59,7 +59,7 @@ pub use stmt::decl::leading_version_pragma_end;
 pub use stmt::simple::begin_scope_multis::ScopeFamily;
 pub use stmt::simple::superseded_declarator;
 pub use stmt::simple::{
-    CanonicalScans, ExportedVar, canonical_export_scans, scanned_exported_types,
+    CanonicalScans, ExportedVar, TEST_EXPORTS, canonical_export_scans, scanned_exported_types,
     scanned_exported_vars, scanned_exported_vars_complete, scanned_hook_reexport_type_keys,
     scanned_hook_type_keys,
 };
