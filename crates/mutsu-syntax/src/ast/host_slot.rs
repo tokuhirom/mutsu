@@ -107,6 +107,14 @@ impl HostCell {
         self.0.get().is_some()
     }
 
+    /// Whether `other` is this cell: one of the two nodes is a clone of the
+    /// other.
+    // Cost: O(1).
+    #[inline]
+    pub fn same_cell(&self, other: &HostCell) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+
     /// The erased contents, for the codec.
     fn any(&self) -> Option<&HostAny> {
         self.0.get().map(|v| &**v)

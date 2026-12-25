@@ -166,6 +166,9 @@ impl Interpreter {
     /// finds. No match leaves `Nil`, which is immutable (`X::Assignment::RO`).
     // Cost: O(n) to find the element, n = elements, plus the matcher's calls.
     pub(crate) fn lvalue_first(&mut self, call: &LvalueCall<'_>) -> Answer {
+        if call.args.iter().any(|arg| matches!(arg.view(), ValueView::Pair(..))) {
+            return self.lvalue_first_with_adverbs(call);
+        }
         if is_lazy_tailed_array(call.target) {
             return Some(self.lvalue_first_lazy(call));
         }
@@ -183,6 +186,42 @@ impl Interpreter {
             self.write_array_slot_lvalue(call.target_var, call.target, kind, idx, call.value.clone());
             Ok(call.value.clone())
         })())
+    }
+
+    /// `@a.first(matcher, :end) = $v`: the call answers a container only
+    /// without an adverb that changes the answer. A `:k`/`:kv`/`:p` answer and
+    /// what `:end` matched are values, which refuse the store (#24002).
+    // Cost: as `.first` with those arguments.
+    fn lvalue_first_with_adverbs(&mut self, call: &LvalueCall<'_>) -> Answer {
+        if !matches!(call.target.view(), ValueView::Array(..)) {
+            return None;
+        }
+        let from_end = call.args.iter().any(|arg| {
+            matches!(arg.view(), ValueView::Pair(key, value) if key == "end" && value.truthy())
+        });
+        let answer = match self.call_method_with_values(
+            call.target.clone(),
+            "first",
+            call.args.to_vec(),
+        ) {
+            Ok(answer) => answer,
+            Err(err) => return Some(Err(err)),
+        };
+        if let Some(stored) = self.assign_lvalue_container(&answer, call.value.clone()) {
+            return Some(stored);
+        }
+        if from_end && matches!(answer.view(), ValueView::Array(..) | ValueView::Hash(..)) {
+            return self
+                .store_into_aggregate_lvalue(&answer, call.value.clone())
+                .transpose();
+        }
+        // What `:end` matched is a readonly copy, not a bare value.
+        if from_end && !answer.is_nil() && !matches!(answer.view(), ValueView::Pair(..)) {
+            return Some(Err(RuntimeError::new(
+                "Cannot assign to a readonly variable or a value",
+            )));
+        }
+        Some(Err(self.assignment_ro_error_for(answer)))
     }
 
     /// `@a.head = $v`: the first element.

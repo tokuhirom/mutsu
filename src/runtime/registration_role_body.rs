@@ -393,9 +393,53 @@ impl Interpreter {
         let saved_package = self.current_package().to_string();
         self.set_current_package(role_name.to_string());
         let shadowed = self.bind_role_body_static_aggregates(role_name, deferred_body_ops);
+        // A `my method`'s routine also binds `&name`, which is the role body's
+        // and no other scope's: its methods find the routine in the role's
+        // package.
+        let method_forms: Vec<(String, Option<Value>)> = deferred_body_ops
+            .iter()
+            .filter_map(|op| match &op.raw {
+                Stmt::SubDecl {
+                    name,
+                    custom_traits,
+                    ..
+                } if custom_traits
+                    .iter()
+                    .any(|(t, _)| crate::compiler::is_method_sub_form_mark(t)) =>
+                {
+                    let amp = format!("&{name}");
+                    let prior = self.env.get(&amp).cloned();
+                    Some((amp, prior))
+                }
+                _ => None,
+            })
+            .collect();
         let result = self.register_role_body_subs_in_package(role_name, deferred_body_ops, hoisted);
+        for (name, prior) in method_forms {
+            crate::runtime::registration_class_compose_body::restore_env_entry(
+                &mut self.env,
+                &name,
+                prior,
+            );
+        }
         self.restore_role_body_static_aggregates(shadowed);
         self.set_current_package(saved_package);
+        // The role's methods find these in the role's package
+        // (`method_body_package`).
+        let names: Vec<String> = deferred_body_ops
+            .iter()
+            .filter_map(|op| match &op.raw {
+                Stmt::SubDecl { name, multi: false, .. } => Some(crate::qualified::qualified_text(role_name, name.as_str()).to_string()),
+                _ => None,
+            })
+            .collect();
+        if !names.is_empty() {
+            let mut registry = self.types.registry_mut();
+            let subs = registry.class_subs.entry(role_name.to_string()).or_default();
+            for name in names {
+                subs.insert(name, Value::TRUE);
+            }
+        }
         result
     }
 

@@ -129,6 +129,10 @@ pub(crate) struct TopicState {
     /// Scoped with `topic_source_var`, so a call the callback makes starts
     /// without it.
     pub(crate) copied_pair_body: usize,
+    /// The element a `.map` block bound to `$_` by value, for a body that
+    /// captures the topic's container (`Interpreter::capture_topic_element`).
+    /// Scoped with `topic_source_var`.
+    pub(crate) topic_element: Option<crate::value::TopicElement>,
     /// Active given/with bodies. Rebinding metadata below belongs only to
     /// these scopes, not an unrelated block's use of `$_`.
     pub(crate) given_topic_depth: u32,

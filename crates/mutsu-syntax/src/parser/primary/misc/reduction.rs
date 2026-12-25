@@ -357,6 +357,42 @@ fn irreducible_infix(op: &str) -> Option<&'static str> {
     }
 }
 
+/// The operator in the brackets of a reduction, and the routine under its
+/// metaoperators where that is a term and not a name: `[[&($f)]]`, `[\R[&($f)]]`.
+/// Such an operator is spelled up to the `&` that the routine's name follows.
+// Cost: O(n), n = length of `inner`.
+fn reduction_operator(inner: &str) -> (String, Option<Expr>) {
+    let trimmed = inner.trim();
+    let (scan, infix) = match trimmed.strip_prefix('\\') {
+        Some(infix) => ("\\", infix),
+        None => ("", trimmed),
+    };
+    if let Some(op) = crate::parser::expr::precedence_meta_ops::parse_infix_term_op(infix)
+        && op.len == infix.len()
+        && !op.assigns
+        && !matches!(op.callable, Expr::CodeVar(_))
+    {
+        return (format!("{scan}{}&", op.metas), Some(op.callable));
+    }
+    (reduction_op_spelling(inner), None)
+}
+
+/// The reduction of `expr` with the operator [`reduction_operator`] read.
+// Cost: O(1).
+fn reduction_node(op: String, routine: Option<Expr>, expr: Expr) -> Expr {
+    let (op, expr) = match routine {
+        Some(routine) => {
+            let (name, expr) = crate::rakuast::function_meta::named_routine(routine, expr);
+            (op + &name, expr)
+        }
+        None => (op, expr),
+    };
+    Expr::Reduction {
+        op,
+        expr: Box::new(expr),
+    }
+}
+
 /// Parse a reduction operator: `[+]`, `[*]`, `[~]`, `[min]`, `[[+]]`, `[R[+]]`, etc.
 pub fn reduction_op(input: &str) -> PResult<'_, Expr> {
     if !input.starts_with('[') {
@@ -369,7 +405,7 @@ pub fn reduction_op(input: &str) -> PResult<'_, Expr> {
     if inner.is_empty() {
         return Err(PError::expected("operator in reduction"));
     }
-    let op = reduction_op_spelling(inner);
+    let (op, routine) = reduction_operator(inner);
     // A `&callable` reduction operator requires the double-bracket form
     // `[[&foo]]` (the inner `[&foo]` is itself the bracketed infix). A single
     // `[&foo]` is an array literal containing the sub, NOT a reduction — in
@@ -396,7 +432,7 @@ pub fn reduction_op(input: &str) -> PResult<'_, Expr> {
         )));
     }
     // Only accept known operators (after flattening) to avoid confusion with array literals.
-    if !is_valid_reduction_op(&op) {
+    if routine.is_none() && !is_valid_reduction_op(&op) {
         return Err(PError::expected("known reduction operator"));
     }
     // Non-associative "structural" infix operators cannot be used in reduction form.
@@ -445,10 +481,7 @@ pub fn reduction_op(input: &str) -> PResult<'_, Expr> {
             } else {
                 r_term
             },
-            Expr::Reduction {
-                op,
-                expr: Box::new(Expr::ArrayLiteral(vec![])),
-            },
+            reduction_node(op, routine, Expr::ArrayLiteral(vec![])),
         ));
     }
     // Call-style: [op](args) — use parse_call_arg_list to handle semicolons
@@ -463,13 +496,7 @@ pub fn reduction_op(input: &str) -> PResult<'_, Expr> {
         } else {
             Expr::ArrayLiteral(args)
         };
-        return Ok((
-            r,
-            Expr::Reduction {
-                op,
-                expr: Box::new(expr),
-            },
-        ));
+        return Ok((r, reduction_node(op, routine, expr)));
     }
     // Listop-style reduction (`[+] @a`) requires whitespace between `]`
     // and the operand for symbolic operators. `[+]@a` would be two terms
@@ -528,13 +555,7 @@ pub fn reduction_op(input: &str) -> PResult<'_, Expr> {
     } else {
         Expr::ArrayLiteral(items)
     };
-    Ok((
-        rest,
-        Expr::Reduction {
-            op,
-            expr: Box::new(expr),
-        },
-    ))
+    Ok((rest, reduction_node(op, routine, expr)))
 }
 
 /// One argument of a listop reduction (`[+] 1, 2`), which ends before the loose
@@ -623,8 +644,8 @@ pub fn reduction_call_style_expr(input: &str) -> PResult<'_, Expr> {
     if inner.is_empty() {
         return Err(PError::expected("operator in reduction"));
     }
-    let op = reduction_op_spelling(inner);
-    if !is_valid_reduction_op(&op) {
+    let (op, routine) = reduction_operator(inner);
+    if routine.is_none() && !is_valid_reduction_op(&op) {
         return Err(PError::expected("known reduction operator"));
     }
     let r = &input[end + 1..];
@@ -656,11 +677,5 @@ pub fn reduction_call_style_expr(input: &str) -> PResult<'_, Expr> {
     } else {
         Expr::ArrayLiteral(args)
     };
-    Ok((
-        rest_after_operand,
-        Expr::Reduction {
-            op,
-            expr: Box::new(inner_expr),
-        },
-    ))
+    Ok((rest_after_operand, reduction_node(op, routine, inner_expr)))
 }
