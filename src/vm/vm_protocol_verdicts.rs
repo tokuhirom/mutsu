@@ -198,6 +198,12 @@ pub(crate) fn nil_dispatch_absorbs(method: &str, args: &[Value]) -> bool {
         // Nil instead of zero times over an empty Seq.
         "grep" | "map" | "first" | "sort" | "reverse" | "list" | "List" | "Slip" | "flat"
         | "Seq" | "cache" | "head" | "tail" | "elems" => false,
+        "eager" | "unique" | "repeated" | "squish" | "end" | "any" | "all" | "one" | "none"
+        | "fmt" | "Array" | "combinations" | "permutations" | "pairup" | "skip"
+            if args.is_empty() =>
+        {
+            false
+        }
         // `.hash` is `Any`'s Associative coercion: `Nil.hash` is
         // the empty Hash `{}` (raku: `Nil.hash.WHAT` is `(Hash)`),
         // not an absorbed Nil.

@@ -371,6 +371,28 @@ impl Interpreter {
                 self.numify_type_object(&name, method, Value::int(0))
             }
         } else if matches!(method, "Numeric" | "Int" | "Real")
+            && let ValueView::Slip(items) = target.view()
+        {
+            Ok(Value::int(items.len() as i64))
+        } else if matches!(method, "Numeric" | "Int" | "Real")
+            && let ValueView::Instance { attributes, .. } = target.view()
+            && let Some(storage) = {
+                let map = attributes.as_map();
+                map.get(crate::symbol::wk::array_storage())
+                    .or_else(|| map.get(crate::symbol::wk::hash_storage()))
+                    .cloned()
+            }
+        {
+            // An object of a class derived from `Array` or `Hash` is its count.
+            self.call_method_with_values(storage, "elems", Vec::new())
+        } else if matches!(method, "Int" | "Real")
+            && matches!(target.view(), ValueView::Instance { .. })
+            && self.type_matches_value("Cool", target)
+        {
+            // `Cool.Real` is `self.Numeric.Real`.
+            let number = self.call_method_with_values(target.clone(), "Numeric", Vec::new())?;
+            self.call_method_with_values(number, method, Vec::new())
+        } else if matches!(method, "Numeric" | "Int" | "Real")
             && matches!(
                 target.view(),
                 ValueView::Instance { .. }

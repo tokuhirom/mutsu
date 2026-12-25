@@ -608,7 +608,8 @@ impl LazyList {
     /// Whether this list is a `.cache`-returned view whose sink is a no-op
     /// (see the `cached_no_sink` field doc on `LazyList`).
     pub fn is_cached_no_sink(&self) -> bool {
-        self.cached_no_sink
+        // Neither does a `List` over an endless sequence (`(1..*).list`).
+        self.cached_no_sink || (self.list_context && self.sequence_spec.is_some())
     }
 
     /// Return a clone tagged as a `.cache`-returned view (no-op on sink).

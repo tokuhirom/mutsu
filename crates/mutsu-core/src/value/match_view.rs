@@ -70,6 +70,7 @@ pub fn is_capture_list_method(method: &str) -> bool {
     matches!(
         method,
         "Array"
+            | "are"
             | "List"
             | "Slip"
             | "Seq"

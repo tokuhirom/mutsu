@@ -54,7 +54,8 @@ impl Interpreter {
                         | ValueView::Sub(_)
                         | ValueView::WeakSub(_)
                         | ValueView::Routine { .. }
-                ) {
+                ) || Interpreter::quanthash_needs_element_dispatch(value)
+                {
                     return true;
                 }
                 let id = match value.view() {
