@@ -552,6 +552,12 @@ impl crate::runtime::thread_sharing::ThreadSharing {
     /// would be reified, a Channel received from), when all are resolved, or
     /// while the task holds a `Lock`: the lock is the thread's, and a parked
     /// task may resume on another one.
+    ///
+    /// A promise of a user scheduler blocks too. The task that scheduler was
+    /// cued with has to wait until the awaiter blocks again (ADR-0105 D3). A
+    /// blocking awaiter subscribes to its next promise before it gives that turn
+    /// back; a parking one unwinds its frames first, and the scheduler could
+    /// resolve the promise meanwhile.
     // Cost: O(a), a = the arguments and the items of list arguments.
     fn await_park_target(&self, args: &[Value]) -> Option<crate::value::SharedPromise> {
         if self.in_critical_section() {
@@ -562,10 +568,13 @@ impl crate::runtime::thread_sharing::ThreadSharing {
             let v = v.unwrap_varref().deref_container();
             match v.view() {
                 ValueView::Promise(shared) => {
-                    if target.is_none() && !shared.is_resolved() {
+                    if shared.is_resolved() {
+                        return true;
+                    }
+                    if target.is_none() {
                         target = Some(shared.clone());
                     }
-                    true
+                    shared.scheduler().is_none()
                 }
                 _ => false,
             }

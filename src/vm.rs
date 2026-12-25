@@ -893,6 +893,7 @@ mod vm_spec_exec_nested;
 mod vm_spec_exec_new;
 mod vm_spec_exec_typed;
 mod vm_spec_free;
+mod vm_spec_hyper;
 mod vm_spec_leaf_call;
 #[cfg(feature = "jit")]
 mod vm_spec_leaf_closure;
@@ -912,6 +913,7 @@ mod vm_spec_native_str;
 #[cfg(feature = "jit")]
 mod vm_spec_native_words;
 mod vm_spec_ops;
+mod vm_spec_reduce;
 mod vm_spec_run;
 mod vm_spec_stack;
 mod vm_spec_str_cmp;

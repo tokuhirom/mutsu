@@ -3893,14 +3893,6 @@ impl Interpreter {
                 self.exec_container_eq_deconted_op(code, *name_idx);
                 *ip += 1;
             }
-            // Cost: O(1) (one env probe and one element read per side).
-            OpCode::ContainerEqIndexed {
-                left_name_idx,
-                right_name_idx,
-            } => {
-                self.exec_container_eq_indexed_op(code, *left_name_idx, *right_name_idx);
-                *ip += 1;
-            }
             _ => unreachable!("opcode routed to the wrong exec_ops group"),
         }
         Ok(())
@@ -5773,6 +5765,7 @@ impl Interpreter {
             OpCode::TagElementSource {
                 container_idx,
                 positional,
+                observed,
             } => {
                 let container =
                     crate::vm::vm_value_helpers::const_str(code, *container_idx).to_string();
@@ -5790,7 +5783,7 @@ impl Interpreter {
                 // Read the element value `container[index]` and push it as the
                 // topic, reusing the standard index op so all container shapes
                 // (Array/Hash/ContainerRef/typed) are handled uniformly.
-                if self.push_vivifying_element_topic(&[(index.clone(), positional)])? {
+                if self.push_vivifying_element_topic(&[(index.clone(), positional)], *observed)? {
                     self.topic_state.element_source = Some((container, vec![(index, positional)]));
                     *ip += 1;
                     return Ok(());
@@ -5812,6 +5805,7 @@ impl Interpreter {
             OpCode::TagElementSourcePath {
                 container_idx,
                 positionals,
+                observed,
             } => {
                 let container =
                     crate::vm::vm_value_helpers::const_str(code, *container_idx).to_string();
@@ -5831,7 +5825,7 @@ impl Interpreter {
                     .cloned()
                     .zip(positionals.iter().copied())
                     .collect();
-                if self.push_vivifying_element_topic(&path)? {
+                if self.push_vivifying_element_topic(&path, *observed)? {
                     self.topic_state.element_source = Some((container, path));
                     *ip += 1;
                     return Ok(());
