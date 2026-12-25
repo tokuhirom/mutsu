@@ -177,6 +177,8 @@ impl Encode for CompiledCode {
             has_once,
             // A run-time copy for a slot frame; never encoded.
             slot_frame_body: _,
+            // Computed on first use.
+            frame_needs_memo: _,
             uses_callframe,
             uses_capture,
             uses_samewith,
@@ -594,6 +596,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             has_calls: Decode::decode(decoder)?,
             has_once: Decode::decode(decoder)?,
             slot_frame_body: false,
+            frame_needs_memo: Default::default(),
             uses_callframe: Decode::decode(decoder)?,
             uses_capture: Decode::decode(decoder)?,
             uses_samewith: Decode::decode(decoder)?,

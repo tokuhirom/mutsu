@@ -60,7 +60,6 @@ impl Interpreter {
                     "AT-KEY" | "EXISTS-KEY" | "DELETE-KEY" | "ASSIGN-KEY" | "BIND-KEY"
                 ))
             || crate::runtime::find_method_intercept::any_user_find_method()
-            || self.types.registry().method_name_ever_wrapped(method)
         {
             return None;
         }
@@ -72,6 +71,9 @@ impl Interpreter {
             ValueView::Package(name) => (name, true),
             _ => return None,
         };
+        if self.types.method_wrapped_on(class_name, method_sym) {
+            return None;
+        }
         // A call asked for a container (the right side of `:=`) keys apart
         // exactly as at the late gate (`plain_method_lane_key`), so a hit
         // replays the outcome recorded for such a call; the request is

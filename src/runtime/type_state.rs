@@ -359,6 +359,8 @@ pub(crate) struct TypeState {
     /// clauses included); one mixin resolves it once (#18003). `None` outside
     /// a mixin.
     pub(crate) role_mixin_resolutions: Option<RoleMixinResolutions>,
+    /// Which methods a `.wrap` reaches, by receiver class and name.
+    pub(crate) method_wrap_memo: std::cell::RefCell<super::method_wrap_reach::MethodWrapMemo>,
 }
 
 impl TypeState {
@@ -369,6 +371,7 @@ impl TypeState {
             core_scalar_name_subset: false,
             trait_capture: Default::default(),
             role_mixin_resolutions: None,
+            method_wrap_memo: Default::default(),
             method_class_stack: Vec::new(),
             constructing_class: None,
             last_registered_class_key: None,
@@ -449,6 +452,7 @@ impl TypeState {
             core_scalar_name_subset: self.core_scalar_name_subset,
             trait_capture: Default::default(),
             role_mixin_resolutions: None,
+            method_wrap_memo: Default::default(),
             open_role_group: None,
             method_class_stack: Vec::new(),
             constructing_class: None,

@@ -252,6 +252,14 @@ impl ArrayData {
     /// so every gap it grew claimed to exist.
     // Cost: O(1) amortized; O(i - e) when growing, i = index, e = elements.
     pub fn store_element(&mut self, i: usize, value: Value) {
+        drop(self.replace_element(i, value));
+    }
+
+    /// [`Self::store_element`], handing back the value the store displaced
+    /// (or the filler of a slot it grew), so that a caller under a container
+    /// guard drops it after the guard.
+    // Cost: as `store_element`.
+    pub fn replace_element(&mut self, i: usize, value: Value) -> Value {
         let len = self.len();
         // Record the write BEFORE growing, or the new gaps would be
         // materialized as present.
@@ -260,6 +268,6 @@ impl ArrayData {
             let fill = self.gap_fill(Value::package(crate::symbol::wk::any()));
             self.resize(i + 1, fill);
         }
-        self.live_mut()[i] = value;
+        std::mem::replace(&mut self.live_mut()[i], value)
     }
 }

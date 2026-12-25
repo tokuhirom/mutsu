@@ -211,6 +211,7 @@ impl Interpreter {
             | OpCode::StrShiftRight
             | OpCode::XorXor => self.exec_ops_group_06(code, ip, compiled_fns),
             OpCode::CoerceToList
+            | OpCode::DecontBelow(..)
             | OpCode::Dup
             | OpCode::ListAssignRhs
             | OpCode::ListToSeq
@@ -223,6 +224,7 @@ impl Interpreter {
             | OpCode::SeqToList
             | OpCode::SinkPopAssign
             | OpCode::StartPrefix
+            | OpCode::TakeMatchVar
             | OpCode::ThrowIfFailure
             | OpCode::WarnSuppressPop
             | OpCode::WarnSuppressPush => self.exec_ops_group_07(code, ip, compiled_fns),

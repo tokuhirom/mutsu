@@ -244,7 +244,7 @@ impl Interpreter {
                     }
                 }
             }
-            self.check_role_set_stubs(target, set, class_name, method, &stubs, !concrete.is_empty())?;
+            self.check_role_set_stubs(target, set, class_name, method, &stubs, &concrete)?;
         }
         Ok(())
     }
@@ -258,8 +258,19 @@ impl Interpreter {
         class_name: &str,
         method: &str,
         stubs: &[&SuppliedMethod<'_>],
-        implemented: bool,
+        concrete: &[&SuppliedMethod<'_>],
     ) -> Result<(), RuntimeError> {
+        for stub in stubs {
+            if let Some(def) = stub.def
+                && def.is_multi
+                && !concrete.iter().any(|c| {
+                    c.def
+                        .is_none_or(|have| have.is_multi && method_signatures_match(def, have))
+                })
+            {
+                return Err(unimplemented_multi_error(method, class_name, def));
+            }
+        }
         let mut requiring: Vec<&str> = Vec::new();
         for stub in stubs {
             let name = set[stub.member].name.as_str();
@@ -275,7 +286,7 @@ impl Interpreter {
             })
         };
         if requiring.is_empty()
-            || implemented
+            || !concrete.is_empty()
             || has_accessor()
             || self.runtime_value_has_concrete_method(target, method)
         {
@@ -464,6 +475,23 @@ pub(in crate::runtime) fn unresolved_multi_error(
             "Multi method '{method}' with signature :{}' must be resolved by class {class_name} because it exists in multiple roles ({})",
             format_method_def_signature(def, &class_name),
             roles.join(", ")
+        ),
+    )
+}
+
+/// A role's `multi method m(Int $x) { ... }` that nothing implements.
+// Cost: O(p), p = parameters of `def`.
+pub(in crate::runtime) fn unimplemented_multi_error(
+    method: &str,
+    class_name: &str,
+    def: &MethodDef,
+) -> RuntimeError {
+    let class_name = crate::value::user_facing_type_name(class_name);
+    RuntimeError::typed_msg(
+        "X::Role::Unimplemented::Multi",
+        format!(
+            "Multi method '{method}' with signature :{} must be implemented by {class_name} because it is required by a role",
+            format_method_def_signature(def, &class_name)
         ),
     )
 }
