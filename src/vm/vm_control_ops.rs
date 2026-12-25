@@ -664,7 +664,7 @@ impl Interpreter {
                     compiled_fns,
                 ) {
                     Ok(super::vm_loop_kernel::LoopOutcome::Declined) => {}
-                    Ok(super::vm_loop_kernel::LoopOutcome::Done) => break 'while_loop,
+                    Ok(super::vm_loop_kernel::LoopOutcome::Done(_)) => break 'while_loop,
                     Ok(super::vm_loop_kernel::LoopOutcome::Bailed(_, wait)) => {
                         kernel_at = iterations.checked_add(1 + wait);
                     }

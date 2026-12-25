@@ -252,7 +252,7 @@ impl Interpreter {
                             kernel_try_at = i.checked_add(256);
                         }
                     }
-                    Ok(super::vm_loop_kernel::LoopOutcome::Done) => break 'for_loop,
+                    Ok(super::vm_loop_kernel::LoopOutcome::Done(_)) => break 'for_loop,
                     Ok(super::vm_loop_kernel::LoopOutcome::Bailed(at, wait)) => {
                         kernel_try_at = at.checked_add(1 + i64::from(wait));
                         i = at;
