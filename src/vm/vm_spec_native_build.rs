@@ -56,6 +56,7 @@ fn emits_inline(op: &SOp, spec: &SpecBody, body: &CompiledCode) -> bool {
         | SOp::Bool(_)
         | SOp::Dup
         | SOp::Pop
+        | SOp::Nip
         | SOp::Decont
         | SOp::Not
         | SOp::NumCmp(_)
@@ -183,6 +184,11 @@ fn emit_op(
         SOp::Pop => {
             let x = held.pop()?;
             e.drop_word(b, x);
+        }
+        SOp::Nip => {
+            let (v, below) = (held.pop()?, held.pop()?);
+            e.drop_word(b, below);
+            held.push(v);
         }
         SOp::Sink => {
             Emit::free(b, held.pop()?, slow);

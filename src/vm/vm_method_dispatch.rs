@@ -253,11 +253,6 @@ impl Interpreter {
             self.set_env(frame);
         }
 
-        // Clear var_bindings so attribute aliases from outer interpreter-level
-        // method calls don't leak into compiled method locals (e.g. `x → !x`
-        // from forward_resolved_delegation shadowing a local parameter `x`).
-        let saved_var_bindings = self.lexicals.take_var_bindings();
-
         // The owner's role-ness is asked here once per call and handed to the
         // frame, so the body's attribute accesses never ask it again.
         let owner_is_role = self.types.is_role(owner_class);
@@ -419,7 +414,6 @@ impl Interpreter {
                             base = coerced;
                         }
                         if !self.type_matches_value(expected, &base) {
-                            self.lexicals.restore_var_bindings(saved_var_bindings);
                             if cc.uses_dispatcher {
                                 self.dispatch.pop_method_samewith_context();
                             }
@@ -669,7 +663,6 @@ impl Interpreter {
             Ok(bindings) => bindings,
             Err(e) => {
                 self.pop_routine();
-                self.lexicals.restore_var_bindings(saved_var_bindings);
                 if cc.uses_dispatcher {
                     self.dispatch.pop_method_samewith_context();
                 }
@@ -946,13 +939,6 @@ impl Interpreter {
         // every write and every `:=` bind reaches it when it runs (ADR-18356),
         // so the exit has nothing to reconcile.
         if can_skip_merge {
-            let method_var_bindings = self.lexicals.take_var_bindings();
-            let mut restored_bindings = saved_var_bindings;
-            for (k, v) in method_var_bindings {
-                restored_bindings.insert(k, v);
-            }
-            self.lexicals.restore_var_bindings(restored_bindings);
-
             self.pop_routine();
             if cc.uses_dispatcher {
                 self.dispatch.pop_method_samewith_context();
@@ -1157,13 +1143,6 @@ impl Interpreter {
                     .pending_rw_writeback_sources
                     .extend(rw_writeback.iter().map(|(source, _)| source.clone()));
             }
-
-            let method_var_bindings = self.lexicals.take_var_bindings();
-            let mut restored_bindings = saved_var_bindings;
-            for (k, v) in method_var_bindings {
-                restored_bindings.insert(k, v);
-            }
-            self.lexicals.restore_var_bindings(restored_bindings);
 
             self.pop_routine();
             if cc.uses_dispatcher {
@@ -1633,7 +1612,6 @@ impl Interpreter {
         } else {
             no_role_binding_names()
         };
-        let saved_var_bindings = self.lexicals.take_var_bindings();
         self.types
             .push_method_class_sym(owner_sym, Some(owner_is_role));
         // See the matching comment in `call_compiled_method`.
@@ -1680,7 +1658,6 @@ impl Interpreter {
         // the binding error is returned.
         macro_rules! unwind_fast_bind {
             () => {{
-                self.lexicals.restore_var_bindings(saved_var_bindings);
                 if cc.uses_dispatcher {
                     self.dispatch.pop_method_samewith_context();
                 }
@@ -2587,12 +2564,6 @@ impl Interpreter {
                 self.sync_env_from_locals(cc);
                 self.clone_env()
             });
-        let method_var_bindings = self.lexicals.take_var_bindings();
-        let mut restored_bindings = saved_var_bindings;
-        for (k, v) in method_var_bindings {
-            restored_bindings.insert(k, v);
-        }
-        self.lexicals.restore_var_bindings(restored_bindings);
 
         self.pop_routine();
         if cc.uses_dispatcher {

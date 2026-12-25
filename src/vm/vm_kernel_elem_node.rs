@@ -9,12 +9,13 @@ use crate::value::container_lock::{container_node_addr, multi_mutator_threads_li
 use crate::value::{ArrayData, ContainerCell};
 
 /// Whether the lane serves an array node: an ordinary `Array` with no native
-/// backing, element type, `is default` or shape.
+/// backing, element type, composed role, `is default` or shape.
 // Cost: O(1).
 #[inline(always)]
 pub(super) fn array_node_served(items: &ArrayData) -> bool {
     !(items.has_native_backing()
         || items.has_type_meta()
+        || items.composition.is_composed()
         || items.default.is_some()
         || items.shape.is_some())
 }

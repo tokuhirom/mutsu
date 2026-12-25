@@ -426,41 +426,32 @@ impl Interpreter {
         Some(installed)
     }
 
-    /// If `name` is an operator (`infix:<…>`/`prefix:<…>`/`postfix:<…>`) that was
-    /// bound as a synonym of another operator via `constant &name := &other`, the
-    /// lexical env holds `&name` as a `Routine` carrying the *target* operator's
-    /// name. Return that canonical target so multi candidates declared on the
-    /// synonym extend the shared routine. Returns `None` for ordinary operators.
-    fn operator_alias_target(&self, name: &str) -> Option<String> {
+    /// The routine that `constant &name := &other` made `name` a synonym of:
+    /// the lexical env then holds `&name` as a routine carrying the *target*'s
+    /// name, and a `multi` declared on the synonym extends the shared routine.
+    /// A word names a synonym only for a `multi` of the constant's own scope:
+    /// one in a scope inside it (`in_nested_scope`) shadows `&name` instead.
+    // Cost: O(l), l = length of the names.
+    fn routine_alias_target(&self, name: &str, in_nested_scope: bool) -> Option<String> {
         let is_operator = |n: &str| {
             (n.starts_with("infix:<") || n.starts_with("prefix:<") || n.starts_with("postfix:<"))
                 && n.ends_with('>')
         };
-        if !is_operator(name) {
+        let operator = is_operator(name);
+        if !operator && in_nested_scope {
             return None;
         }
-        match self.env.get(&format!("&{name}")).map(Value::view) {
-            Some(ValueView::Routine { name: target, .. }) => {
-                let target = target.resolve();
-                if target != name && is_operator(&target) {
-                    Some(target.to_string())
-                } else {
-                    None
-                }
-            }
-            Some(ValueView::Sub(data)) => {
-                data.env
-                    .get("__mutsu_multi_dispatch_name")
-                    .and_then(|value| match value.view() {
-                        ValueView::Str(target) => {
-                            let target = target.to_string();
-                            (target != name && is_operator(&target)).then_some(target)
-                        }
-                        _ => None,
-                    })
-            }
-            _ => None,
-        }
+        let target = match self.env.get(&format!("&{name}"))?.view() {
+            // A `multi` on a synonym of a core routine that is no operator is
+            // still refused: a call by that name runs the built-in.
+            ValueView::Routine { name: target, .. } if operator => target.resolve().to_string(),
+            ValueView::Sub(data) => match data.env.get("__mutsu_multi_dispatch_name")?.view() {
+                ValueView::Str(target) => target.to_string(),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        (target != name && is_operator(&target) == operator).then_some(target)
     }
 
 
@@ -1056,13 +1047,12 @@ impl Interpreter {
                 .bare_name_packages()
                 .iter()
                 .any(|pkg| self.module.imported_routine_alias(pkg, name));
-        // `constant &infix:<alias> := &infix:<target>` installs a routine
-        // value in the lexical environment, but Rakudo permits later `multi`
+        // `constant &alias := &target` installs a routine value in the lexical environment, but Rakudo permits later `multi`
         // candidates on that alias and makes them visible through both names.
         // The candidate registration below merges the two registry families;
         // do not mistake the constant's routine value for a conflicting
         // ordinary sub declaration.
-        let operator_alias = multi && self.operator_alias_target(name).is_some();
+        let routine_alias = multi && self.routine_alias_target(name, in_nested_scope).is_some();
         // Idempotent re-registration fast path. A `RegisterSub` re-executes every
         // time its enclosing frame runs (e.g. a `my sub` inside a hot routine),
         // but the declaration it installs is constant. When a structurally
@@ -1664,7 +1654,7 @@ impl Interpreter {
                 && !imported_routine_alias
                 && !is_our_scoped
                 && !is_method_value_decl
-                && !operator_alias
+                && !routine_alias
                 // A `my &x` placeholder is a Callable type object, not the sub's
                 // own earlier install: `my &x; sub x {}` is a redeclaration even
                 // though the hoisted run of `sub x {}` already recorded its site.
@@ -1917,12 +1907,14 @@ impl Interpreter {
                 .map(|p| p.type_constraint.as_deref().unwrap_or("Any"))
                 .collect();
             let has_types = type_sig.iter().any(|t| *t != "Any");
-            // When `name` is an operator synonym created via `constant &op := &other`,
-            // a later `multi sub op(...)` candidate must extend the *shared* routine
-            // so that both names dispatch it (raku: `&op === &other`). Register the
+            // When `name` is a synonym created via `constant &name := &other`,
+            // a later `multi sub name(...)` candidate must extend the *shared* routine
+            // so that both names dispatch it (raku: `&name === &other`). Register the
             // candidate under both the declared name and the alias target.
             let mut targets = vec![name.to_string()];
-            if let Some(canonical) = self.operator_alias_target(name) {
+            if let Some(canonical) = self.routine_alias_target(name, in_nested_scope) {
+                crate::runtime::cow_table_mut(&mut self.dispatch.synonym_grown_families)
+                    .insert(Symbol::intern(&canonical));
                 targets.push(canonical);
             }
             for reg_name in targets {
