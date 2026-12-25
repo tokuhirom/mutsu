@@ -52,7 +52,9 @@ impl Interpreter {
                 .trim_end()
                 .ends_with(bt[at + ACTUALLY_THROWN_AT.len()..].trim_end())
         {
-            text.push_str(&bt[at..]);
+            text.truncate(text.trim_end().len());
+            text.push_str(bt[at..].trim_end());
+            text.push('\n');
         }
         Some(text)
     }

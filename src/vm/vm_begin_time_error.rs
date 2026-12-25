@@ -17,6 +17,11 @@ impl Interpreter {
     // Cost: O(m), m = length of the exception's message, plus a user `message`.
     pub(super) fn begin_time_error(&mut self, inner: RuntimeError, phaser: &str) -> RuntimeError {
         let line = i64::from(self.current_source_line().unwrap_or(0));
+        // The check of an `is default(...)` value belongs to the declaration;
+        // no `BEGIN` of the program raised it.
+        if Self::is_default_type_refusal(&inner) {
+            return inner;
+        }
         if let Some(early) = &self.control.early_routine_use {
             let callee = undeclared_callee(&inner);
             let early_error = early.error();

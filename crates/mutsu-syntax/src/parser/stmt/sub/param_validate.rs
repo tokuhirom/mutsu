@@ -157,11 +157,7 @@ fn parse_optional_trait_word_arg(input: &str) -> Option<(&str, Expr)> {
 /// therefore has to be raised here, at parse time, or not at all. It is raised
 /// only when the parser has not seen a `trait_mod:<is>` declaration or import,
 /// which is the parse-time approximation of "no candidate could accept it".
-pub fn validate_param_trait_pub<'a>(
-    trait_name: &str,
-    existing_traits: &[String],
-    input: &'a str,
-) -> PResult<'a, Option<Expr>> {
+pub fn validate_param_trait_pub<'a>(trait_name: &str, input: &'a str) -> PResult<'a, Option<Expr>> {
     if !is_builtin_param_trait(trait_name)
         && !super::super::simple::is_user_declared_sub("trait_mod:<is>")
     {
@@ -169,7 +165,7 @@ pub fn validate_param_trait_pub<'a>(
             "Can't use unknown trait 'is' -> '{trait_name}' in a parameter declaration"
         )));
     }
-    validate_param_trait(trait_name, existing_traits, input)
+    param_trait_argument(input)
 }
 
 /// True for a trait the signature machinery understands natively. Anything else
@@ -180,27 +176,14 @@ pub fn is_builtin_param_trait(trait_name: &str) -> bool {
     VALID_PARAM_TRAITS.contains(&trait_name) || crate::ast::will_complain::is_entry(trait_name)
 }
 
-/// Parse-time handling of a parameter trait name. An unknown name is NOT a parse
-/// error: `multi trait_mod:<is>(Parameter:D $p, :$query!)` makes `is query` legal
-/// (Cro::HTTP::Router declares exactly that for `query`/`header`/`cookie`/`auth`).
-/// The declaration-time check that some `trait_mod:<is>` actually accepts it runs
-/// in the VM. Also warns on duplicate traits.
-pub fn validate_param_trait<'a>(
-    trait_name: &str,
-    existing_traits: &[String],
-    input: &'a str,
-) -> PResult<'a, Option<Expr>> {
-    if existing_traits.iter().any(|t| t == trait_name) {
-        add_parse_warning(
-            format!(
-                "Potential difficulties:\n    Duplicate 'is {}' trait",
-                trait_name
-            ),
-            crate::parser::primary::current_line_number(input),
-        );
-    }
-    // Consume an optional parenthesized or word-quoted trait argument, e.g.
-    // `is encoded('utf8')` or `is option<!>`.
+/// The optional parenthesized or word-quoted argument of a parameter trait,
+/// e.g. `is encoded('utf8')` or `is option<!>`.
+///
+/// An unknown trait name is NOT a parse error: `multi trait_mod:<is>(Parameter:D
+/// $p, :$query!)` makes `is query` legal (Cro::HTTP::Router declares exactly
+/// that for `query`/`header`/`cookie`/`auth`). The declaration-time check that
+/// some `trait_mod:<is>` actually accepts it runs in the VM.
+pub fn param_trait_argument(input: &str) -> PResult<'_, Option<Expr>> {
     Ok(skip_optional_trait_arg(input))
 }
 

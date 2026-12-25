@@ -68,6 +68,13 @@ impl Interpreter {
                 }
                 Ok(Value::NIL)
             }
+            "__mutsu_closes_first" => {
+                // The supply block ends with its only `whenever`.
+                if let Some(supplier_id) = supplier_id_from_attrs(attributes) {
+                    crate::runtime::native_methods::supplier_mark_closes_first(supplier_id);
+                }
+                Ok(Value::NIL)
+            }
             _ => Err(RuntimeError::new(format!(
                 "No native method '{}' on Supplier",
                 method
@@ -260,18 +267,25 @@ impl Interpreter {
                 // and runs their QUIT phasers, so the terminal state must already
                 // be on the shared cell when they look.
                 publish.publish(&attrs);
+                let mut thrown = None;
                 if let Some(supplier_id) = supplier_id_from_attrs(&attrs) {
                     supplier_quit(supplier_id, reason.clone());
                 }
                 if let Some(ValueView::Int(supplier_id)) = attrs.get("supplier_id").map(Value::view)
                 {
                     let sid = supplier_id as u64;
-                    self.propagate_supplier_quit(sid, reason.clone())?;
+                    thrown = self.propagate_supplier_quit(sid, reason.clone()).err();
                     reset_supplier_after_quit(sid, attrs.contains_key("preserving"));
                 }
                 attrs.insert("done".to_string(), Value::FALSE);
                 if !attrs.contains_key("preserving") {
                     attrs.remove("quit_reason");
+                }
+                // A tap without a `quit` handler threw: the supplier itself is
+                // as usable as after any other quit.
+                if let Some(err) = thrown {
+                    publish.publish(&attrs);
+                    return Err(err);
                 }
                 Ok((Value::NIL, attrs))
             }

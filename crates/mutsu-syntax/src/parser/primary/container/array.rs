@@ -61,13 +61,22 @@ fn array_literal_inner(input: &str) -> PResult<'_, Expr> {
     items.push(first);
     loop {
         let (r, _) = ws(rest)?;
-        if let Ok((r, _)) = parse_char(r, ',') {
+        if let Some(modified) = modified_section(r, &items) {
+            let (r, value) = modified?;
+            items = vec![value];
+            rest = r;
+        } else if let Ok((r, _)) = parse_char(r, ',') {
             let (r, _) = ws(r)?;
             if let Ok((r, _)) = parse_char(r, ']') {
                 return Ok((
                     r,
                     finalize_array_sections(sections, items, saw_semicolon, true),
                 ));
+            }
+            // `[1, 2, for LIST]`: the comma ends the list.
+            if crate::parser::stmt::modifier::is_stmt_modifier_after_trailing_comma(r) {
+                rest = r;
+                continue;
             }
             // After a separator we need another element or a closing `]`.
             // Hitting unparseable/end-of-input here means the array composer
@@ -155,34 +164,38 @@ fn parse_array_statement(input: &str) -> PResult<'_, Expr> {
     }
 }
 
-/// Parse one array-composer element: an expression optionally followed by inline
-/// statement modifiers (`[ EXPR for LIST ]`, `[ EXPR if COND ]`, and `;`-sectioned
-/// forms like `[ 'a' if $x; |@b if $y ]`). This is the composer analogue of the
-/// inline modifier a parenthesized list already accepts; without it the trailing
-/// `for`/`if` reads as a second term ("Two terms in a row" / "couldn't find final ']'").
+/// Parse one array-composer element.
+// Cost: O(n), n = length of the element.
 fn parse_array_element(input: &str) -> PResult<'_, Expr> {
     if let Some(item) = super::colonpair_run_item(input, ']') {
         return Ok(item);
     }
-    let (rest, expr) = expression(input)?;
-    let (after_ws, _) = ws(rest)?;
-    if let Some(result) =
-        crate::parser::primary::container::meta_ops::try_inline_modifier(after_ws, || expr.clone())
-    {
-        let (r, modified) = result?;
+    expression(input)
+}
+
+/// The section `items` under the statement modifier at `input`, if one stands
+/// there (`[ 1, 2 for LIST ]`, `[ 'a' if $x; |@b if $y ]`): it modifies the
+/// whole list, as in parentheses.
+// Cost: O(n), n = length of the modifier and size of the items.
+fn modified_section<'a>(input: &'a str, items: &[Expr]) -> Option<PResult<'a, Expr>> {
+    let result = super::meta_ops::try_inline_modifier(input, || {
+        crate::rakuast::sections::build_array_section(items.to_vec())
+    })?;
+    // The modifier parser may decline the keyword (`[1 for 1 { }]`).
+    if matches!(&result, Ok((rest, _)) if rest.len() == input.len()) {
+        return None;
+    }
+    Some(result.map(|(rest, modified)| {
         // A statement modifier consumes a trailing `;` (statement terminator) and
         // any following whitespace. Inside an array composer that `;` is a
-        // *section separator* the caller's loop must still see
-        // (`[ 'a' if $x; |@b if $y ]`), so re-expose it from where it was eaten.
-        let consumed = &after_ws[..after_ws.len() - r.len()];
-        if let Some(semi_pos) = consumed.rfind(';')
-            && consumed[semi_pos + 1..].trim().is_empty()
-        {
-            return Ok((&after_ws[semi_pos..], modified));
+        // *section separator* the caller's loop must still see, so re-expose it
+        // from where it was eaten.
+        let consumed = &input[..input.len() - rest.len()];
+        match consumed.rfind(';') {
+            Some(semi) if consumed[semi + 1..].trim().is_empty() => (&input[semi..], modified),
+            _ => (rest, modified),
         }
-        return Ok((r, modified));
-    }
-    Ok((rest, expr))
+    }))
 }
 
 /// Combine semicolon-separated sections of an array composer. With no semicolon

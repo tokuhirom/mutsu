@@ -3352,6 +3352,7 @@ pub fn sub_after_keyword(rest: &str) -> Result<Option<(&str, Expr)>, PError> {
     if r.starts_with("is ") || r.starts_with("returns ") || r.starts_with("of ") {
         let at = r;
         let (r, traits) = crate::parser::stmt::parse_sub_traits_pub(at)?;
+        crate::parser::stmt::decl::warn_repeated_routine(&traits.source_traits, at);
         crate::parser::stmt::sub::refuse_on_non_operator(&traits, "sub", "", at)?;
         let (r, mut body) = parse_block_body_routine(r)?;
         crate::ast::routine_trait::attach(&mut body, traits.source_traits);

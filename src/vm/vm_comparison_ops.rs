@@ -544,6 +544,16 @@ impl Interpreter {
         if let Some(value) = self.try_user_infix("infix:<!=>", &left, &right)? {
             return Ok(value);
         }
+        self.num_ne_core_values(left, right)
+    }
+
+    /// `≠`, which a declared `infix:<!=>` does not replace.
+    // Cost: as `num_eq_values`.
+    pub(crate) fn num_ne_core_values(
+        &mut self,
+        left: Value,
+        right: Value,
+    ) -> Result<Value, RuntimeError> {
         let eq_result = self.num_eq_values(left, right)?;
         Ok(Value::truth(!eq_result.truthy()))
     }
@@ -680,21 +690,37 @@ impl Interpreter {
             if let Some(value) = vm.try_user_infix("infix:<<=>", &l, &r)? {
                 return Ok(value);
             }
-            let (l, r) = version_operands(l, r);
-            refuse_mu_operand("<=", &l, &r)?;
-            check_type_object_in_ordering_context(&l)?;
-            check_type_object_in_ordering_context(&r)?;
-            if let Some(failure) = str_numeric_pair_failure(&l, &r) {
-                return Ok(failure);
-            }
-            let l = vm.warn_uninitialized_numeric_operand(l, 0)?;
-            let r = vm.warn_uninitialized_numeric_operand(r, 1)?;
-            let (l, r) = vm.coerce_ordering_real_methods_pair(l, r)?;
-            if let Some(failure) = failure_operand(&l, &r) {
-                return Ok(failure);
-            }
-            Interpreter::compare(l, r, |o| o <= 0)
+            vm.num_le_leaf(l, r)
         })
+    }
+
+    /// `<=` of two values that are no Junction, as the core operator answers it.
+    // Cost: O(1) besides the operands' own numeric coercions.
+    fn num_le_leaf(&mut self, l: Value, r: Value) -> Result<Value, RuntimeError> {
+        let (l, r) = version_operands(l, r);
+        refuse_mu_operand("<=", &l, &r)?;
+        check_type_object_in_ordering_context(&l)?;
+        check_type_object_in_ordering_context(&r)?;
+        if let Some(failure) = str_numeric_pair_failure(&l, &r) {
+            return Ok(failure);
+        }
+        let l = self.warn_uninitialized_numeric_operand(l, 0)?;
+        let r = self.warn_uninitialized_numeric_operand(r, 1)?;
+        let (l, r) = self.coerce_ordering_real_methods_pair(l, r)?;
+        if let Some(failure) = failure_operand(&l, &r) {
+            return Ok(failure);
+        }
+        Interpreter::compare(l, r, |o| o <= 0)
+    }
+
+    /// `≤`, which a declared `infix:<<=>` does not replace.
+    // Cost: O(l), l = eigenstates of the operands' Junctions.
+    pub(crate) fn num_le_core_values(
+        &mut self,
+        left: Value,
+        right: Value,
+    ) -> Result<Value, RuntimeError> {
+        self.eval_binary_with_junctions(left, right, Self::num_le_leaf)
     }
 
     /// Shared body for `>` — see [`Self::num_lt_values`].
@@ -784,21 +810,37 @@ impl Interpreter {
             if let Some(value) = vm.try_user_infix("infix:<>=>", &l, &r)? {
                 return Ok(value);
             }
-            let (l, r) = version_operands(l, r);
-            refuse_mu_operand(">=", &l, &r)?;
-            check_type_object_in_ordering_context(&l)?;
-            check_type_object_in_ordering_context(&r)?;
-            if let Some(failure) = str_numeric_pair_failure(&l, &r) {
-                return Ok(failure);
-            }
-            let l = vm.warn_uninitialized_numeric_operand(l, 0)?;
-            let r = vm.warn_uninitialized_numeric_operand(r, 1)?;
-            let (l, r) = vm.coerce_ordering_real_methods_pair(l, r)?;
-            if let Some(failure) = failure_operand(&l, &r) {
-                return Ok(failure);
-            }
-            Interpreter::compare(l, r, |o| o >= 0)
+            vm.num_ge_leaf(l, r)
         })
+    }
+
+    /// `>=` of two values that are no Junction, as the core operator answers it.
+    // Cost: O(1) besides the operands' own numeric coercions.
+    fn num_ge_leaf(&mut self, l: Value, r: Value) -> Result<Value, RuntimeError> {
+        let (l, r) = version_operands(l, r);
+        refuse_mu_operand(">=", &l, &r)?;
+        check_type_object_in_ordering_context(&l)?;
+        check_type_object_in_ordering_context(&r)?;
+        if let Some(failure) = str_numeric_pair_failure(&l, &r) {
+            return Ok(failure);
+        }
+        let l = self.warn_uninitialized_numeric_operand(l, 0)?;
+        let r = self.warn_uninitialized_numeric_operand(r, 1)?;
+        let (l, r) = self.coerce_ordering_real_methods_pair(l, r)?;
+        if let Some(failure) = failure_operand(&l, &r) {
+            return Ok(failure);
+        }
+        Interpreter::compare(l, r, |o| o >= 0)
+    }
+
+    /// `≥`, which a declared `infix:<>=>` does not replace.
+    // Cost: O(l), l = eigenstates of the operands' Junctions.
+    pub(crate) fn num_ge_core_values(
+        &mut self,
+        left: Value,
+        right: Value,
+    ) -> Result<Value, RuntimeError> {
+        self.eval_binary_with_junctions(left, right, Self::num_ge_leaf)
     }
 
     pub(super) fn exec_num_lt_op(&mut self) -> Result<(), RuntimeError> {

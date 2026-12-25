@@ -170,6 +170,8 @@ pub(super) fn build(index: usize) -> ClassDef {
                 native_methods: [
                     "__mutsu_promise_supply_start",
                     "__mutsu_promise_supply_settle",
+                    "__mutsu_started_supply_make",
+                    "__mutsu_started_supply_tap",
                 ]
                 .iter()
                 .map(|s| s.to_string())
@@ -247,6 +249,7 @@ pub(super) fn build(index: usize) -> ClassDef {
                     "__mutsu_promise_emit",
                     "__mutsu_promise_done",
                     "__mutsu_promise_quit",
+                    "__mutsu_unhandled_quit",
                 ]
                 .iter()
                 .map(|s| s.to_string())
@@ -271,6 +274,13 @@ pub(super) fn build(index: usize) -> ClassDef {
                     "__mutsu_multi_done",
                     "__mutsu_multi_quit",
                     "__mutsu_multi_close",
+                    "__mutsu_migrate_start",
+                    "__mutsu_migrate_switch",
+                    "__mutsu_migrate_emit",
+                    "__mutsu_migrate_inner_done",
+                    "__mutsu_migrate_source_done",
+                    "__mutsu_migrate_quit",
+                    "__mutsu_migrate_close",
                 ]
                 .iter()
                 .map(|s| s.to_string())

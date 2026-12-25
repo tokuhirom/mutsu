@@ -107,8 +107,8 @@ impl Compiler {
         method_compiler.wraps_method_body = true;
         // A method declared in a fatal scope fatalizes its call results, and
         // so does one whose own body holds `use fatal` anywhere (#19910).
-        method_compiler.fatalize_calls =
-            self.fatalize_active() || Self::scope_declares_use_fatal(body);
+        method_compiler.fatalize_calls = self.fatalize_active();
+        method_compiler.enter_fatal_scope(body);
         method_compiler.static_class_hidden = is_hidden;
         // A method sees the routines the `use`s around its class declaration
         // bound (ADR-8751).
@@ -229,6 +229,8 @@ impl Compiler {
         // resolution (`lex_scope`): a method's own parameter or `my` can
         // shadow a file-scope lexical that `$OUTERS::x` names (#17003).
         method_compiler.enclosing_scopes = self.full_scope_chain();
+        method_compiler.declaring_scopes = self.declaring_scopes.clone();
+        Self::note_param_chunks_naming_lexicals(&mut method_compiler, &effective_param_defs);
         if let Some(frame) = &self.role_param_scope {
             method_compiler
                 .enclosing_scopes

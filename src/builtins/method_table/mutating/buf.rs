@@ -57,18 +57,19 @@ pub(super) static ROWS: &[MethodRow] = &[
     row!("shift", shift_row),
     row!("splice", splice_row),
     row!("reallocate", reallocate_row),
-    MethodRow {
-        owner: "Buf",
-        name: "STORE",
-        arity: 1,
-        handler: Handler::Mut(store_row),
-        flags: RowFlags::NONE,
-        named: &[],
-    },
+    row!("STORE", store_row),
     blob_row!("push", blob_push_row),
     blob_row!("append", blob_append_row),
     blob_row!("unshift", blob_unshift_row),
     blob_row!("prepend", blob_prepend_row),
+    MethodRow {
+        owner: "Blob",
+        name: "STORE",
+        arity: 0,
+        handler: Handler::Mut(blob_store_row),
+        flags: RowFlags::SLURPY,
+        named: &["INITIALIZE"],
+    },
 ];
 
 macro_rules! blob_handler {
@@ -127,8 +128,8 @@ handler!(shift_row, Shift);
 handler!(splice_row, Splice);
 handler!(reallocate_row, Reallocate);
 
-/// `Buf.STORE`, which `@buf = LIST` calls: the elements are replaced in place.
-// Cost: O(e + n), e = old elements, n = new ones.
+/// `Buf.STORE`: the one argument's elements replace the buffer's.
+// Cost: O(n), n = elements stored.
 fn store_row(
     interp: &mut Interpreter,
     place: &mut ReceiverPlace<'_>,
@@ -136,10 +137,69 @@ fn store_row(
     _named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
     let target = place.value().descalarize().clone();
-    if !matches!(target.view(), ValueView::Instance { .. }) {
-        return None;
+    match (target.view(), args) {
+        (ValueView::Instance { .. }, [value]) => {
+            Some(interp.buf_store(&target, value).map(|()| target))
+        }
+        _ => store_no_match(interp, &target, args),
     }
-    Some(interp.buf_store(&target, args.first()?).map(|()| target))
+}
+
+/// `Blob.STORE`: only a declaration (`:INITIALIZE`) puts elements into a
+/// `Blob`; any other store is refused, as the value is immutable.
+// Cost: O(e + n), e = elements held, n = elements stored.
+fn blob_store_row(
+    interp: &mut Interpreter,
+    place: &mut ReceiverPlace<'_>,
+    args: &[Value],
+    named: Named<'_>,
+) -> Option<Result<Value, RuntimeError>> {
+    let target = place.value().descalarize().clone();
+    let (
+        ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        },
+        [value],
+    ) = (target.view(), args)
+    else {
+        return store_no_match(interp, &target, args);
+    };
+    if !named.get("INITIALIZE").is_some_and(Value::truthy) {
+        return Some(Err(interp.assignment_ro_error_for(target.clone())));
+    }
+    let more = match interp.buf_new_elements(class_name.as_str(), std::slice::from_ref(value)) {
+        Ok(more) => more,
+        Err(err) => return Some(Err(err)),
+    };
+    let mut elems = buf_elems_or_empty(&attributes);
+    elems.extend(more);
+    Some(Ok(make_buf(class_name, elems)))
+}
+
+/// A `STORE` no candidate takes: a type object, or not exactly one argument.
+// Cost: O(a), a = arguments (their type names, for the message).
+fn store_no_match(
+    interp: &mut Interpreter,
+    target: &Value,
+    args: &[Value],
+) -> Option<Result<Value, RuntimeError>> {
+    let (class_name, concrete) = match target.view() {
+        ValueView::Instance { class_name, .. } => (class_name, true),
+        ValueView::Package(name) => (name, false),
+        _ => return None,
+    };
+    let profile = interp.format_call_arg_profile(args);
+    Some(Err(
+        crate::runtime::methods_signature_errors::make_multi_no_match_error_detailed(
+            "STORE",
+            class_name.as_str(),
+            concrete,
+            &profile,
+            &[],
+        ),
+    ))
 }
 
 /// Apply `op` to the `Buf` the place holds.
