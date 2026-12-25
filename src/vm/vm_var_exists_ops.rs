@@ -65,7 +65,10 @@ impl Interpreter {
             let index = self.itemized_seq_subscript(index)?;
             let index = crate::vm::vm_positional_index_key::slip_subscript(index);
             let index = match kind {
-                SubscriptKind::Positional => self.aggregate_index_to_int(index)?,
+                SubscriptKind::Positional => {
+                    let index = self.complex_subscript(index)?;
+                    self.aggregate_index_to_int(index)?
+                }
                 SubscriptKind::Associative => {
                     crate::vm::vm_positional_index_key::hash_key_slice(index)
                 }
@@ -281,7 +284,7 @@ impl Interpreter {
                                 self.reify_seq_body_prefix(&body, i as usize + 1)?;
                             }
                             _ => {
-                                self.reify_seq_body(&body)?;
+                                self.pull_seq_body(&body)?;
                             }
                         }
                     }

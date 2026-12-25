@@ -23,13 +23,16 @@ impl Interpreter {
             return Ok(raw);
         }
         crate::value::SeqBody::drop_grep_aliasing_if_unshared(&body);
+        if name.starts_with('%') {
+            crate::value::SeqBody::copy_pair_values_if_unshared(&body);
+        }
         if name.starts_with('@')
             && let Some(lazy_array) = self.lazy_array_from_seq(&body)?
         {
             return Ok(lazy_array);
         }
         let body = std::sync::Arc::clone(&body);
-        self.reify_seq_body(&body)?;
+        self.pull_seq_body(&body)?;
         Ok(raw)
     }
 
@@ -46,7 +49,7 @@ impl Interpreter {
         }
         let lazy = self.lazy_array_from_seq(body)?;
         if lazy.is_none() {
-            self.reify_seq_body(body)?;
+            self.pull_seq_body(body)?;
         }
         Ok(lazy)
     }

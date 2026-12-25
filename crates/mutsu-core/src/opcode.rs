@@ -23,8 +23,8 @@ mod compile_latches;
 mod control_reflection;
 mod env_free_decl_slots;
 pub use env_free_decl_slots::{
-    ENV_FREE_DECL_ARRAY, ENV_FREE_DECL_ARRAY_SYNCED, ENV_FREE_DECL_HASH, ENV_FREE_DECL_HASH_SYNCED,
-    ENV_FREE_DECL_LEAN_BOUND, ENV_FREE_DECL_LEAN_TERM, ENV_FREE_DECL_OK,
+    ENV_FREE_DECL_ARRAY, ENV_FREE_DECL_ARRAY_SYNCED, ENV_FREE_DECL_CELLED, ENV_FREE_DECL_HASH,
+    ENV_FREE_DECL_HASH_SYNCED, ENV_FREE_DECL_LEAN_BOUND, ENV_FREE_DECL_LEAN_TERM, ENV_FREE_DECL_OK,
 };
 mod fixed_container_locals;
 #[cfg(feature = "jit")]
@@ -3372,8 +3372,10 @@ pub enum OpCode {
     /// Build a Hash from `count` Pair values on the stack (from `%(k=>v, ...)` syntax).
     MakeHashFromPairs(u32),
     /// Create a Capture from `count` items on stack. Pair values become named args,
-    /// non-Pair values become positional args. Slip values are flattened.
-    MakeCapture(u32),
+    /// non-Pair values become positional args. `slips` has bit `i` set when item
+    /// `i` is a `|EXPR`, whose Slip is flattened; one past the 32nd item is
+    /// flattened whatever it is.
+    MakeCapture { count: u32, slips: u32 },
 
     // -- I/O --
     /// The `say` statement. Stack: `[a1, …, an] → []` (`n` = the operand, the

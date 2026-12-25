@@ -3222,6 +3222,10 @@ impl Interpreter {
             // Track for poisoned alias detection before inserting
             if !is_anonymous {
                 self.register_enum_bare_name(key, enum_type_name);
+                if enum_variants[..index].iter().any(|(earlier, _)| earlier == key) {
+                    crate::runtime::cow_table_mut(&mut self.types.poisoned_enum_aliases)
+                        .insert(key.clone(), name.to_string());
+                }
             }
             // The bare spelling goes into the enum-key namespace, NOT under the
             // plain env key: `$s` is stored sigil-stripped as `"s"`, so a plain

@@ -96,14 +96,12 @@ impl Interpreter {
                 }
                 Ok(Some((n / d).to_i64().unwrap_or(i64::MAX)))
             }
-            ValueView::Str(s) => {
-                let parsed = s.trim().parse::<f64>().map_err(|_| {
-                    repeat_error(
-                        "X::Str::Numeric",
-                        format!("Cannot convert string '{}' to a number", *s),
-                    )
-                })?;
-                Self::parse_repeat_count(&Value::num(parsed))
+            ValueView::Str(_) => Self::parse_repeat_count(&string_repeat_count(current)?),
+            ValueView::Complex(..) => {
+                match crate::runtime::count_argument::complex_as_real(current, "Int")? {
+                    Some(real) => Self::parse_repeat_count(&real),
+                    None => Ok(Some(0)),
+                }
             }
             ValueView::Array(items, ..) => Ok(Some(items.len() as i64)),
             ValueView::Seq(items) => Ok(Some(items.len() as i64)),
@@ -175,6 +173,7 @@ impl Interpreter {
         // The count of an object is its `.Num`, which a class without a
         // number does not have.
         let counted;
+        crate::runtime::count_argument::complex_as_real(right, "Num")?;
         let right = if matches!(
             right.view(),
             ValueView::Instance { .. } | ValueView::Pair(..) | ValueView::ValuePair(..)
@@ -423,4 +422,15 @@ pub(crate) fn repeat_logical_count(right: &Value) -> Value {
             }
         }
     }
+}
+
+/// The number a string repeat count spells (`"a" x "0x2"`), or the refusal of
+/// one that spells none.
+// Cost: O(n), n = length of the string.
+pub(crate) fn string_repeat_count(text: &Value) -> Result<Value, RuntimeError> {
+    crate::runtime::utils::check_str_numeric(text)?;
+    Ok(
+        crate::runtime::str_numeric::parse_raku_str_to_numeric(&text.to_string_value())
+            .unwrap_or_else(|| Value::int(0)),
+    )
 }

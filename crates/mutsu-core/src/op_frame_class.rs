@@ -181,7 +181,7 @@ impl OpCode {
             | OpCode::TakeMatchVar
             | OpCode::TryCatch { .. } => FrameOpClass::RoutineState,
             OpCode::FlattenSlurpy
-            | OpCode::MakeCapture(..)
+            | OpCode::MakeCapture { .. }
             | OpCode::CallMethodDynamic { .. }
             | OpCode::CallMethodDynamicMut { .. }
             | OpCode::AssignCallOnValue
