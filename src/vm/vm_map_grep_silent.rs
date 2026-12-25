@@ -332,7 +332,7 @@ impl Interpreter {
             }
         }
         Some(
-            self.call_method_with_values(source, method.as_str(), args)
+            self.try_compiled_method_or_interpret_sym(source, method, args)
                 .and_then(|result| match result.view() {
                     ValueView::Seq(body) => self.reify_seq_body(&body),
                     _ => Ok(result.as_list_items().unwrap_or_default().to_vec()),
