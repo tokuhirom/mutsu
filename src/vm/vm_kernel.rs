@@ -202,7 +202,9 @@ impl Interpreter {
             return None;
         }
         if super::vm_jit::USER_INFIX_DECLS.load(Relaxed) != 0
-            || self.dispatch.any_routine_rewrapped()
+            || self.dispatch.compiled_bodies_miss_a_wrap()
+            // The callee, which a recursive kernel calls again by itself.
+            || self.dispatch.routine_name_ever_wrapped(name_sym)
         {
             return None;
         }

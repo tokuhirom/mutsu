@@ -64,7 +64,8 @@ impl Interpreter {
                 let mut positional = Vec::new();
                 let mut named = ValueMap::default();
                 for item in value.as_list_items().unwrap().iter() {
-                    match item.view() {
+                    // `($p,)` holds the container of `$p`, whatever is in it.
+                    match item.deref_container().view() {
                         ValueView::Pair(k, v) => {
                             named.insert(k.clone(), v.clone());
                         }
