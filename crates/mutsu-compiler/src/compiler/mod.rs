@@ -1154,6 +1154,7 @@ mod for_topic_mirror;
 mod frame_lexical_ast_scan;
 pub mod frame_lexical_inherit;
 pub mod frame_lexical_routines;
+mod gather_body;
 mod given_topic_slot;
 mod given_when_ladder;
 mod helpers;

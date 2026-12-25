@@ -3850,13 +3850,12 @@ pub enum OpCode {
         /// As [`Self::Given`]'s `pointy_rw`.
         pointy_rw: bool,
     },
-    /// Create a lazy gather list from `stmt_pool[.0]`. `.1` indexes the
-    /// analysis-only escaping closure compiled from the same body
-    /// (`surface_stashed_body_free_vars`): exec boxes the captured-and-mutated
+    /// Create a lazy gather list whose body is `closure_compiled_codes[.0]`
+    /// (`Compiler::compile_gather_body`). Exec boxes the captured-and-mutated
     /// lexicals it names (`box_captured_lexicals`) BEFORE snapshotting the env,
     /// so a lazy pull after the frame moves on reads the live cell, not a stale
-    /// by-value copy. `.2` is what the gather becomes (ADR-11678 §2.3).
-    MakeGather(u32, Option<u32>, GatherMode),
+    /// by-value copy. `.1` is what the gather becomes (ADR-11678 §2.3).
+    MakeGather(u32, GatherMode),
     /// Force eager evaluation of the top-of-stack value (LazyList → Array)
     Eager,
     /// `callable(args) = value`, the `crate::lvalue_call::ASSIGN_CALLABLE`
@@ -6417,8 +6416,7 @@ mod const_pool_dedup {
         gather_body.free_var_parent_slots.push(Some(0));
         code.closure_compiled_codes
             .push(std::sync::Arc::new(gather_body));
-        code.ops
-            .push(OpCode::MakeGather(0, Some(0), GatherMode::Seq));
+        code.ops.push(OpCode::MakeGather(0, GatherMode::Seq));
         code.compute_needs_env_sync();
 
         assert_eq!(code.env_consumer_slots.gather, vec![true, false]);
@@ -9562,12 +9560,6 @@ pub struct CompiledCode {
     /// `OpCode::EvalSite` tells which one a call is in (#23883). Empty unless
     /// the chunk calls `EVAL`.
     pub eval_scopes: Vec<EvalScope>,
-    /// The scopes around a body that is compiled again at run time (`gather`),
-    /// outermost first. Empty unless the body has an `OUTER::`.
-    pub outside_scopes: Vec<OutsideScope>,
-    /// Whether the body is a lowering's wrap of one construct, so that its own
-    /// scope is no block. Known with `outside_scopes` only.
-    pub wraps_construct: bool,
     /// The lexicals that the routines around this chunk's `EVAL` calls declare
     /// (their parameters and `my`s, and what routines further out declare).
     /// The `EVAL`'d unit reads them as `routine_scoped_free`: a method's
@@ -10977,8 +10969,6 @@ impl CompiledCode {
             outer_code_var_names: std::collections::HashSet::new(),
             type_term_names: std::collections::HashSet::new(),
             eval_scopes: Vec::new(),
-            outside_scopes: Vec::new(),
-            wraps_construct: false,
             eval_routine_scoped_names: Vec::new(),
             unscoped_amp_reads: Vec::new(),
             bound_amp_reads: Vec::new(),
@@ -12585,11 +12575,10 @@ impl CompiledCode {
                         &mut block_local_scope_slots,
                     );
                 }
-                OpCode::MakeGather(_, Some(cc_idx), _) => {
+                OpCode::MakeGather(cc_idx, _) => {
                     has_gather = true;
                     self.mark_closure_parent_slots(*cc_idx, &mut gather_slots);
                 }
-                OpCode::MakeGather(_, None, _) => has_gather = true,
                 OpCode::PackageScope {
                     body_end,
                     own_slots_idx,
@@ -14266,8 +14255,8 @@ impl CompiledCode {
             OpCode::MakeAnonSub(_, cc, _)
             | OpCode::MakeAnonSubParams(_, cc, _, _, _)
             | OpCode::MakeLambda(_, cc, _)
-            | OpCode::MakeBlockClosure(_, cc)
-            | OpCode::MakeGather(_, cc, _) => (*cc, &[]),
+            | OpCode::MakeBlockClosure(_, cc) => (*cc, &[]),
+            OpCode::MakeGather(cc, _) => (Some(*cc), &[]),
             OpCode::WheneverScope {
                 body_cc_idx,
                 phasers,
@@ -15567,20 +15556,6 @@ impl CompiledCode {
             for child in nested_mut.closure_compiled_codes.iter_mut() {
                 Self::propagate_authoritative_down(child, &names);
             }
-        }
-    }
-
-    /// Hand the names a frame vouches for to every closure nested in this
-    /// recompiled body, as `compute_free_vars` does at the declaring frame (a
-    /// `gather` body is compiled afresh at run time, so the pass that already
-    /// ran on its analysis closure never reached the copy that executes).
-    // Cost: O(c * n), c = closures nested in the body, n = `names`.
-    pub fn inherit_authoritative_free_vars(&mut self, names: &[Symbol]) {
-        if names.is_empty() {
-            return;
-        }
-        for child in &mut self.closure_compiled_codes {
-            Self::propagate_authoritative_down(child, names);
         }
     }
 

@@ -297,12 +297,8 @@ impl Compiler {
         if self.emit_block_placeholder_die(&body) {
             return;
         }
-        let idx = self.code.add_stmt(Stmt::Block(body.clone()));
-        // The body runs later: cell-promote what it captures, as for
-        // `Expr::Gather`.
-        self.next_body_wraps_construct = true;
-        let cc_idx = self.surface_stashed_body_free_vars(&[], &body);
-        self.code.emit(OpCode::MakeGather(idx, Some(cc_idx), mode));
+        let body = self.compile_gather_body(&body, true);
+        self.code.emit(OpCode::MakeGather(body, mode));
     }
 
     /// Compile `do while` / `do until` (and parenthesized `(while ...)`)

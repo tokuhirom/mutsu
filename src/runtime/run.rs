@@ -1212,17 +1212,7 @@ impl Interpreter {
 
 
     pub(super) fn run_block(&mut self, stmts: &[Stmt]) -> Result<(), RuntimeError> {
-        self.run_block_with(stmts, None, None, false)
-    }
-
-    /// [`Self::run_block`] for a body written under `origin`'s lexical scopes
-    /// (a gather body, #12384): see [`Self::compile_block_raw_under`].
-    pub(super) fn run_block_under(
-        &mut self,
-        stmts: &[Stmt],
-        origin: Option<&crate::opcode::CompiledCode>,
-    ) -> Result<(), RuntimeError> {
-        self.run_block_with(stmts, None, origin, false)
+        self.run_block_with(stmts, None, false)
     }
 
     /// [`Self::run_block`] for a module's mainline: its main body is compiled
@@ -1244,7 +1234,7 @@ impl Interpreter {
                 )?;
                 self.run_module_mainline_maybe_deferred(code, fns, plan, hit)
             }
-            slot => self.run_block_with(ast.stmts()?, slot, None, true),
+            slot => self.run_block_with(ast.stmts()?, slot, true),
         }
     }
 
@@ -1300,7 +1290,6 @@ impl Interpreter {
         &mut self,
         stmts: &[Stmt],
         slot: Option<super::module_bytecode::ModuleCodeSlot>,
-        origin: Option<&crate::opcode::CompiledCode>,
         module_unit: bool,
     ) -> Result<(), RuntimeError> {
         let (pre_ph, enter_ph, success_ph, failure_ph, post_ph, body_main) =
@@ -1329,10 +1318,6 @@ impl Interpreter {
             }
             _ if module_unit && !body_main.is_empty() => {
                 let (code, fns) = self.compile_module_mainline_uncached(&body_main);
-                self.run_compiled_block_raw(&code, &fns)
-            }
-            _ if origin.is_some() && !body_main.is_empty() => {
-                let (code, fns) = self.compile_block_raw_under(&body_main, origin);
                 self.run_compiled_block_raw(&code, &fns)
             }
             _ => self.run_block_raw(&body_main),
@@ -1443,19 +1428,7 @@ impl Interpreter {
         &self,
         stmts: &[Stmt],
     ) -> (crate::opcode::CompiledCode, crate::opcode::CompiledFns) {
-        self.compile_block_raw_under(stmts, None)
-    }
-
-    /// [`Self::compile_block_raw`] for a body written under `origin`'s
-    /// lexical scopes: the `&`-lexicals `origin` saw stay visible to closures
-    /// nested in the recompiled body (#12384).
-    // Cost: O(n) in the body, plus O(a) for a = `origin`'s `&`-lexicals.
-    pub(crate) fn compile_block_raw_under(
-        &self,
-        stmts: &[Stmt],
-        origin: Option<&crate::opcode::CompiledCode>,
-    ) -> (crate::opcode::CompiledCode, crate::opcode::CompiledFns) {
-        self.compile_block_raw_in(stmts, origin, false)
+        self.compile_block_raw_in(stmts, false)
     }
 
     /// [`Self::run_block_raw`] for a statement of a role body, which a role's
@@ -1468,15 +1441,14 @@ impl Interpreter {
         if let Some(done) = self.register_role_body_proto_token(stmt) {
             return done;
         }
-        let (code, compiled_fns) = self.compile_block_raw_in(std::slice::from_ref(stmt), None, true);
+        let (code, compiled_fns) = self.compile_block_raw_in(std::slice::from_ref(stmt), true);
         self.run_compiled_block_raw(&code, &compiled_fns)
     }
 
-    // Cost: O(n) in the body, plus O(a) for a = `origin`'s `&`-lexicals.
+    // Cost: O(n) in the body.
     fn compile_block_raw_in(
         &self,
         stmts: &[Stmt],
-        origin: Option<&crate::opcode::CompiledCode>,
         role_body: bool,
     ) -> (crate::opcode::CompiledCode, crate::opcode::CompiledFns) {
         let (mut compiler, compile_unit) = self.block_compiler();
@@ -1484,19 +1456,8 @@ impl Interpreter {
         if role_body {
             compiler.enter_role_body();
         }
-        if let Some(origin) = origin {
-            // As in `compile_gather_body_cached`.
-            compiler.in_closure_body = true;
-            compiler.seed_outer_code_var_names(origin.outer_code_var_names.iter().cloned());
-            compiler.seed_enclosing_terms_from(origin);
-            compiler.seed_lexical_import_chain_from(origin);
-            compiler.seed_outside_scopes_from(origin, false);
-        }
         let _unit_file = crate::unit_source_file::UnitSourceFileGuard::enter(compile_unit);
         let (mut code, mut fns) = compiler.compile(stmts);
-        if let Some(origin) = origin {
-            code.inherit_authoritative_free_vars(&origin.authoritative_free_vars);
-        }
         if crate::precomp_codec::roundtrip_enabled() {
             // A diagnostic mode: a codec that cannot reproduce a chunk must
             // stop the run loudly rather than execute something else.

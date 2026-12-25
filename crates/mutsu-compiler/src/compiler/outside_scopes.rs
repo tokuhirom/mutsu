@@ -1,5 +1,5 @@
-//! The scopes around code that is compiled apart from them, at run time: the
-//! unit of an `EVAL`, and the body of a `gather` (#23597).
+//! The scopes around the unit of an `EVAL`, which is compiled apart from them,
+//! at run time (#23597).
 //!
 //! `OUTER::` in such code counts those scopes too. The chunk around it carries
 //! their names ([`OutsideScope`]), and the compiler of the code puts them back
@@ -7,7 +7,7 @@
 
 use super::{Compiler, lex_scope};
 use crate::ast::{Expr, Stmt};
-use crate::opcode::{CompiledCode, OutsideScope};
+use crate::opcode::OutsideScope;
 use std::rc::Rc;
 
 impl Compiler {
@@ -70,22 +70,6 @@ impl Compiler {
         super::outer_ref::names_outer_scope(stmts)
     }
 
-    /// Seed a recompile of `origin`'s body with what its first compile knew of
-    /// the scopes around it. `scoped` says that the body is inside a block that
-    /// the source does not have.
-    // Cost: O(n + f), n = names those scopes declare, f = free variables of the
-    // routines around the body.
-    pub fn seed_outside_scopes_from(&mut self, origin: &CompiledCode, scoped: bool) {
-        // They are nearer than a `my` of the class or package (#15986).
-        self.routine_scoped_names.extend(
-            origin
-                .routine_scoped_free
-                .iter()
-                .map(|name| name.as_str().to_string()),
-        );
-        self.seed_outside_scopes(&origin.outside_scopes, scoped || origin.wraps_construct);
-    }
-
     /// Compile what follows as code written in `scopes`. The compiler's own
     /// base scope is no block when `wrapped`.
     // Cost: O(n), n = names they declare.
@@ -112,18 +96,17 @@ impl Compiler {
     }
 
     /// Read the plain variable `name` when `OUTER::` at `depth` names it and
-    /// this code is nested in the frame that declares it. Returns `false`
-    /// (nothing emitted) otherwise.
+    /// it is declared around this unit, an `EVAL`'s. Returns `false` (nothing
+    /// emitted) otherwise.
     // Cost: O(s), s = scopes in the chain.
     pub(super) fn try_emit_visible_outer_read(&mut self, name: &str, depth: usize) -> bool {
         let chain = self.full_scope_chain();
-        let scopes = self.enclosing_scopes.len();
         if name.starts_with('&')
             || !crate::env::is_plain_user_lexical(name)
             || chain
                 .len()
                 .checked_sub(depth + 1)
-                .is_none_or(|scope| scope >= scopes)
+                .is_none_or(|scope| scope >= self.enclosing_unit_root)
             || !lex_scope::outer_is_visible_binding(&chain, name, depth)
         {
             return false;

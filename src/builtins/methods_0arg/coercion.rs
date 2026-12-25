@@ -297,8 +297,7 @@ pub(crate) fn value_to_capture(target: &Value) -> Result<Value, RuntimeError> {
             // A LazyList is lazy if it is a gather/take or similar generator
             // (a body or compiled code) or a genuinely lazy sequence/pipe
             // (an unbounded Range's `.list`, `1, 2 ... *`).
-            let is_lazy =
-                ll.is_genuinely_lazy() || !ll.body.is_empty() || ll.compiled_code.is_some();
+            let is_lazy = ll.is_genuinely_lazy() || ll.compiled_code.is_some();
             if is_lazy {
                 Err(RuntimeError::cannot_lazy_with_action(
                     "create a Capture from",
