@@ -122,7 +122,7 @@ impl Interpreter {
         let saved_len = self.async_state.gather_items_len();
         self.env = list.env.clone();
         self.inherit_puller_dynamics(&saved_env);
-        self.async_state.open_gather(list, Vec::new(), None);
+        self.async_state.open_gather(list, Vec::new(), None, self.control.control_handlers.len());
         // The gather body is a lexical block: a `sub` declared inside it shadows
         // any same-named routine from an enclosing (or sibling) scope rather than
         // redeclaring it. Without this depth bump the routine registration would
@@ -167,7 +167,7 @@ impl Interpreter {
         let saved_len = self.async_state.gather_items_len();
         self.env = list.env.clone();
         self.inherit_puller_dynamics(&saved_env);
-        self.async_state.open_gather(list, Vec::new(), Some(needed_len));
+        self.async_state.open_gather(list, Vec::new(), Some(needed_len), self.control.control_handlers.len());
         self.async_state.gather_suspend_pending = false;
         // See `push_captured_samewith_context`.
         let pushed_samewith = self.dispatch.push_captured_samewith_context(&list.env);

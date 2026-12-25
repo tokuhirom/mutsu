@@ -1860,17 +1860,20 @@ impl crate::runtime::async_state::AsyncState {
 
     /// Start collecting for a pull of `list` that wants `limit` items; `items`
     /// are those it already has.
+    /// `handlers` counts the CONTROL handlers active around the pull.
     // Cost: O(1).
     pub(crate) fn open_gather(
         &mut self,
         list: &crate::value::LazyList,
         items: Vec<Value>,
         limit: Option<usize>,
+        handlers: usize,
     ) {
         self.gathers.push(GatherCollector {
             items,
             limit,
             loop_values: list.origin.is_some_and(|origin| origin.loop_values),
+            handlers,
         });
     }
 
@@ -1890,10 +1893,10 @@ impl crate::runtime::async_state::AsyncState {
         closed.items
     }
 
-    /// Whether a `take` here has a `gather` to go to.
+    /// The innermost collector a `take` goes to.
     // Cost: O(d), d = loop sequences being pulled inside the innermost gather.
-    pub(crate) fn take_has_gather(&self) -> bool {
-        self.gathers.iter().any(|gather| !gather.loop_values)
+    pub(crate) fn taking_gather(&self) -> Option<&GatherCollector> {
+        self.gathers.iter().rfind(|gather| !gather.loop_values)
     }
 
     /// The take collector at `depth` on the gather-items stack.

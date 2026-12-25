@@ -12,6 +12,9 @@ pub(crate) struct GatherCollector {
     /// The sequence of a loop used as an expression: only
     /// `OpCode::TakeLoopValue` adds to it, a `take` passes it by.
     pub(crate) loop_values: bool,
+    /// How many CONTROL handlers were active when the pull began: those are
+    /// further out than the gather, and see none of its takes.
+    pub(crate) handlers: usize,
 }
 
 impl GatherCollector {

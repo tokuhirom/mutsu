@@ -1447,10 +1447,13 @@ impl Compiler {
             .as_deref()
             .map(Self::control_block_is_resume_safe)
             .unwrap_or(false);
-        let control_handles_take = control_stmts
+        let control_offers = control_stmts
             .as_deref()
-            .map(Self::control_block_handles_take)
-            .unwrap_or(false);
+            .map(|body| crate::opcode::ControlOffers {
+                take: Self::control_block_offer(body, "CX::Take"),
+                emit: Self::control_block_offer(body, "CX::Emit"),
+            })
+            .unwrap_or_default();
         // Emit TryCatch placeholder. Mark it a bare-block callframe when the
         // `Stmt::Block` arm requested it for a genuine source
         // `{ ...; CATCH { } }`, or for the source block of an explicit `try`.
@@ -1490,7 +1493,7 @@ impl Compiler {
             explicit_catch: has_explicit_catch,
             catch_value,
             resume_safe,
-            control_handles_take,
+            control_offers,
             is_bare_block,
             traps,
             decay_failure,
@@ -1937,18 +1940,39 @@ impl Compiler {
         }
     }
 
-    /// Whether a CONTROL block has an arm that can match a `CX::Take`: an
-    /// explicit `when CX::Take` clause or a catch-all `default`. Anything else
-    /// (a `when` for a different `CX::` type, or an unclassifiable matcher)
-    /// does not count — a `when` whose matcher we cannot read stays
-    /// conservative (`false`), keeping `take`'s direct fast path.
-    fn control_block_handles_take(stmts: &[Stmt]) -> bool {
-        stmts.iter().any(|s| match s {
-            Stmt::SetLine(..) => false,
-            Stmt::Default(_) => true,
-            Stmt::When { cond, .. } => matches!(cond, Expr::BareWord(n) if n == "CX::Take"),
-            _ => false,
-        })
+    /// What a CONTROL block does with a control exception of `class`: its
+    /// first `when` or `default` arm for it, else a tail `.resume` that every
+    /// exception reaches. A matcher or statement we cannot read before that
+    /// leaves it to the run.
+    // Cost: O(s), s = statements of the block.
+    fn control_block_offer(stmts: &[Stmt], class: &str) -> crate::opcode::ControlOffer {
+        use crate::opcode::ControlOffer;
+        for stmt in stmts.iter().filter(|s| !s.is_marker()) {
+            match stmt {
+                Stmt::Default(_) => return ControlOffer::Takes,
+                Stmt::When {
+                    cond: Expr::BareWord(name),
+                    ..
+                } if name == class => return ControlOffer::Takes,
+                Stmt::When {
+                    cond: Expr::BareWord(name),
+                    ..
+                } if name.starts_with("CX::") => {}
+                Stmt::Expr(e) if Self::expr_is_resume_call(e) => return ControlOffer::Takes,
+                Stmt::When { .. } => return ControlOffer::Unknown,
+                other if Self::stmt_exits_control_block(other) => return ControlOffer::Unknown,
+                // It may run before an arm that does not match.
+                _ if !matches!(
+                    stmts.iter().rfind(|s| !s.is_marker()),
+                    Some(Stmt::Expr(e)) if Self::expr_is_resume_call(e)
+                ) =>
+                {
+                    return ControlOffer::Unknown;
+                }
+                _ => {}
+            }
+        }
+        ControlOffer::Declines
     }
 
     fn expr_is_resume_call(e: &Expr) -> bool {

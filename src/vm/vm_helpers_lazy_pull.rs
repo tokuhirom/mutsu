@@ -296,10 +296,20 @@ impl Interpreter {
         let already_cached = if has_prior_state {
             let items = list.cache.lock().unwrap().take().unwrap_or_default();
             let len = items.len();
-            self.async_state.open_gather(list, items, Some(needed));
+            self.async_state.open_gather(
+                list,
+                items,
+                Some(needed),
+                self.control.control_handlers.len(),
+            );
             len
         } else {
-            self.async_state.open_gather(list, Vec::new(), Some(needed));
+            self.async_state.open_gather(
+                list,
+                Vec::new(),
+                Some(needed),
+                self.control.control_handlers.len(),
+            );
             0
         };
         crate::vm::vm_helpers_lazy_reentrant::set_gather_running_collector(

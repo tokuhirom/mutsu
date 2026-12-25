@@ -1051,6 +1051,28 @@ pub enum LoopExitGuardField {
     End,
 }
 
+/// Whether a CONTROL handler has an arm for a kind of control exception, as
+/// far as its source tells.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+pub enum ControlOffer {
+    /// No arm matches it.
+    #[default]
+    Declines,
+    /// An arm matches it, or the handler resumes whatever it gets.
+    Takes,
+    /// Only running the handler tells.
+    Unknown,
+}
+
+/// See `control_offers` of [`OpCode::TryCatch`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, bincode::Encode, bincode::Decode)]
+pub struct ControlOffers {
+    /// For a `CX::Take`.
+    pub take: ControlOffer,
+    /// For a `CX::Emit`.
+    pub emit: ControlOffer,
+}
+
 /// What an [`OpCode::MakeGather`] builds (ADR-11678 §2.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, bincode::Encode, bincode::Decode)]
 pub enum GatherMode {
@@ -5408,16 +5430,13 @@ pub enum OpCode {
         /// what enables cross-frame resumable warns. Computed at compile time
         /// from the CONTROL block AST (the runtime cannot see the AST).
         resume_safe: bool,
-        /// True when this block's CONTROL handler has an arm that can match a
-        /// `CX::Take` — an explicit `when CX::Take` or a catch-all `default`.
-        /// Raku's `take` ALWAYS raises a `CX::Take` control exception, which
-        /// `gather` is merely the outermost handler of; a lexically nearer
-        /// CONTROL block sees it first and can `.resume` it (discarding the
-        /// value) or handle it without resuming (abandoning the block). mutsu
-        /// takes directly into the gather buffer for speed, so this flag marks
-        /// the rare blocks where the control-exception route must be taken
-        /// instead. Computed at compile time from the CONTROL block AST.
-        control_handles_take: bool,
+        /// What this block's CONTROL handler does with a `CX::Take` and a
+        /// `CX::Emit`. `take` and `emit` always raise a control exception in
+        /// Raku, and a `gather` or `supply` is merely its outermost handler; a
+        /// nearer CONTROL block sees it first and can `.resume` it (discarding
+        /// the value) or end its block. mutsu hands the value over directly
+        /// for speed, and runs the handlers that match at the raise site.
+        control_offers: ControlOffers,
         /// True when this try/catch frame is a genuine bare block statement
         /// (`{ ...; CATCH { } }`) from source. Like `BlockScope::is_bare_block`,
         /// such a block is a callframe and contributes an anonymous backtrace

@@ -1668,7 +1668,8 @@ impl Interpreter {
 
         // Push gather items collector
         let saved_gather_len = self.async_state.gather_items_len();
-        self.async_state.open_gather(list, Vec::new(), None);
+        self.async_state
+            .open_gather(list, Vec::new(), None, self.control.control_handlers.len());
         crate::vm::vm_helpers_lazy_reentrant::set_gather_running_collector(
             list,
             Some(saved_gather_len),
