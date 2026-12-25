@@ -90,6 +90,7 @@ use mutsu_core::opcode_native_int_step;
 pub(crate) use mutsu_core::opcode_sites;
 pub(crate) use mutsu_core::param_bind_shape;
 pub(crate) use mutsu_core::param_code;
+pub(crate) use mutsu_core::param_fill_shape;
 pub(crate) use mutsu_core::poll_state;
 pub(crate) use mutsu_syntax::native_stack;
 pub(crate) use mutsu_syntax::native_types;
