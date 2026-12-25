@@ -251,7 +251,7 @@ impl Compiler {
                     (target.clone(), Some(width))
                 }
                 Expr::BracketArray(..) => {
-                    self.compile_expr(target);
+                    self.compile_expr(&target);
                     let (_, array) = self.store_list_assign_temp("@", "array");
                     (Expr::ArrayVar(array), None)
                 }
