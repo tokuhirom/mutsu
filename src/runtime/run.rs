@@ -743,6 +743,9 @@ impl Interpreter {
         // work ...") is a CHECK-time error too (#18874), judged on the
         // statements as written, whose spans index `input`.
         let static_refuted = self.static_refutations(&stmts, input);
+        // So are the packages it leaves undefined.
+        let unresolved_packages =
+            crate::runtime::unresolved_packages::check_unresolved_packages(&stmts);
         // Also judged as written: the steps below take the phasers out of the
         // scope they stand in (`END $*t; my $*t`).
         let dynamics_in_order =
@@ -752,6 +755,7 @@ impl Interpreter {
             .check_mainline_undeclared_types(&stmts)
             .and(unknown_traits)
             .and(crate::runtime::undeclared_attributes::check_undeclared_attributes(&stmts))
+            .and(crate::runtime::objectless_self::check_objectless_self(&stmts))
             .and(crate::runtime::static_default_check::check_static_defaults(&stmts));
         // `my $x will leave { ... }` expands to a scopeless `SyntheticBlock`
         // holding the declaration and its exit phasers. Those phasers belong to
@@ -887,6 +891,7 @@ impl Interpreter {
                     return Err(early.error());
                 }
                 static_refuted?;
+                unresolved_packages?;
                 forward_vars?;
                 Ok(guards)
             });

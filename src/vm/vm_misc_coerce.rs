@@ -20,6 +20,7 @@ impl Interpreter {
         // ADR-0058: numifying a Seq counts its elements, so a still-deferred
         // `.map` has to run its callback first.
         self.reify_map_grep_seq(&val)?;
+        self.read_hyper_seq(&val, crate::value::HyperRead::Cache)?;
         // Auto-FETCH Proxy containers
         let val = loan_env!(self, auto_fetch_proxy(&val))?;
         // Junction auto-threading for prefix:<+>
@@ -210,6 +211,7 @@ impl Interpreter {
         // ADR-0058: stringifying a Seq renders its elements, so a
         // still-deferred `.map` has to run its callback first.
         self.reify_map_grep_seq(&val)?;
+        self.read_hyper_seq(&val, crate::value::HyperRead::Cache)?;
         // Auto-FETCH Proxy containers
         let val = loan_env!(self, auto_fetch_proxy(&val))?;
         // A `ContainerRef` is transparent to string coercion: `~$x` renders

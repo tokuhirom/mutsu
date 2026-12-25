@@ -285,14 +285,13 @@ pub fn try_interpolate_var<'a>(
                 }
             }
         }
-        // An itemizer (`"$()"`, `"$[1, 2]"`), a RakuDoc variable (`"$=pod"`)
-        // and a slang's (`"$~MAIN"`): the terms they are outside a string.
+        // A RakuDoc variable (`"$=pod"`) and a slang's (`"$~MAIN"`): the
+        // terms they are outside a string.
         let after_twigil = &rest[1 + next.len_utf8()..];
-        if (next == '['
-            || (next == '='
-                && ["pod", "finish", "data"]
-                    .iter()
-                    .any(|v| after_twigil.starts_with(v)))
+        if ((next == '='
+            && ["pod", "finish", "data"]
+                .iter()
+                .any(|v| after_twigil.starts_with(v)))
             || (next == '~' && after_twigil.starts_with(|c: char| c.is_ascii_uppercase())))
             && let Ok((after, expr)) = crate::parser::primary::var::scalar_var(rest)
         {
@@ -392,9 +391,9 @@ pub fn try_interpolate_var<'a>(
                 }
             }
         }
-        // Double-sigil interpolation: $$name, $@name, $%name, $&name
+        // `$$name`, `$@name`, `$%name`, `$&name`, `$@(...)`, `$::(...)`
         if let Some(result) =
-            try_double_sigil_interp(rest, parts, current, parse_postcircumfix_index)
+            super::interp_item_context::try_item_context_interp(rest, parts, current)
         {
             return Some(result);
         }
