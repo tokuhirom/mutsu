@@ -248,10 +248,18 @@ impl Interpreter {
         self.take_statement(val)
     }
 
-    /// `take val`: the statement form, and `Mu.take` (`method take { take
-    /// self }` in Rakudo), which shares it.
+    /// The value of one iteration of a loop used as an expression, for that
+    /// loop's own sequence.
     // Cost: O(1) amortized, as `exec_take_op`.
-    pub(crate) fn take_statement(&mut self, mut val: Value) -> Result<(), RuntimeError> {
+    pub(super) fn exec_take_loop_value_op(&mut self) -> Result<(), RuntimeError> {
+        let val = self.stack.pop().unwrap_or(Value::NIL);
+        let val = self.taken_value(val)?;
+        self.take_innermost(val)
+    }
+
+    /// `val` as a `gather` collects it.
+    // Cost: O(1); O(n) to run a gather of n items that has not run yet.
+    fn taken_value(&mut self, mut val: Value) -> Result<Value, RuntimeError> {
         // `take <gather>` (a coroutine-backed lazy `Seq`, e.g. the recursive
         // `take internals($child)` in the P62 binary-tree walk) is reified to a
         // concrete `Seq` here, at the point it is taken. The gather was just
@@ -269,8 +277,15 @@ impl Interpreter {
         }
         // `take` of a lazy-tail Slip adds the elements of its ending lazy
         // items (#13117).
-        let val = self.reify_lazy_slip_tail(val)?;
-        if self.async_state.gather_items_len() > 0 {
+        self.reify_lazy_slip_tail(val)
+    }
+
+    /// `take val`: the statement form, and `Mu.take` (`method take { take
+    /// self }` in Rakudo), which shares it.
+    // Cost: O(1) amortized, as `exec_take_op`.
+    pub(crate) fn take_statement(&mut self, val: Value) -> Result<(), RuntimeError> {
+        let val = self.taken_value(val)?;
+        if self.async_state.take_has_gather() {
             // Raku's `take` ALWAYS raises a `CX::Take` control exception, and
             // `gather` is only its outermost handler: a lexically nearer
             // `CONTROL { when CX::Take {...} }` (or a catch-all `default`)

@@ -1569,8 +1569,8 @@ impl Compiler {
                 label,
                 is_until,
                 ..
-            } if !*repeat => {
-                self.compile_do_loop_expr(init, cond, step, body, label, *is_until);
+            } => {
+                self.compile_do_loop_expr(init, cond, step, body, *repeat, label, *is_until);
             }
             Stmt::ClassDecl { .. }
             | Stmt::RoleDecl { .. }
@@ -1811,6 +1811,10 @@ impl Compiler {
                 self.compile_stmt(stmt);
                 let name_idx = self.code.add_constant(Value::str(name.resolve()));
                 self.code.emit(OpCode::GetCodeVar(name_idx));
+            }
+            stmt if self.compile_tail_builtin_value(stmt) => {}
+            Stmt::Label { .. } => {
+                self.compile_stmts_value(std::slice::from_ref(stmt));
             }
             _ => {
                 self.compile_stmt(stmt);

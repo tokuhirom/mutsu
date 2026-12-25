@@ -1055,8 +1055,11 @@ pub enum LoopExitGuardField {
 pub enum GatherMode {
     /// A plain `gather`: a `Seq` over `SeqSource::Gather`.
     Seq,
-    /// `lazy for`: the coroutine `LazyList` itself, still lazy.
-    LazyList,
+    /// A loop used as an expression (`do while`, `do loop`): a `Seq` of the
+    /// iterations' values, which a `take` in the body passes by.
+    Loop,
+    /// `lazy for`: such a loop's coroutine `LazyList` itself, still lazy.
+    LazyLoop,
 }
 
 /// Which by-name read an [`OpCode::GetLexFree`] stands for: the opcode it
@@ -5017,6 +5020,10 @@ pub enum OpCode {
     /// `take` builtin instead. The op records its resume point, so
     /// `CONTROL { .resume }` and a suspended lazy gather continue after it.
     Take,
+    /// Pop the value of one iteration of a loop used as an expression and
+    /// append it to that loop's own sequence (`GatherMode::Loop`), the
+    /// innermost collector. Suspends a lazy pull as [`Self::Take`] does.
+    TakeLoopValue,
 
     // -- Package scope --
     /// The body of a `package` / `module` / `grammar` block (not a `unit`

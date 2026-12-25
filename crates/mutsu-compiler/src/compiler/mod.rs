@@ -1246,6 +1246,7 @@ mod stmt_synthetic;
 mod subscript_target;
 mod subset_decl;
 mod subst_thunk;
+mod take_stmt;
 mod temp_method;
 mod term_constants;
 mod trir_call;
@@ -6937,11 +6938,14 @@ impl Compiler {
                         }
                         // A statement-form I/O builtin tail prints and the unit's
                         // value is `True`, as for a routine body.
-                        Stmt::Say(_) | Stmt::Put(_) | Stmt::Print(_) | Stmt::Note(_)
+                        Stmt::Say(_)
+                        | Stmt::Put(_)
+                        | Stmt::Print(_)
+                        | Stmt::Note(_)
+                        | Stmt::Take(..)
                             if self.unit_tail_on_stack =>
                         {
-                            self.compile_stmt(stmt);
-                            self.code.emit(OpCode::LoadOutputResult);
+                            self.compile_tail_builtin_value(stmt);
                             self.emit_unit_tail_result();
                             continue;
                         }

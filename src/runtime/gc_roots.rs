@@ -317,8 +317,8 @@ impl Interpreter {
         for inner in self.types.type_metadata.values() {
             visit_map_values(visitor, inner);
         }
-        for vec in &self.async_state.gather_items {
-            visit_slice(visitor, vec);
+        for gather in &self.async_state.gathers {
+            visit_slice(visitor, &gather.items);
         }
         for frame in &self.block_stack {
             frame.visit_roots(visitor);

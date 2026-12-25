@@ -841,12 +841,12 @@ impl Compiler {
                         self.pop_dynamic_scope_lexical(saved);
                         return;
                     }
-                    Stmt::Say(_) | Stmt::Put(_) | Stmt::Print(_) | Stmt::Note(_) => {
-                        // A statement-form I/O builtin (`say`/`put`/`print`/`note`)
-                        // in block-final position prints and returns True, so leave
-                        // True as the block's value (e.g. `do { say 1 }` is a Bool).
-                        self.compile_stmt(stmt);
-                        self.code.emit(OpCode::LoadOutputResult);
+                    Stmt::Say(_)
+                    | Stmt::Put(_)
+                    | Stmt::Print(_)
+                    | Stmt::Note(_)
+                    | Stmt::Take(..) => {
+                        self.compile_tail_builtin_value(stmt);
                         self.pop_dynamic_scope_lexical(saved);
                         return;
                     }

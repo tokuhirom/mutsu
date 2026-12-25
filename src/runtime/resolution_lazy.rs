@@ -119,11 +119,10 @@ impl Interpreter {
             return Ok(result_items);
         }
         let saved_env = self.env.clone();
-        let saved_len = self.async_state.gather_items.len();
+        let saved_len = self.async_state.gather_items_len();
         self.env = list.env.clone();
         self.inherit_puller_dynamics(&saved_env);
-        self.async_state.gather_items.push(Vec::new());
-        self.async_state.gather_take_limits.push(None);
+        self.async_state.open_gather(list, Vec::new(), None);
         // The gather body is a lexical block: a `sub` declared inside it shadows
         // any same-named routine from an enclosing (or sibling) scope rather than
         // redeclaring it. Without this depth bump the routine registration would
@@ -139,12 +138,7 @@ impl Interpreter {
         let run_res = self.with_catch_marker(|this| this.run_gather_body(list));
         self.dispatch.pop_captured_samewith_context(pushed_samewith);
         self.pop_block_scope_depth();
-        let items = self.async_state.gather_items.pop().unwrap_or_default();
-        self.async_state.gather_take_limits.pop();
-        while self.async_state.gather_items.len() > saved_len {
-            self.async_state.gather_items.pop();
-            self.async_state.gather_take_limits.pop();
-        }
+        let items = self.async_state.close_gather(saved_len);
         let mut merged_env = saved_env;
         for (k, v) in self.env.iter() {
             merged_env.insert_sym(*k, v.clone());
@@ -170,11 +164,10 @@ impl Interpreter {
         }
 
         let saved_env = self.env.clone();
-        let saved_len = self.async_state.gather_items.len();
+        let saved_len = self.async_state.gather_items_len();
         self.env = list.env.clone();
         self.inherit_puller_dynamics(&saved_env);
-        self.async_state.gather_items.push(Vec::new());
-        self.async_state.gather_take_limits.push(Some(needed_len));
+        self.async_state.open_gather(list, Vec::new(), Some(needed_len));
         self.async_state.gather_suspend_pending = false;
         // See `push_captured_samewith_context`.
         let pushed_samewith = self.dispatch.push_captured_samewith_context(&list.env);
@@ -189,12 +182,7 @@ impl Interpreter {
         // Clear the deferred-suspension flag on exit — see the matching clear
         // in force_lazy_list_vm_n_inner.
         self.async_state.gather_suspend_pending = false;
-        let mut items = self.async_state.gather_items.pop().unwrap_or_default();
-        self.async_state.gather_take_limits.pop();
-        while self.async_state.gather_items.len() > saved_len {
-            self.async_state.gather_items.pop();
-            self.async_state.gather_take_limits.pop();
-        }
+        let mut items = self.async_state.close_gather(saved_len);
         let mut merged_env = saved_env;
         for (k, v) in self.env.iter() {
             merged_env.insert_sym(*k, v.clone());

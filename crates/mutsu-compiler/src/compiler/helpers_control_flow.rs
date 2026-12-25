@@ -329,6 +329,9 @@ impl Compiler {
                     } => {
                         self.compile_check_phaser_value(body);
                     }
+                    s if self.compile_tail_builtin_value(s) => {}
+                    // A named `sub` is its own value.
+                    Stmt::SubDecl { .. } => self.compile_expr_do_stmt(stmt),
                     _ => {
                         self.compile_stmt(stmt);
                         self.emit_nil_value();
@@ -1791,6 +1794,23 @@ impl Compiler {
     /// with named args once fell to a value-less statement op and the routine
     /// returned its topic instead: JSON::Marshal's `to-json($ret,
     /// :$sorted-keys, :$pretty)` tail made `marshal` return Any.)
+    /// Compile a statement-form builtin (`say`, `put`, `print`, `note`, `take`,
+    /// `take-rw`) that ends a block, leaving its value on the stack: the
+    /// output routines answer `True`, `take` the value it took. `false` (and
+    /// nothing compiled) for any other statement.
+    // Cost: as compiling the statement.
+    pub(super) fn compile_tail_builtin_value(&mut self, stmt: &Stmt) -> bool {
+        match stmt {
+            Stmt::Say(_) | Stmt::Put(_) | Stmt::Print(_) | Stmt::Note(_) => {
+                self.compile_stmt(stmt);
+                self.code.emit(OpCode::LoadOutputResult);
+            }
+            Stmt::Take(expr, kind) => self.compile_take(expr, *kind, true),
+            _ => return false,
+        }
+        true
+    }
+
     pub(super) fn compile_tail_stmt_call_value(
         &mut self,
         name: crate::symbol::Symbol,

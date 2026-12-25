@@ -6893,9 +6893,14 @@ impl Interpreter {
 
             // -- Take --
             // Cost: O(1) amortized (see exec_take_op).
-            OpCode::Take => {
+            OpCode::Take | OpCode::TakeLoopValue => {
                 self.sync_source_line(code, *ip);
-                if let Err(mut e) = self.exec_take_op() {
+                let taken = if matches!(code.ops[*ip], OpCode::Take) {
+                    self.exec_take_op()
+                } else {
+                    self.exec_take_loop_value_op()
+                };
+                if let Err(mut e) = taken {
                     // Stamp the take-limit suspension with this op's exact
                     // location so the innermost enclosing for-loop can resume
                     // the SAME iteration right after this take (statements

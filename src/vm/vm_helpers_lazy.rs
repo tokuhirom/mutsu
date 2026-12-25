@@ -1668,8 +1668,7 @@ impl Interpreter {
 
         // Push gather items collector
         let saved_gather_len = self.async_state.gather_items_len();
-        self.async_state.push_gather_items(Vec::new());
-        self.async_state.push_gather_take_limit(None);
+        self.async_state.open_gather(list, Vec::new(), None);
         crate::vm::vm_helpers_lazy_reentrant::set_gather_running_collector(
             list,
             Some(saved_gather_len),
@@ -1725,15 +1724,8 @@ impl Interpreter {
         drop(gather_last_guard);
         self.leave_gather_defining_unit(gather_scope);
         // Collect gather items
-        let items = self.async_state.pop_gather_items().unwrap_or_default();
-        self.async_state.pop_gather_take_limit();
+        let items = self.async_state.close_gather(saved_gather_len);
         crate::vm::vm_helpers_lazy_reentrant::set_gather_running_collector(list, None);
-
-        // Clean up extra gather items if needed
-        while self.async_state.gather_items_len() > saved_gather_len {
-            self.async_state.pop_gather_items();
-            self.async_state.pop_gather_take_limit();
-        }
 
         // Sync locals back to env before reading the result environment.
         // During Interpreter execution, variable assignments go to self.locals, not

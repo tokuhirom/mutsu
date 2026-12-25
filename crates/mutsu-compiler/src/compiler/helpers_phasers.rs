@@ -1,4 +1,5 @@
 use super::*;
+use crate::ast::TakeKind;
 
 impl Compiler {
     /// Whether `body` applies the traits of a variable
@@ -700,7 +701,7 @@ impl Compiler {
         loop_body.extend(exit_guard);
         let body_taken = matches!(
             body_main.last(),
-            Some(Stmt::Take(_, false)) if capture_var.is_some()
+            Some(Stmt::Take(_, TakeKind::Take | TakeKind::LoopValue)) if capture_var.is_some()
         );
         if let Some(cap_var) = capture_var.clone() {
             if let Some((last, prefix)) = body_main.split_last() {
@@ -716,14 +717,14 @@ impl Compiler {
                     // expression form) carries the iteration value: capture it
                     // for KEEP/UNDO/POST, then take the captured value so the
                     // gather still collects it.
-                    Stmt::Take(expr, false) => {
+                    Stmt::Take(expr, kind @ (TakeKind::Take | TakeKind::LoopValue)) => {
                         loop_body.push(Stmt::Assign {
                             name: cap_var.clone(),
                             expr: expr.clone(),
                             op: AssignOp::Assign,
                             target_is_sigilless: false,
                         });
-                        loop_body.push(Stmt::Take(Expr::Var(cap_var), false));
+                        loop_body.push(Stmt::Take(Expr::Var(cap_var), *kind));
                     }
                     // `say`/`print`/`put`/`note` return True, so a loop body
                     // ending in one of them has a defined value (KEEP, not UNDO).

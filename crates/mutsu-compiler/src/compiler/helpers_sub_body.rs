@@ -1353,12 +1353,12 @@ impl Compiler {
                         sub_compiler.compile_let_stmt_as_value(stmt, &name);
                         continue;
                     }
-                    Stmt::Say(_) | Stmt::Put(_) | Stmt::Print(_) | Stmt::Note(_) => {
-                        // A statement-form I/O builtin tail (`say`/`put`/`print`/
-                        // `note`) prints and returns True, so leave True on the
-                        // stack as the routine's implicit return.
-                        sub_compiler.compile_stmt(stmt);
-                        sub_compiler.code.emit(OpCode::LoadOutputResult);
+                    Stmt::Say(_)
+                    | Stmt::Put(_)
+                    | Stmt::Print(_)
+                    | Stmt::Note(_)
+                    | Stmt::Take(..) => {
+                        sub_compiler.compile_tail_builtin_value(stmt);
                         continue;
                     }
                     _ => {}
@@ -1912,16 +1912,7 @@ impl Compiler {
                         continue;
                     }
                 }
-                if is_value
-                    && matches!(
-                        stmt,
-                        Stmt::Say(_) | Stmt::Put(_) | Stmt::Print(_) | Stmt::Note(_)
-                    )
-                {
-                    // A statement-form I/O builtin tail (`say`/`put`/`print`/`note`)
-                    // prints and returns True — leave True as the implicit return.
-                    sub_compiler.compile_stmt(stmt);
-                    sub_compiler.code.emit(OpCode::LoadOutputResult);
+                if is_value && sub_compiler.compile_tail_builtin_value(stmt) {
                     continue;
                 }
                 // The same value-position statement forms `compile_routine_body_stmts`
@@ -2098,12 +2089,12 @@ impl Compiler {
                             sub_compiler.compile_let_stmt_as_value(stmt, &name);
                             continue;
                         }
-                        Stmt::Say(_) | Stmt::Put(_) | Stmt::Print(_) | Stmt::Note(_) => {
-                            // A statement-form I/O builtin tail (`say`/`put`/
-                            // `print`/`note`) prints and returns True, so leave True
-                            // on the stack as the closure's implicit return.
-                            sub_compiler.compile_stmt(stmt);
-                            sub_compiler.code.emit(OpCode::LoadOutputResult);
+                        Stmt::Say(_)
+                        | Stmt::Put(_)
+                        | Stmt::Print(_)
+                        | Stmt::Note(_)
+                        | Stmt::Take(..) => {
+                            sub_compiler.compile_tail_builtin_value(stmt);
                             continue;
                         }
                         _ => {}
