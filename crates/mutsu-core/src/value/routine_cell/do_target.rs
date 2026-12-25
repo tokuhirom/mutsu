@@ -8,7 +8,7 @@ impl RoutineCell {
     /// bound `$!do` body alone (`Inner::do_call_target`), when one is.
     // Cost: O(1).
     pub fn do_call_target(&self) -> Option<crate::value::Value> {
-        self.0
+        self.peek()
             .do_call_target
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -25,13 +25,13 @@ impl RoutineCell {
         is_do_only: impl FnOnce(&[(u64, crate::value::Value)]) -> bool,
     ) {
         let chain = self
-            .0
+            .peek()
             .wrappers
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if is_do_only(&chain) {
             *self
-                .0
+                .inner()
                 .do_call_target
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(target.clone());

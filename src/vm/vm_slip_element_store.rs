@@ -319,7 +319,7 @@ impl Interpreter {
             && let ValueView::Seq(body) = root.deref_container().descalarize().view()
             && !body.is_lazy()
         {
-            self.reify_seq_body(&body)?;
+            self.pull_seq_body(&body)?;
         }
         self.with_root_as_list(
             code,

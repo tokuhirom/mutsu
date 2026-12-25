@@ -1611,6 +1611,33 @@ impl Compiler {
             self.compile_int_atomic_var_call(helper, var_name, name.as_str(), args.get(1), negate);
             return;
         }
+        // The SUB forms of `push` and its relatives take no named argument, not
+        // even one that `|%h` or `|$pair` brings; the METHOD form they become
+        // below ignores it, so the operand is looked at first.
+        if !suppress_listop_rewrite
+            && matches!(
+                name.resolve().as_str(),
+                "push" | "unshift" | "append" | "prepend"
+            )
+        {
+            for operand in args
+                .iter()
+                .skip(1)
+                .filter_map(super::deferred_slip::slip_operand)
+                .filter(|operand| matches!(operand, Expr::HashVar(_) | Expr::Var(_)))
+            {
+                self.compile_expr(&Expr::Call {
+                    name: Symbol::intern("__mutsu_push_refuse_slipped_named"),
+                    args: vec![
+                        Expr::Literal(crate::ast::Literal::str(name.resolve().to_string())),
+                        args[0].clone(),
+                        operand.clone(),
+                    ],
+                    listop: false,
+                });
+                self.code.emit(OpCode::Pop);
+            }
+        }
         // Rewrite cas($var, ...) -> __mutsu_cas_var($var_name_str, ...)
         if *name == crate::sym!("cas")
             && (args.len() == 2 || args.len() == 3)

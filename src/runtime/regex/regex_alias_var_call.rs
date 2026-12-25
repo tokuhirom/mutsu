@@ -36,6 +36,7 @@ use crate::regex_named_lookup::parse_interp_call_text;
 /// for Nil) under the atom's `:i` / `:m`.
 // Cost: O(r), r = the value's rendered length.
 pub(in crate::runtime) fn interp_call_value(value: Value, case: InterpCallCase) -> Value {
+    let value = value.without_regex_roles();
     if matches!(
         value.view(),
         ValueView::Regex(_) | ValueView::RegexWithAdverbs(_)

@@ -110,6 +110,7 @@ impl Interpreter {
                 && pd.default.is_none()
                 && pd.sub_signature.is_none()
                 && pd.outer_sub_signature.is_none()
+                && pd.code_signature.is_none()
         });
         let capture_free = params_name_nothing
             && compiled_code
@@ -141,14 +142,6 @@ impl Interpreter {
                 &mut upvalues,
             );
         }
-        // A return type is never inherited lexically: the captured env may
-        // carry the *enclosing* routine's `__mutsu_return_type`, which would
-        // then be enforced on this closure's own return (`sub f(--> blob32) {
-        // ({ $^a + $^b })[0](…) }` reported the inner block's Int as a bad
-        // `blob32` return). Symbol-keyed: this runs on EVERY closure creation,
-        // and the `String`-keyed forms would allocate and re-hash the literal
-        // each time. See `symbol::well_known`.
-        env.remove_sym(crate::symbol::well_known::return_type());
         if let Some(rt) = spec.return_type {
             env.insert_sym(
                 crate::symbol::well_known::return_type(),
@@ -189,11 +182,17 @@ impl Interpreter {
         // later (ADR-14843).
         let fixtures = self.capture_fixtures();
         let slot_param_defs = std::sync::Arc::as_ptr(&spec.signature.param_defs);
-        let mut param_defs = self
-            .canonical_closure_param_types(&spec.signature.param_defs)
+        let mut param_defs = (!params_name_nothing)
+            .then(|| self.canonical_closure_param_types(&spec.signature.param_defs))
+            .flatten()
             .map(std::sync::Arc::new)
             .unwrap_or(spec.signature.param_defs);
-        for index in 0..param_defs.len() {
+        let typed_params = if params_name_nothing {
+            0
+        } else {
+            param_defs.len()
+        };
+        for index in 0..typed_params {
             if let Some(value) = param_defs[index]
                 .type_constraint
                 .as_deref()
@@ -210,10 +209,12 @@ impl Interpreter {
         // `param_defs` is a fresh `Arc` and builds its own, #11482).
         let shared_param_syms = std::ptr::eq(std::sync::Arc::as_ptr(&param_defs), slot_param_defs)
             .then_some(spec.signature.param_syms);
-        let param_name_syms_cache = std::sync::OnceLock::new();
-        if let Some(syms) = shared_param_syms.as_ref().and_then(|shared| shared.get()) {
-            let _ = param_name_syms_cache.set(syms.clone());
-        }
+        let param_name_syms_cache = shared_param_syms
+            .as_ref()
+            .and_then(|shared| shared.get())
+            .map_or_else(std::sync::OnceLock::new, |syms| {
+                std::sync::OnceLock::from(syms.clone())
+            });
         let sub = crate::gc::Gc::new(crate::value::SubData {
             fixtures,
             package: self.lexical_closure_package_sym(),
@@ -247,15 +248,13 @@ impl Interpreter {
             // literal afresh (`?FILE` has reverted to the caller's own file by
             // then; a `-> $v {...}` handed to `.tap` from inside a module could
             // not reach its own compunit's private routines).
-            // `executing_source_file()` reads the file baked onto the innermost
+            // `executing_source_file_sym()` reads the file baked onto the innermost
             // enclosing routine frame's own `def_file` instead, which stays
             // correct regardless of who is calling.
             source_file: crate::unit_source_file::tree_closure_unit()
-                .map(|unit| unit.resolve())
-                .or_else(|| self.executing_source_file()),
+                .or_else(|| self.executing_source_file_sym()),
             captured_fatal_mode: self.module.lexical_fatal_mode,
             param_name_syms_cache,
-            source_file_sym_cache: std::sync::OnceLock::new(),
             _state_scope_guard: state_scope_guard,
             captured_readonly,
             routine_cell: spec.routine_cell.unwrap_or_default(),
@@ -340,7 +339,18 @@ impl Interpreter {
         let mut env = params_name_nothing
             .then(|| self.capture_upvalue_only_env(code, compiled_code))
             .flatten()
-            .unwrap_or_else(|| self.capture_closure_env(code, compiled_code));
+            .unwrap_or_else(|| {
+                let mut env = self.capture_closure_env(code, compiled_code);
+                // A return type is never inherited lexically: the captured env may
+                // carry the *enclosing* routine's `__mutsu_return_type`, which would
+                // then be enforced on this closure's own return (`sub f(--> blob32) {
+                // ({ $^a + $^b })[0](…) }` reported the inner block's Int as a bad
+                // `blob32` return). Symbol-keyed: this runs on EVERY closure creation,
+                // and the `String`-keyed forms would allocate and re-hash the literal
+                // each time. See `symbol::well_known`.
+                env.remove_sym(crate::symbol::well_known::return_type());
+                env
+            });
         for (sym, val) in lexsub_bindings {
             env.insert_sym(sym, val);
         }

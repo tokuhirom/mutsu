@@ -35,12 +35,82 @@ pub struct RotorUnderflow {
     pub gap: i64,
 }
 
+/// The elements a `.rotor` holds back, by index, as Rakudo's `Rotor` iterator
+/// does: a negative gap leaves the tail of a sub-list for the next one, and a
+/// positive gap skips elements not read yet, so after an overlap it leaves out
+/// what follows the held-back ones (`3 => -3, 2 => 1` gives `0 1 2`, `0 1`,
+/// `2 4 5`).
+#[derive(Debug, Clone, Default)]
+pub struct RotorWindow {
+    /// Read and not yet dropped, in order.
+    held: Vec<usize>,
+    /// The next element to read.
+    next: usize,
+}
+
+/// What [`RotorWindow::take`] answers.
+#[derive(Debug, Clone)]
+pub enum RotorTake {
+    /// A full sub-list.
+    Full(Vec<usize>),
+    /// The source ended first: the elements that were left, maybe none.
+    Short(Vec<usize>),
+}
+
+impl RotorWindow {
+    /// How many elements are used up: a cycle that leaves this unchanged would
+    /// go on forever.
+    // Cost: O(1).
+    pub fn used(&self) -> usize {
+        self.next - self.held.len()
+    }
+
+    /// The next `count` elements, then on by `gap` (`count + gap >= 0`).
+    /// `has(i)` tells whether the source has an element `i`; it is asked in
+    /// order, and only for what is needed.
+    // Cost: O(count) plus at most `count` calls of `has`.
+    pub fn take<E>(
+        &mut self,
+        count: usize,
+        gap: i64,
+        mut has: impl FnMut(usize) -> Result<bool, E>,
+    ) -> Result<RotorTake, E> {
+        while self.held.len() < count {
+            if !has(self.next)? {
+                return Ok(RotorTake::Short(std::mem::take(&mut self.held)));
+            }
+            self.held.push(self.next);
+            self.next += 1;
+        }
+        let chunk = self.held[..count].to_vec();
+        let dropped = if count == 0 {
+            0
+        } else if gap < 0 {
+            count.saturating_sub(gap.unsigned_abs() as usize)
+        } else {
+            self.next = self.next.saturating_add(gap as usize);
+            count
+        };
+        self.held.drain(..dropped);
+        Ok(RotorTake::Full(chunk))
+    }
+
+    /// Everything that is left of a source of `len` elements.
+    // Cost: O(r), r = elements left.
+    pub fn take_rest(&mut self, len: usize) -> Vec<usize> {
+        let mut rest = std::mem::take(&mut self.held);
+        rest.extend(self.next..len);
+        self.next = self.next.max(len);
+        rest
+    }
+}
+
 /// The cursor of one `.rotor` over a list.
 #[derive(Debug, Clone)]
 pub struct RotorState {
     specs: Arc<Vec<RotorSpec>>,
     partial: bool,
-    pos: usize,
+    window: RotorWindow,
     spec_idx: usize,
     /// Position inside the current `Range` spec's counts.
     range_sub_idx: usize,
@@ -50,10 +120,9 @@ pub struct RotorState {
     /// for every spec) would never terminate, so it stops instead. A mixed
     /// cycle that does advance somewhere (`rotor(0, 1, *)`) is fine.
     cycle_start_pos: usize,
-    emitted_any: bool,
     done: bool,
-    /// Where the last sub-list [`RotorState::step`] answered starts.
-    chunk_start: usize,
+    /// The indices of the last sub-list [`RotorState::step`] answered.
+    last: Vec<usize>,
 }
 
 impl RotorState {
@@ -63,20 +132,19 @@ impl RotorState {
         RotorState {
             specs: Arc::new(specs),
             partial,
-            pos: 0,
+            window: RotorWindow::default(),
             spec_idx: 0,
             range_sub_idx: 0,
             cycle_start_pos: 0,
-            emitted_any: false,
             done,
-            chunk_start: 0,
+            last: Vec::new(),
         }
     }
 
-    /// The index of the first element of the last sub-list answered.
+    /// The indices of the elements of the last sub-list answered.
     // Cost: O(1).
-    pub fn chunk_start(&self) -> usize {
-        self.chunk_start
+    pub fn last_indices(&self) -> &[usize] {
+        &self.last
     }
 
     /// Whether some spec can move the cursor backwards past the start of the
@@ -96,88 +164,73 @@ impl RotorState {
     }
 
     /// The next sub-list of `items`, `Ok(None)` at the end.
-    // Cost: O(c) for a sub-list of c elements, plus O(s) for specs that
-    // produce nothing, s = specs.
+    // Cost: O(c) for a sub-list of c elements.
     pub fn step(&mut self, items: &[Value]) -> Result<Option<Value>, RotorUnderflow> {
-        while !self.done {
-            // Detect a non-advancing full cycle at each cycle boundary.
-            if self.spec_idx > 0 && self.spec_idx.is_multiple_of(self.specs.len()) {
-                if self.pos == self.cycle_start_pos {
-                    self.done = true;
-                    break;
-                }
-                self.cycle_start_pos = self.pos;
-            }
-            let spec = &self.specs[self.spec_idx % self.specs.len()];
-            let count = match &spec.count {
-                RotorCount::Fixed(n) => *n,
-                RotorCount::Rest => items.len().saturating_sub(self.pos),
-                RotorCount::Range { start, len } => {
-                    let sub = match len {
-                        Some(n) if *n > 0 => self.range_sub_idx % n,
-                        _ => self.range_sub_idx,
-                    };
-                    match start.checked_add(sub as i64) {
-                        Some(c) if c >= 0 => c as usize,
-                        Some(_) => 0,
-                        None => items.len().saturating_sub(self.pos),
-                    }
-                }
-            };
-            // Past the end only a sub-list of no elements is still answered.
-            let rest = matches!(spec.count, RotorCount::Rest);
-            if self.pos >= items.len() && (count > 0 || rest) {
+        if self.done {
+            return Ok(None);
+        }
+        // Detect a non-advancing full cycle at each cycle boundary.
+        if self.spec_idx > 0 && self.spec_idx.is_multiple_of(self.specs.len()) {
+            let used = self.window.used();
+            if used == self.cycle_start_pos {
                 self.done = true;
-                break;
+                return Ok(None);
             }
-            let gap = spec.gap;
-            if (count as i64).saturating_add(gap) < 0 {
+            self.cycle_start_pos = used;
+        }
+        let spec = &self.specs[self.spec_idx % self.specs.len()];
+        let count = match &spec.count {
+            RotorCount::Fixed(n) => Some(*n),
+            RotorCount::Rest => None,
+            RotorCount::Range { start, len } => {
+                let sub = match len {
+                    Some(n) if *n > 0 => self.range_sub_idx % n,
+                    _ => self.range_sub_idx,
+                };
+                start.checked_add(sub as i64).map(|c| c.max(0) as usize)
+            }
+        };
+        let Some(count) = count else {
+            self.done = true;
+            self.last = self.window.take_rest(items.len());
+            return Ok((!self.last.is_empty()).then(|| self.chunk(items)));
+        };
+        let gap = spec.gap;
+        if (count as i64).saturating_add(gap) < 0 {
+            self.done = true;
+            return Err(RotorUnderflow {
+                count: count as i64,
+                gap,
+            });
+        }
+        let has = |i: usize| Ok::<_, RotorUnderflow>(i < items.len());
+        match self.window.take(count, gap, has)? {
+            RotorTake::Full(chunk) => self.last = chunk,
+            RotorTake::Short(rest) => {
                 self.done = true;
-                return Err(RotorUnderflow {
-                    count: count as i64,
-                    gap,
-                });
-            }
-            let gap = if count == 0 { 0 } else { gap };
-            // Take `count` items starting at pos.
-            let start = self.pos.min(items.len());
-            let end = std::cmp::min(start.saturating_add(count), items.len());
-            let chunk_len = end - start;
-            let mut emitted = None;
-            if chunk_len == count || (self.partial && (chunk_len > 0 || count == 0)) {
-                // When gap is negative and chunk is partial (not first chunk),
-                // only emit if the chunk has enough elements to contain at least
-                // one new element not already covered by the previous chunk's
-                // overlap.
-                let skip_partial =
-                    chunk_len < count && gap < 0 && self.emitted_any && (chunk_len as i64) < -gap;
-                if !skip_partial {
-                    emitted = Some(Value::array(items[start..end].to_vec()));
-                    self.emitted_any = true;
-                    self.chunk_start = start;
-                }
-            }
-            if chunk_len < count || rest {
-                self.done = true;
-                return Ok(emitted);
-            }
-            // Advance position: count + gap (gap can be negative for overlap).
-            let new_pos = (self.pos as i64).saturating_add((count as i64).saturating_add(gap));
-            self.pos = new_pos as usize;
-            match &spec.count {
-                RotorCount::Range { len, .. } => {
-                    self.range_sub_idx += 1;
-                    if len.is_some_and(|n| self.range_sub_idx >= n) {
-                        self.range_sub_idx = 0;
-                        self.spec_idx += 1;
-                    }
-                }
-                _ => self.spec_idx += 1,
-            }
-            if emitted.is_some() {
-                return Ok(emitted);
+                let answered = self.partial && !rest.is_empty();
+                self.last = rest;
+                return Ok(answered.then(|| self.chunk(items)));
             }
         }
-        Ok(None)
+        match &spec.count {
+            RotorCount::Range { len, .. } => {
+                self.range_sub_idx += 1;
+                if len.is_some_and(|n| self.range_sub_idx >= n) {
+                    self.range_sub_idx = 0;
+                    self.spec_idx += 1;
+                }
+            }
+            _ => self.spec_idx += 1,
+        }
+        Ok(Some(self.chunk(items)))
+    }
+
+    /// The sub-list of the elements `self.last` names.
+    // Cost: O(c), c = elements of the sub-list.
+    fn chunk(&self, items: &[Value]) -> Value {
+        // A live Array may have become shorter since the element was held back.
+        let item = |&i: &usize| items.get(i).cloned().unwrap_or(Value::NIL);
+        Value::array(self.last.iter().map(item).collect())
     }
 }

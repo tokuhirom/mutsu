@@ -35,6 +35,23 @@ pub(super) enum ForItemIter<'a> {
 }
 
 impl ForItemIter<'_> {
+    /// Go on at iteration `to`, from `from`, the next one. Only for a
+    /// materialized list or a live source, the ones a loop kernel runs over.
+    // Cost: O(to - from).
+    #[cfg(feature = "jit")]
+    pub(super) fn skip_ahead(&mut self, from: usize, to: usize) {
+        match self {
+            ForItemIter::Owned(items) => {
+                if let Some(last) = to.checked_sub(from + 1) {
+                    items.nth(last);
+                }
+            }
+            ForItemIter::Batches { next, .. }
+            | ForItemIter::Live { next, .. }
+            | ForItemIter::Pulled { next, .. } => *next = to,
+        }
+    }
+
     /// The next item of a materialized or live source. Never called on
     /// [`ForItemIter::Pulled`], which needs the interpreter to pull.
     // Cost: O(1).
