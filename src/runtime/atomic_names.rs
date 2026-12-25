@@ -18,8 +18,7 @@
 //!
 //! The question is asked of THIS name instead, through the set of the names
 //! whose reads look past their slot ([`crate::local_read_names`]). That set
-//! also holds the bare names of twigil-less attributes, so "maybe" is all it
-//! says of an atomic.
+//! hashes the names, so "maybe" is all it says of an atomic.
 //!
 //! Soundness is one-directional. A name is marked wherever
 //! atomic storage can be registered for it (an `atomicint` constraint, or a

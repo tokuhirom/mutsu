@@ -715,7 +715,6 @@ impl crate::runtime::type_state::TypeState {
                 attribute_smileys: HashMap::new(),
                 attribute_built: HashMap::new(),
                 embedded_attributes: super::HashSet::new(),
-                alias_attributes: super::HashSet::new(),
                 native_methods: super::HashSet::new(),
                 mro: mro.into(),
                 wildcard_handles: vec![],
