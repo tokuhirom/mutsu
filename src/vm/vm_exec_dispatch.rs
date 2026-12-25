@@ -7675,9 +7675,12 @@ impl Interpreter {
                 )?;
             }
             // Cost: O(1) (a hashed once-store claim keyed by a formatted scope key) plus the body on first run.
-            OpCode::OnceExpr { body_end } => {
+            OpCode::OnceExpr {
+                body_end,
+                candidate,
+            } => {
                 self.sync_source_line(code, *ip);
-                self.exec_once_expr_op(code, *body_end, ip, compiled_fns)?;
+                self.exec_once_expr_op(code, *body_end, *candidate, ip, compiled_fns)?;
             }
             // Cost: O(1) (a hashed once-store claim keyed by the clone's state scope) plus the body on first run.
             OpCode::FirstPhaser { body_end } => {

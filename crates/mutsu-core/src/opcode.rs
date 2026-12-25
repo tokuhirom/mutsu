@@ -3671,7 +3671,11 @@ pub enum OpCode {
     /// (`c<callable id>`) or the once-scope id, so each closure clone runs its
     /// own `once`. An error in the body abandons the claim, so a later execution
     /// runs it again.
-    OnceExpr { body_end: u32 },
+    ///
+    /// `candidate` tells the candidates of a multi apart, which share the name
+    /// the scope is made from ([`CompiledCode::mark_once_sites`]); 0 in code
+    /// that is no routine body.
+    OnceExpr { body_end: u32, candidate: u64 },
     /// A block's `FIRST` phasers, compiled inline as `[ip+1, body_end)` at the
     /// block's entry: they run on the first call of each closure clone and are
     /// skipped ever after (rakudo's `p6takefirstflag`). The flag is the one a
@@ -16029,6 +16033,21 @@ impl CompiledCode {
         match &mut self.ops[idx] {
             OpCode::RepeatLoop { cond_end, .. } => *cond_end = target,
             _ => panic!("patch_repeat_cond_end on non-RepeatLoop opcode"),
+        }
+    }
+
+    /// Put the identity of the routine candidate this code is the body of on
+    /// its `once` sites.
+    // Cost: O(n) in the ops of a body that holds a `once`, else O(1).
+    pub fn mark_once_sites(&mut self, candidate_of: impl FnOnce() -> u64) {
+        if !self.has_once {
+            return;
+        }
+        let id = candidate_of();
+        for op in &mut self.ops {
+            if let OpCode::OnceExpr { candidate, .. } = op {
+                *candidate = id;
+            }
         }
     }
 
