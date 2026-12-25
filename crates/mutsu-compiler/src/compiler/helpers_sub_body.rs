@@ -743,6 +743,7 @@ impl Compiler {
         let mut cf = CompiledFunction {
             code: std::sync::Arc::new(std::mem::take(&mut sub_compiler.code)),
             frame_needs_memo: Default::default(),
+            positional_prologue_memo: Default::default(),
             source_file: None,
             params: params.to_vec().into(),
             param_defs: param_defs.to_vec().into(),
@@ -1065,7 +1066,11 @@ impl Compiler {
             let topic = self.regex_literal_topic_capture_for_rx(&(v.to_value()));
             self.compile_literal_constant_with_topic(&(v.to_value()), topic);
         } else {
+            // What a non-rw routine hands back is decontainerized below.
+            let decont = self.is_routine && !self.rw_tail;
+            let value_only = self.note_value_only(decont.then_some(expr));
             self.with_stmt_root(|c| c.compile_expr(expr));
+            self.value_only_expr = value_only;
             // A `.map` callback whose tail is a call (`{ { ...; $_ }($q) }`)
             // gets the callee's container back; the eager map would keep that
             // live cell for every element, where rakudo copies each value as it
