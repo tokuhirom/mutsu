@@ -1114,27 +1114,8 @@ pub fn build_meta_assign_expr(
                 spelling,
             }
         }
-        // `($a, $b) Z= 1, 2` assigns pairwise; `($a, $b) X= 1, 2` assigns
-        // every pair of the cross in turn, so each target ends with the last
-        // value (#22962). Both store the merged list back into the targets.
-        lhs @ (Expr::ArrayVar(_) | Expr::HashVar(_) | Expr::Var(_) | Expr::ArrayLiteral(_))
-            if (meta == "Z" || meta == "X") && op == "=" =>
-        {
-            let merged = Expr::Call {
-                name: Symbol::intern(if meta == "Z" {
-                    "__mutsu_zip_assign"
-                } else {
-                    "__mutsu_cross_assign"
-                }),
-                args: vec![lhs.clone(), rhs],
-                listop: false,
-            };
-            crate::rakuast::lower_expression_assign(crate::ast::parsed::Assign::written(
-                lhs, merged,
-            ))
-        }
-        // Any other left side is a list of containers to assign through
-        // (`@a.values X= 5`, #23204).
+        // `X=` / `Z=` assign through the containers the left side lists
+        // (`@a.values X= 5`, `($a, $b) Z= 1, 2`, `$x X= 3`; #23204, #23793).
         lhs if (meta == "Z" || meta == "X") && op == "=" => Expr::MetaOp {
             meta,
             op,

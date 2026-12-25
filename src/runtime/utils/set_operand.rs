@@ -35,6 +35,10 @@ pub(crate) fn set_operand(val: &Value) -> Value {
     {
         return quanthash_operand(inner).clone();
     }
+    // An object of a list class is the list it holds.
+    if let Some(list) = val.list_subclass_storage() {
+        return list;
+    }
     val.clone()
 }
 
