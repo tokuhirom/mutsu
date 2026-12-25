@@ -503,8 +503,7 @@ impl Compiler {
         true
     }
 
-    /// Emit `CORE::<key>`: the setting's entry under `key` (a `&name`
-    /// routine), or Nil.
+    /// Emit `CORE::<key>`: the setting's entry under `key`, or Nil.
     // Cost: one keyed pseudo-stash read.
     pub fn emit_core_stash_read(&mut self, key: &str) {
         self.compile_subscript_index(&Expr::Literal(crate::ast::Literal::str(key.to_string())));
@@ -512,11 +511,11 @@ impl Compiler {
         self.code.emit(OpCode::GetPseudoStashKeyed(name_idx));
     }
 
-    /// With the value of a lexical lookup of the routine `key` (`&name`) on
-    /// the stack, replace a Nil by the setting's routine of that name: the
+    /// With the value of a lexical lookup of the routine or type `key`
+    /// (`&name`, `Int`) on the stack, replace a Nil by the setting's: the
     /// lexical scopes `LEXICAL::` and `OUTERS::` see end in CORE.
     // Cost: O(1) when found; otherwise one keyed pseudo-stash read.
-    pub fn emit_core_routine_fallback(&mut self, key: &str) {
+    pub fn emit_core_entry_fallback(&mut self, key: &str) {
         self.code.emit(OpCode::Dup);
         let found = self.code.emit(OpCode::JumpIfNotNil(0));
         self.code.emit(OpCode::Pop);

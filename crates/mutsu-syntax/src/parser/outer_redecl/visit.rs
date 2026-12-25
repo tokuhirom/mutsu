@@ -125,9 +125,10 @@ impl VisitMut for Ctx {
         // A `for` a `.AST` parse keeps in its RakuAST shape is that loop.
         let stmt = stmt.peel_parsed_mut();
         match stmt {
-            Stmt::SetLine(n, _) => {
+            Stmt::SetLine(n, span) => {
                 self.reach_line(*n);
                 self.line = *n;
+                self.statement = *span;
             }
             Stmt::VarDecl { .. } => walk_var_decl(stmt, true, self),
             // Writes read the binding they write to: `temp $y`, `$y = ...`.
@@ -334,6 +335,7 @@ impl VisitMut for Ctx {
             // accepts `has $.a = $y; my $y`).
             Stmt::HasDecl { .. } => {
                 self.check_attribute_literal(stmt);
+                self.check_attribute_default(stmt);
                 self.imply_bare_attribute(stmt);
                 // The argument of `is default(EXPR)` is evaluated in the
                 // class's own scope. It also stands in for an initializer that

@@ -1036,7 +1036,7 @@ impl Compiler {
                 OuterStash::Any if bare.starts_with('&') => {
                     let key = bare.clone();
                     self.emit_outers_var_access(bare);
-                    self.emit_core_routine_fallback(&key);
+                    self.emit_core_entry_fallback(&key);
                 }
                 OuterStash::Any => self.emit_outers_var_access(bare),
                 OuterStash::Unit => self.emit_unit_var_access(bare),
@@ -1080,7 +1080,7 @@ impl Compiler {
             self.code.emit(OpCode::Index {
                 is_positional: false,
             });
-            self.emit_core_routine_fallback(key);
+            self.emit_core_entry_fallback(key);
             self.bind_terminal = saved_terminal;
             self.raw_list_elem_terminal = saved_raw_list_elem_terminal;
             return;
@@ -1127,6 +1127,10 @@ impl Compiler {
             self.code.emit(OpCode::Index {
                 is_positional: false,
             });
+            // `LEXICAL::<Int>`: the setting is the outermost lexical scope.
+            if stash == "LEXICAL::" && !key.starts_with(['$', '@', '%']) {
+                self.emit_core_entry_fallback(key);
+            }
             self.bind_terminal = saved_terminal;
             self.raw_list_elem_terminal = saved_raw_list_elem_terminal;
             return;
