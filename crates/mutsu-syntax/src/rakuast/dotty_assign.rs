@@ -13,9 +13,15 @@ use crate::symbol::Symbol;
 // Cost: O(w + |name|), w = wrappers peeled.
 fn lvalue_assign_name(e: &Expr) -> Option<String> {
     // A compound-assignment marker (`$x .= m`, `$x += 1`) is transparent: its
-    // expansion carries the lvalue the chain must write back through.
+    // expansion carries the lvalue the chain must write back through. The
+    // expansion of `$x //= 1` and the other short-circuit ones is a
+    // conditional, so the operator's target names the variable.
     e.lvalue_root(LvaluePeel::GROUPED | LvaluePeel::ASSIGN)
         .map(LvalueRoot::into_spelled_key)
+        .or_else(|| match e {
+            Expr::CompoundAssign { target, .. } => super::assign_lower::variable_name(target),
+            _ => None,
+        })
 }
 
 /// `EXPR .= meth` where `EXPR` is itself an assignment writing to `assign_name`
@@ -148,9 +154,8 @@ fn expand_dot_assign(
     // variable write: continue from the expansion, which is what the chain
     // keeps mutating (`@a[i] .= m1 .= m2`).
     let target = match target {
-        Expr::CompoundAssign { expanded, .. } if lvalue_assign_name(&expanded).is_none() => {
-            *expanded
-        }
+        Expr::CompoundAssign { .. } if lvalue_assign_name(&target).is_some() => target,
+        Expr::CompoundAssign { expanded, .. } => *expanded,
         other => other,
     };
     if crate::ast::call_result::is_container_call(&target) {
@@ -256,19 +261,19 @@ fn expand_dot_assign(
         // The same, for a compound-assignment marker on the left: a chained
         // `.=` (`$s .= uc .= flip`) now arrives as the previous step's `.=`
         // marker, and `($x += 2).=uc` as a `+=` one.
-        Expr::CompoundAssign { expanded, .. } if lvalue_assign_name(expanded).is_some() => {
-            let assign_name = lvalue_assign_name(expanded).unwrap();
+        Expr::CompoundAssign { .. } if let Some(assign_name) = lvalue_assign_name(&target) => {
             chained_assign_writeback(target, assign_name, method_call_fn)
         }
         // An inline declaration target (`(my Int $x .= new).= new: 42`) parses to
         // `DoStmt(VarDecl)`. Run the declaration (which declares and initializes the
         // variable), then assign the method result back to the just-declared
         // variable so the outer `.=` writes through, mirroring the AssignExpr case.
-        Expr::DoStmt(stmt) if matches!(stmt.as_ref(), Stmt::VarDecl { .. }) => {
-            let decl_name = match stmt.as_ref() {
-                Stmt::VarDecl { name, .. } => name.clone(),
-                _ => unreachable!(),
-            };
+        // `(my $x += 1).=succ` declares and assigns first in the same way.
+        Expr::DoStmt(stmt)
+            if let Stmt::VarDecl { name, .. } =
+                crate::ast::decl_compound_assign::declared(stmt).unwrap_or(stmt) =>
+        {
+            let decl_name = name.clone();
             chained_assign_writeback(target, decl_name, method_call_fn)
         }
         // A chained `.=` on an index lvalue (`@a[i] .= m1 .= m2`). The first `.=`

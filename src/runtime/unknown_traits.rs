@@ -1,0 +1,297 @@
+//! Compile-time refusal of an `is` trait no `trait_mod:<is>` takes (#23881).
+//!
+//! Rakudo applies a trait where its declaration is written, so
+//! `sub f() is foo { }` stops the compilation, reached or not. A trait's
+//! handler is a routine, which any import may bring, so a unit that imports
+//! from more than `Test` is not judged here: its traits are refused, if at all,
+//! when the declaration is registered.
+
+use super::undeclared_routines::module_imports_no_names;
+use super::*;
+use crate::ast::ParamDef;
+use crate::ast_visit::{NameKind, Visit, walk_expr, walk_param, walk_stmt, walk_stmts};
+
+/// The `is` traits rakudo's setting takes on any routine, and `deep`, which
+/// roast's S13 applies to an operator.
+const ROUTINE_TRAITS: &[&str] = &[
+    "rw",
+    "raw",
+    "default",
+    "DEPRECATED",
+    "inlinable",
+    "onlystar",
+    "export",
+    "leading_docs",
+    "trailing_docs",
+    "revision-gated",
+    "implementation-detail",
+    "hidden-from-backtrace",
+    "hidden-from-USAGE",
+    "pure",
+    "nodal",
+    "equiv",
+    "tighter",
+    "looser",
+    "assoc",
+    "prec",
+    "cached",
+    "deep",
+];
+
+/// The `is` traits NativeCall takes on a routine.
+const NATIVE_TRAITS: &[&str] = &["native", "symbol", "nativeconv", "encoded", "mangled"];
+
+/// rakudo's error for the trait `kind NAME` of `declaring` ("sub",
+/// "an attribute").
+// Cost: O(n), n = the length of the names.
+pub(crate) fn unknown_trait_error(kind: &str, name: &str, declaring: &str) -> RuntimeError {
+    let mut attrs = ValueMap::default();
+    let hint = match name {
+        "test-assertion" => "\nDid you forget 'use Test'?",
+        _ if declaring != "a parameter" && NATIVE_TRAITS.contains(&name) => {
+            "\nDid you forget 'use NativeCall'?"
+        }
+        _ => "",
+    };
+    let message =
+        format!("Can't use unknown trait '{kind}' -> '{name}' in {declaring} declaration.{hint}");
+    for (key, value) in [
+        ("message", message.as_str()),
+        ("type", kind),
+        ("subtype", name),
+        ("declaring", declaring),
+    ] {
+        attrs.insert(key.to_string(), Value::str(value.to_string()));
+    }
+    RuntimeError::typed("X::Comp::Trait::Unknown", attrs)
+}
+
+/// What the unit says about which `trait_mod:<is>` candidates its declarations
+/// can reach.
+#[derive(Default)]
+struct Handlers {
+    /// A handler may come from where the walk cannot see, or takes any trait.
+    open: bool,
+    uses_test: bool,
+    /// The trait names the unit's own candidates take.
+    taken: HashSet<String>,
+}
+
+impl Handlers {
+    /// Note the traits a candidate with the parameters `params` takes.
+    // Cost: O(p), p = parameters, nested aliases included.
+    fn add(&mut self, params: &[ParamDef]) {
+        for param in params {
+            if param.slurpy || param.double_slurpy {
+                self.open = true;
+            }
+            if param.named {
+                let name = param.name.trim_start_matches(['$', '@', '%', '&']);
+                self.taken.insert(name.to_string());
+                if let Some(aliases) = &param.sub_signature {
+                    self.add(aliases);
+                }
+            }
+        }
+    }
+}
+
+impl<'ast> Visit<'ast> for Handlers {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        if self.open {
+            return;
+        }
+        match stmt {
+            Stmt::Use { module, .. } if module == "Test" => self.uses_test = true,
+            Stmt::Use { module, .. } if module_imports_no_names(module) => {}
+            Stmt::Use { .. }
+            | Stmt::Need { .. }
+            | Stmt::Import { .. }
+            | Stmt::SubDecl {
+                name_expr: Some(_), ..
+            } => self.open = true,
+            Stmt::SubDecl {
+                name, param_defs, ..
+            } if name.resolve() == "trait_mod:<is>" => self.add(param_defs),
+            _ => {}
+        }
+        walk_stmt(self, stmt);
+    }
+
+    fn visit_name(&mut self, name: &str, kind: NameKind) {
+        match kind {
+            // Calls that import or compile more code.
+            NameKind::Call | NameKind::UserRoutineCall
+                if matches!(name, "require" | "EVAL" | "EVALFILE") =>
+            {
+                self.open = true;
+            }
+            // A handler bound or stored under its name.
+            NameKind::VarDecl | NameKind::AssignTarget | NameKind::CodeVar | NameKind::Param
+                if name.contains("trait_mod:<is>") =>
+            {
+                self.open = true;
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Finds the first declaration with an unknown trait, or with a parent named
+/// twice.
+struct UnknownTraits<'a> {
+    interp: &'a Interpreter,
+    handlers: Handlers,
+    /// The types the unit declares.
+    own_types: HashSet<String>,
+    line: i64,
+    found: Option<RuntimeError>,
+}
+
+impl UnknownTraits<'_> {
+    fn report(&mut self, mut error: RuntimeError) {
+        if self.found.is_none() {
+            error.set_code(Some(crate::value::RuntimeErrorCode::ParseGeneric));
+            if self.line > 0 {
+                error.set_line(Some(self.line as usize));
+            }
+            self.found = Some(error);
+        }
+    }
+
+    /// Whether nothing takes the trait `name`. A type's name is left to the
+    /// run time.
+    // Cost: O(1), plus a few registry probes for a capitalized name.
+    fn is_unknown(&self, name: &str) -> bool {
+        let name = crate::ast::unescape_user_trait(name);
+        !self.handlers.taken.contains(name)
+            && !name.starts_with("__")
+            && !name.contains(' ')
+            && !name.starts_with("DEPRECATED:")
+            && !crate::qualified::is_qualified_str(name)
+            && !self.own_types.contains(name)
+            && !(name.starts_with(char::is_uppercase) && self.interp.may_name_declaration_type(name))
+    }
+
+    fn check_routine<'n>(&mut self, traits: impl IntoIterator<Item = &'n String>, declaring: &str) {
+        for name in traits {
+            let core = ROUTINE_TRAITS.contains(&name.as_str())
+                || (name == "test-assertion" && self.handlers.uses_test);
+            if !core && self.is_unknown(name) {
+                self.report(unknown_trait_error("is", name, declaring));
+            }
+        }
+    }
+}
+
+impl<'ast> Visit<'ast> for UnknownTraits<'_> {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        if self.found.is_some() {
+            return;
+        }
+        match stmt {
+            Stmt::SetLine(n, _) => self.line = *n,
+            Stmt::SubDecl { custom_traits, .. } => self.check_routine(custom_traits.iter().map(|(name, _)| name), "sub"),
+            Stmt::MethodDecl {
+                custom_traits,
+                is_submethod,
+                ..
+            } => {
+                let declaring = if *is_submethod { "submethod" } else { "method" };
+                self.check_routine(custom_traits.iter().map(|(name, _)| name), declaring);
+            }
+            Stmt::HasDecl { unknown_traits, .. } => {
+                for (kind, name, _) in unknown_traits {
+                    // `box_target` is read by the class's composition.
+                    if kind == "is" && name != "box_target" && self.is_unknown(name) {
+                        self.report(unknown_trait_error("is", name, "an attribute"));
+                    }
+                }
+            }
+            Stmt::ProtoDecl {
+                custom_traits,
+                is_method,
+                ..
+            } => {
+                let declaring = if *is_method { "method" } else { "sub" };
+                self.check_routine(custom_traits, declaring);
+            }
+            Stmt::VarDecl { custom_traits, .. } => {
+                for (name, _) in custom_traits {
+                    if !crate::parser::is_supported_variable_trait(name) && self.is_unknown(name) {
+                        self.report(unknown_trait_error("is", name, " variable"));
+                    }
+                }
+            }
+            Stmt::ClassDecl {
+                name,
+                parents,
+                does_parents,
+                ..
+            } => {
+                let mut seen = HashSet::new();
+                for parent in parents {
+                    // A role may be composed again.
+                    if !seen.insert(parent) && !does_parents.contains(parent) {
+                        self.report(super::registration_class_parents::repeated_parent_error(
+                            &name.resolve(),
+                            parent,
+                        ));
+                    }
+                }
+            }
+            _ => {}
+        }
+        walk_stmt(self, stmt);
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        if self.found.is_some() {
+            return;
+        }
+        if let Expr::AnonSubParams {
+            custom_traits,
+            declarator,
+            ..
+        } = expr
+        {
+            let declaring = match declarator {
+                crate::ast::RoutineDeclarator::Method => "method",
+                crate::ast::RoutineDeclarator::Submethod => "submethod",
+                _ => "sub",
+            };
+            self.check_routine(custom_traits.as_slice().iter().map(|(name, _)| name), declaring);
+        }
+        walk_expr(self, expr);
+    }
+
+    fn visit_param(&mut self, param: &'ast ParamDef) {
+        for name in &param.traits {
+            if !crate::parser::is_builtin_param_trait(name) && self.is_unknown(name) {
+                self.report(unknown_trait_error("is", name, "a parameter"));
+            }
+        }
+        walk_param(self, param);
+    }
+}
+
+impl Interpreter {
+    /// Refuses a mainline with a trait nothing takes, at its declaration.
+    // Cost: O(n), n = size of the unit's AST.
+    pub(crate) fn check_mainline_unknown_traits(&self, stmts: &[Stmt]) -> Result<(), RuntimeError> {
+        let mut handlers = Handlers::default();
+        walk_stmts(&mut handlers, stmts);
+        if handlers.open {
+            return Ok(());
+        }
+        let mut checker = UnknownTraits {
+            interp: self,
+            handlers,
+            own_types: crate::runtime::eval_check::unit_declared_types(stmts).types,
+            line: 0,
+            found: None,
+        };
+        walk_stmts(&mut checker, stmts);
+        checker.found.map_or(Ok(()), Err)
+    }
+}
