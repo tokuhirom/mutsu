@@ -1,0 +1,42 @@
+# Scratch branch only, never merged: the release build of the workspace crates
+# at opt-level 3 and 2 on one runner, with the dependencies already built.
+name: measure-opt-level
+on:
+  push:
+    branches: [scratch/measure-opt-level]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
+      CARGO_PROFILE_RELEASE_DEBUG: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+      - uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # 1.100.0
+      - uses: rui314/setup-mold@da13e0b42e392e3a45d1215033a2270b849d7d36 # v1
+        with:
+          mold-version: '2.42.0'
+          make-default: false
+      - name: Measure
+        run: |
+          own=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[].name')
+          build() { # label level
+            local t=$SECONDS
+            CARGO_PROFILE_RELEASE_OPT_LEVEL=$2 cargo build --release --target-dir "target-$2" 2>&1 | tail -1
+            echo "RESULT $1 opt-level=$2 seconds=$((SECONDS - t))"
+          }
+          forget() {
+            for p in $own; do cargo clean --release --target-dir "target-$1" -p "$p" 2>/dev/null || true; done
+          }
+          nproc
+          build cold 3
+          build cold 2
+          forget 3; build warm 3
+          forget 2; build warm 2
+          ls -l target-3/release/mutsu target-2/release/mutsu
