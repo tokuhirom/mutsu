@@ -9550,6 +9550,11 @@ pub struct CompiledCode {
     /// it calls (ADR-19820 §5.5, `Interpreter::code_reaches_await`); settled
     /// once final.
     pub task_park_reach: std::sync::OnceLock<bool>,
+    /// Whether a frame running this code can reach a `take` of the `gather`
+    /// around it (`runtime::task_park_reach`), and whether a routine it calls
+    /// can. Memoized; never serialized.
+    pub take_reach: std::sync::OnceLock<bool>,
+    pub callee_take_reach: std::sync::OnceLock<bool>,
     /// Memo of the native rw map's body classification for a block with
     /// this code (`vm_native_map::native_rw_map_block_shape`): `None` when the
     /// body escapes the native loop, else whether it writes its topic. A
@@ -10629,6 +10634,8 @@ impl CompiledCode {
             topic_param_code: std::sync::OnceLock::new(),
             task_park_shape: std::sync::OnceLock::new(),
             task_park_reach: std::sync::OnceLock::new(),
+            take_reach: std::sync::OnceLock::new(),
+            callee_take_reach: std::sync::OnceLock::new(),
             native_rw_map_body: std::sync::OnceLock::new(),
             capture_hidden_set: std::sync::OnceLock::new(),
             capture_probe_keys: std::sync::OnceLock::new(),
