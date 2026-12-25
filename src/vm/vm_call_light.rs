@@ -298,7 +298,12 @@ impl Interpreter {
         let param_slots = cf.param_local_slots.as_ref().unwrap();
         let positional_count = param_slots.len();
         if cf.aggregate_positional_params != 0 {
-            self.pack_light_slurpies(cf, args_base, site.static_args.bare_args.positional);
+            self.pack_light_slurpies(
+                cf,
+                args_base,
+                site.static_args.bare_args.positional,
+                caller_code,
+            );
         }
         let actual_count = self.stack.len() - args_base;
         // PRECONDITION: `stack[args_base..]` holds arguments only. The parser
