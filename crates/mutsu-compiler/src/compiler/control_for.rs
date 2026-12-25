@@ -1003,9 +1003,11 @@ impl Compiler {
             }
             base
         });
+        let fresh_state = !is_statement_modifier || Self::loop_body_is_sole_block(&loop_body);
         let loop_idx = self
             .code
             .emit(OpCode::ForLoop(Box::new(crate::opcode::ForLoopSpec {
+                fresh_state,
                 param_idx,
                 param_local,
                 topic_local,
@@ -1314,6 +1316,9 @@ impl Compiler {
         self.by_name_for_params.truncate(by_name_mark);
         self.sigilless_locals = sigilless_before_loop;
         self.code.patch_loop_end(loop_idx);
+        if fresh_state {
+            self.scope_once_sites(loop_idx);
+        }
         // A body that pushed no frame of its own leaves the declarations
         // parked; close them here so they neither leak into the next scope
         // nor keep shadowing after the loop.
