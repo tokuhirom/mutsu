@@ -2817,7 +2817,7 @@ impl Compiler {
                         // The shape test is repeated here so the common
                         // argument pays no `Symbol::resolve` allocation.
                         let callee = (accessor_ref_invocant.is_none()
-                            && (matches!(arg, Expr::Index { .. })
+                            && (matches!(Self::peel_assign_parens(arg), Expr::Index { .. })
                                 || self.may_choose_container(arg)
                                 || Self::is_assigned_arg(arg, false)))
                         .then(|| name.resolve());

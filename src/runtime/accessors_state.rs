@@ -1048,31 +1048,44 @@ impl Interpreter {
     /// Neither the method's name nor a sub's clone id tells the candidates of a
     /// multi apart, so `candidate` (`CompiledCode::mark_once_sites`) joins both.
     ///
-    /// The `m`/`c`/`r` tag keeps the id spaces from colliding numerically, and
-    /// `op_ip` is unique per `once` site within a single code object, so the key
-    /// is collision-free. Unlike the old global compile-time counter it is
+    /// `op_ip` is unique per `once` site within a single code object. Unlike the old global compile-time counter it is
     /// deterministic across every recompilation of the same source.
-    pub(crate) fn once_scope_key(&self, op_ip: usize, candidate: u64) -> String {
+    // Cost: O(1).
+    pub(crate) fn once_scope_key(
+        &self,
+        op_ip: usize,
+        candidate: u64,
+    ) -> crate::runtime::once_store::OnceKey {
+        use crate::runtime::once_store::OnceKey;
         // A block in a method (`candidate` 0) is a clone of its own.
         if candidate != 0
             && let Some(frame) = self.routine_stack.last()
             && frame.is_method
         {
-            return format!("m{}::{}::{op_ip}/{candidate:x}", frame.package, frame.name);
+            return OnceKey::Method {
+                package: frame.package,
+                name: frame.name,
+                op: op_ip,
+                candidate,
+            };
         }
         // A block runs in the state scope of its clone, whoever calls it: a
         // `.map` or `.sort` does not make a callable frame for its callback.
         if candidate == 0
             && let Some(scope) = self.lexicals.state_scope_id.get()
         {
-            return format!("s{scope:?}::{op_ip}");
+            return OnceKey::Block { scope, op: op_ip };
         }
         match self.env.callable_id() {
-            Some(id) if id >= 0 => format!("c{id}::{op_ip}/{candidate:x}"),
-            _ => format!(
-                "r{}::{op_ip}",
-                self.control.once_scope_stack.last().copied().unwrap_or(0)
-            ),
+            Some(id) if id >= 0 => OnceKey::Callable {
+                id,
+                op: op_ip,
+                candidate,
+            },
+            _ => OnceKey::Bare {
+                scope: self.control.once_scope_stack.last().copied().unwrap_or(0),
+                op: op_ip,
+            },
         }
     }
 

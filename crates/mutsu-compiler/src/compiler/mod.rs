@@ -5185,6 +5185,8 @@ impl Compiler {
             {
                 None
             }
+            // A constant is its value.
+            Expr::BareWord(name) if self.names_term_constant(name) => None,
             Expr::BareWord(name) => Some(name.to_string()),
             // DoStmt wrapping a VarDecl: `my $c = 42` passed as argument
             Expr::DoStmt(_) | Expr::AssignExpr { .. } | Expr::CompoundAssign { .. }
@@ -5227,7 +5229,7 @@ impl Compiler {
             Expr::AssignExpr { is_bind: false, .. } | Expr::CompoundAssign { .. } => {
                 self.lvalue_root_key(expr, crate::ast::LvaluePeel::ASSIGN)
             }
-            other => other.var_key(),
+            other => other.peel_parens().var_key(),
         }
     }
 

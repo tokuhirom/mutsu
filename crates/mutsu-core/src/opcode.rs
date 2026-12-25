@@ -6492,6 +6492,33 @@ impl CompiledDeclExpr {
             && self.fns.is_empty()
     }
 
+    /// Whether the chunk is one expression of built-in operators over
+    /// constants and plain `$` variables (`$x + 1`). Such a chunk has no jump,
+    /// no slot and no call, so it can run on the stack of the frame that asks
+    /// for its value. The tail `SetTopic` of a chunk that has one is not part
+    /// of the expression.
+    // Cost: O(n), n = the chunk's ops.
+    pub fn is_operator_expression(&self) -> bool {
+        let code = &*self.code;
+        let ops = match code.ops.as_slice() {
+            [ops @ .., OpCode::SetTopic] => ops,
+            ops => ops,
+        };
+        self.opens_no_scope()
+            && !ops.is_empty()
+            && ops.iter().all(|op| match op {
+                OpCode::GetGlobal(name_idx, _) => code.const_sym(*name_idx).with_str(|name| {
+                    name.starts_with(char::is_alphabetic) && !name.contains(':') && name != "self"
+                }),
+                OpCode::Index { .. }
+                | OpCode::IndexInvocantRef { .. }
+                | OpCode::IndexAutovivifyLazyTerminal { .. }
+                | OpCode::ReadonlyParamCell
+                | OpCode::ReadonlyParamLocal(_) => false,
+                op => crate::light_closure_shape::LightClosureShape::op_is_pure(op),
+            })
+    }
+
     /// The CORE term keyword (`True`, `False`, `Nil`, ...) this chunk is, and
     /// the constant it folds to, when the whole chunk is that one
     /// `OpCode::GetShadowableTerm`: what a compunit that imported through a

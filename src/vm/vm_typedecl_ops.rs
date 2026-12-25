@@ -1846,9 +1846,9 @@ impl Interpreter {
             // `once` store (see `OpCode::BeginOnceExpr`, the same recipe) and
             // skip re-applying an already-claimed one instead of running
             // `augment_class` again.
-            let cache_key = format!("AugmentClass#{site_id}");
+            let cache_key = crate::runtime::once_store::OnceKey::Augment(site_id);
             let store = std::sync::Arc::clone(self.control.once_store());
-            match store.claim(&cache_key) {
+            match store.claim(cache_key) {
                 crate::runtime::once_store::OnceClaim::Cached(_) => return Ok(()),
                 crate::runtime::once_store::OnceClaim::Claimed => {}
             }
@@ -1858,10 +1858,10 @@ impl Interpreter {
                 augment_class(&name_str, body, &does_role_names, lexical_import_chain)
             );
             if let Err(e) = result {
-                store.abandon(&cache_key);
+                store.abandon(cache_key);
                 return Err(e);
             }
-            store.fulfill(&cache_key, Value::NIL);
+            store.fulfill(cache_key, Value::NIL);
             // Recompile augmented class methods for the fast path
             self.compile_class_methods(&name_str);
             // Augment can add methods/attributes — drop cached construction plans.

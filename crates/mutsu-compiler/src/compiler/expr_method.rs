@@ -415,7 +415,7 @@ impl Compiler {
                     i as u32,
                     arg,
                 );
-            } else if matches!(arg, Expr::Index { .. }) {
+            } else if matches!(Self::peel_assign_parens(arg), Expr::Index { .. }) {
                 let name_idx = self.code.add_constant(Value::str(mname.clone()));
                 self.mark_arg_index_as_container_candidate_callee(
                     crate::opcode::RwArgCallee::Method { name_idx },
@@ -1141,7 +1141,7 @@ impl Compiler {
                     i as u32,
                     arg,
                 );
-            } else if matches!(arg, Expr::Index { .. }) {
+            } else if matches!(Self::peel_assign_parens(arg), Expr::Index { .. }) {
                 let name_idx = self.code.add_constant(Value::str(mname.clone()));
                 self.mark_arg_index_as_container_candidate_callee(
                     crate::opcode::RwArgCallee::Method { name_idx },
@@ -1178,6 +1178,46 @@ impl Compiler {
         self.mark_bare_args_site(args);
     }
 
+    /// Whether `target.name_expr` compiles as the call `name_expr(target)`.
+    /// A call evaluates its callee first, so one of the two has to be free of
+    /// side effects for the order of a method call to be kept.
+    // Cost: O(d), d = the depth of the subscripts and parentheses.
+    pub(super) fn calls_code_on_receiver(target: &Expr, name_expr: &Expr) -> bool {
+        let code = Self::called_code(name_expr);
+        match code {
+            // Compiled by name (`compile_expr_dynamic_method`).
+            Expr::CodeVar(_) => !matches!(name_expr, Expr::CodeVar(_)),
+            Expr::AnonSub { .. } | Expr::AnonSubParams { .. } | Expr::Lambda { .. } => true,
+            _ => Self::effect_free_read(target) || Self::effect_free_read(code),
+        }
+    }
+
+    /// The code `$x.&(EXPR)` calls: EXPR itself. `&(...)` is an item
+    /// contextualizer, and the item of a method object would hide its
+    /// signature from the arguments.
+    // Cost: O(d), d = the depth of the parentheses.
+    pub(super) fn called_code(name_expr: &Expr) -> &Expr {
+        match name_expr.peel_parens() {
+            Expr::Contextualizer {
+                kind: crate::ast::ContextKind::Item,
+                inner,
+            } => inner.peel_parens(),
+            code => code,
+        }
+    }
+
+    /// The receiver of `target.&f` as the first argument of the call. It is
+    /// always positional, even a literal colonpair (`:42foo.&f`), which as a
+    /// bare call argument would be a named.
+    // Cost: O(n), n = the receiver's tree.
+    pub(super) fn receiver_as_argument(target: &Expr) -> Expr {
+        if Self::is_named_arg_expr(target) {
+            Expr::PositionalPair(Box::new(target.clone()))
+        } else {
+            target.clone()
+        }
+    }
+
     /// Compile dynamic method call: target."$name"(args)
     pub(super) fn compile_expr_dynamic_method(
         &mut self,
@@ -1198,13 +1238,7 @@ impl Compiler {
             && let Expr::CodeVar(_) = name_expr
         {
             let mut call_args = Vec::with_capacity(args.len() + 1);
-            // The invocant is always positional, even a literal colonpair
-            // (`:42foo.&f`), which as a bare call argument would be a named.
-            call_args.push(if Self::is_named_arg_expr(target) {
-                Expr::PositionalPair(Box::new(target.clone()))
-            } else {
-                target.clone()
-            });
+            call_args.push(Self::receiver_as_argument(target));
             call_args.extend(args.iter().cloned());
             // A plain unqualified name is the call `f($x, args)` itself, so it
             // takes the direct-call path (the positional light call, a resolved
