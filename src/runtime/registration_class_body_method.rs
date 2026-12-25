@@ -2,11 +2,9 @@
 //! `submethod` arm of the class-body walk. Pure mechanical extraction from
 //! `registration_class_decl.rs` — no behavior change.
 
-use super::registration_class::make_delegation_method;
 use super::registration_class_body::ClassBodyCx;
 use super::registration_class_body_method_forms::method_sub_form_params;
 use super::*;
-use crate::ast::HandleSpec;
 use crate::symbol::Symbol;
 
 impl Interpreter {
@@ -293,10 +291,10 @@ impl Interpreter {
                         .iter()
                         .any(|m| m.role_origin.is_none() && m.is_private == new_is_private);
                     if conflicts {
-                        return Err(RuntimeError::new(format!(
-                            "Package '{}' already has a method '{}' (did you mean to declare a multi method?)",
-                            cx.name, resolved_method_name
-                        )));
+                        return Err(super::registration_class::already_has_method(
+                            cx.name,
+                            &resolved_method_name,
+                        ));
                     }
                 }
                 // A non-multi method replaces prior same-privacy
@@ -373,43 +371,7 @@ impl Interpreter {
             // sites recognize this prefix and invoke the named
             // method on self to obtain the delegate.
             let source_attr_marker = format!("&{}", resolved_method_name);
-            let handles = self.expand_handle_specs(&decl.handles);
-            for spec in &handles {
-                match spec {
-                    HandleSpec::Name(target) => {
-                        let delegation = make_delegation_method(&source_attr_marker, target);
-                        self.types.registry_mut().push_user_method(
-                            Symbol::intern(cx.name),
-                            Symbol::intern(target),
-                            delegation,
-                        );
-                    }
-                    HandleSpec::Rename { exposed, target } => {
-                        let delegation = make_delegation_method(&source_attr_marker, target);
-                        self.types.registry_mut().push_user_method(
-                            Symbol::intern(cx.name),
-                            Symbol::intern(exposed),
-                            delegation,
-                        );
-                    }
-                    HandleSpec::Wildcard => {
-                        cx.class_def
-                            .wildcard_handles
-                            .push(source_attr_marker.clone());
-                    }
-                    HandleSpec::Regex(pattern) => {
-                        cx.class_def
-                            .wildcard_handles
-                            .push(format!("{}:regex:{}", source_attr_marker, pattern));
-                    }
-                    HandleSpec::Type(_) => {
-                        // Method-based delegation via a type name
-                        // is not yet supported; fall through.
-                    }
-                    // Expression-backed specs are expanded before this branch.
-                    HandleSpec::Expr(_) => {}
-                }
-            }
+            self.apply_handle_specs(cx.name, &decl.handles, &source_attr_marker, &mut cx.class_def)?;
         }
         // `our method` also registers as a package-scoped sub. The compiler
         // declares that routine itself where the name is known and the method
