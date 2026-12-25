@@ -10,7 +10,7 @@
 //!
 //! Three kinds of row share one index space:
 //!
-//! - rows `0..X_LEN` are the ~370 `X::` exception classes that
+//! - rows `0..X_LEN` are the ~380 `X::` and `CX::` exception classes that
 //!   `build_builtin_registry` used to register one by one (`register_x`,
 //!   slice 1), each described by its name, parent and composed roles;
 //! - the core rows that follow are the attribute-less classes whose

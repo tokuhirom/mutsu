@@ -295,17 +295,4 @@ static CATALOG_A: &[BuiltinTypeInfo] = &[
     // for every such type in one place, the same mechanism the `Failure` row
     // above uses. raku: `Exception.^mro` is `Exception, Any, Mu`.
     row!("Exception", mro: ["Exception", "Any", "Mu"], roles: [], owner: ""),
-    // `CX::Warn` (and the sibling `CX::*` control-exception types) is built
-    // purely via `Value::make_instance` with no registered parent at all
-    // (unlike `X::AdHoc`, which at least registers `is Exception` even
-    // though `Exception` itself was unregistered) -- its registry MRO was
-    // the bare `["CX::Warn"]`, so the `Exception` splice above never
-    // triggers for it (its registry chain never mentions `Exception`).
-    // raku: `CX::Warn.^mro` is `CX::Warn, Exception, Any, Mu`.
-    row!(
-        "CX::Warn",
-        mro: ["CX::Warn", "Exception", "Any", "Mu"],
-        roles: [],
-        owner: "",
-    ),
 ];

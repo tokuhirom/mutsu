@@ -9,3 +9,6 @@
 - A `$x .= method` statement before `for [$v,] { $_ = 4 }` no longer makes the
   loop's topic read-only (#24289).
 - `for ($v,) -> $x is rw` over a read-only `$v` is an error, not a write to `$v`.
+
+An element of `my Int:D @a` nothing was written to reads as `Int`, also where
+a block hands out its container (`-> Int:D @v { @v[0] }(@a)`), and not `Int:D`.

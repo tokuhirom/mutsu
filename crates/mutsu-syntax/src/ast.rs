@@ -430,7 +430,7 @@ impl ParamDef {
 /// argument while `:h(:$hi)` accepted it.
 pub fn named_param_external_key(name: &str) -> &str {
     name.trim_start_matches(|c: char| "$@%&:".contains(c))
-        .trim_start_matches(['!', '.'])
+        .trim_start_matches(['!', '.', '*'])
 }
 
 /// The execution names of an anonymous `$` / `@` / `%` parameter.
@@ -1539,6 +1539,11 @@ pub enum BinaryForm {
     /// operand into a `WhateverCode` (`(1 S.. *)(3)` is `1..3`), which the
     /// bare range does not.
     Sequential,
+    /// The comparison under the `!` of a negated link that continues a chain
+    /// with a set relation in it (`1 ∈ (1, 2) !== 3`). It tells the link from
+    /// the negation of the whole chain, which `unless` builds
+    /// ([`crate::chain_compare::set_relations`]).
+    NegatedLink,
 }
 
 /// The brackets of an associative [`Expr::Index`] (see its `spelling` field).
@@ -4214,7 +4219,7 @@ pub mod outer_topic;
 pub mod package_header;
 pub mod parsed;
 mod placeholder_kind;
-pub(crate) mod placeholder_names;
+pub mod placeholder_names;
 pub mod placeholders;
 pub mod prefix_phaser_decls;
 pub mod react_close;
