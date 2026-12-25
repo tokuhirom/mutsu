@@ -221,6 +221,12 @@ impl Interpreter {
                 ..
             } if crate::value::supply_class::is_supply_class(class_name) => attributes,
             ValueView::Package(name) if name == crate::sym!("Supply") => {
+                // One supply has nothing to be combined with: it is the answer.
+                if op.multi_source_kind().is_some()
+                    && let Some(only) = crate::runtime::supply_live_recipe::sole_supply(&args)
+                {
+                    return Some(Ok(only));
+                }
                 // Over a live source the combination is a per-tap recipe
                 // (ADR-18443).
                 if let Some(kind) = op.multi_source_kind()

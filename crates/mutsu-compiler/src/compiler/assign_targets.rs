@@ -147,7 +147,7 @@ impl Compiler {
             let name = format!("__mutsu_tmp_hyper_rhs_{}", self.code.constants.len());
             let idx = self.code.add_constant(Value::str(name));
             self.code.emit(OpCode::Dup);
-            self.code.emit(OpCode::SetGlobal(idx));
+            self.emit_store_by_name(idx);
             idx
         });
         self.emit_lex_import_meta(op);
@@ -157,7 +157,7 @@ impl Compiler {
         self.emit_hyper_base_op(base_op, dwim_left, dwim_right);
         let source = match cycled_right {
             Some(idx) => {
-                self.code.emit(OpCode::GetGlobal(idx));
+                self.emit_read_by_name(idx);
                 ThroughSource::Cycled(op)
             }
             None => ThroughSource::Hyper,

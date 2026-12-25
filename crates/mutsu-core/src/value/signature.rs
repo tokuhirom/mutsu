@@ -806,6 +806,9 @@ pub fn param_def_to_sig_param(p: &ParamDef) -> SigParam {
             _ => "Any".to_string(),
         })
     });
+    // The invocant of a method written outside any class accepts anything.
+    let type_constraint = type_constraint
+        .or_else(|| (p.is_invocant && p.implicit_invocant).then(|| "Mu".to_string()));
 
     SigParam {
         name,

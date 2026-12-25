@@ -60,16 +60,9 @@ impl Interpreter {
         }
         // A lazy-gather pull that suspended inside the body re-enters here and
         // continues where it stopped instead of skipping the rest of the block
-        // (#18259). Only a block with no env tier of its own: a scope-isolating
-        // block's exit reverts its declarations, which a resume could not
-        // restore.
+        // (#18259), once its scope is open again.
         let do_ip = *ip;
-        let resumable = isolation == crate::opcode::DoBlockIsolation::None;
-        let body_start = if resumable {
-            self.region_gather_resume(code, do_ip, compiled_fns)
-        } else {
-            Ok(body_start)
-        };
+        let resume_ip = self.async_state.take_try_catch_gather_resume(code, do_ip);
         // A scope-isolating block runs over a block tier (see `vm_block_env`),
         // so its exit reads back only what it wrote by name, and saves just the
         // local slots it may have to revert rather than the whole frame (#9170).
@@ -130,15 +123,23 @@ impl Interpreter {
                 .enter_block(depth, package, line, file)
         });
         let mut suspended = false;
-        let result = match body_start
-            .and_then(|start| self.run_range(code, start, end, compiled_fns))
-        {
+        let run = match resume_ip {
+            Some(at) => self
+                .reenter_do_block(code, do_ip, at, compiled_fns)
+                .and_then(|()| self.run_range(code, at, end, compiled_fns)),
+            None => self.run_range(code, body_start, end, compiled_fns),
+        };
+        let result = match run {
             Ok(()) => Ok(()),
-            Err(e)
-                if resumable && crate::vm::vm_try_catch_gather::is_gather_take_limit_signal(&e) =>
-            {
-                suspended = true;
-                Err(self.park_try_catch_gather_suspend(code, do_ip, end, e, Vec::new()))
+            Err(e) if crate::vm::vm_try_catch_gather::is_gather_take_limit_signal(&e) => {
+                match self.park_clause_gather_suspend(code, do_ip, end, e, stack_base) {
+                    Ok(parked) => {
+                        suspended = true;
+                        Err(parked)
+                    }
+                    // Raised in another code object: not this block's to park.
+                    Err(foreign) => Err(foreign),
+                }
             }
             Err(e)
                 if e.is_leave
@@ -184,7 +185,16 @@ impl Interpreter {
         // Restore scope if the block isolates
         if let Some((saved_env, isolate_set, revert_slots, nested)) = saved_env {
             self.close_nested_declarations(nested);
-            let block_result = self.stack.pop().unwrap_or(Value::NIL);
+            // A suspended body has no value yet, and its operands are parked.
+            let block_result = (!suspended).then(|| self.stack.pop().unwrap_or(Value::NIL));
+            // What this exit reverts, for the resumption of a suspended body.
+            let mut kept = crate::value::KeptBindings::default();
+            if suspended {
+                let slots = revert_slots.iter();
+                kept.slots = slots
+                    .map(|(idx, _)| (*idx, self.locals[*idx].clone()))
+                    .collect();
+            }
             // Scope-isolating exit. The block isolates its OWN scalar/array `my`/
             // `state` declarations (reverted to the pre-block value so they don't
             // leak), but a mutation of an OUTER variable must persist —
@@ -211,18 +221,20 @@ impl Interpreter {
                 if lexical {
                     if !lexical_block_owns(&nm, &isolate_set) {
                         new_vars.push((*name, value.clone()));
+                    } else if suspended {
+                        kept.env.push((*name, value.clone()));
                     }
                     continue;
                 }
-                if isolate_set.contains(strip_isolate_sigil(&nm)) {
-                    continue;
-                }
-                let keep = match restored_env.get_sym(*name) {
-                    None => nm.starts_with('%') && !nm.starts_with("%*"),
-                    Some(saved_val) => is_plain_isolate_user_var(&nm) && value != saved_val,
-                };
+                let keep = !isolate_set.contains(strip_isolate_sigil(&nm))
+                    && match restored_env.get_sym(*name) {
+                        None => nm.starts_with('%') && !nm.starts_with("%*"),
+                        Some(saved_val) => is_plain_isolate_user_var(&nm) && value != saved_val,
+                    };
                 if keep {
                     new_vars.push((*name, value.clone()));
+                } else if suspended {
+                    kept.env.push((*name, value.clone()));
                 }
             }
             // Re-insert the kept writes
@@ -252,7 +264,10 @@ impl Interpreter {
             for (idx, val) in revert_slots {
                 self.locals[idx] = val;
             }
-            self.stack.push(block_result);
+            self.stack.extend(block_result);
+            if suspended {
+                self.keep_do_block_bindings(code, do_ip, kept);
+            }
         }
         // A suspended pull keeps its ip on this op, to re-enter it.
         if !suspended {

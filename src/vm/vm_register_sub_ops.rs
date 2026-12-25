@@ -841,14 +841,15 @@ impl Interpreter {
             // lexicals are the package's own, which the program proper never
             // persists as escaping cells either (the unit's names are seeded from
             // its compiled code, #16356), so a rebind by one of its `our sub`s
-            // keeps going through the package-scope store.
+            // keeps going through the package-scope store. A block INSIDE such a
+            // body is one: this chunk's own analysis names what its blocks lose.
             let in_eval_package_body = self
                 .env()
                 .get("__mutsu_in_eval")
                 .is_some_and(|v| v.truthy())
                 && self.current_package_sym() != crate::symbol::wk::global_package();
             if *scope == crate::ast::SubScope::Our
-                && !in_eval_package_body
+                && !(in_eval_package_body && code.needs_cell_escaping_our_sub.is_empty())
                 && !self.lexicals.escaping_our_lexical_names.is_empty()
             {
                 // Record the sub itself: the cell resolution
@@ -871,8 +872,29 @@ impl Interpreter {
                     .lexicals
                     .escaping_our_lexical_names
                     .iter()
+                    .filter(|name| {
+                        !in_eval_package_body
+                            || code
+                                .needs_cell_escaping_our_sub
+                                .iter()
+                                .any(|own| own.as_str() == name.as_str())
+                    })
                     .cloned()
                     .collect();
+                let routine = (
+                    self.current_package_sym(),
+                    crate::qualified::last_segment(Symbol::intern(&resolved_name)),
+                );
+                if !is_hoisted_pass || code.needs_cell_escaping_our_sub.is_empty() {
+                    // The declaration was reached, or stands in no block that
+                    // loses a variable: a name without a cell is no capture of
+                    // this sub, but another sub's of the same variable name,
+                    // and is read as usual.
+                    self.lexicals
+                        .escaped_our_lexical_cells
+                        .entry(routine)
+                        .or_default();
+                }
                 for name in names {
                     let Some(cur) = self.env().get(&name).cloned() else {
                         continue;
@@ -925,7 +947,11 @@ impl Interpreter {
                     } else {
                         cell
                     };
-                    self.lexicals.escaped_our_lexical_cells.insert(name, cell);
+                    self.lexicals
+                        .escaped_our_lexical_cells
+                        .entry(routine)
+                        .or_default()
+                        .insert(name, cell);
                 }
             }
             // ADR-0024: a mainline named sub whose body reads a free variable

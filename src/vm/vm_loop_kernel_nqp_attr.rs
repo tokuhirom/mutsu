@@ -87,7 +87,7 @@ pub(super) fn nqp_istype_site(code: &CompiledCode, i: usize) -> Option<(u32, usi
     };
     match code.ops.get(i + 1)? {
         OpCode::NqpIsTypeC(_) => Some((slot, i + 1)),
-        OpCode::GetBareWord(_) => {
+        OpCode::GetBareWord(..) => {
             let OpCode::NqpOp { id, arity: 2 } = *code.ops.get(i + 2)? else {
                 return None;
             };
@@ -173,7 +173,7 @@ impl Interpreter {
         // answer (what its `GetBareWord` pushes now).
         let ty = match (&code.ops[ip + 1], &code.ops[call_ip]) {
             (_, OpCode::NqpIsTypeC(site)) => site.ty.clone(),
-            (&OpCode::GetBareWord(name_idx), OpCode::NqpOp { .. }) => {
+            (&OpCode::GetBareWord(name_idx, _), OpCode::NqpOp { .. }) => {
                 if !self.push_bare_word_memo_hit(code, name_idx) {
                     return None;
                 }
