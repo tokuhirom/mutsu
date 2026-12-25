@@ -13,11 +13,20 @@ use std::cell::{Cell, RefCell};
 use super::super::*;
 use super::regex_helpers::{CODE_ATOMS_INERT, LTM_DECLARATIVE_MODE, NamedRegexLookupSpec};
 
-type WrappedParseCall<'a> = (
+pub(crate) type WrappedParseCall<'a> = (
     crate::runtime::GrammarParse,
     &'a [Value],
     Option<(usize, bool)>,
 );
+
+/// What the innermost `callsame` of a wrapped token's chain runs.
+pub(crate) enum TokenWrapTerminal<'a> {
+    /// The token body, at the cursor the wrapper was given.
+    Body,
+    /// The `.parse`/`.subparse` call that entered a wrapped start rule, once
+    /// more without the wrap check (`methods_grammar_wrapped_start`).
+    Parse(WrappedParseCall<'a>),
+}
 
 /// The inner regex captures of the most recent token-method call
 /// (`run_token_method_at`), identified by (pkg, name, from, to) in the
@@ -303,7 +312,7 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let mut call_args = vec![token_wrap_cursor_on(target, pos)];
         call_args.extend(extra_args.iter().cloned());
-        self.call_wrapped_token_method_with_terminal(pkg, name, call_args, chain, None)
+        self.call_wrapped_token_method_with_terminal(pkg, name, call_args, chain, TokenWrapTerminal::Body)
     }
 
 
@@ -312,18 +321,14 @@ impl Interpreter {
 
 
     /// Dispatch a token's `.wrap` chain with `call_args` (a cursor, then the
-    /// token's own arguments). The terminal that `callsame` reaches runs the
-    /// token body at the cursor, or -- when `parse_call` names the
-    /// `.parse`/`.subparse` call that entered a wrapped start rule -- re-runs
-    /// that whole parse with the wrap check bypassed
-    /// (`methods_grammar_wrapped_start`).
+    /// token's own arguments). The innermost `callsame` runs `terminal`.
     pub(crate) fn call_wrapped_token_method_with_terminal(
         &mut self,
         pkg: Symbol,
         name: &str,
         call_args: Vec<Value>,
         chain: &[(u64, Value)],
-        parse_call: Option<WrappedParseCall<'_>>,
+        terminal: TokenWrapTerminal<'_>,
     ) -> Result<Value, RuntimeError> {
         if chain.is_empty() {
             return Err(RuntimeError::new(
@@ -340,7 +345,7 @@ impl Interpreter {
             "__mutsu_token_method_wrapper_name".to_string(),
             Value::str(name.to_string()),
         );
-        if let Some((method, parse_args, cp_position)) = parse_call {
+        if let TokenWrapTerminal::Parse((method, parse_args, cp_position)) = terminal {
             original_env.insert(
                 "__mutsu_token_method_wrapper_parse_method".to_string(),
                 Value::str(method.name().to_string()),
