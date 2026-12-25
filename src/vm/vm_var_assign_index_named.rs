@@ -1,3 +1,4 @@
+use super::vm_one_item_subscript::OneItemStore;
 use super::*;
 use crate::meta_ns::MetaNs;
 use crate::symbol::Symbol;
@@ -966,7 +967,21 @@ impl Interpreter {
         if is_positional && let Some(target) = &index_target {
             self.shaped_subscript(&target.deref_container(), std::slice::from_ref(&idx))?;
         }
-        let idx = self.resolve_whatever_index_for_target(idx, index_target.as_ref());
+        // `$x[*-1]` of a value that is one item is judged where it is stored
+        // (`one_item_store_target`).
+        let into_one_item = is_positional
+            && !var_name.starts_with(['@', '%'])
+            && index_target.as_ref().is_some_and(|target| {
+                let target = target.deref_container();
+                target
+                    .descalarize()
+                    .is_one_element_under_positional_subscript()
+            });
+        let idx = if into_one_item {
+            idx
+        } else {
+            self.resolve_whatever_index_for_target(idx, index_target.as_ref())
+        };
         // Normalize Seq/Slip/Range index to Array for uniform handling in assignment.
         // For hash variables, expand Range indices into individual keys so that
         // `%h{^5} = (0 xx 5)` performs a hash slice assignment (5 separate keys)
@@ -1158,8 +1173,19 @@ impl Interpreter {
             // scalar's `AT-POS(0)` is its own container: `$x[0] = v` assigns
             // the variable, as `$x = v` does (type check included), and any
             // other index is out of range `0..0` (#18952).
-            if is_positional && let ValueView::Int(i) = idx.view() {
-                return self.store_index_zero_into_var(code, name_idx, target_slot, i, val);
+            if is_positional && !matches!(idx.view(), ValueView::Str(_) | ValueView::Package(_)) {
+                let val = match self.one_item_store_target(&target, &idx)? {
+                    OneItemStore::Item => val,
+                    // `$x[0,] = v`: the slice is the variable alone.
+                    OneItemStore::Slice(1) => {
+                        let first = crate::runtime::utils::value_to_list(&val.into_deref());
+                        first.into_iter().next().unwrap_or(Value::NIL)
+                    }
+                    OneItemStore::Slice(_) => {
+                        return Err(RuntimeError::new("Cannot assign to an immutable value"));
+                    }
+                };
+                return self.store_index_zero_into_var(code, name_idx, target_slot, 0, val);
             }
             return Err(err);
         }
@@ -6784,6 +6810,9 @@ hash.insert(
         } else {
             target
         };
+        let target = self
+            .subclass_storage_for_store(&target, is_positional, &raw_val)
+            .unwrap_or(target);
         let idx = if is_positional && matches!(target.descalarize().view(), ValueView::Array(..)) {
             super::vm_positional_index_key::positional_indices_as_int(idx)
         } else {

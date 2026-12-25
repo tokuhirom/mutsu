@@ -45,7 +45,7 @@ impl Interpreter {
             // walked in order, so a role a subclass composes wins.
             if let Some((base, rest)) = class.split_once('[')
                 && let Some(inner) = rest.strip_suffix(']')
-                && matches!(base, "Hash" | "Map" | "Array" | "List")
+                && let Some(base) = self.parameterized_container_base(base)
             {
                 let args = parse_args(inner);
                 return match (base, index) {
@@ -69,6 +69,22 @@ impl Interpreter {
             }
         }
         None
+    }
+
+    /// The built-in container whose type arguments `head[...]` spells: `head`
+    /// itself, or the one the user class `head` inherits from.
+    // Cost: O(m), m = classes in the MRO of `head`.
+    fn parameterized_container_base(&self, head: &str) -> Option<&'static str> {
+        let builtin = |name: &str| ["Hash", "Array", "Map", "List"].into_iter().find(|b| *b == name);
+        builtin(head).or_else(|| {
+            if !self.types.has_class(head) {
+                return None;
+            }
+            self.types
+                .class_mro(head)
+                .iter()
+                .find_map(|class| builtin(class.as_str()))
+        })
     }
 
     /// The container value type a role spelled `role` (`Positional[Int]`,
