@@ -134,6 +134,8 @@ impl Compiler {
                     let slot = self.local_map.get(&name).copied();
                     let name_idx = self.code.add_constant(Value::str(name));
                     self.code.emit(OpCode::PreIncrement(name_idx, slot));
+                } else if super::expr_postfix::is_slice_step(expr) {
+                    self.compile_incdec_nomatch("prefix:<++>", expr);
                 } else if let Expr::Index {
                     target,
                     index,
@@ -229,6 +231,8 @@ impl Compiler {
                     let slot = self.local_map.get(&name).copied();
                     let name_idx = self.code.add_constant(Value::str(name));
                     self.code.emit(OpCode::PreDecrement(name_idx, slot));
+                } else if super::expr_postfix::is_slice_step(expr) {
+                    self.compile_incdec_nomatch("prefix:<-->", expr);
                 } else if let Expr::Index {
                     target,
                     index,

@@ -116,6 +116,16 @@ impl Interpreter {
                 return Ok(result);
             }
         }
+        self.set_elem_core_values(left, right)
+    }
+
+    /// The core `(elem)`, once no declared candidate of it took the operands.
+    // Cost: O(e) for a list operand, e = its elements; O(1) for a QuantHash.
+    pub(crate) fn set_elem_core_values(
+        &mut self,
+        left: Value,
+        right: Value,
+    ) -> Result<Value, RuntimeError> {
         let right = self.walk_set_operand(right)?;
         let left = crate::value::container_read::read_operand(left);
         refuse_lazy_collection(&right)?;
@@ -137,11 +147,33 @@ impl Interpreter {
                 return Ok(result);
             }
         }
+        self.set_cont_core_values(left, right)
+    }
+
+    /// The core `(cont)`, once no declared candidate of it took the operands.
+    // Cost: O(e) for a list operand, e = its elements; O(1) for a QuantHash.
+    pub(crate) fn set_cont_core_values(
+        &mut self,
+        left: Value,
+        right: Value,
+    ) -> Result<Value, RuntimeError> {
         let left = self.walk_set_operand(left)?;
         let right = crate::value::container_read::read_operand(right);
         refuse_lazy_collection(&left)?;
         let result = self.set_contains(&left, &right);
         Ok(Value::truth(result))
+    }
+
+    /// The core `(==)`, once no declared candidate of it took the operands.
+    // Cost: O(e), e = elements of both operands.
+    pub(crate) fn set_equality_core_values(
+        &mut self,
+        left: Value,
+        right: Value,
+    ) -> Result<bool, RuntimeError> {
+        self.run_unread_set_operands(&left, &right)?;
+        let (left, right) = self.walk_set_operands(left, right)?;
+        crate::runtime::apply_set_equality(&left, &right)
     }
 
     /// The two operands of a set operator as the program wrote them: popped,
@@ -151,15 +183,27 @@ impl Interpreter {
     pub(super) fn pop_set_operands_unwalked(&mut self) -> Result<(Value, Value), RuntimeError> {
         let right = self.stack.pop().unwrap();
         let left = self.stack.pop().unwrap();
-        for v in [&left, &right] {
+        self.run_unread_set_operands(&left, &right)?;
+        Ok((left, right))
+    }
+
+    /// Pull each operand that is a Seq nothing has read yet: a set operator
+    /// reads the elements through pure code, which cannot run the Seq's source.
+    // Cost: O(e) once per such operand, e = its elements; O(1) otherwise.
+    pub(crate) fn run_unread_set_operands(
+        &mut self,
+        left: &Value,
+        right: &Value,
+    ) -> Result<(), RuntimeError> {
+        for v in [left, right] {
             if let ValueView::Seq(body) = v.view()
                 && body.needs_touch()
             {
                 let body = std::sync::Arc::clone(&body);
-                self.pull_seq_body(&body)?;
+                self.pull_seq_values(&body)?;
             }
         }
-        Ok((left, right))
+        Ok(())
     }
 
     /// [`Self::pop_set_operands_unwalked`]'s operands
@@ -179,6 +223,10 @@ impl Interpreter {
     /// only their collection this way, their other operand is the element.
     // Cost: O(e) for a list or a user `Iterable` instance, e = its elements; O(1) otherwise.
     fn walk_set_operand(&mut self, operand: Value) -> Result<Value, RuntimeError> {
+        // What `f()` hands back for `$x` is the variable's container (#24116).
+        let operand = operand.into_deref();
+        // A `.map`/`.grep` that has not run yet holds no elements to read.
+        let operand = self.take_hyper_seq(operand)?;
         // An instance of a subclass of a built-in container is the container
         // it holds, unless its class iterates itself. One of a QuantHash stays
         // as it is: a folding operator's result is of its class.
@@ -195,6 +243,9 @@ impl Interpreter {
             Some(fetched) => fetched?,
             None => operand,
         };
+        // A `Blob` or a `Uni` is the list of its numbers.
+        let operand = crate::builtins::map_hash_coerce::number_string_items(&operand)
+            .map_or(operand, Value::array);
         // Every set operator walks its operands, and may run user code over
         // them (an element's `.WHICH`), so a shared Array/Hash operand is read
         // as a snapshot (ADR-0068 §20).

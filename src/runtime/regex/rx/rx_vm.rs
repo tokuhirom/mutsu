@@ -112,12 +112,43 @@ impl Interpreter {
         let root_cursor: RefCell<Option<Value>> = RefCell::new(None);
         // The built invocant of `.parse`'s start rule, when this run is the
         // start rule's own (#10848): its root frame's code blocks run on it.
-        let root_invocant = self.regex_state.take_rx_start_invocant();
+        let root_rule = self.regex_state.take_rx_start_rule();
         // The register window and package of the frame being run.
         let mut base = 0usize;
         let mut pkg = root_pkg;
         let mut pc = 0u32;
         let mut pos = start;
+        // The package the running rule's code runs in: the one declaring it.
+        macro_rules! code_package {
+            () => {
+                match frame {
+                    Some(f) => frames[f as usize].owner_pkg,
+                    None => root_rule.as_ref().map(|rule| rule.code_package),
+                }
+            };
+        }
+        // The name of the running rule, for the scope its code closes over
+        // (#13915) and the parameters it binds.
+        macro_rules! running_rule {
+            () => {
+                match frame {
+                    Some(fi) if FRAMES => {
+                        let f = &frames[fi as usize];
+                        let caller: &RxProgram = match f.parent {
+                            Some(p) => &frames[p as usize].program,
+                            None => root,
+                        };
+                        match &caller.atoms[f.site as usize] {
+                            RegexAtom::Named(site) => {
+                                Some(f.called.as_deref().unwrap_or(site).spec().lookup_sym)
+                            }
+                            _ => None,
+                        }
+                    }
+                    _ => root_rule.as_ref().map(|rule| rule.name),
+                }
+            };
+        }
         macro_rules! reg {
             ($r:expr) => {
                 regs[base + $r as usize]
@@ -286,7 +317,7 @@ impl Interpreter {
                                 pos: called.entry_pos,
                             }
                         }
-                        None => match &root_invocant {
+                        None => match root_rule.as_ref().map(|rule| &rule.invocant) {
                             Some(invocant) => RuleSelf::Start(invocant.clone()),
                             None => RuleSelf::EnteredAt { from: start, pos: start },
                         },
@@ -460,8 +491,9 @@ impl Interpreter {
                                 as_regex,
                             } => {
                                 publish_rule_self!();
+                                let rule = running_rule!();
                                 self.with_rule_self(code, chars, pos, pkg, |interp| {
-                                interp.regex_code_interp_parsed(
+                                interp.with_rule_lexicals(levels.top().caps(), rule, pkg, |interp| interp.regex_code_interp_parsed(
                                     code,
                                     *list,
                                     *as_regex,
@@ -469,39 +501,48 @@ impl Interpreter {
                                     levels.top().caps(),
                                     (
                                         program.atom_ic[i as usize],
-                                        frame.and_then(|f| frames[f as usize].owner_pkg),
+                                        code_package!(),
                                     ),
-                                )
+                                ))
                             })
                             }
-                            RegexAtom::ClosureInterpolation { code, body } => self
-                                .with_regex_rule_package_context(
-                                    frame.and_then(|f| frames[f as usize].owner_pkg),
-                                    |interp| {
+                            RegexAtom::ClosureInterpolation { code, body } => {
+                                let (package, rule) = (code_package!(), running_rule!());
+                                let caps = levels.top().caps();
+                                self.with_rule_lexicals(caps, rule, pkg, |interp| {
+                                    interp.in_rule_package(package, pkg, |interp| {
                                         interp.regex_closure_interp_parsed(
                                             code,
                                             body.as_ref(),
                                             chars,
                                             pos,
-                                            levels.top().caps(),
+                                            caps,
                                             program.atom_ic[i as usize],
                                         )
-                                    },
-                                ),
+                                    })
+                                })
+                            }
                             atom @ (RegexAtom::VarInterp(name)
                             | RegexAtom::VarInterpMarkless(name)
-                            | RegexAtom::VarAssertion(name)) => match self.var_interp_target(
-                                name,
-                                matches!(atom, RegexAtom::VarAssertion(_)),
-                                levels.top().caps(),
-                                chars,
-                                pos,
-                                (
-                                    program.atom_ic[i as usize],
-                                    program.markless
-                                        || matches!(atom, RegexAtom::VarInterpMarkless(_)),
-                                ),
-                            ) {
+                            | RegexAtom::VarAssertion(name)) => {
+                                let declared = code_package!().filter(|declared| *declared != pkg);
+                                let rule = declared.and_then(|_| running_rule!());
+                                let caps = levels.top().caps();
+                                let target = self.with_rule_variables(declared, (rule, pkg), caps, |interp| {
+                                    interp.var_interp_target(
+                                        name,
+                                        matches!(atom, RegexAtom::VarAssertion(_)),
+                                        caps,
+                                        chars,
+                                        pos,
+                                        (
+                                            program.atom_ic[i as usize],
+                                            program.markless
+                                                || matches!(atom, RegexAtom::VarInterpMarkless(_)),
+                                        ),
+                                    )
+                                });
+                                match target {
                                 VarInterpTarget::End(end) => {
                                     pc += 1;
                                     break 'interp match end {
@@ -513,7 +554,8 @@ impl Interpreter {
                                     };
                                 }
                                 VarInterpTarget::Pattern(parsed) => Some(parsed),
-                            },
+                            }
+},
                             _ => {
                                 debug_assert!(false, "an InterpEnds op names an interpolation");
                                 break 'run None;
@@ -538,7 +580,7 @@ impl Interpreter {
                                     let stack_base = stack.len();
                                     enter_frame!(
                                         callee,
-                                        (pkg, frame.and_then(|f| frames[f as usize].owner_pkg)),
+                                        (pkg, code_package!()),
                                         i,
                                         pos,
                                         pc,
@@ -608,7 +650,7 @@ impl Interpreter {
                                 pc += 1;
                                 enter_frame!(
                                     Arc::clone(callee),
-                                    (pkg, frame.and_then(|f| frames[f as usize].owner_pkg)),
+                                    (pkg, code_package!()),
                                     i,
                                     pos,
                                     pc,
@@ -1061,6 +1103,23 @@ impl Interpreter {
                         pc += 1;
                         reg!(ctr) <= reg!(max)
                     }
+                    // Cost: see `rx_temporize`.
+                    RxOp::Temporize(i) => {
+                        pc += 1;
+                        self.regex_state.code_atom_rule = running_rule!();
+                        publish_rule_self!();
+                        match self.rx_temporize(
+                            &mut scopes,
+                            &program.atoms[i as usize],
+                            (chars, pos),
+                            levels,
+                            (pkg, code_package!()),
+                            frame,
+                        ) {
+                            Some(()) => true,
+                            None => false,
+                        }
+                    }
                     // Cost: see `rx_capture_op`.
                     op @ (RxOp::OpenCapture
                     | RxOp::OpenInline
@@ -1089,20 +1148,8 @@ impl Interpreter {
                     | RxOp::BareTilde
                     | RxOp::ConjTail { .. }) => {
                         pc += 1;
-                        if let RxOp::Code(_) = op
-                            && let Some(fi) = if FRAMES { frame } else { None }
-                        {
-                            // The rule this frame runs, for the scope its code
-                            // closes over (#13915).
-                            let f = &frames[fi as usize];
-                            let caller: &RxProgram = match f.parent {
-                                Some(p) => &frames[p as usize].program,
-                                None => root,
-                            };
-                            if let RegexAtom::Named(site_name) = &caller.atoms[f.site as usize] {
-                                let name = f.called.as_deref().unwrap_or(site_name);
-                                self.regex_state.code_atom_rule = Some(name.spec().lookup_sym);
-                            }
+                        if let RxOp::Code(_) = op {
+                            self.regex_state.code_atom_rule = running_rule!();
                         }
                         if matches!(op, RxOp::Code(_) | RxOp::VarDecl(_)) {
                             publish_rule_self!();
@@ -1115,7 +1162,7 @@ impl Interpreter {
                             chars,
                             pos,
                             pkg,
-                            frame.and_then(|f| frames[f as usize].owner_pkg),
+                            code_package!(),
                         ) {
                             Some(next) => {
                                 pos = next;
@@ -1130,7 +1177,11 @@ impl Interpreter {
                     // caller's level has filed, the callee's own captures moved,
                     // not copied.
                     RxOp::Match => match if FRAMES { frame } else { None } {
-                        None => match &mut goal {
+                        None => {
+                            if scopes.any_temporized {
+                                self.rx_temporized_settle(&mut scopes, None);
+                            }
+                            match &mut goal {
                             Goal::First => {
                                 root_file_cursor!();
                                 break 'run Some(pos);
@@ -1152,7 +1203,8 @@ impl Interpreter {
                                 }
                                 false
                             }
-                        },
+                            }
+                        }
                         Some(fid) => {
                             let fi = fid as usize;
                             // Every path to an end returns, a second path to an
@@ -1272,6 +1324,11 @@ impl Interpreter {
                                     regs.truncate(window);
                                     ends.truncate(ends_base);
                                     frames.truncate(fi);
+                                }
+                                // So do the rule's `:temp` statements, which ran
+                                // inside its binding window.
+                                if scopes.any_temporized {
+                                    self.rx_temporized_settle(&mut scopes, Some(fid));
                                 }
                                 // The callee's binding window ends with it;
                                 // backtracking into the callee installs it again.
@@ -1402,6 +1459,12 @@ impl Interpreter {
                     if let Some(delta) = cand_delta {
                         levels.edit(|s| s.merge_delta(delta));
                     }
+                    // A rule given up takes back its `:temp` / `:let`, inside
+                    // the binding window the trail uninstalls below.
+                    if FRAMES && scopes.any_temporized {
+                        let alive = fm.as_ref().map_or(0, |m| m.frames_len);
+                        self.rx_temporized_abandon(&mut scopes, alive);
+                    }
                     while let Some((i, old)) = (reg_trail.len() > mark.reg)
                         .then(|| reg_trail.pop())
                         .flatten()
@@ -1521,7 +1584,7 @@ impl Interpreter {
             frames.clear();
         }
         self.rx_scopes_unwind(&mut scopes);
-        self.regex_state.restore_rx_start_invocant(root_invocant);
+        self.regex_state.restore_rx_start_rule(root_rule);
         result
     }
 }

@@ -272,6 +272,17 @@ impl Interpreter {
                 Err(err) => return Some(Err(err)),
             }
         }
+        // A `Map` subclass names itself where it refuses a store.
+        if method == "ASSIGN-KEY"
+            && storage.is_immutable_map()
+            && let Some(key) = args.first()
+        {
+            return Some(Err(crate::runtime::refuse_map_assignment_of(
+                &crate::value::types::what_type_name(target),
+                &storage,
+                key,
+            )));
+        }
         // Seed a synthetic binding so the native xxKEY fast paths (which
         // write back into `self.env` by NAME — see `vm_call_method_mut_ops.rs`)
         // have somewhere to write the mutated hash.
@@ -454,6 +465,7 @@ fn is_hash_storage_method(method: &str) -> bool {
             | "push"
             | "append"
             | "default"
+            | "name"
             | "elems"
             | "keys"
             | "values"

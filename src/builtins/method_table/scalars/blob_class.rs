@@ -1,4 +1,4 @@
-//! `Blob`'s and `Buf`'s `allocate`, `encoding` and `chars` (ADR-11276 §9.163),
+//! `Blob`'s and `Buf`'s `allocate`, `encoding`, `chars` and `codes` (ADR-11276 §9.163),
 //! which `call_method_with_values` answered by name for any buffer class.
 //!
 //! As in `blob.rs`, each row is registered once for `Blob` and once for `Buf`
@@ -47,7 +47,8 @@ pub(super) static ROWS: &[MethodRow] = &{
         Handler::Narrow(encoding)
     );
     let [c1, c2] = both!("chars", 0, RowFlags::NONE, Handler::Narrow(chars));
-    [a1, b1, a2, b2, e1, e2, c1, c2]
+    let [d1, d2] = both!("codes", 0, RowFlags::NONE, Handler::Narrow(codes));
+    [a1, b1, a2, b2, e1, e2, c1, c2, d1, d2]
 };
 
 /// `Blob.allocate($elems, $fill?)`: a buffer of the type object's class with
@@ -97,4 +98,10 @@ fn encoding(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeErro
 // Cost: O(1).
 fn chars(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     Some(Err(Interpreter::buf_as_str_error(target, "chars")))
+}
+
+/// `Blob.codes`: refused as [`chars`] is.
+// Cost: O(1).
+fn codes(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
+    Some(Err(Interpreter::buf_as_str_error(target, "codes")))
 }

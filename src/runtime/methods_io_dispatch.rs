@@ -12,7 +12,7 @@ impl Interpreter {
     }
 
     pub(crate) fn dispatch_print(&mut self, target: &Value) -> Result<Value, RuntimeError> {
-        let content = self.render_str_value(target);
+        let content = self.render_str_value_checked(target)?;
         self.write_to_named_handle("$*OUT", &content, false)?;
         Ok(self.io.take_output_handle_result().unwrap_or(Value::TRUE))
     }
@@ -24,7 +24,7 @@ impl Interpreter {
         // (`"%s".printf`) is an arg-count mismatch exactly as `printf("%s")` is,
         // while a directive-free string (`"plain".printf`, `42.printf`) writes
         // itself and `%%` collapses to a literal `%`.
-        let content = self.render_str_value(target);
+        let content = self.render_str_value_checked(target)?;
         crate::runtime::sprintf::validate_sprintf_directives(&content, 0)?;
         let formatted = crate::runtime::format_sprintf_args(&content, &[]);
         self.write_to_named_handle("$*OUT", &formatted, false)?;
@@ -37,7 +37,7 @@ impl Interpreter {
         // (`"%s".sprintf`) is an arg-count mismatch, exactly as `sprintf("%s")` is,
         // while a directive-free string (`"no dir".sprintf`, `42.sprintf`) renders
         // as itself.
-        let content = self.render_str_value(target);
+        let content = self.render_str_value_checked(target)?;
         crate::runtime::sprintf::validate_sprintf_directives(&content, 0)?;
         // Still run the formatter so an escaped `%%` collapses to a literal `%`
         // (`"100%%".sprintf` is `100%`), matching `sprintf("100%%")`.
@@ -54,7 +54,7 @@ impl Interpreter {
         // call only ever saw the built-in stringification. That made
         // `$obj.put` print `ClassName()` for any object with a custom `.Str`
         // (e.g. `$*RAKU.put` printed `Perl()` instead of `Raku`).
-        let content = self.render_str_value(target);
+        let content = self.render_str_value_checked(target)?;
         self.write_to_named_handle("$*OUT", &content, true)?;
         Ok(self.io.take_output_handle_result().unwrap_or(Value::TRUE))
     }

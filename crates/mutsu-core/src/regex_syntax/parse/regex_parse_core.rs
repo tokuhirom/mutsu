@@ -2111,18 +2111,10 @@ impl RegexParser<'_> {
                     let remaining: String = chars.clone().collect();
                     let declares =
                         match mutsu_syntax::regex_source_scan::regex_declarator(&remaining) {
-                            Some("my" | "our" | "constant" | "let") => true,
-                            // The matcher runs these two before the pattern is
-                            // parsed; a validation meets them here.
-                            Some(declarator) => {
-                                mode == RegexParseMode::Validate
-                                    || (declarator == "temp"
-                                        && remaining[declarator.len()..]
-                                            .trim_start()
-                                            .chars()
-                                            .nth(1)
-                                            == Some('*'))
-                            }
+                            Some("my" | "our" | "constant" | "let" | "temp") => true,
+                            // The matcher runs a `:state` before the pattern
+                            // is parsed; a validation meets it here.
+                            Some(_) => mode == RegexParseMode::Validate,
                             None => false,
                         };
                     if declares {
@@ -2704,6 +2696,13 @@ impl RegexParser<'_> {
                         runtime_value_atom = true;
                         self.rt()?.regex_qq_interp_atom(c, &body, ignore_case)?
                     }
+                    '"' | '\u{201C}' | '\u{201E}' | '\u{201D}'
+                        if mode == RegexParseMode::Validate
+                            && let Some(span) = quote_with_nested_quotes(c, &chars) =>
+                    {
+                        chars.by_ref().take(span).for_each(drop);
+                        RegexAtom::ZeroWidth
+                    }
                     '"' | '\u{201C}' | '\u{201E}' | '\u{201D}' => {
                         // Double-quoted literal string in Raku regex: "foo" matches literally
                         // Interpolation was done before this parse: by the
@@ -2839,6 +2838,16 @@ impl RegexParser<'_> {
                         RegexAtom::RightWordBoundary
                     }
                     '<' => {
+                        // No assertion starts with a quote (`<"b">`, `<?'b'>`).
+                        if mode == RegexParseMode::Validate
+                            && let Some(refused) = quoted_assertion(&chars)
+                        {
+                            push_regex_sorrow(unrecognized_metachar_exception('<'));
+                            push_regex_sorrow(unrecognized_metachar_exception(refused));
+                            PENDING_REGEX_ERROR
+                                .with(|e| *e.borrow_mut() = Some(regex_unparseable_error()));
+                            return None;
+                        }
                         // `<.[b]>`, `<.:Lu>`, `<.+:N>`: a leading `.` before a
                         // character-class form is the implicit positive half
                         // of the class (rakudo gives the same tree as without
@@ -3273,6 +3282,9 @@ impl RegexParser<'_> {
                                     chars.next();
                                 }
                                 let mut name = scanned.name;
+                                if name.contains("#`") && name.starts_with(['[', '+', '-']) {
+                                    name = without_class_comments(&name);
+                                }
                                 // `<::alpha>`: a name with an empty leading part
                                 // calls `alpha` (#22962).
                                 if let Some(rest) = name.strip_prefix("::")
@@ -3500,6 +3512,19 @@ impl RegexParser<'_> {
                                     } else if trimmed == "?" {
                                         // <?>  null assertion: matches zero-width at any position
                                         RegexAtom::ZeroWidth
+                                    } else if let Some(assertion) = value_lookahead(trimmed) {
+                                        // `<?&foo>`, `<!$r>`, `<?::($name)>`: a lookahead
+                                        // over the assertion without its marker.
+                                        let Some(pattern) = self
+                                            .parse_regex_with_mode(&format!("<{assertion}>"), mode)
+                                        else {
+                                            continue;
+                                        };
+                                        RegexAtom::Lookaround {
+                                            pattern,
+                                            negated: trimmed.starts_with('!'),
+                                            is_behind: false,
+                                        }
                                     } else if let Some(prop_name) = trimmed.strip_prefix("!:") {
                                         // <!:PropName> — zero-width negative Unicode property assertion
                                         let (name, inner_neg) =
@@ -3565,9 +3590,15 @@ impl RegexParser<'_> {
                                         if negated_name.is_empty() {
                                             // <!> — always-fail (handled as Named("!") downstream)
                                             RegexAtom::Named(name.into())
-                                        } else if let Some(pos) = at_position(negated_name) {
+                                        } else if let Some(pos) = at_position(negated_name)
+                                            .filter(|_| !self.regex_name_is_grammar_token("at"))
+                                        {
                                             // <!at(N)> — not at position N
                                             RegexAtom::AtPosition(pos, true)
+                                        } else if let Some(at) = at_code(negated_name)
+                                            .filter(|_| !self.regex_name_is_grammar_token("at"))
+                                        {
+                                            position_assertion(at, true)
                                         } else if (negated_name == "same"
                                             || negated_name == ".same")
                                             && !self.regex_name_is_grammar_token("same")
@@ -4339,7 +4370,9 @@ impl RegexParser<'_> {
                                         // grapheme) boundary, which every match
                                         // position is (Badger's `<.qualified-name> <|b>`).
                                         RegexAtom::ZeroWidth
-                                    } else if let Some(pos) = at_position(trimmed) {
+                                    } else if let Some(pos) = at_position(trimmed)
+                                        .filter(|_| !self.regex_name_is_grammar_token("at"))
+                                    {
                                         // <at(N)> / <.at(N)> / <?at(N)> — zero-width
                                         // assertion: match at position N. Bare, it
                                         // captures as every subrule call does.
@@ -4347,6 +4380,13 @@ impl RegexParser<'_> {
                                             pending_builtin_named_capture = Some("at".to_string());
                                         }
                                         RegexAtom::AtPosition(pos, false)
+                                    } else if let Some(at) = at_code(trimmed)
+                                        .filter(|_| !self.regex_name_is_grammar_token("at"))
+                                    {
+                                        if trimmed.starts_with("at(") {
+                                            pending_builtin_named_capture = Some("at".to_string());
+                                        }
+                                        position_assertion(at, false)
                                     } else if let Some(sub) = trimmed
                                         .strip_prefix('?')
                                         .filter(|s| is_subrule_lookahead_name(s))
@@ -4849,18 +4889,16 @@ impl RegexParser<'_> {
                             });
                             return None;
                         }
-                        // Detect P5-style {N,M} or {N,} quantifiers
-                        let trimmed_code = code.trim();
-                        if !trimmed_code.is_empty() {
-                            let is_p5_quant =
-                                if let Some((left, right)) = trimmed_code.split_once(',') {
-                                    left.trim().chars().all(|c| c.is_ascii_digit())
-                                        && !left.trim().is_empty()
-                                        && (right.is_empty()
-                                            || right.trim().chars().all(|c| c.is_ascii_digit()))
-                                } else {
-                                    false
-                                };
+                        // `a{2}`, `a{2,}`, `a{2,3}` is Perl's quantifier; with
+                        // nothing to quantify, or any space, the braces hold
+                        // code.
+                        let quantifies = tokens
+                            .last()
+                            .is_some_and(|token| matches!(token.quant, RegexQuant::One));
+                        if quantifies {
+                            let digits = |s: &str| s.bytes().all(|c| c.is_ascii_digit());
+                            let (least, most) = code.split_once(',').unwrap_or((&code, ""));
+                            let is_p5_quant = !least.is_empty() && digits(least) && digits(most);
                             if is_p5_quant {
                                 PENDING_REGEX_ERROR.with(|e| {
                                     *e.borrow_mut() = Some(RuntimeError::obsolete(
@@ -4884,10 +4922,11 @@ impl RegexParser<'_> {
                     other => {
                         // Validate mode: an unhandled non-identifier glyph here is an
                         // unrecognized regex metacharacter (e.g. `-`, `!`, `;`). The
-                        // validator accepts `=`, `,`, `|`, `&` as bare metacharacters
+                        // validator accepts `|`, `&` as bare metacharacters
                         // (residual alternation/conjunction markers); `.`, `~`, `«`,
                         // `»` are handled in their own arms above. Reproduces the
                         // former validator's UnrecognizedMetachar check.
+                        // The `=` of a spaced alias (`$foo = [...]`) is none.
                         // A combining mark is never an atom of its own in
                         // Rakudo's grapheme-level grammar — it is part of the
                         // literal grapheme its base character starts — so it is
@@ -4897,7 +4936,8 @@ impl RegexParser<'_> {
                             && !other.is_alphanumeric()
                             && other != '_'
                             && !unicode_normalization::char::is_combining_mark(other)
-                            && !matches!(other, '=' | ',' | '|' | '&')
+                            && !matches!(other, '|' | '&')
+                            && !(other == '=' && binds_variable(source, &chars))
                         {
                             // If an earlier sorrow was already recorded for this
                             // pattern (e.g. a malformed `**` range), this metachar is
@@ -4917,12 +4957,8 @@ impl RegexParser<'_> {
                                 });
                             } else if has_sorrows {
                                 push_regex_sorrow(unrecognized_metachar_exception(other));
-                                let mut panic_err = RuntimeError::new(
-                                    "Unable to parse regex; couldn't find final '/'",
-                                );
-                                panic_err.exception =
-                                    Some(Box::new(regex_unparseable_panic_value()));
-                                PENDING_REGEX_ERROR.with(|e| *e.borrow_mut() = Some(panic_err));
+                                PENDING_REGEX_ERROR
+                                    .with(|e| *e.borrow_mut() = Some(regex_unparseable_error()));
                             } else {
                                 PENDING_REGEX_ERROR.with(|e| {
                                     *e.borrow_mut() = Some(make_unrecognized_metachar_error(other));
@@ -5476,6 +5512,70 @@ impl RegexParser<'_> {
     }
 }
 
+/// The character rakudo refuses after the `<` that `rest` follows, when a quote
+/// stands where the name of an assertion would: the `?` or `!` of `<?"b">`,
+/// the quote itself without one.
+// Cost: O(1).
+fn quoted_assertion(rest: &std::iter::Peekable<std::str::Chars>) -> Option<char> {
+    let mut rest = rest.clone();
+    let first = rest.next()?;
+    let name = match first {
+        '?' | '!' => rest.next()?,
+        _ => first,
+    };
+    matches!(name, '"' | '\'').then_some(first)
+}
+
+/// Whether the `=` just read from `source` (`rest` is what follows it) aliases
+/// the next atom to a variable: `$foo = [...]`, `@x = b`.
+// Cost: O(n), n = length of `source`.
+fn binds_variable(source: &str, rest: &std::iter::Peekable<std::str::Chars>) -> bool {
+    let after: usize = rest.clone().map(char::len_utf8).sum();
+    let Some(before) = source
+        .get(..source.len().saturating_sub(after))
+        .and_then(|read| read.strip_suffix('='))
+    else {
+        return false;
+    };
+    let before = before.trim_end();
+    let sigil =
+        before.trim_end_matches(|c: char| c.is_alphanumeric() || matches!(c, '_' | '-' | '\''));
+    sigil.len() < before.len() && sigil.ends_with(['$', '@'])
+}
+
+/// The length of a double-quoted atom, its closing quote included, whose
+/// interpolated code holds quotes of its own (`"@a.join(",")"`). `rest` is
+/// what follows the opening quote `open`.
+// Cost: O(n), n = length of `rest`.
+fn quote_with_nested_quotes(
+    open: char,
+    rest: &std::iter::Peekable<std::str::Chars>,
+) -> Option<usize> {
+    let text: Vec<char> = std::iter::once(open).chain(rest.clone()).collect();
+    let close = mutsu_syntax::regex_qq_atoms::dq_atom_close(&text, 0)?;
+    let mut at = 1;
+    while at < close {
+        match text[at] {
+            '\\' => at += 1,
+            ch if mutsu_syntax::regex_qq_atoms::quote_closes(open, ch) => return Some(close),
+            _ => {}
+        }
+        at += 1;
+    }
+    None
+}
+
+/// What a `?` / `!` assertion body looks ahead for when that is a routine, a
+/// scalar or a computed name (`?&foo`, `!$r`, `?::($name)`).
+// Cost: O(1).
+fn value_lookahead(body: &str) -> Option<&str> {
+    let assertion = body.strip_prefix(['?', '!'])?;
+    ["&", "$", "::("]
+        .iter()
+        .any(|start| assertion.starts_with(start))
+        .then_some(assertion)
+}
+
 /// The position of a literal `<at(N)>` assertion body (`at(N)`, `.at(N)`,
 /// `?at(N)`, `?.at(N)`), or `None` for any other assertion.
 // Cost: O(n), n = length of the assertion body.
@@ -5487,6 +5587,62 @@ fn at_position(body: &str) -> Option<usize> {
         .trim()
         .parse::<usize>()
         .ok()
+}
+
+/// The argument of an `<at(EXPR)>` assertion body, spelled as in
+/// [`at_position`], when it is worked out at match time.
+// Cost: O(n), n = length of the assertion body.
+fn at_code(body: &str) -> Option<&str> {
+    let body = body.strip_prefix('?').unwrap_or(body);
+    let body = body.strip_prefix('.').unwrap_or(body);
+    let code = body.strip_prefix("at(")?.strip_suffix(')')?.trim();
+    (!code.is_empty()).then_some(code)
+}
+
+/// `<at(EXPR)>` as the code assertion that compares the position.
+// Cost: O(n), n = length of `position`.
+fn position_assertion(position: &str, negated: bool) -> RegexAtom {
+    crate::regex_syntax::parse_state::note_regex_code_lowered();
+    RegexAtom::CodeAssertion {
+        code: format!("$\u{a2}.pos == ({position})"),
+        negated,
+        is_assertion: true,
+        body: None,
+        code_cache_id: 0,
+    }
+}
+
+/// A character class body without the embedded comments between its parts:
+/// ``[ab] #`(and) + [c]``.
+// Cost: O(n * k), n = length of `body`, k = its comments.
+fn without_class_comments(body: &str) -> String {
+    let mut out = String::with_capacity(body.len());
+    let mut rest = body;
+    let mut in_brackets = false;
+    while let Some(c) = rest.chars().next() {
+        if !in_brackets
+            && rest.starts_with("#`")
+            && let Some(after) = crate::source_comments::skip_bracketed_comment(rest)
+        {
+            rest = after;
+            continue;
+        }
+        out.push(c);
+        rest = &rest[c.len_utf8()..];
+        match c {
+            // An escaped character neither opens nor closes the brackets.
+            '\\' => {
+                if let Some(escaped) = rest.chars().next() {
+                    out.push(escaped);
+                    rest = &rest[escaped.len_utf8()..];
+                }
+            }
+            '[' => in_brackets = true,
+            ']' => in_brackets = false,
+            _ => {}
+        }
+    }
+    out
 }
 
 /// The length of `IDENT` when the angle assertion at `chars` (just past its

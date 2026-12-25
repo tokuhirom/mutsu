@@ -2,7 +2,7 @@ use super::*;
 use crate::symbol::Symbol;
 use crate::value::ValueView;
 use crate::core_ext::RegexCapturesRegexSpanFinishExt;
-use super::regex::regex_grammar_cursor::{RuleEntry, RuleSelf};
+use super::regex::regex_grammar_cursor::{RuleEntry, RuleSelf, StartRule};
 
 /// One live grammar-rule dynamic-variable frame. The marker is kept alive
 /// until the caller has copied the final values into the rule's capture data.
@@ -367,7 +367,7 @@ impl Interpreter {
                 return Some(Err(err));
             }
         }
-        self.env.insert("/".to_string(), Value::NIL);
+        self.env.assign_match_var(Value::NIL);
         Some(Ok(self.make_goal_failure_value(&goal, pos)))
     }
 
@@ -742,7 +742,7 @@ impl Interpreter {
         // The start rule runs on `self.new` (#10848): a built instance, so a
         // required attribute dies here as in rakudo. Only this parse's start
         // rule sees it; an enclosing parse's invocant is disarmed meanwhile.
-        let outer_invocant = self.regex_state.arm_start_rule_invocant(None);
+        let outer_start = self.regex_state.arm_start_rule(None);
         let result = (|| -> Result<Value, RuntimeError> {
             let invocant = self.build_start_rule_invocant(
                 receiver,
@@ -751,7 +751,11 @@ impl Interpreter {
                 candidate_from,
             )?;
             if !is_method_start_rule {
-                self.regex_state.arm_start_rule_invocant(Some(invocant.clone()));
+                self.regex_state.arm_start_rule(Some(StartRule {
+                    invocant: invocant.clone(),
+                    name: Symbol::intern(&start_rule),
+                    code_package: Symbol::intern(package_name),
+                }));
             }
             if is_method_start_rule {
                 return self.dispatch_package_parse_via_method(
@@ -792,7 +796,7 @@ impl Interpreter {
                     {
                         return outcome;
                     }
-                    self.env.insert("/".to_string(), Value::NIL);
+                    self.env.assign_match_var(Value::NIL);
                     if is_full_parse {
                         return Ok(self.parse_failure_for_pattern(package_name, text, start_source.as_deref()));
                     }
@@ -808,7 +812,7 @@ impl Interpreter {
                         .message
                         .contains("No matching candidates for proto token") =>
                 {
-                    self.env.insert("/".to_string(), Value::NIL);
+                    self.env.assign_match_var(Value::NIL);
                     if is_full_parse {
                         return Ok(self.parse_failure_for_pattern(package_name, text, None));
                     }
@@ -821,7 +825,7 @@ impl Interpreter {
                 }
                 Err(err) => return Err(err),
             };
-            let failure_pattern = candidates.first().map(|(pattern, _)| pattern.clone());
+            let failure_pattern = candidates.first().map(|(pattern, ..)| pattern.clone());
 
             // Bind rule args to the env so code assertions { ... } can access them
             if !rule_args.is_empty()
@@ -837,7 +841,10 @@ impl Interpreter {
             // over at reduce time, so keep it instead of throwing it away.
             let mut partial_match: Option<RegexCaptures> = None;
             let mut matched: Option<(RegexCaptures, Option<String>)> = None;
-            for (pattern, sym) in candidates {
+            for (pattern, sym, code_package) in candidates {
+                if let Some(package) = code_package {
+                    self.regex_state.set_start_rule_package(package);
+                }
                 let candidate_dynvars = self.enter_grammar_rule_dynvars(
                     &start_rule,
                     sym.as_deref(),
@@ -923,7 +930,7 @@ impl Interpreter {
                 {
                     return outcome;
                 }
-                self.env.insert("/".to_string(), Value::NIL);
+                self.env.assign_match_var(Value::NIL);
                 if is_full_parse {
                     return Ok(self.parse_failure_for_pattern_from(
                         package_name,
@@ -968,7 +975,7 @@ impl Interpreter {
             if let Some(want) = required_from
                 && captures.cursor_from() != want
             {
-                self.env.insert("/".to_string(), Value::NIL);
+                self.env.assign_match_var(Value::NIL);
                 if is_full_parse {
                     return Ok(self.parse_failure_for_pattern(package_name, text, failure_pattern.as_deref()));
                 }
@@ -992,7 +999,7 @@ impl Interpreter {
                 if let Some(ref mut actions) = actions_obj {
                     self.dispatch_partial_parse_actions(&captures, actions, &start_rule, text)?;
                 }
-                self.env.insert("/".to_string(), Value::NIL);
+                self.env.assign_match_var(Value::NIL);
                 return Ok(self.make_parse_failure_value(text, captures.cursor_pos()));
             }
             for (i, v) in captures.positional.iter().enumerate() {
@@ -1068,7 +1075,7 @@ impl Interpreter {
             self.env.assign_match_var(match_obj.clone());
             Ok(match_obj)
         })();
-        self.regex_state.arm_start_rule_invocant(outer_invocant);
+        self.regex_state.arm_start_rule(outer_start);
 
         if !is_method_start_rule {
             self.routine_stack.pop();

@@ -296,12 +296,42 @@ impl Interpreter {
         args: Vec<Value>,
         skip_user_new: bool,
     ) -> Result<Value, RuntimeError> {
+        let match_args = self.match_class_args(&target, &args);
         let instance = self.dispatch_new_unallocated(target.clone(), args, skip_user_new)?;
         // `.new` allocates through the REPR (#11209): see
         // `install_carray_storage`.
         self.install_carray_storage(&target, &instance)?;
         self.install_cstruct_storage(&instance);
+        self.complete_match_instance(&instance, match_args);
         Ok(instance)
+    }
+
+    /// A copy of the constructor arguments when `target` is a class whose
+    /// objects are `Match`es, for [`Self::complete_match_instance`].
+    // Cost: O(1) once the class's constructor plan is cached, plus O(k), k =
+    // arguments, for such a class.
+    pub(super) fn match_class_args(&mut self, target: &Value, args: &[Value]) -> Option<Vec<Value>> {
+        let class = match target.view() {
+            ValueView::Package(name) => name,
+            ValueView::Instance { class_name, .. } => class_name,
+            _ => return None,
+        };
+        (self.types.has_class(class.as_str()) && self.native_ctor_plan(class).is_match_class)
+            .then(|| args.to_vec())
+    }
+
+    /// Give `instance` its `Match` side when it was built without one.
+    // Cost: O(1) for any other object, else as `complete_match`.
+    pub(super) fn complete_match_instance(&mut self, instance: &Value, args: Option<Vec<Value>>) {
+        if let Some(args) = args
+            && let ValueView::Instance { class_name, .. } = instance.view()
+            && !instance.is_match_instance()
+        {
+            let plan = self.native_ctor_plan(class_name);
+            if plan.is_match_class {
+                super::methods_object_default_ctor_phases::complete_match(instance, &args, &plan);
+            }
+        }
     }
 
     /// [`Self::dispatch_new`] without the REPR storage step.
@@ -1100,28 +1130,6 @@ impl Interpreter {
                 attrs.insert(
                     crate::builtins::native_base::SEQ_PAYLOAD.to_string(),
                     seq,
-                );
-                return Ok(Value::make_instance(*class_name, attrs));
-            }
-            // A user subclass of Match (`class M is Match {}`, #14338) is built
-            // like a `Match` -- `orig[from..to]` sliced, the captures stored --
-            // and marked as a match, so `Match`'s rows read it (the table's
-            // Match-shaped lookup).
-            let is_match_subclass = cn_resolved != "Match"
-                && !self.class_is_grammar(class_key)
-                && self
-                    .types.class_mro(class_key)
-                    .iter()
-                    .any(|name| *name == crate::sym!("Match"));
-            if is_match_subclass
-                && (skip_user_new || !self.has_user_method(class_key, "new"))
-                && let ValueView::Instance { attributes, .. } =
-                    crate::runtime::methods_object_native_ctors_misc::build_native_match_value(&args).view()
-            {
-                let mut attrs = attributes.as_map().clone();
-                attrs.insert(
-                    crate::value::match_view::CURSOR_MATCH_MARKER.to_string(),
-                    Value::TRUE,
                 );
                 return Ok(Value::make_instance(*class_name, attrs));
             }
@@ -1948,6 +1956,8 @@ impl Interpreter {
                                 crate::runtime::methods_object::native_scalar_default(tc).is_some()
                                     || tc.contains('[') && !tc.contains('(')
                                     || self.package_type_spelling(tc).is_some()
+                                    // The storage name of a `my` class.
+                                    || tc.contains('\u{0}')
                             })
                     {
                         // The seed of a parameterized type (`has CA2[uint16] $.k`)

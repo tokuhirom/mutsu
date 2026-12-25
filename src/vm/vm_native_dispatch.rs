@@ -26,13 +26,17 @@ impl Interpreter {
         args: &[Value],
     ) -> Option<Result<Value, RuntimeError>> {
         let _region = crate::profile::enter(crate::profile::Region::NativeBuiltin);
-        match self.method_counts(target, method_sym, args) {
-            Ok(None) => {}
-            Ok(Some(_)) | Err(_) if self.native_lever_a_user_override_sym(target, method_sym) => {}
-            // A decline leaves the call to the by-name path, which reads the
-            // counts itself.
-            Ok(Some(read)) => return self.try_native_method(target, method_sym, &read),
-            Err(e) => return Some(Err(e)),
+        if crate::runtime::count_argument::call_must_read(method_sym, args)
+            && !self.native_lever_a_user_override_sym(target, method_sym)
+        {
+            match self.method_counts(target, method_sym, args) {
+                Ok(None) => {}
+                // A decline leaves the call to the by-name path, which reads
+                // the counts itself; a call site reads them ahead of both
+                // (`counts_read_ahead`).
+                Ok(Some(read)) => return self.try_native_method(target, method_sym, &read),
+                Err(e) => return Some(Err(e)),
+            }
         }
         // Some interpreter rows inspect receiver state before a pure row of
         // the same owner can answer. A declined row leaves the ordinary table
@@ -83,6 +87,14 @@ impl Interpreter {
             method_sym.as_str(),
             args.len(),
         ) {
+            // The rows read no list that is still to be received: the by-name
+            // entry pulls it.
+            Some(crate::builtins::method_table::receiver_step::Step::Redirect(receiver, _))
+                if matches!(target.view(), ValueView::Channel(_))
+                    && receiver.is_lazy_list_value() =>
+            {
+                return None;
+            }
             Some(crate::builtins::method_table::receiver_step::Step::Redirect(receiver, _)) => {
                 return self.try_native_method(&receiver, method_sym, args);
             }
@@ -385,6 +397,7 @@ impl Interpreter {
         if let Some(leaves) = Self::shaped_routine_args(name_sym.as_str(), args) {
             *args = leaves;
         }
+        Self::read_cool_routine_args(name_sym.as_str(), args);
         match self.bind_core_arguments(name_sym.as_str(), args) {
             Ok(Some(bound)) => *args = bound,
             Ok(None) => {}

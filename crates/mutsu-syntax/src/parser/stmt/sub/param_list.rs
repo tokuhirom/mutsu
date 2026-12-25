@@ -367,7 +367,6 @@ pub fn parse_param_list_inner(input: &str) -> PResult<'_, Vec<ParamDef>> {
             multi_invocant = false;
             let (r, _) = ws(r)?;
             if r.starts_with(')') {
-                mark_params_as_invocant(&mut params);
                 return Ok((r, params));
             }
             let (r, mut p) = parse_single_param(r)?;
@@ -472,7 +471,7 @@ pub fn parse_param_list_inner(input: &str) -> PResult<'_, Vec<ParamDef>> {
 pub fn register_body_type_captures(params: &[crate::ast::ParamDef]) {
     for param in params {
         if let Some(name) = &param.type_capture {
-            super::super::simple::register_user_type_verbatim(name);
+            super::super::simple::register_type_capture(name);
             // `T($v)` calls the captured type, a coercion (#18939).
             super::super::simple::register_user_term_symbol(name);
         }

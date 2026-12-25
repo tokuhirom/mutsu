@@ -14,6 +14,18 @@ pub(crate) fn slurped_elements(args: &[Value]) -> Vec<Value> {
     items
 }
 
+/// A shaped array has a fixed size, whoever calls `operation` on it.
+// Cost: O(1).
+fn refuse_shaped(args: &[Value], operation: &str) -> Result<(), RuntimeError> {
+    let shaped = args.first().is_some_and(|array| {
+        matches!(array.view(), ValueView::Array(_, crate::value::ArrayKind::Shaped))
+    });
+    if shaped {
+        return Err(RuntimeError::illegal_on_fixed_dimension_array(operation));
+    }
+    Ok(())
+}
+
 impl Interpreter {
     /// `args` as the parameters of the core routine `name` bind them, see
     /// [`crate::builtins::parameters`]. The deferred `Seq`s among several
@@ -126,6 +138,7 @@ impl Interpreter {
                 args.len()
             )));
         }
+        refuse_shaped(args, name)?;
         self.call_function_fallback(name, args)
     }
 
@@ -233,7 +246,7 @@ impl Interpreter {
             return Ok(());
         }
         let children: Vec<Value> = match v.view() {
-            ValueView::Seq(body) => {
+            ValueView::Seq(body) | ValueView::HyperSeq(body) | ValueView::RaceSeq(body) => {
                 if body.awaits_vm_reify() {
                     self.reify_seq_body(&body)?
                 } else {
@@ -417,6 +430,22 @@ impl Interpreter {
             _ => slurped_elements(args),
         };
         Ok(Value::array(result))
+    }
+
+    /// `circumfix:<[ ]>(LIST)`, the routine behind `[LIST]`: a lone argument
+    /// gives its elements unless it is in a `$` container.
+    // Cost: O(n), n = elements.
+    pub(super) fn builtin_array_circumfix(args: &[Value]) -> Value {
+        let elements = match args {
+            [list] if !matches!(list.view(), ValueView::Scalar(_))
+                && !matches!(list.view(), ValueView::Array(_, kind) if kind.is_itemized())
+                && !list.hash_is_itemized() =>
+            {
+                Self::value_to_list(list)
+            }
+            _ => args.to_vec(),
+        };
+        Value::real_array(elements)
     }
 
     /// The words of a word quote (`«a $x»`): an interpolated one gives as many
@@ -674,7 +703,11 @@ impl Interpreter {
         if positional.is_empty() {
             return Ok(Value::array(Vec::new()));
         }
-        let target = if positional.len() == 1 {
+        // A lone Junction is one value of the list (`+values` takes it whole):
+        // as the invocant it would thread.
+        let target = if positional.len() == 1
+            && Self::extract_junction_from_arg(&positional[0]).is_none()
+        {
             positional.pop().unwrap_or(Value::NIL)
         } else {
             Value::array(positional)

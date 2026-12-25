@@ -129,7 +129,7 @@ impl Interpreter {
             start_rule,
             vec![cursor],
             chain,
-            Some(parse_call),
+            crate::runtime::regex::regex_token_method::TokenWrapTerminal::Parse(parse_call),
         )?;
         Ok(crate::runtime::regex::regex_token_method::failed_cursor_as_nil(result))
     }

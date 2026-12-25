@@ -15,6 +15,9 @@ pub(crate) struct GatherCollector {
     /// How many CONTROL handlers were active when the pull began: those are
     /// further out than the gather, and see none of its takes.
     pub(crate) handlers: usize,
+    /// The puller reads each item as it gets it: a `Proxy` taken is FETCHed
+    /// at its `take` (`PullOut::reads_values`).
+    pub(crate) reads_values: bool,
 }
 
 impl GatherCollector {
@@ -27,6 +30,8 @@ impl GatherCollector {
 #[derive(Default)]
 pub(crate) struct AsyncState {
     pub(crate) gathers: Vec<GatherCollector>,
+    /// The next gather opened is pulled by a consumer that reads values.
+    pub(crate) next_gather_reads_values: bool,
     pub(crate) supply_emit_buffer: Vec<EmitFrame>,
     /// `whenever` subscription markers registered while a react drive loop is
     /// already running (a `whenever` nested inside another `whenever`'s body).
@@ -90,6 +95,9 @@ pub(crate) struct AsyncState {
     /// The same for the dynamic variables of suspended loop bodies
     /// (`vm::vm_loop_scope_suspend`).
     pub(crate) suspended_loop_scopes: Vec<crate::value::SuspendedLoopScope>,
+    /// The dynamic variables that the `gather` body being pulled declares
+    /// itself; `None` outside a bounded pull.
+    pub(crate) gather_body_dynamics: Option<crate::vm::GatherBodyDynamics>,
     /// Transient hand-off from a consumed `ForLoopResumeState` to its loop
     /// executor: the mid-body ip the resumed iteration's first body run
     /// starts at (see `ForLoopResumeState::resume_body_ip`).

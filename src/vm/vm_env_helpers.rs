@@ -974,7 +974,9 @@ impl Interpreter {
             return None;
         }
         let frame = self.routine_stack().last()?;
-        if frame.is_block {
+        // Subs capture through a bucket, methods do not: one that shares the
+        // name of a sub is no such sub.
+        if frame.is_block || frame.is_method {
             return None;
         }
         let in_package = frame.package != crate::symbol::wk::global_package();
@@ -1461,6 +1463,15 @@ impl Interpreter {
         let cur_sym = self.current_package_sym();
         let cur: &str = cur_sym.as_str();
         let name_sym = Symbol::intern(name);
+        // A lexical of the running code (`frame_authoritative`) is no
+        // package's variable, as for a read (`package_scope_lexical_key`).
+        if !self.frame_authoritative.is_empty()
+            && self
+                .frame_authoritative
+                .contains(&crate::qualified::unqualified_part(name_sym))
+        {
+            return false;
+        }
         if let Some(candidate) = package_qualified_candidate(name_sym, cur_sym)
             && self.has_our_var(candidate.as_str())
             && !self.running_code_means_enclosing_my(name_sym)
@@ -1564,6 +1575,10 @@ impl Interpreter {
     pub(super) fn get_local_by_bare_name(&self, code: &CompiledCode, name: &str) -> Option<Value> {
         // Strip the leading sigil (@, %)
         let bare = name.strip_prefix('@').or_else(|| name.strip_prefix('%'))?;
+        // `$*x` is another variable than `@*x`.
+        if bare.starts_with('*') && !crate::runtime::utils::is_builtin_dynamic_var(name) {
+            return None;
+        }
         // Respect lexical shadowing by resolving the most recently-declared local.
         let idx = code.locals.iter().rposition(|n| n == bare)?;
         Some(self.locals.get(idx)?.clone())
@@ -1685,11 +1700,11 @@ impl Interpreter {
         }
         // The scalar twin of the redirect above. A scalar has no shared `Gc`
         // node, so preferring the package mirror on a read is only half the
-        // fix — see `our_package_scalar` and the matching write gate in the
+        // fix — see `our_package_scalar_for` and the matching write gate in the
         // `SetGlobal` arm. Same position in the order, and for the same
         // reason: a compunit's own file-scope `my` (checked first) still wins
         // over a same-named package variable.
-        if !routine_scoped && let Some(v) = self.our_package_scalar(name) {
+        if !routine_scoped && let Some(v) = self.our_package_scalar_for(name, Some(sym)) {
             return Some(v);
         }
         // A unit module's imported file-scope names are lexical to the module,
@@ -3363,7 +3378,7 @@ fn main_unqualified_name(name: &str) -> Option<String> {
 /// mirroring the `GetGlobal` bare-name read fallback so reads and writes
 /// resolve to the same canonical store.
 ///
-/// It runs on the container-read path: `our_package_var_key_for` walks up to
+/// It runs on the container-read path: `our_package_var_entry` walks up to
 /// four candidate packages' `::` chains on EVERY `@`/`%` read once a
 /// program declares any `our` variable (#7571). Every question here is a
 /// memoized property of the two symbols, so a call allocates nothing and

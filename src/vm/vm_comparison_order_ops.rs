@@ -25,6 +25,12 @@ fn holds_undefined(value: &Value) -> bool {
     crate::vm::vm_undefined_operands::is_undefined_operand(&value.deref_container())
 }
 
+// Cost: O(1).
+fn is_allomorph(value: &Value) -> bool {
+    matches!(value.view(), ValueView::Mixin(inner, mixins)
+        if crate::value::types::allomorph_type_name(inner, mixins).is_some())
+}
+
 impl Interpreter {
     /// Coerce both operands of a string comparator (`eq`/`ne`/`lt`/`gt`/`le`/
     /// `ge`) through a user-defined `Str`/`Stringy` method when present, so an
@@ -41,8 +47,8 @@ impl Interpreter {
         // The `$` container an operand came in (`$(Buf.new(1))`, `.item`, an
         // attribute stored through `(my $ = $value)`) is no part of its
         // value: `$(Buf.new(1)) eq Buf.new(1)` compares the Blobs (#20924).
-        let left = left.descalarize().clone();
-        let right = right.descalarize().clone();
+        let left = left.into_deref().into_descalarized();
+        let right = right.into_deref().into_descalarized();
         // `eq` and its siblings compare the operands' Str values. A lazy
         // Seq's Str is `...` even when its elements are finite; converting it
         // before the shared binary/junction evaluator keeps that evaluator
@@ -309,6 +315,9 @@ impl Interpreter {
         if let (ValueView::Int(a), ValueView::Int(b)) = (left.view(), right.view()) {
             return Ok(runtime::make_order(a.cmp(&b)));
         }
+        if left.is_container_ref() || right.is_container_ref() {
+            return self.cmp_value(left.into_deref(), right.into_deref());
+        }
         // A Range in a `$` variable is the Range.
         if matches!(left.view(), ValueView::Scalar(_))
             || matches!(right.view(), ValueView::Scalar(_))
@@ -338,6 +347,17 @@ impl Interpreter {
             return Err(err);
         }
         if let Some(ord) = Self::blob_ordering(&left, &right)? {
+            return Ok(runtime::make_order(ord));
+        }
+        // Beside anything else but an infinity a Blob compares as its string,
+        // which only an encoded one has.
+        if (Self::is_buf_value(&left) || Self::is_buf_value(&right))
+            && ![&left, &right]
+                .into_iter()
+                .any(|v| is_pos_inf(v) || is_neg_inf(v))
+        {
+            let ord = Self::stringify_compare_operand(&left)?
+                .cmp(&Self::stringify_compare_operand(&right)?);
             return Ok(runtime::make_order(ord));
         }
         // NaN in cmp context: compare as string "NaN"
@@ -432,7 +452,11 @@ impl Interpreter {
         let (left, right) = self
             .coerce_numeric_bridge_pair(left, right)
             .unwrap_or((fallback_left, fallback_right));
-        let ord = spaceship_ordering(&left, &right);
+        let mut ord = spaceship_ordering(&left, &right);
+        // Two allomorphs of one number are ordered by their strings.
+        if ord.is_eq() && is_allomorph(&left) && is_allomorph(&right) {
+            ord = left.string_value_cow().cmp(&right.string_value_cow());
+        }
         Ok(runtime::make_order(ord))
     }
 
@@ -524,6 +548,8 @@ impl Interpreter {
             return Ok(());
         }
         Self::refuse_undefined_strings("coll", &left, &right)?;
+        self.reify_map_grep_seq(&left)?;
+        self.reify_map_grep_seq(&right)?;
         let left_s = Self::stringify_compare_operand(&left)?;
         let right_s = Self::stringify_compare_operand(&right)?;
 
@@ -543,6 +569,8 @@ impl Interpreter {
             return Ok(());
         }
         Self::refuse_undefined_strings("unicmp", &left, &right)?;
+        self.reify_map_grep_seq(&left)?;
+        self.reify_map_grep_seq(&right)?;
         let left_s = Self::stringify_compare_operand(&left)?;
         let right_s = Self::stringify_compare_operand(&right)?;
 
@@ -650,6 +678,8 @@ impl Interpreter {
                 Value::seq(items)
             });
         }
+        // It stays a HyperSeq, which is not `eqv` a Seq of the same elements.
+        self.read_hyper_seq(&value, crate::value::HyperRead::Iterator)?;
         let ValueView::Seq(body) = value.view() else {
             return Ok(value);
         };
@@ -760,7 +790,9 @@ impl Interpreter {
         // consumes each independently below (measured: `$s eqv $s2; $s.List`
         // throws) — this is narrowly an identity fast path, not a general
         // eqv-skips-consumption rule.
-        if let (ValueView::Seq(lb), ValueView::Seq(rb)) = (left.view(), right.view())
+        if let (ValueView::Seq(lb), ValueView::Seq(rb))
+        | (ValueView::HyperSeq(lb), ValueView::HyperSeq(rb))
+        | (ValueView::RaceSeq(lb), ValueView::RaceSeq(rb)) = (left.view(), right.view())
             && Arc::ptr_eq(&lb, &rb)
         {
             return Ok(Value::TRUE);
@@ -1089,6 +1121,9 @@ pub(super) fn spaceship_ordering(left: &Value, right: &Value) -> std::cmp::Order
             } else if is_range_value(left) {
                 l_vec = expand_range_to_list(left);
                 &l_vec
+            } else if left.is_quanthash() || left.is_hash_view_value() {
+                l_vec = runtime::value_to_list(left);
+                &l_vec
             } else {
                 l_vec = vec![left.clone()];
                 &l_vec
@@ -1098,6 +1133,9 @@ pub(super) fn spaceship_ordering(left: &Value, right: &Value) -> std::cmp::Order
                 elems
             } else if is_range_value(right) {
                 r_vec = expand_range_to_list(right);
+                &r_vec
+            } else if right.is_quanthash() || right.is_hash_view_value() {
+                r_vec = runtime::value_to_list(right);
                 &r_vec
             } else {
                 r_vec = vec![right.clone()];

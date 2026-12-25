@@ -60,6 +60,11 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
         return Err(PError::expected("assignment"));
     }
 
+    // `&[+=]($x, 1)` calls the routine of an operator; it assigns to no `&`.
+    if input.starts_with("&[") {
+        return Err(PError::expected("assignment"));
+    }
+
     let prefix = match sigil {
         b'@' => "@",
         b'%' => "%",
@@ -522,7 +527,11 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
             || after.starts_with("m/")
             || after.starts_with("m ")
         {
-            return Err(PError::obsolete("=~ to do pattern matching", "~~"));
+            return Err(PError::obsolete_at(
+                "=~ to do pattern matching",
+                "~~",
+                after,
+            ));
         }
     }
     // Simple assignment
@@ -594,6 +603,7 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
             if after_ws.starts_with(',') && !after_ws.starts_with(",,") {
                 // `($x = rhs), <rest...>` — assign the first element, sink the rest.
                 let mut items = vec![assign_expr];
+                let mut spans = vec![(input, after_rhs)];
                 let mut r = after_ws;
                 while r.starts_with(',') && !r.starts_with(",,") {
                     let (r2, _) = parse_char(r, ',')?;
@@ -602,11 +612,14 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
                         r = r2;
                         break;
                     }
+                    let start = r2;
                     let (r2, next) = expression_no_word_logical(r2)?;
                     items.push(next);
+                    spans.push((start, r2));
                     let (r2, _) = ws(r2)?;
                     r = r2;
                 }
+                crate::parser::primary::sunk_spans::note_list(&spans);
                 let list = comma_items_expr(items);
                 let (r, expr) =
                     crate::parser::stmt::word_logical_split::wrap_trailing_word_logical_expr(

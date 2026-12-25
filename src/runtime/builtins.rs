@@ -293,6 +293,7 @@ impl Interpreter {
         if let Some(result) = self.core_routine_as_method(name, &args) {
             return result;
         }
+        Self::read_cool_routine_args(name, &mut args);
         if let Some(result) = self.forward_cool_routine_to_method(name, &args) {
             return result;
         }
@@ -319,11 +320,16 @@ impl Interpreter {
             "die" => self.builtin_die(&args),
             "fail" => self.builtin_fail(&args),
             "succeed" => self.builtin_succeed(&args),
+            "proceed" => Err(self.proceed_error()),
             "__mutsu_scalar_source_callback" => self.builtin_scalar_source_callback(args),
             "leave" => self.builtin_leave(&args),
             "return-rw" => self.builtin_return_rw(&args),
             crate::lvalue_call::ASSIGN_METHOD => self.builtin_assign_method_lvalue(&args),
             "__mutsu_caller_stash_store" => self.builtin_caller_stash_store(&args),
+            "__mutsu_dynamic_entry" => Ok(self.builtin_dynamic_entry(&args)),
+            "__mutsu_dynamic_bind" => self.builtin_dynamic_bind(&args),
+            "__mutsu_entry_var_meta" => self.builtin_entry_var_meta(&args),
+            "__mutsu_caller_entry" => self.builtin_caller_entry(&args),
             "__mutsu_no_such_lexical" => self.builtin_no_such_lexical(&args),
             "__mutsu_temp_method_save" => self.builtin_temp_method_save(&args),
             "__mutsu_push_through_accessor" => self.builtin_push_through_accessor(&args),
@@ -343,15 +349,13 @@ impl Interpreter {
             "__mutsu_supply_tapped" => self.builtin_supply_tapped(&args),
             "__mutsu_supply_tappable_tap" => Ok(crate::runtime::supply_tap_hook::builtin_supply_tappable_tap(&args)),
             "__mutsu_run_start" => self.run_cued_start_body(&args),
+            "__mutsu_setup_event" => self.run_setup_event(&args),
+            "__mutsu_break_start" => self.break_cued_start(&args),
             "__mutsu_run_dispatch" => Ok(crate::runtime::methods_promise_scheduler::run_cued_dispatch(&args)),
             "__mutsu_feed_append" => self.builtin_feed_append(&args),
             "__mutsu_feed_append_whatever" => self.builtin_feed_append_whatever(&args),
             "__mutsu_coercion_type" => self.builtin_coercion_type(&args),
             "__mutsu_reverse_xx" => self.builtin_reverse_xx(&args),
-            // Cost: O(1).
-            "__mutsu_array_cells" => self.builtin_array_cells(args, false),
-            // Cost: O(n), n = elements of the array.
-            "__mutsu_array_cell_list" => self.builtin_array_cells(args, true),
             "__mutsu_reverse_andthen" => self.builtin_reverse_andthen(&args),
             "__mutsu_andthen_finalize" => self.builtin_andthen_finalize(&args),
             "__mutsu_metaop_shortcircuit" => self.builtin_metaop_shortcircuit(&args),
@@ -540,7 +544,6 @@ impl Interpreter {
                     _ => Ok(Value::NIL),
                 }
             }
-            "local" => Ok(Value::NIL),
             "VAR" => Ok(args.first().cloned().unwrap_or(Value::NIL)),
             // A one-argument call compiles to the method call
             // (`compiler/mop_macro_call.rs`); any other reaches here.
@@ -713,7 +716,7 @@ impl Interpreter {
             "__mutsu_word_list" => Ok(Self::builtin_word_list(&args)),
             "__mutsu_val_word_list" => Ok(Self::builtin_val_word_list(&args)),
             "cache" => self.builtin_cache(&args),
-            "circumfix:<[ ]>" => Ok(Value::real_array(args.clone())),
+            "circumfix:<[ ]>" => Ok(Self::builtin_array_circumfix(&args)),
             "lol" => Ok(Value::array(args.clone())),
             "flat" => self.builtin_flat(&args),
             "duckmap" => self.builtin_duckmap(&args),
@@ -728,12 +731,19 @@ impl Interpreter {
                         "{name} without parameters doesn't make sense"
                     )));
                 }
-                let value = if args.len() <= 1 {
-                    args.first().cloned().unwrap_or(Value::NIL)
+                // Named arguments are accepted and dropped: `take a => 1`
+                // takes `Nil`.
+                let taken: Vec<Value> = args
+                    .iter()
+                    .filter(|arg| !matches!(arg.view(), ValueView::Pair(..)))
+                    .cloned()
+                    .collect();
+                let value = if taken.len() <= 1 {
+                    taken.into_iter().next().unwrap_or(Value::NIL)
                 } else {
                     // take with multiple args creates a single list element
                     Value::array_with_kind(
-                        crate::gc::Gc::new(crate::value::ArrayData::new(args.clone())),
+                        crate::gc::Gc::new(crate::value::ArrayData::new(taken)),
                         crate::value::ArrayKind::List,
                     )
                 };
@@ -1097,6 +1107,7 @@ impl Interpreter {
             "__mutsu_cas_hash_elem" => self.builtin_cas_hash_elem(args),
             "__mutsu_atomic_pre_dec_var" => self.builtin_atomic_pre_dec_var(&args),
             "__mutsu_hyper_prefix" => self.builtin_hyper_prefix(&args),
+            "__mutsu_check_default_type" => self.builtin_check_default_type(args),
             "signal" => self.builtin_signal(&args),
             // The subscript operators as ordinary CORE routines (see
             // `builtins_postcircumfix.rs`): callable by name, and what

@@ -447,7 +447,7 @@ impl Compiler {
         // A `&` parameter takes only a Callable, so it is bound there too.
         if var_name.starts_with(['@', '%', '&']) {
             let tmp = format!("__mutsu_tmp_if_cond_{}", self.code.constants.len());
-            self.compile_stmt(&Self::plain_var_decl(tmp.clone(), cond.clone()));
+            self.compile_condition_decl(&Self::plain_var_decl(tmp.clone(), cond.clone()));
             return (
                 Expr::Var(tmp.clone()),
                 Some((var_name.to_string(), Expr::Var(tmp))),
@@ -482,7 +482,7 @@ impl Compiler {
                 bind: Some(crate::ast::bind_decl::BindKind::Scalar),
                 where_constraint: None,
             });
-            self.compile_stmt(&bind_decl);
+            self.compile_condition_decl(&bind_decl);
             return (read_expr, None);
         }
         let var_decl = Stmt::VarDecl {
@@ -514,8 +514,18 @@ impl Compiler {
             bind: None,
             where_constraint: None,
         };
-        self.compile_stmt(&var_decl);
+        self.compile_condition_decl(&var_decl);
         (read_expr, None)
+    }
+
+    /// Declare the variable that takes a pointy `if`'s condition. The
+    /// condition stays the operand of the truth test (`compiler::fatalize`).
+    // Cost: O(1) beyond the declaration's own compile.
+    fn compile_condition_decl(&mut self, decl: &Stmt) {
+        if let Stmt::VarDecl { expr, .. } = decl {
+            self.exempt_condition(expr);
+        }
+        self.compile_stmt(decl);
     }
 
     /// Emit the deferred `@`/`%` pointy-parameter binding returned by
@@ -644,7 +654,7 @@ impl Compiler {
             self.compile_expr(&read_expr);
         } else {
             has_element_source_capture =
-                self.with_element_capture(then_branch, cond, |c| c.compile_expr(cond));
+                self.with_element_capture(then_branch, else_branch, cond, |c| c.compile_expr(cond));
         }
         if needs_cond_value {
             // Duplicate condition for @_ / the placeholder (bare if blocks
@@ -889,7 +899,11 @@ impl Compiler {
     /// Compile the value of an `if` branch: the save frame and the succeed
     /// barrier the branch owns, around `body`, its position-specific lowering.
     pub(super) fn compile_if_value_branch(&mut self, stmts: &[Stmt], body: impl FnOnce(&mut Self)) {
-        self.compile_if_value_branch_scoped(stmts, false, body)
+        // The branch is a block, so its imports and its own operators are
+        // lexical to it, as in `with_branch_import_region`.
+        self.compile_if_value_branch_scoped(stmts, false, |c| {
+            c.with_import_scope_region(stmts, body)
+        })
     }
 
     /// As [`Compiler::compile_if_value_branch`], but told whether the branch is

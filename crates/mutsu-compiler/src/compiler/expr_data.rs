@@ -59,6 +59,10 @@ impl Compiler {
         if is_bind && self.compile_stash_var_bind(name, expr) {
             return;
         }
+        if let Some(store) = super::pseudo_stash_store::dynamic_name_store(name, expr, is_bind) {
+            self.compile_expr(&store);
+            return;
+        }
         if is_bind {
             let scalar_target = !name.starts_with(['@', '%', '&']);
             // As in the statement form: parentheses change nothing, and a
@@ -293,19 +297,30 @@ impl Compiler {
             .emit(OpCode::TagContainerRef(name_idx, source_slot));
     }
 
+    /// The slot of the `$/` in scope when an outer block of this frame has one
+    /// too (`method m($/) { for @<x> -> $/ { $<y> } }`): by name, the VM finds
+    /// the outer one.
+    // Cost: O(v), v = the locals of the frame ahead of the first `$/`.
+    fn inner_match_var_slot(&self) -> Option<u32> {
+        let slot = *self.local_map.get("/")?;
+        let first = self.code.locals.iter().position(|name| name == "/")?;
+        (first != slot as usize).then_some(slot)
+    }
+
     /// Compile CaptureVar ($0, $1, etc.).
     pub(super) fn compile_expr_capture_var(&mut self, name: &str) {
+        let slot = self.inner_match_var_slot();
         let keys: Vec<&str> = name.split_whitespace().collect();
         if keys.len() > 1 {
             // Multi-key subscript: $<w1 w2 w3> -> list of individual captures
             for key in &keys {
                 let name_idx = self.code.add_constant(Value::str(format!("<{}>", key)));
-                self.code.emit(OpCode::GetCaptureVar(name_idx));
+                self.code.emit(OpCode::GetCaptureVar(name_idx, slot));
             }
             self.code.emit(OpCode::MakeArray(keys.len() as u32));
         } else {
             let name_idx = self.code.add_constant(Value::str(format!("<{}>", name)));
-            self.code.emit(OpCode::GetCaptureVar(name_idx));
+            self.code.emit(OpCode::GetCaptureVar(name_idx, slot));
         }
     }
 
@@ -676,6 +691,21 @@ impl Compiler {
         self.code.patch_body_end(once_idx);
     }
 
+    /// The call of a visible `my &infix:<,>` that the comma list `elems` is.
+    // Cost: O(1) unless a `&infix:<…>` lexical is in scope; then O(n), n = size
+    // of the elements.
+    pub(super) fn lexical_comma_call(&mut self, elems: &[Expr]) -> Option<Expr> {
+        if elems.len() < 2 {
+            return None;
+        }
+        let callee = self.lexical_infix_named(",")?;
+        self.note_lexical_infix_call(&callee);
+        Some(Expr::CallOn {
+            target: Box::new(Expr::CodeVar(callee)),
+            args: elems.to_vec(),
+        })
+    }
+
     /// The `once` sites compiled since op `from` are in a block inlined there,
     /// which is cloned at each entry: each keeps its value in a slot of the
     /// frame, which the entry clears, instead of the store of the routine's clone.
@@ -694,6 +724,9 @@ impl Compiler {
 
     /// Compile BracketArray expression ([...]).
     pub(super) fn compile_expr_bracket_array(&mut self, elems: &[Expr], trailing_comma: bool) {
+        let call = self.lexical_comma_call(elems);
+        let elems = call.as_ref().map_or(elems, std::slice::from_ref);
+        let trailing_comma = trailing_comma && call.is_none();
         // Elements are stored into the array -> a closure element escapes.
         self.with_escape(true, |s| {
             let single_with_trailing_comma = trailing_comma && elems.len() == 1;
@@ -1164,7 +1197,12 @@ impl Compiler {
                 && !use_autovivify
                 && !raw_receiver
                 && matches!(target, Expr::ArrayVar(_));
-            if !((use_autovivify || raw_receiver) && self.emit_bind_chain_raw_target(target)) {
+            if raw_receiver && matches!(target.peel_parens(), Expr::Index { .. }) {
+                // `{ %h<a><b> }`: the element the outer subscript is taken of
+                // is a container as well, or one still to be made.
+                self.compile_return_rw_arg(target.peel_parens());
+            } else if !((use_autovivify || raw_receiver) && self.emit_bind_chain_raw_target(target))
+            {
                 self.compile_expr(target);
                 if is_terminal && saved_raw_list_elem_terminal {
                     self.emit_attribute_container_target(target);
@@ -1347,6 +1385,15 @@ impl Compiler {
                     self.emit_deferred_read_by_name(idx)
                 }
             };
+            return true;
+        }
+        // `$_[0]` is `$_` itself when it holds one item (#24232). A topic read
+        // from a slot is one whose container nothing can observe.
+        if matches!(target, Expr::Var(name) if name == "_") {
+            self.compile_expr(target);
+            if let Some(last) = self.code.ops.len().checked_sub(1) {
+                self.defer_read_by_name(last);
+            }
             return true;
         }
         let name = match target {

@@ -91,7 +91,7 @@ impl Interpreter {
                     stack.push(v)?;
                     return Some(Step::Next);
                 }
-                return self.spec_call_sub(run, (*call, arity), stack, stores, effected);
+                return self.spec_call_sub(run, (*call, arity, false), stack, stores, effected);
             }
             // Not a wrapped routine, nor one a role was mixed into.
             ImportCallee::Routine(def) => binds_values(def) && def.routine_cell().get().is_none(),

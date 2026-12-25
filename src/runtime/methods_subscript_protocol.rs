@@ -47,11 +47,113 @@ pub(crate) fn refuse_map_removal(target: &Value) -> Result<(), RuntimeError> {
     Ok(())
 }
 
+impl crate::runtime::Interpreter {
+    /// `Any.DELETE-POS($pos)` and `Any.DELETE-KEY($key)`, which every object
+    /// that declares neither inherits: `Nil` for a type object, a `Failure` for
+    /// a value; and `Any.AT-POS($pos)` of a type object no variable holds, its
+    /// own element 0. `None` for another call, and for an invocant that is no
+    /// `Any`.
+    // Cost: O(m), m = classes in the invocant's MRO, for those two methods only.
+    pub(crate) fn any_element_method(
+        &mut self,
+        target: &Value,
+        method: &str,
+        args: &[Value],
+    ) -> Option<Value> {
+        let what = match method {
+            "DELETE-POS" => "elements",
+            "DELETE-KEY" => "values",
+            "AT-POS" if matches!(target.view(), ValueView::Package(_)) => "",
+            _ => return None,
+        };
+        if args.iter().filter(|arg| !arg.is_string_pair_value()).count() != 1
+            || !self
+                .classhow_mro_unhidden_names(target)
+                .iter()
+                .any(|class| class == "Any")
+        {
+            return None;
+        }
+        if method == "AT-POS" {
+            return Some(match crate::runtime::to_int(&args[0]) {
+                0 => target.clone(),
+                pos => RuntimeError::out_of_range_failure("Index", Value::int(pos), "0..0"),
+            });
+        }
+        if matches!(target.view(), ValueView::Package(_)) {
+            return Some(Value::NIL);
+        }
+        Some(removal_refused_failure(what, target))
+    }
+
+    /// `Any`'s list methods on a built-in object that no row answers: they are
+    /// `self.list.METHOD`, and the `list` of an object that is no list is the
+    /// one item it is (`$*KERNEL.head`, `:($x).pairs`). `None` for any other
+    /// method, a value that is no object, and an invocant that is no `Any`.
+    // Cost: O(m) to decline, m = classes in the invocant's MRO, for those
+    // methods only; else the method's cost on a list of one element.
+    pub(crate) fn one_item_list_method(
+        &mut self,
+        target: &Value,
+        method: &str,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        if !matches!(
+            method,
+            "list" | "head" | "tail" | "pairs" | "keys" | "kv" | "antipairs" | "Array" | "Slip"
+                | "flat" | "pick" | "roll" | "batch" | "combinations" | "permutations" | "cache"
+                | "end" | "minpairs" | "maxpairs" | "invert" | "pairup" | "reverse"
+        ) || !matches!(
+            target.view(),
+            ValueView::Instance { .. } | ValueView::Whatever | ValueView::HyperWhatever
+        )
+            || !crate::runtime::types::value_is_defined(target)
+            || !self
+                .classhow_mro_unhidden_names(target)
+                .iter()
+                .any(|class| class == "Any")
+        {
+            return None;
+        }
+        let list = Value::array(vec![target.clone()]);
+        if method == "list" {
+            return Some(Ok(list));
+        }
+        Some(self.call_method_with_values(list, method, args.to_vec()))
+    }
+}
+
+/// The `Failure` rakudo's `Any` answers for a removal from `target`.
+// Cost: O(1) plus the length of the type's name.
+pub(crate) fn removal_refused_failure(what: &str, target: &Value) -> Value {
+    // A `List` is named `List`, not `Array`.
+    let class = match target.view() {
+        ValueView::Array(..) => crate::value::type_name::value_type_name(target).to_string(),
+        _ => crate::value::types::what_type_name(target),
+    };
+    RuntimeError::adhoc_failure(&format!(
+        "Can not remove {what} from a {}",
+        crate::value::user_facing_type_name(&class)
+    ))
+}
+
 /// Rakudo's refusal of `$map.ASSIGN-KEY($key, ...)` and `$map{$key} = ...` on an
 /// immutable `Map`: it names whether the key would have been added or changed.
+/// A slice (`%map<a b> = 1, 2`) fails at its first key.
 // Cost: O(k) expected, k = key string length.
 pub(crate) fn refuse_map_assignment(map: &Value, key: &Value) -> RuntimeError {
-    let key = key.to_string_value();
+    refuse_map_assignment_of("Map", map, key)
+}
+
+/// [`refuse_map_assignment`] for `map`, the storage of an object of `type_name`.
+// Cost: as `refuse_map_assignment`.
+pub(crate) fn refuse_map_assignment_of(type_name: &str, map: &Value, key: &Value) -> RuntimeError {
+    let key = match key.view() {
+        ValueView::Array(keys, kind) if !kind.is_itemized() && !keys.items().is_empty() => {
+            keys.items()[0].to_string_value()
+        }
+        _ => key.to_string_value(),
+    };
     let held = match map.view() {
         ValueView::Hash(data) => data.get(&key).map(Value::deref_container),
         _ => None,
@@ -60,7 +162,7 @@ pub(crate) fn refuse_map_assignment(map: &Value, key: &Value) -> RuntimeError {
         Some(_) => ("change", "in"),
         None => ("add", "to"),
     };
-    RuntimeError::new(format!("Cannot {verb} key '{key}' {prep} an immutable Map"))
+    RuntimeError::new(format!("Cannot {verb} key '{key}' {prep} an immutable {type_name}"))
         .refusing(held.unwrap_or(Value::NIL))
 }
 

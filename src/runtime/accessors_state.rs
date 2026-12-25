@@ -17,7 +17,7 @@ impl Interpreter {
                     .resolve_token_defs(name.as_str())
                     .and_then(|defs| defs.first().map(|def| def.param_defs.clone())) =>
             {
-                let defs = crate::runtime::methods_regex_routine::regex_routine_param_defs("Mu", &declared);
+                let defs = crate::runtime::methods_regex_routine::regex_routine_param_defs(&declared);
                 (defs.iter().map(|def| def.name.clone()).collect(), defs)
             }
             ValueView::Routine { name, .. } => {
@@ -358,13 +358,21 @@ impl Interpreter {
         // reaches; a lexical `&name` binding only when nothing is registered
         // (`my &f = ...`, a code parameter). A closure clone of a scope
         // routine registers on each entry with a cell of its own.
-        if let Some(kept) = self.dispatch.wraps.read().handle_routines.get(name)
-            && let ValueView::Sub(data) = Self::unwrap_callable_mixin(kept.clone()).view()
-            && data.routine_cell.has_wrappers()
-        {
-            return Some(kept.clone());
+        let kept = self.dispatch.wraps.read().handle_routines.get(name).cloned();
+        let kept = kept.filter(|kept| {
+            matches!(Self::unwrap_callable_mixin(kept.clone()).view(),
+                ValueView::Sub(data) if data.routine_cell.has_wrappers())
+        });
+        // A routine of the program that hides a wrapped core one is another
+        // routine.
+        if kept.is_some() && !Self::is_builtin_function(name) {
+            return kept;
         }
-        if let Some(def) = resolve(self) {
+        let def = resolve(self);
+        if kept.is_some() && (def.is_none() || self.has_multi_candidates_unindexed(name)) {
+            return kept;
+        }
+        if let Some(def) = def {
             return def
                 .routine_cell()
                 .has_wrappers()
@@ -396,6 +404,24 @@ impl Interpreter {
 
 
 
+
+    /// The wrapped form of the core routine a `Routine` value of `package`
+    /// and `name` stands for, if a program wrapped it. A core routine has no
+    /// registration of its own, so its chain is kept by name.
+    // Cost: O(1), a filter probe and one table probe once anything is wrapped.
+    pub(crate) fn wrapped_core_routine(&self, package: Symbol, name: Symbol) -> Option<Value> {
+        if !crate::value::RoutineCell::any_wrapped()
+            || !crate::qualified::is_global_package(package)
+        {
+            return None;
+        }
+        let wraps = self.dispatch.wraps.read();
+        let kept = wraps.handle_routines.get(name.as_str())?;
+        match Self::unwrap_callable_mixin(kept.clone()).view() {
+            ValueView::Sub(data) if data.routine_cell.has_wrappers() => Some(kept.clone()),
+            _ => None,
+        }
+    }
 
     /// Whether the routine a call spelled `name` reaches currently carries a
     /// wrapper.
@@ -1048,31 +1074,44 @@ impl Interpreter {
     /// Neither the method's name nor a sub's clone id tells the candidates of a
     /// multi apart, so `candidate` (`CompiledCode::mark_once_sites`) joins both.
     ///
-    /// The `m`/`c`/`r` tag keeps the id spaces from colliding numerically, and
-    /// `op_ip` is unique per `once` site within a single code object, so the key
-    /// is collision-free. Unlike the old global compile-time counter it is
+    /// `op_ip` is unique per `once` site within a single code object. Unlike the old global compile-time counter it is
     /// deterministic across every recompilation of the same source.
-    pub(crate) fn once_scope_key(&self, op_ip: usize, candidate: u64) -> String {
+    // Cost: O(1).
+    pub(crate) fn once_scope_key(
+        &self,
+        op_ip: usize,
+        candidate: u64,
+    ) -> crate::runtime::once_store::OnceKey {
+        use crate::runtime::once_store::OnceKey;
         // A block in a method (`candidate` 0) is a clone of its own.
         if candidate != 0
             && let Some(frame) = self.routine_stack.last()
             && frame.is_method
         {
-            return format!("m{}::{}::{op_ip}/{candidate:x}", frame.package, frame.name);
+            return OnceKey::Method {
+                package: frame.package,
+                name: frame.name,
+                op: op_ip,
+                candidate,
+            };
         }
         // A block runs in the state scope of its clone, whoever calls it: a
         // `.map` or `.sort` does not make a callable frame for its callback.
         if candidate == 0
             && let Some(scope) = self.lexicals.state_scope_id.get()
         {
-            return format!("s{scope:?}::{op_ip}");
+            return OnceKey::Block { scope, op: op_ip };
         }
         match self.env.callable_id() {
-            Some(id) if id >= 0 => format!("c{id}::{op_ip}/{candidate:x}"),
-            _ => format!(
-                "r{}::{op_ip}",
-                self.control.once_scope_stack.last().copied().unwrap_or(0)
-            ),
+            Some(id) if id >= 0 => OnceKey::Callable {
+                id,
+                op: op_ip,
+                candidate,
+            },
+            _ => OnceKey::Bare {
+                scope: self.control.once_scope_stack.last().copied().unwrap_or(0),
+                op: op_ip,
+            },
         }
     }
 
@@ -1176,7 +1215,7 @@ impl Interpreter {
     /// True if `(class, method)` has >= 2 *structural* dispatch candidates across
     /// the MRO — i.e. enough overloads that `push_method_dispatch_frame` might build
     /// a deferral (`nextsame`/`callsame`) frame. Counts the same defs
-    /// `resolve_all_methods_with_owner` iterates (non-private; submethods only at
+    /// the former per-level MRO walk iterates (non-private; submethods only at
     /// the receiver level) but BEFORE arg-matching and without cloning, so the
     /// result depends only on the registry shape and is memoized in
     /// `dispatch_multi_candidate`. A `false` answer lets the caller skip the full
@@ -1212,7 +1251,7 @@ impl Interpreter {
                     if def.is_private {
                         continue;
                     }
-                    // Submethods are NOT inherited (mirrors resolve_all_methods_with_owner).
+                    // Submethods are NOT inherited (mirrors the former per-level MRO walk).
                     if def.is_my && is_ancestor {
                         continue;
                     }

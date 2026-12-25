@@ -158,8 +158,14 @@ impl Interpreter {
         // call's dynamic extent — see `runtime::react_done_handler_depth`.
         let _react_done_handler =
             crate::runtime::react_done_handler_depth::ReactDoneHandlerGuard::new();
+        // A consumer written in no `supply` block belongs to the react itself.
+        let of_react = Self::whenever_tap_emitter(&cb).0.is_none();
+        let registered = self.async_state.supply_emit_buffer.last().map_or(0, |f| f.values.len());
         let cb_result = self.call_react_callback(&cb, vec![value.clone()]);
         drop(_react_done_handler);
+        if of_react {
+            self.hand_registrations_to_react(registered);
+        }
         match cb_result {
             Err(e) if e.is_react_done() => {
                 self.async_state.supply_stream_consumers[idx].done = true;
@@ -179,6 +185,37 @@ impl Interpreter {
 }
 
 impl Interpreter {
+    /// A `whenever` body of the react ran inside the running source body and
+    /// registered `whenever`s of its own, from `first` on in that body's
+    /// frame. They are the react's, not the source's: the source's end must
+    /// not end them, so the drive loop adopts them.
+    // Cost: O(m), m = values in the frame from `first` on.
+    fn hand_registrations_to_react(&mut self, first: usize) {
+        let Some(frame) = self.async_state.supply_emit_buffer.last_mut() else {
+            return;
+        };
+        if frame.is_react || frame.capture_only || frame.values.len() <= first {
+            return;
+        }
+        let (markers, values): (Vec<Value>, Vec<Value>) = frame
+            .values
+            .split_off(first)
+            .into_iter()
+            .partition(Self::is_whenever_subscription_marker);
+        frame.values.extend(values);
+        for marker in markers {
+            if let ValueView::Array(items, ..) = marker.view()
+                && let (Some(source), Some(ValueView::Int(id))) = (items.first(), items.get(4).map(Value::view))
+            {
+                super::react_setup::hold_pending_subscription(
+                    source,
+                    id as u64,
+                    self.async_state.current_react_waker.as_ref(),
+                );
+            }
+            self.async_state.pending_react_subscriptions.push(marker);
+        }
+    }
 
     /// Run the body of a cold `supply { }` source now, keeping the result for
     /// `build_react_subscriptions` (see `PreRunOnDemand` in `async_state`). A source backed by
@@ -365,8 +402,8 @@ impl Interpreter {
         //
         // A capture frame is the exception: a `whenever` written in a
         // `whenever` body that is being replayed over a cold source taps its
-        // source here and now, so what it emits is captured in order with the
-        // body's own emits. Registering it would leave its marker among the
+        // source here and now, and its body runs when the block's sources are
+        // all open (`supply_setup_queue`). Registering it would leave its marker among the
         // captured values, where the tap took it for an emitted value (#12985).
         let in_capture = self
             .async_state
@@ -519,18 +556,20 @@ impl Interpreter {
         // Without this the enclosing supply looked finished as soon as its
         // static sources were done and fired `done` while the nested pipeline
         // was still live (Cro::Connector.establish).
-        let group_marker = self
-            .env
-            .get(Self::WHENEVER_DONE_GROUP_ENV_KEY)
-            .and_then(|v| match v.view() {
-                ValueView::Int(gid) => Some(gid as u64),
-                _ => None,
-            })
-            .filter(|gid| crate::runtime::native_methods::whenever_done_group_increment(*gid))
-            .map(crate::runtime::native_supply_methods::make_whenever_done_group_marker);
         // The enclosing block records the subscription as its child, so
         // closing (or completing) the block closes it too (#12864).
         let parent_emitter_id = own_emitter.as_ref().and_then(crate::runtime::supply_promise::emitter_supplier_id_of);
+        let group_id = match parent_emitter_id {
+            Some(emitter_id) => crate::runtime::native_methods::block_done_group(emitter_id),
+            None => self
+                .env
+                .get(Self::WHENEVER_DONE_GROUP_ENV_KEY)
+                .and_then(|v| v.as_int())
+                .map(|gid| gid as u64),
+        };
+        let group_marker = group_id
+            .filter(|gid| crate::runtime::native_methods::whenever_done_group_increment(*gid))
+            .map(crate::runtime::native_supply_methods::make_whenever_done_group_marker);
         if let ValueView::Instance { class_name, .. } = supply_val.view()
             && crate::value::supply_class::is_supply_class(class_name)
         {
@@ -542,10 +581,17 @@ impl Interpreter {
             );
             let (callback, end_marker) =
                 super::whenever_end::stamp_whenever_end(&callback, whenever_id, last_cbs, markers);
-            let mut tap_args = vec![callback, Value::pair("done".to_string(), end_marker)];
-            if let Some(quit_cb) = quit_callbacks.first().cloned() {
-                tap_args.push(Value::pair("quit".to_string(), quit_cb));
-            }
+            use super::supply_setup_queue::{SetupEventKind, queued_while_opening};
+            let queued = |kind, callback| queued_while_opening(parent_emitter_id, kind, callback);
+            let mut tap_args = vec![
+                queued(SetupEventKind::Emit, callback),
+                Value::pair("done".to_string(), queued(SetupEventKind::Done, end_marker)),
+            ];
+            // `quit => Nil`: the block this `whenever` is in hears the quit.
+            let quit_cb = quit_callbacks
+                .first()
+                .map_or(Value::NIL, |cb| queued(SetupEventKind::Quit, cb.clone()));
+            tap_args.push(Value::pair("quit".to_string(), quit_cb));
             let updated = self.call_method_with_values(supply_val.clone(), "tap", tap_args)?;
             if let Some(sid) = parent_emitter_id {
                 crate::runtime::native_methods::register_whenever_tap(sid, whenever_id, &updated);
@@ -628,8 +674,12 @@ impl Interpreter {
                     } else if let Some(quit_cb) = quit_cb {
                         let _ = thread_interp.call_sub_value(quit_cb, vec![result]);
                     }
-                    // One-shot source complete: leave the enclosing done group.
-                    if let Some(marker) = marker {
+                    // One-shot source complete: leave the enclosing done group,
+                    // which completes nothing once the block is closed.
+                    if let Some(marker) = marker
+                        && !emitter_supplier_id
+                            .is_some_and(crate::runtime::native_methods::supplier_block_is_closed)
+                    {
                         let _ = thread_interp.invoke_done_callback(marker);
                     }
                 }),

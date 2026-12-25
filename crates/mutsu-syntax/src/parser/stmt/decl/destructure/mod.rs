@@ -6,7 +6,7 @@ use super::super::{ident, keyword};
 use super::helpers::register_term_symbol_from_decl_name;
 use super::parse_decl_type_constraint;
 use crate::ast::parsed::ParsedStmt;
-use crate::ast::{Expr, ParamDef, Stmt};
+use crate::ast::{Expr, ParamDef, ParamTarget, Stmt};
 use crate::parser::stmt::sub::param_validate::refuse_optional_rw;
 
 mod elements;
@@ -98,7 +98,9 @@ pub(in crate::parser::stmt) fn parse_destructuring_decl(
                 break;
             };
             let (inner, _) = ws(inner)?;
+            let argument = inner;
             let (inner, default_expr) = expression(inner)?;
+            let default_expr = super::default_trait::value_at_parse(argument, default_expr)?;
             let (inner, _) = ws(inner)?;
             let inner = inner
                 .strip_prefix(')')
@@ -756,6 +758,10 @@ fn written_group<'a>(
                     (r2, None)
                 };
             let (r2, _) = ws(r2)?;
+            // `$b ($c, $d)` destructures the value of `$b` as well.
+            if r2.starts_with('(') {
+                return Err(PError::expected("`,` or `)` after a declared variable"));
+            }
 
             vars.push(DestructureVar {
                 name: full_name,
@@ -794,9 +800,9 @@ fn written_group<'a>(
 /// A declarator list read as a routine signature (`my (**@a)`, `my (|c)`,
 /// `my (:a($b))`, `my ($a --> Int)`, `my ([$a, $b])`). Rakudo declares the
 /// signature's variables and list-assigns to them in order, whatever their
-/// markers, so the group is flattened to its variables, all positional.
-// TODO: keep the written signature (markers, sub-signatures, return type)
-// for the RakuAST view; it renders the flattened variables (#22962).
+/// markers, so the variables are all positional.
+// TODO: keep the written signature (markers, defaults, names, return type)
+// for the RakuAST view (#22962).
 // Cost: O(n), n = size of the signature.
 fn general_group(input: &str) -> PResult<'_, (WrittenGroup, Vec<ParamDef>)> {
     let (rest, _) = parse_char(input, '(')?;
@@ -815,51 +821,81 @@ fn general_group(input: &str) -> PResult<'_, (WrittenGroup, Vec<ParamDef>)> {
     let (rest, _) = parse_char(rest, ')')?;
     let (rest, _) = ws(rest)?;
     let mut vars = Vec::new();
-    let mut pending: Vec<&crate::ast::ParamDef> = params.iter().rev().collect();
-    while let Some(param) = pending.pop() {
-        let nested: Vec<&crate::ast::ParamDef> = param
-            .sub_signature
-            .iter()
-            .flatten()
-            .chain(param.outer_sub_signature.iter().flatten())
-            .collect();
-        let name = general_var_name(param);
-        if let Some(name) = name {
-            vars.push(DestructureVar {
-                name,
-                is_slurpy: false,
-                is_optional: true,
-                is_named: false,
-                default: None,
-                per_var_type_constraint: param.type_constraint.clone(),
-                where_constraint: None,
-                sigilless: param.sigilless,
-                literal_value: None,
-                param_trait: None,
-                container_default: None,
-                complaint: None,
-            });
-        }
-        pending.extend(nested.into_iter().rev());
-    }
+    let mut shape = general_shape(&params, &mut vars);
     if vars.is_empty() {
-        vars.push(DestructureVar {
-            name: "__ANON_STATE#".to_string(),
-            is_slurpy: false,
-            is_optional: true,
-            is_named: false,
-            default: None,
-            per_var_type_constraint: None,
-            where_constraint: None,
-            sigilless: false,
-            literal_value: None,
-            param_trait: None,
-            container_default: None,
-            complaint: None,
-        });
+        vars.push(general_var(&ParamDef::plain_positional("$")));
+        shape = vec![SignatureGroup::Var(0)];
     }
-    let shape = (0..vars.len()).map(SignatureGroup::Var).collect();
-    Ok((rest, ((vars, shape, false), params)))
+    let nested = shape
+        .iter()
+        .any(|item| !matches!(item, SignatureGroup::Var(_)));
+    if !nested {
+        for var in &mut vars {
+            var.is_optional = true;
+            var.is_slurpy = false;
+            var.is_named = false;
+        }
+    }
+    Ok((rest, ((vars, shape, nested), params)))
+}
+
+/// The shape of the parameters `params`, whose variables are added to `vars`.
+// Cost: O(n), n = size of the signature.
+fn general_shape(params: &[ParamDef], vars: &mut Vec<DestructureVar>) -> Vec<SignatureGroup> {
+    let mut shape = Vec::with_capacity(params.len());
+    for param in params {
+        let nested = param.sub_signature.as_deref().unwrap_or_default();
+        // `:a($b)` declares only `$b`, its sub-signature's variable.
+        if param.named_alias {
+            let mut renamed = general_shape(nested, vars);
+            if let Some(outer) = &param.outer_sub_signature
+                && let [SignatureGroup::Var(index)] = renamed[..]
+            {
+                let inner = general_shape(outer, vars);
+                renamed = vec![SignatureGroup::Destructured(index, inner)];
+            }
+            shape.append(&mut renamed);
+            continue;
+        }
+        match param.target {
+            ParamTarget::Brackets => shape.push(SignatureGroup::Array(general_shape(nested, vars))),
+            ParamTarget::Parens => shape.push(SignatureGroup::Group(general_shape(nested, vars))),
+            _ => {
+                vars.push(general_var(param));
+                let index = vars.len() - 1;
+                shape.push(if nested.is_empty() || param.name.starts_with('&') {
+                    SignatureGroup::Var(index)
+                } else {
+                    SignatureGroup::Destructured(index, general_shape(nested, vars))
+                });
+            }
+        }
+    }
+    shape
+}
+
+/// The variable the parameter `param` declares, an anonymous one if it
+/// declares none.
+// Cost: O(n), n = size of the parameter.
+fn general_var(param: &ParamDef) -> DestructureVar {
+    let name = general_var_name(param);
+    let takes_rest = name
+        .as_ref()
+        .is_some_and(|name| name.starts_with(['@', '%']));
+    DestructureVar {
+        is_slurpy: takes_rest && param.slurpy && !param.double_slurpy && !param.onearg,
+        is_optional: param.optional_marker,
+        is_named: param.named && name.is_some(),
+        name: name.unwrap_or_else(|| "__ANON_STATE#".to_string()),
+        default: None,
+        per_var_type_constraint: param.type_constraint.clone(),
+        where_constraint: param.where_constraint.as_deref().cloned(),
+        sigilless: param.sigilless,
+        literal_value: param.literal_value.clone().map(Expr::Literal),
+        param_trait: None,
+        container_default: None,
+        complaint: None,
+    }
 }
 
 /// The declared name of a signature parameter in a declarator list's
@@ -867,10 +903,6 @@ fn general_group(input: &str) -> PResult<'_, (WrittenGroup, Vec<ParamDef>)> {
 /// anonymous one.
 // Cost: O(1).
 fn general_var_name(param: &crate::ast::ParamDef) -> Option<String> {
-    // `:a($b)` declares only `$b`, its sub-signature's variable.
-    if param.named_alias {
-        return None;
-    }
     let name = param.name.trim_start_matches(['*', '+', '|', ':', '\\']);
     // An anonymous parameter (`[$a, $b]` is named `@`) declares nothing.
     let bare = name.trim_start_matches(['$', '@', '%', '&']);

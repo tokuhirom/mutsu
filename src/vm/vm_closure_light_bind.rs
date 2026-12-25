@@ -99,7 +99,7 @@ impl Interpreter {
         if call_owns_args_array(data) {
             self.env_mut().insert_sym(
                 crate::symbol::wk::positional_slurpy(),
-                Value::array(Vec::new()),
+                Value::real_array(Vec::new()),
             );
         }
 
@@ -109,8 +109,11 @@ impl Interpreter {
             // (`name_is_itemize_exempt`) the `light_bindable` gate already
             // settled — no bare identifier is exempt.
             // Binding a parameter hllizes a raw `VMArray`/`VMHash` (ADR-12666).
+            // A slipped element may arrive as its container (`&f(|@a)`).
             let val = Self::itemize_scalar_store_value(
-                crate::runtime::types::unwrap_varref_value(args[i].clone()).hllize_for_binding(),
+                crate::runtime::types::unwrap_varref_value(args[i].clone())
+                    .into_deref()
+                    .hllize_for_binding(),
             );
             // A `Callable` bound to a `$` parameter is also published under its
             // `&`-sigiled spelling (`bind_param_value_sym` does the same). Only

@@ -22,23 +22,17 @@ use super::*;
 pub(in crate::runtime) fn first_var_used_before_unit_declares(
     interp: &Interpreter,
     stmts: &[Stmt],
-) -> Option<Undeclared> {
+) -> Option<(Undeclared, i64)> {
     let mut top_names = HashMap::new();
     collect_top_level_decls(stmts, &mut top_names);
     let mut all_names = DeclaredNames::default();
     walk_stmts(&mut all_names, stmts);
-    let mut refs = VarRefs::default();
-    walk_stmts(&mut refs, stmts);
-    let placeholder_names = refs
-        .names
-        .iter()
-        .filter_map(|n| n.strip_prefix(['^', ':']).map(str::to_string))
-        .collect();
     let mut scan = UndeclaredVars {
         interp,
-        placeholder_names,
+        placeholders: PlaceholderScopes::of(stmts),
         package_exports: super::eval_package_exports::package_exported_vars(stmts),
         scopes: vec![HashSet::new()],
+        declared_types: Vec::new(),
         strict: true,
         judged_stmt: true,
         forward: Some(ForwardUses {
@@ -52,9 +46,10 @@ pub(in crate::runtime) fn first_var_used_before_unit_declares(
         bind_mode: false,
         outer_bind: None,
         found: None,
+        line: 0,
     };
     walk_stmts(&mut scan, stmts);
-    scan.found
+    scan.found.map(|found| (found, scan.line))
 }
 
 /// The variable names the unit's top level declares, in `declared_var_name`

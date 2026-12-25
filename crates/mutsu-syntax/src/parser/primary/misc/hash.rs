@@ -2,13 +2,14 @@ use super::*;
 use crate::ast::Expr;
 use crate::parser::expr::{expression, expression_no_feed};
 use crate::parser::helpers::split_angle_words;
-use crate::parser::parse_result::{PError, PResult, parse_char};
+use crate::parser::parse_result::{MISSING_BLOCK, PError, PResult, parse_char};
 use crate::parser::primary::string::{double_quoted_string, single_quoted_string};
 
 /// Parse hash literal body: key => val, :name(val), ... }
 ///
-/// `None` when a feed operator follows an element: `{ a => 1 ==> f() }` holds a
-/// feed, not a list of pairs, so the braces are a block.
+/// `None` when an operator looser than `=>` follows a pair: `{ a => 1 ==> f() }`
+/// holds a feed and `{ a => 1 X 2 }` a cross, not a list of pairs, so the
+/// braces are a block; so are they around several statements (`{ a => 1; 2 }`).
 // Cost: O(n), n = length of the body.
 pub fn parse_hash_literal_body(input: &str) -> PResult<'_, Option<Expr>> {
     let mut pairs = Vec::new();
@@ -18,13 +19,31 @@ pub fn parse_hash_literal_body(input: &str) -> PResult<'_, Option<Expr>> {
     // After a bare element (`{ a => 1, $k, 2 }`) every element stays where it
     // was written: the composer hashes the list, pairing its elements in order.
     let mut positional = false;
+    // The value of a pair was read, and no separator after it.
+    let mut after_value = false;
     loop {
-        let (r, _) = ws_inner(rest);
-        if crate::parser::expr::starts_with_feed(r) {
+        let (mut r, _) = ws_inner(rest);
+        // `{ a => 1; }`: a `;` in front of the brace separates nothing.
+        if after_value && let Some(end) = r.strip_prefix(';') {
+            let (end, _) = ws_inner(end);
+            if end.starts_with('}') {
+                r = end;
+            }
+        }
+        if crate::parser::expr::starts_with_feed(r) || (after_value && !ends_element(r)) {
             return Ok((r, None));
         }
+        after_value = false;
+        // The unit ends inside the braces.
+        if r.is_empty() {
+            return Err(PError::fatal_at(MISSING_BLOCK.to_string(), r));
+        }
         if positional && !r.starts_with('}') {
+            let written = r;
             let (r, item) = expression_no_feed(r)?;
+            if is_list_infix(written, &item) {
+                return Ok((r, None));
+            }
             spread_args.push(item);
             rest = skip_separator(r);
             continue;
@@ -56,28 +75,25 @@ pub fn parse_hash_literal_body(input: &str) -> PResult<'_, Option<Expr>> {
         }
 
         // Try colon pair syntax: :name(expr), :name, :!name, :$var, etc.
-        if r.starts_with(':') && !r.starts_with("::") {
+        let colon_pair = if r.starts_with(':') && !r.starts_with("::") {
             if pending_key.is_some() {
                 return Err(PError::expected("hash value"));
             }
-            let (r_after_pair, (key, mut val)) = parse_colon_pair_entry(r)?;
-            let (r_after_pair, _) = ws_inner(r_after_pair);
-            let r_after_value = if let Some(after_arrow) = r_after_pair.strip_prefix("=>") {
-                let (after_arrow, _) = ws_inner(after_arrow);
-                let (after_arrow, explicit_val) = expression_no_feed(after_arrow)?;
-                val = Some(explicit_val);
-                after_arrow
-            } else {
-                r_after_pair
-            };
-            pairs.push((key, val));
-            let (r_after_value, _) = ws_inner(r_after_value);
+            let (after, entry) = parse_colon_pair_entry(r)?;
+            let (after, _) = ws_inner(after);
+            // `{ :a => 3 }`: the pair `:a` is the key, which the general
+            // expression below reads.
+            (!after.starts_with("=>")).then_some((after, entry))
+        } else {
+            None
+        };
+        if let Some((r_after_value, entry)) = colon_pair {
+            pairs.push(entry);
             if let Some(stripped) = r_after_value.strip_prefix(',') {
-                rest = stripped;
-            } else if let Some(stripped) = r_after_value.strip_prefix(';') {
                 rest = stripped;
             } else {
                 rest = r_after_value;
+                after_value = true;
             }
             continue;
         }
@@ -100,7 +116,7 @@ pub fn parse_hash_literal_body(input: &str) -> PResult<'_, Option<Expr>> {
             let (after_key, _) = ws_inner(r_key);
             if let Some(after_arrow) = after_key.strip_prefix("=>") {
                 let (after_arrow, _) = ws_inner(after_arrow);
-                let (r_val, val) = expression_no_feed(after_arrow)?;
+                let (r_val, val) = pair_value(after_arrow)?;
                 let val = match &written {
                     Some((written, form)) => written_key_value(written, val, *form),
                     None => val,
@@ -109,10 +125,9 @@ pub fn parse_hash_literal_body(input: &str) -> PResult<'_, Option<Expr>> {
                 let (r_val, _) = ws_inner(r_val);
                 if let Some(stripped) = r_val.strip_prefix(',') {
                     rest = stripped;
-                } else if let Some(stripped) = r_val.strip_prefix(';') {
-                    rest = stripped;
                 } else {
                     rest = r_val;
+                    after_value = true;
                 }
                 continue;
             }
@@ -140,7 +155,11 @@ pub fn parse_hash_literal_body(input: &str) -> PResult<'_, Option<Expr>> {
             }
         }
 
+        let written = r;
         let (r, item) = expression_no_feed(r)?;
+        if is_list_infix(written, &item) {
+            return Ok((r, None));
+        }
         match item {
             Expr::HashVar(name) => {
                 spread_args.extend(hash_args_from_pairs(std::mem::take(&mut pairs)));
@@ -198,6 +217,43 @@ pub fn parse_hash_literal_body(input: &str) -> PResult<'_, Option<Expr>> {
             rest = r;
         }
     }
+}
+
+/// The value of a pair, which stops before the list infixes and the
+/// word-logicals.
+// Cost: O(n), n = length of the value.
+fn pair_value(input: &str) -> PResult<'_, Expr> {
+    let (rest, value) = crate::parser::expr::parse_fat_arrow_value(input)?;
+    Ok((
+        rest,
+        crate::parser::expr::wrap_finished_expr_at(value, input, rest),
+    ))
+}
+
+/// Whether `item`, read from `input`, is a list infix without parentheses
+/// (`2 X 3`, `2 ... 5`): it is looser than the comma, so what is in the braces
+/// is no list.
+// Cost: O(1) for most expressions; O(n), n = length of a list infix.
+fn is_list_infix(input: &str, item: &Expr) -> bool {
+    // `1 R=> 2` is a pair.
+    if matches!(item.peel_spelled(), Expr::MetaOp { op, .. } if op == "=>") {
+        return false;
+    }
+    matches!(
+        item.peel_spelled(),
+        Expr::Binary {
+            op: crate::token_kind::TokenKind::DotDotDot
+                | crate::token_kind::TokenKind::DotDotDotCaret,
+            ..
+        }
+    ) || crate::parser::expr::precedence::top_list_infix(input, item).is_some()
+}
+
+/// Whether no operator follows a pair at `rest`: the composer ends, or another
+/// colonpair stands next to it (`{ :a :b }`).
+// Cost: O(1).
+fn ends_element(rest: &str) -> bool {
+    rest.is_empty() || rest.starts_with(['}', ':'])
 }
 
 /// The input after an element's `,` / `;` separator, or after the element

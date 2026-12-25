@@ -5,7 +5,10 @@ use crate::value::ValueView;
 /// The `X::IO::Null` of a path with a NUL character in it.
 // Cost: O(1).
 pub(crate) fn null_in_path() -> RuntimeError {
-    RuntimeError::new("X::IO::Null: Cannot use null character (U+0000) as part of the path")
+    io_exception_error(
+        "X::IO::Null",
+        "Cannot use null character (U+0000) as part of the path".to_string(),
+    )
 }
 
 /// Check for NUL bytes in a path and return X::IO::Null error if found.
@@ -378,6 +381,9 @@ impl Interpreter {
             .filter(|a| !path_arg.is_some_and(|p| std::ptr::eq(*a, p)))
             .cloned()
             .collect();
+        if let Some(failure) = Self::unknown_open_mode(&flag_args) {
+            return Ok(failure);
+        }
         let (
             read,
             write,
@@ -441,10 +447,11 @@ impl Interpreter {
                     state.encoding = if bin {
                         "bin".to_string()
                     } else {
-                        enc.unwrap_or_else(|| "utf-8".to_string())
+                        enc.unwrap_or_else(|| "utf8".to_string())
                     };
                     Ok(())
                 })?;
+                self.keep_given_nl_in(&handle, &flag_args)?;
                 return Ok(handle);
             }
         }
@@ -490,7 +497,10 @@ impl Interpreter {
             // The handle's `.path` is the path as written, as in Rakudo.
             Some(Path::new(&path)),
         ) {
-            Ok(handle) => Ok(handle),
+            Ok(handle) => {
+                self.keep_given_nl_in(&handle, &flag_args)?;
+                Ok(handle)
+            }
             // Raku returns a Failure (wrapping the exception) when open() fails,
             // rather than dying immediately. Sinking/using the Failure later
             // throws the exception. Preserve any specific exception type the

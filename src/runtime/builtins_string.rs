@@ -33,7 +33,10 @@ impl Interpreter {
 
         let base = crate::value::str_iter::shared_text(&target);
         let mut sink = SplitSink::new(&opts, &base);
-        self.split_with_splitter(&base, &splitter, &opts, &mut sink)?;
+        let split = self.with_regex_closure_scope(Some(splitter.clone()), |me| {
+            me.split_with_splitter(&base, &splitter, &opts, &mut sink)
+        });
+        crate::runtime::runtime_init::surface_regex_error(split)?;
         Ok(Value::seq(sink.finish()))
     }
 
@@ -51,15 +54,22 @@ impl Interpreter {
             ));
         }
 
-        let splitter = positional[0].clone();
         let target = positional[1].clone();
+        // A wrapped regex: the method's call, below the wrappers.
+        let mut call = vec![positional[0].clone()];
+        call.extend(positional[2..].iter().map(|arg| (*arg).clone()));
+        call.extend(args.iter().filter(|arg| matches!(arg.view(), ValueView::Pair(..))).cloned());
+        if let Some(done) = self.method_through_regex_wrappers(&target, "split", &call, 0) {
+            return done;
+        }
+        let splitter = self.splitter_regexes(positional[0]);
         if positional.len() > 2 {
             opts.limit = parse_split_limit(positional[2])?;
         }
 
         let base = crate::value::str_iter::shared_text(&target);
         let mut sink = SplitSink::new(&opts, &base);
-        self.split_with_splitter(&base, &splitter, &opts, &mut sink)?;
+        crate::runtime::runtime_init::surface_regex_error(self.split_with_splitter(&base, &splitter, &opts, &mut sink))?;
         Ok(Value::seq(sink.finish()))
     }
 

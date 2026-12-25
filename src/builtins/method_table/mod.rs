@@ -57,6 +57,7 @@ pub(crate) mod distribution_resource;
 mod implicit_named;
 pub(crate) mod index_arg;
 mod instances;
+pub(crate) use instances::dateish;
 pub(crate) use instances::exception::formatted as exception_formatted_message;
 pub(crate) use instances::exception::no_message_text as exception_no_message_text;
 pub(crate) use instances::objat::objat_str;
@@ -111,6 +112,9 @@ pub(crate) use ctors_mop::attribute::attribute_package;
 pub(crate) use ctors_mop::identity_where;
 pub(crate) use instances::archetypes::shared_how as shared_how_archetypes;
 pub(crate) use instances::hyper_seq::answers_as_itself as hyper_seq_answers_as_itself;
+pub(crate) use instances::hyper_seq::consumed_error as hyper_seq_consumed_error;
+pub(crate) use instances::hyper_seq::declares as hyper_seq_declares;
+pub(crate) use instances::hyper_seq::invocant as hyper_seq_invocant;
 pub(crate) use instances::hyper_seq::owners_of as hyper_seq_owners_of;
 #[cfg(test)]
 pub(crate) use instances::instant::sample as instances_sample;
@@ -130,7 +134,7 @@ pub(crate) use io_concurrency::promise_channel::{
 pub(crate) use io_concurrency::supplier_scheduler;
 pub(crate) use io_concurrency::systemic::names as systemic_names;
 pub(crate) use mutating::autoviv::{
-    appends_elements, vivifies_as_hash, vivifies_undefined_receiver,
+    appends_elements, containerless_type_object, vivifies_as_hash, vivifies_undefined_receiver,
 };
 pub(crate) use mutating::subscript_bind::{bind_key_in, binds_argument_source};
 pub(crate) use mutating::text::writes_receiver_value;
@@ -140,6 +144,7 @@ pub(crate) use scalars::{
 };
 pub(crate) use table::mixin_role_owners_of;
 
+pub(crate) use collections::accepts::pair_matcher_hint;
 pub(crate) use collections::accepts_open::accepts_by_smartmatch;
 pub(crate) use collections::map::hash_element_pairs;
 pub(crate) use ctors_mop::{ENUM_HOW_OWNERS, MOP_OWNERS, is_constructor_name, mop_declares};

@@ -12,6 +12,13 @@
 use super::*;
 
 impl Interpreter {
+    /// Whether a store under `key` through a stash value goes to the package:
+    /// a plain symbol's key, or one the stash holds as written.
+    // Cost: O(|key|).
+    pub(super) fn is_stash_entry_key(key: &str) -> bool {
+        !crate::qualified::is_qualified_str(key) || crate::qualified::is_literal_stash_key(key)
+    }
+
     /// Store `val` under `key` in the stash of the package the constant
     /// `stash_name_idx` names (`Foo::`).
     ///
@@ -46,6 +53,18 @@ impl Interpreter {
                 self.stack.push(bound);
                 return Ok(());
             }
+        }
+        if crate::qualified::is_literal_stash_key(&raw_key)
+            && !matches!(package.as_str(), "CORE" | "SETTING" | "PROCESS")
+        {
+            let (val, _) = Self::unwrap_bind_index_value(val);
+            // `T::` names a lexical `my class T` by its storage name.
+            let target = self
+                .named_pseudo_stash_target(stash_name)
+                .unwrap_or(package);
+            self.bind_package_stash_entry(&target, &raw_key, &val);
+            self.stack.push(val);
+            return Ok(());
         }
         let Some(bare) = raw_key.strip_prefix('&').filter(|_| !package.is_empty()) else {
             self.push_pseudo_stash_for_key(code, stash_name_idx, &key)?;

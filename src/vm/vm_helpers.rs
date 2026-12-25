@@ -113,7 +113,7 @@ impl Interpreter {
     /// `is default` on the escaping `cell`.
     // Cost: O(1) expected (the default probe, none when no lexical
     // `is default` was ever declared).
-    pub(super) fn seed_container_cell_constraint(
+    pub(crate) fn seed_container_cell_constraint(
         &mut self,
         cell: &crate::gc::Gc<crate::value::ContainerCell>,
         name: &str,
@@ -455,6 +455,7 @@ impl Interpreter {
             }
 
             let mut frame_attrs = HashMap::new();
+            frame_attrs.insert("is-block".to_string(), Value::truth(subname.is_empty()));
             frame_attrs.insert("subname".to_string(), Value::str(subname));
             frame_attrs.insert("file".to_string(), Value::str(file));
             frame_attrs.insert("line".to_string(), Value::int(line_no));

@@ -281,6 +281,12 @@ pub fn tree_to_depth(v: &Value, depth: usize) -> Value {
         | ValueView::RangeExcl(..)
         | ValueView::RangeExclStart(..)
         | ValueView::RangeExclBoth(..) => crate::value::to_list::value_to_list(v),
+        ValueView::GenericRange { end, .. }
+            if !matches!(end.view(), ValueView::Whatever)
+                && end.as_num().is_none_or(f64::is_finite) =>
+        {
+            crate::value::to_list::value_to_list(v)
+        }
         _ => return v.clone(),
     };
     let treed = children

@@ -1,0 +1,148 @@
+//! The value `R(v)` gives to the one public attribute of the role `R` that a
+//! `does` or `but` mixes in.
+use super::*;
+use crate::runtime::ClassAttributeDef;
+use crate::meta_ns::MetaNs;
+use crate::value::ValueView;
+
+impl Interpreter {
+    /// `arg` as the attribute `attr` of the role `role_name` stores it when a
+    /// mixin supplies it (`1 but R(arg)`). It is assigned, so it is converted
+    /// and checked as an assignment is (#24139): a `$` attribute takes the
+    /// value itself, an `@` attribute gets it as its one element, and a `%`
+    /// attribute is built from it.
+    // Cost: O(1) expected for a `$` attribute of a nominal type, plus its
+    // `where` clause; O(e) for a `%` attribute, e = entries of `arg`.
+    pub(super) fn role_supplied_attr_value(
+        &mut self,
+        role_name: &str,
+        attr: &ClassAttributeDef,
+        mixins: Option<&crate::value::MixinOverrides>,
+        arg: &Value,
+    ) -> Result<Value, RuntimeError> {
+        // A named initializer (`R(:attr(value))`) is a string-keyed Pair here:
+        // its value is what the attribute stores.
+        let arg = match arg.view() {
+            ValueView::Pair(_, value) => value.clone(),
+            _ => arg.clone(),
+        };
+        let constraint = mixed_in_constraint(attr, mixins);
+        let sigil = attr.sigil;
+        if !matches!(sigil, '@' | '%') {
+            return self.checked_role_scalar(role_name, attr, constraint.as_deref(), arg);
+        }
+        let item = Self::itemize_scalar_store_value(arg.deref_container());
+        let contents = if sigil == '@' {
+            Value::real_array(vec![item])
+        } else {
+            let source = self.class_attr_assignment_source(constraint.as_deref(), sigil, item)?;
+            crate::runtime::methods_signature::coerce_provided_attr_value_by_sigil(source, sigil)
+        };
+        match constraint {
+            Some(constraint) => self.finalize_typed_container_attr(
+                Some(Symbol::intern(role_name)),
+                &attr.name,
+                sigil,
+                &constraint,
+                contents,
+            ),
+            None => Ok(contents),
+        }
+    }
+
+    /// [`Self::role_supplied_attr_value`] for a `$` or `&` attribute.
+    // Cost: O(1) expected for a nominal type, plus the `where` clause.
+    fn checked_role_scalar(
+        &mut self,
+        role_name: &str,
+        attr: &ClassAttributeDef,
+        constraint: Option<&str>,
+        arg: Value,
+    ) -> Result<Value, RuntimeError> {
+        let constraint = constraint.or((attr.sigil == '&').then_some("Callable"));
+        let refused = |interp: &mut Self, value: &Value| {
+            let shown = crate::runtime::methods_object_attr_constraints::scalar_attr_display(
+                attr.sigil, &attr.name,
+            );
+            interp.type_check_assignment_failure(&shown, "<anon>", value)
+        };
+        let value = match self.checked_attr_initial_value(
+            &attr.name,
+            attr.sigil,
+            constraint,
+            arg.clone(),
+        ) {
+            // A type with a `where` clause is one anonymous type.
+            Err(_) if attr.where_constraint.is_some() => return Err(refused(self, &arg)),
+            checked => checked?,
+        };
+        if let Some(predicate) = &attr.where_constraint
+            && !value.is_nil()
+        {
+            let scope = self.module.attribute_decl_scope(attr, role_name);
+            if !self.check_attribute_where_constraint(predicate, &value, scope)? {
+                return Err(refused(self, &value));
+            }
+        }
+        Ok(Self::itemize_attr_store_value(attr.sigil, value))
+    }
+
+    /// `value` as an assignment to the accessor of the attribute `attr`, which
+    /// the role `role_name` mixed in, stores it (`$n.x = value`).
+    // Cost: as [`Self::role_supplied_attr_value`]; O(e) for an `@` attribute
+    // too, e = elements.
+    pub(in crate::runtime) fn role_assigned_attr_value(
+        &mut self,
+        role_name: &str,
+        attr: &ClassAttributeDef,
+        mixins: &crate::value::MixinOverrides,
+        value: Value,
+    ) -> Result<Value, RuntimeError> {
+        let constraint = mixed_in_constraint(attr, Some(mixins));
+        let sigil = attr.sigil;
+        if !matches!(sigil, '@' | '%') {
+            // `Nil` resets the attribute.
+            if value.is_nil() {
+                if let Some(default) =
+                    self.class_attribute_default_with_role_fallback(role_name, &attr.name)
+                {
+                    return Ok(default);
+                }
+                let name = constraint.as_deref().map_or("Any".to_string(), |constraint| {
+                    self.attr_type_object_name(constraint)
+                });
+                return Ok(Value::package(Symbol::intern(&name)));
+            }
+            return self.checked_role_scalar(role_name, attr, constraint.as_deref(), value);
+        }
+        let source = self.class_attr_assignment_source(constraint.as_deref(), sigil, value)?;
+        let contents =
+            crate::runtime::methods_signature::coerce_provided_attr_value_by_sigil(source, sigil);
+        match constraint {
+            Some(constraint) => self.finalize_typed_container_attr(
+                Some(Symbol::intern(role_name)),
+                &attr.name,
+                sigil,
+                &constraint,
+                contents,
+            ),
+            None => Ok(contents),
+        }
+    }
+}
+
+/// The declared type of the role attribute `attr`; for `has T $.x`, the type
+/// the mixin bound to `T`.
+// Cost: O(1) expected.
+fn mixed_in_constraint(
+    attr: &ClassAttributeDef,
+    mixins: Option<&crate::value::MixinOverrides>,
+) -> Option<String> {
+    let constraint = attr.type_constraint.as_deref()?;
+    let bound = mixins
+        .and_then(|mixins| mixins.get(&MetaNs::RoleParam.owned_key_for_str(constraint)));
+    Some(match bound.map(Value::view) {
+        Some(ValueView::Package(name)) => name.resolve(),
+        _ => constraint.to_string(),
+    })
+}

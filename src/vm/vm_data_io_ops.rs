@@ -168,6 +168,12 @@ fn element_needs_method_dispatch_seen(
         // A Range element gists its endpoints: an object endpoint
         // (`0..^$real-object`) needs dispatch for it.
         ValueView::GenericRange { start, end, .. } => probe(start) || probe(end),
+        // A finite lazy list (`$supply.list`) shows what was pulled.
+        ValueView::LazyList(list) => list
+            .pulled_for_gist(crate::runtime::utils::GIST_ELEM_CAP)
+            .iter()
+            .flatten()
+            .any(&mut probe),
         _ => false,
     }
 }
@@ -287,6 +293,7 @@ impl Interpreter {
         self.reify_map_grep_seq_args(&values)?;
         let mut values = values;
         for value in &mut values {
+            self.read_hyper_seq(value, crate::value::HyperRead::Cache)?;
             if kind.renders_gist()
                 && let Some(head) = self.gist_prefix(value)?
             {

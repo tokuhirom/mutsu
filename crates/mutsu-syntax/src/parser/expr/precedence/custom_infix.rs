@@ -255,7 +255,7 @@ pub fn is_declared_custom_infix_word(input: &str) -> bool {
 /// candidate, so a declaration of one (an overload) does not need the
 /// custom-word path to be parsed. Other core words are not here: the comparison
 /// words (`eq`, `lt`, `eqv`, `after`, ...) are reached only through that path,
-/// and `unicmp`, `coll` and `o` run their core body without trying the declared
+/// and `unicmp` and `coll` run their core body without trying the declared
 /// candidate (`t/routines/dispatch/core-infix-user-candidate-fallbacks.t`).
 const CORE_PARSED_INFIX_WORDS: &[&str] = &[
     "cmp",
@@ -263,7 +263,6 @@ const CORE_PARSED_INFIX_WORDS: &[&str] = &[
     "min",
     "max",
     "x",
-    "xx",
     // The core symbol operators looser than the additive level: taken at the
     // trait-less additive level they would bind tighter than the core
     // operator does (`"b" x 3 ~ "a"` read as `"b" x (3 ~ "a")` once a module
@@ -300,16 +299,20 @@ const CORE_PARSED_INFIX_WORDS: &[&str] = &[
 // Cost: O(1) over a fixed word list.
 fn core_infix_word_level(name: &str) -> Option<i32> {
     use crate::parser::stmt::simple::{
-        PREC_CONCAT, PREC_MULTIPLICATIVE, PREC_SEQUENCE, PREC_STRUCTURAL,
+        PREC_CONCAT, PREC_MULTIPLICATIVE, PREC_REPLICATION, PREC_SEQUENCE, PREC_STRUCTURAL,
+        PREC_WORD_AND, PREC_WORD_OR,
     };
     match name {
         "eq" | "ne" | "lt" | "gt" | "le" | "ge" | "eqv" | "after" | "before" | "unicmp"
         | "coll" => Some(PREC_STRUCTURAL),
         "(elem)" | "(cont)" | "(<)" | "(<=)" | "(>)" | "(>=)" | ".." | "..^" | "^.." | "^..^"
         | "but" | "does" | "(|)" | "(&)" | "(-)" | "(^)" | "(+)" | "(.)" => Some(PREC_STRUCTURAL),
-        "o" => Some(PREC_CONCAT),
         "div" | "mod" | "gcd" | "lcm" | "\u{d7}" | "\u{f7}" => Some(PREC_MULTIPLICATIVE),
+        "o" | "∘" => Some(PREC_CONCAT),
+        "xx" => Some(PREC_REPLICATION),
         "X" | "Z" | "minmax" => Some(PREC_SEQUENCE),
+        "andthen" | "notandthen" => Some(PREC_WORD_AND),
+        "orelse" => Some(PREC_WORD_OR),
         _ => None,
     }
 }
@@ -327,6 +330,35 @@ pub fn redeclared_core_infix(r: &str, ops: &[&str]) -> bool {
                 && crate::parser::stmt::simple::is_user_defined_infix(&name)
         })
 }
+
+/// The spelling of the core operator read at `r[..len]`, when another spelling
+/// of it is declared and this one is not: `∈` and `(elem)` are routines of
+/// their own, so a declaration of one leaves the other alone.
+// Cost: O(1) unless some infix is declared; then O(k + s), k = operators with
+// two spellings, s = enclosing parser scopes.
+pub fn undeclared_spelling(r: &str, len: usize) -> Option<&str> {
+    use crate::parser::stmt::simple::is_user_defined_infix;
+    if !crate::parser::expr::any_user_infix() {
+        return None;
+    }
+    let text = &r[..len];
+    let (glyph, ascii) = crate::op_names::UNICODE_INFIX_ALIASES
+        .iter()
+        .chain(SET_SPELLINGS)
+        .find(|(glyph, ascii)| text == *glyph || text == *ascii)?;
+    let other = if text == *glyph { ascii } else { glyph };
+    (is_user_defined_infix(other) && !is_user_defined_infix(text)).then_some(text)
+}
+
+/// The set relations with a Unicode and an ASCII spelling.
+const SET_SPELLINGS: &[(&str, &str)] = &[
+    ("∈", "(elem)"),
+    ("∋", "(cont)"),
+    ("⊆", "(<=)"),
+    ("⊇", "(>=)"),
+    ("⊂", "(<)"),
+    ("⊃", "(>)"),
+];
 
 /// Parse one application of a user-declared `infix:<word>` operator, or of
 /// the negate metaoperator over one (`1 !same-as 2`), folding it into `left`;
@@ -372,6 +404,20 @@ pub fn try_custom_infix_word<'a>(
         return try_custom_infix_word_plain(sequential, left, min_level, max_level, operand);
     }
     try_custom_infix_word_plain(r, left, min_level, max_level, operand)
+}
+
+/// The associativity of the declared infix `name`: its trait's, or that of the
+/// core operator it redefines.
+// Cost: O(s), s = enclosing parser scopes.
+pub(super) fn declared_assoc(name: &str) -> String {
+    crate::parser::stmt::simple::lookup_user_infix_assoc(name).unwrap_or_else(|| {
+        match name {
+            "andthen" | "orelse" | "notandthen" | "&" | "|" | "^" | "X" | "Z" | "(|)" | "(&)"
+            | "(-)" | "(^)" | "(+)" | "(.)" => "list",
+            _ => "left",
+        }
+        .to_string()
+    })
 }
 
 /// Parse one application of a user-declared `infix:<word>` operator, folding it
@@ -437,13 +483,7 @@ fn try_custom_infix_word_plain<'a>(
     // list-associative: an overloaded `infix:<&>` or `infix:<X>` with no
     // `is assoc` trait is one call over every operand (`1 & 2 & 3 :adv`,
     // `$a X $b X $c`), as with the core operator.
-    let assoc = crate::parser::stmt::simple::lookup_user_infix_assoc(&name).unwrap_or_else(|| {
-        match name.as_str() {
-            "&" | "|" | "^" | "X" | "Z" | "(|)" | "(&)" | "(-)" | "(^)" | "(+)" | "(.)" => "list",
-            _ => "left",
-        }
-        .to_string()
-    });
+    let assoc = declared_assoc(&name);
     // A declared comparison word the core grammar chains (`eq ne lt gt le ge
     // eqv before after`) chains pairwise too, as the word does without a
     // declaration (#15659): `"a" eq "a" ne "b"` is `("a" eq "a") && ("a" ne
@@ -579,7 +619,7 @@ impl ListInfixOperand {
     pub fn parse_single<'a>(self, input: &'a str) -> PResult<'a, Expr> {
         match self {
             ListInfixOperand::Range => range_expr(input),
-            ListInfixOperand::Item(mode) => super::list_infix_top::item_expr(input, mode),
+            ListInfixOperand::Item(mode) => super::assign::item_assignment_rhs(input, mode),
         }
     }
 
@@ -601,7 +641,7 @@ pub fn parse_comma_list_of_item_raw<'a>(
     input: &'a str,
     mode: crate::parser::expr::operators::ExprMode,
 ) -> PResult<'a, Vec<Expr>> {
-    let (r, first) = super::list_infix_top::item_expr(input, mode)
+    let (r, first) = super::assign::item_assignment_rhs(input, mode)
         .map_err(|err| enrich_expected_error(err, "expected expression", input.len()))?;
     let mut items = vec![first];
     let mut r = r;
@@ -615,7 +655,7 @@ pub fn parse_comma_list_of_item_raw<'a>(
         if r2.starts_with(';') || r2.is_empty() || r2.starts_with(['}', ')', ']']) {
             break;
         }
-        if let Ok((r3, next)) = super::list_infix_top::item_expr(r2, mode) {
+        if let Ok((r3, next)) = super::assign::item_assignment_rhs(r2, mode) {
             items.push(next);
             r = r3;
         } else {

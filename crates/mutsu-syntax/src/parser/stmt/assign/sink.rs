@@ -1,4 +1,5 @@
 use super::*;
+use crate::parser::primary::sunk_spans::note_list;
 
 pub fn parse_assign_expr_or_comma(input: &str) -> PResult<'_, Expr> {
     // Try to parse a chained assignment: $var op= ...
@@ -94,20 +95,27 @@ fn assign_expr_or_comma_no_word_logical(input: &str) -> PResult<'_, Expr> {
                 }
             };
             let mut items = vec![assign_expr];
+            let mut spans = vec![(input, rest)];
+            let start = r;
             let (mut r, second) = expression_no_word_logical(r)?;
             items.push(second);
+            spans.push((start, r));
             loop {
                 let (r2, _) = ws(r)?;
                 if !r2.starts_with(',') {
+                    note_list(&spans);
                     return Ok((r2, folded(items)));
                 }
                 let (r2, _) = parse_char(r2, ',')?;
                 let (r2, _) = ws(r2)?;
                 if r2.starts_with(';') || r2.is_empty() || r2.starts_with('}') {
+                    note_list(&spans);
                     return Ok((r2, folded(items)));
                 }
+                let start = r2;
                 let (r2, next) = expression_no_word_logical(r2)?;
                 items.push(next);
+                spans.push((start, r2));
                 r = r2;
             }
         }

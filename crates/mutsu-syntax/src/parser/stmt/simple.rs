@@ -1,14 +1,12 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
-use super::super::add_parse_warning;
 use super::super::expr::expression;
 use super::super::helpers::{is_loop_label_name, skip_balanced_parens, ws, ws1};
 use super::super::parse_result::{PError, PResult, merge_expected_messages, opt_char, parse_char};
 
 use crate::ast::{Expr, PhaserKind, Stmt};
 use crate::symbol::Symbol;
-use crate::token_kind::TokenKind;
 
 /// The type names an `EVAL`'s calling unit declares (ADR-22586 D2): built
 /// and cached by the runtime, shared by every parse that seeds from them.
@@ -17,9 +15,8 @@ pub type CallerTypes = rustc_hash::FxHashSet<String>;
 pub(super) use super::simple_expr_stmt::{expr_stmt, let_stmt, temp_stmt};
 
 use super::{
-    block, ident, is_stmt_modifier_keyword, keyword, parse_comma_or_expr,
-    parse_comma_or_expr_item_no_word_logical, parse_statement_modifier,
-    parse_stmt_call_args_no_paren, parse_stmt_call_args_paren, statement,
+    block, ident, is_stmt_modifier_keyword, keyword, parse_comma_or_expr_item_no_word_logical,
+    parse_statement_modifier, parse_stmt_call_args_no_paren, parse_stmt_call_args_paren, statement,
 };
 
 // Themed submodules. This file is the facade: it owns the parser-state statics
@@ -162,14 +159,15 @@ pub use module_exports::{register_loaded_unit_facts, register_module_exports_wit
 /// `constant` may be a type alias the parser cannot see through (#11706).
 pub use pragma_preseed::is_imported_value_term;
 pub(in crate::parser) use pragma_preseed::{
-    cached_type_names, current_attributes_pragma, fatal_pragma, imported_type_constant_names,
-    imported_value_term_names, is_user_declared_enum_type, note_import_export_hook,
-    push_package_path, register_imported_enum_type, register_imported_enum_value,
-    register_imported_type, register_imported_type_constant, register_imported_value_term,
-    register_user_enum_type, register_user_enum_value, register_user_type,
-    register_user_type_verbatim, reset_package_path, set_attributes_pragma,
-    set_eval_operator_assoc_preseed, set_eval_operator_preseed, set_eval_user_sub_preseed,
-    set_eval_user_type_preseed, set_eval_user_value_term_preseed, set_fatal_pragma,
+    cached_type_names, current_attributes_pragma, current_variables_pragma, fatal_pragma,
+    imported_type_constant_names, imported_value_term_names, is_routine_type_capture,
+    is_user_declared_enum_type, note_import_export_hook, push_package_path,
+    register_imported_enum_type, register_imported_enum_value, register_imported_type,
+    register_imported_type_constant, register_imported_value_term, register_type_capture,
+    register_user_enum_type, register_user_enum_value, register_user_type, reset_package_path,
+    set_attributes_pragma, set_eval_operator_assoc_preseed, set_eval_operator_preseed,
+    set_eval_user_sub_preseed, set_eval_user_type_preseed, set_eval_user_value_term_preseed,
+    set_fatal_pragma, set_variables_pragma,
 };
 pub(in crate::parser) use pragma_preseed::{
     in_package_body, in_unit_module_body, note_package_declared, note_unit_package,
@@ -189,11 +187,12 @@ pub use pragma_preseed::{
 pub use pragma_preseed::{is_user_declared_enum_value, is_user_declared_type};
 pub use registry::lookup_custom_infix_precedence;
 pub(in crate::parser) use registry::{
-    declare_keywords_snapshot, declared_loop_label_value, is_declared_loop_label, lookup_op_prec,
-    lookup_postfix_precedence, lookup_prefix_precedence, lookup_user_infix_assoc,
-    register_loop_label, register_op_prec, register_op_precedence, register_user_infix_assoc,
-    register_user_sub, register_user_test_assertion_sub, reset_user_subs, resolve_op_precedence,
-    restore_declare_keywords, set_eval_language_version_preseed,
+    declare_keywords_snapshot, declared_loop_label_value, declared_word_level_infix,
+    is_declared_loop_label, lookup_op_prec, lookup_postfix_precedence, lookup_prefix_precedence,
+    lookup_user_infix_assoc, register_loop_label, register_op_prec, register_op_precedence,
+    register_user_infix_assoc, register_user_sub, register_user_test_assertion_sub,
+    relative_precedence, reset_user_subs, resolve_op_precedence, restore_declare_keywords,
+    set_eval_language_version_preseed,
 };
 pub use slang_hooks::{
     NameSite, extend_slang_name, parse_slang_arglist, parse_slang_for_expr,
@@ -365,6 +364,11 @@ pub(in crate::parser) struct LexicalScope {
     /// when no pragma is active. Lexical: a nested scope inherits it and its
     /// own `use attributes` ends with the block.
     attributes_pragma: String,
+    /// The same for `use variables :D/:U/:_` and unsmileyed variable types.
+    variables_pragma: String,
+    /// The type captures (`::T`) of the routine this scope is the body of.
+    /// Not inherited.
+    type_captures: Vec<String>,
     /// The lexical expansion of a backslash-n escape in a quoted string.
     quoted_newline: Option<&'static str>,
     /// Whether this scope is the body of a NAMED routine declaration
@@ -680,6 +684,13 @@ pub fn eval_preseed_active() -> bool {
         || EVAL_LANGUAGE_VERSION_PRESEED.with(|p| p.borrow().is_some())
 }
 
+/// `or` `xor` `orelse`, and `and` `andthen` `notandthen`: looser than every
+/// list infix. An operator declared at or around these levels is read by the
+/// word-logical chain, up to [`PREC_LOOSEST_WORD`].
+pub(in crate::parser) const PREC_WORD_OR: i32 = -200;
+pub(in crate::parser) const PREC_WORD_AND: i32 = -100;
+/// The tightest level of the word-logical chain; the list infixes start above.
+pub(in crate::parser) const PREC_LOOSEST_WORD: i32 = -50;
 /// Numeric precedence levels for built-in operator categories.
 /// Higher values mean tighter binding.
 pub const PREC_SEQUENCE: i32 = 10;
@@ -705,23 +716,6 @@ pub(in crate::parser) const PREC_MULTIPLICATIVE: i32 = 50;
 pub(in crate::parser) const PREC_TIGHTER_THAN_MULTIPLICATIVE: i32 = 55;
 pub(in crate::parser) const PREC_POWER: i32 = 60;
 pub(in crate::parser) const PREC_PREFIX: i32 = 70;
-
-pub(super) fn add_xor_sink_warnings(expr: &Expr, line: i64) {
-    let terms = expr.flatten_binary_chain(&TokenKind::XorXor);
-    if terms.len() < 2 {
-        return;
-    }
-    for term in terms.iter().skip(1) {
-        if let Expr::Literal(lit) = term
-            && let crate::ast::LitView::Str(s) = lit.view()
-        {
-            add_parse_warning(
-                format!("Useless use of constant string \"{}\" in sink context", s),
-                line,
-            );
-        }
-    }
-}
 
 impl LexicalScope {
     /// Whether this scope binds the type `name`, its own or its `EVAL`
@@ -751,6 +745,7 @@ impl LexicalScope {
             trace_pragma: parent.trace_pragma,
             fatal_pragma: parent.fatal_pragma,
             attributes_pragma: parent.attributes_pragma.clone(),
+            variables_pragma: parent.variables_pragma.clone(),
             quoted_newline: parent.quoted_newline,
             self_available: parent.self_available,
             ..Self::default()

@@ -16,11 +16,8 @@ use crate::symbol::Symbol;
 /// independently of dynamic `$_`.
 pub fn pointy_topic_bind(pd: &ParamDef) -> Stmt {
     let binding = pointy_topic_bind_inner(pd);
-    // A pointy `given`/`with` parameter reads the new topic exactly once, when
-    // its synthetic declaration initializes. After that binding, the block's
-    // `$_` continues to refer to the enclosing topic. Mark the declaration so
-    // the compiler emits the matching `ExitPointyTopic` immediately after it, inside
-    // any `BlockLocalScope` that wraps the body.
+    // Such a block has no `$_` of its own: `$_` in it is the enclosing topic.
+    // The mark tells the compiler, whose `given` op then leaves `$_` alone.
     if pd.name != "_" {
         return crate::ast::var_marks::with_restore_pointy_given_topic(binding);
     }
@@ -30,10 +27,10 @@ pub fn pointy_topic_bind(pd: &ParamDef) -> Stmt {
 fn pointy_topic_bind_inner(pd: &ParamDef) -> Stmt {
     let unpacked = if super::for_capture::is_capture(pd) {
         // `given $x -> |c`: the capture holds the topic, `\($x)`.
-        let topic = Expr::Var("_".to_string());
+        let topic = Expr::GivenPointyTopic;
         Some(super::for_capture::capture_binds(pd, topic))
     } else if let Some(sub_params) = &pd.sub_signature {
-        let topic = Expr::Var("_".to_string());
+        let topic = Expr::GivenPointyTopic;
         // A destructuring parameter (`given $obj -> (:@list, |) { ... }`,
         // ASTQuery::Match) binds nothing under its own name: it unpacks the
         // topic into the sub-signature's lexicals. That unpack is the same
@@ -166,7 +163,7 @@ fn pointy_topic_bind_inner(pd: &ParamDef) -> Stmt {
             },
             anonymous: false,
             name: pd.name.clone(),
-            expr: Expr::Var("_".to_string()),
+            expr: Expr::GivenPointyTopic,
             type_constraint: pd.pointy_type_constraint().map(str::to_string),
             is_state: false,
             is_our: false,
@@ -194,6 +191,12 @@ fn pointy_topic_bind_inner(pd: &ParamDef) -> Stmt {
         let readonly = !pd.name.starts_with(['@', '%'])
             && !pd.sigilless
             && !pd.traits.iter().any(|t| t == "rw");
+        // A plain `$x` or `$_` holds an Array or a List as one item (#24172).
+        let topic = if holds_one_item(pd) {
+            Expr::Itemize(Box::new(topic))
+        } else {
+            topic
+        };
         let mut stmts = vec![Stmt::VarDecl {
             marks: crate::ast::var_marks::VarMarks {
                 bound: true,
@@ -288,6 +291,15 @@ fn sigilless_term(sigilless: bool) -> TermMark {
     } else {
         TermMark::No
     }
+}
+
+/// Whether the parameter `pd` puts its argument in a read-only container of
+/// its own: a `$x` or `$_` with no trait.
+// Cost: O(t), t = traits of the parameter.
+pub(super) fn holds_one_item(pd: &ParamDef) -> bool {
+    is_fixed_param(pd)
+        && !pd.name.starts_with(['@', '%', '&'])
+        && !pd.traits.iter().any(|t| t == "raw")
 }
 
 /// Whether the parameter `pd` cannot be bound again: only `is rw` and
@@ -390,7 +402,7 @@ pub fn given_pointy_body(pd: crate::ast::ParamDef, body: Vec<Stmt>) -> Vec<Stmt>
 // Cost: O(1) (the parts are moved).
 pub(super) fn call_with_topic(defs: Vec<ParamDef>, body: Vec<Stmt>) -> Vec<Stmt> {
     let mut call =
-        super::loop_bind::call_pointy(defs, body, Expr::Var(GIVEN_POINTY_ARG.to_string()));
+        super::loop_bind::call_pointy(defs, body, vec![Expr::Var(GIVEN_POINTY_ARG.to_string())]);
     call.insert(0, hidden_topic_arg());
     call
 }
@@ -425,8 +437,9 @@ pub fn hidden_topic_arg() -> Stmt {
 /// sub-signatures,
 /// `is rw`/`is copy`/`is raw`, `@`/`%`/`&` sigils) keeps the inline bind.
 fn pointy_param_autothreads(pd: &crate::ast::ParamDef) -> bool {
-    // Only the signature binder collects the topic into a slurpy.
-    if pd.slurpy || pd.double_slurpy || pd.onearg {
+    // Only the signature binder collects the topic into a slurpy, and refuses
+    // it for a named parameter.
+    if pd.named || pd.slurpy || pd.double_slurpy || pd.onearg {
         return true;
     }
     let Some(ty) = pd.type_constraint.as_deref() else {

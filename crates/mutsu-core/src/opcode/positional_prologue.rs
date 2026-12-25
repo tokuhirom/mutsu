@@ -25,10 +25,6 @@ pub struct PrologueStep {
     pub runs_default: bool,
     /// The parameter has a `where` clause.
     pub runs_where: bool,
-    /// The default is an expression that opens no scope and does not name its
-    /// own parameter, which a default sees as undefined: it needs no scoping
-    /// of its own.
-    pub simple_default: bool,
 }
 
 /// The positional parameters' user code, in binding order.
@@ -130,21 +126,6 @@ fn where_deferrable(param_defs: &[ParamDef], i: usize, shape_ok: fn(&ParamDef) -
     })
 }
 
-/// Whether `code` may read the parameter `pd`. A term (`\x`) and a routine
-/// call (`c()` of a `&c`) are not among its free variables, so a parameter
-/// they could name counts as read.
-// Cost: O(f), f = free variables of `code`.
-fn may_read_parameter(code: &super::CompiledCode, pd: &ParamDef) -> bool {
-    let name = pd.name.as_str();
-    if pd.sigilless || name.starts_with('&') {
-        return true;
-    }
-    let bare = name.trim_start_matches('$');
-    code.free_var_syms
-        .iter()
-        .any(|sym| sym.with_str(|free| free == name || free == bare))
-}
-
 /// A plain `$x`, or an untyped `&c`.
 // Cost: O(t + len(tc)), t = traits, tc = the constraint's spelling.
 fn positional_shape_ok(pd: &ParamDef) -> bool {
@@ -187,15 +168,6 @@ impl CompiledFunction {
                 runs_default: deferrable[i]
                     && self.param_const_fills.get(i).is_none_or(Option::is_none),
                 runs_where: positional_where_deferrable(defs, i),
-                // An `is raw` parameter keeps the container a default gives.
-                simple_default: pd.traits.iter().all(|t| t != "raw")
-                    && pd
-                        .code
-                        .chunks()
-                        .and_then(|chunks| chunks.default_chunk.as_ref())
-                        .is_some_and(|chunk| {
-                            chunk.opens_no_scope() && !may_read_parameter(&chunk.code, pd)
-                        }),
             };
             if !step.runs_default && !step.runs_where {
                 continue;
@@ -212,7 +184,7 @@ impl CompiledFunction {
                     reads_params = u64::MAX;
                 }
                 for (j, other) in defs.iter().enumerate().take(64) {
-                    if may_read_parameter(&chunk.code, other) {
+                    if crate::param_code::may_read_parameter(&chunk.code, other) {
                         reads_params |= 1 << j;
                     }
                 }
@@ -232,7 +204,7 @@ impl CompiledFunction {
                         || !chunk.code.stmt_pool.is_empty()
                         // A rename binds names of its own.
                         || defs.iter().any(|pd| {
-                            pd.sub_signature.is_some() || may_read_parameter(&chunk.code, pd)
+                            pd.sub_signature.is_some() || crate::param_code::may_read_parameter(&chunk.code, pd)
                         })
                 })
         });

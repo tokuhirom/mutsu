@@ -107,6 +107,7 @@ pub(crate) fn coerce_provided_attr_value_by_sigil(val: Value, sigil: char) -> Va
     if matches!(sigil, '@' | '%')
         && let Some(owned) = coerced.detached_container_copy()
     {
+        owned.note_vivified();
         return owned;
     }
     coerced
@@ -207,7 +208,7 @@ pub(crate) fn coerce_attr_value_by_sigil(val: Value, sigil: char) -> Value {
                     Err(_) => val.clone(),
                 }
             }
-            ValueView::Seq(items) => {
+            ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
                 match crate::runtime::utils::build_hash_from_items(items.to_vec()) {
                     Ok(h) => h,
                     Err(_) => val.clone(),

@@ -23,6 +23,7 @@
 //!   candidate is, by the dispatcher's rules: a default, a `:D` smiley and an
 //!   optional named parameter do not save a candidate;
 //! - every argument is a literal (`Int`, `Num`, `Rat`, `Str`, `Bool`, `Nil`),
+//!   an interpolated string (a `Str`),
 //!   a core type object (`Str`; a supertype of the parameter's type, such
 //!   as `Cool` for `Int`, may still bind and is not refuted) or a scalar
 //!   variable or parameter declared with a core type (`my Str $s`,
@@ -39,6 +40,10 @@
 //! A call of a core routine (`chars 1, 2`) is judged by the number of
 //! positionals its `proto` takes (#23218), when the unit neither declares nor
 //! can import a routine of the name.
+//!
+//! A family with a written `proto` is judged by the proto's signature first
+//! ([`proto`], #24135), and a call in an EVAL'd unit by the routine around the
+//! unit when the unit declares none ([`outer`]).
 //!
 //! Every refuted call is reported, as rakudo does: several are one
 //! `X::Comp::Group`, each with its own position. The error points at the call (`<HERE>`). Its position is found in the text
@@ -59,6 +64,9 @@ mod args;
 mod callees;
 mod conditional;
 mod eval_unit;
+mod implicit_signature;
+mod outer;
+mod proto;
 mod report;
 mod rules;
 pub(crate) use conditional::defer_past_check_phase;
@@ -127,6 +135,8 @@ struct Survey<'ast> {
     scopes: Vec<u32>,
     next_scope: u32,
     order: u32,
+    /// Every `sub` and `proto` of the unit, at any depth.
+    routines: Vec<proto::Routine<'ast>>,
     /// Every `sub` declared in a nested scope.
     inner_subs: Vec<InnerSub<'ast>>,
     /// How often each name is declared as a method, at any depth: a method
@@ -162,6 +172,7 @@ impl<'ast> Visit<'ast> for Survey<'ast> {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
         self.flat.clear();
         self.order += 1;
+        self.note_routine(stmt);
         match stmt {
             Stmt::SetLine(_, span) if *span != SrcSpan::NONE => self.span = *span,
             Stmt::Call { name, args, .. } => {
@@ -265,6 +276,18 @@ impl<'ast> Visit<'ast> for Survey<'ast> {
 struct Declared<'ast> {
     params: &'ast [ParamDef],
     return_type: Option<&'ast str>,
+    /// The body of a `sub` of the unit.
+    body: Option<&'ast [Stmt]>,
+}
+
+impl Declared<'_> {
+    /// Whether the routine takes no argument at all. One written without a
+    /// signature takes what its body uses, which its parameter list does not
+    /// show.
+    // Cost: O(1) for a routine with parameters, else O(n), n = size of the body.
+    fn takes_nothing(&self) -> bool {
+        self.params.is_empty() && self.body.is_some_and(|body| !implicit_signature::uses_arguments(body))
+    }
 }
 
 impl Interpreter {
@@ -279,7 +302,7 @@ impl Interpreter {
         stmts: &[Stmt],
         source: &str,
     ) -> Result<(), RuntimeError> {
-        let refutations = self.static_refutations(stmts, source)?;
+        let refutations = self.static_refutations_in(stmts, source, true)?;
         report::grouped(
             refutations
                 .into_iter()
@@ -298,6 +321,18 @@ impl Interpreter {
         &mut self,
         stmts: &[Stmt],
         source: &str,
+    ) -> Result<Vec<crate::unit_diagnostics::Refutation>, RuntimeError> {
+        self.static_refutations_in(stmts, source, false)
+    }
+
+    /// [`Self::static_refutations`], for a unit that runs inside a program
+    /// when `nested`: a call may reach a routine around the unit.
+    // Cost: as `check_static_refutations`.
+    fn static_refutations_in(
+        &mut self,
+        stmts: &[Stmt],
+        source: &str,
+        nested: bool,
     ) -> Result<Vec<crate::unit_diagnostics::Refutation>, RuntimeError> {
         let mut survey = Survey::default();
         survey.visit_stmts(stmts);
@@ -321,9 +356,61 @@ impl Interpreter {
             if survey.code_vars.contains(site.name) {
                 continue;
             }
+            let Some(args) = site
+                .args
+                .iter()
+                .map(|arg| static_arg(arg, &typed_vars))
+                .collect::<Option<Vec<Value>>>()
+            else {
+                continue;
+            };
+            // A type object the unit redeclares (a class, a sub of the name)
+            // is not the core one.
+            let redeclared = args.iter().any(|arg| {
+                matches!(arg.view(), ValueView::Package(name)
+                    if survey.decls.contains_key(name.as_str()))
+            });
+            if redeclared {
+                continue;
+            }
+            let unit_proto = survey.unit_proto(site);
+            let outer = (nested
+                && unit_proto.is_none()
+                && !survey.imports
+                && survey.only_adds_candidates(site.name))
+            .then(|| self.outer_callee(site.name))
+            .flatten();
+            let by_proto: callees::Callee<'_>;
             let inner;
             let core: callees::Callee<'_>;
             let (rules, candidates, traited) = match survey.inner_callee(site) {
+                _ if let Some(proto) = &unit_proto
+                    && self.proto_refutes(proto.declared.params, &args, &survey.type_decls) =>
+                {
+                    by_proto = if proto.only_star {
+                        (Rules::Proto, vec![proto.declared], vec![false])
+                    } else {
+                        let untraited = vec![false; proto.candidates.len()];
+                        (Rules::Multi, proto.candidates.clone(), untraited)
+                    };
+                    (&by_proto.0, &by_proto.1, &by_proto.2)
+                }
+                // A proto with a body takes every call its signature does.
+                _ if unit_proto.as_ref().is_some_and(|proto| !proto.only_star) => continue,
+                _ if let Some(outer) = &outer => match outer {
+                    // The unit's own candidates join the family, which is
+                    // more than either lists.
+                    outer::Outer::Judged(outer)
+                        if outer.rules != Rules::Multi
+                            || !survey.decls.contains_key(site.name) =>
+                    {
+                        let declared = outer.declared();
+                        let untraited = vec![false; declared.len()];
+                        by_proto = (outer.rules, declared, untraited);
+                        (&by_proto.0, &by_proto.1, &by_proto.2)
+                    }
+                    _ => continue,
+                },
                 Some(None) => continue,
                 Some(Some(declared)) => {
                     inner = (Rules::Only, vec![declared], vec![false]);
@@ -342,32 +429,27 @@ impl Interpreter {
                     None => continue,
                 },
             };
-            let Some(args) = site
-                .args
-                .iter()
-                .map(|arg| static_arg(arg, &typed_vars))
-                .collect::<Option<Vec<Value>>>()
-            else {
-                continue;
-            };
-            // A type object the unit redeclares (a class, a sub of the name)
-            // is not the core one.
-            let redeclared = args.iter().any(|arg| {
-                matches!(arg.view(), ValueView::Package(name)
-                    if survey.decls.contains_key(name.as_str()))
-            });
-            if redeclared {
-                continue;
-            }
             // `Rules::Core` has no candidates here: its arity was judged.
             let refuted = match rules {
                 Rules::Core => true,
+                Rules::Proto => candidates
+                    .iter()
+                    .all(|declared| self.proto_refutes(declared.params, &args, &survey.type_decls)),
+                Rules::Multi if unit_proto.as_ref().is_some_and(|proto| !proto.only_star) => true,
                 Rules::CoreArray => args.first().is_some_and(never_binds_array),
                 Rules::Only => candidates
                     .iter()
-                    .all(|declared| self.only_refutes(declared.params, &args, &survey.type_decls)),
+                    .all(|declared| {
+                        !args.is_empty() && declared.takes_nothing()
+                            || self.only_refutes(declared.params, &args, &survey.type_decls)
+                    }),
                 Rules::Multi => {
-                    let params: Vec<_> = candidates.iter().map(|declared| declared.params).collect();
+                    // A candidate that takes nothing cannot match an argument.
+                    let params: Vec<_> = candidates
+                        .iter()
+                        .filter(|declared| args.is_empty() || !declared.takes_nothing())
+                        .map(|declared| declared.params)
+                        .collect();
                     self.multi_refutes(&params, &args, &survey.type_decls)
                 }
             };

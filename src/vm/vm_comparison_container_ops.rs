@@ -252,7 +252,11 @@ impl Interpreter {
     /// the name holds the shared cell) -- the same facts `.VAR` reflects.
     /// `name` is the binding's term key (`\x`, ADR-12441).
     // Cost: O(l), l = local slots of the chunk (the by-name slot probe).
-    fn sigilless_denotes_scalar_container(&self, code: &CompiledCode, name: &str) -> bool {
+    pub(super) fn sigilless_denotes_scalar_container(
+        &self,
+        code: &CompiledCode,
+        name: &str,
+    ) -> bool {
         // A deferred element vivification token (`my \x = %h<missing>`) denotes
         // the element's container just as a promoted cell does: rakudo binds
         // the auto-vivifying container, so `x =:= Any` is False (#17656).
@@ -271,6 +275,17 @@ impl Interpreter {
         ) {
             return false;
         }
+        let source = self
+            .env()
+            .get_sym(crate::runtime::sigilless_alias_key(name))
+            .and_then(|src| src.as_str().map(str::to_string));
+        // An aggregate its frame boxed for a closure is no Scalar.
+        if source
+            .as_ref()
+            .is_some_and(|source| source.starts_with(['@', '%', '&']))
+        {
+            return false;
+        }
         let own_cell = match slot {
             Some(slot) => self.locals.get(slot).is_some_and(is_cell),
             None => self.env().get(name).is_some_and(is_cell),
@@ -278,10 +293,7 @@ impl Interpreter {
         // A raw parameter aliasing a caller's `$` variable: that variable's
         // cell is the container.
         own_cell
-            || self
-                .env()
-                .get_sym(crate::runtime::sigilless_alias_key(name))
-                .and_then(|src| src.as_str().map(str::to_string))
+            || source
                 .and_then(|src| self.env().get(&src).cloned())
                 .is_some_and(|v| is_cell(&v))
     }
@@ -326,6 +338,20 @@ impl Interpreter {
         // parameter, a `for @a -> $v` alias — is deliberately not excluded:
         // rakudo reports `Scalar` for those.
         if self.scalar_name_has_no_container(name) {
+            return false;
+        }
+        // A topic bound to an `@`/`%` variable is that aggregate: `$_ = @a`
+        // would hold it as one item.
+        if name == "_"
+            && self
+                .env()
+                .get_sym(crate::symbol::wk::topic())
+                .is_some_and(|topic| match topic.view() {
+                    ValueView::Array(_, kind) => kind.is_real_array() && !kind.is_itemized(),
+                    ValueView::Hash(_) => true,
+                    _ => false,
+                })
+        {
             return false;
         }
         // A Proxy is an assignable container of its own, rather than a

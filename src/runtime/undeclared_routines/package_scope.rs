@@ -10,7 +10,7 @@ use crate::ast_visit::{walk_stmt, walk_stmts};
 use crate::symbol::Symbol;
 use std::collections::HashSet;
 
-impl Scan {
+impl Scan<'_> {
     /// Walk a class or package declaration, remembering its body's scope.
     // Cost: O(n + f), n = size of the declaration's AST, f = scopes it opens.
     pub(super) fn walk_package_decl(&mut self, stmt: &Stmt, name: Symbol) {

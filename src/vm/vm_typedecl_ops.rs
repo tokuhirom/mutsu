@@ -37,6 +37,15 @@ fn user_type_trait(traits: &crate::opcode::DeclTraits) -> Option<&str> {
     })
 }
 
+/// Whether the declaration runs ahead of its scope
+/// ([`crate::ast::DECLARED_EARLY_MARKER`]).
+// Cost: O(t), t = traits.
+fn declared_early(traits: &crate::opcode::DeclTraits) -> bool {
+    traits
+        .iter()
+        .any(|(name, _)| name == crate::ast::DECLARED_EARLY_MARKER)
+}
+
 impl Interpreter {
     // Cost: O(n + h), n = declarations and metadata in the selected plan, h = user-defined hooks
     // run during registration.
@@ -353,6 +362,7 @@ impl Interpreter {
             method_outer_lexical_slots,
             body_bind_source_slots,
             declared_static_names,
+            body_names,
             nested_decl_names,
             parent_arg_chunks,
             body_plan,
@@ -965,7 +975,13 @@ impl Interpreter {
             // re-entered site, and its first real entry gives its methods the
             // bodies the unit compiled in place, which close over this frame
             // (ADR-19959 §2.2).
-            let parse_composed = *is_lexical
+            let made_early = !is_hoisted_shell
+                && self
+                    .types
+                    .registry()
+                    .classes_declared_early
+                    .contains(decl_id);
+            let parse_composed = (*is_lexical || made_early)
                 && !self.dispatch.parse_composed_packages.is_empty()
                 && self
                     .dispatch
@@ -981,6 +997,7 @@ impl Interpreter {
                 }
             }
             let reuse_site = parse_composed
+                || made_early
                 || body_runs
                 || site_stamp
                     .as_ref()
@@ -1022,6 +1039,7 @@ impl Interpreter {
                 method_name_chunks,
                 method_decls,
                 declared_static_names,
+                body_names,
                 nested_decl_names,
                 parent_pre_args: &parent_pre_args,
                 compiled_fns,
@@ -1438,6 +1456,7 @@ impl Interpreter {
                 )?;
                 // `is array_type(T)` is core too (`runtime::array_type_trait`).
                 self.apply_class_array_type_trait(&storage_name, custom_traits)?;
+                self.apply_implementation_detail_argument(&storage_name, custom_traits)?;
                 // Dispatch custom `is` traits via trait_mod:<is> if defined.
                 // Merge explicitly parsed custom_traits with deferred_traits
                 // (unknown lowercase parents deferred from register_class_decl).
@@ -1464,6 +1483,7 @@ impl Interpreter {
                         if trait_name.starts_with("__")
                             || crate::runtime::native_decl::is_native_type_trait(trait_name)
                             || crate::runtime::array_type_trait::is_array_type_trait(trait_name)
+                            || trait_name == crate::runtime::implementation_detail_types::TRAIT_NAME
                         {
                             continue;
                         }
@@ -1555,6 +1575,17 @@ impl Interpreter {
                         .registry_mut()
                         .nested_shell_traits_applied
                         .insert(*decl_id);
+                }
+
+                if declared_early(custom_traits) {
+                    let mut registry = self.types.registry_mut();
+                    registry.nested_shell_traits_applied.insert(*decl_id);
+                    registry.classes_declared_early.insert(*decl_id);
+                    drop(registry);
+                    // The first entry gives it the bodies compiled in place.
+                    self.dispatch
+                        .parse_composed_packages
+                        .insert(Symbol::intern(&storage_name));
                 }
 
                 // A class trait that mixed a role with a `compose` method into the
@@ -1844,9 +1875,9 @@ impl Interpreter {
             // `once` store (see `OpCode::BeginOnceExpr`, the same recipe) and
             // skip re-applying an already-claimed one instead of running
             // `augment_class` again.
-            let cache_key = format!("AugmentClass#{site_id}");
+            let cache_key = crate::runtime::once_store::OnceKey::Augment(site_id);
             let store = std::sync::Arc::clone(self.control.once_store());
-            match store.claim(&cache_key) {
+            match store.claim(cache_key) {
                 crate::runtime::once_store::OnceClaim::Cached(_) => return Ok(()),
                 crate::runtime::once_store::OnceClaim::Claimed => {}
             }
@@ -1856,10 +1887,10 @@ impl Interpreter {
                 augment_class(&name_str, body, &does_role_names, lexical_import_chain)
             );
             if let Err(e) = result {
-                store.abandon(&cache_key);
+                store.abandon(cache_key);
                 return Err(e);
             }
-            store.fulfill(&cache_key, Value::NIL);
+            store.fulfill(cache_key, Value::NIL);
             // Recompile augmented class methods for the fast path
             self.compile_class_methods(&name_str);
             // Augment can add methods/attributes — drop cached construction plans.
@@ -1999,9 +2030,7 @@ impl Interpreter {
             // A role its declarator's HOW already built keeps what the HOW
             // did to it: rakudo builds a declaration's role once, however
             // often the block around it is entered (#9926).
-            let how_built = declarator
-                .as_ref()
-                .and_then(|_| self.types.how_built_role(*decl_id, &qualified_name));
+            let how_built = self.types.how_built_role(*decl_id, &qualified_name);
             if plain_parse_composed || how_built.is_some() {
                 if pass.hoisted {
                     return Ok(());
@@ -2026,6 +2055,7 @@ impl Interpreter {
                     for slot in body_bind_source_slots {
                         self.box_decl_local_cell(code, *slot as usize);
                     }
+                    self.redeclare_parse_composed_role_multis(&qualified_name, deferred_body_ops)?;
                     self.adopt_unit_compiled_role_body(&qualified_name, role_id, deferred_body_ops);
                     self.record_role_body_bind_cells(code, &qualified_name, body_bind_source_slots);
                 }
@@ -2041,6 +2071,13 @@ impl Interpreter {
                 }
                 self.types
                     .give_role_captures_to_composed_classes(&qualified_name, role_id);
+                if is_mangled {
+                    self.bind_lexical_role_names(
+                        &qualified_name,
+                        &source_qualified_name,
+                        &name_str,
+                    );
+                }
                 // The declaration's value is the role, as for one it registers.
                 self.types.last_registered_role_key = Some(qualified_name.clone());
                 return Ok(());
@@ -2072,6 +2109,9 @@ impl Interpreter {
                 type_params,
                 parent_ops,
             )?;
+            if !is_hoisted_shell {
+                self.drop_superseded_role_multis(&qualified_name, deferred_body_ops);
+            }
             loan_env!(
                 self,
                 register_role_decl(
@@ -2278,6 +2318,7 @@ impl Interpreter {
             // class (`runtime::array_type_trait`).
             self.types
                 .record_role_array_type_trait(&qualified_name, custom_traits);
+            self.apply_implementation_detail_argument(&qualified_name, custom_traits)?;
 
             // Gather deferred custom traits from role registration
             let role_deferred = self
@@ -2322,6 +2363,7 @@ impl Interpreter {
                     // Skip internal markers (e.g. hoisted); they are not real `is` traits.
                     if trait_name.starts_with("__")
                         || crate::runtime::array_type_trait::is_array_type_trait(trait_name)
+                        || trait_name == crate::runtime::implementation_detail_types::TRAIT_NAME
                     {
                         continue;
                     }
@@ -2369,6 +2411,13 @@ impl Interpreter {
                     .registry_mut()
                     .nested_shell_traits_applied
                     .insert(*decl_id);
+            }
+
+            if declared_early(custom_traits) {
+                let mut registry = self.types.registry_mut();
+                if let Some(role_id) = registry.roles.get(&qualified_name).map(|r| r.role_id) {
+                    registry.how_built_roles.insert(*decl_id, role_id);
+                }
             }
 
             // A role declared inside a routine closes over that routine's

@@ -50,6 +50,21 @@ impl Interpreter {
         crate::compile_shared::export_stash_tag(package)
     }
 
+    /// The module whose exports the stash `package` (`[M::]EXPORT::<tag>`)
+    /// holds: the one being loaded, else the inline package the stash is
+    /// written in (`module M { BEGIN EXPORT::DEFAULT::<&f> := ... }`, #24161).
+    // Cost: O(|package|).
+    fn exporting_module(&self, package: &str) -> Option<String> {
+        if let Some(loading) = self.module.module_load_stack.last() {
+            return Some(loading.clone());
+        }
+        if let Some((module, _)) = package.split_once("::EXPORT::") {
+            return Some(module.to_string());
+        }
+        let current = self.current_package_sym();
+        (!crate::qualified::is_global_package(current)).then(|| current.resolve())
+    }
+
     /// Publish a routine bound through an `OUR::` code stash entry.
     ///
     /// A binding such as `OUR::{'&trait_mod:<is>'} := &trait_mod:<is>` creates
@@ -96,9 +111,9 @@ impl Interpreter {
         // namespace `import_module` reads an export back out of.
         let export_target = match (
             Self::export_stash_tag(&current_pkg),
-            self.module.module_load_stack.last(),
+            self.exporting_module(&current_pkg),
         ) {
-            (Some(tag), Some(module)) => Some((module.clone(), tag.to_string())),
+            (Some(tag), Some(module)) => Some((module, tag.to_string())),
             _ => None,
         };
         if !is_multi && export_target.is_none() {
@@ -266,7 +281,7 @@ impl Interpreter {
         let Some(tag) = Self::export_stash_tag(&package).map(str::to_string) else {
             return;
         };
-        let Some(module) = self.module.module_load_stack.last().cloned() else {
+        let Some(module) = self.exporting_module(&package) else {
             return;
         };
         // `exported_var_value` reads the sigil-leading spelling, so the
@@ -339,7 +354,7 @@ impl Interpreter {
         {
             return;
         }
-        let Some(module) = self.module.module_load_stack.last().cloned() else {
+        let Some(module) = self.exporting_module(target) else {
             return;
         };
         self.env_mut().insert(
@@ -377,7 +392,7 @@ impl Interpreter {
             return;
         };
         let tag = tag.to_string();
-        let Some(module) = self.module.module_load_stack.last().cloned() else {
+        let Some(module) = self.exporting_module(&current_pkg) else {
             return;
         };
         let entries: Vec<(String, Arc<FunctionDef>)> = if multi {
@@ -457,7 +472,7 @@ impl Interpreter {
         if Self::export_stash_tag(&current_pkg).is_none() {
             return;
         }
-        let Some(module) = self.module.module_load_stack.last().cloned() else {
+        let Some(module) = self.exporting_module(&current_pkg) else {
             return;
         };
         let name_sym = Symbol::intern(name);
@@ -583,6 +598,44 @@ impl Interpreter {
         self.invalidate_fn_resolution_changing_keys(removed_keys);
     }
 
+    /// `is export` reaches every package around the declaration: `module M {
+    /// class C { constant K is export = 3 } }; import M` binds `K` (#24174).
+    /// The value stays with `package`, which the outer ones name as its owner.
+    /// A module being loaded gets its exports by `register_exported_var`.
+    // Cost: O(d * t), d = the packages around `package`, t = tags.
+    fn export_var_out_of_outer_packages(&mut self, package: &str, name: &str, tags: &[String]) {
+        let inner = crate::symbol::Symbol::intern(package);
+        if !self.module.module_load_stack.is_empty() || !crate::qualified::is_qualified(inner) {
+            return;
+        }
+        for outer in crate::qualified::package_ancestors(inner).skip(1) {
+            // A package's own export of the name stays.
+            let own = self
+                .module
+                .world
+                .exported_vars
+                .read()
+                .get(outer.as_str())
+                .is_some_and(|vars| vars.contains_key(name));
+            let key = (outer.resolve(), name.to_string());
+            if own && !self.module.world.reexported_var_owners.read().contains_key(&key) {
+                continue;
+            }
+            self.declare_export_namespaces(outer.as_str(), tags);
+            crate::runtime::cow_table_mut(
+                &mut self.module.world.reexported_var_owners.write_guard(),
+            )
+            .insert(key, package.to_string());
+            crate::runtime::cow_table_mut(&mut self.module.world.exported_vars.write_guard())
+                .entry(outer.resolve())
+                .or_default()
+                .entry(name.to_string())
+                .or_default()
+                .extend(tags.iter().cloned());
+        }
+    }
+
+
 
 
 
@@ -616,6 +669,7 @@ impl Interpreter {
             }
             owners.insert((owner, name.clone()), package.clone());
         }
+        self.export_var_out_of_outer_packages(&package, &name, &tags);
         let mut exported_vars_w = self.module.world.exported_vars.write_guard();
         let entry = crate::runtime::cow_table_mut(&mut exported_vars_w)
             .entry(package)
@@ -1165,7 +1219,7 @@ impl Interpreter {
                 // into env by name, but a later bare reference (e.g. an imported
                 // `constant c`) may read a stale caller local slot when the
                 // reverse env->locals pull is disabled. Record the imported
-                // name (sigil stripped to match the local-slot key) so the
+                // name, spelled as the local slot (only `$` is dropped), so the
                 // ImportModule opcode writes it through to the caller slot.
                 //
                 // An enum key is skipped: it names no caller local slot, and
@@ -1173,10 +1227,7 @@ impl Interpreter {
                 // same-named lexical's slot on the next frame reconcile — the
                 // half of #7914 that turned the caller's `my $s` into `Any`.
                 if !crate::qualified::is_qualified_str(&target) && !is_enum_key && !is_term {
-                    let slot_name = match target.chars().next() {
-                        Some('$' | '@' | '%') => target[1..].to_string(),
-                        _ => target.clone(),
-                    };
+                    let slot_name = target.strip_prefix('$').unwrap_or(&target).to_string();
                     self.coherence.pending_rw_writeback_sources.push(slot_name);
                 }
                 // Part of the LOADING module's own lexical scope, whether or not

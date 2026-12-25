@@ -13,6 +13,20 @@ pub(super) fn captures_pop(
     captures.get(&key).and_then(|envs| envs.borrow_mut().pop())
 }
 
+/// Whether `code`, or a closure in it, reads the key `sym` as the name of a
+/// type. The scalar `$Local` is read by the key `Local` too, by other
+/// instructions.
+// Cost: O(n), n = instructions of `code` and of the closures in it.
+fn names_type_by(code: &CompiledCode, sym: Symbol) -> bool {
+    code.ops.iter().any(|op| {
+        op.type_name_const()
+            .is_some_and(|name_idx| code.const_sym(name_idx) == sym)
+    }) || code
+        .closure_compiled_codes
+        .iter()
+        .any(|closure| names_type_by(closure, sym))
+}
+
 impl Interpreter {
     /// Get the current source line number from the interpreter.
     pub(crate) fn current_source_line(&self) -> Option<u32> {
@@ -205,7 +219,7 @@ impl Interpreter {
                             .or_else(|| self.package_chain_var_fallback(*sym)),
                     }
                 })
-                .or_else(|| self.package_scope_lexical(name.as_str()))
+                .or_else(|| self.package_scope_lexical_in(code, name.as_str()))
                 .or_else(|| self.unit_scope_lexical(name.as_str(), None))
                 // A kebab-case name this chunk captured from an enclosing frame
                 // (it is one of the closure's free variables) is read from the
@@ -292,6 +306,9 @@ impl Interpreter {
                     Value::int(target as i64),
                 );
             }
+        }
+        if facts.names_package_rule {
+            self.capture_regex_types(base, &mut scope);
         }
         // The defining frame's `$_` (see `RegexClosure::topic`): a set local
         // slot by value, otherwise the env `$_`'s container cell.
@@ -483,6 +500,7 @@ impl Interpreter {
                     parked_calls: Vec::new(),
                     registries: Vec::new(),
                     loop_scopes: Vec::new(),
+                    own_dynamics: Vec::new(),
                 })),
                 lazy_pipe: None,
                 closure_seq: None,
@@ -659,7 +677,7 @@ impl Interpreter {
                 .collect()
         };
         let captures =
-            self.declared_method_capture_envs(code, class, method_codes, outer_lexical_slots);
+            self.declared_method_capture_envs(code, class, method_codes, outer_lexical_slots, &[]);
         if captures.is_empty() {
             return false;
         }
@@ -742,7 +760,7 @@ impl Interpreter {
         // lexical type of an enclosing scope (#13014), or the role's own
         // lexical name.
         let outer_lexical_slots = &outer_lexical_slots[..];
-        let method_codes: Vec<(std::sync::Arc<CompiledCode>, Vec<Symbol>)> = {
+        let (body_scalars, method_codes) = {
             let registry = self.types.registry();
             let Some(role_def) = registry
                 .roles
@@ -763,7 +781,18 @@ impl Interpreter {
             else {
                 return;
             };
-            role_def
+            let body_scalars: Vec<Symbol> = role_def
+                .deferred_body
+                .iter()
+                .flat_map(|op| crate::ast::scope_members(std::slice::from_ref(&op.raw)))
+                .filter_map(|stmt| match stmt {
+                    Stmt::VarDecl { name, .. } if !name.starts_with(['@', '%', '&']) => {
+                        Some(Symbol::intern(name.trim_start_matches('$')))
+                    }
+                    _ => None,
+                })
+                .collect();
+            let method_codes: Vec<(std::sync::Arc<CompiledCode>, Vec<Symbol>)> = role_def
                 .methods
                 .values()
                 .flatten()
@@ -781,10 +810,16 @@ impl Interpreter {
                         .clone()
                         .map(|code| (code, decl_time_signature_reads(&def.param_defs)))
                 })
-                .collect()
+                .collect();
+            (body_scalars, method_codes)
         };
-        let captures =
-            self.declared_method_capture_envs(code, role, method_codes, outer_lexical_slots);
+        let captures = self.declared_method_capture_envs(
+            code,
+            role,
+            method_codes,
+            outer_lexical_slots,
+            &body_scalars,
+        );
         if captures.is_empty() {
             return;
         }
@@ -860,13 +895,18 @@ impl Interpreter {
 
     /// Shared core of the class and role passes: for each compiled method body,
     /// build the `Env` of the declaring frame's lexicals it actually closes
-    /// over, keyed by the body's `CompiledCode` identity.
+    /// over, keyed by the body's `CompiledCode` identity. `body_scalars` are the
+    /// scalars the package body itself declares: a read of one is no read of an
+    /// outer type of that spelling.
+    // Cost: O(m * f * (b + s)), m = methods, f = the free names of one,
+    // b = `body_scalars`, s = the declaring frame's slots.
     fn declared_method_capture_envs(
         &mut self,
         code: &CompiledCode,
         owner: &str,
         method_codes: Vec<(std::sync::Arc<CompiledCode>, Vec<Symbol>)>,
         outer_lexical_slots: &[(Symbol, u32)],
+        body_scalars: &[Symbol],
     ) -> std::collections::HashMap<usize, std::cell::RefCell<Vec<Env>>> {
         let lexical_type_aliases: Vec<Symbol> = owner
             .split_once('\u{0}')
@@ -886,11 +926,18 @@ impl Interpreter {
             // A variable the body only writes (`method inc { ++$x }`) is
             // captured like one it reads.
             let mut capture_syms = method_code.free_var_syms.clone();
+            let signature_names = signature_reads.clone();
+            // So is one a string the body `EVAL`s may name, unless the body
+            // declares that name itself.
+            let named_by_string = method_code
+                .eval_reachable_syms()
+                .filter(|sym| !sym.with_str(|name| method_code.locals.iter().any(|l| l == name)));
             for sym in method_code
                 .free_var_writes
                 .iter()
                 .copied()
                 .chain(signature_reads)
+                .chain(named_by_string)
             {
                 if !capture_syms.contains(&sym) {
                     capture_syms.push(sym);
@@ -918,6 +965,13 @@ impl Interpreter {
                             .get_sym(crate::term_names::lexical_type_key_sym(*alias))
                             .is_some())
                 })
+                // So is one the body reads only as a variable: a class body
+                // around this one declares it (#24180).
+                .filter(|alias| {
+                    signature_names.contains(alias)
+                        || alias.with_str(crate::term_names::is_lexical_type_key)
+                        || names_type_by(&method_code, *alias)
+                })
                 .collect();
             // A lexical type of an enclosing scope that the method names (its
             // compiler reads it by name, see `lexical_types_in_scope`) is
@@ -929,6 +983,9 @@ impl Interpreter {
                     !captured_type_aliases.contains(sym)
                         && !outer_lexical_slots.iter().any(|(outer, _)| outer == *sym)
                         && sym.with_str(|name| !name.starts_with(['$', '@', '%', '&']))
+                        // `my $Local` in the role body, whose env key a type
+                        // `Local` shares. A signature names its types by it.
+                        && (signature_names.contains(sym) || !body_scalars.contains(sym))
                 })
                 .filter_map(|sym| {
                     // A scalar's env key carries no sigil, so `my Reg $instance`
@@ -955,13 +1012,23 @@ impl Interpreter {
                     names_itself.then(|| (*sym, value.clone()))
                 })
                 .collect();
+            // In an `EVAL`'d unit, also a variable of the code that called it.
+            let caller_vars: Vec<(Symbol, Value)> = capture_syms
+                .iter()
+                .filter(|sym| {
+                    !captured_type_aliases.contains(sym)
+                        && !captured_lexical_types.iter().any(|(ty, _)| ty == *sym)
+                        && !outer_lexical_slots.iter().any(|(outer, _)| outer == *sym)
+                })
+                .filter_map(|sym| Some((*sym, self.eval_caller_capture(code, *sym, Some(owner))?)))
+                .collect();
             capture_syms.retain(|sym| {
                 captured_type_aliases.contains(sym)
                     || captured_lexical_types.iter().any(|(ty, _)| ty == sym)
                     || outer_lexical_slots.iter().any(|(outer, _)| outer == sym)
             });
             let lexsubs = self.bind_lexsub_upvalues(code, &method_code, &mut []);
-            if capture_syms.is_empty() && lexsubs.is_empty() {
+            if capture_syms.is_empty() && lexsubs.is_empty() && caller_vars.is_empty() {
                 continue;
             }
             // A class may be used before its declaring routine returns, so this
@@ -1045,6 +1112,9 @@ impl Interpreter {
             for (amp, routine) in lexsubs {
                 env.insert_sym(amp, routine);
             }
+            for (sym, value) in caller_vars {
+                env.insert_sym(sym, value);
+            }
             if !env.is_empty() {
                 captures
                     .entry(std::sync::Arc::as_ptr(&method_code) as usize)
@@ -1125,6 +1195,18 @@ impl Interpreter {
             // after creating a `cue` callback that reads it): the cell, not a
             // snapshot, is what both of them must see.
             if code.captured_mutated_locals.contains(sym) || code.free_var_writes.contains(sym) {
+                continue;
+            }
+            // And so must a variable whose container the closure hands out
+            // (`for ^3 { my $k = 5; @s.push: { $k } }`): its declaration
+            // boxed it, afresh for each iteration. A `:=` alias has no cell of
+            // its own, and goes on to the checks below.
+            if !code.scalar_bind_locals.contains(sym)
+                && code
+                    .needs_cell_ref_capture_slots
+                    .iter()
+                    .any(|slot| code.locals_sym.get(*slot as usize) == Some(sym))
+            {
                 continue;
             }
             // So must an **rw for-loop parameter**: it aliases the source
@@ -1491,7 +1573,8 @@ impl Interpreter {
             flat.remove_sym(crate::symbol::well_known::callable_type());
             // Attribute-twigil keys are per-frame materializations of `self`'s
             // attributes — never snapshot them (see the filtered branch below).
-            flat.retain(|k, _| !k.is_attr_twigil_env_key());
+            // Nor a dynamic variable, which is the callers' (#24147).
+            flat.retain(|k, _| !k.is_attr_twigil_env_key() && !k.is_dynamic_var_env_key());
             self.materialize_bare_callees(cc);
             self.capture_bare_callees(cc, &mut flat);
             // Taken while the program scope itself runs: the closure's frame
@@ -1568,7 +1651,10 @@ impl Interpreter {
         for (i, sym) in cc.free_var_syms.iter().enumerate() {
             // `self`, `?CLASS` and `?ROLE` travel in the closure's record
             // (`SubData::fixtures`), not in its captured env (ADR-14843).
-            if sym.is_frame_fixture() {
+            // A dynamic variable is looked up through the callers when the
+            // closure runs: it does not outlive the frame that declares it
+            // (#24147, `env_tier::capture_never_keeps`).
+            if sym.is_frame_fixture() || sym.is_dynamic_var_env_key() {
                 continue;
             }
             if let Some(slot) = self.resolve_capture_slot(
@@ -1665,6 +1751,11 @@ impl Interpreter {
             return;
         };
         for sym in &cc.free_var_syms {
+            // A routine has a `$_` of its own, which a `given` in it rebinds:
+            // the closure's topic is the running frame's, never the mainline's.
+            if *sym == crate::symbol::wk::topic() {
+                continue;
+            }
             // The running sub's declaring activation binds it (#12692).
             if self.env().frame_capture_holds(*sym) {
                 continue;
@@ -2151,7 +2242,14 @@ impl Interpreter {
         // the per-capture cost ADR-0039 measured (`@o.shift xx $_`) is unchanged.
         let has_unvouched_param_container =
             !code.needs_cell_captured_containers.is_empty() && !code.param_local_slots.is_empty();
+        // (F) A parameter whose container a closure here hands out (`sub f($k is
+        // copy) { -> { $k } }`): a `my` in its place is boxed at its declaration
+        // (`needs_cell_ref_capture_slots`), which a parameter does not have.
+        // So is a loop's `-> $k is copy`.
+        let has_handed_out_param = !code.needs_cell_ref_capture_slots.is_empty()
+            && !(code.param_locals.is_empty() && code.for_loop_param_syms.is_empty());
         if !has_unvouched
+            && !has_handed_out_param
             && !has_unvouched_param_container
             && ((code.captured_mutated_locals.is_empty() && !has_mutated_instance_capture)
                 || (self.topic_state.loop_local_vars.is_empty()
@@ -2236,10 +2334,14 @@ impl Interpreter {
                     .is_some_and(|b| code.dup_named_locals.get(b).copied().unwrap_or(false));
             let is_instance_capture = baked_idx
                 .is_some_and(|idx| matches!(self.locals[idx].view(), ValueView::Instance { .. }));
-            if !captured_mutated && !unvouched_escaping {
+            let handed_out = has_handed_out_param
+                && (code.param_locals.contains(sym) || code.for_loop_param_syms.contains(sym))
+                && baked_idx
+                    .is_some_and(|b| code.needs_cell_ref_capture_slots.contains(&(b as u32)));
+            if !captured_mutated && !unvouched_escaping && !handed_out {
                 continue;
             }
-            if !is_loop_local && !unvouched_escaping {
+            if !is_loop_local && !unvouched_escaping && !handed_out {
                 // Non-loop escaping path (B), shadow path (C), or Instance
                 // element-store path (D) only.
                 if !needs_cell && !is_dup_shadow && !is_instance_capture {
@@ -2504,12 +2606,15 @@ pub(crate) fn capture_keeps(
 /// The outer lexicals a method signature's declaration-time expressions
 /// (defaults, `where` constraints) read. Most signatures have none, and then
 /// no compiler is built: a kept lexical class re-captures its methods on every
-/// entry of its declaring routine (#17639).
+/// entry of its declaring routine (#17639). What an `EVAL` in one of them may
+/// name counts as read.
 // Cost: O(p) for a signature without such expressions; otherwise a compile of
 // each of them.
 fn decl_time_signature_reads(param_defs: &[crate::ast::ParamDef]) -> Vec<Symbol> {
     if !crate::compiler::Compiler::has_decl_time_param_exprs(param_defs) {
         return Vec::new();
     }
-    crate::compiler::Compiler::new().decl_time_param_free_var_syms(param_defs)
+    let mut reads = crate::compiler::Compiler::new().decl_time_param_free_var_syms(param_defs);
+    reads.extend(crate::compiler::Compiler::param_chunk_eval_syms(param_defs));
+    reads
 }

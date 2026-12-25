@@ -58,6 +58,12 @@ impl PipeReader {
         })
     }
 
+    /// What ends a line of the pipe's text (`:nl`).
+    // Cost: O(1).
+    pub(super) fn separator(&self) -> &str {
+        &self.nl
+    }
+
     /// Run `f` over the pipe's buffer, reaping a live child first. `None`
     /// when the output was not captured.
     // Cost: O(1), plus the wait for a live child and its output.
@@ -299,6 +305,15 @@ impl Interpreter {
             .iter()
             .find(|a| !matches!(a.view(), ValueView::Pair(..)))
             .and_then(numeric_limit_arg);
+        // A `:bin` pipe has no decoder, which Rakudo reports as a closed handle.
+        if pipe.bin
+            && matches!(
+                method,
+                "get" | "getc" | "lines" | "words" | "readchars" | "split" | "comb"
+            )
+        {
+            return Some(Err(RuntimeError::io_closed(method)));
+        }
         Some(match method {
             "slurp" | "slurp-rest" | "Str" => {
                 if pipe.bin || crate::runtime::call_helpers::named_bool(args, "bin") {

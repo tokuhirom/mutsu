@@ -41,7 +41,6 @@ pub(crate) mod str_prim;
 pub(crate) mod stream_decoder;
 pub(crate) mod string_pos;
 pub(crate) mod substr;
-pub(crate) mod transliterate;
 // The Unicode properties need no interpreter and live in `mutsu-core`; these
 // keep the old paths.
 use crate::value::{RuntimeError, Value, ValueView};
@@ -438,15 +437,15 @@ fn decode_buf_target_bytes(target: &Value, encoding_name: &str) -> Option<Vec<u8
     }
 }
 
-/// The encoding `.decode` assumes when none is named: only `utf16` decodes as
-/// UTF-16; `buf16`/`blob16` apply `utf-8` to their (little-endian expanded)
+/// The encoding `.decode` assumes when none is named: `utf16` decodes as
+/// UTF-16, and `utf32` names an encoding no decoder knows; `buf16`/`blob16` apply `utf-8` to their (little-endian expanded)
 /// bytes, as Rakudo does.
 // Cost: O(1).
 pub(crate) fn default_decode_encoding(class_name: &str) -> &'static str {
-    if class_name == "utf16" {
-        "utf-16"
-    } else {
-        "utf-8"
+    match class_name {
+        "utf16" => "utf-16",
+        "utf32" => "utf-32",
+        _ => "utf-8",
     }
 }
 

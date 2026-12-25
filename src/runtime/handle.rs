@@ -31,7 +31,11 @@ impl IoHandleState {
     /// `File`; Stdout/Stderr/Socket are handled elsewhere.
     pub(crate) fn write_file_payload(&mut self, bytes: &[u8]) -> Result<(), RuntimeError> {
         if matches!(self.mode, IoHandleMode::Read) {
-            return Err(RuntimeError::new("Handle not open for writing"));
+            // Writing nothing fails nowhere.
+            if bytes.is_empty() {
+                return Ok(());
+            }
+            return Err(super::native_io::io_handle_readiness::unwritable(bytes.len()));
         }
         if self.file.is_none() {
             return Err(RuntimeError::new("IO::Handle is not attached to a file"));

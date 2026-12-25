@@ -29,6 +29,9 @@ enum BufferState {
         count: usize,
         buffer: std::collections::VecDeque<Value>,
     },
+    /// `head(*-N)`: every value so far; all but the last `lose` are emitted
+    /// when the source is done.
+    HeadLose { lose: usize, buffer: Vec<Value> },
     /// `produce(&f)`: the running accumulator; `None` before the first value
     /// and while the callable runs.
     Produce { acc: Option<Value> },
@@ -39,8 +42,6 @@ enum BufferState {
     Words { buffer: String },
     /// `flat`: no state.
     Flat,
-    /// `start(&block)`: no state; each value starts the block.
-    Start,
     /// `classify` / `categorize`: the groups live in
     /// [`super::supply_derive_classify`].
     Classify { categorize: bool },
@@ -51,6 +52,10 @@ enum BufferState {
     /// ([`super::supply_derive_step`]); `None` while a value runs through it.
     PerValue(Option<Box<super::supply_derive_step::StepState>>),
 }
+
+/// Marks the values a `collect` stage hands to its combinator, which computes
+/// its answer at once.
+const COLLECTED_KEY: &str = "collected";
 
 fn states() -> &'static std::sync::Mutex<HashMap<u64, BufferState>> {
     static MAP: std::sync::OnceLock<std::sync::Mutex<HashMap<u64, BufferState>>> =
@@ -77,13 +82,16 @@ pub(super) fn buffer_register(mode: &str, params: &Value) -> Option<u64> {
             count: params.as_int().unwrap_or(0).max(0) as usize,
             buffer: std::collections::VecDeque::new(),
         },
+        "head-lose" => BufferState::HeadLose {
+            lose: params.as_int().unwrap_or(0).max(0) as usize,
+            buffer: Vec::new(),
+        },
         "produce" => BufferState::Produce { acc: None },
         "elems" => BufferState::Elems(ElemsTicker::new(0, params.to_f64())),
         "words" => BufferState::Words {
             buffer: String::new(),
         },
         "flat" => BufferState::Flat,
-        "start" => BufferState::Start,
         "collect" => BufferState::Collect { buffer: Vec::new() },
         other => match super::supply_derive_step::step_state(other, params) {
             Some(state) => BufferState::PerValue(Some(Box::new(state))),
@@ -129,6 +137,10 @@ pub(super) fn buffer_finish(id: u64) -> Vec<Value> {
             }
             values
         }
+        BufferState::HeadLose { lose, mut buffer } => {
+            buffer.truncate(buffer.len().saturating_sub(lose));
+            buffer
+        }
         BufferState::Words { mut buffer } => take_complete_words_from_buffer(&mut buffer, true)
             .into_iter()
             .map(Value::str)
@@ -155,7 +167,7 @@ pub(in crate::runtime) fn visit_buffer_roots(visitor: &mut dyn crate::gc::RootVi
             match state {
                 BufferState::Batch { buffer, .. } => buffer.iter().for_each(|v| visitor.visit_value(v)),
                 BufferState::Tail { buffer, .. } => buffer.iter().for_each(|v| visitor.visit_value(v)),
-                BufferState::Collect { buffer } => buffer.iter().for_each(|v| visitor.visit_value(v)),
+                BufferState::Collect { buffer } | BufferState::HeadLose { buffer, .. } => buffer.iter().for_each(|v| visitor.visit_value(v)),
                 BufferState::Produce { acc: Some(acc) } => visitor.visit_value(acc),
                 BufferState::PerValue(Some(state)) => {
                     super::supply_derive_step::visit_step_roots(state, visitor)
@@ -328,7 +340,6 @@ enum Step {
     /// `produce`: fold with the callable (outside the lock).
     Fold(Option<Value>, Value),
     /// `start`: run the block on the value in a thread of its own.
-    Start(Value),
     /// `classify` / `categorize`: map the value to its group(s).
     Classify(bool, Value),
     /// A per-value combinator: run the state taken out of the map.
@@ -346,6 +357,64 @@ impl Interpreter {
         params: Value,
     ) -> Value {
         Self::mark_live_recipe(crate::runtime::native_methods::supply_derive::make_on_demand_derived_supply_named(source, mode, params))
+    }
+
+    /// The per-tap stage of a combinator over a source that ends on its own: a
+    /// `supply { }` block or producer, whose code runs once per tap, or a list
+    /// of values (`Supply.from-list`) when `args` hold a callback, which then
+    /// runs per tap (#24166). `None` when the combinator has no such stage, or
+    /// when nothing would tell it from one computed at once.
+    // Cost: O(a), a = the attributes and arguments.
+    pub(in crate::runtime) fn finite_source_stage(
+        &mut self,
+        source: &Value,
+        attributes: &AttrMap,
+        op: crate::runtime::methods_supply_rows::SupplyOp,
+        args: &[Value],
+    ) -> Option<Result<Value, RuntimeError>> {
+        use crate::runtime::methods_supply_rows::SupplyOp;
+        let is_code = |arg: &Value| {
+            matches!(
+                arg.view(),
+                ValueView::Sub(_) | ValueView::WeakSub(_) | ValueView::Routine { .. }
+            )
+        };
+        if attributes.contains_key("supplier_id")
+            || Self::stage_is_live_recipe(attributes)
+            || attributes.contains_key(COLLECTED_KEY)
+            || !(attributes.contains_key("on_demand_callback") || args.iter().any(is_code))
+        {
+            return None;
+        }
+        let name = op.name();
+        let params = match op {
+            SupplyOp::Min | SupplyOp::Max | SupplyOp::Minmax => {
+                match super::supply_derive_step::step_params(name, args.to_vec()) {
+                    Ok(params) if args.iter().all(is_code) => params,
+                    _ => return None,
+                }
+            }
+            SupplyOp::Produce | SupplyOp::Classify | SupplyOp::Categorize => {
+                args.first().filter(|arg| is_code(arg))?.clone()
+            }
+            SupplyOp::Tail => match args {
+                [] => Value::int(1),
+                [count] => Value::int(count.as_int()?),
+                _ => return None,
+            },
+            _ if op.collects_all() => {
+                let mut params = vec![Value::str(name.to_string())];
+                params.extend(args.iter().cloned());
+                Value::array(params)
+            }
+            _ => return None,
+        };
+        let mode = if op.collects_all() { "collect" } else { name };
+        Some(Ok(super::supply_derive::make_on_demand_derived_supply_named(
+            source.clone(),
+            mode,
+            params,
+        )))
     }
 
     /// The source of a `collect` tap `id` is done: run the combinator named
@@ -371,8 +440,15 @@ impl Interpreter {
         attrs.insert("values".to_string(), Value::array(values));
         attrs.insert("taps".to_string(), Value::array(Vec::new()));
         attrs.insert("live".to_string(), Value::FALSE);
+        attrs.insert(COLLECTED_KEY.to_string(), Value::TRUE);
         let finite = Value::make_instance(crate::sym!("Supply"), attrs);
         let result = self.call_method_with_values(finite, &name, args)?;
+        // The combinator's callable died: so does the stage.
+        if let ValueView::Instance { attributes, .. } = result.view()
+            && let Some(reason) = attributes.as_map().get("quit_reason").cloned()
+        {
+            return Err(Self::runtime_error_from_supply_reason(reason));
+        }
         let list = self.call_method_with_values(result, "list", Vec::new())?;
         Ok(Self::value_to_list(&list))
     }
@@ -429,10 +505,9 @@ impl Interpreter {
                     Step::Emit(ticker.tick().map(Value::int).into_iter().collect())
                 }
                 BufferState::Flat => Step::Emit(flat_items(&arg)),
-                BufferState::Start => Step::Start(arg),
                 BufferState::Classify { categorize } => Step::Classify(*categorize, arg),
                 BufferState::PerValue(state) => Step::PerValue(state.take(), arg),
-                BufferState::Collect { buffer } => {
+                BufferState::Collect { buffer } | BufferState::HeadLose { buffer, .. } => {
                     buffer.push(arg);
                     Step::Emit(Vec::new())
                 }
@@ -451,7 +526,7 @@ impl Interpreter {
             Step::Emit(values) => values,
             Step::PerValue(None, _) => Vec::new(),
             Step::PerValue(Some(mut state), value) => {
-                let out = self.step_emit(&mut state, value);
+                let out = self.with_catch_marker(|this| this.step_emit(&mut state, value));
                 if let Ok(mut map) = states().lock()
                     && let Some(BufferState::PerValue(slot)) = map.get_mut(&id)
                 {
@@ -465,20 +540,13 @@ impl Interpreter {
             Step::Classify(categorize, value) => {
                 return self.classify_stage_emit(id, categorize, callable, value, emitter);
             }
-            Step::Start(value) => {
-                // The Supply of the block's result goes out on the stage's
-                // own supplier, as the eager `start` stage does.
-                if let ValueView::Instance { attributes, .. } = emitter.view()
-                    && let Some(sid) = attributes.as_map().get(crate::sym!("supplier_id")).and_then(Value::as_int)
-                {
-                    self.run_start_call_in_thread(callable.clone(), value, sid as u64);
-                }
-                Vec::new()
-            }
             Step::Fold(acc, arg) => {
                 let next = match acc {
                     Some(acc) => {
-                        match self.call_supply_callback(callable.clone(), vec![acc, arg]) {
+                        let next = self.with_catch_marker(|this| {
+                            this.call_supply_callback(callable.clone(), vec![acc, arg])
+                        });
+                        match next {
                             Ok(next) => next,
                             // A dying callable quits the stage, as `map`'s
                             // does (#18473).

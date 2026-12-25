@@ -311,7 +311,8 @@ pub(crate) fn hash(target: &Value, _args: &[Value]) -> Option<Result<Value, Runt
 // Cost: O(1).
 pub(crate) fn default(target: &Value, _args: &[Value]) -> Option<Result<Value, RuntimeError>> {
     match target.view() {
-        ValueView::Hash(h) => Some(Ok(h
+        // `Map` has no `default`.
+        ValueView::Hash(h) if h.declared_type.as_deref() != Some("Map") => Some(Ok(h
             .default
             .as_deref()
             .cloned()

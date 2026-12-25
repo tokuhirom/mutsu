@@ -7,7 +7,7 @@
 use crate::ast::{Expr, Stmt};
 use crate::ast_visit::{NameKind, Visit, walk_expr, walk_stmt};
 use crate::token_kind::TokenKind;
-use crate::value::SubData;
+use crate::value::{SubData, Value, ValueView};
 
 /// Whether `data`, the callback of a `.map` over an Array, binds a sigilless
 /// parameter or a capture (`-> \x`, `-> |c`) whose container its body may
@@ -22,6 +22,61 @@ pub(crate) fn callback_needs_element_cells(data: &SubData) -> bool {
             && (pd.sigilless || writable && !pd.name.starts_with(['@', '%', '&']))
             && uses_container(&data.body, &pd.name, pd.sigilless)
     })
+}
+
+/// Whether `func`, the callback of a `.map` or `.grep` over the Array
+/// `source`, may write elements that have a declared type. It is handed their
+/// containers, which check and convert what is stored; the values an untyped
+/// array's callback leaves in `$_` are put back as they are.
+// Cost: O(p), p = parameters; O(n) more for a callback without compiled code,
+// n = AST nodes of the body.
+pub(crate) fn callback_writes_typed_elements(source: &Value, func: &Value) -> bool {
+    let typed = match source.view() {
+        ValueView::Array(data, _) => data
+            .value_type
+            .as_deref()
+            .is_some_and(|ty| !matches!(ty, "" | "Any" | "Mu")),
+        _ => false,
+    };
+    if !typed {
+        return false;
+    }
+    let ValueView::Sub(data) = func.view() else {
+        return false;
+    };
+    match &data.compiled_code {
+        Some(code) if code.writes_topic => return true,
+        Some(_) => {}
+        None if crate::compiler::body_scans::writes_topic(&data.body) => return true,
+        None => {}
+    }
+    data.param_defs
+        .iter()
+        .any(|pd| !pd.named && pd.traits.iter().any(|t| t == "rw" || t == "raw"))
+}
+
+/// Whether none of `args` is a container or `Iterable`: with either among
+/// them, every element of a `*@x` gets a container of its own. A call site
+/// marked bare still asks, since the value of a constant, a topic or a
+/// routine's result is known only here.
+// Cost: O(a), a = arguments.
+pub(crate) fn all_bare_scalars(args: &[Value]) -> bool {
+    !args.iter().any(|arg| {
+        arg.is_container_ref()
+            || arg.is_varref()
+            || crate::vm::vm_item_arg_container::is_iterable_item(arg)
+    })
+}
+
+/// What a callback is told of `chunk`, the elements one call of it gets:
+/// those of an `immutable` source (a `List`, not an Array) have no container,
+/// so a `*@x` holds the bare values unless one of them is flattened into it.
+// Cost: O(c), c = elements of the chunk.
+pub(crate) fn bare_chunk(immutable: bool, chunk: &[Value]) -> crate::opcode::BareArgs {
+    crate::opcode::BareArgs {
+        positional: immutable && all_bare_scalars(chunk),
+        named: false,
+    }
 }
 
 /// Whether `body` uses the parameter `name` for anything but its value; a
@@ -189,4 +244,22 @@ impl<'ast> Visit<'ast> for ContainerUse<'_> {
             && matches!(kind, NameKind::AssignTarget | NameKind::Term)
             && name.trim_start_matches('\\') == self.name;
     }
+}
+
+/// The result of one call of `callable` as a loop keeps it that reads its
+/// results after the last call: the value, where every call answers the one
+/// container it stored into ([`CompiledCode::answers_stored_capture`]).
+///
+/// [`CompiledCode::answers_stored_capture`]: crate::opcode::CompiledCode::answers_stored_capture
+// Cost: O(1) unless the call answered a container; O(k) then, k = the body's
+// opcodes.
+pub(crate) fn kept_result(callable: &Value, result: Value) -> Value {
+    if result.is_container_ref()
+        && let ValueView::Sub(data) = callable.view()
+        && let Some(cc) = data.compiled_code.as_ref()
+        && cc.answers_stored_capture()
+    {
+        return result.deref_container();
+    }
+    result
 }

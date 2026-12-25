@@ -50,6 +50,9 @@ pub(crate) struct SpecBody {
     pub(super) has_calls: bool,
     /// An op looks a routine or type name up (`ops_ask_names`).
     pub(super) asks_names: bool,
+    /// An op reads a variable of the declaring package (`SOp::HashVar`), so
+    /// a sub's run needs its routine frame.
+    pub(super) reads_package: bool,
     /// What the method's return spec asks of the result.
     pub(super) ret: SpecReturn,
     /// The result kinds (`observed_kind`) the return spec's check passed
@@ -310,6 +313,11 @@ pub(super) enum SOp {
     Jump(u16),
     /// `$x++` (`true`) or `$x--` as a statement on the body's `my` `k`.
     LocalStep(u8, bool),
+    /// `my ($a, $b) = LIST`: the list on top of the stack, into the first `n`
+    /// locals of `to`.
+    Destructure { n: u8, to: [u8; 4] },
+    /// `%h.item` or `@a.item` of the container on top of the stack.
+    ItemOf,
     /// `[$a, $b]`: an Array of the top `n` values.
     RealArray(u8),
     /// `($a, $b)`: a List of the top `n` values.
@@ -372,6 +380,9 @@ pub(super) enum SOp {
     /// The bare word of this constant, as the site's type-object memo
     /// answers it here; a failure on a miss.
     BareWord(u32),
+    /// Push the `%` variable of the name constant, one of the package block
+    /// that declares the running sub (`spec_hash_var`).
+    HashVar(u32),
     /// `.defined` of the top value, for a value whose answer is fixed by its
     /// kind (a code object, a plain value, `Nil`, a core type object).
     Defined,
@@ -380,7 +391,9 @@ pub(super) enum SOp {
     CallValue { at: u16, arity: u8 },
     /// `CallFunc` at body op `at` with `arity` positional arguments: the
     /// routine the name's light-call cache holds (an effect).
-    CallSub { at: u16, arity: u8 },
+    /// `marked`: the op starts at the `WrapVarRef` before the call, as
+    /// `ValueArg` would, and the callee has to bind the value.
+    CallSub { at: u16, arity: u8, marked: bool },
     /// The same under a `use`, for the `LexImportCall` at body op `at` and the
     /// `CallFunc` after it (`vm_spec_sub_import`).
     CallImport { at: u16, arity: u8 },
@@ -540,6 +553,8 @@ pub(super) enum SOp {
     /// `@x = |e` (`MakeListSlip`, `CheckReadOnly`, `SetLocal`) on the run's own
     /// `@` `k`: a plain Array's elements, refilled in place.
     SlipRefill(u8),
+    /// `a ~ b` of plain strings and numbers, or a `.WHICH`.
+    Concat,
     /// `e>>.name` for a pure method of plain scalars, by its name constant
     /// (`vm_spec_hyper`).
     HyperScalar(u32),

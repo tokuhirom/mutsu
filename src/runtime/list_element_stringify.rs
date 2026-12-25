@@ -108,7 +108,7 @@ impl crate::Interpreter {
             // reify guard (`reify_or_consume_seq_target`), which hands the
             // reified value back here.
             ValueView::Seq(..) | ValueView::HyperSeq(..) | ValueView::RaceSeq(..) => value
-                .as_list_items_with_hyper()
+                .as_list_items()
                 .is_some_and(|items| {
                     items
                         .iter()
@@ -218,9 +218,10 @@ impl crate::Interpreter {
     /// on the element, which iterates it; here the resolver reifies it first.
     // Cost: O(1), a tag probe and a source-state read.
     fn is_unrun_nested_seq(item: &Value) -> bool {
-        item.is_seq_value()
+        item.holds_seq_body()
             && matches!(item.view(), ValueView::Seq(body)
-                if body.is_map_grep_source() || body.is_gather_source())
+                | ValueView::HyperSeq(body)
+                | ValueView::RaceSeq(body) if body.is_map_grep_source() || body.is_gather_source())
     }
 
     /// Replace every `Instance` element with the string its class's `Str`
@@ -292,7 +293,7 @@ impl crate::Interpreter {
             ValueView::Slip(items) => Ok(Value::slip(self.resolve_elements(items.iter(), above)?)),
             ValueView::Seq(..) | ValueView::HyperSeq(..) | ValueView::RaceSeq(..) => {
                 let items: Vec<Value> = value
-                    .as_list_items_with_hyper()
+                    .as_list_items()
                     .map(<[Value]>::to_vec)
                     .unwrap_or_default();
                 Ok(Value::seq(self.resolve_elements(items.iter(), above)?))

@@ -137,8 +137,14 @@ impl Compiler {
         body: &[Stmt],
         supplied: ArgSupply,
     ) -> bool {
+        // The block around a `while COND -> $v {}`: what the condition reads is
+        // a parameter of the block around the loop.
+        if supplied == ArgSupply::None && crate::ast::is_loop_param_scope(body) {
+            return false;
+        }
         self.emit_inlined_body_placeholder_bind_value(body, supplied);
-        self.emit_inlined_body_placeholder_arity_die(body, supplied)
+        self.emit_placeholder_redeclaration_die(body)
+            || self.emit_inlined_body_placeholder_arity_die(body, supplied)
     }
 
     /// The bind half of [`Compiler::emit_inlined_body_placeholder_binds`].
@@ -173,6 +179,17 @@ impl Compiler {
         let supplied_n = Self::inlined_supplied_count(&phs, supplied);
         if phs.len() > supplied_n {
             self.emit_too_few_positionals_die(phs.len(), supplied_n);
+            return true;
+        }
+        // No construct passes a named argument.
+        let named = crate::ast::collect_placeholders_shallow(body)
+            .into_iter()
+            .find_map(|name| {
+                let name = name.trim_start_matches(['@', '%', '&']);
+                name.strip_prefix(':').map(str::to_string)
+            });
+        if let Some(named) = named {
+            self.emit_die_text(format!("Required named parameter '{named}' not passed"));
             return true;
         }
         false
@@ -244,6 +261,12 @@ impl Compiler {
             if expected == 1 { "" } else { "s" },
             got
         );
+        self.emit_die_text(msg);
+    }
+
+    /// Emit the death with the message `msg`.
+    // Cost: O(|msg|).
+    fn emit_die_text(&mut self, msg: String) {
         let idx = self.code.add_constant(Value::str(msg));
         self.code.emit(OpCode::LoadConst(idx));
         self.code.emit(OpCode::Die {

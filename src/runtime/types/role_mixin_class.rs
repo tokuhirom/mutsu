@@ -133,6 +133,7 @@ impl Interpreter {
             method_name_chunks: &[],
             method_decls: &[],
             declared_static_names: &[],
+            body_names: &Default::default(),
             nested_decl_names: &[],
             parent_pre_args: if has_args { &parent_pre_args } else { &[] },
             compiled_fns: &crate::opcode::CompiledFns::default(),
@@ -389,7 +390,8 @@ impl Interpreter {
                 }
                 ([value], false) => match self.types.role_single_public_attribute(name) {
                     Some(attr) => {
-                        initializers.push((attr, value.clone()));
+                        let value = self.role_supplied_attr_value(name, &attr, None, value)?;
+                        initializers.push((attr.name, value));
                         role_keys.push(name.clone());
                         role_args.push(None);
                     }
@@ -831,13 +833,13 @@ impl crate::runtime::type_state::TypeState {
                 .any(|c| BASES.contains(&c.as_str()))
     }
 
-    /// The name of `role`'s one public attribute, which `$obj does R(value)`
+    /// `role`'s one public attribute, which `$obj does R(value)`
     /// initializes; `None` when it has none or several.
     // Cost: O(a), a = the role's attributes.
-    fn role_single_public_attribute(&self, role: &str) -> Option<String> {
+    fn role_single_public_attribute(&self, role: &str) -> Option<ClassAttributeDef> {
         let registry = self.registry();
         let mut public = registry.roles.get(role)?.attributes.iter().filter(|a| a.is_public);
         let attr = public.next()?;
-        public.next().is_none().then(|| attr.name.clone())
+        public.next().is_none().then(|| attr.clone())
     }
 }

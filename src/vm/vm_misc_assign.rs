@@ -679,10 +679,7 @@ impl Interpreter {
             }
             assigned
         } else {
-            Self::itemize_scalar_store(
-                &name,
-                crate::vm::vm_var_assign_typed::normalize_scalar_assignment_value(raw_val),
-            )
+            Self::itemize_scalar_store(&name, raw_val)
         };
         val = self.apply_attr_container_element_type(&name, val, false)?;
         if val.is_nil()
@@ -1120,8 +1117,7 @@ impl Interpreter {
     pub(super) fn exec_wrap_var_ref_op_fetching(
         &mut self,
         code: &CompiledCode,
-        name_idx: u32,
-        slot: u32,
+        (name_idx, slot, upvalue): (u32, u32, u32),
         named_arg: bool,
         captures_topic: bool,
         scalar_bind_source: bool,
@@ -1136,8 +1132,7 @@ impl Interpreter {
         }
         self.exec_wrap_var_ref_op(
             code,
-            name_idx,
-            slot,
+            (name_idx, slot, upvalue),
             named_arg,
             captures_topic,
             scalar_bind_source,
@@ -1148,8 +1143,7 @@ impl Interpreter {
     pub(super) fn exec_wrap_var_ref_op(
         &mut self,
         code: &CompiledCode,
-        name_idx: u32,
-        slot: u32,
+        (name_idx, slot, upvalue): (u32, u32, u32),
         named_arg: bool,
         captures_topic: bool,
         scalar_bind_source: bool,
@@ -1263,6 +1257,27 @@ impl Interpreter {
             && let Some(cell) = self.outer_store_lexical_cell(code, sym)
         {
             value = cell;
+        } else if slot == u32::MAX
+            && code.writable_free_scalars.contains(&sym)
+            // The variable the running code closes over, not a parameter of
+            // its name in a calling routine (#24036).
+            && let Some(cell) = self
+                .upvalues
+                .get(upvalue as usize)
+                .and_then(Option::as_ref)
+                .filter(|cell| cell.is_container_ref())
+                .or_else(|| self.lexsub_frame_cell_of(code, sym))
+            // What takes the argument finds that variable by name otherwise,
+            // and a built-in wants the plain value.
+            && !self
+                .env()
+                .get_sym(sym)
+                .is_some_and(|bound| bound.same_binding(cell))
+        {
+            value = Self::bound_container(cell.clone());
+            if matches!(value.view(), ValueView::ContainerRef(c) if c.descriptor_name().is_none()) {
+                crate::value::name_container_cell(&value, sym.as_str());
+            }
         } else if (code.container_ref_capture_syms.contains(&sym)
             // The implicit topic of a `for @a` loop is the element's own cell
             // (ADR-0045); `$x := $_` must bind that cell, not its value (#14758).
@@ -1330,7 +1345,9 @@ impl Interpreter {
                 self.stack.pop();
                 self.stack.push(cell);
             }
-            None => self.exec_wrap_var_ref_op(code, name_idx, u32::MAX, false, false, false),
+            None => {
+                self.exec_wrap_var_ref_op(code, (name_idx, u32::MAX, u32::MAX), false, false, false)
+            }
         }
     }
 
@@ -1449,6 +1466,19 @@ impl Interpreter {
             self.stack.push(cell);
             return;
         }
+        // The topic or a sigilless name bound to such a variable holds that
+        // Scalar (`my &c = { $_ }; c($v) = 7` with an Array in `$v`).
+        if crate::vm::vm_run_loop::topic_holds_scalar(&inner)
+            && let Some(bound) = self.env().get_sym(name)
+            && bound.is_container_ref()
+        {
+            let bound = Self::bound_container(bound.clone());
+            if source_name != "_" {
+                self.type_captured_cell(code, slot_hint, &source_name, &bound);
+            }
+            self.stack.push(bound);
+            return;
+        }
         if matches!(inner.view(), ValueView::Hash(..))
             || matches!(inner.view(), ValueView::Array(_, kind) if kind.is_real_array())
         {
@@ -1463,13 +1493,7 @@ impl Interpreter {
         if has_slot || captured.is_container_ref() {
             // From here on writes reach the cell, not the name, so the cell
             // carries the variable's declared type (`my $x := do { my Int $q }`).
-            if let ValueView::ContainerRef(cell) = captured.view()
-                && crate::value::lookup_container_constraint(&cell).is_none()
-                && !source_name.starts_with(['@', '%', '&'])
-            {
-                let ty = self.bind_source_scalar_type(code, slot_hint, &source_name);
-                self.seed_container_cell_constraint(&cell, &source_name, ty);
-            }
+            self.type_captured_cell(code, slot_hint, &source_name, &captured);
             self.stack.push(captured);
             return;
         }
@@ -1496,6 +1520,25 @@ impl Interpreter {
         let cell = current.into_descalarized().into_container_ref();
         self.set_env_with_main_alias_sym(&source_name, Some(name), cell.clone());
         self.stack.push(cell);
+    }
+
+    /// Put the declared type and default of the scalar `name` on its container
+    /// `cell`, when the cell has no type yet.
+    // Cost: O(1) expected, the lookups of the variable's type and default.
+    fn type_captured_cell(
+        &mut self,
+        code: &CompiledCode,
+        slot_hint: Option<u32>,
+        name: &str,
+        cell: &Value,
+    ) {
+        if let ValueView::ContainerRef(cell) = cell.view()
+            && crate::value::lookup_container_constraint(&cell).is_none()
+            && !name.starts_with(['@', '%', '&'])
+        {
+            let ty = self.bind_source_scalar_type(code, slot_hint, name);
+            self.seed_container_cell_constraint(&cell, name, ty);
+        }
     }
 
     /// Whether the storage name `name` is a plain `$` variable's: the `$` is

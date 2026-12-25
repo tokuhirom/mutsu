@@ -414,7 +414,11 @@ fn pod_block<'a>(input: &'a str, margin: &str) -> PResult<'a, &'a str> {
             // Skip a continuation line
             rest = &rest[line.len()..];
         }
-        Ok((rest, ""))
+        // Said before the empty `=table` in front of the row is judged.
+        match super::pod_delimited::outside_table_error(rest.trim_start_matches([' ', '\t'])) {
+            Some(error) => Err(error),
+            None => Ok((rest, "")),
+        }
     }
 }
 

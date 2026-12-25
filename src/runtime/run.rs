@@ -699,6 +699,7 @@ impl Interpreter {
         // Gated on the PROSE-FREE view of the source: a module named only in a
         // comment or a Pod block must not switch a prelude on (GH #7611).
         let code = crate::runtime::source_code_text::CodeText::from_source(&preprocessed);
+        self.declare_unit_data(&preprocessed, &mut stmts);
         crate::runtime::run_prelude::inject_unit_preludes(&code, &mut stmts);
         // Every pass below asks whether a type is lexical (#23539).
         crate::compiler::make_core_named_types_lexical(&mut stmts);
@@ -742,6 +743,9 @@ impl Interpreter {
         // work ...") is a CHECK-time error too (#18874), judged on the
         // statements as written, whose spans index `input`.
         let static_refuted = self.static_refutations(&stmts, input);
+        // So are the packages it leaves undefined.
+        let unresolved_packages =
+            crate::runtime::unresolved_packages::check_unresolved_packages(&stmts);
         // Also judged as written: the steps below take the phasers out of the
         // scope they stand in (`END $*t; my $*t`).
         let dynamics_in_order =
@@ -750,7 +754,9 @@ impl Interpreter {
         let undeclared_types = self
             .check_mainline_undeclared_types(&stmts)
             .and(unknown_traits)
-            .and(crate::runtime::undeclared_attributes::check_undeclared_attributes(&stmts));
+            .and(crate::runtime::undeclared_attributes::check_undeclared_attributes(&stmts))
+            .and(crate::runtime::objectless_self::check_objectless_self(&stmts))
+            .and(crate::runtime::static_default_check::check_static_defaults(&stmts));
         // `my $x will leave { ... }` expands to a scopeless `SyntheticBlock`
         // holding the declaration and its exit phasers. Those phasers belong to
         // the unit's scope, so lift them out where `split_block_phasers` sees
@@ -846,7 +852,10 @@ impl Interpreter {
         // to the head, ahead of the lexicals they use. Its verdict is
         // reported with the other CHECK-time ones below.
         let forward_vars = Self::check_scope_variables(&body_main, false)
-            .and_then(|()| self.check_routine_forward_vars(&body_main));
+            .and_then(|()| self.check_routine_forward_vars(&body_main))
+            .map_err(|err| {
+                super::system_eval_vars::place_undeclared_variable(err, Some(&preprocessed))
+            });
         let prologue_len = crate::runtime::phasers::reorder_phasers(&mut body_main);
         // The plain declarations an ENTER may assign go ahead of it, but stay
         // behind the types of the prologue, which may type them.
@@ -882,6 +891,7 @@ impl Interpreter {
                     return Err(early.error());
                 }
                 static_refuted?;
+                unresolved_packages?;
                 forward_vars?;
                 Ok(guards)
             });
@@ -1480,6 +1490,8 @@ impl Interpreter {
             compiler.enter_role_body();
         }
         if let Some(origin) = origin {
+            // As in `compile_gather_body_cached`.
+            compiler.in_closure_body = true;
             compiler.seed_outer_code_var_names(origin.outer_code_var_names.iter().cloned());
             compiler.seed_enclosing_terms_from(origin);
             compiler.seed_lexical_import_chain_from(origin);
@@ -1896,6 +1908,25 @@ fn stmt_tail_is_fresh_rvalue(stmt: &Stmt) -> bool {
         // A bare block's value is its own last statement's value.
         Stmt::Block(body) | crate::ast::sequence!(body) => {
             tail_stmt_sinks_fresh_rvalue(body)
+        }
+        Stmt::Given { body, .. } => tail_stmt_sinks_fresh_rvalue(body),
+        // The value is that of the branch that ran, whichever it was.
+        Stmt::If {
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            let branches = [then_branch, else_branch];
+            branches
+                .iter()
+                .any(|branch| tail_stmt_sinks_fresh_rvalue(branch))
+                && branches.iter().all(|branch| {
+                    crate::ast::last_value_stmt(branch, crate::ast::TailSkip::MarkersAndPhasers)
+                        .is_none_or(|tail| {
+                            stmt_tail_is_fresh_rvalue(tail)
+                                || matches!(tail, Stmt::Expr(crate::ast::Expr::Literal(_)))
+                        })
+                })
         }
         _ => false,
     }

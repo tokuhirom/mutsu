@@ -684,7 +684,7 @@ impl Interpreter {
             })
             .collect();
         let mut ordered = rows.clone();
-        self.sort_candidates_by_specificity(&mut ordered);
+        self.sort_deferral_chain(&mut ordered);
         // An `is rw` candidate the argument types rule out stays in the
         // deferral chain, which is the same for every call, but not in the
         // stage: there it would make each call bind the candidates again.

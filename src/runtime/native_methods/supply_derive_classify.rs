@@ -68,7 +68,8 @@ impl Interpreter {
         value: Value,
         emitter: &Value,
     ) -> Result<bool, RuntimeError> {
-        let mapped = match self.apply_classify_mapper(mapper, &value) {
+        let mapped = self.with_catch_marker(|this| this.apply_classify_mapper(mapper, &value));
+        let mapped = match mapped {
             Ok(mapped) => mapped,
             Err(err) => {
                 let reason = crate::runtime::methods_supply_dispatch::supply_stage_quit_reason(err)?;

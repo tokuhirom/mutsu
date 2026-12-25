@@ -506,6 +506,17 @@ fn my_decl_hoisting<'a>(
         if is_code && !n.is_empty() && !n.contains(':') {
             super::super::simple::register_user_sub(&n);
         }
+        if is_code
+            && let Some((category, symbol)) = n.split_once(":<")
+            && let Some(opname) = symbol.strip_suffix('>')
+        {
+            crate::parser::stmt::sub::refuse_special_form(category, opname).map_err(
+                |mut err| {
+                    err.remaining_len.get_or_insert(r.len());
+                    err
+                },
+            )?;
+        }
         (r, format!("{}{}", prefix, n))
     } else {
         return Err(illegal_my_var_error(
@@ -633,7 +644,7 @@ fn my_decl_hoisting<'a>(
     }
 
     // Delegate to assignment/binding handler
-    my_decl_assign_or_default(rest, state)
+    my_decl_assign_or_default(rest, declaration_name_input, state)
 }
 
 /// The element type and the key type that `is array[int]` on an `@` variable or
@@ -753,22 +764,8 @@ fn parse_variable_traits<'a>(
                 continue;
             }
             let (r2, _) = ws(r2)?;
-            let is_buf_trait = matches!(
-                trait_name.as_str(),
-                "Buf"
-                    | "Blob"
-                    | "buf"
-                    | "blob"
-                    | "buf8"
-                    | "buf16"
-                    | "buf32"
-                    | "buf64"
-                    | "blob8"
-                    | "blob16"
-                    | "blob32"
-                    | "blob64"
-                    | "utf8"
-            );
+            let is_buf_trait = matches!(trait_name.as_str(), "Buf" | "Blob")
+                || super::helpers::is_lowercase_buffer_type(&trait_name);
             let is_list_trait = is_array && trait_name == "List";
             let is_uppercase_start = trait_name
                 .chars()
@@ -886,7 +883,12 @@ fn parse_variable_traits<'a>(
             } else if let Some(r3) = r2.strip_prefix('(') {
                 let (r3, _) = ws(r3)?;
                 // The argument is a whole list: `is env(:sep<:>, :kvsep<=>)`.
+                let argument = r3;
                 let (r3, trait_arg) = crate::parser::stmt::assign::parse_comma_or_expr(r3)?;
+                let trait_arg = match trait_name.as_str() {
+                    "default" => super::default_trait::value_at_parse(argument, trait_arg)?,
+                    _ => trait_arg,
+                };
                 let (r3, _) = ws(r3)?;
                 let (r3, _) = parse_char(r3, ')')?;
                 let (r3, _) = ws(r3)?;
@@ -1034,7 +1036,12 @@ fn parse_variable_traits<'a>(
             if let Some(r3) = r2.strip_prefix('(') {
                 let (r3, _) = ws(r3)?;
                 // The argument is a whole list: `is env(:sep<:>, :kvsep<=>)`.
+                let argument = r3;
                 let (r3, trait_arg) = crate::parser::stmt::assign::parse_comma_or_expr(r3)?;
+                let trait_arg = match trait_name.as_str() {
+                    "default" => super::default_trait::value_at_parse(argument, trait_arg)?,
+                    _ => trait_arg,
+                };
                 let (r3, _) = ws(r3)?;
                 let (r3, _) = parse_char(r3, ')')?;
                 let (r3, _) = ws(r3)?;

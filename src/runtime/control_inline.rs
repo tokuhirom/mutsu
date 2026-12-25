@@ -281,7 +281,7 @@ impl Interpreter {
         // Present the signal to the handler as its topic in `$_` (a `CX::Warn`
         // for a warning, the exception itself for a user control exception),
         // mirroring the unwinding path in `exec_try_catch_op_inner`.
-        let topic = Self::control_signal_topic_value(signal);
+        let topic = self.control_signal_topic(signal);
         let saved_topic = self.env().get("_").cloned();
         // The handler's body belongs to the frame that registered it, so it
         // runs on that activation's env, as an inline `CATCH` handler does

@@ -111,11 +111,17 @@ pub(in crate::runtime) fn coerce_value(target: &str, value: Value) -> Value {
             _ => value,
         },
         "Str" => Value::str(crate::runtime::utils::coerce_to_str(&value)),
-        "Array" => crate::runtime::utils::coerce_to_array(value),
+        // The value's own `.Array` answers, so an itemized list spreads as a
+        // bare one does (`my $x = (1, 2); f($x)` for `Array() $a`).
+        "Array" => crate::runtime::utils::coerce_to_array(
+            value.descalarize().clone().deitemize_element(),
+        ),
         // `List(...)` makes a List, not an Array (`--> List(Seq)`, `List()
         // $x`): the same elements, in a fresh immutable list.
         "List" => {
-            let array = crate::runtime::utils::coerce_to_array(value);
+            let array = crate::runtime::utils::coerce_to_array(
+                value.descalarize().clone().deitemize_element(),
+            );
             let as_list = match array.view() {
                 ValueView::Array(items, crate::value::ArrayKind::Array) => {
                     Some(Value::array(items.iter().cloned().collect()))
@@ -362,6 +368,8 @@ impl Interpreter {
         {
             return Err(err);
         }
+        // `List() $x` given a `.map` that has not run yet reads its elements.
+        self.reify_map_grep_seq(&value)?;
         let result = coerce_value(target, value.clone());
         // If the coercion returned a Failure, propagate it directly
         if is_failure_value(&result) {

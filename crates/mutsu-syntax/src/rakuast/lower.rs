@@ -118,6 +118,10 @@ pub(super) fn lower_statement_sequence(
     let mut stmts = Vec::with_capacity(node.fields.len());
     for f in &node.fields {
         let child = child_node(&f.value)?;
+        // An empty statement runs nothing and is no sequence's value.
+        if child.class == RakuAstClass::StatementEmpty {
+            continue;
+        }
         if let Some(trace) = super::origin::trace_of(child)? {
             stmts.push(trace);
         }
@@ -232,9 +236,6 @@ pub(super) fn lower_stmt(names: &NameScope, node: &RakuAstNode) -> Result<Stmt, 
             // now, even when it reads placeholders or `@_` / `%_` (`{ say $^a }`
             // is then called with no arguments and dies "Too few positionals").
             let expression = named_child(node, "expression")?;
-            if let Some(take_tail) = lower_take_logical_tail(names, expression)? {
-                return Ok(take_tail);
-            }
             if let Some(signature_bind) = lower_signature_bind(names, expression)? {
                 return Ok(signature_bind);
             }
@@ -330,33 +331,6 @@ fn lower_modified(
         loop_,
         body: crate::ast::SrcSpan::NONE,
     })
-}
-
-fn lower_take_logical_tail(
-    names: &NameScope,
-    node: &RakuAstNode,
-) -> Result<Option<Stmt>, ParseFailure> {
-    if node.class != RakuAstClass::ApplyInfix {
-        return Ok(None);
-    }
-    let left_node = named_child(node, "left")?;
-    if left_node.class != RakuAstClass::CallNameWithoutParentheses
-        || !call_name_str(left_node).is_ok_and(|name| name == "take")
-    {
-        return Ok(None);
-    }
-    let left = lower_expr(names, left_node)?;
-    let Expr::Call { name, args, .. } = left else {
-        return Ok(None);
-    };
-    if name.resolve() != "take" || args.len() != 1 {
-        return Ok(None);
-    }
-    Ok(Some(crate::ast::expand_take_logical_tail(
-        args.into_iter().next().expect("one argument"),
-        infix_token(named_child(node, "infix")?)?,
-        lower_expr(names, named_child(node, "right")?)?,
-    )))
 }
 
 /// Lower a signature-literal `:=` through the parser's shared expansion.
@@ -2850,16 +2824,19 @@ pub(super) fn with_block_scope<T>(
 fn lower_method_literal(names: &NameScope, node: &RakuAstNode) -> Result<Expr, ParseFailure> {
     let _method_scope = super::underscore_bindings::MethodScope::enter(true);
     let (_, mut param_defs) = signature_positional_params(names, node)?;
-    // A leading `invocant` parameter is the declared invocant, which the parser
-    // folds into the receiver (`parser::anon_method_expr_declared`).
-    let declared = if param_defs.first().is_some_and(|p| p.is_invocant) {
+    // A leading `invocant` parameter that names itself is the receiver as it
+    // is; a nameless one gives its type and default to the synthetic receiver.
+    let named = param_defs
+        .first()
+        .is_some_and(crate::parser::names_receiver);
+    let declared = if !named && param_defs.first().is_some_and(|p| p.is_invocant) {
         let first = param_defs.remove(0);
-        let alias = (!first.implicit_invocant).then(|| (first.name.clone(), first.sigilless));
-        Some((first.type_constraint, alias, first.default))
+        Some((first.type_constraint, first.default))
     } else {
         None
     };
-    if param_defs.iter().any(|p| p.is_invocant) {
+    let mut rest = param_defs.iter().skip(usize::from(named));
+    if rest.any(|p| p.is_invocant) {
         return Err(unsupported(node));
     }
     let mut flags = super::routine_traits::IsTraits::default();
@@ -2885,9 +2862,8 @@ fn lower_method_literal(names: &NameScope, node: &RakuAstNode) -> Result<Expr, P
     crate::ast::does_target::mark_does_targets("", &mut param_defs, &body);
     crate::ast::slurpy_elems::mark_exposed_slurpies(&mut param_defs, &body);
     let mut literal = match declared {
-        Some((type_constraint, alias, default)) => crate::parser::anon_method_expr_declared(
+        Some((type_constraint, default)) => crate::parser::anon_method_expr_declared(
             type_constraint,
-            alias,
             default,
             param_defs,
             return_type,

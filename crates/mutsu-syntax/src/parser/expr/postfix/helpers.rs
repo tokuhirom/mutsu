@@ -71,6 +71,31 @@ pub fn extract_range_negative_end(expr: &Expr) -> Option<String> {
     None
 }
 
+/// The refusal of Perl 5's `->` right after a term, which `rest` starts with.
+// Cost: O(1).
+pub fn arrow_postfix_error(rest: &str) -> PError {
+    let after = &rest["->".len()..];
+    let (old, replacement) = match after.as_bytes().first() {
+        Some(b'[') => ("->[] as postfix dereferencer", ".[] to deref"),
+        Some(b'{') => (
+            "->{} as postfix dereferencer",
+            ".{} to deref, or whitespace to delimit a pointy block",
+        ),
+        Some(b'(') => (
+            "->() as postfix dereferencer",
+            ".() to deref, or whitespace to delimit a pointy block",
+        ),
+        _ => {
+            return PError::obsolete_at(
+                "-> as postfix",
+                "either . to call a method, or whitespace to delimit a pointy block",
+                after,
+            );
+        }
+    };
+    PError::obsolete_at(old, replacement, &after[1..])
+}
+
 /// Build a fatal X::Obsolete parse error for negative subscripts.
 pub fn make_negative_subscript_error(neg_val: &str) -> PError {
     PError::obsolete(

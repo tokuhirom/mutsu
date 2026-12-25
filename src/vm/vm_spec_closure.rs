@@ -74,10 +74,19 @@ impl Interpreter {
             return ClosureSpec::Declined;
         }
         let own = data.compiled_code.as_ref();
-        let twin = own.and_then(|own| own.topic_param_code.get()?.as_ref());
+        let twins = own
+            .into_iter()
+            .flat_map(|own| {
+                [
+                    &own.topic_param_code,
+                    &own.topic_call_code,
+                    &own.topic_element_code,
+                ]
+            })
+            .filter_map(|twin| twin.get()?.as_ref());
         let Some(cc) = own
             .into_iter()
-            .chain(twin)
+            .chain(twins)
             .find(|code| std::ptr::eq(code.as_ref(), cc))
         else {
             return ClosureSpec::Declined;

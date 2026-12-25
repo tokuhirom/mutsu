@@ -404,6 +404,10 @@ impl Interpreter {
         if is_list_of_containers(&result) {
             return self.assign_to_expression_value(result, value);
         }
+        // Assigning to a Failure uses it: `f() = 7` throws what `f` failed with.
+        if let Some(thrown) = self.element_failure_error(&result) {
+            return Err(thrown);
+        }
         // Rakudo renders the refused value with `.gist`, so a `Pair` reads
         // `a => hash` rather than its tab-joined string coercion (`a\thash`),
         // and a `List` reads `(1 2)`. `Nil` has its own wording, which
@@ -634,16 +638,6 @@ impl Interpreter {
         value: Value,
         target_var_hint: Option<String>,
     ) -> Result<Value, RuntimeError> {
-        // Perl-style slurp idiom used in roast/t/fudge.t:
-        //   local(@ARGV, $/) = $path; <>
-        // Preserve support when `local(...) = ...` is lowered as named-sub lvalue assignment.
-        if name == "local" {
-            self.env
-                .insert("ARGV".to_string(), Value::array(vec![value.clone()]));
-            self.env.insert("/".to_string(), Value::NIL);
-            return Ok(value);
-        }
-
         // undefine($var) = value: undefine the variable, then assign value to it.
         // `undefine` is rw — it returns the container after clearing it.
         if name == "undefine" && call_args.len() == 1 {
@@ -772,6 +766,26 @@ impl Interpreter {
             );
         }
 
+        match self.run_assigned_named_sub(name, call_args)? {
+            Ok(call) => self.store_into_assigned_call(call, value),
+            Err(call_args) => match self.env.get(&format!("&{}", name)).cloned() {
+                Some(callable) => {
+                    self.assign_callable_lvalue_with_values(callable, call_args, value)
+                }
+                None => Err(RuntimeError::new(format!("Unknown call: {}", name))),
+            },
+        }
+    }
+
+    /// Run the call on the left of `name(call_args) = value`. The arguments
+    /// come back when `name` is no routine of the program or the setting, or
+    /// is a `&name` variable.
+    // Cost: O(r) plus the call, r = resolving `name`.
+    pub(crate) fn run_assigned_named_sub(
+        &mut self,
+        name: &str,
+        call_args: Vec<Value>,
+    ) -> Result<Result<AssignedCall, Vec<Value>>, RuntimeError> {
         // A routine an enclosing `use` bound in its lexical import set wins
         // over the registry's (ADR-8751): the set is read through the chain of
         // the open scopes and the running unit.
@@ -781,7 +795,7 @@ impl Interpreter {
             self.lexicals.readonly_rw_tail = None;
             let result = self.call_sub_value(callable, call_args);
             self.in_lvalue_assignment = was_lvalue;
-            return self.assign_through_rw_result(result?, value);
+            return Ok(Ok(AssignedCall::of_routine(result?, true, false)));
         }
 
         if let Some(def) = self.resolve_function_with_alias(name, &call_args, &CallSite::none())? {
@@ -800,20 +814,26 @@ impl Interpreter {
             // What the call resolved to is run itself: `call_function` would
             // match a built-in's arm first for a user routine named like one
             // (`sub get($x is rw) is rw`, `sub item($a) is rw`).
+            // `callsame` in a `multi`'s candidate goes on to the next one.
+            let dispatcher = self.push_multi_dispatch_frame_with_winner_sym(
+                name,
+                Symbol::intern(name),
+                &call_args,
+                Some(&def),
+                &CallSite::none(),
+            );
             let result = self.call_routine_def(&def, call_args);
+            if dispatcher {
+                self.dispatch.multi_dispatch_stack.pop();
+            }
             self.in_lvalue_assignment = was_lvalue;
             let result = result?;
-            if rw_capable {
-                self.lexicals.refuse_readonly_rw_tail(&result)?;
-                return self.assign_through_rw_result(result, value);
-            }
-            // Rakudo names the value the routine returned: `sub f { 10 }; f() = 3`
-            // is `Cannot modify an immutable Int (10)`.
-            return Err(RuntimeError::assignment_ro_value(result));
+            let readonly = rw_capable && self.lexicals.refuse_readonly_rw_tail(&result).is_err();
+            return Ok(Ok(AssignedCall::of_routine(result, rw_capable, readonly)));
         }
 
-        if let Some(callable) = self.env.get(&format!("&{}", name)).cloned() {
-            return self.assign_callable_lvalue_with_values(callable, call_args, value);
+        if self.env.contains_key(&format!("&{}", name)) {
+            return Ok(Err(call_args));
         }
 
         // A built-in routine runs like any other, and what it answers is
@@ -821,10 +841,39 @@ impl Interpreter {
         // names the immutable value (#23819).
         if crate::runtime::setting_routine_names::is_setting_routine(name) {
             let result = self.call_function(name, call_args)?;
-            return self.assign_through_rw_result(result, value);
+            return Ok(Ok(AssignedCall::of_routine(result, true, false)));
         }
 
-        Err(RuntimeError::new(format!("Unknown call: {}", name)))
+        Ok(Err(call_args))
+    }
+
+    /// Run the call on the left of `$code(call_args) = value`, `code` a `Sub`.
+    // Cost: O(1) plus the call.
+    pub(crate) fn run_assigned_sub_value(
+        &mut self,
+        callable: Value,
+        call_args: Vec<Value>,
+    ) -> Result<AssignedCall, RuntimeError> {
+        // Same rule as the named path (ADR-0059): run the routine and
+        // write through the container it returns. A body-less routine
+        // code object (ADR-0019 C6e-3b registers safe-class defs with
+        // an empty AST body) answers the `return-rw` question through
+        // its `compiled_routine`. It is never re-resolved by its
+        // declared name: that name may be lexical to another unit
+        // (`my &k = EVAL 'sub h is rw {...}; &h'`) or be the very
+        // `&`-variable that led here (#10965).
+        let rw_capable = match callable.view() {
+            ValueView::Sub(data) => crate::runtime::incdec_rw_sub::sub_is_rw_capable(&data),
+            _ => true,
+        };
+        let was_lvalue = self.in_lvalue_assignment;
+        self.in_lvalue_assignment = true;
+        self.lexicals.readonly_rw_tail = None;
+        let result = self.call_sub_value(callable, call_args);
+        self.in_lvalue_assignment = was_lvalue;
+        let result = result?;
+        let readonly = rw_capable && self.lexicals.refuse_readonly_rw_tail(&result).is_err();
+        Ok(AssignedCall::of_routine(result, rw_capable, readonly))
     }
 
     pub(crate) fn assign_callable_lvalue_with_values(
@@ -837,28 +886,9 @@ impl Interpreter {
             ValueView::Routine { name, .. } => {
                 self.assign_named_sub_lvalue_with_values(name.as_str(), call_args, value)
             }
-            ValueView::Sub(data) => {
-                let data = data.clone();
-                // Same rule as the named path (ADR-0059): run the routine and
-                // write through the container it returns. A body-less routine
-                // code object (ADR-0019 C6e-3b registers safe-class defs with
-                // an empty AST body) answers the `return-rw` question through
-                // its `compiled_routine`. It is never re-resolved by its
-                // declared name: that name may be lexical to another unit
-                // (`my &k = EVAL 'sub h is rw {...}; &h'`) or be the very
-                // `&`-variable that led here (#10965).
-                let rw_capable = crate::runtime::incdec_rw_sub::sub_is_rw_capable(&data);
-                let was_lvalue = self.in_lvalue_assignment;
-                self.in_lvalue_assignment = true;
-                self.lexicals.readonly_rw_tail = None;
-                let result = self.call_sub_value(Value::sub_value(data), call_args);
-                self.in_lvalue_assignment = was_lvalue;
-                let result = result?;
-                if rw_capable {
-                    self.lexicals.refuse_readonly_rw_tail(&result)?;
-                    return self.assign_through_rw_result(result, value);
-                }
-                Err(RuntimeError::assignment_ro_value(result))
+            ValueView::Sub(_) => {
+                let call = self.run_assigned_sub_value(callable, call_args)?;
+                self.store_into_assigned_call(call, value)
             }
             ValueView::WeakSub(weak) => match weak.upgrade() {
                 Some(strong) => self.assign_callable_lvalue_with_values(
@@ -884,7 +914,9 @@ impl Interpreter {
                 ..
             } if crate::sym_in!(class_name, "Method" | "Submethod") && !call_args.is_empty() => {
                 let mut call_args = call_args;
-                let invocant = call_args.remove(0);
+                // The candidate is chosen by the invocant's value, also when
+                // the call hands over the variable's container.
+                let invocant = call_args.remove(0).into_deref();
                 let method = match self.types.bound_method_object_name(&callable, &invocant) {
                     Some(qualified) => qualified.as_str().to_string(),
                     None => attributes

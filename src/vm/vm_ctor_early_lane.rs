@@ -120,6 +120,6 @@ pub(super) fn ctor_arg_may_hold_lazy(arg: &Value) -> bool {
 /// [`ctor_arg_may_hold_lazy`] for a named argument's value.
 // Cost: O(1): tag probes, and one container read.
 pub(super) fn ctor_value_may_hold_lazy(value: &Value) -> bool {
-    let holds_lazy = |v: &Value| v.is_seq_value() || v.is_lazy_list_value();
+    let holds_lazy = |v: &Value| v.holds_seq_body() || v.is_lazy_list_value();
     holds_lazy(value) || (value.is_container_ref() && holds_lazy(&value.deref_container()))
 }

@@ -71,8 +71,27 @@ impl Interpreter {
     pub(super) fn exec_make_slip_at_op(&mut self, depth: usize) -> Result<(), RuntimeError> {
         let at = self.stack.len() - 1 - depth;
         let above = self.stack.split_off(at + 1);
-        self.exec_make_slip_op()?;
+        self.exec_make_argument_slip_op()?;
         self.stack.extend(above);
+        Ok(())
+    }
+
+    /// `MakeSlip`: the `|EXPR` of an argument list. An argument list has no
+    /// lazy tail, so a lazy list that ends gives one argument per element
+    /// (`f(|@lazy)`, #24083). One that may not end stays one lazy item, which
+    /// a slurpy parameter reads on demand.
+    // Cost: O(e), e = elements slipped, plus producing those of a lazy list.
+    pub(super) fn exec_make_argument_slip_op(&mut self) -> Result<(), RuntimeError> {
+        if let Some(operand) = self.stack.last().cloned() {
+            self.reify_ending_lazy_array(&operand.into_deref().into_descalarized())?;
+        }
+        self.exec_make_slip_op()?;
+        if self.stack.last().is_some_and(Value::is_lazy_tail_slip)
+            && let Some(slip) = self.stack.pop()
+        {
+            let slip = self.reify_lazy_slip_tail(slip)?;
+            self.stack.push(slip);
+        }
         Ok(())
     }
 
@@ -162,7 +181,7 @@ impl Interpreter {
         &mut self,
         code: &CompiledCode,
         slip: &crate::opcode::SlipArgMark,
-    ) {
+    ) -> Result<(), RuntimeError> {
         let at = self.stack.len() - 1 - slip.depth as usize;
         let operand = self.stack[at].clone().into_deref().into_descalarized();
         // The elements of a native array are in no Scalar.
@@ -175,7 +194,12 @@ impl Interpreter {
             )
             || !self.rw_arg_callee_binds_container(code, &slip.mark)
         {
-            return;
+            return Ok(());
+        }
+        self.reify_ending_lazy_array(&operand)?;
+        // The elements still to come have no container yet.
+        if Self::lazy_array_view(&operand).is_some() {
+            return Ok(());
         }
         let operand =
             crate::vm::vm_storage_backed_instance::storage_backed_step_target(&operand, true)
@@ -191,6 +215,7 @@ impl Interpreter {
             });
             self.stack[at] = Value::array(items.collect());
         }
+        Ok(())
     }
 
     /// `|@a` of an Array or List that is its elements and nothing more: no
@@ -216,6 +241,45 @@ impl Interpreter {
         ))
     }
 
+    /// What `|$x` slips for a value with a role or a value mixed in (`@list but
+    /// R`): the list, hash, Capture, ... below the mixin, or else what a `list`
+    /// method of the role or of the object's class gives. Every other value is
+    /// itself.
+    // Cost: O(1), a tag probe, unless a `list` method runs.
+    fn mixed_in_slip_operand(&mut self, val: Value) -> Result<Value, RuntimeError> {
+        if !val.is_mixin_value() {
+            return Ok(val);
+        }
+        let inner = crate::value::rat_parts::unwrap_mixin(val.clone())
+            .into_deref()
+            .into_descalarized();
+        let supplies_list = match inner.view() {
+            ValueView::Array(..)
+            | ValueView::Seq(_)
+            | ValueView::Slip(_)
+            | ValueView::LazyList(_)
+            | ValueView::Hash(_)
+            | ValueView::Set(..)
+            | ValueView::Bag(..)
+            | ValueView::Mix(..)
+            | ValueView::Pair(..)
+            | ValueView::ValuePair(..)
+            | ValueView::Capture { .. } => return Ok(inner),
+            _ if inner.is_range() => return Ok(inner),
+            ValueView::Instance { class_name, .. } => {
+                self.has_user_method(class_name.as_str(), "list")
+            }
+            _ => false,
+        };
+        if supplies_list || self.types.mixin_composes_method(&val, "list") {
+            return Ok(self
+                .try_compiled_method_or_interpret(val, "list", Vec::new())?
+                .into_deref()
+                .into_descalarized());
+        }
+        Ok(val)
+    }
+
     pub(super) fn exec_make_slip_op(&mut self) -> Result<(), RuntimeError> {
         let val = self.stack.pop().unwrap();
         // Slipping (`|EXPR`) always flattens through containers/itemization, e.g.
@@ -230,6 +294,7 @@ impl Interpreter {
         // throwing its exception, handled or not (rakudo), instead of being
         // wrapped as one slip item (#19958).
         crate::vm::vm_var_ops::throw_if_failure(&val)?;
+        let val = self.mixed_in_slip_operand(val)?;
         // A lazy-tailed Array slips as its lazy view (ADR-19760).
         let val = Self::lazy_array_view(&val).unwrap_or(val);
         // `|$member` of a `my Array enum` slips its base value's elements.
@@ -275,7 +340,10 @@ impl Interpreter {
             }
             // A `Seq` or `Range` subclass slips the elements of the value it
             // carries (its inherited `list`).
+            // A `Supply` slips what it delivers (`Any.Slip` is
+            // `self.list.Slip`), which waits for its end.
             if (self.has_user_method(&cn, "list")
+                || matches!(cn.as_str(), "Supply")
                 || crate::builtins::native_base::has_iterable_payload(&val)
                 || crate::builtins::native_base::quanthash_payload(&val).is_some())
                 && !self.has_user_method(&cn, "Slip")
@@ -287,6 +355,10 @@ impl Interpreter {
                     return self.exec_make_slip_op();
                 }
             }
+        }
+        if let ValueView::Channel(channel) = val.view() {
+            self.stack.push(Self::channel_list(&channel));
+            return self.exec_make_slip_op();
         }
         // A `Stash` is a `Map` of its symbols, so `|$pkg.WHO` slips the
         // symbol pairs exactly as `|%h` does (UML::Translators builds
@@ -367,6 +439,11 @@ impl Interpreter {
         // sharing it can restructure it meanwhile, so read a copy taken under
         // its stripe (ADR-0068 §16, #13079).
         let val = crate::value::container_read::shared_snapshot(&val).unwrap_or(val);
+        let val = if val.holds_seq_body() && !val.is_seq_value() {
+            self.take_hyper_seq(val.descalarize().clone())?
+        } else {
+            val
+        };
         let items = match val.view() {
             // ADR-0021 I4: `|@l` / `|$list` produce POSITIONAL arguments even
             // when an element happens to be a Pair (e.g. a literal `x => 1`
@@ -389,7 +466,7 @@ impl Interpreter {
             // named) — re-processing here would re-flip an already-correct
             // named item back to positional. Pass through unchanged.
             ValueView::Slip(items) => (*items).to_vec(),
-            ValueView::Seq(items) => items
+            ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => items
                 .iter()
                 .cloned()
                 .map(Self::containerize_pair_item)
@@ -585,7 +662,7 @@ impl Interpreter {
             | ValueView::Routine { is_regex: true, .. } => {
                 // The IMPLICIT topic of a bare regex coerces quietly -- see
                 // `quiet_topic_for_regex_match`.
-                Value::truth(self.regex_bool(&val, true))
+                Value::truth(self.regex_bool(&val, true)?)
             }
             // A type with a user `^find_method` answers `.Bool` itself, as
             // `?$obj` is `$obj.Bool` (Object::Trampoline).
@@ -780,6 +857,9 @@ impl Interpreter {
         // matching Rakudo: `(sub { ... }).() ~ ""` dies with X::StubCode.
         if let Some(err) = self.failure_to_runtime_error_if_unhandled(&v) {
             return Err(err);
+        }
+        if let Some(text) = crate::builtins::method_table::failure::handled_text(&v) {
+            return Ok(text);
         }
         // So does a zero-denominator Rational: `"a" ~ 1/0` and `1/0 eq "x"`
         // die like `(1/0).Str` (GH #9621).
@@ -1149,7 +1229,7 @@ fn swap_junction_kinds(
 /// preparation step of infix `~` leaves unchanged. A Match stringifies to
 /// its matched text without being materialized (`to_string_value`).
 // Cost: O(1) — a tag probe, plus one view for a non-`Str`.
-fn plain_concat_operand(v: &Value) -> bool {
+pub(super) fn plain_concat_operand(v: &Value) -> bool {
     if v.is_str_value() {
         return true;
     }

@@ -152,8 +152,11 @@ impl Compiler {
             deferred_container_decl = deferred;
             self.compile_condition_expr(&desugared_cond);
         } else {
+            self.exempt_condition(cond);
             has_element_source_capture =
-                self.with_element_capture(then_branch, cond, |c| c.compile_condition_expr(cond));
+                self.with_element_capture(then_branch, else_branch, cond, |c| {
+                    c.compile_condition_expr(cond)
+                });
         }
         if needs_cond_value {
             // Duplicate the condition value: one copy for `JumpIfFalse`'s
@@ -357,6 +360,7 @@ impl Compiler {
     pub(super) fn with_element_capture(
         &mut self,
         then_branch: &[Stmt],
+        else_branch: &[Stmt],
         cond: &Expr,
         compile: impl FnOnce(&mut Self),
     ) -> bool {
@@ -369,7 +373,11 @@ impl Compiler {
         // to, so the condition leaves that in the temp and tags nothing.
         let bound_to_param = then_branch.iter().any(
             |stmt| matches!(stmt, Stmt::Given { body, .. } if Self::has_writable_pointy_param(body)),
-        );
+        ) || else_branch.iter().any(|stmt| {
+            // The `else` topic is an element that may not exist yet.
+            matches!(stmt, Stmt::Given { body, .. }
+                if !topic_container::attribute_topic_unobservable(body))
+        });
         let saved_reference = std::mem::replace(&mut self.with_temp_holds_element, bound_to_param);
         let capture = then_branch
             .iter()

@@ -111,6 +111,8 @@ pub(crate) fn strip_quanthash_mixin_elem(val: &Value) -> &Value {
         ValueView::Hash(_)
             | ValueView::Array(_, _)
             | ValueView::Seq(_)
+            | ValueView::HyperSeq(_)
+            | ValueView::RaceSeq(_)
             | ValueView::Slip(_)
             | ValueView::Set(_, _)
             | ValueView::Bag(_, _)
@@ -193,7 +195,7 @@ pub(crate) fn coerce_to_set(val: &Value, originals: &mut ValueMap) -> HashSet<St
                     insert_set_elem(elems, originals, item);
                 }
             }
-            ValueView::Seq(items) => {
+            ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
                 for item in items.iter() {
                     insert_set_elem(elems, originals, item);
                 }
@@ -280,119 +282,22 @@ pub(crate) fn coerce_to_set(val: &Value, originals: &mut ValueMap) -> HashSet<St
     }
 }
 
-/// Coerce a value to a QuantHash (Set/Bag/Mix) for use as a single operand to set operators.
-/// - Set/Bag/Mix pass through as-is
-/// - Hash: include keys with truthy values as Set elements
-/// - List/Array: convert items to Set (excluding Pairs with falsy value)
-/// - Pair with falsy value → empty Set
-/// - Other scalars → Set with one element
+/// The QuantHash a single operand of a set operator stands for: a Set, Bag or
+/// Mix is itself, any other value the Set of its elements
+/// ([`coerce_to_set`]).
+// Cost: O(e), e = elements of the operand, nested Lists included; O(1) for a
+// QuantHash.
 pub(crate) fn coerce_value_to_quanthash(val: &Value) -> Value {
     let val = quanthash_operand(val);
-    match val.view() {
-        ValueView::Set(_, _) | ValueView::Bag(_, _) | ValueView::Mix(_, _) => val.clone(),
-        ValueView::Hash(h) => {
-            let mut set = HashSet::new();
-            let mut originals = ValueMap::default();
-            for (k, v) in h.iter() {
-                if v.truthy() {
-                    let key = hash_elem_key(&h, k, &mut originals);
-                    set.insert(key);
-                }
-            }
-            Value::set_typed(set, originals)
-        }
-        _ if val.as_list_items().is_some() => {
-            let mut set = HashSet::new();
-            let mut originals = ValueMap::default();
-            for item in val.as_list_items().unwrap().iter() {
-                let item = held_pair(item);
-                match item.view() {
-                    ValueView::Pair(k, v) => {
-                        if v.truthy() {
-                            set.insert(str_elem_key(k));
-                        }
-                    }
-                    // ADR-0021 P3a: a positional-flavour Pair (e.g. a
-                    // hash-derived `.pairs` element, which mints
-                    // ValuePair) reaches here just as often as the named
-                    // flavour — mirror the arm above rather than falling
-                    // through to the scalar catch-all, which would insert
-                    // the whole Pair as one element instead of its key.
-                    ValueView::ValuePair(k, v) => {
-                        if v.truthy() {
-                            match k.view() {
-                                ValueView::Str(s) => {
-                                    set.insert(str_elem_key(&s));
-                                }
-                                _ => {
-                                    let (key, elem) = quanthash_elem_entry(k);
-                                    record_quanthash_original(&mut originals, &key, &elem);
-                                    set.insert(key);
-                                }
-                            }
-                        }
-                    }
-                    ValueView::Hash(h) => {
-                        for (k, v) in h.iter() {
-                            if v.truthy() {
-                                let key = hash_elem_key(&h, k, &mut originals);
-                                set.insert(key);
-                            }
-                        }
-                    }
-                    _ => {
-                        quanthash_insert_set(&mut set, &mut originals, &item);
-                    }
-                }
-            }
-            Value::set_typed(set, originals)
-        }
-        ValueView::Pair(k, v) => {
-            let mut set = HashSet::new();
-            if v.truthy() {
-                set.insert(str_elem_key(k));
-            }
-            Value::set(set)
-        }
-        // ADR-0021 P3a: same widening as the list-branch arm above, for a
-        // single positional-flavour Pair coerced directly to a QuantHash.
-        ValueView::ValuePair(k, v) => {
-            let mut set = HashSet::new();
-            let mut originals = ValueMap::default();
-            if v.truthy() {
-                match k.view() {
-                    ValueView::Str(s) => {
-                        set.insert(str_elem_key(&s));
-                    }
-                    _ => {
-                        let (key, elem) = quanthash_elem_entry(k);
-                        record_quanthash_original(&mut originals, &key, &elem);
-                        set.insert(key);
-                    }
-                }
-            }
-            Value::set_typed(set, originals)
-        }
-        // A Range enumerates its elements (`@n (<=) (1..49)`), mirroring
-        // `coerce_to_set` above — without this arm it fell to the scalar
-        // catch-all and became a one-element Set of the string "1..49".
-        _ if val.is_range() => {
-            let mut set = HashSet::new();
-            let mut originals = ValueMap::default();
-            for item in value_to_list(val) {
-                quanthash_insert_set(&mut set, &mut originals, &item);
-            }
-            Value::set_typed(set, originals)
-        }
-        _ => {
-            let mut set = HashSet::new();
-            let mut originals = ValueMap::default();
-            let (key, elem) = quanthash_elem_entry(val);
-            record_quanthash_original(&mut originals, &key, &elem);
-            set.insert(key);
-            Value::set_typed(set, originals)
-        }
+    if matches!(
+        val.view(),
+        ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
+    ) {
+        return val.clone();
     }
+    let mut originals = ValueMap::default();
+    let elements = coerce_to_set(val, &mut originals);
+    Value::set_typed(elements, originals)
 }
 
 /// Resolve Bag entries that use the internal "key\tweight" tab format

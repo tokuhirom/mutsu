@@ -227,7 +227,9 @@ impl Interpreter {
             // called through it) is a closure too: no by-name dispatch pushed
             // a `method_class_stack` entry for it, so the class below would be
             // whichever method happens to be calling it.
-            if (frame.is_block || frame.name.with_str(str::is_empty)) && is_type(&frame.package) {
+            let anonymous =
+                frame.name.is_empty() || frame.name == crate::symbol::wk::anon_routine();
+            if (frame.is_block || anonymous) && is_type(&frame.package) {
                 return Some(frame.package.resolve());
             }
         }
@@ -1349,6 +1351,14 @@ impl Interpreter {
     /// loop used as an expression.
     // Cost: O(1) amortized, plus the loop sequences passed by.
     pub(crate) fn take_value(&mut self, val: Value) -> Result<(), RuntimeError> {
+        let val = if val.holds_proxy()
+            && let Some(gather) = self.async_state.gathers.iter().rfind(|g| !g.loop_values)
+            && gather.reads_values
+        {
+            self.fetch_proxy_for_store(val.deref_container())?
+        } else {
+            val
+        };
         let gathers = &mut self.async_state.gathers;
         match gathers.iter().rposition(|gather| !gather.loop_values) {
             Some(depth) if depth + 1 < gathers.len() => {
@@ -1966,7 +1976,9 @@ impl crate::runtime::async_state::AsyncState {
         limit: Option<usize>,
         handlers: usize,
     ) {
+        let reads_values = std::mem::take(&mut self.next_gather_reads_values);
         self.gathers.push(GatherCollector {
+            reads_values,
             items,
             limit,
             loop_values: list.origin.is_some_and(|origin| origin.loop_values),

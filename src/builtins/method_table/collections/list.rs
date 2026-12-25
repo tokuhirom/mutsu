@@ -421,6 +421,10 @@ pub(crate) fn head(target: &Value, args: &[Value]) -> Option<Result<Value, Runti
         _ if let Some(mut steps) = crate::runtime::unbounded_range::Steps::new(target) => {
             Some(Ok(Value::seq(steps.take(n))))
         }
+        // More permutations than Rakudo makes: none of them can be read.
+        ValueView::LazyList(list) if list.refused_permutations().is_some() => {
+            Some(crate::runtime::utils::refuse_permutations(&list).map(|()| Value::seq(vec![])))
+        }
         _ => Some(Ok(Value::seq(runtime::with_receiver_items(
             target,
             |items| items[..n.min(items.len())].to_vec(),
@@ -695,7 +699,9 @@ pub(crate) fn join_items(items: &[Value], sep: &str) -> Option<Value> {
                     | ValueView::LazyThunk(_)
                     | ValueView::Nil
                     | ValueView::Package(_)
-            ) || matches!(inner.view(), ValueView::Seq(s) if s.awaits_vm_reify())
+            ) || inner
+                .seq_body_of()
+                .is_some_and(|body| body.awaits_vm_reify())
         }) || crate::value::gist::str_needs_dispatch(v)
             || crate::Interpreter::list_str_needs_interpreter(v)
     }) {

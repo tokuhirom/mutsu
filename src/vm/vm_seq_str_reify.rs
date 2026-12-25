@@ -29,6 +29,9 @@ impl Interpreter {
         } else {
             v
         };
+        // `"$channel.list()"`, also inside a list.
+        self.pull_lists_for_str(&v)?;
+        self.read_hyper_seq(&v, crate::value::HyperRead::Cache)?;
         if v.is_seq_value()
             && let ValueView::Seq(body) = v.view()
             && body.needs_touch()

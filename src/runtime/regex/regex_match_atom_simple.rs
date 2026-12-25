@@ -1,5 +1,6 @@
 use super::super::*;
 use super::regex_casefold::casefold_eq;
+use crate::regex_syntax::case_runs::casefold_text_end;
 use super::regex_eval_class::{
     class_matches_cluster_base, class_matches_crlf, composite_item_matches,
     composite_probe_chars,
@@ -539,12 +540,9 @@ impl Interpreter {
                     super::regex_ltm_fate::ltm_record_fate(pos);
                     return None;
                 }
-                super::super::regex_parse::PENDING_REGEX_ERROR.with(|e| {
-                    *e.borrow_mut() = Some(RuntimeError::new(format!(
-                        "No such method '{}' for invocant of type 'Match'",
-                        spec.lookup_name
-                    )));
-                });
+                let error = self.no_such_subrule(&spec.lookup_name, pkg);
+                super::super::regex_parse::PENDING_REGEX_ERROR
+                    .with(|e| *e.borrow_mut() = Some(error));
                 return None;
             }
         }
@@ -604,6 +602,14 @@ impl Interpreter {
                     *ch == c
                 }
             }
+            // Under `:i` the text may be shorter or longer than its spelling
+            // here (`ß` for `ss`), and several characters long.
+            RegexAtom::LiteralGrapheme(text) if ignore_case => {
+                return is_grapheme_boundary(chars, pos)
+                    .then(|| casefold_text_end(chars, pos, text))
+                    .flatten()
+                    .filter(|&end| is_grapheme_boundary(chars, end));
+            }
             RegexAtom::LiteralGrapheme(g) => {
                 let len = g.chars().count();
                 if pos + len > chars.len()
@@ -612,12 +618,7 @@ impl Interpreter {
                 {
                     false
                 } else {
-                    let subject = &chars[pos..pos + len];
-                    if ignore_case {
-                        casefold_eq(g.chars(), subject.iter().copied())
-                    } else {
-                        g.chars().eq(subject.iter().copied())
-                    }
+                    g.chars().eq(chars[pos..pos + len].iter().copied())
                 }
             }
             RegexAtom::Named(name) => {
@@ -896,5 +897,32 @@ impl Interpreter {
         } else {
             None
         }
+    }
+
+    /// What a call of the rule `name` dies with when nothing answers it. The
+    /// cursor it is looked up on is a grammar's own, or a `Match`.
+    // Cost: O(t) for the `t` declared rules; see `did_you_mean::method_not_found_with`.
+    pub(super) fn no_such_subrule(&mut self, name: &str, pkg: Symbol) -> RuntimeError {
+        let grammar = pkg.resolve();
+        if self.class_is_grammar(&grammar) {
+            let mut extra = self.user_method_names_for_suggestions(&grammar);
+            let owners = self.types.class_mro(&grammar);
+            // `G::item`, or `G::item:sym<x>` for a candidate of a proto.
+            for key in self.types.routines().token_defs.keys() {
+                let Some((owner, rule)) = crate::qualified::split_qualified(*key) else {
+                    continue;
+                };
+                let rule = rule.as_str();
+                let rule = rule.split_once(':').map_or(rule, |(rule, _)| rule);
+                if owners.contains(&owner)
+                    && !extra.iter().any(|name| name == rule)
+                {
+                    extra.push(rule.to_string());
+                }
+            }
+            let shown = crate::value::user_facing_type_name(&grammar);
+            return crate::runtime::did_you_mean::method_not_found_with(name, &shown, &extra);
+        }
+        crate::runtime::did_you_mean::method_not_found(name, "Match")
     }
 }

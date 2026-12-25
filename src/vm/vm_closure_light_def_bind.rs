@@ -92,7 +92,7 @@ impl Interpreter {
         if crate::vm::vm_closure_light_bind::call_owns_args_array(data) {
             self.env_mut().insert_sym(
                 crate::symbol::wk::positional_slurpy(),
-                Value::array(args.to_vec()),
+                Value::real_array(args.to_vec()),
             );
         }
 
@@ -121,9 +121,10 @@ impl Interpreter {
                 // `bind_param_type_constraint_sym(.., Some("Mu"))`, as the
                 // general binder records it for a declared `Mu $x`.
                 self.bind_param_type_constraint_sym(&pd.name, param.sym(), Some("Mu"));
-            } else if let Some(nominal) = param.nominal() {
-                // The same for `Str $x` / `Int $x` / `Num $x`.
-                self.bind_param_type_constraint_sym(&pd.name, param.sym(), Some(nominal.name()));
+            } else if param.nominal().is_some() {
+                // The same for `Str $x` / `Int:D $x`, as written.
+                let spelling = pd.type_constraint.as_deref();
+                self.bind_param_type_constraint_sym(&pd.name, param.sym(), spelling);
             } else if crate::runtime::runtime_var_meta::env_type_constraint_seen_for(param.sym()) {
                 self.env_mut()
                     .remove_sym(crate::runtime::runtime_var_meta::type_meta_key_for_sym(

@@ -22,7 +22,7 @@ use crate::runtime::*;
 use crate::symbol::Symbol;
 use crate::value::{AttrMap, ValueView};
 
-const CLASS: &str = "__SupplyDeriveMulti";
+pub(super) const CLASS: &str = "__SupplyDeriveMulti";
 
 /// Take one tuple off the per-source buffers when every buffer holds a
 /// value (`zip`).
@@ -75,7 +75,15 @@ fn states() -> &'static std::sync::Mutex<HashMap<u64, MultiState>> {
     MAP.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
 }
 
-fn state_id(attributes: &AttrMap) -> Option<u64> {
+/// A fresh id for one tap's state.
+// Cost: O(1).
+pub(super) fn next_state_id() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+pub(super) fn state_id(attributes: &AttrMap) -> Option<u64> {
     attributes.get("state_id").and_then(Value::as_int).map(|n| n as u64)
 }
 
@@ -90,6 +98,7 @@ pub(in crate::runtime) fn visit_multi_roots(visitor: &mut dyn crate::gc::RootVis
             state.latest.iter().flatten().for_each(|v| visitor.visit_value(v));
         }
     }
+    super::supply_derive_migrate::visit_migrate_roots(visitor);
 }
 
 /// What a source event asks of the combined supply.
@@ -187,10 +196,7 @@ impl Interpreter {
                 }
                 Ok(Value::NIL)
             }
-            _ => Err(RuntimeError::new(format!(
-                "No native method '{}' on '{}'",
-                method, CLASS
-            ))),
+            _ => self.native_supply_migrate(attributes, method, arg),
         }
     }
 
@@ -211,9 +217,7 @@ impl Interpreter {
             }
             _ => vec![None; n],
         };
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static NEXT: AtomicU64 = AtomicU64::new(1);
-        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        let id = next_state_id();
         if let Ok(mut map) = states().lock() {
             map.insert(
                 id,
@@ -308,7 +312,7 @@ impl Interpreter {
 
     /// The combined supply finished on its own: close the source taps it
     /// still holds (the close callbacks `multi_start` registered).
-    fn multi_release(&mut self, emitter: &Value) -> Result<(), RuntimeError> {
+    pub(super) fn multi_release(&mut self, emitter: &Value) -> Result<(), RuntimeError> {
         if let ValueView::Instance { attributes, .. } = emitter.view()
             && let Some(sid) = attributes.as_map().get(crate::sym!("supplier_id")).and_then(Value::as_int)
         {

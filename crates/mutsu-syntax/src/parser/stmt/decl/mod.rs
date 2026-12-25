@@ -2,6 +2,8 @@ mod attr_paren_suffix;
 mod call_assign_target;
 pub use call_assign_target::call_assign_invocant;
 mod constant_subset;
+mod default_trait;
+mod definite_init;
 pub mod destructure;
 mod duplicate_trait;
 mod enum_decl;
@@ -18,6 +20,7 @@ mod my_decl;
 mod my_decl_assign;
 mod my_decl_dispatch;
 mod my_decl_helpers;
+mod pragma_args;
 mod type_arg_decl;
 mod use_decl;
 mod use_experimental;
@@ -26,7 +29,9 @@ mod use_experimental;
 pub use constant_subset::{ANON_SUBSET_PREFIX, mint_anon_subset_name};
 pub(in crate::parser) use constant_subset::{anon_subset_term, inline_subset_term};
 pub(in crate::parser::stmt) use constant_subset::{constant_decl, constant_stmt, subset_decl};
-pub(in crate::parser) use duplicate_trait::warn as warn_duplicate_trait;
+pub(in crate::parser) use duplicate_trait::{
+    warn as warn_duplicate_trait, warn_repeated as warn_repeated_traits, warn_repeated_routine,
+};
 pub use enum_decl::{anon_enum_decl, enum_decl};
 pub use handles::handle_specs_from_term;
 pub(in crate::parser) use handles::handles_clause_term;
@@ -274,6 +279,7 @@ fn consume_scalar_decl_trailing_comma<'a>(input: &'a str, first: Stmt) -> PResul
     let (r2, sink_expr) = expression_no_feed(r_inner)?;
     check_sink_expr_two_terms_boundary(&sink_expr, r2)?;
     let mut sinks = vec![sink_expr];
+    let mut spans = vec![(r_inner, r2)];
     r_inner = r2;
     loop {
         let (r2, _) = ws(r_inner)?;
@@ -287,11 +293,14 @@ fn consume_scalar_decl_trailing_comma<'a>(input: &'a str, first: Stmt) -> PResul
             r_inner = r2;
             break;
         }
+        let start = r2;
         let (r2, sink_expr) = expression_no_feed(r2)?;
         check_sink_expr_two_terms_boundary(&sink_expr, r2)?;
         sinks.push(sink_expr);
+        spans.push((start, r2));
         r_inner = r2;
     }
+    crate::parser::primary::sunk_spans::note_list(&spans);
     // `my $b = 2, my $c = 3, say "$b $c"` is ONE comma list in rakudo, with the
     // declarations as its leading operands: keep the sinks inside the
     // `CommaDecls` so the RakuAST conversion can put them back.

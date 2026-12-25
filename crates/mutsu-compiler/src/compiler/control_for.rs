@@ -260,6 +260,17 @@ impl Compiler {
             collect,
         } = parts;
 
+        // `for ($a) { $_++ }` writes `$a` as `for $a { $_++ }` does.
+        let topic_loop = param.is_none() && params.is_empty() && !explicit_zero_params;
+        let iterable = match (iterable, iterable.peel_parens()) {
+            (Expr::Grouped(_), inner @ Expr::Var(name))
+                if topic_loop && self.scalar_var_is_item_container(name) =>
+            {
+                inner
+            }
+            _ => iterable,
+        };
+
         // A loop parameter spelled `$self` is the user lexical (ADR-0061).
         let self_lexical = |p: &String| {
             if p == "self" {
@@ -327,11 +338,17 @@ impl Compiler {
             None
         };
 
+        // A block with a written parameter has no `$_` of its own, unless a
+        // parameter is `$_` itself (`ForLoopSpec::owns_topic`).
+        let owns_topic = match param {
+            Some(name) => name == "_",
+            None => params.is_empty() || params.iter().any(|name| name == "_"),
+        };
         // `collect` is exactly "this caller wants the body's trailing value", which is
         // what decides whether the phaser lowering must preserve it across appended
         // NEXT/LEAVE bodies.
         let (pre_stmts, loop_body, post_stmts) =
-            self.expand_loop_phasers(body, label.as_deref(), collect, params);
+            self.expand_loop_phasers(body, label.as_deref(), collect, params, owns_topic);
         for s in &pre_stmts {
             self.compile_stmt(s);
         }
@@ -920,6 +937,12 @@ impl Compiler {
             self.local_map.insert("_".to_string(), slot);
             topic_local = Some(slot);
         }
+        let outer_bare_topic = self.bare_for_topic;
+        if topic_loop || param.as_deref() == Some("_") {
+            self.bare_for_topic =
+                (topic_loop && !has_rw && self.receiver_provably_yields_bare_items(iterable))
+                    .then_some(topic_local);
+        }
         let kv_mode = has_rw && Self::for_iterable_is_kv(iterable);
         // Names of the loop's multi-params whose value is written back to the
         // source each iteration. Only a *genuinely rw* param writes back: a
@@ -967,7 +990,15 @@ impl Compiler {
         };
         // An `is copy` parameter owns its container: nothing is written back
         // (`rw_param_names` leaves out such a one of several parameters).
-        let source_var_names = if has_copy && params.is_empty() {
+        // Nor by a loop that only reads its items. They come as values then,
+        // and storing them back by index would hit the wrong variable when an
+        // item before it was a Slip (`for $slip, $a { @r.push($_) }`).
+        let may_write_items = has_raw
+            || has_rw
+            || param.is_none()
+                && params.is_empty()
+                && !super::for_topic_alias::topic_alias_unobservable(body);
+        let source_var_names = if has_copy && params.is_empty() || !may_write_items {
             Vec::new()
         } else {
             Self::for_iterable_var_names(iterable)
@@ -1128,6 +1159,7 @@ impl Compiler {
                             && !d.traits.iter().any(|t| t == "rw" || t == "copy")
                     }),
                 failed_source: self.for_failed_source(iterable),
+                owns_topic,
                 topic_alias_unobservable: super::for_topic_alias::topic_alias_unobservable(
                     &loop_body,
                 ),
@@ -1375,6 +1407,7 @@ impl Compiler {
                 self.local_map.remove(name.as_str());
             }
         }
+        self.bare_for_topic = outer_bare_topic;
         // The loop's own topic slot ends with the body: a `$_` after the loop
         // is the enclosing topic, read by name again.
         if topic_slot_only || topic_mirror || topic_slot_alias {

@@ -4,36 +4,114 @@ use super::*;
 /// `notandthen`) around conditionals. The word-logicals are looser than `?? !!`,
 /// so each operand is a whole conditional: `a xor b ?? c !! d and e` is
 /// `a xor ((b ?? c !! d) and e)`. `operand` parses one.
-pub(super) fn word_logical_chain<'a>(
-    input: &'a str,
+pub(super) fn word_logical_chain(
+    input: &str,
     mode: ExprMode,
-    operand: impl Fn(&'a str, ExprMode) -> PResult<'a, Expr> + Copy,
-) -> PResult<'a, Expr> {
-    let (mut rest, mut left) = word_and_chain(input, mode, operand)?;
-    loop {
-        let (r, _) = ws(rest)?;
-        // No operator of this level can start here (ADR-19807 stage 1).
-        if crate::parser::expr::no_infix_at(r) {
-            break;
-        }
-        if mode == ExprMode::ListopArg {
-            break;
-        }
-        if let Some((op @ (LogicalOp::Or | LogicalOp::XorXor | LogicalOp::OrElse), len)) =
-            parse_word_logical_op(r)
-        {
+    operand: impl for<'b> Fn(&'b str, ExprMode) -> PResult<'b, Expr>,
+) -> PResult<'_, Expr> {
+    let (rest, left) = operand(input, mode)?;
+    if mode == ExprMode::ListopArg {
+        return Ok((rest, left));
+    }
+    let chain = WordChain {
+        mode: Some(mode),
+        operand: &|r| operand(r, mode),
+    };
+    chain.climb(input, rest, left, i32::MIN)
+}
+
+/// A chain of word-logicals and of the operators declared at their level.
+struct WordChain<'o> {
+    /// The mode of an expression's own chain, whose operands know the sigil on
+    /// their left; `None` for a chain that continues a statement.
+    mode: Option<ExprMode>,
+    /// Reads one operand.
+    operand: &'o dyn for<'b> Fn(&'b str) -> PResult<'b, Expr>,
+}
+
+impl WordChain<'_> {
+    /// Applies the operators at `rest` that are at least as tight as
+    /// `min_level` to `left`, which was read from `start`.
+    // Cost: O(n), n = length of the chain.
+    fn climb<'a>(
+        &self,
+        start: &str,
+        mut rest: &'a str,
+        mut left: Expr,
+        min_level: i32,
+    ) -> PResult<'a, Expr> {
+        use crate::parser::stmt::simple::{
+            PREC_WORD_AND, PREC_WORD_OR, declared_word_level_infix, is_user_defined_infix,
+            lookup_custom_infix_precedence,
+        };
+        // The level of the operator before, and that operator.
+        let mut chain = (i32::MIN, None);
+        loop {
+            let (r, _) = ws(rest)?;
+            // No operator of this level can start here (ADR-19807 stage 1).
+            if crate::parser::expr::no_infix_at(r) {
+                break;
+            }
+            let Some((op, len)) = parse_word_logical_op(r) else {
+                break;
+            };
+            let core_level = match op {
+                LogicalOp::Or | LogicalOp::XorXor | LogicalOp::OrElse => PREC_WORD_OR,
+                LogicalOp::Declared => match declared_word_level_infix(r) {
+                    Some((level, _)) => level,
+                    None => break,
+                },
+                _ => PREC_WORD_AND,
+            };
+            // A declared `infix:<andthen>` is called; `and`, `or` and `xor` are
+            // the compiler's own.
+            let declared = op == LogicalOp::Declared
+                || (crate::parser::expr::any_user_infix()
+                    && matches!(
+                        op,
+                        LogicalOp::AndThen | LogicalOp::OrElse | LogicalOp::NotAndThen
+                    )
+                    && is_user_defined_infix(r[..len].trim_start_matches(['!', 'S'])));
+            let level = if declared {
+                lookup_custom_infix_precedence(r[..len].trim_start_matches(['!', 'S']))
+                    .unwrap_or(core_level)
+            } else {
+                core_level
+            };
+            if level < min_level {
+                break;
+            }
+            if declared {
+                let taken = super::try_custom_infix_word(r, &mut left, level - 1, level, &|s| {
+                    self.right_operand(s, level)
+                })?;
+                let Some(new_rest) = taken else { break };
+                rest = new_rest;
+                continue;
+            }
             let form = crate::parser::expr::operators::word_logical_form(r, op);
             let negated = r.starts_with('!');
-            super::logic_worry::warn_uncurried_whatever(&left, &r[..len], input);
-            let r = &r[len..];
-            let (r, _) = ws(r)?;
-            let (r, right) = word_logical_right(
-                r,
-                &left,
-                mode,
-                "expected expression after 'or'/'xor'/'orelse'",
-                |r| word_and_chain(r, mode, operand),
-            )?;
+            if chain.0 != level {
+                chain = (level, None);
+            }
+            super::logic_worry::reject_mixed_operators(&mut chain.1, op, &r[..len])?;
+            super::logic_worry::warn_uncurried_whatever(&left, &r[..len], start);
+            let (r, _) = ws(&r[len..])?;
+            let (r, right) = match self.mode {
+                Some(mode) => {
+                    let expected = if level == PREC_WORD_OR {
+                        "expected expression after 'or'/'xor'/'orelse'"
+                    } else {
+                        "expected expression after 'and'/'andthen'/'notandthen'"
+                    };
+                    word_logical_right(r, &left, mode, expected, |r| self.right_operand(r, level))?
+                }
+                None => {
+                    let (after, right) = self.right_operand(r, level)?;
+                    crate::parser::primary::sunk_spans::note_operand(r, after);
+                    (after, right)
+                }
+            };
             // `1 or 2 ==> f()` feeds the whole `1 or 2`.
             left = super::feed::under_feed(right, |right| {
                 crate::parser::expr::operators::negate_word_logical(
@@ -47,11 +125,17 @@ pub(super) fn word_logical_chain<'a>(
                 )
             });
             rest = r;
-            continue;
         }
-        break;
+        Ok((rest, left))
     }
-    Ok((rest, left))
+
+    /// The right operand of an operator of `level`: an operand, with the
+    /// tighter operators after it.
+    // Cost: O(n), n = length of the operand.
+    fn right_operand<'a>(&self, input: &'a str, level: i32) -> PResult<'a, Expr> {
+        let (rest, first) = (self.operand)(input)?;
+        self.climb(input, rest, first, level + 1)
+    }
 }
 
 /// Continue parsing a statement-level word-logical chain, given an
@@ -68,8 +152,11 @@ pub(super) fn word_logical_chain<'a>(
 /// word-logicals are looser still — each operand absorbs a full comma list
 /// (`X = 1, 2 and 3, 4` → `(X = 1, 2) and (3, 4)`).
 pub fn word_logical_tail(input: &str, seed: Expr) -> PResult<'_, Expr> {
-    let (rest, left) = and_chain_seeded(input, seed, wl_operand)?;
-    or_chain_continue(rest, left, wl_operand)
+    WordChain {
+        mode: None,
+        operand: &wl_operand,
+    }
+    .climb(input, input, seed, i32::MIN)
 }
 
 /// The word-logicals after a pair that ended an expression: they are looser
@@ -77,6 +164,10 @@ pub fn word_logical_tail(input: &str, seed: Expr) -> PResult<'_, Expr> {
 /// a pair too.
 // Cost: O(n), n = length of the rest of the chain.
 pub fn word_logical_after_pair(input: &str, seed: Expr) -> PResult<'_, Expr> {
+    let chain = WordChain {
+        mode: None,
+        operand: &pair_operand,
+    };
     // `0 or 1 => 2 and 3`: an `and` belongs to the last operand of the `or`.
     if let Expr::Binary {
         left,
@@ -85,17 +176,17 @@ pub fn word_logical_after_pair(input: &str, seed: Expr) -> PResult<'_, Expr> {
         form,
     } = seed
     {
-        let (rest, right) = and_chain_seeded(input, *right, pair_operand)?;
+        let tighter = crate::parser::stmt::simple::PREC_WORD_OR + 1;
+        let (rest, right) = chain.climb(input, input, *right, tighter)?;
         let seed = Expr::Binary {
             left,
             op,
             right: Box::new(right),
             form,
         };
-        return or_chain_continue(rest, seed, pair_operand);
+        return chain.climb(input, rest, seed, i32::MIN);
     }
-    let (rest, left) = and_chain_seeded(input, seed, pair_operand)?;
-    or_chain_continue(rest, left, pair_operand)
+    chain.climb(input, input, seed, i32::MIN)
 }
 
 /// One operand of [`word_logical_after_pair`]: a conditional, or a pair of them.
@@ -114,94 +205,6 @@ fn wl_operand(input: &str) -> PResult<'_, Expr> {
     crate::parser::stmt::assign::parse_comma_or_expr_no_word_logical(input)
 }
 
-/// Consume a chain of `and`/`andthen`/`notandthen` starting from `seed`.
-fn and_chain_seeded(
-    input: &str,
-    seed: Expr,
-    operand: fn(&str) -> PResult<'_, Expr>,
-) -> PResult<'_, Expr> {
-    let mut rest = input;
-    let mut left = seed;
-    loop {
-        let (r, _) = ws(rest)?;
-        // No operator of this level can start here (ADR-19807 stage 1).
-        if crate::parser::expr::no_infix_at(r) {
-            break;
-        }
-        if let Some((op @ (LogicalOp::And | LogicalOp::AndThen | LogicalOp::NotAndThen), len)) =
-            parse_word_logical_op(r)
-        {
-            let form = crate::parser::expr::operators::word_logical_form(r, op);
-            let negated = r.starts_with('!');
-            super::logic_worry::warn_uncurried_whatever(&left, &r[..len], input);
-            let r = &r[len..];
-            let (r, _) = ws(r)?;
-            let (r, right) = operand(r)?;
-            // `1 or 2 ==> f()` feeds the whole `1 or 2`.
-            left = super::feed::under_feed(right, |right| {
-                crate::parser::expr::operators::negate_word_logical(
-                    negated,
-                    Expr::Binary {
-                        left: Box::new(left),
-                        op: op.token_kind(),
-                        right: Box::new(right),
-                        form,
-                    },
-                )
-            });
-            rest = r;
-            continue;
-        }
-        break;
-    }
-    Ok((rest, left))
-}
-
-/// Continue a chain of `or`/`xor`/`orelse` from an already-parsed `and`-level
-/// left operand. Each `or`-operand is itself a full `and` chain.
-fn or_chain_continue(
-    input: &str,
-    left0: Expr,
-    operand: fn(&str) -> PResult<'_, Expr>,
-) -> PResult<'_, Expr> {
-    let mut rest = input;
-    let mut left = left0;
-    loop {
-        let (r, _) = ws(rest)?;
-        // No operator of this level can start here (ADR-19807 stage 1).
-        if crate::parser::expr::no_infix_at(r) {
-            break;
-        }
-        if let Some((op @ (LogicalOp::Or | LogicalOp::XorXor | LogicalOp::OrElse), len)) =
-            parse_word_logical_op(r)
-        {
-            let form = crate::parser::expr::operators::word_logical_form(r, op);
-            let negated = r.starts_with('!');
-            super::logic_worry::warn_uncurried_whatever(&left, &r[..len], input);
-            let r = &r[len..];
-            let (r, _) = ws(r)?;
-            let (r, first) = operand(r)?;
-            let (r, right) = and_chain_seeded(r, first, operand)?;
-            // `1 or 2 ==> f()` feeds the whole `1 or 2`.
-            left = super::feed::under_feed(right, |right| {
-                crate::parser::expr::operators::negate_word_logical(
-                    negated,
-                    Expr::Binary {
-                        left: Box::new(left),
-                        op: op.token_kind(),
-                        right: Box::new(right),
-                        form,
-                    },
-                )
-            });
-            rest = r;
-            continue;
-        }
-        break;
-    }
-    Ok((rest, left))
-}
-
 /// The right operand of a loose word-logical after `left`, whose sigil decides
 /// how a nested assignment reads (`$x.say andthen $x = 2`).
 // Cost: O(1) besides `parse`.
@@ -214,62 +217,14 @@ fn word_logical_right<'a>(
 ) -> PResult<'a, Expr> {
     use crate::ast::left_sigil::{LeftSigil, after, inherit};
     let parsed = inherit(input, after(LeftSigil::Unset, left), || parse(input));
+    if let Ok((rest, _)) = &parsed {
+        crate::parser::primary::sunk_spans::note_operand(input, rest);
+    }
     if mode == ExprMode::Full {
         parsed.map_err(|err| enrich_expected_error(err, expected, input.len()))
     } else {
         parsed
     }
-}
-
-/// The `and`/`andthen`/`notandthen` level of [`word_logical_chain`].
-fn word_and_chain<'a>(
-    input: &'a str,
-    mode: ExprMode,
-    operand: impl Fn(&'a str, ExprMode) -> PResult<'a, Expr>,
-) -> PResult<'a, Expr> {
-    let (mut rest, mut left) = operand(input, mode)?;
-    loop {
-        let (r, _) = ws(rest)?;
-        // No operator of this level can start here (ADR-19807 stage 1).
-        if crate::parser::expr::no_infix_at(r) {
-            break;
-        }
-        if mode == ExprMode::ListopArg {
-            break;
-        }
-        if let Some((op @ (LogicalOp::And | LogicalOp::AndThen | LogicalOp::NotAndThen), len)) =
-            parse_word_logical_op(r)
-        {
-            let form = crate::parser::expr::operators::word_logical_form(r, op);
-            let negated = r.starts_with('!');
-            super::logic_worry::warn_uncurried_whatever(&left, &r[..len], input);
-            let r = &r[len..];
-            let (r, _) = ws(r)?;
-            let (r, right) = word_logical_right(
-                r,
-                &left,
-                mode,
-                "expected expression after 'and'/'andthen'/'notandthen'",
-                |r| operand(r, mode),
-            )?;
-            // `1 or 2 ==> f()` feeds the whole `1 or 2`.
-            left = super::feed::under_feed(right, |right| {
-                crate::parser::expr::operators::negate_word_logical(
-                    negated,
-                    Expr::Binary {
-                        left: Box::new(left),
-                        op: op.token_kind(),
-                        right: Box::new(right),
-                        form,
-                    },
-                )
-            });
-            rest = r;
-            continue;
-        }
-        break;
-    }
-    Ok((rest, left))
 }
 
 /// Whether `expr` names a container by some other form than a variable: an
@@ -416,7 +371,12 @@ pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
             crate::parser::stmt::assign::parse_comma_or_expr_no_word_logical(after)
         {
             match expr.clone() {
-                Expr::Grouped(_) => return Err(PError::no_bind_target(input)),
+                // A signature literal is a target (`:($a, $b) := (1, 2)`).
+                call if crate::ast::signature_bind::run_time_signature_literal(&call).is_some() => {
+                }
+                Expr::Grouped(_) | Expr::MethodCall { .. } => {
+                    return Err(PError::no_bind_target(input));
+                }
                 Expr::Var(name) => {
                     return Ok((
                         r2,

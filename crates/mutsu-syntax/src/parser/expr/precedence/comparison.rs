@@ -1,6 +1,6 @@
 use super::*;
 use crate::chain_compare::{ChainParts, into_chain};
-use crate::parser::expr::precedence::errors::not_iffy_operator;
+use crate::parser::expr::precedence::errors::{refuse_c_operator, refuse_meta_of_fixed_infix};
 use crate::parser::expr::precedence_meta_ops::{ReverseLevel, Shifted, reversed_infix};
 
 /// Comparison: ==, !=, <, >, <=, >=, eq, ne, lt, gt, le, ge, ~~, !~~, ===, <=>
@@ -51,6 +51,9 @@ pub fn comparison_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
         }
         let rhs = |s| structural_comparison_expr_mode(s, mode);
         if let Some(r2) = set_relation_tail(r, &mut left, &rhs)? {
+            if let Some(link) = left.as_mut() {
+                crate::chain_compare::set_relations::mark_negated_link(link);
+            }
             chaining = r.split_whitespace().next();
             // The set relations keep an application of their own.
             has_reversed = false;
@@ -68,7 +71,8 @@ pub fn comparison_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
             chaining = super::chain_cmp::chaining_op_spelling(r);
         }
         rest = r2;
-        left = Some(l2);
+        let link = left.insert(l2);
+        crate::chain_compare::set_relations::mark_negated_link(link);
         if !progressed {
             break;
         }
@@ -220,7 +224,11 @@ fn comparison_tail_ops(rest: &str, mut left: Expr, mode: ExprMode) -> PResult<'_
             || after.starts_with("m/")
             || after.starts_with("m ")
         {
-            return Err(PError::obsolete_at("=~ to do pattern matching", "~~", r));
+            return Err(PError::obsolete_at(
+                "=~ to do pattern matching",
+                "~~",
+                after,
+            ));
         }
     }
     if r.starts_with("!~") && !r.starts_with("!~~") {
@@ -233,71 +241,12 @@ fn comparison_tail_ops(rest: &str, mut left: Expr, mode: ExprMode) -> PResult<'_
             return Err(PError::obsolete_at(
                 "!~ to do negated pattern matching",
                 "!~~",
-                r,
+                after,
             ));
         }
     }
-    // `5 !+ 3`: only an operator that answers a Bool can be negated.
-    if let Some((op, kind)) = r.strip_prefix('!').and_then(not_iffy_operator) {
-        let message = format!(
-            "X::Syntax::CannotMeta: Cannot negate {op} because {kind} operators are not iffy enough"
-        );
-        return Err(PError::expected_at(message, r));
-    }
-    // Detect !. which is not a valid metaop
-    if r.starts_with("!.") && !r.starts_with("!..") {
-        let after = &r[2..];
-        let after_trimmed = after.trim_start();
-        if after_trimmed.starts_with('"') || after_trimmed.starts_with('\'') {
-            return Err(PError::expected_at(
-                "X::Obsolete: Unsupported use of !. to concatenate strings; in Raku please use ~",
-                r,
-            ));
-        }
-        return Err(PError::expected_at(
-            "X::Syntax::CannotMeta: Cannot negate . because it is too fiddly",
-            r,
-        ));
-    }
-    // Detect R. metaop misuse.
-    if r.starts_with("R.") && !r.starts_with("R..") {
-        let after = &r[2..];
-        let after_trimmed = after.trim_start();
-        if after_trimmed.starts_with('"') || after_trimmed.starts_with('\'') {
-            return Err(PError::expected_at(
-                "X::Obsolete: Perl . is dead. Please use ~ to concatenate strings.",
-                r,
-            ));
-        }
-        return Err(PError::expected_at(
-            "X::Syntax::CannotMeta: Cannot reverse the args of . because it is too fiddly",
-            r,
-        ));
-    }
-    // Detect X. metaop misuse.
-    if r.starts_with("X.") && !r.starts_with("X..") {
-        let after = &r[2..];
-        let after_trimmed = after.trim_start();
-        if after_trimmed.starts_with('"') || after_trimmed.starts_with('\'') {
-            return Err(PError::expected_at(
-                "X::Obsolete: Perl . is dead. Please use ~ to concatenate strings.",
-                r,
-            ));
-        }
-        return Err(cannot_meta_error("cross with", ".", "dotty-infix", r.len()));
-    }
-    // Detect Z. metaop misuse.
-    if r.starts_with("Z.") && !r.starts_with("Z..") {
-        let after = &r[2..];
-        let after_trimmed = after.trim_start();
-        if after_trimmed.starts_with('"') || after_trimmed.starts_with('\'') {
-            return Err(PError::expected_at(
-                "X::Obsolete: Perl . is dead. Please use ~ to concatenate strings.",
-                r,
-            ));
-        }
-        return Err(cannot_meta_error("zip with", ".", "dotty-infix", r.len()));
-    }
+    refuse_c_operator(r)?;
+    refuse_meta_of_fixed_infix(r)?;
     // A declared `multi infix:<eq>` (or another core comparison word) keeps the
     // core operator's level, which is this one: it is taken here, not at the
     // additive level every other trait-less declared word defaults to.
@@ -312,6 +261,26 @@ fn comparison_tail_ops(rest: &str, mut left: Expr, mode: ExprMode) -> PResult<'_
         )? {
             return comparison_tail(new_rest, left, mode);
         }
+    }
+    // `3 ∈ $s` with an `infix:<(elem)>` declared: the core operator, by name.
+    if let Some((_, len)) = parse_comparison_op(r)
+        && let Some(name) = crate::parser::expr::precedence::undeclared_spelling(r, len)
+    {
+        let (r, _) = ws(&r[len..])?;
+        let (r, right) = structural_comparison_expr_mode(r, mode).map_err(|err| {
+            enrich_expected_error(
+                err,
+                "expected expression after comparison operator",
+                r.len(),
+            )
+        })?;
+        let left = Expr::InfixFunc {
+            name: name.to_string(),
+            left: Box::new(left),
+            right: vec![right],
+            modifier: None,
+        };
+        return comparison_tail(r, left, mode);
     }
     // Longest-token rule (Raku LTM): a user-declared *symbol* infix operator that
     // starts here and is LONGER than the comparison operator that would otherwise

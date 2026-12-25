@@ -1,5 +1,7 @@
+use crate::builtins::method_table::dateish;
 use crate::builtins::primality::{is_prime_bigint, is_prime_i64};
 use crate::value::ValueMap;
+use crate::value::temporal_core;
 use crate::value::{RuntimeError, Value, ValueView};
 use std::collections::HashMap;
 
@@ -116,15 +118,15 @@ pub(crate) fn value_is_prime(target: &Value) -> Result<Value, RuntimeError> {
     }
 }
 
-/// Build a Capture from a Seq/Slip element slice: `Pair`/`ValuePair` elements
-/// become named args, everything else positional. Shared by the `ValueView::Seq`
-/// and `ValueView::Slip` arms of `value_to_capture` (their payload types
-/// diverged under ADR-0034: `Seq`'s is `SeqBody`, `Slip`'s stays `Vec<Value>`).
+/// Build a Capture from the elements of a list: a Pair, also one a variable
+/// among the elements holds (`(1, $pair)`), becomes a named argument,
+/// everything else is positional.
+// Cost: O(e), e = elements.
 fn items_to_capture_value(items: &[Value]) -> Value {
     let mut positional = vec![];
     let mut named = ValueMap::default();
     for item in items.iter() {
-        match item.view() {
+        match capture_element(item).view() {
             ValueView::Pair(k, v) => {
                 named.insert(k.clone(), v.clone());
             }
@@ -137,6 +139,12 @@ fn items_to_capture_value(items: &[Value]) -> Value {
     Value::capture(positional, named)
 }
 
+/// The value of a list's element, out of the container it sits in.
+// Cost: O(1).
+pub(crate) fn capture_element(item: &Value) -> Value {
+    item.deref_container().descalarize().clone()
+}
+
 /// Convert a value to a Capture.
 /// Whether `.Capture` on this List/Array/Seq/Slip must name a `Pair` whose key
 /// is not a `Str` through that key's own `.Str` (a custom class's `method
@@ -147,7 +155,7 @@ pub(crate) fn capture_needs_str_key(target: &Value) -> bool {
         target.view(),
         ValueView::Array(..) | ValueView::Seq(_) | ValueView::Slip(_)
     ) && crate::runtime::utils::value_to_list(target).iter().any(
-        |item| matches!(item.view(), ValueView::ValuePair(k, _) if !matches!(k.view(), ValueView::Str(_))),
+        |item| matches!(capture_element(item).view(), ValueView::ValuePair(k, _) if !matches!(k.view(), ValueView::Str(_))),
     )
 }
 
@@ -273,22 +281,7 @@ pub(crate) fn value_to_capture(target: &Value) -> Result<Value, RuntimeError> {
             "List",
         )),
         // Array/List.Capture → positional args, with Pair values becoming named
-        ValueView::Array(items, ..) => {
-            let mut positional = vec![];
-            let mut named = ValueMap::default();
-            for item in items.iter() {
-                match item.view() {
-                    ValueView::Pair(k, v) => {
-                        named.insert(k.clone(), v.clone());
-                    }
-                    ValueView::ValuePair(k, v) => {
-                        named.insert(k.to_string_value(), v.clone());
-                    }
-                    _ => positional.push(item.clone()),
-                }
-            }
-            Ok(Value::capture(positional, named))
-        }
+        ValueView::Array(items, ..) => Ok(items_to_capture_value(&items)),
         ValueView::Seq(items) => Ok(items_to_capture_value(&items)),
         ValueView::Slip(items) => Ok(items_to_capture_value(&items)),
         ValueView::LazyList(ll) => {
@@ -304,20 +297,7 @@ pub(crate) fn value_to_capture(target: &Value) -> Result<Value, RuntimeError> {
                 ))
             } else {
                 let items = ll.cache.lock().unwrap().clone().unwrap_or_default();
-                let mut positional = vec![];
-                let mut named = ValueMap::default();
-                for item in items.iter() {
-                    match item.view() {
-                        ValueView::Pair(k, v) => {
-                            named.insert(k.clone(), v.clone());
-                        }
-                        ValueView::ValuePair(k, v) => {
-                            named.insert(k.to_string_value(), v.clone());
-                        }
-                        _ => positional.push(item.clone()),
-                    }
-                }
-                Ok(Value::capture(positional, named))
+                Ok(items_to_capture_value(&items))
             }
         }
         // Range.Capture → Mu.Capture semantics (named args from attributes)
@@ -416,8 +396,21 @@ pub(crate) fn value_to_capture(target: &Value) -> Result<Value, RuntimeError> {
         // extra bookkeeping attributes are harmless).
         ValueView::Instance { attributes, .. } => {
             let mut named = ValueMap::default();
-            for (k, v) in attributes.as_map().iter() {
+            let map = attributes.as_map();
+            for (k, v) in map.iter() {
                 named.insert(k.resolve(), v.clone());
+            }
+            // A `Date` or `DateTime` is marked by an attribute of mutsu's own,
+            // and derives two of its public ones.
+            let marks = [temporal_core::DATE_MARK, temporal_core::DATETIME_MARK];
+            if marks
+                .iter()
+                .filter(|mark| named.remove(**mark).is_some())
+                .count()
+                > 0
+            {
+                named.insert("daycount".to_string(), dateish::daycount(&map));
+                named.insert("formatter".to_string(), dateish::formatter(&map));
             }
             Ok(Value::capture(vec![], named))
         }
@@ -440,6 +433,7 @@ pub(crate) fn value_to_capture(target: &Value) -> Result<Value, RuntimeError> {
         | ValueView::Int(_)
         | ValueView::BigInt(_)
         | ValueView::Num(_)
+        | ValueView::Enum { .. }
         | ValueView::Whatever
         | ValueView::HyperWhatever => Err(cannot_capture_value(target)),
         // Sub → X::Cannot::Capture (Callable)

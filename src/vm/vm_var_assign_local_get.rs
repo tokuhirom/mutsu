@@ -147,7 +147,15 @@ impl Interpreter {
                                 .or_else(|| {
                                     self.package_chain_var_fallback(code.const_sym(name_idx))
                                 })
-                                .unwrap_or(Value::NIL)
+                                .unwrap_or_else(|| {
+                                    // The routine that declares it has not run
+                                    // yet: an uninitialized scalar.
+                                    if crate::env::is_plain_user_lexical(name) {
+                                        Value::package(crate::symbol::wk::any())
+                                    } else {
+                                        Value::NIL
+                                    }
+                                })
                         }
                     }
                 }
@@ -263,19 +271,26 @@ impl Interpreter {
         code: &CompiledCode,
         name_idx: u32,
         upvalue: Option<u32>,
+        ip: usize,
     ) {
         let Some(held) = self.stack.last().cloned() else {
             return;
         };
-        if !self.roots_deferred_element(&held) {
+        let undefined = self.roots_deferred_element(&held);
+        if !undefined && !self.variable_is_its_element(code, ip, &held.deref_container()) {
             return;
         }
         let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        if name == "_" {
+            self.exec_wrap_var_ref_op(code, (name_idx, u32::MAX, u32::MAX), false, true, false);
+            self.exec_capture_var_cell_op(code);
+            return;
+        }
         let typed = loan_env!(self, var_type_constraint(name)).is_some();
         if !crate::env::is_user_variable_key(name)
             || name.starts_with(['@', '%', '&', '\\', '*'])
             || self.type_constrained_unboxable(name)
-            || typed == held.is_any_type_object()
+            || undefined && typed == held.is_any_type_object()
         {
             return;
         }
@@ -289,7 +304,7 @@ impl Interpreter {
         if let Some(cell) = cell
             && let ValueView::ContainerRef(container) = cell.view()
             && container.readonly_kind().is_none()
-            && self.roots_deferred_element(&container.load())
+            && (!undefined || self.roots_deferred_element(&container.load()))
         {
             let at = self.stack.len() - 1;
             self.stack[at] = cell;
@@ -302,29 +317,48 @@ impl Interpreter {
         &mut self,
         code: &CompiledCode,
         idx: u32,
+        ip: usize,
     ) -> Result<(), RuntimeError> {
         // An untyped `$` variable still holding `Any` is the receiver of a
         // subscript in container mode (`my $c := $x<a>`): Rakudo's
         // `Any.AT-KEY` hands back a container that vivifies the variable
         // itself on the first write. Box the slot into its shared cell, which
         // the deferred subscript then roots its path at (#17953).
+        // So is one holding a value that is one item: `$x[0]` is `$x` itself.
         let slot = idx as usize;
-        if self
+        let held = self.locals.get(slot).map(Value::deref_container);
+        let undefined = self
             .locals
             .get(slot)
             .cloned()
-            .is_some_and(|held| self.roots_deferred_element(&held))
+            .is_some_and(|held| self.roots_deferred_element(&held));
+        if (undefined || held.is_some_and(|held| self.variable_is_its_element(code, ip, &held)))
             && let Some(name) = code.locals.get(slot)
             && crate::env::is_user_variable_key(name)
             && !name.starts_with(['@', '%', '&', '\\'])
             && !code.state_locals.iter().any(|(s, _)| *s == slot)
             && !code.our_locals.iter().any(|(s, _)| *s == slot)
             && !self.type_constrained_unboxable(name)
-            && loan_env!(self, var_type_constraint(name)).is_some()
-                == !self.locals[slot].is_any_type_object()
+            && (!undefined
+                || loan_env!(self, var_type_constraint(name)).is_some()
+                    == !self.locals[slot].is_any_type_object())
         {
             let sym = code.locals_sym.get(slot).copied();
             self.exec_get_scalar_container_named(code, name, Some(idx), sym);
+            return Ok(());
+        }
+        // A sigilless parameter (`\r`) is a container when its slot holds one.
+        if !undefined
+            && code
+                .locals
+                .get(slot)
+                .is_some_and(|name| name.starts_with('\\'))
+            && let Some(cell) = self.locals.get(slot).cloned()
+            && let ValueView::ContainerRef(container) = cell.view()
+            && container.readonly_kind().is_none()
+            && self.variable_is_its_element(code, ip, &cell.deref_container())
+        {
+            self.stack.push(cell);
             return Ok(());
         }
         // A variable bound to a value (`my $b := Int`) has no container for a

@@ -38,6 +38,16 @@ impl Interpreter {
                 .or(method_def.role_origin.as_deref())
                 .map(Symbol::intern);
         }
+        // A mixin runs the methods of the role it holds, and of the roles that
+        // role does, with the held role as the owner. A method of one of the
+        // latter is written in its own role's body.
+        if let Some(role) = method_def.declaring_role()
+            && role != owner_class
+            && self.types.registry().roles.contains_key(owner_class)
+            && self.has_class_scoped_subs(role)
+        {
+            return Some(Symbol::intern(role));
+        }
         // The class body declared subs, method-local types or `my` statics,
         // which a method read resolves through the owner's package; or the
         // class is declared inside a package (`class Searcher` inside `unit
@@ -58,8 +68,7 @@ impl Interpreter {
         // that what its calls resolve to is remembered for the role's package
         // and not for the unit's.
         method_def
-            .role_origin
-            .as_deref()
+            .declaring_role()
             .filter(|role| *role != owner_class && self.has_class_scoped_subs(role))
             .map(Symbol::intern)
     }
@@ -99,6 +108,16 @@ impl crate::runtime::type_state::TypeState {
             return None;
         }
         self.role_body_scope(owner, Symbol::intern(role))
+    }
+
+    /// The package the code of rule `def` runs in: the composition scope of
+    /// the role that declares it, if it has one in the rule's grammar, else the
+    /// grammar.
+    // Cost: as `role_body_scope`; O(1) for a rule that comes from no role.
+    pub(crate) fn rule_code_package(&self, def: &crate::ast::FunctionDef) -> Symbol {
+        def.composed_role
+            .and_then(|role| self.role_body_scope(def.package, role))
+            .unwrap_or(def.package)
     }
 
     /// The composition scope of `role`'s body in `class`, if it has one.

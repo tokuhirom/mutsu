@@ -151,13 +151,14 @@ pub fn try_interpolate_var<'a>(
     use index::parse_postcircumfix_index;
     if rest.starts_with('$') && rest.len() > 1 {
         let next = rest[1..].chars().next()?;
-        // Special variable $/ (match variable)
-        if next == '/' {
+        // Special variables $/ (the match) and $¢ (the match in progress)
+        if matches!(next, '/' | '¢') {
             if !current.is_empty() {
                 parts.push(Expr::Literal(literal_str(std::mem::take(current))));
             }
-            let var_expr = Expr::Var("/".to_string());
-            let (expr, var_rest) = parse_postcircumfix_index(&rest[2..], var_expr);
+            let var_expr = Expr::Var(next.to_string());
+            let (expr, var_rest) =
+                parse_postcircumfix_index(&rest[1 + next.len_utf8()..], var_expr);
             let (expr, var_rest) = try_parse_interp_method_call(var_rest, expr);
             parts.push(expr);
             return Some(var_rest);
@@ -284,14 +285,13 @@ pub fn try_interpolate_var<'a>(
                 }
             }
         }
-        // An itemizer (`"$()"`, `"$[1, 2]"`), a RakuDoc variable (`"$=pod"`)
-        // and a slang's (`"$~MAIN"`): the terms they are outside a string.
+        // A RakuDoc variable (`"$=pod"`) and a slang's (`"$~MAIN"`): the
+        // terms they are outside a string.
         let after_twigil = &rest[1 + next.len_utf8()..];
-        if (next == '['
-            || (next == '='
-                && ["pod", "finish", "data"]
-                    .iter()
-                    .any(|v| after_twigil.starts_with(v)))
+        if ((next == '='
+            && ["pod", "finish", "data"]
+                .iter()
+                .any(|v| after_twigil.starts_with(v)))
             || (next == '~' && after_twigil.starts_with(|c: char| c.is_ascii_uppercase())))
             && let Ok((after, expr)) = crate::parser::primary::var::scalar_var(rest)
         {
@@ -391,9 +391,9 @@ pub fn try_interpolate_var<'a>(
                 }
             }
         }
-        // Double-sigil interpolation: $$name, $@name, $%name, $&name
+        // `$$name`, `$@name`, `$%name`, `$&name`, `$@(...)`, `$::(...)`
         if let Some(result) =
-            try_double_sigil_interp(rest, parts, current, parse_postcircumfix_index)
+            super::interp_item_context::try_item_context_interp(rest, parts, current)
         {
             return Some(result);
         }

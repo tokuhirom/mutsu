@@ -18,14 +18,18 @@ impl Interpreter {
         name: &str,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
+        let site = crate::runtime::call_site::CallSite::with_static(crate::runtime::StaticCallSite {
+            bare_args: std::mem::take(&mut self.dispatch.value_call_bare_args),
+            ..Default::default()
+        });
         if let Some(threaded) = self.autothread_family_call_by_name(name, &args)? {
             return Ok(threaded);
         }
         if !Self::is_builtin_function(name) && !Self::is_core_code_ref_function(name) {
-            return self.call_function(name, args);
+            return self.call_function_at(name, args, &site);
         }
         let (args, callsite_line) = self.sanitize_call_args_owned(args);
         self.test_pending_callsite_line = callsite_line;
-        self.call_function_fallback(name, &args)
+        self.call_function_fallback_with(name, &args, None, &site)
     }
 }

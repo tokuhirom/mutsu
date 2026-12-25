@@ -37,5 +37,5 @@ fn bool_(
     if !Interpreter::is_boolifying_regex(target) {
         return None;
     }
-    Some(Ok(Value::truth(interp.regex_bool(target, true))))
+    Some(interp.regex_bool(target, true).map(Value::truth))
 }

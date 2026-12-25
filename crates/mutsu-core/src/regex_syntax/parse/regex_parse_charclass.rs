@@ -225,10 +225,8 @@ impl RegexParser<'_> {
                             }
                             if end < ch {
                                 PENDING_REGEX_ERROR.with(|e| {
-                                    *e.borrow_mut() = Some(RuntimeError::new(format!(
-                                        "Illegal reversed character range in regex: {}..{}",
-                                        ch, end
-                                    )));
+                                    *e.borrow_mut() =
+                                        Some(RuntimeError::new("Illegal reversed character range"));
                                 });
                                 return None;
                             }
@@ -329,10 +327,8 @@ impl RegexParser<'_> {
                 }
                 if end < c {
                     PENDING_REGEX_ERROR.with(|e| {
-                        *e.borrow_mut() = Some(RuntimeError::new(format!(
-                            "Illegal reversed character range in regex: {}..{}",
-                            c, end
-                        )));
+                        *e.borrow_mut() =
+                            Some(RuntimeError::new("Illegal reversed character range"));
                     });
                     return None;
                 }
@@ -346,9 +342,9 @@ impl RegexParser<'_> {
             {
                 // Bare '-' between characters in a bracket class is a Perl 5 range syntax error
                 PENDING_REGEX_ERROR.with(|e| {
-                    *e.borrow_mut() = Some(RuntimeError::new(
-                        "Unsupported use of - as character range. In Raku please use: .. for range"
-                            .to_string(),
+                    *e.borrow_mut() = Some(RuntimeError::obsolete(
+                        "- as character range",
+                        ".. for range, for explicit - in character class, escape it or place it as the first or last thing",
                     ));
                 });
                 return None;
@@ -691,29 +687,17 @@ impl RegexParser<'_> {
         s.len()
     }
 
-    /// Skip whitespace and embedded comments (#`[...]) in character class expressions.
+    /// Skip whitespace and embedded comments (#`[...], #`(...)) in character class expressions.
+    // Cost: O(n), n = the length skipped, or of `s` past a comment marker.
     fn skip_charclass_whitespace_and_comments(s: &str) -> &str {
         let mut remaining = s;
         loop {
             let before = remaining;
             remaining = remaining.trim_start();
-            // Handle embedded comments: #`[...]
-            if remaining.starts_with("#`[") {
-                let mut depth = 0;
-                let mut chars = remaining.chars();
-                let mut count = 0;
-                for ch in chars.by_ref() {
-                    count += ch.len_utf8();
-                    if ch == '[' {
-                        depth += 1;
-                    } else if ch == ']' {
-                        depth -= 1;
-                        if depth == 0 {
-                            break;
-                        }
-                    }
-                }
-                remaining = &remaining[count..];
+            if remaining.starts_with("#`")
+                && let Some(rest) = crate::source_comments::skip_bracketed_comment(remaining)
+            {
+                remaining = rest;
             }
             if remaining.len() == before.len() {
                 break;

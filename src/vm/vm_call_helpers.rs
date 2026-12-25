@@ -305,7 +305,7 @@ impl Interpreter {
     /// Data-driven from the per-type method tables (`builtin_type_method_names`,
     /// the same lists `.^methods`/`.^can` use) intersected with the type's MRO —
     /// NOT a hard-coded per-method count. Returns 1 for a user `Instance` (its
-    /// candidates come from `resolve_all_methods_with_owner`) or when only one
+    /// candidates come from the former per-level MRO walk) or when only one
     /// level (or none — caller keeps the single native result) defines it.
     pub(crate) fn builtin_mro_method_candidate_count(
         &mut self,
@@ -802,7 +802,11 @@ pub(super) fn unwrap_var_ref_arg(value: Value) -> Value {
         let plain = unwrap_var_ref_value(inner.clone()).deref_container();
         return Value::pair(key.to_string(), plain);
     }
-    unwrap_var_ref_value(value)
+    match value.as_varref() {
+        Some((_, inner, _)) if inner.is_container_ref() => inner.clone().deref_container(),
+        Some((_, inner, _)) => inner.clone(),
+        None => value,
+    }
 }
 
 /// The atomic scalar helpers (`__mutsu_atomic_*_var`, `__mutsu_cas_var`,

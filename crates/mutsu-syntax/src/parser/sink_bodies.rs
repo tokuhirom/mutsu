@@ -47,6 +47,16 @@ pub(super) fn note_position(line: i64, at: Option<u32>) {
     POSITIONS.with(|p| p.borrow_mut().push((line, at)));
 }
 
+/// Sort the warning added last as one that points at `at`, on `line`.
+// Cost: O(1).
+pub(super) fn sort_last_after(line: i64, at: u32) {
+    POSITIONS.with(|p| {
+        if let Some(last) = p.borrow_mut().last_mut() {
+            *last = (line, at);
+        }
+    });
+}
+
 /// The sink warnings `f` emits, each with its position, taken back out of the
 /// unit's list.
 // Cost: O(w) plus `f`, w = warnings `f` emits.
@@ -360,6 +370,13 @@ fn expr_body(expr: &Expr) -> Option<(&[Stmt], Tail)> {
             ..
         }
         | Expr::Try { body, .. } => Some((body, Tail::Value)),
+        // `$(1; 2)`: the statements of a contextualizer, which open with the
+        // marker of the first one's position.
+        Expr::DoBlock {
+            body,
+            origin: crate::ast::DoBlockOrigin::Desugar,
+            ..
+        } if matches!(body.first(), Some(Stmt::SetLine(..))) => Some((body, Tail::Value)),
         Expr::DoStmt(stmt) => Some((std::slice::from_ref(stmt.as_ref()), Tail::Value)),
         Expr::PhaserExpr { kind, body } => Some((body, phaser_tail(kind))),
         Expr::Gather(body) => Some((body, Tail::Sunk)),

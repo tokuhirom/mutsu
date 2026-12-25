@@ -1,7 +1,9 @@
 use super::list_assign_slices::{
-    SizedTargets, flatten_variable_lists, is_list_assign_target, is_variable_list, target_width,
+    SizedTargets, declared_variable, flatten_variable_lists, is_list_assign_target,
+    is_variable_list, target_width,
 };
 use super::*;
+use crate::lvalue_call::LvalueCallForm;
 use crate::opcode::ListAssignStep;
 use crate::opcode::compound_store_sites::CompoundStore;
 use crate::symbol::Symbol;
@@ -243,6 +245,45 @@ impl Compiler {
         }
     }
 
+    /// Emit [`OpCode::RunAssignedCall`] between the operands of the call on
+    /// the left of an assignment and the assigned `value`, when evaluating
+    /// `value` early or late can tell the two apart.
+    // Cost: O(1).
+    fn emit_run_assigned_call(&mut self, form: LvalueCallForm, value: &Expr) {
+        if Self::call_order_shows(form, value) {
+            self.code.emit(OpCode::RunAssignedCall(form));
+        }
+    }
+
+    /// For the assignment `name(args)`: its form and the position of the
+    /// assigned value, when the call on the left must run before the value is
+    /// evaluated.
+    // Cost: O(1).
+    fn call_run_before_value(name: Symbol, args: &[Expr]) -> Option<(LvalueCallForm, usize)> {
+        use crate::lvalue_call::LvalueCall;
+        let (form, value) = match crate::lvalue_call::classify(name.as_str(), args)? {
+            LvalueCall::AssignMethod(_) => (
+                LvalueCallForm::AssignMethod,
+                crate::lvalue_call::ASSIGN_METHOD_VALUE_ARG_INDEX,
+            ),
+            LvalueCall::AssignNamedSub(_) => (LvalueCallForm::AssignNamedSub, 2),
+            _ => return None,
+        };
+        Self::call_order_shows(form, args.get(value)?).then_some((form, value))
+    }
+
+    /// Whether a program can tell if `value` was evaluated before or after
+    /// the call it is assigned through. A method's call is an attribute's
+    /// accessor most of the time, so a plain variable assigned through one is
+    /// read first (`$obj.attr = $v` stays one step).
+    // Cost: O(1).
+    fn call_order_shows(form: LvalueCallForm, value: &Expr) -> bool {
+        match form {
+            LvalueCallForm::AssignMethod => !Self::cannot_write_variables(value),
+            _ => !matches!(value, Expr::Literal(_)),
+        }
+    }
+
     /// Whether argument `i` of the call `name(args)` is the list literal
     /// carrying the real callee's arguments in a parser-rewritten lvalue call
     /// (`__mutsu_assign_method_lvalue`, `__mutsu_assign_named_sub_lvalue`).
@@ -265,7 +306,7 @@ impl Compiler {
             .add_constant(Value::str(self.slot_spelling(name).into_owned()));
         let slot = self.local_map.get(name).copied().unwrap_or(u32::MAX);
         self.register_container_ref_capture_if_free(name);
-        self.code.emit(OpCode::WrapVarRef { name_idx, slot });
+        self.code.emit(OpCode::wrap_var_ref(name_idx, slot));
     }
 
     /// ADR-0032 D1's container-capture-edge registration, factored out of
@@ -338,7 +379,7 @@ impl Compiler {
             .code
             .add_constant(Value::str(self.slot_spelling(name).into_owned()));
         let slot = self.local_map.get(name).copied().unwrap_or(u32::MAX);
-        self.code.emit(OpCode::WrapVarRef { name_idx, slot });
+        self.code.emit(OpCode::wrap_var_ref(name_idx, slot));
     }
 
     /// Whether a bareword term `name` reads a *variable* here -- a sigilless
@@ -382,7 +423,7 @@ impl Compiler {
                     Expr::Var(_) | Expr::Whatever | Expr::Index { .. } => Some(false),
                     Expr::DoStmt(stmt) => match stmt.as_ref() {
                         Stmt::VarDecl { name, .. } => {
-                            Some(name.starts_with('@') || name.starts_with('%'))
+                            Some(!one_value && name.starts_with(['@', '%']))
                         }
                         _ => Some(false),
                     },
@@ -1162,18 +1203,10 @@ impl Compiler {
                 // for scalars (`x`).
                 let declared_target;
                 let target: &Expr = if let Expr::DoStmt(stmt) = target
-                    && let Stmt::VarDecl { name: vn, .. } = stmt.as_ref()
+                    && let Some(variable) = declared_variable(target)
                 {
                     self.compile_stmt(stmt);
-                    declared_target = if let Some(rest) = vn.strip_prefix('@') {
-                        Expr::ArrayVar(rest.to_string())
-                    } else if let Some(rest) = vn.strip_prefix('%') {
-                        Expr::HashVar(rest.to_string())
-                    } else if let Some(rest) = vn.strip_prefix('&') {
-                        Expr::CodeVar(rest.to_string())
-                    } else {
-                        Expr::Var(vn.clone())
-                    };
+                    declared_target = variable;
                     &declared_target
                 } else {
                     target
@@ -1425,36 +1458,18 @@ impl Compiler {
             // An inline `my $x` target was already declared+assigned in the loop
             // above; read it back as its plain Var/ArrayVar/HashVar so this does
             // NOT re-run the declaration (which would re-initialize it to Nil).
-            let mut assigned = targets.iter();
+            let mut assigned = targets
+                .iter()
+                .map(|t| declared_variable(t).unwrap_or_else(|| t.clone()));
             let result_targets: Vec<Expr> = written
                 .iter()
                 .map(|t| match t.peel_parens() {
                     Expr::ArrayLiteral(items) if is_variable_list(t) => {
-                        Expr::ArrayLiteral(assigned.by_ref().take(items.len()).cloned().collect())
+                        Expr::ArrayLiteral(assigned.by_ref().take(items.len()).collect())
                     }
-                    _ => assigned.next().cloned().unwrap_or(Expr::Whatever),
+                    _ => assigned.next().unwrap_or(Expr::Whatever),
                 })
                 .filter(|t| !matches!(t, Expr::Whatever))
-                .collect();
-            let result_targets: Vec<Expr> = result_targets
-                .iter()
-                .map(|t| {
-                    if let Expr::DoStmt(stmt) = t
-                        && let Stmt::VarDecl { name: vn, .. } = stmt.as_ref()
-                    {
-                        if let Some(rest) = vn.strip_prefix('@') {
-                            Expr::ArrayVar(rest.to_string())
-                        } else if let Some(rest) = vn.strip_prefix('%') {
-                            Expr::HashVar(rest.to_string())
-                        } else if let Some(rest) = vn.strip_prefix('&') {
-                            Expr::CodeVar(rest.to_string())
-                        } else {
-                            Expr::Var(vn.clone())
-                        }
-                    } else {
-                        t.clone()
-                    }
-                })
                 .collect();
             self.compile_expr(&Expr::ArrayLiteral(result_targets));
             return;
@@ -1467,7 +1482,10 @@ impl Compiler {
             // (#21349). The argument array and the evaluation order are the
             // runtime builtin's.
             self.compile_expr(call.callable);
+            self.pending_code_arg_list = true;
             self.compile_expr(&args[1]);
+            self.pending_code_arg_list = false;
+            self.emit_run_assigned_call(LvalueCallForm::AssignCallable, call.value);
             self.compile_expr(call.value);
             self.code.emit(OpCode::AssignCallOnValue);
             return;
@@ -1502,6 +1520,7 @@ impl Compiler {
             self.emit_read_by_name(tmp_target_idx);
             self.compile_expr(call.method);
             self.compile_expr(call.method_args);
+            self.emit_run_assigned_call(LvalueCallForm::AssignMethod, call.value);
             self.compile_expr(call.value);
             self.code.emit(OpCode::LoadConst(tmp_target_idx));
             self.code.emit(OpCode::CallFunc {
@@ -1567,6 +1586,7 @@ impl Compiler {
             self.emit_read_by_name(tmp_target_idx);
             self.compile_expr(call.method);
             self.compile_expr(call.method_args);
+            self.emit_run_assigned_call(LvalueCallForm::AssignMethod, call.value);
             self.compile_expr(call.value);
             self.code.emit(OpCode::LoadConst(tmp_target_idx));
             self.code.emit(OpCode::CallFunc {
@@ -1660,6 +1680,23 @@ impl Compiler {
                 });
                 self.code.emit(OpCode::Pop);
             }
+        }
+        // `cas(OUTER::<$x>, ...)`, `cas(f(), ...)`: the container the target
+        // answers, held by a temporary.
+        if *name == crate::sym!("cas")
+            && (args.len() == 2 || args.len() == 3)
+            && Self::cas_target_is_held(&args[0])
+        {
+            let (decl, held) = crate::ast::call_result::bind_container(args[0].clone());
+            let mut held_args = args.to_vec();
+            held_args[0] = held;
+            self.compile_stmt(&decl);
+            self.compile_expr(&Expr::Call {
+                name: *name,
+                args: held_args,
+                listop: false,
+            });
+            return;
         }
         // Rewrite cas($var, ...) -> __mutsu_cas_var($var_name_str, ...)
         if *name == crate::sym!("cas")
@@ -1945,6 +1982,35 @@ impl Compiler {
                 sugar: false,
             };
             self.compile_expr(&method_call);
+        }
+        // `flat $a, @b[0]` hands on the containers of its arguments, as
+        // `($a, @b[0]).flat` does (#24265).
+        else if *name == crate::sym!("flat")
+            && args.len() >= 2
+            && !suppress_listop_rewrite
+            && self.flat_into_own_argument != args.as_ptr() as usize
+            && args.iter().any(|arg| {
+                matches!(arg.peel_parens(), Expr::Var(_) | Expr::Index { .. })
+                    || Self::may_hand_out_container(arg)
+            })
+            && !args.iter().any(|arg| {
+                matches!(
+                    arg,
+                    Expr::Binary {
+                        op: TokenKind::FatArrow,
+                        ..
+                    }
+                )
+            })
+        {
+            self.compile_expr(&Expr::MethodCall {
+                target: Box::new(Expr::Grouped(Box::new(Expr::ArrayLiteral(args.to_vec())))),
+                name: *name,
+                args: Vec::new(),
+                modifier: None,
+                quoted: false,
+                sugar: false,
+            });
         }
         // Rewrite shift(@arr)/pop(@arr) -> @arr.shift()/@arr.pop() for mutability
         else if matches!(name.resolve().as_str(), "shift" | "pop")
@@ -2722,8 +2788,18 @@ impl Compiler {
                 // (`$c.v.snitch = 9`) must hand the callee the attribute's
                 // container, not a copy of its value.
                 let accessor_ref_invocant = Self::lvalue_invocant_wants_accessor_ref(*name, args);
-                self.expect_late_writes_in(args);
+                // `f(...) = v`: the call runs before `v`, so `v` changes none
+                // of its operands.
+                let assigned_call = Self::call_run_before_value(*name, args);
+                if assigned_call.is_none() {
+                    self.expect_late_writes_in(args);
+                }
                 for (i, arg) in args.iter().enumerate() {
+                    if let Some((form, value)) = assigned_call
+                        && i == value
+                    {
+                        self.code.emit(OpCode::RunAssignedCall(form));
+                    }
                     // `start` keeps marking EVERY argument escaping, exactly as
                     // before; other calls mark only a closure literal.
                     let value_expr = Self::unwrap_named_arg_value(arg);
@@ -2817,7 +2893,7 @@ impl Compiler {
                         // The shape test is repeated here so the common
                         // argument pays no `Symbol::resolve` allocation.
                         let callee = (accessor_ref_invocant.is_none()
-                            && (matches!(arg, Expr::Index { .. })
+                            && (matches!(Self::peel_assign_parens(arg), Expr::Index { .. })
                                 || self.may_choose_container(arg)
                                 || Self::is_assigned_arg(arg, false)))
                         .then(|| name.resolve());
@@ -2863,8 +2939,12 @@ impl Compiler {
                         }
                     }
                 }
-                let operands: Vec<&Expr> = args.iter().collect();
-                self.reread_late_written_operands(&operands, |c, arg, _| c.compile_call_arg(arg));
+                if assigned_call.is_none() {
+                    let operands: Vec<&Expr> = args.iter().collect();
+                    self.reread_late_written_operands(&operands, |c, arg, _| {
+                        c.compile_call_arg(arg)
+                    });
+                }
                 let name_idx = self.code.add_constant(Value::str(name.resolve()));
                 if let Some(chain_idx) = lex_import_chain {
                     self.code.emit(OpCode::LexImportCall { chain_idx });

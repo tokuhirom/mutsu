@@ -21,7 +21,7 @@ impl Interpreter {
                 // A bare type object keeps the existing "" (rakudo rejects it
                 // outright); everything else is a real `Cool` value.
                 ValueView::Package(_) => String::new(),
-                _ => self.render_str_value(v),
+                _ => self.render_str_value_checked(v)?,
             },
         };
         // Raku's `sprintf($format, *@args)` slurps its arguments, so every

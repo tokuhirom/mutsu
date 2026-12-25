@@ -9,7 +9,7 @@
 use super::vm_call_light::arg_binding_value;
 use super::*;
 use crate::opcode::positional_prologue::PositionalPrologue;
-use crate::param_code::ParamCode;
+use crate::param_code::{DefaultRun, ParamCode};
 
 impl Interpreter {
     /// Run `prologue` for a call of `cf` that was given `given` arguments.
@@ -38,10 +38,8 @@ impl Interpreter {
                 crate::vm::vm_stats::record_param_default_prologue();
                 let value = if let Some(value) = self.take_matched_default(pd, !wheres) {
                     value
-                } else if step.simple_default {
-                    self.eval_param_simple_default(pd)?
                 } else {
-                    self.eval_param_default_scoped(pd, default_expr)?
+                    self.eval_deferred_default(pd, default_expr)?
                 };
                 let value = self.checked_default_param_value(pd, value)?;
                 let value = self.bind_itemize_param(cf, i, value);
@@ -63,6 +61,74 @@ impl Interpreter {
             }
         }
         Ok(())
+    }
+
+    /// The value of `default_expr`, the default of the omitted parameter `pd`,
+    /// in the finished frame of its call (`crate::param_code::DefaultRun`).
+    // Cost: O(1) beyond running the default (a precompiled chunk).
+    pub(super) fn eval_deferred_default(
+        &mut self,
+        pd: &crate::ast::ParamDef,
+        default_expr: &crate::ast::Expr,
+    ) -> Result<Value, RuntimeError> {
+        match pd.code.chunks().map(|chunks| chunks.default_run) {
+            Some(DefaultRun::Operator) => self.eval_operator_default(pd),
+            Some(DefaultRun::Simple) => self.eval_param_simple_default(pd),
+            Some(DefaultRun::Scoped) | None => self.eval_param_default_scoped(pd, default_expr),
+        }
+    }
+
+    /// The value of `pd`'s default when it only combines constants and
+    /// variables with operators ([`DefaultRun::Operator`]): its ops run
+    /// on this frame's stack. The nested run that any other default gets saves
+    /// and clears the state of a frame, none of which these ops reach.
+    // Cost: O(n), n = the default's ops, plus the user code an operator runs.
+    fn eval_operator_default(&mut self, pd: &crate::ast::ParamDef) -> Result<Value, RuntimeError> {
+        let Some(chunk) = pd.code.chunks().and_then(|c| c.default_chunk.as_ref()) else {
+            return self.eval_param_simple_default(pd);
+        };
+        let code = &*chunk.code;
+        let end = code.ops.len() - usize::from(matches!(code.ops.last(), Some(OpCode::SetTopic)));
+        let depth = self.stack.len();
+        let caller_code = self.current_code;
+        // On the declaration's line, as `eval_param_chunk` (#24260).
+        let call_line = self.cur_source_line;
+        if let Some(line) = code.line_at(0) {
+            self.cur_source_line = line;
+        }
+        let polls = crate::vm::vm_poll::DispatchPolls::enter(code);
+        let ran = crate::env::with_static_links_honoured(|| {
+            let mut ip = 0;
+            while ip < end {
+                match self.exec_one(code, &mut ip, &chunk.fns, polls) {
+                    Ok(()) => {}
+                    // As the nested run answers a warning nobody handles.
+                    Err(e) if e.is_warn() && self.control.control_handler_depth == 0 => {
+                        if !self.io.warning_suppressed() {
+                            self.write_warn_to_stderr(&e.message);
+                        }
+                        self.stack.extend(e.return_value);
+                        ip += 1;
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+            Ok(())
+        });
+        self.current_code = caller_code;
+        self.cur_source_line = call_line;
+        let value = if self.stack.len() > depth {
+            self.stack.pop()
+        } else {
+            None
+        };
+        self.stack.truncate(depth);
+        ran?;
+        let value = value.unwrap_or(Value::NIL);
+        if value.is_proxy_value() {
+            return self.auto_fetch_proxy(&value);
+        }
+        Ok(value)
     }
 
     /// The arguments of a call whose prologue failed, for its error: the first

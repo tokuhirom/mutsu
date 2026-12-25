@@ -1,4 +1,5 @@
 use super::*;
+use crate::parser::primary::sunk_spans::note_list;
 use crate::parser::stmt::modifier::is_stmt_modifier_after_trailing_comma;
 
 /// Whether a comma list ends here — i.e. the comma just consumed was a TRAILING
@@ -26,7 +27,8 @@ fn comma_list_of(
     item_context: bool,
     element: fn(&str) -> PResult<'_, Expr>,
 ) -> PResult<'_, Expr> {
-    let (rest, first) = element(input)?;
+    let located = |err, start| crate::parser::expr::precedence::at_comma_list(err, input, start);
+    let (rest, first) = element(input).map_err(|err| located(err, input))?;
     let (r, _) = ws(rest)?;
     if r.starts_with(',') && !r.starts_with(",,") {
         let (r, _) = parse_char(r, ',')?;
@@ -41,22 +43,31 @@ fn comma_list_of(
             return Ok((r, Expr::ArrayLiteral(vec![first])));
         }
         let mut items = vec![first];
+        let mut spans = vec![(input, rest)];
         let mut sigil =
             crate::ast::left_sigil::after(crate::ast::left_sigil::LeftSigil::Unset, &items[0]);
-        let (mut r, second) = crate::ast::left_sigil::inherit(r, sigil, || element(r))?;
+        let start = r;
+        let (mut r, second) = crate::ast::left_sigil::inherit(r, sigil, || element(r))
+            .map_err(|err| located(err, start))?;
+        spans.push((start, r));
         sigil = crate::ast::left_sigil::after(sigil, &second);
         items.push(second);
         loop {
             let (r2, _) = ws(r)?;
             if !r2.starts_with(',') {
+                note_list(&spans);
                 return Ok((r2, finish_comma_list(items)));
             }
             let (r2, _) = parse_char(r2, ',')?;
             let (r2, _) = ws(r2)?;
             if comma_list_ends_here(r2) {
+                note_list(&spans);
                 return Ok((r2, finish_comma_list(items)));
             }
-            let (r2, next) = crate::ast::left_sigil::inherit(r2, sigil, || element(r2))?;
+            let start = r2;
+            let (r2, next) = crate::ast::left_sigil::inherit(r2, sigil, || element(r2))
+                .map_err(|err| located(err, start))?;
+            spans.push((start, r2));
             sigil = crate::ast::left_sigil::after(sigil, &next);
             items.push(next);
             r = r2;
@@ -158,6 +169,23 @@ fn merge_sequence_seeds(items: Vec<Expr>) -> Vec<Expr> {
     // first sequence are its seeds and every element after it belongs to its
     // right operand (`0 ... 2, 5` is `0 ... (2, 5)`), and two or more of them
     // form one list-associative chain (`1 ... 3, 10 ... 20`).
+    let mut items = items;
+    if let Some(idx) = items.iter().position(is_declared_sequence) {
+        let extra_items = items.split_off(idx + 1);
+        if let Some(Expr::InfixFunc {
+            name, left, right, ..
+        }) = items.pop()
+        {
+            items.push(*left);
+            return vec![crate::parser::expr::precedence::declared_sequence_call(
+                name,
+                items,
+                right,
+                extra_items,
+            )];
+        }
+        return items;
+    }
     if let Some(idx) = items.iter().position(is_sequence_binary) {
         let seeds = items[..idx].to_vec();
         if let Some(call) =
@@ -191,6 +219,13 @@ fn merge_sequence_seeds(items: Vec<Expr>) -> Vec<Expr> {
         Some(merged) => vec![merged],
         None => items,
     }
+}
+
+/// Whether `expr` calls a sequence operator the program declared.
+// Cost: O(1).
+fn is_declared_sequence(expr: &Expr) -> bool {
+    matches!(expr, Expr::InfixFunc { name, .. }
+        if matches!(name.trim_matches('^'), "..." | "…"))
 }
 
 /// Whether `expr` is a `...`/`...^` sequence term.

@@ -90,11 +90,14 @@ impl Interpreter {
             // A hole renders as the container's `is default(...)` value, not
             // the element type object the slot holds (`items_with_default`).
             let items = items.items_with_default(kind).into_owned();
-            let inner = items
+            let inner = match items
                 .iter()
                 .map(|item| self.raku_element_repr(item))
-                .collect::<Vec<_>>()
-                .join(", ");
+                .collect::<Result<Vec<_>, _>>()
+            {
+                Ok(parts) => parts.join(", "),
+                Err(e) => return Some(Err(e)),
+            };
             // A subclass instantiation (`class P is Array; P[Int].new`) renders
             // under `Array[T]`, as rakudo's `Array.raku` names the typed
             // container, not the subclass.

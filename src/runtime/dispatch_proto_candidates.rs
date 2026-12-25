@@ -206,7 +206,9 @@ impl Interpreter {
     /// candidate key set to filter; `None` means walk the whole functions map.
     fn multi_candidates_over(&self, name: &str, keys: Option<&[Symbol]>) -> Vec<Arc<FunctionDef>> {
         let mut all: Vec<(String, Arc<FunctionDef>)> = Vec::new();
-        let mut packages: Vec<Symbol> = self.bare_name_packages_syms().to_vec();
+        let mut packages: Vec<Symbol> = self
+            .without_composer_family(self.bare_name_packages_syms(), name)
+            .to_vec();
         // An imported proto is registered under the importing lexical scope,
         // while its multi candidates remain in the defining module. Include
         // that owner so a first-class `&name` can materialize the same
@@ -305,7 +307,7 @@ impl Interpreter {
         // a candidate here (#11004, `runtime/unit_multi_scope.rs`).
         self.retain_visible_operator_candidates(name, &mut all);
         crate::runtime::wrap_tables::retain_derived_family(&mut all, |(_, def)| def);
-        self.sort_candidates_by_specificity(&mut all);
+        self.sort_deferral_chain(&mut all);
         all.into_iter().map(|(_, def)| def).collect()
     }
 }

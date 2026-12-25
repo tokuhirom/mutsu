@@ -45,7 +45,13 @@ impl PartialEq for Value {
                     excl_start: es2,
                     excl_end: ee2,
                 },
-            ) => es1 == es2 && ee1 == ee2 && s1 == s2 && e1 == e2,
+            ) => {
+                es1 == es2
+                    && ee1 == ee2
+                    && s1 == s2
+                    && e1 == e2
+                    && self.range_written_ends() == other.range_written_ends()
+            }
             (ValueView::Array(a, ..), ValueView::Array(b, ..)) => *a == *b,
             // Two buffers are equal when their bytes and their element type
             // are: a `Blob[int8]` and a `Blob[uint8]` over the same bytes read
@@ -191,13 +197,7 @@ impl PartialEq for Value {
                     ..
                 },
             ) if a == crate::sym!("IO::Handle") && b == crate::sym!("IO::Handle") => {
-                let a_map = aa.as_map();
-                let b_map = ba.as_map();
-                const COMPARABLE_KEYS: &[&str] =
-                    &["path", "chomp", "nl-in", "nl-out", "encoding", "bin"];
-                COMPARABLE_KEYS
-                    .iter()
-                    .all(|k| a_map.get(*k) == b_map.get(*k))
+                handle_settings(&aa.as_map()) == handle_settings(&ba.as_map())
             }
             (
                 ValueView::Instance {
@@ -333,6 +333,38 @@ impl PartialEq for Value {
             _ => false,
         }
     }
+}
+
+/// The settings two `IO::Handle`s are compared by, as text: the path, `chomp`,
+/// the line separators, `nl-out` and the encoding (empty in binary mode). A
+/// handle that was opened keeps its path as a string and its separators longest
+/// first, one made by `IO::Handle.new` keeps what it was given.
+// Cost: O(p + s log s), p = chars of the path, s = line separators.
+pub(super) fn handle_settings(
+    attrs: &crate::value::AttrMap,
+) -> (String, bool, Vec<String>, String, String) {
+    let text = |name: &str| attrs.get(name).map(Value::to_string_value);
+    let mut separators = match attrs.get("nl-in").map(|v| v.deref_container()) {
+        None => vec!["\n".to_string(), "\r\n".to_string()],
+        Some(list) => match list.view() {
+            ValueView::Array(items, ..) => items.iter().map(Value::to_string_value).collect(),
+            _ => vec![list.to_string_value()],
+        },
+    };
+    separators.sort_unstable();
+    let binary = attrs.get("bin").is_some_and(|v| v.truthy())
+        || attrs.get("encoding").is_some_and(|v| v.is_package_value());
+    (
+        text("path").unwrap_or_default(),
+        attrs.get("chomp").is_none_or(|v| v.truthy()),
+        separators,
+        text("nl-out").unwrap_or_else(|| "\n".to_string()),
+        if binary {
+            String::new()
+        } else {
+            text("encoding").unwrap_or_else(|| "utf8".to_string())
+        },
+    )
 }
 
 #[cfg(test)]

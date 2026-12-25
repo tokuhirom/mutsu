@@ -119,7 +119,7 @@ impl Interpreter {
     /// compilation unit's top level, the top-level package-symbol table
     /// `bind_package_symbol` records it in.
     // Cost: O(|name|) for the qualified key plus the two probes.
-    fn own_package_enum_member(&self, name: &str) -> Option<Value> {
+    pub(crate) fn own_package_enum_member(&self, name: &str) -> Option<Value> {
         // A method runs with the caller's current package; the class it was
         // declared in is the routine's lexical package.
         let package = self.private_calling_package()?;
@@ -385,11 +385,20 @@ impl Interpreter {
             self.stack.push(Value::package(Symbol::intern(&canonical)));
             return Ok(());
         }
-        let over_scalar = over_scalar && !self.types.registry().has_lexical_type_key_for(name);
         let mut preferred_module_bareword = None;
         // `Pkg::tail` split once per symbol; `None` for an unqualified name.
         let name_split = crate::qualified::split_qualified(name_sym);
         let name_is_qualified = name_split.is_some();
+        // `M::x` is no more the package's `our $x` than `x` is a `$x`.
+        let over_scalar = over_scalar && !self.types.registry().has_lexical_type_key_for(name)
+            || name_is_qualified && self.lexicals.is_our_scalar_key(name);
+        if over_scalar
+            && let Some((package, last)) = name_split
+            && let Some(key) = self.package_enum_key(package.as_str(), last.as_str())
+        {
+            self.stack.push(key);
+            return Ok(());
+        }
         // A no-paren 0-arg `nqp::`-op term (`my $t = nqp::time;`, written that
         // way all over rakudo's own Test.rakumod) dispatches straight to the op
         // table. The `nqp::` namespace is reserved, so none of the bareword
@@ -551,6 +560,10 @@ impl Interpreter {
             && crate::qualified::is_global_package(self.current_package_sym())
             && let Some(v) = self.term_binding(bare)
         {
+            self.stack.push(v);
+            return Ok(());
+        }
+        if let Some(v) = self.pseudo_package_enum_key(name) {
             self.stack.push(v);
             return Ok(());
         }
@@ -1216,7 +1229,8 @@ impl Interpreter {
             // A package term stored through its stash from another frame
             // (`Logic::Ternary::{'True'} = …` inside `sub EXPORT`): the env
             // entry went with that frame, the package store keeps it.
-            if !self.has_type(name)
+            if !over_scalar
+                && !self.has_type(name)
                 && let Some(our_val) = self.get_our_var(name)
             {
                 our_val
@@ -1276,6 +1290,12 @@ impl Interpreter {
                             .get(Interpreter::strip_pseudo_packages(name))
                             .is_some_and(|v| matches!(v.view(), ValueView::Package(_)))))
             {
+                // `OUR::x` reads the running package's stash, where a name it
+                // does not hold is an undefined element.
+                if pkg_prefix == "OUR" {
+                    self.stack.push(Value::package(crate::symbol::wk::any()));
+                    return Ok(());
+                }
                 // The last segment starts with lowercase, indicating a qualified
                 // function/sub call (e.g. `Our::Package::pkg`). If the prefix
                 // package and function are not known, throw an error like raku does.

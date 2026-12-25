@@ -34,6 +34,10 @@ use std::sync::{Arc, Mutex};
 pub struct PullOut {
     pub produced: Vec<Value>,
     pub consumed: usize,
+    /// The consumer reads each element when it gets it (`my @a = SEQ`,
+    /// `.join`): a `Proxy` the source answers is FETCHed before the source
+    /// goes on, not after its last element (#24237).
+    pub reads_values: bool,
 }
 
 mod count_only;
@@ -154,10 +158,24 @@ pub enum SeqSource {
     /// is private to this body and never handed to user code except by a
     /// steal that consumes the Seq ([`SeqBody::take_gather_source`]).
     Gather(Value),
+    /// `.map`/`.grep` of a hyper or race sequence: rakudo batches it when the
+    /// result is read, so the callback has not run yet.
+    HyperMapGrep(Box<HyperStage>),
     /// The source was handed away by a consuming method (`.iterator`,
     /// `.list`, ...). A later attempt to reify or take again throws
     /// `X::Seq::Consumed`.
     Taken,
+}
+
+/// The call a [`SeqSource::HyperMapGrep`] defers.
+#[derive(Clone)]
+pub struct HyperStage {
+    /// The `HyperSeq` or `RaceSeq` it was called on.
+    pub source: Value,
+    pub is_map: bool,
+    pub args: Vec<Value>,
+    /// `use fatal` as it stood at the call (see [`SeqSource::MapGrep`]).
+    pub fatal: bool,
 }
 
 struct SeqState {
@@ -179,6 +197,9 @@ struct SeqState {
     /// The `:batch`/`:degree` a `HyperSeq`/`RaceSeq` was created with, read
     /// back by `.configuration`. `None` means unspecified (report defaults).
     hyper: Option<(Option<i64>, Option<i64>)>,
+    /// The list `.hyper`/`.race` was called on, whose elements a callback may
+    /// write; `None` for a sequence a stage has produced.
+    hyper_source: Option<Value>,
     /// `HyperSeq`/`RaceSeq` only: whether `.iterator` has already been
     /// claimed once (rakudo #4413 — a SECOND `.iterator` throws even though
     /// the body is fully reified from birth, unlike a plain `Seq` where a
@@ -186,6 +207,9 @@ struct SeqState {
     /// `source`/`cache_requested`, which is why it is its own flag rather
     /// than routed through `take`.
     hyper_iterator_claimed: bool,
+    /// `HyperSeq`/`RaceSeq` only: `.cache` keeps the elements, so what reads
+    /// them through the cached list may do so again.
+    hyper_cached: bool,
     /// A `for`-loop's own single-use gate — see [`SeqBody::claim_single_use_once`]
     /// for why `for` needs its own flag rather than routing through `take`
     /// like every other `seq_consumes` entry (raku exempts `for` on a
@@ -317,6 +341,18 @@ struct SeqCore {
     pure_pending: std::sync::atomic::AtomicBool,
 }
 
+/// How a method reads the elements of a hyper or race sequence, which has one
+/// iterator (rakudo's `PositionalBindFailover`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HyperRead {
+    /// Through `.cache`, which keeps the elements.
+    Cache,
+    /// Through `.list`: the cached elements, or the iterator.
+    List,
+    /// With the iterator, also when the elements are cached.
+    Iterator,
+}
+
 /// The reification/consumption state of a `Seq`, `HyperSeq`, or `RaceSeq`.
 /// See the module docs for the generation graveyard `gens` relies on.
 pub struct SeqBody {
@@ -401,7 +437,9 @@ impl SeqBody {
                     lazy: false,
                     nondeterministic: false,
                     hyper: None,
+                    hyper_source: None,
                     hyper_iterator_claimed: false,
+                    hyper_cached: false,
                     single_use_claimed: false,
                     retained: false,
                     puller: None,
@@ -454,7 +492,9 @@ impl SeqBody {
                     lazy: false,
                     nondeterministic: false,
                     hyper: None,
+                    hyper_source: None,
                     hyper_iterator_claimed: false,
+                    hyper_cached: false,
                     single_use_claimed: false,
                     retained: false,
                     puller: None,
@@ -1038,6 +1078,7 @@ impl SeqBody {
             SeqSource::Iterator(_)
                 | SeqSource::IoLines { .. }
                 | SeqSource::MapGrep { .. }
+                | SeqSource::HyperMapGrep(_)
                 | SeqSource::Gather(_)
         ) {
             pull(&source, &mut PullOut::default())?;
@@ -1130,7 +1171,17 @@ impl SeqBody {
     /// VM to pull (`Value::truthy`, `.gist`), which must not mistake an
     /// un-pulled body's empty seed for a genuinely empty sequence.
     pub fn is_map_grep_source(&self) -> bool {
-        matches!(self.lock_state().source, SeqSource::MapGrep { .. })
+        matches!(
+            self.lock_state().source,
+            SeqSource::MapGrep { .. } | SeqSource::HyperMapGrep(_)
+        )
+    }
+
+    /// Whether this body is a not-yet-run `.map`/`.grep` of a hyper or race
+    /// sequence, which runs whole or not at all.
+    // Cost: O(1), one lock.
+    pub fn is_hyper_stage(&self) -> bool {
+        matches!(self.lock_state().source, SeqSource::HyperMapGrep(_))
     }
 
     /// Non-destructive peek at a not-yet-touched `IoLines` source's parts
@@ -1185,6 +1236,7 @@ impl SeqBody {
         matches!(
             self.lock_state().source,
             SeqSource::MapGrep { .. }
+                | SeqSource::HyperMapGrep(_)
                 | SeqSource::Iterator(_)
                 | SeqSource::IoLines { .. }
                 | SeqSource::Gather(_)
@@ -1373,6 +1425,18 @@ impl SeqBody {
         self.lock_state().hyper = Some((batch, degree));
     }
 
+    /// Remember `source` as the list this hyper or race sequence runs over.
+    // Cost: O(1).
+    pub fn set_hyper_source(&self, source: Value) {
+        self.lock_state().hyper_source = Some(source);
+    }
+
+    /// See [`Self::set_hyper_source`].
+    // Cost: O(1).
+    pub fn hyper_source(&self) -> Option<Value> {
+        self.lock_state().hyper_source.clone()
+    }
+
     pub fn hyper_config(&self) -> Option<(Option<i64>, Option<i64>)> {
         self.lock_state().hyper
     }
@@ -1405,15 +1469,16 @@ impl SeqBody {
         }
     }
 
-    /// `HyperSeq`/`RaceSeq.iterator` (rakudo #4413): claim the single
-    /// allowed iterator, atomically. `Err` if already claimed.
-    pub fn claim_hyper_iterator_once(&self) -> Result<(), RuntimeError> {
+    /// Read a hyper or race sequence the way `read` says. `false` when its one
+    /// iterator is gone and `read` cannot do without it.
+    // Cost: O(1).
+    pub fn read_hyper(&self, read: HyperRead) -> bool {
         let mut state = self.lock_state();
-        if state.hyper_iterator_claimed {
-            return Err(super::seq_consumed_error());
+        if state.hyper_cached && read != HyperRead::Iterator {
+            return true;
         }
-        state.hyper_iterator_claimed = true;
-        Ok(())
+        state.hyper_cached |= read == HyperRead::Cache && !state.hyper_iterator_claimed;
+        !std::mem::replace(&mut state.hyper_iterator_claimed, true)
     }
 
     /// Every `Value` edge this body retains — used only by `Trace`, which
@@ -1442,6 +1507,9 @@ impl SeqBody {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         state.source.trace_edges(visit);
+        if let Some(source) = &state.hyper_source {
+            source.gc_trace(visit);
+        }
     }
 }
 
@@ -1465,6 +1533,12 @@ impl SeqSource {
                     | MapGrepMode::GrepArray(src)
                     | MapGrepMode::GrepArrayValues(src) => src.gc_trace(visit),
                     MapGrepMode::Map | MapGrepMode::Grep | MapGrepMode::Flat => {}
+                }
+            }
+            SeqSource::HyperMapGrep(stage) => {
+                stage.source.gc_trace(visit);
+                for arg in &stage.args {
+                    arg.gc_trace(visit);
                 }
             }
             SeqSource::Pure(PureCursor::List(list_gen)) => list_gen.trace_edges(visit),

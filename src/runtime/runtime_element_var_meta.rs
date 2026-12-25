@@ -77,6 +77,19 @@ impl Interpreter {
         self.element_var_meta(element, Some(container), "", subscript)
     }
 
+    /// `__mutsu_entry_var_meta(entry, key)`: the `.VAR` of what `CALLER::<$x>`
+    /// or `OUTER::<$x>` names, whose key is the variable's name. An entry with
+    /// no container is the value itself.
+    // Cost: as `element_var_meta`.
+    pub(super) fn builtin_entry_var_meta(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+        let entry = args.first().cloned().unwrap_or(Value::NIL);
+        if !entry.is_container_ref() && !entry.is_proxy_value() {
+            return Ok(entry);
+        }
+        let key = args.get(1).map(Value::to_string_value).unwrap_or_default();
+        self.element_var_meta(entry, None, &key, None)
+    }
+
     /// Build the `.VAR` descriptor for one element of `container`.
     ///
     /// `source_name` is the container's variable name, or `""` when it has

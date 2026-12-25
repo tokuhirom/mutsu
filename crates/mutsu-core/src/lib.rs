@@ -21,6 +21,7 @@ pub(crate) use mutsu_syntax::grapheme_break;
 pub(crate) use mutsu_syntax::grapheme_index;
 pub(crate) use mutsu_syntax::grow_and_reenter;
 pub(crate) use mutsu_syntax::known_types;
+use mutsu_syntax::lvalue_call;
 pub(crate) use mutsu_syntax::meta_ns;
 pub(crate) use mutsu_syntax::native_stack;
 pub(crate) use mutsu_syntax::native_types;
@@ -99,6 +100,8 @@ pub mod lex_scope;
 #[doc(hidden)]
 pub mod lexical_import_marks;
 #[doc(hidden)]
+mod light_closure_loops;
+mod light_closure_methods;
 pub mod light_closure_shape;
 #[doc(hidden)]
 pub mod local_read_names;
@@ -134,6 +137,7 @@ pub mod operand_path;
 pub mod param_bind_shape;
 #[doc(hidden)]
 pub mod param_code;
+pub mod param_fill_shape;
 #[doc(hidden)]
 pub mod poll_state;
 #[doc(hidden)]
