@@ -177,6 +177,21 @@ impl Compiler {
     // Cost: O(r), r = routines the `use` imports.
     pub(super) fn note_use_set_exports(&mut self, id: Symbol, stmt: &Stmt) {
         let known = match stmt {
+            // `Test`'s list is fixed, so it is known without a parse that
+            // loaded the module: a RakuAST tree has no use site, and an
+            // unknown set puts a prefix on every operator of the unit.
+            Stmt::Use {
+                module,
+                arg: None,
+                tags,
+                condition: None,
+                ..
+            } if module == "Test" && tags.is_empty() => Some(std::sync::Arc::new(
+                crate::parser::TEST_EXPORTS
+                    .iter()
+                    .map(|n| Symbol::intern(n))
+                    .collect(),
+            )),
             Stmt::Use {
                 site,
                 condition: None,
