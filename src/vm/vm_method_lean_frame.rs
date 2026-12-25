@@ -404,7 +404,6 @@ impl Interpreter {
             // and `$!` for the callees this body runs.
             self.env_mut().set_callable_id(method_callable_id as i64);
         }
-        let saved_var_bindings = self.lexicals.take_var_bindings();
         self.types.push_method_class_sym(owner_sym, Some(false));
         let body_package = match body_package {
             Some(package) => package,
@@ -685,13 +684,6 @@ impl Interpreter {
                 self.sync_env_from_locals(cc);
                 self.clone_env()
             });
-
-        let method_var_bindings = self.lexicals.take_var_bindings();
-        let mut restored_bindings = saved_var_bindings;
-        for (k, v) in method_var_bindings {
-            restored_bindings.insert(k, v);
-        }
-        self.lexicals.restore_var_bindings(restored_bindings);
 
         self.pop_routine();
         self.types.pop_method_class();

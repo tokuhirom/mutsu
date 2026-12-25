@@ -4,6 +4,17 @@ use super::*;
 
 use mutsu_core::routine_frame::FrameDisplay;
 
+/// What a pushed block frame stands for.
+#[derive(Clone, Copy)]
+enum BlockFrame {
+    /// A statement-level block compiled in place.
+    Inlined,
+    /// A called block: its own id, and that of the callable around it.
+    Called { id: u64, outer_id: u64 },
+    /// Any other.
+    Plain,
+}
+
 impl Interpreter {
     /// Announce that something a name-keyed dispatch cache depends on changed,
     /// **other than** the registry's functions map itself — a routine was
@@ -173,7 +184,13 @@ impl Interpreter {
     pub(crate) fn routine_stack_snapshot(
         &self,
     ) -> Option<std::sync::Arc<super::routine_stack::FrameNode>> {
-        self.routine_stack.snapshot()
+        // A routine's frame is found by the id its blocks captured.
+        self.routine_stack.snapshot(|frame| match frame.callable_id {
+            0 if !frame.is_block => self
+                .registration_clone_id(frame.package.as_str(), frame.name.as_str())
+                .unwrap_or(0),
+            id => id,
+        })
     }
 
     /// Package that owns the lexical context of a private-method call.
@@ -446,6 +463,7 @@ impl Interpreter {
             def_file,
             invocation_id,
             callable_id: 0,
+            outer_id: 0,
             code,
             fixtures: 0,
             unit_scoped,
@@ -477,7 +495,31 @@ impl Interpreter {
         file: Option<Symbol>,
         def_file: Option<Symbol>,
     ) {
-        self.push_block_frame(package, name, line, file, def_file, false);
+        self.push_block_frame(package, name, line, file, def_file, BlockFrame::Plain);
+    }
+
+    /// [`Self::push_block_routine_with_location`] for a call of the block
+    /// `data`, which a backtrace names by the code around it. The frame of a
+    /// `WhateverCode` records nothing: a backtrace leaves it out.
+    // Cost: O(1) amortized.
+    pub(crate) fn push_called_block_frame(
+        &mut self,
+        data: &crate::value::SubData,
+        name: Symbol,
+        line: Option<u32>,
+        file: Option<Symbol>,
+        is_whatever_code: bool,
+    ) {
+        let kind = if is_whatever_code {
+            BlockFrame::Plain
+        } else {
+            BlockFrame::Called {
+                id: data.id,
+                outer_id: data.env.callable_id().unwrap_or(0) as u64,
+            }
+        };
+        let def_file = data.source_file_sym();
+        self.push_block_frame(data.package, name, line, file, def_file, kind);
     }
 
     /// Push the frame of an inlined bare block -- a statement-level `{ ... }`
@@ -490,7 +532,7 @@ impl Interpreter {
         line: Option<u32>,
         file: Option<Symbol>,
     ) {
-        self.push_block_frame(package, crate::sym!(""), line, file, None, true);
+        self.push_block_frame(package, crate::sym!(""), line, file, None, BlockFrame::Inlined);
     }
 
     /// Push the frame a `gather` body runs under when it is pulled: a block
@@ -500,7 +542,7 @@ impl Interpreter {
     // Cost: O(1) amortized.
     pub(crate) fn push_gather_body_frame(&mut self, def_file: Symbol) {
         let package = self.current_package_sym();
-        self.push_block_frame(package, crate::sym!(""), None, None, Some(def_file), false);
+        self.push_block_frame(package, crate::sym!(""), None, None, Some(def_file), BlockFrame::Plain);
     }
 
     // Cost: O(1) amortized.
@@ -511,8 +553,13 @@ impl Interpreter {
         line: Option<u32>,
         file: Option<Symbol>,
         def_file: Option<Symbol>,
-        is_inlined: bool,
+        kind: BlockFrame,
     ) {
+        let is_inlined = matches!(kind, BlockFrame::Inlined);
+        let (callable_id, outer_id) = match kind {
+            BlockFrame::Called { id, outer_id } => (id, outer_id),
+            BlockFrame::Inlined | BlockFrame::Plain => (0, 0),
+        };
         let invocation_id = self.async_state.take_invocation_id();
         // A block without a declaring file of its own (a `try` body, an
         // inlined bare block) belongs to the routine that lexically encloses
@@ -536,7 +583,8 @@ impl Interpreter {
             is_hidden_from_backtrace: false,
             def_file,
             invocation_id,
-            callable_id: 0,
+            callable_id,
+            outer_id,
             code: 0,
             fixtures: 0,
             unit_scoped: false,
@@ -2045,6 +2093,7 @@ mod call_site_file_tests {
             def_file,
             invocation_id: 1,
             callable_id: 0,
+            outer_id: 0,
             code: 0,
             fixtures: 0,
             unit_scoped: false,
