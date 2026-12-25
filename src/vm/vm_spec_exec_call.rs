@@ -20,22 +20,27 @@ impl Interpreter {
         effected: &mut bool,
     ) -> Option<Step> {
         let n = usize::from(arity);
-        let key = (run.body as *const CompiledCode as usize, u32::from(at));
-        let site_named = matches!(
-            run.body.ops.get(usize::from(at)),
-            Some(OpCode::CallMethodMut {
-                named_spec_idx: Some(_),
-                ..
-            })
-        );
-        // The leaf this site ran last. (Stores the body still holds back may
-        // be to a callee's own receiver.)
-        let mut leaf_ok = stores.len == 0 && !site_named;
-        if leaf_ok && let Some(plan) = self.spec_call_memo_get(key, method, n, stack) {
-            if self.spec_run_leaf(run, (&plan, method), n, stack, effected) {
-                return Some(Step::Next);
+        // What the site called last. (Stores the body still holds back may be
+        // to a leaf's own receiver.)
+        let site = (run.spec.id, at);
+        let mut leaf_ok = stores.len == 0;
+        if let Some(plan) = self.spec_call_memo_get(site, method, n, stack) {
+            if leaf_ok {
+                if self.spec_run_leaf(run, (&plan, method), n, stack, effected) {
+                    return Some(Step::Next);
+                }
+                leaf_ok = false;
             }
-            leaf_ok = false;
+            if super::vm_spec_call_direct::direct_callee(&plan) {
+                self.spec_ensure_frame(run)?;
+                if !*effected && !self.commit_spec_stores(run.body, run.receiver, stores) {
+                    return None;
+                }
+                *effected = true;
+                if let Some(step) = self.spec_call_direct(run, (&plan, method), (at, n), stack) {
+                    return Some(step);
+                }
+            }
         }
         if n == 1
             && method == crate::sym!("isa")
@@ -66,6 +71,7 @@ impl Interpreter {
         // The Pairs of the site's out-of-band named arguments, as the frame
         // builds them before anything reads the arguments.
         let named = Self::spec_named_args(run.body, at, stack.top(n)?)?;
+        let key = (run.body as *const CompiledCode as usize, u32::from(at));
         let args = match &named {
             Some(built) => built.as_slice(),
             None => stack.top(n)?,
@@ -113,15 +119,21 @@ impl Interpreter {
             return None;
         }
         // A callee that only computes a value from its operands, or stores
-        // into its receiver.
-        if leaf_ok && super::vm_spec_leaf_call::leaf_callee(&plan, true).is_some() {
-            let kept = self.spec_call_memo_entry(method, stack.peek(n)?, stack.top(n)?, &plan);
-            if self.spec_run_leaf(run, (&plan, method), n, stack, effected) {
-                if let Some(entry) = kept {
-                    self.spec_call_memo_set(key, entry);
-                }
-                return Some(Step::Next);
-            }
+        // into its receiver, or has a compiled body to enter directly.
+        let kept = if named.is_none() {
+            self.spec_call_memo_entry(site, method, stack.peek(n)?, stack.top(n)?, &plan)
+        } else {
+            None
+        };
+        if let Some(entry) = kept {
+            self.spec_call_memo_set(entry);
+        }
+        if leaf_ok
+            && named.is_none()
+            && super::vm_spec_leaf_call::leaf_callee(&plan, true).is_some()
+            && self.spec_run_leaf(run, (&plan, method), n, stack, effected)
+        {
+            return Some(Step::Next);
         }
         self.spec_ensure_frame(run)?;
         if !*effected && !self.commit_spec_stores(run.body, run.receiver, stores) {
@@ -145,25 +157,7 @@ impl Interpreter {
             self.in_method_call(|vm| vm.replay_method_call_plan(None, target, method, &plan, args));
         self.dispatch.set_pending_call_arg_sources(None);
         self.dispatch.call_arg_source_slots.clear();
-        match replay {
-            super::vm_method_call_plan_run::PlanReplay::Done(Ok(v)) => {
-                stack.push(Self::hllize_value(v))?;
-                if !self.coherence.pending_rw_writeback_sources.is_empty()
-                    || !self.coherence.pending_local_updates.is_empty()
-                {
-                    return Some(Step::Drain);
-                }
-                Some(Step::Next)
-            }
-            super::vm_method_call_plan_run::PlanReplay::Done(Err(e)) => Some(Step::Err(e)),
-            super::vm_method_call_plan_run::PlanReplay::Declined(target, args) => {
-                stack.push(target)?;
-                for a in args {
-                    stack.push(a)?;
-                }
-                None
-            }
-        }
+        self.spec_call_answer(replay, stack)
     }
 
     /// Run the call of `method` on the operands on top of `stack` (the

@@ -1,14 +1,15 @@
-//! The callee a compiled body's call site last ran as a leaf
-//! (ADR-22989 N4): the next call with the same receiver class and argument
-//! types goes to it without asking the site cache, the wrap tables and the
-//! plan table again.
+//! The method a compiled body's call site last called (ADR-22989 N4): the
+//! next call with the same receiver class and argument types goes to it
+//! without asking the site cache, the wrap tables and the plan table again.
 //!
 //! An entry holds what those answers depend on. The registry write
 //! generation covers every declaration, mixin and `.wrap` on any thread
 //! (`registry_write_generation`), and its values are never reused, so an
 //! entry of an older registry cannot match. Under one generation the plan
 //! follows from the receiver's class, the method and the argument types,
-//! which are compared; the site only picks the entry.
+//! which are compared. What the plan asks of the site itself (no named
+//! argument, sources it may read) was asked when the entry was made, and a
+//! site's key is never reused.
 
 use super::vm_method_call_plan::MethodCallPlan;
 use super::vm_spec_exec::SpecStack;
@@ -29,6 +30,8 @@ pub(crate) struct SpecCallMemo {
 
 #[derive(Debug, Clone)]
 pub(super) struct SpecCallMemoEntry {
+    /// The site (the caller's `SpecBody::id`, body op).
+    site: (u64, u16),
     generation: u64,
     class: Symbol,
     method: Symbol,
@@ -39,19 +42,22 @@ pub(super) struct SpecCallMemoEntry {
 
 // Cost: O(1).
 #[inline]
-fn slot_of((body, at): (usize, u32)) -> usize {
-    ((body >> 4) ^ (body >> 11) ^ (at as usize).wrapping_mul(31)) % SLOTS
+fn slot_of((body, at): (u64, u16)) -> usize {
+    (body as usize)
+        .wrapping_mul(37)
+        .wrapping_add(usize::from(at))
+        % SLOTS
 }
 
 impl Interpreter {
-    /// The plan the site `site` last ran as a leaf, when it is still the
+    /// The plan the site `site` last called through, when it is still the
     /// plan of `method` on the operands on top of `stack` (the receiver under
     /// `n` arguments).
     // Cost: O(n).
     #[inline]
     pub(super) fn spec_call_memo_get(
         &self,
-        site: (usize, u32),
+        site: (u64, u16),
         method: Symbol,
         n: usize,
         stack: &SpecStack,
@@ -63,7 +69,8 @@ impl Interpreter {
             .get(slot_of(site))?
             .as_ref()?;
         let same =
-            entry.method == method
+            entry.site == site
+                && entry.method == method
                 && usize::from(entry.arity) == n
                 && stack.peek(n)?.plain_instance_class() == Some(entry.class)
                 && entry.arg_keys.iter().zip(stack.top(n)?).all(|(key, arg)| {
@@ -76,10 +83,11 @@ impl Interpreter {
 
     /// What the table would hold for a call of `method` on `target` with
     /// `args` through `plan`. `None` for a plan that asks more of each call
-    /// than its operands' types (a `where`, the arguments' sources).
+    /// than its operands' types (a `where`).
     // Cost: O(a), a = arguments.
     pub(super) fn spec_call_memo_entry(
         &self,
+        site: (u64, u16),
         method: Symbol,
         target: &Value,
         args: &[Value],
@@ -88,7 +96,6 @@ impl Interpreter {
         if args.len() > MAX_ARGS
             || plan.where_guard.is_some()
             || plan.per_call_args
-            || !(args.is_empty() || plan.arg_sources_unread)
             || Self::renders_receiver_elements(method.as_str())
         {
             return None;
@@ -99,6 +106,7 @@ impl Interpreter {
             *key = Some(super::vm_method_site_ic::site_ic_simple_arg_key(arg)?);
         }
         Some(SpecCallMemoEntry {
+            site,
             generation: self.types.registry_write_generation(),
             class,
             method,
@@ -108,13 +116,14 @@ impl Interpreter {
         })
     }
 
-    /// Remember `entry` for the site `site`, which has just run it as a leaf.
+    /// Remember `entry` for its site.
     // Cost: O(1); the first entry allocates the table.
-    pub(super) fn spec_call_memo_set(&mut self, site: (usize, u32), entry: SpecCallMemoEntry) {
+    pub(super) fn spec_call_memo_set(&mut self, entry: SpecCallMemoEntry) {
         let entries = &mut self.caches.spec_call_memo.entries;
         if entries.is_empty() {
             entries.resize(SLOTS, None);
         }
-        entries[slot_of(site)] = Some(entry);
+        let slot = slot_of(entry.site);
+        entries[slot] = Some(entry);
     }
 }

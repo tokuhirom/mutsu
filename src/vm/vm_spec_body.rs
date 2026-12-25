@@ -812,7 +812,10 @@ impl SpecBody {
         for given in &mut givens {
             given.place(&start_of);
         }
+        static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+        let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Some(SpecBody {
+            id,
             returns_self,
             leaf,
             lazy_frame,
