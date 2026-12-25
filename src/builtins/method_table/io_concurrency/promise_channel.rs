@@ -234,19 +234,30 @@ fn promise_vow(_: &mut Interpreter, t: &Value, _: &[Value], _: Named<'_>) -> Ans
     Some(Interpreter::promise_vow(&shared, t))
 }
 
-/// `Promise::Vow.keep($value?)`: holding the vow is the permission, so only an
+/// `Promise::Vow.keep($value)`: holding the vow is the permission, so only an
 /// already-settled promise is an error.
 // Cost: O(s), s = the resolution's subscribers.
 fn vow_keep(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
-    let shared = vowed(t)?;
-    Some(i.promise_resolve_through_vow(&shared, true, args.first().cloned()))
+    vow_resolve(i, t, args, true)
 }
 
-/// `Promise::Vow.break($reason?)`.
+/// `Promise::Vow.break($reason)`.
 // Cost: O(s), s = the resolution's subscribers.
 fn vow_break(i: &mut Interpreter, t: &Value, args: &[Value], _: Named<'_>) -> Answer {
+    vow_resolve(i, t, args, false)
+}
+
+/// Resolve the promise of the vow `t` with the argument, which only the
+/// methods of the promise itself may leave out.
+// Cost: O(s), s = the resolution's subscribers.
+fn vow_resolve(i: &mut Interpreter, t: &Value, args: &[Value], kept: bool) -> Answer {
     let shared = vowed(t)?;
-    Some(i.promise_resolve_through_vow(&shared, false, args.first().cloned()))
+    let Some(value) = args.first() else {
+        return Some(Err(RuntimeError::new(
+            "Too few positionals passed; expected 2 arguments but got 1",
+        )));
+    };
+    Some(i.promise_resolve_through_vow(&shared, kept, Some(value.clone())))
 }
 
 /// `Channel.get-await-handle`.

@@ -593,7 +593,7 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
                 self.routine(param_defs, stmt)
             }
             Stmt::ClassDecl { body, .. } | Stmt::RoleDecl { body, .. } => {
-                self.in_lenient_code(|v| v.type_body(body, stmt))
+                self.type_body(body, stmt)
             }
             // A statement-form phaser (`BEGIN my $c = ...`) declares into the
             // enclosing scope; its block form (`BEGIN { my $c }`, whose body
@@ -631,7 +631,7 @@ impl<'ast> Visit<'ast> for UndeclaredVars<'_> {
                 // `PackageRuntimeBody` by the BEGIN prologue.
                 self.in_scope(|v| {
                     v.declare_type_body_vars(stmt);
-                    v.in_lenient_code(|v| v.judging(true, |v| walk_stmt(v, stmt)))
+                    v.judging(true, |v| walk_stmt(v, stmt))
                 })
             }
             // Its topic declares into the enclosing scope (`given my $x = 2

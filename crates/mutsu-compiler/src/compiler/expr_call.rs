@@ -2669,7 +2669,7 @@ impl Compiler {
                         let callee = (accessor_ref_invocant.is_none()
                             && (matches!(arg, Expr::Index { .. })
                                 || self.may_choose_container(arg)
-                                || Self::index_assign_arg_element(arg).is_some()))
+                                || Self::is_assigned_arg(arg, false)))
                         .then(|| name.resolve());
                         self.compile_named_callee_arg(
                             callee.as_deref(),
@@ -2677,6 +2677,14 @@ impl Compiler {
                             arg,
                             escaping_args,
                         );
+                        // `pair($key, $value)` binds the value's container.
+                        if i == 1
+                            && *name == crate::sym!("pair")
+                            && Self::scalar_container_alias_name(arg).is_some()
+                            && !self.is_readonly_param_operand(arg)
+                        {
+                            self.code.emit(OpCode::CaptureRwArgCell);
+                        }
                         if matches!(arg, Expr::Call { .. })
                             && let Some(ip) = self.arg_call_func_ip()
                         {

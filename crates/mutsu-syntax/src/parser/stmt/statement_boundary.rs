@@ -75,6 +75,45 @@ pub(super) fn missing_block_separator(rest: &str) -> PError {
     )
 }
 
+/// Whether the statement `consumed` lacks the `;` or `}` that ends it while
+/// `next`, the text after the line break behind it, goes on.
+///
+/// `consumed` may end in a comment or a heredoc's body that the statement parser
+/// took along with the `;`: such a statement is judged only when no `;` or `}`
+/// can stand before that text. A stray `\` is no term: reading it as the next
+/// statement reports the plain "Confused".
+// Cost: O(|consumed|) for a statement with no visible end, O(1) otherwise.
+pub(super) fn runs_into_next_line(consumed: &str, next: &str) -> bool {
+    if consumed.is_empty()
+        || consumed.ends_with([';', '}'])
+        || next.is_empty()
+        || next.starts_with([';', '}', ')', ']', ',', '\\'])
+    {
+        return false;
+    }
+    // `use v6` may end with its line. A bare `next` takes what follows as its
+    // arguments, which mutsu runs as the next statement: no code is reached.
+    const PRAGMAS: [&str; 3] = ["use", "no", "need"];
+    const CONTROLS: [&str; 5] = ["next", "last", "redo", "proceed", "succeed"];
+    if PRAGMAS
+        .iter()
+        .any(|word| super::keyword(word, consumed).is_some())
+        || CONTROLS.contains(&consumed)
+    {
+        return false;
+    }
+    let ended_before_comment = consumed
+        .match_indices('#')
+        .any(|(at, _)| consumed[..at].trim_end().ends_with([';', '}']));
+    let has_pod = consumed
+        .lines()
+        .any(|line| line.trim_start().starts_with('='));
+    let has_heredoc = [":to", ":heredoc", "qto", "Qto"]
+        .iter()
+        .any(|adverb| consumed.contains(adverb));
+    !ended_before_comment && !has_pod && !has_heredoc
+}
+
 /// The error for a comma after the statement `consumed`, which `rest` follows,
 /// when the statement is no term a list could go on from: a control statement
 /// ending in its block, or an `also` one.
