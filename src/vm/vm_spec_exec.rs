@@ -918,8 +918,8 @@ impl Interpreter {
             SOp::New { at, arity } => {
                 return self.spec_new(run, (at, arity), stack, stores, effected);
             }
-            SOp::CallSub { at, arity } => {
-                return self.spec_call_sub(run, (at, arity), stack, stores, effected);
+            SOp::CallSub { at, arity, marked } => {
+                return self.spec_call_sub(run, (at, arity, marked), stack, stores, effected);
             }
             SOp::CallImport { at, arity } => {
                 return self.spec_call_import(run, (at, arity), stack, stores, effected);

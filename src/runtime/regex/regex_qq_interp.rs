@@ -88,17 +88,18 @@ impl Interpreter {
         let ValueView::Str(text) = result.view() else {
             return None;
         };
-        let mut end = pos;
-        for want in text.chars() {
-            let Some(&got) = chars.get(end) else {
-                return Some(None);
-            };
-            let same = got == want || (ignore_case && got.to_lowercase().eq(want.to_lowercase()));
-            if !same {
-                return Some(None);
-            }
-            end += 1;
-        }
+        let end = if ignore_case {
+            crate::regex_syntax::case_runs::casefold_text_end(chars, pos, &text)
+        } else {
+            let end = pos + text.chars().count();
+            chars
+                .get(pos..end)
+                .is_some_and(|found| text.chars().eq(found.iter().copied()))
+                .then_some(end)
+        };
+        let Some(end) = end else {
+            return Some(None);
+        };
         // The text's characters are whole ones of the subject.
         if end > pos
             && !(super::regex_helpers::is_grapheme_boundary(chars, pos)

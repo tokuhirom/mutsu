@@ -3,7 +3,7 @@ use Test;
 # A range keeps the allomorphs it was written with as its ends, and counts with
 # their numbers (#23962).
 
-plan 36;
+plan 40;
 
 is (<1> .. <10>).raku, 'IntStr.new(1, "1")..IntStr.new(10, "10")', '.raku of two allomorph ends';
 is (<1> .. 3).raku, 'IntStr.new(1, "1")..3', 'the left end only';
@@ -49,6 +49,16 @@ is 'abcde'.substr(<1> .. <2>), 'bc', 'substr';
     my @seen;
     @seen.push($_) for <1> .. <3>;
     is-deeply @seen, [1, 2, 3], 'a for loop';
+    @seen = ();
+    @seen.push($_) for ^<3>;
+    is-deeply @seen, [0, 1, 2], '... up to an excluded end';
+    @seen = ();
+    for 1 ^..^ <4> -> $i { @seen.push($i) }
+    is-deeply @seen, [2, 3], '... between excluded ends';
+    @seen = ();
+    for <1> ^.. <4> -> $i, $j { @seen.push($i, $j) if $j; last }
+    is-deeply @seen, [2, 3], '... two at a time';
+    is-deeply (do for ^<2> { $_ }), (0, 1), '... whose values are collected';
 }
 is-deeply Range.new(<1>, <3>).list, (1, 2, 3), 'Range.new counts too';
 is Range.new(<1>, <3>, :excludes-max).raku, 'IntStr.new(1, "1")..^IntStr.new(3, "3")', 'and keeps the ends';

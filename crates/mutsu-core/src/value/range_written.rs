@@ -43,4 +43,28 @@ impl Value {
     pub fn range_written_ends(&self) -> Option<&(Value, Value)> {
         self.0.generic_range_written()
     }
+
+    /// The integer range with the elements of this one, which was written with
+    /// an allomorph end (`^$n` of a command-line `$n`). `None` for any other
+    /// value, and for ends that are no small integers.
+    // Cost: O(1).
+    pub fn int_range_of_written(&self) -> Option<Value> {
+        self.range_written_ends()?;
+        let ValueView::GenericRange {
+            start,
+            end,
+            excl_start,
+            excl_end,
+        } = self.view()
+        else {
+            return None;
+        };
+        let (a, b) = (start.as_int()?, end.as_int()?);
+        Some(match (excl_start, excl_end) {
+            (false, false) => Value::range(a, b),
+            (false, true) => Value::range_excl(a, b),
+            (true, false) => Value::range_excl_start(a, b),
+            (true, true) => Value::range_excl_both(a, b),
+        })
+    }
 }

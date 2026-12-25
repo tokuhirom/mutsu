@@ -1,5 +1,6 @@
 use super::super::*;
 use super::regex_casefold::casefold_eq;
+use crate::regex_syntax::case_runs::casefold_text_end;
 use super::regex_eval_class::{
     class_matches_cluster_base, class_matches_crlf, composite_item_matches,
     composite_probe_chars,
@@ -604,6 +605,14 @@ impl Interpreter {
                     *ch == c
                 }
             }
+            // Under `:i` the text may be shorter or longer than its spelling
+            // here (`ß` for `ss`), and several characters long.
+            RegexAtom::LiteralGrapheme(text) if ignore_case => {
+                return is_grapheme_boundary(chars, pos)
+                    .then(|| casefold_text_end(chars, pos, text))
+                    .flatten()
+                    .filter(|&end| is_grapheme_boundary(chars, end));
+            }
             RegexAtom::LiteralGrapheme(g) => {
                 let len = g.chars().count();
                 if pos + len > chars.len()
@@ -612,12 +621,7 @@ impl Interpreter {
                 {
                     false
                 } else {
-                    let subject = &chars[pos..pos + len];
-                    if ignore_case {
-                        casefold_eq(g.chars(), subject.iter().copied())
-                    } else {
-                        g.chars().eq(subject.iter().copied())
-                    }
+                    g.chars().eq(chars[pos..pos + len].iter().copied())
                 }
             }
             RegexAtom::Named(name) => {

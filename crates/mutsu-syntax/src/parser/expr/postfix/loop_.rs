@@ -3478,8 +3478,7 @@ fn postfix_expr_loop_from<'a>(
         // A vulgar fraction as a postfix: `1½` is `1 + ½` (rakudo's
         // `Postfix::Vulgar`).
         if let Some(c) = rest.chars().next()
-            && let Some((n, d)) = crate::ucd::numeric::unicode_rat_value(c)
-            && d != 1
+            && let Some((n, d)) = crate::ucd::numeric::vulgar_fraction_value(c)
         {
             rest = &rest[c.len_utf8()..];
             expr = Expr::spelled(

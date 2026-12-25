@@ -35,10 +35,6 @@ pub struct PatternDerived {
     /// The mark-stripped form that keeps its mark-exact levels as written,
     /// or `None` when there is no such level (`strip_marks_pattern_keep_exact`).
     pub stripped_exact: std::sync::OnceLock<Option<Arc<RegexPattern>>>,
-    /// Case-folded form, for a whole-pattern `:i` over a subject or pattern
-    /// with a multi-character fold (matched on the folded subject), so its
-    /// compiled program is built once rather than per match.
-    pub folded: std::sync::OnceLock<Arc<RegexPattern>>,
     /// The look-behind form (`regex_lookbehind_flip`): the pattern reversed
     /// with its anchors mirrored, or `None` when it holds an atom with no
     /// direction-free meaning.
