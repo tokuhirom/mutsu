@@ -111,9 +111,15 @@ pub fn positional_where_deferrable(param_defs: &[ParamDef], i: usize) -> bool {
     })
 }
 
-/// Whether `code` has the parameter `name` among its free variables.
+/// Whether `code` may read the parameter `pd`. A term (`\x`) and a routine
+/// call (`c()` of a `&c`) are not among its free variables, so a parameter
+/// they could name counts as read.
 // Cost: O(f), f = free variables of `code`.
-fn reads_parameter(code: &super::CompiledCode, name: &str) -> bool {
+fn may_read_parameter(code: &super::CompiledCode, pd: &ParamDef) -> bool {
+    let name = pd.name.as_str();
+    if pd.sigilless || name.starts_with('&') {
+        return true;
+    }
     let bare = name.trim_start_matches('$');
     code.free_var_syms
         .iter()
@@ -168,7 +174,7 @@ impl CompiledFunction {
                         .chunks()
                         .and_then(|chunks| chunks.default_chunk.as_ref())
                         .is_some_and(|chunk| {
-                            chunk.opens_no_scope() && !reads_parameter(&chunk.code, &pd.name)
+                            chunk.opens_no_scope() && !may_read_parameter(&chunk.code, pd)
                         }),
             };
             if !step.runs_default && !step.runs_where {
@@ -186,7 +192,7 @@ impl CompiledFunction {
                     reads_params = u64::MAX;
                 }
                 for (j, other) in defs.iter().enumerate().take(64) {
-                    if reads_parameter(&chunk.code, &other.name) {
+                    if may_read_parameter(&chunk.code, other) {
                         reads_params |= 1 << j;
                     }
                 }
