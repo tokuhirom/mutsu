@@ -634,6 +634,19 @@ fn replayed_bindings(body: &[Stmt]) -> Option<(&Expr, &[Stmt])> {
     (!binds.is_empty() && binds.iter().all(bind)).then_some((tail, binds))
 }
 
+/// The value of a `BEGIN` that ran at parse time, in a container of its own
+/// when it is a variable's: the variable takes its initializer before the
+/// declaration reads the value.
+// Cost: O(1).
+fn as_begin_left_it(tail: &Expr) -> Expr {
+    match tail {
+        Expr::Host(host) if host.object().is_container_ref() => Expr::Host(
+            crate::ast::HostValue::new(host.object().deref_container().into_container_ref()),
+        ),
+        _ => tail.clone(),
+    }
+}
+
 impl Walker<'_> {
     /// Lift `expr`, a value-form `BEGIN` a declaration holds. In a package
     /// that the unit's level declares, the declaration takes the value, so the
@@ -774,7 +787,7 @@ pub(super) fn state_replays_of_package(body: &mut Vec<Stmt>, bindings: &[super::
                 bare: false,
                 scope: 0,
             });
-            *expr = tail.clone();
+            *expr = as_begin_left_it(tail);
         }
     }
     let mut index = 0;
