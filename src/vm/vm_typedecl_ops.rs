@@ -975,19 +975,19 @@ impl Interpreter {
             // re-entered site, and its first real entry gives its methods the
             // bodies the unit compiled in place, which close over this frame
             // (ADR-19959 §2.2).
-            let parse_composed = *is_lexical
-                && !self.dispatch.parse_composed_packages.is_empty()
-                && self
-                    .dispatch
-                    .parse_composed_packages
-                    .contains(&Symbol::intern(&storage_name))
-                && self.types.has_class(&storage_name);
             let made_early = !is_hoisted_shell
                 && self
                     .types
                     .registry()
                     .classes_declared_early
                     .contains(decl_id);
+            let parse_composed = (*is_lexical || made_early)
+                && !self.dispatch.parse_composed_packages.is_empty()
+                && self
+                    .dispatch
+                    .parse_composed_packages
+                    .contains(&Symbol::intern(&storage_name))
+                && self.types.has_class(&storage_name);
             if parse_composed && !is_hoisted_shell {
                 self.dispatch
                     .parse_composed_packages
@@ -1092,6 +1092,9 @@ impl Interpreter {
                     self.types
                         .registry_mut()
                         .restore_missing_methods(class_sym, shell_methods);
+                }
+                if !is_hoisted_shell {
+                    self.repeat_open_class_changes(&storage_name)?;
                 }
                 deferred
             };
