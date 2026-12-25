@@ -438,7 +438,7 @@ impl Compiler {
         // (`compiled_routine_metadata`). The blocks after its first read see
         // its variable, as in an anonymous routine.
         if params.is_empty() && param_defs.is_empty() {
-            let (positional, named) = crate::ast_visit::legacy_arg_reads(body);
+            let (positional, named) = crate::ast::implicit_args::auto_signature_uses(body);
             if positional && !outer_args.array {
                 sub_compiler.declare_param("@_");
                 sub_compiler.implicit_underscore = true;

@@ -28,6 +28,17 @@ impl Compiler {
         // region below, which is evaluated between passes.
         let binds_cond_placeholder =
             cond.is_some() && Self::inlined_body_binds_supplied_value(&loop_body);
+        let binds_args = cond.as_ref().is_some_and(|cond| {
+            !binds_cond_placeholder && self.branch_takes_own_args(cond, &loop_body)
+        });
+        let outer_args = binds_args.then(|| {
+            let outer = self.begin_own_args();
+            // The first pass gets `Mu`.
+            let idx = self.code.add_constant(Value::str("Mu".to_string()));
+            self.emit_bare_word(idx);
+            self.emit_block_args_bind();
+            outer
+        });
         let condition_param = match init.as_deref() {
             Some(Stmt::VarDecl { name, .. }) => Some(name.as_str()),
             _ => None,
@@ -65,7 +76,7 @@ impl Compiler {
         self.code.patch_repeat_cond_end(loop_idx);
         // Compile condition (or push True if none)
         if let Some(cond_expr) = cond {
-            if binds_cond_placeholder || condition_param.is_some() {
+            if binds_cond_placeholder || binds_args || condition_param.is_some() {
                 // `repeat {} until COND` is parsed as a negated `while`
                 // condition; raku supplies the WRITTEN condition's
                 // value (`repeat { $^c } until $i++ > 1` yields `Mu`,
@@ -74,7 +85,9 @@ impl Compiler {
                 // loop tests.
                 self.compile_condition_expr(Self::loop_supplied_condition(cond_expr, is_until));
                 self.code.emit(OpCode::Dup);
-                if let Some(name) = condition_param {
+                if binds_args {
+                    self.emit_block_args_bind();
+                } else if let Some(name) = condition_param {
                     self.emit_set_named_var(name);
                 } else {
                     self.emit_inlined_body_placeholder_bind_value(
@@ -97,6 +110,9 @@ impl Compiler {
             self.code.emit(OpCode::Pop);
         }
         self.code.patch_loop_end(loop_idx);
+        if let Some(outer) = outer_args {
+            self.end_own_args(outer);
+        }
         for s in &post_stmts {
             self.compile_stmt(s);
         }

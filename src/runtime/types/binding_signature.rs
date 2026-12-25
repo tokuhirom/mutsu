@@ -2295,6 +2295,15 @@ impl Interpreter {
                             pd_name_sym(),
                             pd.assignment_type_constraint(),
                         );
+                        // A Capture is a value: `c = 5` has nothing to store
+                        // into, as for a `\x` bound to a value.
+                        self.lexicals.sigilless_alias_seen = true;
+                        self.env.insert_sym_noting(
+                            crate::runtime::runtime_var_meta::sigilless_readonly_key_for_sym(
+                                pd_name_sym(),
+                            ),
+                            Value::TRUE,
+                        );
                     }
                     if let Some(sub_params) = &pd.sub_signature {
                         self.bind_param_parts(pd, sub_params, &capture_value)?;

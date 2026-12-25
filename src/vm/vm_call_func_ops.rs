@@ -798,6 +798,13 @@ impl Interpreter {
                     }
                 }
                 if let Some(cf) = cached.or(otf_hold.as_ref()) {
+                    // What a plain verdict of this call holds, read before the
+                    // body can change it.
+                    let stamp = self.plain_call_stamp(if otf_hold.is_some() {
+                        crate::opcode::CallIcSlot::CACHE_OWNED
+                    } else {
+                        fns_id
+                    });
                     let arity_usize = arity as usize;
                     if self.stack.len() >= arity_usize {
                         // One fused pass over the args (J4d): junction detection
@@ -852,11 +859,11 @@ impl Interpreter {
                                 cur_pkg_sym,
                                 arity_usize - marker.is_some() as usize,
                             ) {
-                                if marker.is_none() && otf_hold.is_none() {
+                                if marker.is_none() {
                                     self.note_plain_call_verdict(
                                         name_sym,
                                         cur_pkg_sym,
-                                        fns_id,
+                                        stamp,
                                         crate::opcode::CallIcSlot::PLAIN_KERNEL,
                                     );
                                 }
@@ -912,11 +919,11 @@ impl Interpreter {
                             if let Some(result) =
                                 self.try_call_trir(cf, start, Some(code), compiled_fns)
                             {
-                                if marker.is_none() && otf_hold.is_none() && result.is_ok() {
+                                if marker.is_none() && result.is_ok() {
                                     self.note_plain_call_verdict(
                                         name_sym,
                                         cur_pkg_sym,
-                                        fns_id,
+                                        stamp,
                                         crate::opcode::CallIcSlot::PLAIN_TRIR,
                                     );
                                 }
@@ -955,67 +962,14 @@ impl Interpreter {
                             && !has_proxy
                             && !call_has_slip
                             && !call_has_named
-                            // This cache is keyed by NAME, so one entry serves
-                            // every arity the call sites use. A routine the
-                            // light paths may serve only at full arity
-                            // (`light_full_arity_only` — a default the
-                            // const-fill precompute could not represent) must
-                            // therefore be re-checked per call, or a shorter
-                            // call would reach a light bind with no value to
-                            // give the omitted parameter and would raise "Too
-                            // few positionals" where the general binder
-                            // defaults happily.
-                            //
-                            // Last in the chain, and behind the flag, so an
-                            // ordinary routine pays exactly one bool test:
-                            // neither the `param_local_slots` load nor the
-                            // marker peek below is reached for it. The peek is
-                            // repeated inside the branch rather than hoisted
-                            // for the same reason — hoisting it put a
-                            // `cl.is_some()` test on every cached light call.
-                            && (!cf.light_full_arity_only
-                                || crate::vm::vm_call_eligibility::positional_light_full_arity_call(
-                                    cf,
-                                    arity_usize
-                                        - (cl.is_some()
-                                            && Self::is_callsite_line_marker(
-                                                &self.stack[self.stack.len() - 1],
-                                            ))
-                                            as usize,
-                                    &self.stack[self.stack.len() - arity_usize..],
-                                ))
-                            // ADR-0109 (#8686 Phase 2): same per-call
-                            // re-check as `light_full_arity_only` just above,
-                            // and for the same reason -- this NAME-keyed
-                            // cache serves every call shape a call site uses,
-                            // so an `is rw` parameter's alias-capability must
-                            // be re-derived per call, not trusted from
-                            // whichever call first populated this entry. Free
-                            // for the overwhelming majority of routines
-                            // (`has_rw_positional_param` is false).
-                            && crate::vm::vm_call_eligibility::positional_light_rw_args_admitted(
+                            && self.cached_light_args_admitted(
+                                code,
                                 cf,
-                                &self.stack[self.stack.len() - arity_usize..],
-                            )
-                            // Same per-call re-check for a plain `@x`/`%x`
-                            // parameter's argument shape; one bool test for
-                            // a routine without one.
-                            && crate::vm::vm_light_aggregate_params::positional_light_aggregate_args_admitted(
-                                cf,
-                                &self.stack[self.stack.len() - arity_usize..],
-                            )
-                            // And for a sigilless `\x` parameter's argument
-                            // (`vm_call_light_sigilless.rs`).
-                            && self.positional_light_sigilless_args_admitted(
-                                cf,
-                                &self.stack[self.stack.len() - arity_usize..],
-                                Some(code),
-                            )
-                            // And for a user-typed parameter's argument
-                            // (`vm_call_light_nominal.rs`, ADR-22584).
-                            && self.light_nominal_args_admitted(
-                                cf,
-                                &self.stack[self.stack.len() - arity_usize..],
+                                self.stack.len() - arity_usize,
+                                cl.is_some()
+                                    && Self::is_callsite_line_marker(
+                                        &self.stack[self.stack.len() - 1],
+                                    ),
                             )
                         {
                             // Bind straight out of the stack (no args buffer):
@@ -1049,6 +1003,14 @@ impl Interpreter {
                                 Some(code),
                                 site,
                             );
+                            if cl.is_none() && result.is_ok() {
+                                self.note_plain_call_verdict(
+                                    name_sym,
+                                    cur_pkg_sym,
+                                    stamp,
+                                    crate::opcode::CallIcSlot::PLAIN_LIGHT,
+                                );
+                            }
                             self.stack.push(result?);
                             // Slice F: drain any captured-outer writes the body
                             // recorded through to this caller frame's local slots
@@ -1498,8 +1460,11 @@ impl Interpreter {
                         let body_fns = cf.compiled_fns.clone();
                         let compiled_fns = body_fns.as_deref().unwrap_or(compiled_fns);
                         let result = if !named_share
-                            && crate::vm::vm_call_eligibility::is_light_call_eligible(&cf, name_str)
-                        {
+                            && crate::vm::vm_call_eligibility::is_light_call_eligible(
+                                &cf,
+                                name_str,
+                                super::vm_call_eligibility::LightBindTrust::OnlyRoutine,
+                            ) {
                             self.call_compiled_function_light(
                                 &cf,
                                 &args,
@@ -2741,8 +2706,11 @@ impl Interpreter {
                 // those candidates got distinct compiled-routine keys, resolution
                 // could not hand this path a per-candidate body at all
                 // (roast/S06-multi/positional-vs-named.t).
-                if crate::vm::vm_call_eligibility::is_light_call_eligible(cf, name)
-                    && !self.has_multi_candidates_cached_sym(name_sym)
+                if crate::vm::vm_call_eligibility::is_light_call_eligible(
+                    cf,
+                    name,
+                    super::vm_call_eligibility::LightBindTrust::OnlyRoutine,
+                ) && !self.has_multi_candidates_cached_sym(name_sym)
                     && !self.named_light_call_needs_binder(
                         cf,
                         &args,
@@ -4416,6 +4384,9 @@ pub(super) fn def_is_otf_compilable_module_single(def: &crate::ast::FunctionDef)
     // Plus the `state` exclusion: a per-call OTF recompile would sever a
     // module sub's shared `state` cell (the cross-thread shared captured body,
     // `imported_state_body_for_def`, is the path that admits `state`).
+    // A routine that carries its declaration's bytecode is not recompiled, so
+    // its `state` keys are the same on every path that runs it.
     def_module_single_sig_body_ok_ignoring_state(def)
-        && !crate::runtime::Interpreter::routine_body_facts(def).declares_state
+        && (def.compiled_fn().is_some()
+            || !crate::runtime::Interpreter::routine_body_facts(def).declares_state)
 }

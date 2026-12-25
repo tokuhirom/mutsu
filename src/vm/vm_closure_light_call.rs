@@ -662,6 +662,9 @@ impl Interpreter {
             }
             std::mem::replace(self.env_mut(), frame)
         });
+        // A routine the body calls by its name is the closure's own package's,
+        // not a same-named one of the package calling the closure (#24034).
+        let _pkg_guard = self.enter_closure_package(data);
         let _readonly_guard =
             declares.then(|| crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(self));
         if shape.named_calls {
