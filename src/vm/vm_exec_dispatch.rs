@@ -251,7 +251,7 @@ impl Interpreter {
     // a resumable exception ([`Self::resume_op_raise`]).
     #[cold]
     #[inline(never)]
-    fn exec_one_failed(
+    pub(crate) fn exec_one_failed(
         &mut self,
         code: &CompiledCode,
         at: usize,
