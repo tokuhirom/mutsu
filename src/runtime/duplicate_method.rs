@@ -23,7 +23,14 @@ impl Interpreter {
             .types
             .registry()
             .user_method_overloads(class_name, name)
-            .is_some_and(|defs| defs.iter().any(|def| def.is_private == private));
+            .is_some_and(|defs| {
+                defs.iter().any(|def| {
+                    def.is_private == private
+                        // A stub from a role asks for the method; it is not one.
+                        && !(def.role_origin.is_some()
+                            && crate::runtime::registration::is_stub_method_def(def))
+                })
+            });
         let taken = declared
             || !private
                 && (self.types.routines().token_defs.contains_key(
