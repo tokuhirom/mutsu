@@ -519,7 +519,7 @@ impl Interpreter {
 
         let mut items = Vec::new();
         for arg in args.iter().skip(1) {
-            if matches!(arg.view(), ValueView::Hash(_)) {
+            if matches!(arg.view(), ValueView::Hash(_)) || arg.is_quanthash() {
                 items.push(arg.clone());
             } else {
                 items.extend(crate::runtime::value_to_list(arg));

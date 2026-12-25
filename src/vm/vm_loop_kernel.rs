@@ -54,8 +54,9 @@ pub(super) enum LoopOutcome {
     Done,
     /// The kernel stopped at the start of an iteration it could not finish:
     /// the driver reruns that iteration generically. For a `for`, the
-    /// counter value of that iteration.
-    Bailed(i64),
+    /// counter value of that iteration; then how many more iterations run
+    /// generically before the loop goes back into its kernel.
+    Bailed(i64, u32),
 }
 
 static LOOP_KERNEL_COMPILES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -73,11 +74,74 @@ pub(crate) fn stats_line() -> String {
     )
 }
 
+/// Iterations a kernel must complete between two bails for the loop to go
+/// straight back into it (ADR-18034 D5).
+const GOOD_RUN: u64 = 16;
+/// The longest wait after a bail, in iterations.
+const MAX_WAIT: u32 = 4096;
+
+/// Record a run of the kernel of the loop at `ip`: `iterations` completed, and
+/// whether it bailed. The count and the wait belong to the site, not to one run
+/// of the loop: a loop of one to three iterations that starts again and again
+/// would otherwise forget them, and bail at every start.
+// Cost: O(s), s = loop sites of the code; one lock.
+fn note_run(code: &CompiledCode, ip: usize, iterations: u64, bailed: bool) {
+    let Ok(mut sites) = code.jit.loop_kernels.sites.lock() else {
+        return;
+    };
+    let Some(site) = sites.iter_mut().find(|s| s.ip == ip as u32) else {
+        return;
+    };
+    site.good = site.good.saturating_add(iterations);
+    if bailed {
+        site.wait = if site.good >= GOOD_RUN {
+            0
+        } else {
+            (site.wait * 2).clamp(GOOD_RUN as u32, MAX_WAIT)
+        };
+        site.good = 0;
+        site.skip = site.wait;
+    }
+}
+
+/// How many iterations the loop at `ip`, which just bailed, runs generically
+/// after the bailed one before it goes back into its kernel.
+// Cost: as `note_run`.
+fn loop_wait(code: &CompiledCode, ip: usize) -> u32 {
+    let sites = code.jit.loop_kernels.sites.lock();
+    sites
+        .ok()
+        .and_then(|sites| sites.iter().find(|s| s.ip == ip as u32).map(|s| s.wait))
+        .unwrap_or(MAX_WAIT)
+}
+
+/// Make the kernel of the loop at `ip` bail instead of making the call at
+/// `call_ip` (ADR-18034 D4). `false` when no jump goes around the call.
+// Cost: O(n * b), n = ops in the region, b = its bail points.
+fn bar_call(code: &CompiledCode, ip: usize, shape: &LoopShape, call_ip: u32) -> bool {
+    let around = carried_slots(code, shape).is_some_and(|(_, bails)| {
+        super::vm_loop_kernel_branch::branch_of(code, shape, &bails, call_ip as usize).is_some()
+    });
+    let Ok(mut sites) = code.jit.loop_kernels.sites.lock() else {
+        return false;
+    };
+    let site = sites.iter_mut().find(|s| s.ip == ip as u32);
+    match site {
+        Some(site) if around && !site.barred.contains(&call_ip) => {
+            site.barred.push(call_ip);
+            site.variants.clear();
+            true
+        }
+        _ => false,
+    }
+}
+
 impl Interpreter {
     /// Run the rest of the loop at `ip` (`shape`) natively; for a `for`,
     /// `range` is the counter value to start at, the end and its inclusivity
     /// (and a list loop's items).
-    /// `hot` says the driver already knows the loop is long.
+    /// `hot` says the driver already knows the loop is long, `fresh` that this
+    /// is the start of the loop.
     // Cost: O(c) entry and exit work plus the native run, c = carried slots;
     // O(n) once per site, n = ops in the region.
     pub(super) fn try_loop_kernel(
@@ -86,7 +150,7 @@ impl Interpreter {
         ip: usize,
         shape: LoopShape,
         range: Option<KernelRange<'_>>,
-        hot: bool,
+        (hot, fresh): (bool, bool),
         compiled_fns: &CompiledFns,
     ) -> Result<LoopOutcome, RuntimeError> {
         if !super::vm_kernel::kernels_enabled()
@@ -107,6 +171,7 @@ impl Interpreter {
                 Some(k) => k,
                 None => {
                     let region = carried_slots(code, &shape)
+                        .map(|r| r.0)
                         .filter(|(c, e, ..)| c.len() <= MAX_CARRIED && e.len() <= MAX_ELEMS);
                     let (carried, elems, obj_sites, vals) = match region {
                         Some((c, e, o, v, _)) => (Some(c.into()), e.into(), o.into(), v.into()),
@@ -121,6 +186,10 @@ impl Interpreter {
                     sites.push(LoopSite {
                         ip: ip as u32,
                         entries: 0,
+                        good: 0,
+                        wait: 0,
+                        skip: 0,
+                        barred: Vec::new(),
                         carried,
                         elems,
                         obj_sites,
@@ -147,6 +216,10 @@ impl Interpreter {
                 return Ok(LoopOutcome::Declined);
             };
             site.entries = site.entries.saturating_add(1);
+            if fresh && site.skip > 0 {
+                site.skip -= 1;
+                return Ok(LoopOutcome::Declined);
+            }
             if !hot && site.entries < LOOP_ENTRY_THRESHOLD && site.variants.is_empty() {
                 return Ok(LoopOutcome::Declined);
             }
@@ -391,38 +464,22 @@ impl Interpreter {
         // Each sub call must reach a sub kernel, as the generic call would.
         let mut callees = [0usize; super::vm_loop_kernel_compile::MAX_CALLS];
         for (k, &(call_ip, arity)) in info.calls.iter().enumerate() {
-            if let OpCode::CallOnCodeVar {
-                local_slot: Some(slot),
-                arg_sources_idx,
-                ..
-            } = code.ops[call_ip as usize]
-            {
-                let Some(entry) =
-                    self.code_var_site_kernel(code, slot, arg_sources_idx, arity as usize)
-                else {
-                    return Ok(LoopOutcome::Declined);
-                };
-                callees[k] = entry;
-                continue;
-            }
-            let OpCode::CallFunc {
-                name_idx,
-                arg_sources_idx,
-                ..
-            } = code.ops[call_ip as usize]
-            else {
+            let Some(entry) = self.loop_callee(code, call_ip as usize, arity, compiled_fns) else {
+                // A loop this far in has warmed the calls its iterations make:
+                // one that still reaches no kernel is rare, or never will.
+                if hot && !fresh && bar_call(code, ip, &shape, call_ip) {
+                    return self.try_loop_kernel(
+                        code,
+                        ip,
+                        shape,
+                        range,
+                        (hot, fresh),
+                        compiled_fns,
+                    );
+                }
                 return Ok(LoopOutcome::Declined);
             };
-            let Some((cf, name_sym, pkg_sym)) =
-                self.light_cache_callee(code, name_idx, arg_sources_idx, compiled_fns)
-            else {
-                return Ok(LoopOutcome::Declined);
-            };
-            let Some(kernel) = self.kernel_for_call(&cf, name_sym, pkg_sym, arity as usize, true)
-            else {
-                return Ok(LoopOutcome::Declined);
-            };
-            callees[k] = kernel.entry;
+            callees[k] = entry;
         }
         let mut buf = [0u64; DEFER_BASE + 2 * super::vm_loop_kernel_nqp_commit::MAX_DEFERRED];
         let KernelRange {
@@ -545,6 +602,7 @@ impl Interpreter {
         // anything reads the slot (the bail's rollback included).
         ctx.str_held.put_back(self);
         let iterations = buf[1];
+        note_run(code, ip, iterations, status != 0);
         // The carried slots back, through the ordinary store, where they moved.
         let mut at = 2;
         let mut str_lane = 0;
@@ -593,7 +651,7 @@ impl Interpreter {
                     .sum();
                 self.nqp_virt_writeback(code, &info, &buf[at + decl_words..])?;
             }
-            return Ok(LoopOutcome::Bailed(buf[0] as i64));
+            return Ok(LoopOutcome::Bailed(buf[0] as i64, loop_wait(code, ip)));
         }
         if iterations > 0 {
             // The body's declarations as the last iteration left them.
@@ -673,63 +731,99 @@ impl Interpreter {
         if site.variants.len() >= 4 {
             return None;
         }
-        let compiled = type_region(code, shape, carried, elem_reads, elem_stores, objs)
-            .filter(|typed| {
-                typed.decls.len() <= MAX_DECLS
-                    && typed
-                        .virt_decls
-                        .iter()
-                        .map(|d| typed.virt_lanes[&d.1].len())
-                        .sum::<usize>()
-                        <= MAX_VIRT_LANES
-            })
-            .and_then(|typed| {
-                let entry = super::vm_loop_kernel_compile::compile(
-                    code, shape, carried, elem_reads, &typed,
-                )?;
-                Some(std::sync::Arc::new(LoopKernelInfo {
-                    entry,
-                    carried: carried.to_vec().into_boxed_slice(),
-                    decls: typed
-                        .decls
-                        .iter()
-                        .map(|&(dip, slot)| (dip, slot, typed.slot_kind[&slot]))
-                        .collect(),
-                    readonly_checks: typed.readonly_checks.clone().into_boxed_slice(),
-                    type_consts: typed.type_consts.clone().into_boxed_slice(),
-                    param_types: typed.param_types.clone().into_boxed_slice(),
-                    num_sites: typed.num_sites.clone().into_boxed_slice(),
-                    elems_sites: typed.elems_sites.clone().into_boxed_slice(),
-                    calls: typed.calls.clone().into_boxed_slice(),
-                    elem_read_slots: elem_reads.iter().map(|r| r.0).collect(),
-                    upvalue_index_reads: typed.upvalue_index_reads,
-                    named_stores: typed.named_stores.clone().into_boxed_slice(),
-                    quiet: super::vm_loop_kernel_elems::region_is_quiet(
-                        code,
-                        shape,
-                        carried,
-                        elem_reads,
-                        elem_stores,
-                        &typed,
-                    ),
-                    lex_free_sites: typed.lex_free_sites.clone().into_boxed_slice(),
-                    free_reads: typed.free_reads.clone().into_boxed_slice(),
-                    objs: objs.clone(),
-                    virt_decls: typed
-                        .virt_decls
-                        .iter()
-                        .map(|&(dip, slot)| (dip, slot, typed.virt_lanes[&slot].clone().into()))
-                        .collect(),
-                    str_concat: typed.strv.concat,
-                    str_cmp: typed.strv.cmp,
-                    str_chars_sites: typed.strv.chars_sites.clone().into_boxed_slice(),
-                }))
-            });
+        let compiled = type_region(
+            code,
+            shape,
+            carried,
+            elem_reads,
+            elem_stores,
+            objs,
+            &site.barred,
+        )
+        .filter(|typed| {
+            typed.decls.len() <= MAX_DECLS
+                && typed
+                    .virt_decls
+                    .iter()
+                    .map(|d| typed.virt_lanes[&d.1].len())
+                    .sum::<usize>()
+                    <= MAX_VIRT_LANES
+        })
+        .and_then(|typed| {
+            let entry =
+                super::vm_loop_kernel_compile::compile(code, shape, carried, elem_reads, &typed)?;
+            Some(std::sync::Arc::new(LoopKernelInfo {
+                entry,
+                carried: carried.to_vec().into_boxed_slice(),
+                decls: typed
+                    .decls
+                    .iter()
+                    .map(|&(dip, slot)| (dip, slot, typed.slot_kind[&slot]))
+                    .collect(),
+                readonly_checks: typed.readonly_checks.clone().into_boxed_slice(),
+                type_consts: typed.type_consts.clone().into_boxed_slice(),
+                param_types: typed.param_types.clone().into_boxed_slice(),
+                num_sites: typed.num_sites.clone().into_boxed_slice(),
+                elems_sites: typed.elems_sites.clone().into_boxed_slice(),
+                calls: typed.calls.clone().into_boxed_slice(),
+                elem_read_slots: elem_reads.iter().map(|r| r.0).collect(),
+                upvalue_index_reads: typed.upvalue_index_reads,
+                named_stores: typed.named_stores.clone().into_boxed_slice(),
+                quiet: super::vm_loop_kernel_elems::region_is_quiet(
+                    code,
+                    shape,
+                    carried,
+                    elem_reads,
+                    elem_stores,
+                    &typed,
+                ),
+                lex_free_sites: typed.lex_free_sites.clone().into_boxed_slice(),
+                free_reads: typed.free_reads.clone().into_boxed_slice(),
+                objs: objs.clone(),
+                virt_decls: typed
+                    .virt_decls
+                    .iter()
+                    .map(|&(dip, slot)| (dip, slot, typed.virt_lanes[&slot].clone().into()))
+                    .collect(),
+                str_concat: typed.strv.concat,
+                str_cmp: typed.strv.cmp,
+                str_chars_sites: typed.strv.chars_sites.clone().into_boxed_slice(),
+            }))
+        });
         if compiled.is_some() {
             LOOP_KERNEL_COMPILES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
         site.variants.push((kinds, compiled.clone()));
         compiled
+    }
+
+    /// The sub kernel the call at `ip` reaches, as the generic call would.
+    // Cost: O(1), one call-site probe; the callee's kernel compiles once.
+    fn loop_callee(
+        &mut self,
+        code: &CompiledCode,
+        ip: usize,
+        arity: u8,
+        compiled_fns: &CompiledFns,
+    ) -> Option<usize> {
+        match code.ops[ip] {
+            OpCode::CallOnCodeVar {
+                local_slot: Some(slot),
+                arg_sources_idx,
+                ..
+            } => self.code_var_site_kernel(code, slot, arg_sources_idx, arity as usize),
+            OpCode::CallFunc {
+                name_idx,
+                arg_sources_idx,
+                ..
+            } => {
+                let (cf, name_sym, pkg_sym) =
+                    self.light_cache_callee(code, name_idx, arg_sources_idx, compiled_fns)?;
+                self.kernel_for_call(&cf, name_sym, pkg_sym, arity as usize, true)
+                    .map(|kernel| kernel.entry)
+            }
+            _ => None,
+        }
     }
 
     /// Whether the `.Num` call at `ip` on a receiver of `kind` is answered by

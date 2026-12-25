@@ -11,7 +11,7 @@ use crate::ast::call_result;
 
 /// Whether `index` picks one element and can be kept in a slot of its own.
 // Cost: O(1).
-fn is_single_subscript(index: &Expr) -> bool {
+pub(super) fn is_single_subscript(index: &Expr) -> bool {
     !Compiler::for_index_is_slice(index.peel_parens())
         && !matches!(
             index.peel_parens(),
@@ -59,6 +59,32 @@ fn isa(value: &Expr, type_name: &str) -> Expr {
 }
 
 impl Compiler {
+    /// Whether the block tail `expr` assigns, plainly or with an operator, to
+    /// one element of a variable. An element of what a call returned is left
+    /// to its assignment, which words the refusal when there is no container.
+    // Cost: O(d), d = depth of the subscript chain.
+    pub(super) fn assigns_to_variable_element(expr: &Expr) -> bool {
+        let target = match expr.peel_parens() {
+            Expr::CompoundAssign { target, .. }
+                if matches!(
+                    target.peel_parens(),
+                    Expr::Index { .. } | Expr::MultiDimIndex { .. }
+                ) =>
+            {
+                target.peel_parens()
+            }
+            assign @ (Expr::IndexAssign { target, .. }
+            | Expr::MultiDimIndexAssign { target, .. })
+                if Self::assigns_to_element(assign) =>
+            {
+                target
+            }
+            _ => return false,
+        };
+        chain_root(target)
+            .is_some_and(|root| matches!(root, Expr::ArrayVar(_) | Expr::HashVar(_) | Expr::Var(_)))
+    }
+
     /// Whether `expr` assigns to one element of an `@` or `%` variable, a
     /// scalar or what a call returned.
     // Cost: O(d), d = depth of the subscript chain.

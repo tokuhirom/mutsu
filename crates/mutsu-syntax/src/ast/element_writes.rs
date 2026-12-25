@@ -94,6 +94,8 @@ impl<'ast> Visit<'ast> for ElementWrites {
             {
                 self.note(target);
             }
+            // `@p[0].VAR` asks for the container itself.
+            Expr::MethodCall { target, name, .. } if name.as_str() == "VAR" => self.note(target),
             Expr::MethodCall { target, args, .. } if passes_topic_writer(args) => {
                 self.note(target);
             }
@@ -210,6 +212,7 @@ mod tests {
             "@p[0] .= abs",
             "@p[0] ~~ s/a/b/",
             "@p[0; 1] = 2",
+            "@p[0].VAR",
             "@p = @p.sort",
             "@p .= sort",
             "@p>>++",

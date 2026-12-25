@@ -427,6 +427,8 @@ fn build(
         code,
         vars,
         bail,
+        bails: typed.bails.clone(),
+        call_conv: module.isa().default_call_conv(),
         exits: vec![last],
         var: shape.loop_var(),
         str_var: match (*shape, shape.loop_var()) {

@@ -19,4 +19,7 @@ pub struct GatherOrigin {
     pub defining_unit: Symbol,
     /// `current_package` at the `gather`: a bare call in the body resolves there.
     pub package: Symbol,
+    /// The body is a loop used as an expression, whose sequence collects the
+    /// iterations' values: a `take` in it goes to a `gather` further out.
+    pub loop_values: bool,
 }
