@@ -1687,7 +1687,7 @@ impl Interpreter {
         if crate::builtins::method_table::receiver_step::is_supply(&target)
             || matches!(target.view(), ValueView::Channel(_))
         {
-            return self.call_method_with_values(target, "list", Vec::new());
+            return self.try_compiled_method_or_interpret(target, "list", vec![]);
         }
         Ok(target)
     }
