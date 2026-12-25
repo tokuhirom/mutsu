@@ -121,7 +121,7 @@ impl Interpreter {
                     Some(len) => len,
                     // `(1..*)[2..*]` goes on without end, as its source does.
                     None => {
-                        return self.call_method_with_values(
+                        return self.try_compiled_method_or_interpret(
                             range.clone(),
                             "skip",
                             vec![Value::int(first)],

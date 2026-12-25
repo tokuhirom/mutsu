@@ -3548,10 +3548,10 @@ impl Interpreter {
             }
             // Every element of a Range: a List for `*`, a Seq for `**`.
             (_, ValueView::Whatever) if target.is_range() => {
-                self.call_method_with_values(target.clone(), "List", Vec::new())?
+                self.try_compiled_method_or_interpret(target.clone(), "List", Vec::new())?
             }
             (_, ValueView::HyperWhatever) if target.is_range() => {
-                self.call_method_with_values(target.clone(), "Seq", Vec::new())?
+                self.try_compiled_method_or_interpret(target.clone(), "Seq", Vec::new())?
             }
             _ if target.is_range() && (index.is_range() || index.as_list_items().is_some()) => {
                 self.slice_of_range(&target, &index, is_positional)?
