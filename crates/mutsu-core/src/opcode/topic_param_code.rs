@@ -42,6 +42,7 @@ impl CompiledCode {
         // The memos that describe the ops or the slots start over.
         twin.light_closure_shape = OnceLock::new();
         twin.topic_param_code = OnceLock::new();
+        twin.topic_element_code = OnceLock::new();
         twin.topic_call_code = OnceLock::new();
         twin.local_read_plain = OnceLock::new();
         twin.local_attr_keys = OnceLock::new();
