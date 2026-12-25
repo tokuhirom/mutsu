@@ -575,7 +575,7 @@ release targets (Linux/macOS × x64/arm64) are required; do not weaken one to pa
   profiling agent (`perf-tuning` skill).
 - **A queue request is a standing instruction.** "Work the `tier:N` tickets and open the PRs",
   "drain the queue" and the like are complete; the mechanics are settled and **never asked back**:
-  one issue per PR; selection is the named filter in queue order (`docs/issue-workflow.md`, "Which
+  small fixes of one area go into one PR, larger work gets its own; selection is the named filter in queue order (`docs/issue-workflow.md`, "Which
   issue comes next"), skipping claimed issues (a missing `tier:*` is workable); claim and release every issue; every fix has a regression test, a `news/`
   entry and `Closes #NNNN`; open the PR, enable auto-merge, watch CI, fix forward ("PR を出して" *is*
   the permission); go straight on to the next issue after each verified merge, with no ticket-count cap

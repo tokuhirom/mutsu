@@ -310,7 +310,8 @@ impl Compiler {
             && !quoted
             && args.len() == 2
             && (matches!(&args[1], Expr::Var(n) if !n.contains("::") && !self.is_readonly_scalar_param(n))
-                || self.scalar_decl_container_name(&args[1]).is_some());
+                || self.scalar_decl_container_name(&args[1]).is_some()
+                || Self::scalar_assign_container_name(&args[1]).is_some());
         // `List.new(1, $v)` is a `**@` slurpy over raw arguments: the List holds
         // `$v`'s container, as the literal `(1, $v)` does. Tagged as above.
         let list_item_capture = matches!(target, Expr::BareWord(_))
@@ -404,7 +405,7 @@ impl Compiler {
             // ADR-0067's argument producer, method-callee half: the invocant
             // was pushed before this loop started, so the VM can ask the real
             // callee's signature even though its class is not knowable here.
-            if Self::is_accessor_shaped_arg(arg) {
+            if Self::may_hand_out_container(arg) {
                 let name_idx = self.code.add_constant(Value::str(mname.clone()));
                 self.mark_arg_as_rw_container_candidate_callee(
                     crate::opcode::RwArgCallee::Method { name_idx },
@@ -438,8 +439,10 @@ impl Compiler {
                 && i == 1
                 && let Some(n) = match arg {
                     Expr::Var(n) => Some(n.as_str()),
-                    // `Pair.new("a", my $v = 3)`
-                    _ => self.scalar_decl_container_name(arg),
+                    // `Pair.new("a", my $v = 3)`, `Pair.new("a", $v = 3)`
+                    _ => self
+                        .scalar_decl_container_name(arg)
+                        .or_else(|| Self::scalar_assign_container_name(arg)),
                 }
             {
                 // ADR-0021's `ContainerizePair` (just emitted above by
@@ -1127,7 +1130,7 @@ impl Compiler {
             // serves a receiver that is not a plain variable (`S.new.take(...)`,
             // a chained call), whose invocant `compile_expr(target)` above has
             // already pushed.
-            if Self::is_accessor_shaped_arg(arg) {
+            if Self::may_hand_out_container(arg) {
                 let name_idx = self.code.add_constant(Value::str(mname.clone()));
                 self.mark_arg_as_rw_container_candidate_callee(
                     crate::opcode::RwArgCallee::Method { name_idx },

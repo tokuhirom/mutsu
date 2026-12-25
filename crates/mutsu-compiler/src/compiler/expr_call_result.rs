@@ -320,6 +320,14 @@ impl Compiler {
                 }
             }
             Expr::MethodCall { .. } => return false,
+            // `($_ = "x") ~~ s///`, `(@a[0] ~= "x") ~~ s///`: the assignment
+            // runs, and the variable or element it stored into is changed.
+            _ if let Some(assigned) = assigned_place(inner) => {
+                self.compile_expr(inner);
+                self.code.emit(OpCode::Pop);
+                self.compile_expr(&changed(assigned));
+                return true;
+            }
             Expr::Index { target, index, .. }
                 if matches!(
                     target.as_ref(),
@@ -341,5 +349,40 @@ impl Compiler {
         self.compile_stmt(&decl);
         self.compile_expr(&changed(result));
         true
+    }
+}
+
+/// The variable or element the assignment `expr` stores into, when naming it
+/// again after the assignment names the same one and runs nothing.
+// Cost: O(1).
+fn assigned_place(mut expr: &Expr) -> Option<Expr> {
+    while let Expr::CompoundAssign { expanded, .. } = expr {
+        expr = expanded;
+    }
+    match expr {
+        Expr::AssignExpr {
+            name,
+            is_bind: false,
+            ..
+        } if !name.starts_with(['@', '%', '&']) => Some(Expr::Var(name.clone())),
+        Expr::IndexAssign {
+            target,
+            index,
+            is_positional,
+            spelling,
+            ..
+        } if matches!(
+            target.as_ref(),
+            Expr::Var(_) | Expr::ArrayVar(_) | Expr::HashVar(_)
+        ) && matches!(index.as_ref(), Expr::Literal(_) | Expr::Var(_)) =>
+        {
+            Some(Expr::Index {
+                target: target.clone(),
+                index: index.clone(),
+                is_positional: *is_positional,
+                spelling: *spelling,
+            })
+        }
+        _ => None,
     }
 }
