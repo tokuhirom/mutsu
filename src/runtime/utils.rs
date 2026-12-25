@@ -436,3 +436,11 @@ pub(crate) use zero_denominator::*;
 pub(crate) use super::sprintf::format_sprintf;
 pub(crate) use super::sprintf::format_sprintf_args;
 pub(crate) use super::sprintf::sprintf_directive_count;
+
+/// Whether the env key `key` carries the `*` twigil (`*x`, `@*x`).
+// Cost: O(1).
+pub(crate) fn is_dynamic_name(key: &str) -> bool {
+    key.strip_prefix(['@', '%', '&'])
+        .unwrap_or(key)
+        .starts_with('*')
+}
