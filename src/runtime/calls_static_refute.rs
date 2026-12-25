@@ -42,7 +42,12 @@ impl Interpreter {
     /// Attach to `err` the backtrace it would carry had it been raised inside
     /// the routine `package::name`, at its declaration line.
     // Cost: O(r), r = the routine's registry candidates (the location lookup).
-    fn attach_callee_frame_backtrace(&mut self, err: &mut RuntimeError, package: Symbol, name: &str) {
+    fn attach_callee_frame_backtrace(
+        &mut self,
+        err: &mut RuntimeError,
+        package: Symbol,
+        name: &str,
+    ) {
         let (line, file) = self.routine_decl_location(package.as_str(), name);
         self.push_routine_with_location(
             package,
@@ -55,18 +60,67 @@ impl Interpreter {
         if let Some(line) = line {
             self.cur_source_line = line as _;
         }
-        self.attach_lazy_backtrace_to_error(err, &[]);
+        self.attach_binder_backtrace(err);
         self.cur_source_line = saved_line;
         self.pop_routine();
     }
 
+
+    /// Capture the current stack as the binder error `err`'s backtrace. An
+    /// arity error carries no exception object yet; it gets the one `$!`
+    /// would be, because the object built where the error is caught reads the
+    /// stack there (#23843).
+    // Cost: O(n), n = chars of the message; the backtrace renders when read.
+    fn attach_binder_backtrace(&self, err: &mut RuntimeError) {
+        if err.exception.is_none() {
+            err.exception = Some(Box::new(err.exception_value()));
+        }
+        self.attach_lazy_backtrace_to_error(err, &[]);
+    }
+
+    /// `err`, which binding the parameters of the closure `data` ended in:
+    /// one of a named routine is reported inside it, as a by-name call's is.
+    // Cost: as `attach_callee_frame_backtrace`.
+    #[cold]
+    pub(crate) fn binder_error_in_closure(
+        &mut self,
+        mut err: RuntimeError,
+        data: &crate::value::SubData,
+        cc: &crate::opcode::CompiledCode,
+    ) -> RuntimeError {
+        if cc.is_routine && !data.name.as_str().is_empty() && !err.has_backtrace() {
+            self.attach_callee_frame_backtrace(&mut err, data.package, data.name.as_str());
+        }
+        err
+    }
+
+    /// `err`, which a call of `method_def` ended in, as rakudo reports it: an
+    /// error the body raised carries its backtrace already; one without is
+    /// the binder's, raised before the method's frame was pushed, and is
+    /// reported inside the method (`in method m`). Every lane that binds a
+    /// method's parameters ends in this (#23843).
+    // Cost: O(1) amortized; the backtrace renders only when read.
+    #[cold]
+    pub(crate) fn binder_error_in_method(
+        &mut self,
+        mut err: RuntimeError,
+        owner: Symbol,
+        name: Symbol,
+        method_def: &crate::runtime::MethodDef,
+        cc: &crate::opcode::CompiledCode,
+    ) -> RuntimeError {
+        if !err.has_backtrace() && err.control.is_none() && !err.is_leave {
+            self.attach_method_frame_backtrace(&mut err, owner, name, method_def, cc);
+        }
+        err
+    }
 
     /// [`Self::attach_callee_frame_backtrace`] for a method: `err` gets the
     /// backtrace it would carry had it been raised inside `method_def`, at
     /// its declaration line, or at its last statement for a failed check of the
     /// value it returned.
     // Cost: O(1) amortized; the backtrace renders only when read.
-    pub(crate) fn attach_method_frame_backtrace(
+    fn attach_method_frame_backtrace(
         &mut self,
         err: &mut RuntimeError,
         owner: Symbol,
@@ -100,7 +154,7 @@ impl Interpreter {
         if let Some(line) = line {
             self.cur_source_line = line as _;
         }
-        self.attach_lazy_backtrace_to_error(err, &[]);
+        self.attach_binder_backtrace(err);
         self.cur_source_line = saved_line;
         self.pop_routine();
     }

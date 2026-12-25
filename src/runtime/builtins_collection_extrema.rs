@@ -104,6 +104,7 @@ impl Interpreter {
         }
         let result = self.builtin_min_inner(&filtered_args)?;
         self.apply_extrema_adverb(&filtered_args, result, false, adverb.as_deref())
+            .map(|result| Self::extremum_item(result, adverb.is_some()))
     }
 
     /// The sub forms `min($range, :k)` / `max($range, :kv)` must use the same
@@ -181,6 +182,14 @@ impl Interpreter {
         }
         let result = self.builtin_max_inner(&filtered_args)?;
         self.apply_extrema_adverb(&filtered_args, result, true, adverb.as_deref())
+            .map(|result| Self::extremum_item(result, adverb.is_some()))
+    }
+
+    /// `max` and `min` keep the extremum in a scalar, so a list comes back as
+    /// one item. An adverb answers a list of places instead.
+    // Cost: O(1).
+    fn extremum_item(result: Value, adverb: bool) -> Value {
+        if adverb { result } else { Self::itemize_value(result) }
     }
 
     fn builtin_max_inner(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {

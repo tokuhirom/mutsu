@@ -2,6 +2,7 @@
 //! function of the value, so it lives in `value` (#10779); `runtime::utils`
 //! re-exports it.
 
+use crate::value::numeric_payload::identity_payload_of;
 use crate::value::type_name::value_type_name;
 use crate::value::{Value, ValueView};
 
@@ -12,6 +13,20 @@ pub fn blob_digest(attributes: &crate::value::InstanceAttrs) -> Option<String> {
     let bytes = crate::value::value_buf::buf_raw_bytes(attributes)?;
     let text: String = bytes.iter().map(|&b| char::from(b)).collect();
     Some(crate::value::sha1::sha1_hex_uppercase(text.as_bytes()))
+}
+
+/// One element of a QuantHash's identity text: its key and its weight.
+// Cost: O(k), k = length of the key.
+fn element_text(key: &str, weight: &str) -> String {
+    format!("{}:{key}={weight}", key.len())
+}
+
+/// The element texts of a QuantHash in an order of their own.
+// Cost: O(n log n), n = elements.
+fn sorted_texts(elements: impl Iterator<Item = String>) -> String {
+    let mut elements: Vec<String> = elements.collect();
+    elements.sort_unstable();
+    elements.join(",")
 }
 
 /// Compute the `.WHICH` string for a value, used as the internal key
@@ -119,6 +134,15 @@ pub fn value_which_key(value: &Value) -> String {
                             .unwrap_or_default()
                     )
                 }
+                // A subclass of a value type (`Int`, `Str`, `Set`, ...) is one
+                // too: its class plus the value (`A|3`, as rakudo's).
+                _ if let Some(held) = identity_payload_of(&attributes) => {
+                    let which = value_which_key(&held);
+                    let text = which
+                        .split_once('|')
+                        .map_or(which.as_str(), |(_, text)| text);
+                    format!("{}|{text}", class_name.resolve())
+                }
                 _ => format!(
                     "{}|{}",
                     value_type_name(value),
@@ -147,6 +171,25 @@ pub fn value_which_key(value: &Value) -> String {
                     value.mutable_quanthash_which_id().unwrap_or_default()
                 )
             )
+        }
+        // Its elements are stored under their own `.WHICH`, so `set(1)` and
+        // `set("1")` are two values. Each key is written with its length, or
+        // a text that reads like two keys would be equal to those two.
+        ValueView::Set(set, _) => {
+            let elements = set.iter().map(|key| element_text(key, "1"));
+            format!("{}|{}", value_type_name(value), sorted_texts(elements))
+        }
+        ValueView::Bag(bag, _) => {
+            let elements = bag
+                .iter()
+                .map(|(key, count)| element_text(key, &count.to_string()));
+            format!("{}|{}", value_type_name(value), sorted_texts(elements))
+        }
+        ValueView::Mix(mix, _) => {
+            let elements = mix
+                .iter()
+                .map(|(key, weight)| element_text(key, &weight.to_f64().to_string()));
+            format!("{}|{}", value_type_name(value), sorted_texts(elements))
         }
         // A code object is a reference type: its identity is its id, exactly
         // as its `.WHICH` (`Block|16`) reports. The text fallback below renders

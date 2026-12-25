@@ -144,6 +144,7 @@ mod vm_call_autothread;
 mod vm_call_dispatch;
 mod vm_call_dispatcher_builtin;
 mod vm_call_eligibility;
+mod vm_frame_needs;
 mod vm_named_param_keys;
 pub(crate) use vm_call_eligibility::LightBindTrust;
 pub(crate) use vm_call_eligibility::named_alias_inner;

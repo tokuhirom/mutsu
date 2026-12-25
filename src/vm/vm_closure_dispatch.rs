@@ -889,7 +889,8 @@ impl Interpreter {
             self.stack.truncate(saved_stack_depth);
             let frame = self.pop_call_frame();
             *self.env_mut() = frame.saved_env;
-            return Err(Interpreter::reject_args_for_empty_sig(&args));
+            let err = Interpreter::reject_args_for_empty_sig(&args);
+            return Err(self.binder_error_in_closure(err, data, cc));
         }
 
         // Bind parameters. A signature of nothing but plain positional `$`
@@ -961,7 +962,7 @@ impl Interpreter {
                     // binding error so it keeps its runtime X::TypeCheck::Binding
                     // identity, exactly as the carrier's own bind path did.
                     if suppress_bind_enhance {
-                        return Err(e);
+                        return Err(self.binder_error_in_closure(e, data, cc));
                     }
                     return Err(self.enhance_binding_error_at_site(
                         e,

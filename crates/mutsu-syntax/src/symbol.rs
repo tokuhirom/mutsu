@@ -1228,6 +1228,7 @@ pub mod wk {
         int_payload => "__mutsu_int_value";
         num_payload => "__mutsu_num_value";
         rat_payload => "__mutsu_rat_value";
+        complex_payload => "__mutsu_complex_value";
         str_payload => "__mutsu_str_value";
         native_backing => "__mutsu_native_backing";
         pair_payload => "__mutsu_pair_value";

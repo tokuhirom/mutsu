@@ -4799,6 +4799,16 @@ impl Interpreter {
                 }
                 *ip += 1;
             }
+            // Cost: O(m), m = the frame's match-variable slots.
+            OpCode::TakeMatchVar => {
+                if !self
+                    .lexicals
+                    .is_readonly_sym(crate::symbol::wk::match_var())
+                {
+                    self.writeback_match_locals(code, &std::collections::HashSet::new());
+                }
+                *ip += 1;
+            }
             // Cost: O(1); O(k) when a lazy list or untouched Seq is drained here,
             // k = elements.
             OpCode::SinkPopAssign => {

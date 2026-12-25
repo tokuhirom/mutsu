@@ -61,37 +61,6 @@ pub fn block_newline_terminates(input: &str, rest: &str, after_ws: &str, left: &
     gap.contains('\n')
 }
 
-pub fn parse_infix_func_op(input: &str) -> Option<(Option<String>, String, usize)> {
-    // A block's `}` ending the previous line ended the statement: an
-    // operator spelled here starts a new one (`parser::stmt_ending_brace`).
-    if crate::parser::stmt_ending_brace::infix_barred_by_stmt_ending_brace(input) {
-        return None;
-    }
-    let (modifier, bracket_start) = if input.starts_with("R[&") {
-        (Some("R".to_string()), 1)
-    } else if input.starts_with("X[&") {
-        (Some("X".to_string()), 1)
-    } else if input.starts_with("Z[&") {
-        (Some("Z".to_string()), 1)
-    } else if input.starts_with("[&") {
-        (None, 0)
-    } else {
-        return None;
-    };
-    let r = &input[bracket_start + 2..]; // skip "[&"
-    let end = r.find(']')?;
-    let name = &r[..end];
-    if name.is_empty()
-        || !name
-            .chars()
-            .all(|c| c.is_alphanumeric() || c == '-' || c == '_')
-    {
-        return None;
-    }
-    let total_len = bracket_start + 2 + end + 1; // prefix + "[&" + name + "]"
-    Some((modifier, name.to_string(), total_len))
-}
-
 /// Convert an operator string to its TokenKind for bracket infix notation.
 pub fn op_str_to_token_kind(op: &str) -> Option<TokenKind> {
     match op {
@@ -677,7 +646,7 @@ pub fn parse_bracket_infix_op(input: &str) -> Option<BracketInfix> {
     if !input.starts_with('[') {
         return None;
     }
-    // Don't match [&func] (handled by parse_infix_func_op); `[&]` and
+    // Don't match [&func] (handled by parse_infix_term_op); `[&]` and
     // `[&&]` are the junction and logical-and infixes.
     if input.starts_with("[&") && !input.starts_with("[&]") && !input.starts_with("[&&]") {
         return None;
