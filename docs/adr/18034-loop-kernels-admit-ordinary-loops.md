@@ -1,13 +1,13 @@
 # ADR-18034: Loop kernels admit the ordinary spelling of a loop: typed variables, `last` and `next`, `loop`, and rare branches they cannot run
 
-- **Status**: Proposed (2026-12-25)
+- **Status**: Accepted (maintainer decision 2026-12-25; proposed 2026-12-25)
 - **Issue**: [#18034](https://github.com/tokuhirom/mutsu/issues/18034) and
   [#12151](https://github.com/tokuhirom/mutsu/issues/12151)
 - **Extends**: [ADR-19288](19288-native-int-num-kernels.md) (native `Int`/`Num` kernels: the closed
   op list of D1, the bail and rerun of D4, the loop kernels of D5)
 - **Related**: [ADR-22521](22521-loop-kernels-hold-small-rats.md) and
   [ADR-22513](22513-loop-kernels-carry-str-value-lanes.md) (earlier additions to the list)
-- **Timing**: implementation starts once this ADR is accepted.
+- **Timing**: implementation starts now, D1 and D2 first.
 
 ## Context
 
