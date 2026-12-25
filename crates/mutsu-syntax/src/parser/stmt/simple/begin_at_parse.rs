@@ -145,18 +145,51 @@ pub(in crate::parser) fn unit_pad_models_declarations(composed: &dyn Fn(&str) ->
         && UNIT_DECLARED_TYPES.with(|types| types.borrow().iter().all(|ty| composed(ty)))
 }
 
-/// Whether `name` is a term constant of a literal value the unit declared at
-/// its top level (see [`UNIT_CONSTANTS`]).
-// Cost: O(c), c = the unit's such constants.
-pub(in crate::parser) fn unit_constant(name: &str) -> bool {
-    UNIT_CONSTANTS.with(|consts| consts.borrow().iter().any(|c| c == name))
+/// The names a `BEGIN` may reach that the unit has declared so far.
+#[derive(Clone, Debug, Default)]
+pub struct UnitNames {
+    /// See [`UNIT_OUR_VARS`].
+    ours: Vec<String>,
+    /// See [`UNIT_CONSTANTS`].
+    constants: Vec<String>,
+    package_ours: super::begin_package_ours::UnitPackageOurs,
 }
 
-/// Whether the unit's top-level variable `name` (the compiler's name) is an
-/// `our` variable of `GLOBAL` (see [`UNIT_OUR_VARS`]).
-// Cost: O(o), o = the unit's `our` variables.
-pub(in crate::parser) fn unit_our_var(name: &str) -> bool {
-    UNIT_OUR_VARS.with(|ours| ours.borrow().iter().any(|var| var == name))
+impl UnitNames {
+    /// Whether `name` (the compiler's name) is a top-level `our` variable of
+    /// `GLOBAL` (ADR-20414 B1).
+    // Cost: O(o), o = the unit's `our` variables.
+    pub fn our_var(&self, name: &str) -> bool {
+        self.ours.iter().any(|var| var == name)
+    }
+
+    /// Whether `name` is a top-level term constant of a literal value
+    /// (ADR-20414 B1).
+    // Cost: O(c), c = the unit's such constants.
+    pub fn constant(&self, name: &str) -> bool {
+        self.constants.iter().any(|constant| constant == name)
+    }
+
+    /// Whether a package the unit finished at its top level declares `name`
+    /// (the compiler's qualified name) as an `our` variable whose static state
+    /// is modelled: the first segment of the package's name (ADR-20414 B1).
+    // Cost: O(1) expected.
+    pub fn package_our_var(&self, name: &str) -> Option<&str> {
+        match self.package_ours.get(name) {
+            Some((true, first)) => Some(first),
+            _ => None,
+        }
+    }
+}
+
+/// See [`crate::parser::unit_names`].
+// Cost: O(n), n = the names copied.
+pub(in crate::parser) fn unit_names() -> UnitNames {
+    UnitNames {
+        ours: UNIT_OUR_VARS.with(|ours| ours.borrow().clone()),
+        constants: UNIT_CONSTANTS.with(|consts| consts.borrow().clone()),
+        package_ours: super::begin_package_ours::unit_package_ours(),
+    }
 }
 
 /// The stub packages of the unit's statically named top-level `require`s so

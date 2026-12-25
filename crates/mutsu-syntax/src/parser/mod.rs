@@ -346,26 +346,14 @@ pub fn parsing_package_scope() -> Option<String> {
     stmt::simple::parsing_package_scope()
 }
 
-/// Whether a package the unit being parsed finished at its top level declares
-/// `name` (the compiler's qualified name) as an `our` variable whose static
-/// state is modelled: the first segment of the package's name (ADR-20414 B1).
-// Cost: O(1) expected.
-pub fn unit_package_our_var(name: &str) -> Option<String> {
-    stmt::simple::unit_package_our_var(name)
-}
+pub use stmt::simple::UnitNames;
 
-/// Whether the unit being parsed declared `name` (the compiler's name) as a
-/// top-level `our` variable of `GLOBAL` (ADR-20414 B1).
-// Cost: O(o), o = the unit's `our` variables.
-pub fn unit_our_var(name: &str) -> bool {
-    stmt::simple::unit_our_var(name)
-}
-
-/// Whether the unit being parsed declared `name` as a top-level term constant
-/// of a literal value (ADR-20414 B1).
-// Cost: O(c), c = the unit's such constants.
-pub fn unit_constant(name: &str) -> bool {
-    stmt::simple::unit_constant(name)
+/// What the unit being parsed has declared so far that a `BEGIN` may reach by
+/// name: a copy, for code that asks while the parse is suspended
+/// ([`unit_state::suspend`]).
+// Cost: O(n), n = the names [`UnitNames`] holds.
+pub fn unit_names() -> UnitNames {
+    stmt::simple::unit_names()
 }
 
 /// Whether the unit being parsed provides `name` at the parse position: it
