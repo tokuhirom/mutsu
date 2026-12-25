@@ -267,6 +267,10 @@ pub fn match_user_declared_infix_symbol_op(input: &str) -> Option<(String, usize
                 {
                     continue;
                 }
+                // Nor does a declared `..` claim the front of `..^` or `...`.
+                if matches!(op, ".." | "^..") && input[consumed..].starts_with(['^', '.']) {
+                    continue;
+                }
                 // A user operator ending in `=` must not claim a strict prefix of
                 // a longer `=`-chain token the core parser owns (a declared
                 // `infix:<==>` must not swallow two of `===`'s three `=` and

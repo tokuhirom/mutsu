@@ -337,7 +337,10 @@ impl Parser {
         }
         match self.parse_quantifier() {
             Some(quantifier) => node = super::quantified(node, quantifier, spaced),
-            None => self.pos = after_atom,
+            None => {
+                self.pos = after_atom;
+                node = self.backtrack_modified(node);
+            }
         }
         let before = self.pos;
         self.skip_whitespace();

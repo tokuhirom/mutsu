@@ -22,6 +22,15 @@ pub fn regex_declarator(rest: &str) -> Option<&'static str> {
     })
 }
 
+/// Whether the `:` at `colon` opens an embedded declaration
+/// ([`regex_declarator`]).
+// Cost: O(1).
+fn declares_at(chars: &[char], colon: usize) -> bool {
+    // One char more than the longest declarator.
+    let head: String = chars[colon + 1..].iter().take(9).collect();
+    regex_declarator(&head).is_some()
+}
+
 /// Whether `pattern` embeds a declaration ([`regex_declarator`]) anywhere,
 /// quoted text included.
 // Cost: O(n), n = the pattern's length.
@@ -74,7 +83,8 @@ pub fn bare_regex_code_attribute(code: &str) -> Option<String> {
 
 /// Find an attribute interpolation in a regex declaration without entering the
 /// runtime parser. Quoted atoms, enumerated classes and code blocks have their
-/// own syntax; a code block rejects only a bare attribute statement.
+/// own syntax; a code block rejects only a bare attribute statement, and a
+/// `:my $x = $!n;` clause is code whose statement is the declaration.
 // Cost: O(n), n = the pattern's length.
 pub fn regex_declaration_attribute(pattern: &str) -> Option<String> {
     let chars: Vec<char> = pattern.chars().collect();
@@ -121,6 +131,9 @@ pub fn regex_declaration_attribute(pattern: &str) -> Option<String> {
                     return Some(symbol);
                 }
                 i += end + 2;
+            }
+            ':' if declares_at(&chars, i) => {
+                i = crate::regex_code_nested::decl_clause_end(&chars, i);
             }
             '#' => {
                 i = crate::regex_code_nested::comment_end(&chars, i)?;

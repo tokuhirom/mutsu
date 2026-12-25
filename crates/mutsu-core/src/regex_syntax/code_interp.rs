@@ -96,6 +96,7 @@ pub fn dq_code_interp_atom(
         from_runtime_interpolation,
         subrule_call_capture: false,
         sym_literal_capture: false,
+        keeps_backtracking: false,
     };
     let mut tokens = Vec::new();
     let push_literal = |tokens: &mut Vec<RegexToken>, text: String| {

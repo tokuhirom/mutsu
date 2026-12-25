@@ -14,7 +14,7 @@ pub mod code_interp;
 pub mod derived;
 pub mod grapheme;
 pub mod host;
-pub mod ltm_split;
+pub mod named_rule_call;
 pub mod parse;
 pub mod parse_state;
 pub mod plan_inputs;

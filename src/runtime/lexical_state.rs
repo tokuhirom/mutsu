@@ -333,10 +333,6 @@ pub(crate) struct LexicalState {
     pub(crate) hoist_pending_cells: Vec<crate::vm::HoistPendingCell>,
     /// Variable dynamic-scope metadata used by `.VAR.dynamic`.
     pub(crate) var_dynamic_flags: rustc_hash::FxHashMap<String, bool>,
-    /// Variable binding aliases: maps target name -> source name.
-    /// When target is read, the value of source is returned instead.
-    /// Set up by $CALLER::target := $source binding.
-    pub(crate) var_bindings: HashMap<String, String>,
     /// Monotonic flag: set once any `atomicint` variable / atomic storage has been
     /// registered in this interpreter (or inherited from a parent thread). The
     /// per-`GetGlobal`/`GetLocal` atomic-variable check is expensive (a `format!`
@@ -495,7 +491,6 @@ impl LexicalState {
             state_vars_unmigrated: Vec::new(),
             hoist_pending_cells: Vec::new(),
             var_dynamic_flags: rustc_hash::FxHashMap::default(),
-            var_bindings: HashMap::new(),
             atomic_var_seen: false,
             sigilless_alias_seen: false,
             readonly_vars: Box::new(std::cell::RefCell::new(
@@ -575,7 +570,6 @@ impl LexicalState {
             // A worker can instantiate a type registered on the parent, so the
             // set of method-written lexicals travels with the clone.
             var_dynamic_flags: self.var_dynamic_flags.clone(),
-            var_bindings: HashMap::new(),
             // Inherit monotonically: if the parent ever registered an atomic var,
             // the child (which shares the atomic storage via shared_vars) must keep
             // running the atomic-variable read check.
