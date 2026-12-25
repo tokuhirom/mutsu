@@ -107,6 +107,8 @@ impl FoldCtx {
     /// Whether the assignment operator `name` (`infix:<+=>`) is the one derived
     /// from `infix:<+>`. Relying on it counts as a fold: a declaration further
     /// down asks for the second pass.
+    /// The same answer for a Unicode operator an assignment operator is
+    /// derived from (`infix:<×>`): whether it is Rakudo's.
     // Cost: O(d), d = assignment operators declared in the unit.
     pub fn derives_assign_operator(&self, name: &str) -> bool {
         self.note_folded();
@@ -409,7 +411,7 @@ impl Compiler {
     pub(super) fn note_operator_decl(&self, name: &str) {
         if declares_operator(name) {
             self.fold_ctx.note_operator_decl();
-            if super::assign_operator_routine::declares_assign_operator(name) {
+            if super::assign_operator_routine::replaces_assign_operator(name) {
                 self.fold_ctx
                     .assign_operators()
                     .push(name.trim_start_matches('&').to_string());

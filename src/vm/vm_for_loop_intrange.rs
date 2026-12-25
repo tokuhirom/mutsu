@@ -76,6 +76,7 @@ impl Interpreter {
         };
         self.topic_state
             .push_loop_local_scope(loop_param_names, Default::default());
+        self.resume_loop_scope_dynamics(code, body_start - 1);
 
         // When resuming a gather coroutine, start from the saved position and
         // restore the chained inner state (a loop nested in this body) into
@@ -493,7 +494,7 @@ impl Interpreter {
                                 chunk_mode,
                             );
                             // Gather suspend: pop (body resumes and re-pushes).
-                            self.suspend_loop_local_scope(code);
+                            self.suspend_loop_local_scope(code, body_start - 1);
                             return Err(e);
                         }
                         Err(e) => {

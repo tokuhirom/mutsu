@@ -49,6 +49,8 @@ struct NestedTypeDecls {
     /// The names declared so far inside code, without their sigils: a value
     /// that reads one is only known when that code runs.
     code_names: HashSet<String>,
+    /// The types declared so far inside code.
+    code_types: HashSet<String>,
     found: Vec<NestedTypeShell>,
 }
 
@@ -169,6 +171,40 @@ impl<'ast> Visit<'ast> for NestedTypeDecls {
                     self.record(stmt);
                 }
             }
+            // Only its traits need to run ahead of the code; the `where` clause
+            // may read what the code declares.
+            Stmt::SubsetDecl {
+                is_my: false,
+                name,
+                base,
+                custom_traits,
+                ..
+            } => {
+                if (self.in_code || self.in_shell_class)
+                    && !name.as_str().is_empty()
+                    && custom_traits
+                        .iter()
+                        .any(|(name, _)| !crate::ast::will_complain::is_entry(name))
+                    && !self.code_types.contains(base)
+                {
+                    let mut shell = stmt.clone();
+                    if let Stmt::SubsetDecl {
+                        predicate,
+                        is_export,
+                        custom_traits,
+                        ..
+                    } = &mut shell
+                    {
+                        *predicate = None;
+                        *is_export = false;
+                        custom_traits.retain(|(t, _)| !crate::ast::will_complain::is_entry(t));
+                    }
+                    self.found.push(NestedTypeShell {
+                        packages: self.packages.clone(),
+                        decl: shell,
+                    });
+                }
+            }
             // Transparent groupings: they open no scope that runs later.
             Stmt::SetLine(..) | crate::ast::sequence!(_) => walk_stmt(self, stmt),
             _ => {
@@ -184,6 +220,9 @@ impl<'ast> Visit<'ast> for NestedTypeDecls {
             kind,
             NameKind::VarDecl | NameKind::Param | NameKind::BlockParam | NameKind::SubDecl
         );
+        if kind == NameKind::Decl && self.in_code {
+            self.code_types.insert(name.to_string());
+        }
         if declares && (self.in_code || self.in_shell_class) {
             self.code_names.insert(bare(name).to_string());
         }
@@ -205,6 +244,7 @@ pub fn nested_type_decls(stmt: &Stmt) -> Vec<NestedTypeShell> {
         in_code: false,
         in_shell_class: false,
         code_names: HashSet::new(),
+        code_types: HashSet::new(),
         found: Vec::new(),
     };
     collector.visit_stmt(stmt);
@@ -302,14 +342,21 @@ impl Compiler {
             self.current_package = package;
             self.in_unit_package = true;
         }
+        let mut enum_name = String::new();
         if matches!(shell.decl, Stmt::Package { .. }) {
             self.compile_stmt(&shell.decl);
         } else if matches!(shell.decl, Stmt::EnumDecl { .. }) {
             let idx = self.code.add_stmt(shell.decl.clone());
+            if let Stmt::EnumDecl { name, .. } = &shell.decl {
+                enum_name = self.qualify_package_name(&name.resolve());
+            }
             let package = crate::value::Value::str(self.current_package.clone());
             let package_idx = self.code.add_constant(package);
             self.code
                 .emit(crate::opcode::OpCode::RegisterEnumShell { idx, package_idx });
+            self.emit_enum_traits(&shell.decl, Some(&enum_name));
+        } else if matches!(shell.decl, Stmt::SubsetDecl { .. }) {
+            self.emit_register_subset(shell.decl.clone(), false, true);
         } else {
             self.emit_type_decl_shell(&shell.decl, true);
         }

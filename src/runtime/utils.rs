@@ -220,13 +220,8 @@ pub(crate) fn decode_text_content(s: String) -> String {
 
 pub(crate) use crate::known_types::normalize_buf_type_name;
 
-/// Create a Failure value for operations on empty arrays (pop, shift, etc.)
-pub(crate) fn make_empty_array_failure(op: &str) -> Value {
-    make_empty_array_failure_what(op, "Array")
-}
-
-/// Like `make_empty_array_failure`, but with an explicit `what` (the container
-/// description, e.g. `array[num]` for a native typed array). Sets the
+/// The Failure of an operation on an empty array (pop, shift, etc.), with
+/// `what` the container's description (`Array`, `array[num]`). Sets the
 /// `X::Cannot::Empty` `action` and `what` attributes that roast inspects.
 pub(crate) fn make_empty_array_failure_what(op: &str, what: &str) -> Value {
     let mut ex_attrs = HashMap::new();
@@ -436,3 +431,11 @@ pub(crate) use zero_denominator::*;
 pub(crate) use super::sprintf::format_sprintf;
 pub(crate) use super::sprintf::format_sprintf_args;
 pub(crate) use super::sprintf::sprintf_directive_count;
+
+/// Whether the env key `key` carries the `*` twigil (`*x`, `@*x`).
+// Cost: O(1).
+pub(crate) fn is_dynamic_name(key: &str) -> bool {
+    key.strip_prefix(['@', '%', '&'])
+        .unwrap_or(key)
+        .starts_with('*')
+}

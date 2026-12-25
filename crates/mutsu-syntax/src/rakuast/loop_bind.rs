@@ -27,18 +27,15 @@ pub fn loop_pointy_clause(
     // value alone, and its own signature binds it.
     // So is a block that writes its read-only parameter: the binder refuses that.
     if let Some(defs) = defs.as_ref().filter(|defs| match defs.as_slice() {
-        [def] => writes_readonly_param(def, &body),
+        [def] => collects(def) || writes_readonly_param(def, &body),
         _ => defs.len() > 1,
     }) {
         let tmp = format!("mutsu-while-arg-{}", next_call_arg());
         let body = call_pointy(defs.clone(), body, Expr::Var(tmp.clone()));
-        return Ok(expand_loop(
-            cond,
-            Some(super::lower::positional_param(&tmp)),
-            body,
-            is_until,
-            label,
-        ));
+        // Bound, not assigned: a List a slurpy collects is not itemized.
+        let mut param = super::lower::positional_param(&tmp);
+        param.traits.push("rw".to_string());
+        return Ok(expand_loop(cond, Some(param), body, is_until, label));
     }
     Ok(expand_loop(
         cond,
@@ -47,6 +44,13 @@ pub fn loop_pointy_clause(
         is_until,
         label,
     ))
+}
+
+/// Whether `def` collects the value it is passed, which only the signature
+/// binder does.
+// Cost: O(1).
+pub(super) fn collects(def: &ParamDef) -> bool {
+    def.slurpy || def.double_slurpy || def.onearg
 }
 
 /// Whether `body` may write its parameter `def`, a read-only scalar.
@@ -71,7 +75,7 @@ pub(super) fn repeat_pointy_body(
     body: Vec<Stmt>,
 ) -> (Option<String>, Vec<Stmt>) {
     match def {
-        Some(def) if writes_readonly_param(&def, &body) => {
+        Some(def) if collects(&def) || writes_readonly_param(&def, &body) => {
             let tmp = format!("mutsu-while-arg-{}", next_call_arg());
             let body = call_pointy(vec![def], body, Expr::Var(tmp.clone()));
             (Some(tmp), body)
@@ -109,8 +113,13 @@ fn next_call_arg() -> usize {
 
 /// `body` as a pointy block with `defs`, called with `arg`: a control block
 /// whose signature has more than the one parameter the statement binds.
-// Cost: O(1) (the parts are moved).
-pub(super) fn call_pointy(defs: Vec<ParamDef>, body: Vec<Stmt>, arg: Expr) -> Vec<Stmt> {
+// Cost: O(p), p = parameters (the parts are moved).
+pub(super) fn call_pointy(mut defs: Vec<ParamDef>, body: Vec<Stmt>, arg: Expr) -> Vec<Stmt> {
+    // The parameters are written ones, not the `@_` of a block without a
+    // signature.
+    for def in &mut defs {
+        def.block_param = false;
+    }
     vec![Stmt::Expr(Expr::CallOn {
         target: Box::new(Expr::AnonSubParams {
             params: defs.iter().map(|p| p.name.clone()).collect(),
@@ -291,16 +300,21 @@ fn sigilless_loop_tmp(
 
 /// The `init`/`step` pair a `repeat while/until COND -> $param { }` loop keeps
 /// its pointy parameter in: the parameter starts as Mu; the compiler binds the
-/// raw condition value between passes. Shared with the RakuAST lowerer, which
-/// rebuilds the loop from the `PointyBlock` the view writes for it.
+/// raw condition value between passes. A parameter that `collects` its argument
+/// is an array, whose element without a value is `Any`. Shared with the RakuAST
+/// lowerer, which rebuilds the loop from the `PointyBlock` the view writes for it.
 // Cost: O(|name|).
-pub fn repeat_param_clause(param: Option<String>) -> (Option<Box<Stmt>>, Option<Expr>) {
+pub fn repeat_param_clause(
+    param: Option<String>,
+    collects: bool,
+) -> (Option<Box<Stmt>>, Option<Expr>) {
+    let first = if collects { "Any" } else { "Mu" };
     let init = param.as_ref().map(|name| {
         Box::new(Stmt::VarDecl {
             marks: Default::default(),
             anonymous: false,
             name: name.clone(),
-            expr: Expr::Literal(crate::ast::Literal::package(Symbol::intern("Mu"))),
+            expr: Expr::Literal(crate::ast::Literal::package(Symbol::intern(first))),
             type_constraint: None,
             is_state: false,
             is_our: false,

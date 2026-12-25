@@ -988,6 +988,7 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
             is_my,
             base_type,
             roles,
+            custom_traits,
             complaint,
             spans,
             ..
@@ -1019,11 +1020,8 @@ fn view_stmt_node(names: &NameScope, stmt: &Stmt) -> Result<Option<RakuAstNode>,
                 *is_export || !export_tags.is_empty(),
                 export_tags,
             );
-            let mut traits =
-                super::trait_order::enum_traits(names, roles, export, spans.as_deref())?;
-            if let Some(block) = complaint {
-                traits.push(super::will_trait::complain_node(names, block)?);
-            }
+            let written = super::trait_order::EnumClauses(roles, custom_traits, complaint);
+            let traits = super::trait_order::enum_traits(names, written, export, spans)?;
             if !traits.is_empty() {
                 fields.push(RakuAstField {
                     name: Some("traits"),

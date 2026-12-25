@@ -387,7 +387,7 @@ fn repeat_condition_first(r: &str, until: bool) -> PResult<'_, Stmt> {
     let (r, cond) = condition_expr(r)?;
     let (r, _) = ws(r)?;
     let start = r;
-    let (r, (param, _param_def, params, _params_def, _rw_block, _explicit_zero)) =
+    let (r, (param, param_def, params, params_def, _rw_block, _explicit_zero)) =
         parse_for_params(r)?;
     let (r, _) = ws(r)?;
     let (r, mut block) = super::parsed_block::parsed_block(start, r, BlockParams::None)?;
@@ -397,7 +397,11 @@ fn repeat_condition_first(r: &str, until: bool) -> PResult<'_, Stmt> {
     if let Some(name) = repeat_param {
         refuse_placeholder(&block.body, &name)?;
         block.params = BlockParams::Topic {
-            def: Some(Box::new(ParamDef::plain_positional(&name))),
+            def: Some(Box::new(
+                param_def
+                    .or_else(|| params_def.into_iter().next())
+                    .unwrap_or_else(|| ParamDef::plain_positional(&name)),
+            )),
             name: Some(name),
         };
     } else {
@@ -429,14 +433,18 @@ pub fn repeat_stmt(input: &str) -> PResult<'_, Stmt> {
     // repeat { BODY } while/until COND, also with a pointy block
     // (`repeat -> $x { } until COND`, #22962).
     let start = rest;
-    let (rest, (param, _param_def, params, _params_def, _rw_block, _explicit_zero)) =
+    let (rest, (param, param_def, params, params_def, _rw_block, _explicit_zero)) =
         parse_for_params(rest)?;
     let (rest, _) = ws(rest)?;
     let (rest, mut block) = super::parsed_block::parsed_block(start, rest, BlockParams::None)?;
     if let Some(name) = param.or_else(|| params.into_iter().next()) {
         refuse_placeholder(&block.body, &name)?;
         block.params = BlockParams::Topic {
-            def: Some(Box::new(ParamDef::plain_positional(&name))),
+            def: Some(Box::new(
+                param_def
+                    .or_else(|| params_def.into_iter().next())
+                    .unwrap_or_else(|| ParamDef::plain_positional(&name)),
+            )),
             name: Some(name),
         };
     } else {

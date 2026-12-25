@@ -3323,6 +3323,10 @@ pub enum Stmt {
         /// Roles composed by a `does Role` clause on the declaration
         /// (`enum Flags does Weird (A => 1)`), in declaration order.
         roles: Vec<String>,
+        /// The `is` traits but `is export` (`enum E is foo <a b>`), each
+        /// handed to a user `trait_mod:<is>` with the enum's type object.
+        #[serde(default)]
+        custom_traits: Vec<(String, Option<Expr>)>,
         /// The block of a `will complain BLOCK` clause ([`will_complain`]).
         #[serde(default)]
         complaint: Option<Box<Expr>>,
@@ -4213,6 +4217,7 @@ mod body_local_names;
 pub mod call_result;
 mod chains;
 pub mod implicit_args;
+pub mod outer_placeholders;
 mod param_default_ref;
 pub mod param_display;
 mod replayable_default;
@@ -4267,6 +4272,7 @@ pub use signature_decl::{
     scope_statements,
 };
 pub mod attr_twigils;
+pub mod block_slurpies;
 pub mod regex_placeholders;
 pub mod result_decont;
 mod scope_members;

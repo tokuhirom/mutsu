@@ -195,8 +195,9 @@ pub(crate) use crate::compile_shared::writes_receiver_value;
 
 /// `$s.substr-rw(...)` outside an assignment: hand back the same write-through
 /// `Proxy` the sub form `substr-rw($s, ...)` returns, so a bound
-/// `my $r := $s.substr-rw(1, 1); $r = "Y"` splices into `$s` (#9200). Only a
-/// `Str` held by a plain (not package-qualified) variable takes it.
+/// `my $r := $s.substr-rw(1, 1); $r = "Y"` splices into `$s` (#9200). The
+/// string is held by a plain (not package-qualified) variable, an element or an
+/// `is rw` attribute; one that no container holds is refused.
 // Cost: O(n), n = chars of the receiver (the Proxy's range is resolved against
 // it once).
 fn substr_rw_row(
@@ -206,8 +207,9 @@ fn substr_rw_row(
     _named: Named<'_>,
 ) -> Option<Result<Value, RuntimeError>> {
     // A `Str` or a `but`-mixed one (`"abc" but R`, whose roles may add an
-    // `AT-POS` that calls `SELF.substr-rw`).
+    // `AT-POS` that calls `SELF.substr-rw`). A number is read as its text.
     let is_str = match place.value().descalarize().view() {
+        ValueView::Int(_) | ValueView::BigInt(_) | ValueView::Num(_) | ValueView::Rat(..) => true,
         ValueView::Str(_) => true,
         ValueView::Mixin(inner, _) => matches!(inner.view(), ValueView::Str(_)),
         _ => false,
@@ -215,7 +217,17 @@ fn substr_rw_row(
     if !is_str {
         return None;
     }
-    let name = place.name()?.to_string();
+    if let Some(cell) = place.receiver_cell() {
+        // An element or an `is rw` attribute: the Proxy aliases its cell.
+        if cell.is_container_ref() {
+            return Some(interp.make_substr_rw_proxy(cell.clone(), args));
+        }
+        return None;
+    }
+    let Some(name) = place.name().map(str::to_string) else {
+        // A literal, or what a routine returned: nothing to write into.
+        return Some(Err(RuntimeError::requires_writeable_container("substr-rw")));
+    };
     if crate::qualified::is_qualified(Symbol::intern(&name)) {
         return None;
     }
