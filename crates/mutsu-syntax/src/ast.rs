@@ -4234,6 +4234,7 @@ pub mod type_arg_decl;
 pub mod var_does;
 pub mod var_marks;
 pub mod var_will;
+mod whatever_decls;
 mod where_match;
 pub mod will_complain;
 pub use signature_decl::{

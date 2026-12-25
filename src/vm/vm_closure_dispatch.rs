@@ -83,6 +83,12 @@ pub(crate) fn refuse_named_for_topic_block(
     }
 }
 
+/// Whether `$_` is the one parameter (`-> $_ { ... }`).
+// Cost: O(1).
+fn uses_topic_alone(params: &[String]) -> bool {
+    matches!(params, [name] if name == "_")
+}
+
 /// The error of a second positional argument passed to a block without a
 /// written signature: its implicit one is `$_?`, whether the body reads `$_`
 /// or not. A block that reads `@_` takes them all.
@@ -245,7 +251,26 @@ impl Interpreter {
         args: Vec<Value>,
         compiled_fns: &CompiledFns,
     ) -> Result<Value, RuntimeError> {
-        self.call_compiled_closure_at(data, cc, args, compiled_fns, TopicArgSite::default())
+        let site = TopicArgSite {
+            bare_slurpy: std::mem::take(&mut self.dispatch.value_call_bare_args),
+            ..TopicArgSite::default()
+        };
+        self.call_compiled_closure_at(data, cc, args, compiled_fns, site)
+    }
+
+    /// Run `call`, a call of a code object, telling it which of its arguments
+    /// are values without a container.
+    // Cost: the call's.
+    pub(crate) fn with_bare_call<R>(
+        &mut self,
+        bare: crate::opcode::BareArgs,
+        call: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        self.dispatch.call_site_bare_args = bare;
+        self.dispatch.value_call_bare_args = bare;
+        let result = call(self);
+        self.dispatch.value_call_bare_args = crate::opcode::BareArgs::NONE;
+        result
     }
 
     /// [`Self::call_compiled_closure`] from a value-call site that knows what
@@ -258,6 +283,7 @@ impl Interpreter {
         compiled_fns: &CompiledFns,
         site: TopicArgSite,
     ) -> Result<Value, RuntimeError> {
+        self.dispatch.value_call_bare_args = crate::opcode::BareArgs::NONE;
         if site.written_call {
             refuse_named_for_topic_block(data, cc, &args)?;
         }
@@ -1080,6 +1106,14 @@ impl Interpreter {
         if cc.pointy_alias_param
             && let Some(sym) = param_name_syms.params.first().copied()
         {
+            // The binder took a `$_` for the topic, which aliases its source.
+            if sym == crate::symbol::wk::topic()
+                && let Some(value) = self.env().get_sym(sym).cloned()
+                && !value.is_container_ref()
+            {
+                let item = Self::itemize_scalar_store_value(value);
+                self.env_mut().insert_sym(sym, item);
+            }
             // Pre-interned (#8302): `mark_readonly(&str)` interns the name on
             // every call, and a single-`$`-param pointy block is exactly the
             // shape a hot `.map`/`$block(...)` loop calls a hundred thousand
@@ -1108,7 +1142,8 @@ impl Interpreter {
                     .as_deref()
                     .is_some_and(crate::runtime::types::is_coercion_constraint)
         });
-        if topic_param_coerces {
+        let declares_topic = cc.pointy_alias_param && uses_topic_alone(&data.params);
+        if topic_param_coerces || declares_topic {
             // Bound by `bind_function_args_values` above.
         } else if !uses_positional
             && !data.params.is_empty()

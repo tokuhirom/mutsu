@@ -26,7 +26,7 @@ impl Interpreter {
             state.read_attempted = true;
             let mut items: Vec<Value> = state.pending_words.drain(..).map(Value::str).collect();
             let read_err =
-                |err: std::io::Error| super::exit_aware_read::read_error(err, "Failed to read");
+                |err: std::io::Error| super::exit_aware_read::read_error(err, "Reading from filehandle failed");
             if words {
                 // Words do not depend on where the lines end, so the rest of
                 // the file is decoded once and split, not line by line.
@@ -65,7 +65,7 @@ impl Interpreter {
         let table = std::sync::Arc::clone(&self.io.io_handles);
         let outcome = self.with_handle_mut(handle_value, |state| {
             if state.closed {
-                return Err(RuntimeError::io_closed("handle operation"));
+                return Err(RuntimeError::io_closed("get"));
             }
             state.read_attempted = true;
             let needs_decode = !state.encoding.is_empty()
@@ -79,7 +79,7 @@ impl Interpreter {
             };
             match state.target {
                 IoHandleTarget::Stdout | IoHandleTarget::Stderr => {
-                    Err(RuntimeError::new("Handle not readable"))
+                    Err(super::native_io::io_handle_readiness::unreadable())
                 }
                 IoHandleTarget::Stdin => {
                     let seps = state.line_separators.clone();
@@ -104,7 +104,7 @@ impl Interpreter {
                     {
                         let record = reader
                             .read_record(&state.line_separators, state.line_chomp)
-                            .map_err(|err| super::exit_aware_read::read_error(err, "Failed to read"))?;
+                            .map_err(|err| super::exit_aware_read::read_error(err, "Reading from filehandle failed"))?;
                         return match record {
                             None => Ok(LineOutcome::Done(None)),
                             Some(bytes) if needs_decode => {
@@ -210,7 +210,7 @@ impl Interpreter {
     ) -> Result<Vec<u8>, RuntimeError> {
         self.with_handle_mut(handle_value, |state| {
             if state.closed {
-                return Err(RuntimeError::io_closed("handle operation"));
+                return Err(RuntimeError::io_closed("get"));
             }
             state.read_attempted = true;
             Ok(())
@@ -218,7 +218,7 @@ impl Interpreter {
         let table = std::sync::Arc::clone(&self.io.io_handles);
         self.with_handle_mut(handle_value, |state| match state.target {
             IoHandleTarget::Stdout | IoHandleTarget::Stderr => {
-                Err(RuntimeError::new("Handle not readable"))
+                Err(super::native_io::io_handle_readiness::unreadable())
             }
             IoHandleTarget::Stdin => {
                 let mut buffer = vec![0u8; count];
@@ -241,7 +241,7 @@ impl Interpreter {
                 let mut buffer = vec![0u8; count];
                 let bytes = file
                     .read(&mut buffer)
-                    .map_err(|err| super::exit_aware_read::read_error(err, "Failed to read"))?;
+                    .map_err(|err| super::exit_aware_read::read_error(err, "Reading from filehandle failed"))?;
                 buffer.truncate(bytes);
                 Ok(buffer)
             }
@@ -253,7 +253,7 @@ impl Interpreter {
                 let mut buffer = vec![0u8; count];
                 let bytes = sock
                     .read(&mut buffer)
-                    .map_err(|err| super::exit_aware_read::read_error(err, "Failed to read"))?;
+                    .map_err(|err| super::exit_aware_read::read_error(err, "Reading from filehandle failed"))?;
                 buffer.truncate(bytes);
                 Ok(buffer)
             }
@@ -273,7 +273,7 @@ pub(crate) fn read_record_bytes<R: Read + ?Sized>(
     loop {
         let n = reader
             .read(&mut byte)
-            .map_err(|err| super::exit_aware_read::read_error(err, "Failed to read"))?;
+            .map_err(|err| super::exit_aware_read::read_error(err, "Reading from filehandle failed"))?;
         if n == 0 {
             break;
         }

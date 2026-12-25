@@ -34,6 +34,9 @@ pub(super) const FATAL_PREFIX: &str = "FATAL:";
 /// specially by [`PError::typed_convention_message`].
 pub const MISSING_BLOCK: &str = "X::Syntax::Missing: Missing block";
 
+/// A closing bracket that nothing at the top level of the unit opened.
+pub const UNEXPECTED_CLOSER: &str = "X::Syntax::Confused: Unexpected closing bracket";
+
 /// The diagnosis `check_two_terms_across_lines` (`parser::stmt::modifier`)
 /// raises. Shared with `render_parse_error` (#8329): rakudo's `------>`
 /// snippet for this specific failure points at the *end of the previous
@@ -209,6 +212,29 @@ impl PError {
             remaining_len: None,
             exception: Some(exception),
         }
+    }
+
+    /// This typed refusal as one alternative that failed at `input`, for a site
+    /// where another reading of the text may still parse.
+    // Cost: O(n), n = length of the message.
+    pub fn softened(mut self, input: &str) -> Self {
+        let class = self.exception.as_ref().map(|e| e.class_name().to_string());
+        let first = self.messages.first().map_or("", |message| &**message);
+        let text = first.strip_prefix(FATAL_PREFIX).unwrap_or(first);
+        let message = class.map_or(text.to_string(), |class| format!("{class}: {text}"));
+        self.messages = super::expected_list::Expected::one(message.into());
+        self.remaining_len = Some(input.len());
+        self
+    }
+
+    /// This error at `input`, the unconsumed rest there, unless it already has a
+    /// position. A soft error is left as it is.
+    // Cost: O(1).
+    pub fn or_at(mut self, input: &str) -> Self {
+        if self.remaining_len.is_none() && self.is_fatal() {
+            self.remaining_len = Some(input.len());
+        }
+        self
     }
 
     /// [`PError::fatal_with_exception`] carrying the failure position, the way

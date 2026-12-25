@@ -164,7 +164,7 @@ impl Interpreter {
             // itemization in `vm_for_loop_body.rs` (the eager loop).
             let item = match param_name {
                 Some(name) if !name.starts_with(['@', '%', '&', '\\']) && !spec.do_writeback => {
-                    Self::itemize_scalar_store(name, item)
+                    Self::itemize_loop_param(name, item)
                 }
                 _ => item,
             };
@@ -511,7 +511,7 @@ impl Interpreter {
             // itemization in `vm_for_loop_body.rs` (the eager loop).
             let item = match param_name.as_deref() {
                 Some(name) if !name.starts_with(['@', '%', '&', '\\']) && !spec.do_writeback => {
-                    Self::itemize_scalar_store(name, item)
+                    Self::itemize_loop_param(name, item)
                 }
                 _ => item,
             };

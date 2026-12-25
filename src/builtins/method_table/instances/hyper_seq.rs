@@ -103,19 +103,27 @@ pub(super) static HYPER_ROWS: &[MethodRow] = &HYPER;
 pub(super) static RACE_ROWS: &[MethodRow] = &RACE;
 
 /// The methods a hyper or race sequence answers as itself rather than as its
-/// `List`: `Mu`'s type and identity introspection. Rakudo's `HyperSeq` and
+/// `List`: `Mu`'s type and identity introspection, and its truth. Rakudo's `HyperSeq` and
 /// `RaceSeq` reach every other method through `self.List`, but these are
 /// `Mu`'s and see the sequence (`(1..3).hyper.isa(HyperSeq)` is `True`,
 /// `.isa(List)` is `False`).
-const ANSWERS_AS_ITSELF: [&str; 9] = [
-    "WHAT", "^name", "isa", "does", "defined", "DEFINITE", "WHICH", "WHERE", "item",
+const ANSWERS_AS_ITSELF: [&str; 12] = [
+    "WHAT", "^name", "isa", "does", "defined", "DEFINITE", "WHICH", "WHERE", "item", "Bool", "so",
+    "not",
 ];
 
 /// Whether a call of `method` on a hyper or race sequence reads the sequence
 /// itself (see [`ANSWERS_AS_ITSELF`]) rather than its `List`.
-// Cost: O(n), n = 9 names.
+// Cost: O(n), n = 12 names.
 pub(crate) fn answers_as_itself(method: &str) -> bool {
     ANSWERS_AS_ITSELF.contains(&method)
+}
+
+/// Whether `method` is one a hyper or race sequence declares itself: it reads
+/// the sequence as it is, also one whose `.map` has not run yet.
+// Cost: O(r), r = the eight rows.
+pub(crate) fn declares(method: &str) -> bool {
+    HYPER.iter().any(|row| row.name == method)
 }
 
 /// A lazy `.hyper` / `.race` (#13918) is a `LazyList` that reports

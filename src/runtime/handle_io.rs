@@ -1,5 +1,6 @@
 //! Interpreter-side handle output: text/byte writes, the `with_handle_mut`
 //! confined-borrow helpers, line-separator parsing, and `close`.
+use super::native_io::io_handle_readiness::{missing_handle, unwritable};
 use super::*;
 use num_traits::ToPrimitive;
 
@@ -57,7 +58,7 @@ impl Interpreter {
         content: &str,
         newline: bool,
     ) -> Result<(), RuntimeError> {
-        self.write_to_handle_value_trying(handle_value, content, newline, "write")
+        self.write_to_handle_value_trying(handle_value, content, newline, "print")
     }
 
     pub(super) fn write_to_handle_value_trying(
@@ -71,10 +72,8 @@ impl Interpreter {
         // handle's `nl_out` when requested) and account the bytes. Done inside
         // a confined borrow so no `&mut IoHandleState` is held across the
         // self-re-entrant `encode_with_encoding` / `emit_output` calls below.
-        let (target, encoding, payload) = self.with_handle_mut(handle_value, |state| {
-            if state.closed {
-                return Err(RuntimeError::io_closed(trying));
-            }
+        let prepared = self.with_handle_mut_opt(handle_value, |state| {
+            state.require_text(trying)?;
             let mut payload = String::from(content);
             if newline {
                 payload.push_str(&state.nl_out);
@@ -82,6 +81,9 @@ impl Interpreter {
             state.bytes_written += payload.len() as i64;
             Ok((state.target, state.encoding.clone(), payload))
         })?;
+        let Some((target, encoding, payload)) = prepared else {
+            return Err(missing_handle(handle_value, trying));
+        };
 
         // Phase 2: encode (only File targets honour a non-UTF-8 encoding). This
         // re-enters `self`, hence it must run outside the handle borrow.
@@ -122,9 +124,8 @@ impl Interpreter {
                     Err(RuntimeError::new("Socket not connected"))
                 }
             }),
-            IoHandleTarget::Stdin => {
-                Err(RuntimeError::new("Cannot write to read-only handle"))
-            }
+            IoHandleTarget::Stdin if payload.is_empty() => Ok(()),
+            IoHandleTarget::Stdin => Err(unwritable(payload.len())),
         }
     }
 
@@ -135,16 +136,17 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         // Validate + account the bytes inside a confined borrow, then dispatch.
         // Stdout/Stderr re-enter `self`, so the handle borrow is dropped first.
-        let target = self.with_handle_mut(handle_value, |state| {
+        let target = self.with_handle_mut_opt(handle_value, |state| {
             if state.closed {
                 return Err(RuntimeError::io_closed("write"));
             }
             if matches!(state.mode, IoHandleMode::Read) {
-                return Err(RuntimeError::new("Handle not open for writing"));
+                return Err(unwritable(bytes.len()));
             }
             state.bytes_written += bytes.len() as i64;
             Ok(state.target)
-        })?;
+        })?
+        .ok_or_else(|| missing_handle(handle_value, "write"))?;
         match target {
             IoHandleTarget::Stdout => {
                 // `$*OUT.write($blob)` writes RAW bytes — a lossy UTF-8 round-trip
@@ -187,9 +189,7 @@ impl Interpreter {
                     Err(RuntimeError::new("Socket not connected"))
                 }
             }),
-            IoHandleTarget::Stdin => {
-                Err(RuntimeError::new("Cannot write to read-only handle"))
-            }
+            IoHandleTarget::Stdin => Err(unwritable(bytes.len())),
         }
     }
 

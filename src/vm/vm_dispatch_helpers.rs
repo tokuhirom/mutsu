@@ -299,6 +299,12 @@ impl Interpreter {
         {
             return Ok(failure);
         }
+        // A `Seq` operand is its element count, which a `.map` that has not
+        // run yet does not know (`[+] 1, @a.map(...)`).
+        if Interpreter::reduction_op_is_numeric(normalized_op) {
+            self.reify_map_grep_seq(left)?;
+            self.reify_map_grep_seq(right)?;
+        }
         // A reduction or meta-op reaches the pure arithmetic table without
         // passing through the plain infix opcode's strict operand bridge.
         // Values without a Numeric candidate (Pair, Code and Whatever) must fail
@@ -371,6 +377,8 @@ impl Interpreter {
         let value = value.into_deref();
         // A plain gather numifies to its element count (ADR-11678).
         self.reify_gather_seq(&value)?;
+        // A `.map`/`.grep` that has not run yet numifies to its element count too.
+        self.reify_map_grep_seq(&value)?;
         // Slice F (compiled-method redispatch coherence): a user `Numeric`/`Bridge`
         // method run by this internal coercion can mutate a captured-outer caller
         // lexical (`my $c; method Numeric { $c++; ... }`). `call_compiled_method`
@@ -1009,7 +1017,11 @@ impl Interpreter {
         args: Vec<Value>,
         compiled_fns: Option<&CompiledFns>,
     ) -> Result<Value, RuntimeError> {
-        self.vm_call_on_value_at(target, args, compiled_fns, TopicArgSite::default())
+        let site = TopicArgSite {
+            bare_slurpy: std::mem::take(&mut self.dispatch.value_call_bare_args),
+            ..TopicArgSite::default()
+        };
+        self.vm_call_on_value_at(target, args, compiled_fns, site)
     }
 
     /// [`Self::vm_call_on_value`] from a value-call site that knows what its
@@ -1070,7 +1082,7 @@ impl Interpreter {
                 .contains_key_sym(crate::symbol::well_known::multi_dispatch_candidates())
             && self.has_wrap_chain(data)
         {
-            return self.call_sub_value(target, args);
+            return self.with_bare_call(site.bare_slurpy, |vm| vm.call_sub_value(target, args));
         }
         if let Some(data) = target.as_sub()
             && data
@@ -1128,7 +1140,7 @@ impl Interpreter {
                     return Err(e);
                 }
             }
-            return self.call_sub_value(target, args);
+            return self.with_bare_call(site.bare_slurpy, |vm| vm.call_sub_value(target, args));
         }
 
         // A WalkList is invoked (`$x.WALK(...)()`) by calling each candidate on
@@ -1149,7 +1161,7 @@ impl Interpreter {
         if let Some(data) = target.as_sub()
             && self.has_wrap_chain(data)
         {
-            return self.call_sub_value(target, args);
+            return self.with_bare_call(site.bare_slurpy, |vm| vm.call_sub_value(target, args));
         }
 
         // Multi-method dispatcher Sub (`^find_method`/`.can` on a multi):
@@ -1304,6 +1316,10 @@ impl Interpreter {
             ..
         } = target.view()
         {
+            // A wrapped core routine runs its chain, as a call by name does.
+            if !is_regex && let Some(wrapped) = self.wrapped_core_routine(package, name) {
+                return self.call_sub_value(wrapped, args);
+            }
             // A plain builtin operator on two operands (#15847).
             if !is_regex
                 && let Some(result) = self.try_plain_infix_routine_value(package, name, &args)
@@ -1312,53 +1328,18 @@ impl Interpreter {
             }
             let pkg = package.resolve();
             let name_str = name.resolve();
-            // Junction autothreading for operator routines called as values (e.g.
-            // `&CALLER::LEXICAL::("infix:<eq>")` used by Test.rakumod's `cmp-ok`).
-            // Operators never accept Mu/Junction, so any positional Junction arg must
-            // be threaded. The compiled-call path does this via `maybe_autothread_func_call`
-            // (which has access to the executing CompiledCode); the Routine-value path
-            // bypasses that and goes straight to the native implementation, losing the
-            // threading. Do the threading here before dispatch.
-            if (name_str.starts_with("infix:<")
-                || name_str.starts_with("prefix:<")
-                || name_str.starts_with("postfix:<"))
-                && name_str.ends_with('>')
-                && !matches!(
-                    name_str.as_str(),
-                    "infix:<,>"
-                        | "infix:<=>"
-                        | "infix:<=>>"
-                        | "infix:<and>"
-                        | "infix:<or>"
-                        | "infix:<not>"
-                        | "infix:<~~>"
-                        | "infix:<!~~>"
-                )
+            // Junction autothreading of a core routine or operator called as a
+            // value (`&sqrt(any(4, 9))`, or `&CALLER::LEXICAL::("infix:<eq>")`
+            // used by Test.rakumod's `cmp-ok`): the by-name path threads in
+            // `maybe_autothread_func_call`, which this path does not reach.
+            if !is_regex
+                && let Some((kind, calls)) = self.core_routine_value_threads(package, name, &args)
             {
-                // Find the leftmost positional Junction arg
-                if let Some((junction_idx, junction_val)) =
-                    args.iter().enumerate().find_map(|(i, v)| {
-                        if matches!(v.view(), ValueView::Junction { .. }) {
-                            Some((i, v.clone()))
-                        } else {
-                            None
-                        }
-                    })
-                    && let ValueView::Junction { kind, values } = junction_val.view()
-                {
-                    let values = values.clone();
-                    let mut results = Vec::with_capacity(values.len());
-                    for eigenvalue in values.iter() {
-                        let mut threaded_args = args.clone();
-                        threaded_args[junction_idx] = eigenvalue.clone();
-                        results.push(self.vm_call_on_value(
-                            target.clone(),
-                            threaded_args,
-                            compiled_fns,
-                        )?);
-                    }
-                    return Ok(Value::junction(kind, results));
+                let mut results = Vec::with_capacity(calls.len());
+                for threaded in calls {
+                    results.push(self.vm_call_on_value(target.clone(), threaded, compiled_fns)?);
                 }
+                return Ok(Value::junction(kind, results));
             }
             // A token/rule method value called with a cursor (`$meth($c)`,
             // e.g. from a custom grammar HOW's `find_method` wrapper) runs

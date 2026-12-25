@@ -94,6 +94,9 @@ impl Compiler {
                     matches!(&**inner, Expr::Var(name) if self.with_value_temps.contains(name))
                 }
                 Expr::Literal(_)
+                | Expr::BracketArray(..)
+                | Expr::ArrayLiteral(_)
+                | Expr::Hash(..)
                 | Expr::ArrayVar(_)
                 | Expr::HashVar(_)
                 | Expr::Index { .. }

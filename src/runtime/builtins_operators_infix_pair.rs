@@ -349,6 +349,8 @@ impl Interpreter {
             }
             Self::refuse_failure_operands(op, &lhs, &rhs)?;
             if op == "minmax" {
+                self.reify_map_grep_seq(&lhs)?;
+                self.reify_map_grep_seq(&rhs)?;
                 acc = crate::runtime::minmax_bounds::minmax_of([&lhs, &rhs].into_iter())?;
             } else if let Ok(value) = Self::apply_reduction_op(op, &lhs, &rhs) {
                 acc = value;

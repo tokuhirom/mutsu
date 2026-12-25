@@ -9,6 +9,7 @@
 //! the store.
 
 use super::*;
+use crate::value::types::is_stash_class_name;
 
 impl Interpreter {
     /// The role-mixed container the increment of `name` addresses, when its role
@@ -72,6 +73,73 @@ impl Interpreter {
             self.decrement_value_smart(&effective)?
         };
         self.assign_through_rw_result(slot_value, new_val.clone())?;
+        self.stack
+            .push(if return_new { new_val } else { effective });
+        Ok(true)
+    }
+
+    /// The increment/decrement of a package's stash entry that has no variable
+    /// behind it (`$stash{'$new'}++`, `T.WHO{'$x::y'}++`): the new value becomes
+    /// the package's symbol. `Ok(false)` leaves the stack untouched: an entry
+    /// that sits in a container is stepped through it by the ordinary path.
+    // Cost: O(1) for any other target; for a stash, as `bind_stash_key`.
+    pub(crate) fn try_incdec_stash_entry(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        slot: Option<u32>,
+        increment: bool,
+        return_new: bool,
+    ) -> Result<bool, RuntimeError> {
+        let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
+        let name_sym = code.const_sym(name_idx);
+        let Some(stash) = self
+            .gate_local_slot_value_at(code, slot, name)
+            .or_else(|| self.get_env_with_main_alias_sym(name, name_sym))
+            .map(|value| value.deref_container().descalarize().clone())
+        else {
+            return Ok(false);
+        };
+        let ValueView::Instance {
+            class_name,
+            attributes,
+            ..
+        } = stash.view()
+        else {
+            return Ok(false);
+        };
+        if !is_stash_class_name(class_name.as_str()) {
+            return Ok(false);
+        }
+        let package = attributes
+            .as_map()
+            .get("name")
+            .map(Value::to_string_value)
+            .unwrap_or_default();
+        let Some(key) = self.stack.last().map(Value::to_string_value) else {
+            return Ok(false);
+        };
+        if package.is_empty() || !key.starts_with('$') || !Self::is_stash_entry_key(&key) {
+            return Ok(false);
+        }
+        let held = self
+            .package_stash_symbol(&package, &key)
+            .flatten()
+            .or_else(|| Self::stash_lookup_symbol(&stash, &key));
+        if held.as_ref().is_some_and(Value::is_container_ref) {
+            return Ok(false);
+        }
+        self.stack.pop();
+        let effective = Self::normalize_incdec_source(match held {
+            Some(old) if !old.is_nil() && crate::runtime::types::value_is_defined(&old) => old,
+            _ => Value::int(0),
+        });
+        let new_val = if increment {
+            self.increment_value_smart(&effective)?
+        } else {
+            self.decrement_value_smart(&effective)?
+        };
+        self.bind_stash_key(Some(code), &stash, &key, new_val.clone(), None)?;
         self.stack
             .push(if return_new { new_val } else { effective });
         Ok(true)

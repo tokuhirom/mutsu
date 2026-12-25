@@ -11,9 +11,10 @@ use super::*;
 
 /// Methods without arguments whose answer is a new value that is no
 /// `Iterable`, whatever container the invocant is in.
-const FRESH_SCALAR_METHODS: [&str; 20] = [
+const FRESH_SCALAR_METHODS: [&str; 26] = [
     "chars", "codes", "uc", "lc", "tc", "fc", "flip", "trim", "chr", "ord", "elems", "sqrt",
-    "floor", "ceiling", "round", "Str", "Int", "Num", "gist", "raku",
+    "floor", "ceiling", "round", "Str", "Int", "Num", "gist", "raku", "succ", "pred", "abs",
+    "is-prime", "pop", "shift",
 ];
 
 impl Compiler {
@@ -107,6 +108,10 @@ impl Compiler {
                 } => {
                     if Self::is_bare_list_literal(expr) {
                         positionals += 1;
+                    } else if Self::for_iterable_yields_bare_items(expr) {
+                        // Its items may be Pairs, that is named arguments.
+                        positionals += 1;
+                        bare.named = false;
                     } else {
                         return crate::opcode::BareArgs::NONE;
                     }
@@ -117,7 +122,8 @@ impl Compiler {
                 }
                 _ => {
                     positionals += 1;
-                    bare.positional &= Self::is_bare_value_arg(arg);
+                    bare.positional &=
+                        Self::is_bare_value_arg(arg) || self.may_be_bare_at_run_time(arg);
                 }
             }
         }
@@ -150,6 +156,30 @@ impl Compiler {
         }
     }
 
+    /// Whether `expr` may answer a value in no container, which the bind
+    /// decides from the value it gets (`all_bare_scalars`).
+    // Cost: O(d), d = the depth of the lexical scope chain.
+    fn may_be_bare_at_run_time(&self, mut expr: &Expr) -> bool {
+        while let Expr::Grouped(inner) = expr {
+            expr = inner;
+        }
+        match expr {
+            Expr::Var(name) => name == "_" && self.is_bare_topic(),
+            // A constant, a sigilless binding, a type or an enum value, or a
+            // call without arguments.
+            Expr::BareWord(_) | Expr::Call { .. } | Expr::CallOn { .. } => true,
+            Expr::Index { target, .. } => Self::for_iterable_yields_bare_items(target),
+            // One without arguments may be the accessor of an `is rw`
+            // attribute, whose container the value does not show.
+            Expr::MethodCall {
+                args,
+                modifier: None,
+                ..
+            } => !args.is_empty(),
+            _ => false,
+        }
+    }
+
     /// Whether `expr` is a parenthesized list of [`Self::is_bare_value_arg`]s
     /// (`|(1, 2)`).
     // Cost: O(n), n = size of the list.
@@ -159,6 +189,19 @@ impl Compiler {
         }
         matches!(expr, Expr::ArrayLiteral(items)
             if !items.is_empty() && items.iter().all(Self::is_bare_value_arg))
+    }
+
+    /// Whether `arg` names a constant that is one value: it has no container
+    /// to tag the argument with.
+    // Cost: O(d), d = the depth of the lexical scope chain.
+    pub(super) fn reads_scalar_constant(&self, arg: &Expr) -> bool {
+        matches!(arg, Expr::BareWord(name)
+        if self.compile_time_constant(name).is_some_and(|v| {
+            !matches!(
+                v.view(),
+                crate::value::ValueView::Array(..) | crate::value::ValueView::Hash(..)
+            )
+        }))
     }
 
     /// Record on the method or code-value call just emitted what it knows of
@@ -242,6 +285,10 @@ impl Compiler {
                 quoted: false,
                 ..
             } => args.is_empty() && name.with_str(|n| FRESH_SCALAR_METHODS.contains(&n)),
+            Expr::Binary {
+                op: TokenKind::Ident(name),
+                ..
+            } => matches!(name.as_str(), "max" | "min"),
             Expr::Binary { op, .. } => matches!(
                 op,
                 TokenKind::Plus

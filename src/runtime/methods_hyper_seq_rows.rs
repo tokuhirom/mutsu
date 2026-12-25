@@ -43,6 +43,7 @@ impl Interpreter {
     pub(crate) fn hyper_seq_iterator(&mut self, target: &Value) -> Result<Value, RuntimeError> {
         let (items, is_hyper) = hyper_seq_body(target)
             .ok_or_else(|| RuntimeError::new("iterator on a non-hyper sequence"))?;
+        self.reify_map_grep_seq(target)?;
         if items.claim_hyper_iterator_once().is_err() {
             let type_name = if is_hyper { "HyperSeq" } else { "RaceSeq" };
             return Err(crate::value::seq_consumed_error_for(type_name));
@@ -51,12 +52,9 @@ impl Interpreter {
         Ok(crate::builtins::iterator_construct::build_iterator_instance(&list))
     }
 
-    /// `HyperSeq.map` / `.grep`: the list's answer, kept a hyper (race)
-    /// sequence. A small sequence runs its callbacks on the worker pool, so
-    /// inter-item synchronization (a `Promise` await chain) works; a large
-    /// one (1000 elements or more) takes the sequential list path, as the
-    /// workers' batches would retain every expanded result until their join.
-    // Cost: O(n), n = elements of the sequence (one callback call each).
+    /// `HyperSeq.map` / `.grep`: a hyper (race) sequence of the same
+    /// configuration whose callbacks run when it is read.
+    // Cost: O(1).
     pub(crate) fn hyper_seq_map_grep(
         &mut self,
         target: &Value,
@@ -65,38 +63,75 @@ impl Interpreter {
     ) -> Result<Value, RuntimeError> {
         let (items, is_hyper) = hyper_seq_body(target)
             .ok_or_else(|| RuntimeError::new("map/grep on a non-hyper sequence"))?;
+        let body = crate::value::SeqBody::deferred(crate::value::SeqSource::HyperMapGrep(
+            Box::new(crate::value::HyperStage {
+                source: target.clone(),
+                is_map: method == "map",
+                args,
+                fatal: self.module.fatal_mode,
+            }),
+        ));
+        let (batch, degree) = items.hyper_config().unwrap_or((None, None));
+        body.set_hyper_config(batch, degree);
+        Ok(if is_hyper {
+            Value::hyper_seq_body(body)
+        } else {
+            Value::race_seq_body(body)
+        })
+    }
+
+    /// The elements of a deferred `.map` / `.grep` of a hyper or race
+    /// sequence. A small sequence runs its callbacks on the worker pool, so
+    /// inter-item synchronization (a `Promise` await chain) works; a large
+    /// one (1000 elements or more) takes the sequential list path, as the
+    /// workers' batches would retain every expanded result until their join.
+    // Cost: O(n), n = elements of the sequence (one callback call each).
+    pub(crate) fn run_hyper_stage(
+        &mut self,
+        stage: &crate::value::HyperStage,
+    ) -> Result<Vec<Value>, RuntimeError> {
+        let saved = std::mem::replace(&mut self.module.fatal_mode, stage.fatal);
+        let result = self.run_hyper_stage_inner(stage);
+        self.module.fatal_mode = saved;
+        result
+    }
+
+    // Cost: as `run_hyper_stage`.
+    fn run_hyper_stage_inner(
+        &mut self,
+        stage: &crate::value::HyperStage,
+    ) -> Result<Vec<Value>, RuntimeError> {
+        self.reify_map_grep_seq(&stage.source)?;
+        let (items, is_hyper) = hyper_seq_body(&stage.source)
+            .ok_or_else(|| RuntimeError::new("map/grep on a non-hyper sequence"))?;
+        let args = stage.args.clone();
         // `:k`, `:kv`, `:p` need the index within the whole sequence, which a
         // batch does not know.
-        let adverbs = method == "grep" && args.len() > 1;
+        let adverbs = !stage.is_map && args.len() > 1;
         if let Some(source) = items.hyper_source()
             && matches!(source.view(), ValueView::Array(_, kind) if kind.is_real_array())
             && (items.len() >= 1000 || adverbs)
         {
             if !crate::runtime::utils::is_shaped_array(&source) {
                 // The list path writes an Array's elements itself.
-                return self.hyper_list_map_grep(source, method, args, is_hyper);
+                return self.hyper_list_map_grep(source, stage.is_map, args);
             }
             if let Some((lent, loans)) = super::element_loans::ElementLoans::lend(&source) {
                 let list = Value::array_with_kind(
                     Value::array_arc(lent),
                     crate::value::ArrayKind::List,
                 );
-                let result = self.hyper_list_map_grep(list, method, args, is_hyper);
+                let result = self.hyper_list_map_grep(list, stage.is_map, args);
                 self.settle_element_loans(loans)?;
                 return result;
             }
         }
         if items.len() < 1000 && !adverbs {
             let block = args.first().cloned().unwrap_or(Value::NIL);
-            let result = self.hyper_source_map_grep(&items, block, method == "map", is_hyper)?;
-            return Ok(if is_hyper {
-                Value::hyper_seq(result)
-            } else {
-                Value::race_seq(result)
-            });
+            return self.hyper_source_map_grep(&items, block, stage.is_map, is_hyper);
         }
-        let list = hyper_seq_as_list(target).unwrap_or(Value::NIL);
-        self.hyper_list_map_grep(list, method, args, is_hyper)
+        let list = hyper_seq_as_list(&stage.source).unwrap_or(Value::NIL);
+        self.hyper_list_map_grep(list, stage.is_map, args)
     }
 
     /// The callback over the elements of a small sequence, on the workers. An
@@ -153,16 +188,15 @@ impl Interpreter {
         result
     }
 
-    /// `.map` / `.grep` of `list` on this thread, as a hyper or race sequence.
+    /// The elements of `.map` / `.grep` of `list` on this thread.
     // Cost: O(n), n = elements of `list` (one callback call each).
     fn hyper_list_map_grep(
         &mut self,
         list: Value,
-        method: &str,
+        is_map: bool,
         args: Vec<Value>,
-        is_hyper: bool,
-    ) -> Result<Value, RuntimeError> {
-        let result = if method == "map" {
+    ) -> Result<Vec<Value>, RuntimeError> {
+        let result = if is_map {
             self.dispatch_map_method(list, args)?
         } else {
             self.dispatch_grep_method(list, args)
@@ -171,15 +205,11 @@ impl Interpreter {
         // ADR-0058: the list's `.map`/`.grep` hands back a Seq whose callback
         // has not run; `value_to_list` reads it through pure code.
         self.reify_map_grep_seq(&result)?;
-        let result_items = crate::runtime::utils::value_to_list(&result);
+        let items = crate::runtime::utils::value_to_list(&result);
         // ... and so may each element, when the callback itself returned a
-        // `.map`/`.grep` Seq: the hyper sequence is built eagerly from them.
-        self.reify_map_grep_seq_args(&result_items)?;
-        Ok(if is_hyper {
-            Value::hyper_seq(result_items)
-        } else {
-            Value::race_seq(result_items)
-        })
+        // `.map`/`.grep` Seq: the elements are read through pure code.
+        self.reify_map_grep_seq_args(&items)?;
+        Ok(items)
     }
 
     /// The `:batch` / `:degree` of a `.hyper` / `.race` call; a non-positive

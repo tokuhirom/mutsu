@@ -1,6 +1,6 @@
 use super::*;
 use crate::chain_compare::{ChainParts, into_chain};
-use crate::parser::expr::precedence::errors::refuse_meta_of_fixed_infix;
+use crate::parser::expr::precedence::errors::{refuse_c_operator, refuse_meta_of_fixed_infix};
 use crate::parser::expr::precedence_meta_ops::{ReverseLevel, Shifted, reversed_infix};
 
 /// Comparison: ==, !=, <, >, <=, >=, eq, ne, lt, gt, le, ge, ~~, !~~, ===, <=>
@@ -220,7 +220,11 @@ fn comparison_tail_ops(rest: &str, mut left: Expr, mode: ExprMode) -> PResult<'_
             || after.starts_with("m/")
             || after.starts_with("m ")
         {
-            return Err(PError::obsolete_at("=~ to do pattern matching", "~~", r));
+            return Err(PError::obsolete_at(
+                "=~ to do pattern matching",
+                "~~",
+                after,
+            ));
         }
     }
     if r.starts_with("!~") && !r.starts_with("!~~") {
@@ -233,10 +237,11 @@ fn comparison_tail_ops(rest: &str, mut left: Expr, mode: ExprMode) -> PResult<'_
             return Err(PError::obsolete_at(
                 "!~ to do negated pattern matching",
                 "!~~",
-                r,
+                after,
             ));
         }
     }
+    refuse_c_operator(r)?;
     refuse_meta_of_fixed_infix(r)?;
     // A declared `multi infix:<eq>` (or another core comparison word) keeps the
     // core operator's level, which is this one: it is taken here, not at the

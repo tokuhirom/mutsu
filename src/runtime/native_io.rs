@@ -7,6 +7,7 @@ mod helpers;
 mod io_cathandle;
 mod io_handle;
 mod io_handle_open;
+pub(crate) mod io_handle_readiness;
 mod io_handle_read;
 mod io_handle_state;
 mod io_handle_write;
