@@ -12,6 +12,14 @@ impl Interpreter {
             // `SubData` shares these behind an `Arc` (see `SubData::params`);
             // this accessor hands back an owned, caller-mutable pair.
             ValueView::Sub(data) => (data.params.to_vec(), data.param_defs.to_vec()),
+            ValueView::Routine { name, is_regex: true, .. }
+                if let Some(declared) = self
+                    .resolve_token_defs(name.as_str())
+                    .and_then(|defs| defs.first().map(|def| def.param_defs.clone())) =>
+            {
+                let defs = crate::runtime::methods_regex_routine::regex_routine_param_defs("Mu", &declared);
+                (defs.iter().map(|def| def.name.clone()).collect(), defs)
+            }
             ValueView::Routine { name, .. } => {
                 if let Some(def) = self.resolve_function(name.as_str()) {
                     return (def.params.as_ref().clone(), def.param_defs.as_ref().clone());

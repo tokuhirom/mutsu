@@ -4966,8 +4966,21 @@ impl Compiler {
                 // `t/oo/method/nested-method-captured-writeback-coherence.t`
                 // calling one with no arguments. Prepending an invocant there
                 // would only break a spelling this ticket has no baseline for.
-                let (sub_params, mut sub_param_defs) = if *is_my || *is_our || *is_submethod {
-                    crate::compile_shared::method_sub_form_params(params, param_defs)
+                //
+                // Either way it takes the implicit `*%_` of every method.
+                let is_lexical = *is_my || *is_our || *is_submethod;
+                let effective_param_defs = if is_lexical && !(params.len() > param_defs.len()) {
+                    crate::method_signature_shared::effective_method_param_defs(param_defs, false)
+                } else {
+                    param_defs.clone()
+                };
+                let param_defs = &effective_param_defs;
+                let mut params = params.clone();
+                if param_defs.len() > params.len() {
+                    params.extend(param_defs.last().map(|def| def.name.clone()));
+                }
+                let (sub_params, mut sub_param_defs) = if is_lexical {
+                    crate::compile_shared::method_sub_form_params(&params, param_defs)
                 } else {
                     (params.clone(), param_defs.clone())
                 };
