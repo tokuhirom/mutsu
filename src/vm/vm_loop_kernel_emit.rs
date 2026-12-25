@@ -54,6 +54,9 @@ pub(super) struct Em<'f, 'c> {
     pub(super) code: &'c CompiledCode,
     pub(super) vars: BTreeMap<u32, (Variable, SlotKind)>,
     pub(super) bail: Block,
+    /// The branches the kernel cannot run (ADR-18034 D4).
+    pub(super) bails: super::vm_loop_kernel_branch::BailPoints,
+    pub(super) call_conv: cranelift_codegen::isa::CallConv,
     /// Where `last` goes, innermost loop last.
     pub(super) exits: Vec<Block>,
     pub(super) var: Option<LoopVar>,
@@ -312,6 +315,13 @@ impl Em<'_, '_> {
                 open = true;
             }
             if !open {
+                i += 1;
+                continue;
+            }
+            if self.bails.contains(i) {
+                let to = self.bail;
+                self.b.ins().jump(to, &[]);
+                open = false;
                 i += 1;
                 continue;
             }
@@ -779,6 +789,13 @@ impl Em<'_, '_> {
                     };
                     let (var, _) = *self.vars.get(s)?;
                     self.b.def_var(var, v);
+                }
+                OpCode::NqpOp { id, arity: 2 } => {
+                    let property = super::vm_loop_kernel_uniprop::uniprop_op(*id)?;
+                    let (prop, _) = stack.pop()?;
+                    let (cp, _) = stack.pop()?;
+                    let r = self.uniprop(property, cp, prop);
+                    stack.push((r, K::Int));
                 }
                 _ => return None,
             }

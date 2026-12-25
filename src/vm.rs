@@ -534,6 +534,8 @@ mod vm_loop_kernel;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_bind;
 #[cfg(feature = "jit")]
+mod vm_loop_kernel_branch;
+#[cfg(feature = "jit")]
 mod vm_loop_kernel_call;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_call_emit;
@@ -583,6 +585,8 @@ mod vm_loop_kernel_types;
 mod vm_loop_kernel_typing;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_undo;
+#[cfg(feature = "jit")]
+mod vm_loop_kernel_uniprop;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_val;
 #[cfg(feature = "jit")]

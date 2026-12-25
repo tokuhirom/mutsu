@@ -618,7 +618,7 @@ impl Interpreter {
         // ADR-19288 D5: a loop of closed Int/Num arithmetic runs natively from
         // this iteration boundary on; a bail reruns its iteration from here.
         #[cfg(feature = "jit")]
-        let mut kernel_tried = release.is_some();
+        let mut kernel_at: Option<u32> = release.is_none().then_some(0);
         #[cfg(feature = "jit")]
         let mut iterations: u32 = 0;
         // ADR-8819 D1: the condition and the body run natively together,
@@ -633,14 +633,14 @@ impl Interpreter {
         );
         'while_loop: loop {
             #[cfg(feature = "jit")]
-            if !kernel_tried
+            if kernel_at == Some(iterations)
                 && !resume_in_body
                 && body_entry.is_none()
                 && !spec.collect
                 && !spec.isolate_topic
-                && (iterations == 0 || iterations == 256)
             {
-                kernel_tried = iterations == 256;
+                let hot = iterations > 0;
+                kernel_at = (!hot).then_some(256);
                 let shape = super::vm_loop_kernel_types::LoopShape::While {
                     cond: (cond_start, body_start),
                     body_end: loop_end,
@@ -650,12 +650,14 @@ impl Interpreter {
                     cond_start - 1,
                     shape,
                     None,
-                    iterations == 256,
+                    (hot, !hot),
                     compiled_fns,
                 ) {
                     Ok(super::vm_loop_kernel::LoopOutcome::Declined) => {}
                     Ok(super::vm_loop_kernel::LoopOutcome::Done) => break 'while_loop,
-                    Ok(super::vm_loop_kernel::LoopOutcome::Bailed(_)) => kernel_tried = true,
+                    Ok(super::vm_loop_kernel::LoopOutcome::Bailed(_, wait)) => {
+                        kernel_at = iterations.checked_add(1 + wait);
+                    }
                     Err(e) => {
                         self.pop_loop_local_scope(code);
                         return Err(e);
@@ -693,7 +695,7 @@ impl Interpreter {
             if !resume_in_body && body_entry.is_none() {
                 use super::vm_jit_while_driver::Driven;
                 let ranges = (cond_start, body_start, loop_end);
-                let tally = (&mut iterations, kernel_tried);
+                let tally = (&mut iterations, kernel_at);
                 let frame = (stack_base, body_defer);
                 match self.drive_while(&mut driver, code, ranges, frame, tally, compiled_fns) {
                     Driven::Interpreted => {}
