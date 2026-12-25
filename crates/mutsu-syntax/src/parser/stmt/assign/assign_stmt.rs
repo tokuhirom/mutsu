@@ -737,7 +737,7 @@ pub(in crate::parser) fn wrap_list_infix_left_operand(
 
 /// [`wrap_list_infix_left_operand`] for an assignment that may be refused.
 // Cost: O(d), d = list infixes down the left edge.
-fn try_wrap_list_infix_left_operand<E>(
+pub(in crate::parser) fn try_wrap_list_infix_left_operand<E>(
     mut source: Expr,
     wrap: impl FnOnce(Expr) -> Result<Expr, E>,
 ) -> Result<Expr, E> {
