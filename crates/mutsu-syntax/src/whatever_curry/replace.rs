@@ -168,6 +168,24 @@ impl VisitMut for Replacer<'_> {
                     self.visit_expr_mut(right);
                 }
             }
+            // A bare `*` endpoint of a range is its open end, not a
+            // placeholder (see `count_whatever`).
+            Expr::Binary {
+                left,
+                op:
+                    TokenKind::DotDot
+                    | TokenKind::DotDotCaret
+                    | TokenKind::CaretDotDot
+                    | TokenKind::CaretDotDotCaret,
+                right,
+                ..
+            } => {
+                for endpoint in [left, right] {
+                    if !is_whatever(endpoint) {
+                        self.visit_expr_mut(endpoint);
+                    }
+                }
+            }
             // Every operand of these operators curries.
             Expr::Binary { .. }
             | Expr::HyperOp { .. }

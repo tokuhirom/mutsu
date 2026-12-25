@@ -218,7 +218,7 @@ impl Interpreter {
         }
         let cond = args[0].clone();
         if !crate::runtime::types::value_is_defined(&cond) {
-            return Ok(cond);
+            return Ok(Value::slip(Vec::new()));
         }
         let saved_topic = self.env.get("_").cloned();
         self.env.insert("_".to_string(), cond.clone());

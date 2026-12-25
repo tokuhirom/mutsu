@@ -707,10 +707,13 @@ impl Interpreter {
                     for item in items.iter() {
                         mapped.push(apply_hyper_prefix(interp, routine, item.clone())?);
                     }
-                    Ok(Value::array_with_kind(
-                        crate::gc::Gc::new(crate::value::ArrayData::new(mapped)),
-                        kind,
-                    ))
+                    let mapped = crate::gc::Gc::new(crate::value::ArrayData::new(mapped));
+                    // `++«@a` steps a nested array where it is stored, so
+                    // every other holder of that array sees it.
+                    if kind.is_real_array() && matches!(routine, "prefix:<++>" | "prefix:<-->") {
+                        Interpreter::array_inplace_reassign_inheriting_meta(&items, &mapped, kind);
+                    }
+                    Ok(Value::array_with_kind(mapped, kind))
                 }
                 ValueView::Seq(items) => {
                     let mut mapped = Vec::with_capacity(items.len());

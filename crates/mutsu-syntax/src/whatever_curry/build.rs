@@ -298,17 +298,10 @@ pub fn count_whatever(expr: &Expr) -> usize {
             right,
             ..
         } => {
-            let lc = if contains_whatever(left) && !is_whatever(left) {
-                count_whatever(left)
-            } else {
-                0
-            };
-            let rc = if contains_whatever(right) && !is_whatever(right) {
-                count_whatever(right)
-            } else {
-                0
-            };
-            lc + rc
+            // A bare `*` endpoint is the open end of the range the closure
+            // answers, not a parameter: `(*-1..*)(5)` is `4..Inf`.
+            let endpoint = |e: &Expr| if is_whatever(e) { 0 } else { count_whatever(e) };
+            endpoint(left) + endpoint(right)
         }
         Expr::Binary {
             op: TokenKind::DotDotDot | TokenKind::DotDotDotCaret,

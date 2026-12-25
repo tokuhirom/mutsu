@@ -260,7 +260,9 @@ pub(crate) fn build_native_pair_value(args: &[Value]) -> Result<Value, RuntimeEr
     // candidate and must throw X::Multi::NoMatch rather than silently
     // filling in Nil (roast APPENDICES/.../multi-no-match.t).
     let (key, value) = if positional.len() == 2 {
-        (positional[0].clone(), positional[1].clone())
+        // The positional candidate keeps the key without its container:
+        // `Pair.new($k, 5)` is `$k => 5`.
+        (positional[0].clone().deitemize_element(), positional[1].clone())
     } else if positional.is_empty() && named_key.is_some() && named_value.is_some() {
         (named_key.unwrap(), named_value.unwrap())
     } else {

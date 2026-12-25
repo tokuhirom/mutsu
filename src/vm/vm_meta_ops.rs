@@ -3,6 +3,7 @@ use crate::compiled_operator::MetaKind;
 
 impl Interpreter {
     pub(super) fn exec_meta_op(&mut self, meta: MetaKind, op: Symbol) -> Result<(), RuntimeError> {
+        self.settle_item_list_operands(2)?;
         let right = self.stack.pop().unwrap_or(Value::NIL);
         let left = self.stack.pop().unwrap_or(Value::NIL);
         // The bare `X` / `Z` is the routine `infix:<X>` / `infix:<Z>`: a `multi`
@@ -215,6 +216,7 @@ impl Interpreter {
         op: Symbol,
         right_outer: bool,
     ) -> Result<(), RuntimeError> {
+        self.settle_item_list_operands(2)?;
         let right = self.stack.pop().unwrap_or(Value::NIL);
         let left = self.stack.pop().unwrap_or(Value::NIL);
         let op = op.as_str();
@@ -313,6 +315,7 @@ impl Interpreter {
         count: u32,
     ) -> Result<(), RuntimeError> {
         let n = count as usize;
+        self.settle_item_list_operands(n)?;
         let mut operands: Vec<Value> = Vec::with_capacity(n);
         for _ in 0..n {
             operands.push(self.stack.pop().unwrap_or(Value::NIL));
