@@ -802,8 +802,6 @@ struct InheritedScopes {
     language_version: String,
 }
 
-/// Install the scope state [`parse_nested_block_fragment`] armed, if any
-/// (one-shot: a parse nested inside the fragment starts fresh).
 /// The parse-level thread-locals of this module, for [`unit_state::suspend`].
 // Cost: O(1).
 fn suspend_unit_state(unit: &mut unit_state::SuspendedUnit) {
@@ -813,8 +811,13 @@ fn suspend_unit_state(unit: &mut unit_state::SuspendedUnit) {
     unit.take_cell(&EVAL_VALUE_TAIL, false);
     unit.take_cell(&SUPPRESS_SINK_WARNINGS, false);
     unit.take(&INHERITED_SCOPES, None);
+    unit.take_cell(&FRAGMENT_DEPTH, 0);
+    unit.take_cell(&IN_BLOCK_FRAGMENT, false);
 }
 
+/// Install the scope state [`parse_nested_block_fragment`] armed, if any
+/// (one-shot: a parse nested inside the fragment starts fresh).
+// Cost: O(s), s = the inherited scopes.
 fn apply_inherited_scopes() {
     let Some(inherited) = INHERITED_SCOPES.with(|slot| slot.borrow_mut().take()) else {
         return;

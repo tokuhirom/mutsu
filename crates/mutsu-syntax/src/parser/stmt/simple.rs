@@ -838,10 +838,7 @@ pub(in crate::parser) fn suspend_unit_state(unit: &mut crate::parser::unit_state
     // statement's note (ADR-21813) must not consume what that `BEGIN` left.
     unit.take_cell(&begin_at_parse::REPLAY_RETURNED, false);
     unit.take_cell(&begin_at_parse::NESTED_REPLAY_RETURNED, false);
-    unit.take(&begin_at_parse::UNIT_PARSE_TIME_USES, Vec::new());
-    unit.take(&begin_at_parse::UNIT_VARS, Vec::new());
-    unit.take(&begin_at_parse::UNIT_SUB_NAMES, Vec::new());
-    unit.take(&begin_at_parse::UNIT_DECLARED_VARS, Default::default());
+    begin_at_parse::suspend_unit_declarations(unit);
     unit.take(&begin_at_parse::BLOCK_FRAGMENT_BEGINS, Vec::new());
     unit.take(&compose_at_parse::UNIT_PACKAGE_DECLS, Default::default());
     unit.take(&compose_at_parse::UNIT_COMPOSED_ROLES, Default::default());

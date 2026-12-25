@@ -93,6 +93,13 @@ pub(in crate::parser) fn unit_package_our_var(name: &str) -> Option<String> {
     })
 }
 
+/// This module's per-unit thread-local, for
+/// [`crate::parser::unit_state::suspend`].
+// Cost: O(1).
+pub(super) fn suspend_unit_state(unit: &mut crate::parser::unit_state::SuspendedUnit) {
+    unit.take(&UNIT_PACKAGE_OURS, UnitPackageOurs::default());
+}
+
 /// The noted variables, cleared, to save around a nested parse.
 // Cost: O(1).
 pub(super) fn take_unit_package_ours() -> UnitPackageOurs {

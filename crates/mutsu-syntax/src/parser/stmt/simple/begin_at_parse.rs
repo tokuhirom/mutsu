@@ -1556,6 +1556,25 @@ pub(in crate::parser) fn take_parse_time_uses() -> ParseTimeUnitState {
     )
 }
 
+/// What the unit has declared and imported so far, for
+/// [`crate::parser::unit_state::suspend`]: the same state
+/// [`take_parse_time_uses`] saves.
+// Cost: O(1).
+pub(super) fn suspend_unit_declarations(unit: &mut crate::parser::unit_state::SuspendedUnit) {
+    unit.take(&UNIT_PARSE_TIME_USES, Vec::new());
+    unit.take(&UNIT_VARS, Vec::new());
+    unit.take(&UNIT_SUB_NAMES, Vec::new());
+    unit.take(&UNIT_DECLARED_VARS, Default::default());
+    unit.take_cell(&UNIT_DECLARED_SYMBOLS, false);
+    unit.take_cell(&UNIT_PAD_UNMODELLED, false);
+    unit.take(&UNIT_DECLARED_TYPES, Vec::new());
+    unit.take(&UNIT_REQUIRE_STUBS, Vec::new());
+    unit.take(&UNIT_OUR_VARS, Vec::new());
+    unit.take(&UNIT_CONSTANTS, Vec::new());
+    unit.take_cell(&DOC_PHASER_PARSE, false);
+    super::begin_package_ours::suspend_unit_state(unit);
+}
+
 /// What [`take_parse_time_uses`] saves.
 pub(in crate::parser) type ParseTimeUnitState = (
     Vec<Stmt>,
