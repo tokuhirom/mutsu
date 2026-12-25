@@ -34,20 +34,26 @@ macro_rules! row {
 
 pub(super) static ROWS: &[MethodRow] = &[
     row!("Date", "today", 0, today, &["formatter"]),
-    row!("Date", "new-from-daycount", 1, new_from_daycount),
+    row!(
+        "Date",
+        "new-from-daycount",
+        1,
+        new_from_daycount,
+        &["formatter"]
+    ),
     row!("DateTime", "now", 0, now, &["formatter", "timezone"]),
 ];
 
-/// `Date.today`.
+/// `Date.today(:&formatter)`.
 // Cost: O(1), plus a subclass's constructor.
-fn today(i: &mut Interpreter, t: &Value, _args: &[Value], _named: Named<'_>) -> Answer {
-    Some(i.date_class_today(t))
+fn today(i: &mut Interpreter, t: &Value, _args: &[Value], named: Named<'_>) -> Answer {
+    Some(i.date_class_today(t, named.pairs().first()))
 }
 
-/// `Date.new-from-daycount($daycount)`.
+/// `Date.new-from-daycount($daycount, :&formatter)`.
 // Cost: O(1), plus a subclass's constructor.
-fn new_from_daycount(i: &mut Interpreter, t: &Value, args: &[Value], _named: Named<'_>) -> Answer {
-    Some(i.date_class_from_daycount(t, &args[0]))
+fn new_from_daycount(i: &mut Interpreter, t: &Value, args: &[Value], named: Named<'_>) -> Answer {
+    Some(i.date_class_from_daycount(t, &args[0], named.pairs().first()))
 }
 
 /// `DateTime.now(:$timezone, :&formatter)`.

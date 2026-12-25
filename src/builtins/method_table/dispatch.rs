@@ -248,7 +248,7 @@ pub(crate) fn invoke_owner(
             (0..=7).find_map(|arity| {
                 let row = row(super::owner_row(Symbol::intern(owner), method, arity)?);
                 (!row.flags.contains(RowFlags::TYPE_OBJECT_OK))
-                    .then(|| row.type_object_refusal(name.as_str()))
+                    .then(|| refusal_of(row, &target, name.as_str(), args))
                     .flatten()
             })
         })?;
@@ -262,7 +262,7 @@ pub(crate) fn invoke_owner(
         && let crate::value::ValueView::Package(name) = target.view()
     {
         // A `:D` invocant refuses it (`X::NYI.throw`).
-        return row.type_object_refusal(name.as_str()).map(Err);
+        return refusal_of(row, &target, name.as_str(), args).map(Err);
     }
     if named_count == 0 {
         return call(row, Some(interp), &target, args, Named::NONE).map(|(result, _)| result);
@@ -595,7 +595,7 @@ fn dispatch(
             }
             Some(id) => (target, id),
             None => {
-                let refusal = type_object_refusal(receiver, target, method, arity)?;
+                let refusal = type_object_refusal(receiver, target, method, arity, args)?;
                 if let Some(interp) = interp.as_deref_mut()
                     && !allow(interp)
                 {
@@ -615,7 +615,8 @@ fn dispatch(
         // (`UInt`, the one built-in subset, is an `Int`; `IO::Path::Unix` is an
         // `IO::Path`) is refused by the rows its instances reach.
         None if let Some(shape) = instance_shape_of_type_object(target) => {
-            let refusal = type_object_refusal(Receiver::type_object(shape), target, method, arity)?;
+            let refusal =
+                type_object_refusal(Receiver::type_object(shape), target, method, arity, args)?;
             if let Some(interp) = interp.as_deref_mut()
                 && !allow(interp)
             {
@@ -706,6 +707,7 @@ fn type_object_refusal(
     target: &Value,
     method: Symbol,
     arity: usize,
+    args: &[Value],
 ) -> Option<RuntimeError> {
     if !receiver.type_object {
         return None;
@@ -735,7 +737,29 @@ fn type_object_refusal(
     let id = std::iter::once(arity)
         .chain(0..=7)
         .find_map(|arity| super::resolve(instance, method, arity))?;
-    row(id).type_object_refusal(name.as_str())
+    refusal_of(row(id), target, name.as_str(), args)
+}
+
+/// [`super::packed_row::PackedRow::type_object_refusal`] of a call with `args`
+/// on the type object `target`, named `name`: a multi's no-match error lists
+/// the types of its arguments.
+// Cost: O(a + n), a = arguments, n = chars of the message.
+fn refusal_of(
+    row: &super::packed_row::PackedRow,
+    target: &Value,
+    name: &str,
+    args: &[Value],
+) -> Option<RuntimeError> {
+    if row.flags.contains(RowFlags::DEFINITE_MULTI) && !args.is_empty() {
+        return Some(
+            crate::runtime::methods_signature_errors::builtin_method_no_match(
+                target,
+                row.name(),
+                args,
+            ),
+        );
+    }
+    row.type_object_refusal(name)
 }
 
 /// The shape of the instances of the type object `target` when it has none
@@ -918,7 +942,7 @@ fn walk_mro(
             if type_refused
                 && admitted
                 && let crate::value::ValueView::Package(name) = target.view()
-                && let Some(refusal) = row.type_object_refusal(name.as_str())
+                && let Some(refusal) = refusal_of(row, target, name.as_str(), args)
             {
                 return Some(Err(refusal));
             }
@@ -1067,6 +1091,11 @@ pub(crate) fn answer_shapeless(
         )
         && !row(id).named.is_empty()
     {
+        if row(id).flags.contains(RowFlags::DEFINITE_MULTI)
+            && let crate::value::ValueView::Package(name) = target.view()
+        {
+            return refusal_of(row(id), target, name.as_str(), args).map(Err);
+        }
         let (named, positional): (Vec<Value>, Vec<Value>) = args
             .iter()
             .cloned()
@@ -1077,6 +1106,12 @@ pub(crate) fn answer_shapeless(
         }
     }
     let id = shapeless_row(interp.as_deref_mut(), target, method, args.len())?;
+    // Every candidate of the method is `:D` (`Any.minmax`).
+    if row(id).flags.contains(RowFlags::DEFINITE_MULTI)
+        && let crate::value::ValueView::Package(name) = target.view()
+    {
+        return refusal_of(row(id), target, name.as_str(), args).map(Err);
+    }
     // `Cool`'s text methods are `self.Str.METHOD`: an instance with a `Str`
     // method of its own is read through it, not through its built-in string
     // form (`class C is Cool { method Str { "cool " } }; C.new.uc` is `COOL `).
@@ -1286,6 +1321,9 @@ pub(crate) fn shapeless_row(
     // `Any.ACCEPTS` answers an instance whose MRO declares nothing closer
     // (§9.108). A code object, a regex, an enum or a mixin has its own
     // `ACCEPTS`, which the interpreter answers.
+    if method == crate::sym!("ACCEPTS") && matches!(target.view(), ValueView::Whatever) {
+        return super::owner_row(crate::sym!("Whatever"), method, arity);
+    }
     if method == crate::sym!("ACCEPTS") && !matches!(target.view(), ValueView::Instance { .. }) {
         return None;
     }

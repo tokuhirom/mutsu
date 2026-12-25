@@ -319,6 +319,8 @@ impl Interpreter {
                 match value.view() {
                     ValueView::HyperSeq(_) => Value::hyper_seq(items),
                     ValueView::RaceSeq(_) => Value::race_seq(items),
+                    // The `$` a scalar variable holds the Seq in is shown.
+                    _ if value.is_item_seq() => Value::seq(items).item(),
                     _ => Value::seq(items),
                 }
             }

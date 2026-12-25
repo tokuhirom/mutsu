@@ -37,6 +37,10 @@ impl Interpreter {
                 Ok(Value::make_instance(crate::sym!("Supply"), attrs))
             }
             ValueView::Array(items, ..) => Ok(Value::seq(collate_sort(items.to_vec(), &settings))),
+            // `Capture.list` is its positionals.
+            ValueView::Capture { positional, .. } => {
+                Ok(Value::seq(collate_sort(positional.to_vec(), &settings)))
+            }
             _ => {
                 let values = Self::value_to_list(&target);
                 Ok(Value::seq(collate_sort(values, &settings)))

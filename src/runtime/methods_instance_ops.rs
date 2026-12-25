@@ -2142,6 +2142,9 @@ impl Interpreter {
                 if let Some(answer) = self.any_element_method(&target, method, &args) {
                     return Ok(answer);
                 }
+                if let Some(answer) = self.one_item_list_method(&target, method, &args) {
+                    return answer;
+                }
                 if let Some(err) = self.array_mutator_refusal(&target, method, &args) {
                     return Err(err);
                 }

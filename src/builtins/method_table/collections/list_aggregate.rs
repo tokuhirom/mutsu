@@ -21,7 +21,7 @@ macro_rules! rows {
 pub(super) static ANY_ROWS: &[MethodRow] = rows!["Any":
     "min" => min [RowFlags::CONSUMES.or(RowFlags::PULL_ONE)],
     "max" => max [RowFlags::CONSUMES.or(RowFlags::PULL_ONE)],
-    "minmax" => minmax [RowFlags::CONSUMES.or(RowFlags::PULL_ONE)],
+    "minmax" => minmax [RowFlags::CONSUMES.or(RowFlags::PULL_ONE).or(RowFlags::DEFINITE_MULTI)],
     "sum" => sum [RowFlags::CONSUMES.or(RowFlags::PULL_ONE)],
 ];
 
