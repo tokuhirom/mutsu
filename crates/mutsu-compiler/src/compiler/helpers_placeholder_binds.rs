@@ -143,7 +143,8 @@ impl Compiler {
             return false;
         }
         self.emit_inlined_body_placeholder_bind_value(body, supplied);
-        self.emit_inlined_body_placeholder_arity_die(body, supplied)
+        self.emit_placeholder_redeclaration_die(body)
+            || self.emit_inlined_body_placeholder_arity_die(body, supplied)
     }
 
     /// The bind half of [`Compiler::emit_inlined_body_placeholder_binds`].

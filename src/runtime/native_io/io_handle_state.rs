@@ -206,6 +206,7 @@ impl Interpreter {
         }
         if let Some(arg) = &arg {
             let _ = self.with_handle_mut_opt(target_val, |state| {
+                state.given_nl_in = Some(arg.clone().item());
                 match arg.view() {
                     ValueView::Array(items, ..) => {
                         let seps: Vec<Vec<u8>> = items
@@ -225,6 +226,9 @@ impl Interpreter {
         }
         let default = self.io.default_line_separators();
         let got = self.with_handle_mut_opt(target_val, |state| {
+            if let Some(given) = &state.given_nl_in {
+                return Ok(given.clone());
+            }
             if state.line_separators == default && default.len() == 2 {
                 // Rakudo gives the standard handles an array of their own.
                 Ok(if state.target == IoHandleTarget::File {

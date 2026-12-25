@@ -2,6 +2,7 @@
 //! one part of it that is genuinely position-specific (ADR-0048 D3/D6).
 
 use super::*;
+use crate::ast::placeholder_names::plain_name_declaration;
 use crate::compiler::control_block::BlockPosition;
 
 impl Compiler {
@@ -25,16 +26,7 @@ impl Compiler {
         // placeholders nested inside an inner closure (`{ my $a; { $^a } }`)
         // must NOT be attributed to this block and falsely flagged as
         // redeclaring this block's `my $a`.
-        let placeholders = crate::ast::collect_placeholders_shallow(stmts);
-        if !placeholders.is_empty()
-            && let Some(err_val) = self.check_placeholder_conflicts(&placeholders, stmts)
-        {
-            let idx = self.code.add_constant(err_val);
-            self.code.emit(OpCode::LoadConst(idx));
-            self.code.emit(OpCode::Die {
-                user_throw: false,
-                list_arg: false,
-            });
+        if self.emit_placeholder_conflict_die(stmts) {
             return true;
         }
         // ADR-0048 D3/D6: a bare `{ ... }` STATEMENT is a Block raku invokes
@@ -52,6 +44,21 @@ impl Compiler {
         !self.synthetic_block_body
             && !self.is_construct_body_block(stmts)
             && self.emit_inlined_body_placeholder_binds(stmts, ArgSupply::None)
+    }
+
+    /// Emit the error of a block whose own placeholder conflicts with another
+    /// name in it (`{ my $a; $^a }`), and return true when there is one.
+    // Cost: O(n), n = size of `stmts`.
+    fn emit_placeholder_conflict_die(&mut self, stmts: &[Stmt]) -> bool {
+        let placeholders = crate::ast::collect_placeholders_shallow(stmts);
+        if placeholders.is_empty() {
+            return false;
+        }
+        let Some(err_val) = self.check_placeholder_conflicts(&placeholders, stmts) else {
+            return false;
+        };
+        self.emit_compile_error_die(err_val);
+        true
     }
 
     /// For a bare `{ ... }` in the value position of a body: when it wants an
@@ -210,4 +217,66 @@ pub(super) fn signature_placeholder_error(placeholder: &str) -> Value {
         crate::symbol::Symbol::intern("X::Signature::Placeholder"),
         attrs,
     )
+}
+
+impl Compiler {
+    /// The `X::Redeclaration` of a placeholder `param` whose plain name `body`
+    /// declares before it in the same scope (`{ my @a; @^a }`). Rakudo names the
+    /// placeholder as the redeclared symbol and says what kind of
+    /// redeclaration it is in `.postfix`, which the message repeats.
+    // Cost: O(n), n = size of `body`.
+    pub(super) fn placeholder_redeclaration(param: &str, body: &[Stmt]) -> Option<Value> {
+        let (sigil, twigiled) = match param.as_bytes().first()? {
+            b'@' | b'%' | b'&' => param.split_at(1),
+            _ => ("", param),
+        };
+        let name = twigiled.strip_prefix(['^', ':'])?;
+        let plain = format!("{sigil}{name}");
+        // `{ $^a; my $a }` is only a worry: the variable hides the parameter.
+        let declared = plain_name_declaration(body, param, &plain)?;
+        if crate::ast::collect_placeholders_shallow(&body[..declared])
+            .iter()
+            .any(|seen| seen == param)
+        {
+            return None;
+        }
+        let shown = if sigil.is_empty() { "$" } else { sigil };
+        let symbol = format!("{shown}{twigiled}");
+        let postfix = "as a placeholder parameter";
+        let mut attrs = std::collections::HashMap::new();
+        attrs.insert("symbol".to_string(), Value::str(symbol.clone()));
+        attrs.insert("what".to_string(), Value::str("symbol".to_string()));
+        attrs.insert("postfix".to_string(), Value::str(postfix.to_string()));
+        attrs.insert(
+            "message".to_string(),
+            Value::str(format!("Redeclaration of symbol '{symbol}' {postfix}.")),
+        );
+        Some(Value::make_instance(
+            Symbol::intern("X::Redeclaration"),
+            attrs,
+        ))
+    }
+
+    /// Emit the redeclaration error of a block run in place whose placeholder
+    /// has a plain name the block declares, and return true when there is one.
+    // Cost: O(p * n), p = placeholders of `body`, n = its size.
+    pub(super) fn emit_placeholder_redeclaration_die(&mut self, body: &[Stmt]) -> bool {
+        let redeclared = crate::ast::collect_placeholders_shallow(body)
+            .iter()
+            .find_map(|param| Self::placeholder_redeclaration(param, body));
+        let Some(err) = redeclared else {
+            return false;
+        };
+        self.emit_compile_error_die(err);
+        true
+    }
+
+    fn emit_compile_error_die(&mut self, err: Value) {
+        let idx = self.code.add_constant(err);
+        self.code.emit(OpCode::LoadConst(idx));
+        self.code.emit(OpCode::Die {
+            user_throw: false,
+            list_arg: false,
+        });
+    }
 }

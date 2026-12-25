@@ -1018,6 +1018,11 @@ impl Interpreter {
         } else {
             target
         };
+        let args = if skip_native {
+            args
+        } else {
+            self.counts_read_ahead(&target, method_sym, args)?
+        };
         // An `Array` with a lazy tail reads its elements through its lazy
         // view, and answers identity questions itself (ADR-19760 §6).
         let receiver = target.clone();

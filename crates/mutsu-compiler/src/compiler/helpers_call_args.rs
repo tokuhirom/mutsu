@@ -2004,12 +2004,13 @@ impl Compiler {
         }
     }
 
-    /// The `X::Undeclared` of a scalar `$name` that `body` uses before its
+    /// The `X::Redeclaration` of a placeholder after its plain name is
+    /// declared, or the `X::Undeclared` of a scalar `$name` that `body` uses before its
     /// placeholder `$^name` (one of `params`), or whose placeholder only a
     /// block inside `body` has (`{ for 1 { $^b }; say $b }`).
     ///
-    /// The scan for undeclared variables refuses both ahead of the run; this
-    /// is for a unit it does not judge, such as a module's.
+    /// The parser and the scan for undeclared variables refuse all of them
+    /// ahead of the run; this is for a unit they do not judge.
     // Cost: O(p * n), p = placeholders in `body`, n = size of `body`.
     pub(super) fn check_placeholder_conflicts(
         &self,
@@ -2020,6 +2021,12 @@ impl Compiler {
         use crate::placeholder_order::{
             bare_name_shadowed_by_nested_placeholder, bare_precedes_placeholder,
         };
+        let redeclared = params
+            .iter()
+            .find_map(|param| Self::placeholder_redeclaration(param, body));
+        if redeclared.is_some() {
+            return redeclared;
+        }
         let undeclared = |name: &str| {
             !self.local_map.contains_key(name)
                 && !has_var_decl(body, name)
