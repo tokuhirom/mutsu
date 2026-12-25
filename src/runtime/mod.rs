@@ -2953,7 +2953,7 @@ mod tests {
         let program = format!("use lib '{}'; use Bad;", dir.to_string_lossy());
         let err = interp.run(&program).unwrap_err();
         assert!(err.message.contains("Failed to parse module 'Bad'"));
-        assert!(err.message.contains("parse error"));
+        assert!(err.message.contains("Missing block"));
 
         let _ = fs::remove_file(mod_path);
         let _ = fs::remove_dir(dir);
