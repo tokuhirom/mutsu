@@ -874,7 +874,9 @@ impl Interpreter {
                 ..
             } if crate::sym_in!(class_name, "Method" | "Submethod") && !call_args.is_empty() => {
                 let mut call_args = call_args;
-                let invocant = call_args.remove(0);
+                // The candidate is chosen by the invocant's value, also when
+                // the call hands over the variable's container.
+                let invocant = call_args.remove(0).into_deref();
                 let method = match self.types.bound_method_object_name(&callable, &invocant) {
                     Some(qualified) => qualified.as_str().to_string(),
                     None => attributes

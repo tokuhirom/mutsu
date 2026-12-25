@@ -24,7 +24,7 @@ impl Interpreter {
         let table = std::sync::Arc::clone(&self.io.io_handles);
         self.with_handle_mut(handle_value, |state| {
             if state.closed {
-                return Err(RuntimeError::io_closed("handle operation"));
+                return Err(RuntimeError::io_closed("readchars"));
             }
             state.read_attempted = true;
             let encoding = state.encoding.to_lowercase();
@@ -45,7 +45,7 @@ impl Interpreter {
             };
             match state.target {
                 IoHandleTarget::Stdout | IoHandleTarget::Stderr => {
-                    Err(RuntimeError::new("Handle not readable"))
+                    Err(super::native_io::io_handle_readiness::unreadable())
                 }
                 IoHandleTarget::Stdin => table.with_stdin(|mut stdin| {
                     if let Some(limit) = count {
@@ -65,7 +65,7 @@ impl Interpreter {
                         let mut bytes = Vec::new();
                         stdin
                             .read_to_end(&mut bytes)
-                            .map_err(|err| super::exit_aware_read::read_error(err, "Failed to read"))?;
+                            .map_err(|err| super::exit_aware_read::read_error(err, "Reading from filehandle failed"))?;
                         // Reading to the end consumed the whole stream.
                         state.stream_hit_eof = true;
                         crate::builtins::decode_utf8_handle_text(&bytes)
@@ -81,7 +81,7 @@ impl Interpreter {
                         if utf16_auto && state.utf16_detected_be.is_none() {
                             let mut bom_buf = [0u8; 2];
                             let n = file.read(&mut bom_buf).map_err(|err| {
-                                super::exit_aware_read::read_error(err, "Failed to read")
+                                super::exit_aware_read::read_error(err, "Reading from filehandle failed")
                             })?;
                             if n >= 2 {
                                 if bom_buf[0] == 0xFE && bom_buf[1] == 0xFF {
@@ -115,7 +115,7 @@ impl Interpreter {
                         } else {
                             let mut bytes = Vec::new();
                             file.read_to_end(&mut bytes).map_err(|err| {
-                                super::exit_aware_read::read_error(err, "Failed to read")
+                                super::exit_aware_read::read_error(err, "Reading from filehandle failed")
                             })?;
                             // Decode all bytes using the utf16 decoder
                             let units: Vec<u16> = bytes
@@ -157,12 +157,12 @@ impl Interpreter {
                     } else if encoding == "utf8-c8" {
                         let mut bytes = Vec::new();
                         file.read_to_end(&mut bytes)
-                            .map_err(|err| super::exit_aware_read::read_error(err, "Failed to read"))?;
+                            .map_err(|err| super::exit_aware_read::read_error(err, "Reading from filehandle failed"))?;
                         Ok(crate::runtime::utf8_c8::decode_utf8_c8(&bytes))
                     } else {
                         let mut bytes = Vec::new();
                         file.read_to_end(&mut bytes)
-                            .map_err(|err| super::exit_aware_read::read_error(err, "Failed to read"))?;
+                            .map_err(|err| super::exit_aware_read::read_error(err, "Reading from filehandle failed"))?;
                         crate::builtins::decode_utf8_handle_text(&bytes)
                     }
                 }
@@ -186,7 +186,7 @@ impl Interpreter {
                     } else {
                         let mut bytes = Vec::new();
                         sock.read_to_end(&mut bytes)
-                            .map_err(|err| super::exit_aware_read::read_error(err, "Failed to read"))?;
+                            .map_err(|err| super::exit_aware_read::read_error(err, "Reading from filehandle failed"))?;
                         crate::builtins::decode_utf8_handle_text(&bytes)
                     }
                 }
@@ -214,7 +214,7 @@ impl Interpreter {
         use crate::grapheme_break::UnicodeSegmentation;
         self.with_handle_mut(handle_value, |state| {
             if state.closed {
-                return Err(RuntimeError::io_closed("handle operation"));
+                return Err(RuntimeError::io_closed("readchars"));
             }
             let enc = state.encoding.to_lowercase();
             let is_default_utf8 = enc.is_empty() || enc == "utf-8" || enc == "utf8";
@@ -263,7 +263,7 @@ pub(crate) fn read_utf8_char<R: Read>(reader: &mut R) -> Result<Option<String>, 
     let mut first = [0u8; 1];
     let n = reader
         .read(&mut first)
-        .map_err(|err| super::exit_aware_read::read_error(err, "Failed to read"))?;
+        .map_err(|err| super::exit_aware_read::read_error(err, "Reading from filehandle failed"))?;
     if n == 0 {
         return Ok(None);
     }
@@ -283,7 +283,7 @@ pub(crate) fn read_utf8_char<R: Read>(reader: &mut R) -> Result<Option<String>, 
         while total < rest.len() {
             let read = reader
                 .read(&mut rest[total..])
-                .map_err(|err| super::exit_aware_read::read_error(err, "Failed to read"))?;
+                .map_err(|err| super::exit_aware_read::read_error(err, "Reading from filehandle failed"))?;
             if read == 0 {
                 break;
             }
@@ -302,7 +302,7 @@ pub(crate) fn read_utf8_char<R: Read>(reader: &mut R) -> Result<Option<String>, 
 fn read_utf8_c8_char<R: Read + std::io::Seek>(
     reader: &mut R,
 ) -> Result<Option<String>, RuntimeError> {
-    let io_err = |err| super::exit_aware_read::read_error(err, "Failed to read");
+    let io_err = |err| super::exit_aware_read::read_error(err, "Reading from filehandle failed");
     let mut first = [0u8; 1];
     let n = reader.read(&mut first).map_err(io_err)?;
     if n == 0 {
@@ -351,7 +351,7 @@ fn read_utf16_char<R: Read>(
     let mut buf = [0u8; 2];
     let n = reader
         .read(&mut buf)
-        .map_err(|err| super::exit_aware_read::read_error(err, "Failed to read"))?;
+        .map_err(|err| super::exit_aware_read::read_error(err, "Reading from filehandle failed"))?;
     if n == 0 {
         return Ok(None);
     }
@@ -370,7 +370,7 @@ fn read_utf16_char<R: Read>(
         let mut buf2 = [0u8; 2];
         let n2 = reader
             .read(&mut buf2)
-            .map_err(|err| super::exit_aware_read::read_error(err, "Failed to read"))?;
+            .map_err(|err| super::exit_aware_read::read_error(err, "Reading from filehandle failed"))?;
         if n2 < 2 {
             return Ok(Some("\u{FFFD}".to_string()));
         }
