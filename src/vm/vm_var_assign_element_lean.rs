@@ -85,7 +85,7 @@ impl LeanStorePlace {
     /// declared constraint reads `Unrecorded` ("ask by name").
     // Cost: O(1).
     #[inline(always)]
-    fn slot(&self) -> usize {
+    pub(super) fn slot(&self) -> usize {
         match self {
             Self::Slot(slot) => *slot,
             Self::Captured(_) => usize::MAX,
@@ -171,7 +171,7 @@ impl Interpreter {
     /// The lane of the variable a store addresses.
     // Cost: as `lean_store_slot_lane`.
     #[inline(always)]
-    fn lean_store_place_lane(&self, place: &LeanStorePlace) -> Option<LeanLane> {
+    pub(super) fn lean_store_place_lane(&self, place: &LeanStorePlace) -> Option<LeanLane> {
         match place {
             LeanStorePlace::Slot(slot) => self.lean_store_slot_lane(*slot),
             LeanStorePlace::Captured(cell) => Self::lean_store_word_lane(cell),

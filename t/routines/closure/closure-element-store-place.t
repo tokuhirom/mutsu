@@ -1,6 +1,6 @@
 use Test;
 
-plan 32;
+plan 40;
 
 # Which container a closure's element store writes, when more than one place
 # knows a variable of that name.
@@ -133,3 +133,27 @@ my &fill = -> $i { @s[$i] = $i };
 await (^8).map: -> $i { start { fill($i); $lock.protect({ %sh{$i} = 1 }) } };
 is @s.join(','), '0,1,2,3,4,5,6,7', 'stores from threads';
 is %sh.elems, 8, '... into a hash';
+
+# a step
+our %oc;
+my &co = -> $k { %oc{$k}++ };
+co('a'); co('a');
+is %oc<a>, 2, 'an increment in an our hash';
+my %c = n => 1.5, s => 'az', b => True, big => 2**64;
+my &inc = -> $k { ++%c{$k} };
+is inc('n'), 2.5, 'of a Rat';
+is inc('s'), 'ba', '... a string';
+is inc('big'), 2**64 + 1, '... a big number';
+is inc(1) + inc(1), 3, '... at a number';
+my $cv = 5;
+%c<v> := $cv;
+inc('v');
+is $cv, 6, '... of a bound variable';
+my Int %ti;
+my &ti = -> $k { %ti{$k}-- };
+ti('a'); ti('a');
+is %ti<a>, -2, '... in a typed hash';
+my %cs;
+my &count-up = -> $k { $lock.protect({ %cs{$k}++ }) };
+await (^4).map: { start { count-up('x') for ^50 } };
+is %cs<x>, 200, '... from threads';

@@ -23,24 +23,31 @@ impl Interpreter {
         is_positional: bool,
         index_first: bool,
     ) -> bool {
-        let sym = code.const_sym(name_idx);
-        if !code
-            .light_closure_shape
-            .get()
-            .and_then(Option::as_ref)
-            .is_some_and(|shape| shape.captured_receivers.contains(&sym))
-        {
-            return false;
-        }
-        let Some(cell) = self.captured_container_cell(sym) else {
+        let Some(place) = self.captured_store_place(code, name_idx) else {
             return false;
         };
-        let place = LeanStorePlace::Captured(cell);
         if is_positional {
             self.try_lean_array_store(code, &place, name_idx, index_first)
         } else {
             self.try_lean_hash_store(code, &place, name_idx, index_first)
         }
+    }
+
+    /// The place of the captured `@`/`%` variable named by constant
+    /// `name_idx`; `None` when the lean lanes cannot tell it.
+    // Cost: O(c) for the body's captured containers c, plus the env probe.
+    pub(super) fn captured_store_place(
+        &self,
+        code: &CompiledCode,
+        name_idx: u32,
+    ) -> Option<LeanStorePlace> {
+        let shape = code.light_closure_shape.get()?.as_ref()?;
+        let sym = code.const_sym(name_idx);
+        if !shape.captured_receivers.contains(&sym) {
+            return None;
+        }
+        self.captured_container_cell(sym)
+            .map(LeanStorePlace::Captured)
     }
 
     /// The cell the env binds `sym` to, when no store of variables by name
