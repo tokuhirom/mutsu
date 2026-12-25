@@ -66,4 +66,34 @@ impl<'a> CallAttrs<'a> {
             CallAttrs::Cell(cell) => has(&cell.as_map()),
         }
     }
+
+    /// The alias metadata of a type-object receiver, whose method finds its
+    /// twigil-less attributes (`has $x`) but no storage behind them: a read of
+    /// one is refused instead of answering an outer variable. `None` for every
+    /// other receiver, and for an owner that declares no such attribute.
+    // Cost: O(1) until any class declares a twigil-less attribute; then one
+    // registry probe, plus O(a) for an owner that has some, a = how many.
+    pub(crate) fn type_object_aliases(
+        self,
+        interp: &crate::runtime::Interpreter,
+        owner: &str,
+    ) -> Option<AttrMap> {
+        if !matches!(self, CallAttrs::Empty) || !ALIAS_META_SEEN.load(Ordering::Relaxed) {
+            return None;
+        }
+        let registry = interp.types.registry();
+        let aliases = &registry.classes.get(owner)?.alias_attributes;
+        if aliases.is_empty() {
+            return None;
+        }
+        let mut map = AttrMap::new();
+        for var in aliases {
+            map.insert(
+                crate::meta_ns::MetaNs::AttrAlias
+                    .owned_key_for_str(crate::runtime::alias_attribute_bare(var)),
+                crate::value::Value::str(var.to_string()),
+            );
+        }
+        Some(map)
+    }
 }

@@ -295,6 +295,21 @@ impl Interpreter {
         self.refuse_private_attr_of_type_object(sym.as_str())
     }
 
+    /// The same refusal for `name` as the bare spelling of a twigil-less
+    /// attribute (`has $a`, `$a`).
+    // Cost: O(1) in a thread that has met no such attribute; else O(c), c =
+    // the alias links behind `name`, at most two.
+    #[inline]
+    pub(crate) fn refuse_type_object_alias(&self, name: &str) -> Result<(), RuntimeError> {
+        if !self.threads.sigilless_attrs_active {
+            return Ok(());
+        }
+        match self.sigilless_attr_twigil(name) {
+            Some(twigil) => self.refuse_private_attr_of_type_object(&twigil),
+            None => Ok(()),
+        }
+    }
+
     // Cost: one env probe.
     #[cold]
     #[inline(never)]

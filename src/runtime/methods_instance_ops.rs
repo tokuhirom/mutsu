@@ -1763,13 +1763,19 @@ impl Interpreter {
                             name.resolve()
                         )))
                     }
-                    // `Nil` swallows every method call. `Array`/`Hash` answer
-                    // with their container descriptor's name in rakudo
-                    // (`[1].name` is "element", `(my %h).name` is "%h"),
-                    // which mutsu does not model yet.
-                    ValueView::Nil | ValueView::Hash(_) => Ok(Value::NIL),
-                    ValueView::Array(..) if crate::runtime::value_type_name(&target) == "Array" => {
-                        Ok(Value::NIL)
+                    // `Nil` swallows every method call.
+                    ValueView::Nil => Ok(Value::NIL),
+                    // `Array`/`Hash` answer with their container descriptor's
+                    // name: the variable they were declared as, else "element".
+                    ValueView::Hash(data) => Ok(Value::str(
+                        data.descriptor_name.as_deref().unwrap_or("element").to_string(),
+                    )),
+                    ValueView::Array(data, _)
+                        if crate::runtime::value_type_name(&target) == "Array" =>
+                    {
+                        Ok(Value::str(
+                            data.descriptor_name.as_deref().unwrap_or("element").to_string(),
+                        ))
                     }
                     // `Code`'s `name` reads an attribute, which a `Code` type
                     // object does not have.
@@ -1786,6 +1792,7 @@ impl Interpreter {
                                 | "Regex"
                                 | "Macro"
                                 | "Array"
+                                | "Hash"
                         ) =>
                     {
                         Err(RuntimeError::new(format!(

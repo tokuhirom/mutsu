@@ -146,7 +146,8 @@ impl Interpreter {
         // `attr_alias_local` scan over ALL attributes (O(env keys x attrs) on
         // every full-path method exit) in the overwhelmingly common no-alias
         // case.
-        let has_attr_aliases = attributes.has_alias_meta();
+        let has_attr_aliases = attributes.has_alias_meta()
+            || attributes.type_object_aliases(self, owner_class).is_some();
 
         // Fast path: bypass env entirely and populate locals directly from
         // source data. Avoids the ~12μs Arc::make_mut deep clone that the

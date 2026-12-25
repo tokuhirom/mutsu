@@ -120,6 +120,9 @@ impl Interpreter {
                 // an env miss through the enclosing package chain
                 // (`package_chain_var_fallback`), mirroring GetGlobal.
                 _ => {
+                    self.refuse_type_object_alias(crate::vm::vm_value_helpers::const_str(
+                        code, name_idx,
+                    ))?;
                     // A read of a file-scope lexical resolves to the same
                     // cell for the rest of the activation: memoized
                     // (`vm_upvalue_unit_memo.rs`, #18274).

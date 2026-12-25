@@ -771,6 +771,7 @@ impl Interpreter {
                 if matches!(name_str.as_bytes(), [b'@' | b'%' | b'&', b'!', _, ..]) {
                     self.refuse_private_attr_of_type_object(name_str)?;
                 }
+                self.refuse_type_object_alias(name_str)?;
                 // `&!f = ...`: the private code attribute of `self`, stored in
                 // its own slot so a same-named `$!f` is not overwritten
                 // (#17272).

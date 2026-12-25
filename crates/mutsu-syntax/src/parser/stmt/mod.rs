@@ -59,7 +59,8 @@ use idents::{ident, lexical_var_name, qualified_ident, starts_unit_class_role_gr
 
 // Re-export the block/statement-list parsers moved to `stmtlist`.
 pub(in crate::parser) use stmtlist::package_body_block;
-use stmtlist::{block, method_block, package_body_block_with_captures, routine_block};
+pub(in crate::parser) use stmtlist::block;
+use stmtlist::{method_block, package_body_block_with_captures, routine_block};
 pub(super) use stmtlist::{block_inner, stmt_list_partial};
 pub(in crate::parser) use stmtlist::{next_line_opens_with_plain_term, partial_parse_skips};
 pub(in crate::parser) use stmtlist::{stmt_list_pub, stmt_list_with_lines_pub};

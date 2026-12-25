@@ -643,6 +643,8 @@ impl Interpreter {
                     // would reach nothing: count it, and complete like a body
                     // `done` (#18472).
                     let emitter_done_calls_before = supplier_done_call_count(emitter_supplier_id);
+                    // What a nested `whenever` receives waits until every source is open.
+                    let setup_queue = crate::runtime::supply_setup_queue::SetupQueue::open(emitter_supplier_id);
                     for item in emitted {
                         if supply_completed
                             && matches!(item.view(), ValueView::Array(arr, ..)
@@ -1246,6 +1248,12 @@ impl Interpreter {
                             }
                         } else if !prewired && !(shared_on_demand && outer_tap_registered) {
                             plain_values.push(item.clone());
+                        }
+                    }
+                    if !supply_completed {
+                        let nested = self.run_setup_queue(setup_queue)?;
+                        if !outer_tap_registered {
+                            plain_values.extend(nested);
                         }
                     }
                     // Every rewritten `whenever <Promise>` source now has its

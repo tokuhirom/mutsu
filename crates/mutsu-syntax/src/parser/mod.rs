@@ -1366,6 +1366,10 @@ const TWO_TERMS: &str = "Confused. Two terms in a row";
 // Cost: O(1).
 fn symbol_after_term(source: &str, at: usize) -> Option<&'static str> {
     let next = source.get(at..)?.chars().next()?;
+    // An underscore no number takes (`1.0__1`, `1_.5`).
+    if next == '_' && source[..at].ends_with(|c: char| c.is_ascii_digit()) {
+        return Some("Confused");
+    }
     if next.is_ascii() || (next.is_alphabetic() && !next.is_numeric()) {
         return None;
     }
@@ -1465,6 +1469,14 @@ fn render_parse_error(source: &str, e: PError) -> ParseFailure {
     if let Some(consumed) = e.consumed_from(source.len()) {
         let consumed = source.floor_char_boundary(consumed);
         let tail = &source[consumed..];
+        // A symbol no one declared, directly after a term, is read as a postfix
+        // (`$x⟨3⟩`).
+        if e.typed_convention_message().is_none()
+            && source_ends_with_term(&source[..consumed])
+            && symbol_after_term(source, consumed) == Some("Bogus postfix")
+        {
+            return render_parse_error(source, PError::fatal_at(TWO_TERMS.to_string(), tail));
+        }
         let near_offset = consumed + leading_ws_bytes(tail);
         let (line_num, col_num) = line_col_at_offset(source, near_offset);
         // One of the alternatives that failed here may have diagnosed the

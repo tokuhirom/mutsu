@@ -121,6 +121,38 @@ pub(crate) fn release_pending_subscriptions(markers: &[Value], waker: &ReactWake
 }
 
 impl crate::runtime::Interpreter {
+    /// A react that ends with `done` leaves the `whenever`s its last body
+    /// registered in `markers`, their sources not tapped yet. Rakudo tapped each
+    /// the moment its `whenever` ran, and the react's end closes the taps: run
+    /// a cold `supply` source's body and close it, so that its `CLOSE` phasers
+    /// and `:closing` callbacks run (#23759). A live source has nothing to undo.
+    // Cost: O(m) plus the sources' bodies, m = markers.
+    pub(crate) fn close_dropped_subscriptions(&mut self, markers: &[Value]) -> Result<(), crate::value::RuntimeError> {
+        for marker in markers {
+            let ValueView::Array(items, ..) = marker.view() else {
+                continue;
+            };
+            let Some(source) = items.first() else {
+                continue;
+            };
+            let ValueView::Instance { attributes, .. } = source.view() else {
+                continue;
+            };
+            let cold = {
+                let attrs = attributes.as_map();
+                attrs.contains_key("on_demand_callback")
+                    && !["supplier_id", "channel", "supply_id", "parent_supply_id"]
+                        .iter()
+                        .any(|key| attrs.contains_key(*key))
+            };
+            if cold {
+                let tap = self.call_method_with_values(source.clone(), "tap", Vec::new())?;
+                self.call_method_with_values(tap, "close", Vec::new())?;
+            }
+        }
+        Ok(())
+    }
+
     /// A `react` on another thread just handled an event this thread produced
     /// (`emit`/`done`/`quit`, delivered synchronously): pull its writes to the
     /// variables this thread shares with it, as returning from an `await` does,

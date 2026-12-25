@@ -62,18 +62,6 @@ impl Interpreter {
             // A plain value (`1.WALK("Str")`): its built-in type's levels.
             _ => (self.mop_receiver_owner(target), Vec::new()),
         };
-        if mixin_role_names.is_empty()
-            && matches!(target.view(), ValueView::Package(_))
-            && !self.types.registry().classes.contains_key(&receiver_class_name)
-        {
-            // A built-in type (e.g. `Grammar`) has no user `class_def`, but WALK
-            // must still find its native methods. Resolve the method name from a
-            // small table of WALKable built-in methods and return a single
-            // candidate so `Grammar.WALK(:name<parse>)` yields a `.name`-able
-            // candidate.
-            return Ok(self.try_walk_builtin_type(target, &receiver_class_name, args));
-        }
-
         // Parse arguments.
         let mut method_name: Option<String> = None;
         let mut want_roles = false;
@@ -224,46 +212,6 @@ impl Interpreter {
                     method_name,
                 ))
     }
-
-    /// WALK over a built-in type that has no user `class_def`. Built-in types
-    /// dispatch their methods natively (not through a `ClassDef.methods` table),
-    /// so we consult a small table of well-known WALKable built-in methods. If
-    /// the named method is one of them, return a `WalkList` with a single
-    /// candidate named after the method; otherwise `None` (so dispatch reports
-    /// "no such method").
-    fn try_walk_builtin_type(
-        &self,
-        target: &Value,
-        type_name: &str,
-        args: &[Value],
-    ) -> Option<Value> {
-        // Parse the method name (named `:name<...>` or first positional).
-        let mut method_name: Option<String> = None;
-        for arg in args {
-            match arg.view() {
-                ValueView::Pair(k, v) if k == "name" => method_name = Some(v.to_string_value()),
-                ValueView::ValuePair(k, v) if k.to_string_value() == "name" => {
-                    method_name = Some(v.to_string_value())
-                }
-                ValueView::Pair(..) | ValueView::ValuePair(..) => {}
-                _ if method_name.is_none() => method_name = Some(arg.to_string_value()),
-                _ => {}
-            }
-        }
-        let method_name = method_name?;
-        if !builtin_type_has_method(type_name, &method_name) {
-            return None;
-        }
-        let candidate = make_walk_candidate(type_name, &method_name);
-        Some(self.make_walk_list(
-            vec![candidate],
-            target.clone(),
-            type_name,
-            &method_name,
-            &[(WalkKind::Class, type_name.to_string())],
-        ))
-    }
-
 
     /// Construct a `WalkList` instance. Stored as a built-in `WalkList` class
     /// instance so it can be both list-iterated (its candidate closures, for

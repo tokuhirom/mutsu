@@ -1,0 +1,176 @@
+//! What a nested `whenever` receives while its `supply` block is being tapped
+//! (#23795).
+//!
+//! A supply block runs one handler at a time. Rakudo holds the block's lock
+//! while it opens the block's sources, and a handler that is called by a
+//! holder of the lock is queued behind it. So a `whenever` written in the body
+//! of another one taps its source at once, but its body, `LAST` and `QUIT` run
+//! only after every source of the block has been opened, in the order the
+//! events came: `whenever 1, 2 { emit $_; whenever 9 { emit $_ } }` emits
+//! `1 2 9 9`.
+//!
+//! mutsu opens the sources in the marker loop of `native_supply_mut_unhooked`.
+//! While that loop runs, a queue is open for the block's emitter; the
+//! callbacks of a nested `whenever` go in as events, and the loop runs them
+//! when it is through ([`Interpreter::run_setup_queue`]). An event of another
+//! thread's source goes in too, and is run in its turn.
+
+use crate::runtime::methods_promise_scheduler::setup_event_block;
+use crate::runtime::native_methods::{supplier_block_is_closed, supplier_done_call_count, supplier_snapshot};
+use crate::runtime::supply_emit_frame::EmitFrame;
+use crate::runtime::{Interpreter, RuntimeError};
+use crate::value::Value;
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Mutex, OnceLock};
+
+/// Which callback of a `whenever` an event is for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SetupEventKind {
+    Emit = 0,
+    Done = 1,
+    Quit = 2,
+}
+
+struct SetupEvent {
+    kind: SetupEventKind,
+    callback: Value,
+    args: Vec<Value>,
+}
+
+fn queues() -> &'static Mutex<HashMap<u64, VecDeque<SetupEvent>>> {
+    static MAP: OnceLock<Mutex<HashMap<u64, VecDeque<SetupEvent>>>> = OnceLock::new();
+    MAP.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// The open queue of one supply block, closed when dropped.
+pub(crate) struct SetupQueue {
+    emitter_id: u64,
+    /// Whether this value opened the queue; a second tap of a shared emitter
+    /// leaves it to the first.
+    owned: bool,
+}
+
+impl SetupQueue {
+    // Cost: O(1).
+    pub(crate) fn open(emitter_id: u64) -> Self {
+        let mut owned = false;
+        if let Ok(mut map) = queues().lock() {
+            map.entry(emitter_id).or_insert_with(|| {
+                owned = true;
+                VecDeque::new()
+            });
+        }
+        Self { emitter_id, owned }
+    }
+
+    /// The oldest event, or `None` once there is none: the queue is closed
+    /// then, in one step, so a later event runs by itself.
+    // Cost: O(1).
+    fn next_or_close(&mut self) -> Option<SetupEvent> {
+        if !self.owned {
+            return None;
+        }
+        let mut map = queues().lock().ok()?;
+        let event = map.get_mut(&self.emitter_id).and_then(VecDeque::pop_front);
+        if event.is_none() {
+            map.remove(&self.emitter_id);
+            self.owned = false;
+        }
+        event
+    }
+}
+
+impl Drop for SetupQueue {
+    fn drop(&mut self) {
+        if self.owned
+            && let Ok(mut map) = queues().lock()
+        {
+            map.remove(&self.emitter_id);
+        }
+    }
+}
+
+/// `callback` of a `whenever` nested in the block of `emitter_id`, made to
+/// queue its calls while the block's sources are being opened. Returned as it
+/// is when they are not.
+// Cost: O(1).
+pub(crate) fn queued_while_opening(emitter_id: Option<u64>, kind: SetupEventKind, callback: Value) -> Value {
+    let Some(emitter_id) = emitter_id else {
+        return callback;
+    };
+    if !queues().lock().is_ok_and(|map| map.contains_key(&emitter_id)) {
+        return callback;
+    }
+    setup_event_block(emitter_id, kind, callback)
+}
+
+impl Interpreter {
+    /// `__mutsu_setup_event($emitter-id, $kind, &callback, |args)`: the body of
+    /// a [`queued_while_opening`] callback. Queues the call, or makes it when
+    /// the block's sources are open by now.
+    // Cost: O(1), plus the callback's own cost when it is called.
+    pub(in crate::runtime) fn run_setup_event(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+        let [emitter_id, kind, callback, args @ ..] = args else {
+            return Err(RuntimeError::new("__mutsu_setup_event takes an emitter, a kind and a callback"));
+        };
+        let emitter_id = emitter_id.as_int().unwrap_or_default() as u64;
+        let event = SetupEvent {
+            kind: match kind.as_int() {
+                Some(1) => SetupEventKind::Done,
+                Some(2) => SetupEventKind::Quit,
+                _ => SetupEventKind::Emit,
+            },
+            callback: callback.clone(),
+            args: args.to_vec(),
+        };
+        {
+            let mut map = queues().lock().map_err(|_| RuntimeError::new("a supply's event queue is poisoned"))?;
+            if let Some(queue) = map.get_mut(&emitter_id) {
+                queue.push_back(event);
+                return Ok(Value::NIL);
+            }
+        }
+        self.call_setup_event(emitter_id, event)?;
+        Ok(Value::NIL)
+    }
+
+    // Cost: the callback's own.
+    fn call_setup_event(&mut self, emitter_id: u64, event: SetupEvent) -> Result<(), RuntimeError> {
+        match event.kind {
+            SetupEventKind::Emit => {
+                self.call_supply_tap(event.callback, event.args)?;
+            }
+            SetupEventKind::Done => {
+                self.invoke_done_callback_or_quit(event.callback, emitter_id)?;
+            }
+            SetupEventKind::Quit => {
+                self.call_supply_tap(event.callback, event.args)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Run the events of `queue` until it is empty or the block has ended, and
+    /// close it. Returns what the bodies emitted.
+    // Cost: O(e) plus the callbacks' own cost, e = events.
+    pub(in crate::runtime) fn run_setup_queue(&mut self, mut queue: SetupQueue) -> Result<Vec<Value>, RuntimeError> {
+        let emitter_id = queue.emitter_id;
+        let done_before = supplier_done_call_count(emitter_id);
+        let mut emitted = Vec::new();
+        while let Some(event) = queue.next_or_close() {
+            self.async_state.supply_emit_buffer.push(EmitFrame::capture());
+            let result = self.call_setup_event(emitter_id, event);
+            if let Some(frame) = self.async_state.supply_emit_buffer.pop() {
+                emitted.extend(frame.values);
+            }
+            result?;
+            if supplier_done_call_count(emitter_id) > done_before
+                || supplier_block_is_closed(emitter_id)
+                || supplier_snapshot(emitter_id).2.is_some()
+            {
+                break;
+            }
+        }
+        Ok(emitted)
+    }
+}

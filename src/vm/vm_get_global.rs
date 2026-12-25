@@ -109,6 +109,7 @@ impl Interpreter {
             *ip += 1;
             return Ok(());
         }
+        self.refuse_type_object_alias(name)?;
         // Rakudo parity: a private-attribute read on a concrete invocant
         // whose class does not carry the attribute throws (P6opaque
         // no-such-attribute) instead of yielding Nil.

@@ -295,6 +295,8 @@ pub fn find_quote_word_close(input: &str, open: &str, close: &str) -> Option<usi
             {
                 quoted_by = None;
             }
+        } else if ch == '\'' && joins_colonpair_name(&input[..i], &rest[1..]) {
+            // `«a:b'c»`: the apostrophe is part of the pair's name.
         } else if ch == '"'
             || ch == '\''
             || ch == '\u{201C}'
@@ -319,6 +321,18 @@ pub fn find_quote_word_close(input: &str, open: &str, close: &str) -> Option<usi
         i += ch_len;
     }
     hyper
+}
+
+/// Whether an apostrophe between `before` and `after` joins two parts of a
+/// colonpair's name (`:b'c-d`, `:!b'c`) instead of opening a quote.
+// Cost: O(k), k = length of the name in front of it.
+fn joins_colonpair_name(before: &str, after: &str) -> bool {
+    let is_start = |c: char| c.is_alphabetic() || c == '_';
+    let head = before.trim_end_matches(|c: char| c.is_alphanumeric() || matches!(c, '_' | '-' | '\''));
+    after.starts_with(is_start)
+        && before[head.len()..].starts_with(is_start)
+        && before.ends_with(|c: char| c.is_alphanumeric() || c == '_')
+        && head.strip_suffix('!').unwrap_or(head).ends_with(':')
 }
 
 /// Whether a closer between `before` and `after` is the hyper operator of a
@@ -554,6 +568,20 @@ fn skip_quotish_embedded_comment(input: &str) -> Option<&str> {
     }
 }
 
+/// A `:!` with no name after it; `rest` follows the `!`.
+fn malformed_false_pair(rest: &str) -> PError {
+    use crate::ast::compile_error::{CompileError, ErrAttr};
+    let message = "Malformed False pair; expected identifier";
+    let exception = CompileError::make_exception(
+        "X::Syntax::Malformed",
+        &[
+            ("message", ErrAttr::str(message.to_string())),
+            ("what", ErrAttr::str("False pair; expected identifier".to_string())),
+        ],
+    );
+    PError::fatal_with_exception_at(message.to_string(), Box::new(exception), rest)
+}
+
 /// The colonpair a word list reads at `input`: the bytes it takes and the items
 /// it stands for, which are the pair or the words of `:<a b>` (whose colon only
 /// separates them from what precedes). `None` when `input` starts with none.
@@ -588,7 +616,21 @@ pub fn colonpair_word(input: &str) -> Result<Option<(usize, Vec<WordItem>)>, PEr
             }));
         }
         Some(c) if c.is_alphabetic() || c == '_' => {}
-        Some('!' | '$' | '@' | '%' | '&') if digits == 0 => {}
+        Some('!') if digits == 0 => {
+            let name = &after[1..];
+            if !name.starts_with(|c: char| c.is_alphabetic() || c == '_') {
+                return Err(malformed_false_pair(name));
+            }
+        }
+        // rakudo has parsed the block before it refuses it.
+        Some('{') if digits == 0 => {
+            let rest = crate::parser::stmt::block(after).map_or(after, |(rest, _)| rest);
+            return Err(PError::comp_adhoc_at(
+                "Not allowed to create a block with a colon prefix".to_string(),
+                rest,
+            ));
+        }
+        Some('$' | '@' | '%' | '&') if digits == 0 => {}
         _ => return Ok(None),
     }
     let (rest, pair) = match crate::parser::primary::colonpair_expr(input) {

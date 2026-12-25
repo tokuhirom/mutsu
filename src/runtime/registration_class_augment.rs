@@ -592,6 +592,7 @@ impl Interpreter {
                             Self::mark_attr_where_constraint_seen();
                         }
                         if decl.is_alias {
+                            crate::vm::vm_method_call_attrs::note_alias_meta_written();
                             class_def.alias_attributes.insert(crate::runtime::alias_attribute_var(
                 &attr_name_str,
                 decl.sigil,

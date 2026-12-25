@@ -572,7 +572,9 @@ impl Interpreter {
                         .as_map()
                         .keys()
                         .any(|k| k.starts_with(super::vm_method_dispatch::ATTR_ALIAS_META_PREFIX)),
-                    _ => false,
+                    _ => super::vm_method_call_attrs::CallAttrs::Empty
+                        .type_object_aliases(self, entry.owner_class.as_str())
+                        .is_some(),
                 };
                 // Slice 2d (method follow-up): a container variable passed into a
                 // plain scalar `$` param must share the caller's container, which
