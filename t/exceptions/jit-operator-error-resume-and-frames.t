@@ -4,7 +4,7 @@ use Test;
 # native code keeps its frame in the backtrace and can be resumed after, as in
 # the interpreter (#23921). MUTSU_JIT_THRESHOLD=1 compiles at the first call.
 
-plan 5;
+plan 6;
 
 my %env = |%*ENV, MUTSU_JIT_THRESHOLD => '1';
 
@@ -38,3 +38,10 @@ is result-of(q[sub g($x) { my $i = 5 % $x; $i.Int; 1 }; g(0)]).lines.tail(2).joi
 is result-of(q[sub ff { fail "f" }; my $x = ff(); sub g { $x.sink }; g()]),
     "f\n  in sub ff at -e line 1\n  in block <unit> at -e line 1\n\nActually thrown at:\n  in sub g at -e line 1\n  in block <unit> at -e line 1",
     'a Failure shows both places';
+
+is result-of(q:to/E/), 'no truth no truth', 'an error of a Bool method in a condition';
+    class Boom { method Bool { die 'no truth' } }
+    sub g($x) { if $x { 1 } else { 2 } }
+    sub h($x) { $x || 3 }
+    print (try g(Boom.new)) // $!.message, ' ', (try h(Boom.new)) // $!.message;
+    E
