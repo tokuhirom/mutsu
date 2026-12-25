@@ -1026,24 +1026,28 @@ fn build_in(
                 check_status(&mut b, status);
             }
             OpCode::JumpIfFalse(t) | OpCode::JumpIfTrue(t) => {
-                // Conditional branch: the cond helper returns 1 when the jump
-                // must be taken (JumpIfFalse pops the tested value; JumpIfTrue
-                // peeks, mirroring their interpreter arms).
+                // Conditional branch: the cond helper answers whether the jump
+                // must be taken, or the error the tested value's `Bool` raised
+                // (JumpIfFalse pops the tested value; JumpIfTrue peeks,
+                // mirroring their interpreter arms).
                 let cond_fn = match op {
                     OpCode::JumpIfFalse(_) => helpers::jump_if_false_cond as *const () as usize,
                     _ => helpers::jump_if_true_cond as *const () as usize,
                 };
                 let t = *t as usize;
-                let cond = call_helper(&mut b, sigs.s1, cond_fn, &[interp])?;
+                let status = call_helper(&mut b, sigs.s1, cond_fn, &[interp])?;
                 let next = b.create_block();
-                if t <= i {
-                    let poll = b.create_block();
-                    b.ins().brif(cond, poll, &[], next, &[]);
+                let poll = (t <= i).then(|| b.create_block());
+                super::vm_jit_tier_b_flow::branch_on_cond_status(
+                    &mut b,
+                    status,
+                    poll.unwrap_or(block_at[&t]),
+                    next,
+                );
+                if let Some(poll) = poll {
                     b.switch_to_block(poll);
                     let _ = emit_safepoint(&mut b, safepoint_fn, i as u32);
                     b.ins().jump(block_at[&t], &[]);
-                } else {
-                    b.ins().brif(cond, block_at[&t], &[], next, &[]);
                 }
                 b.switch_to_block(next);
             }

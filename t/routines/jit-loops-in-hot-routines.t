@@ -3,7 +3,7 @@ use Test;
 # #23855: a routine that contains loops and `given` runs natively once hot;
 # each shape here is called often enough to be compiled.
 
-plan 33;
+plan 37;
 
 sub hot(&f, |c) { my $r; $r = f(|c) for ^60; $r }
 
@@ -105,3 +105,18 @@ is hot(&slips, [1, 2]), '421', 'a slip and a capture';
 
 sub on-value($f, $x) { my @f = $f; @f[0]($x) andthen .succ }
 is hot(&on-value, -> $v { $v * 2 }, 4), 9, 'a call on a value and andthen';
+
+# A condition whose own `Bool` dies.
+class Boom { method Bool { die 'no truth' } }
+sub if-boom($c) { my $r = $c ?? 1 !! 2; "ran on $r" }
+sub or-boom($c) { my $r = $c || 2; "ran on" }
+sub unless-boom($c) { my $n = 0; unless $c { $n++ }; "ran on $n" }
+sub message(&f) { my $m = ''; for ^60 { $m = 'no error'; f(Boom.new); CATCH { default { $m = .message } } }; $m }
+is message(&if-boom), 'no truth', 'a dying Bool ends ?? !!';
+is message(&or-boom), 'no truth', 'and ||';
+is message(&unless-boom), 'no truth', 'and unless';
+
+# The same condition in a call of a named sub at its own site.
+sub typed-boom($c) { $c ?? 1 !! 2 }
+my $boom = Boom.new;
+is (do { my $r; $r = (try typed-boom($boom)) // $!.message for ^60; $r }), 'no truth', 'a dying Bool in a sub called by name';

@@ -15,3 +15,7 @@ method's scalars, around a C-style loop. Two things made that shape slow.
 A method call also no longer looks its own `my` variables up by name when it
 starts, and a loop entry no longer rescans the loop body once a class declares
 `DESTROY`.
+
+A condition whose own `Bool` method dies now ends the statement in hot code
+too. `$obj ?? 1 !! 2` in a sub called by name used to go on as if the `Bool`
+had answered True.

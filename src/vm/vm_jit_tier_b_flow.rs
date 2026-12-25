@@ -60,15 +60,13 @@ impl TierB {
         b.switch_to_block(slow);
         let callee = b.ins().iconst(self.ptr_ty, cond_fn as i64);
         let call = b.ins().call_indirect(self.s1, callee, &[self.interp]);
-        let cond = b.inst_results(call)[0];
-        if backedge {
-            let poll = b.create_block();
-            b.ins().brif(cond, poll, &[], fall, &[]);
+        let status = b.inst_results(call)[0];
+        let poll = backedge.then(|| b.create_block());
+        branch_on_cond_status(b, status, poll.unwrap_or(target), fall);
+        if let Some(poll) = poll {
             b.switch_to_block(poll);
             self.call_safepoint(b, safepoint_fn, site);
             b.ins().jump(target, &[]);
-        } else {
-            b.ins().brif(cond, target, &[], fall, &[]);
         }
 
         b.switch_to_block(fall);
@@ -112,17 +110,38 @@ impl TierB {
         b.switch_to_block(slow);
         let callee = b.ins().iconst(self.ptr_ty, cond_fn as i64);
         let call = b.ins().call_indirect(self.s1, callee, &[self.interp]);
-        let cond = b.inst_results(call)[0];
-        if backedge {
-            let poll = b.create_block();
-            b.ins().brif(cond, poll, &[], fall, &[]);
+        let status = b.inst_results(call)[0];
+        let poll = backedge.then(|| b.create_block());
+        branch_on_cond_status(b, status, poll.unwrap_or(target), fall);
+        if let Some(poll) = poll {
             b.switch_to_block(poll);
             self.call_safepoint(b, safepoint_fn, site);
             b.ins().jump(target, &[]);
-        } else {
-            b.ins().brif(cond, target, &[], fall, &[]);
         }
 
         b.switch_to_block(fall);
     }
+}
+
+/// Branch on the answer of a condition shim: to `taken` on
+/// [`JIT_STATUS_TAKEN`](super::vm_jit::JIT_STATUS_TAKEN), to `fall` on
+/// `JIT_STATUS_OK`; any other answer is the status of an error the tested
+/// value's `Bool` raised, which the generated function returns.
+// Cost: O(1).
+pub(super) fn branch_on_cond_status(
+    b: &mut FunctionBuilder,
+    status: cranelift_codegen::ir::Value,
+    taken: cranelift_codegen::ir::Block,
+    fall: cranelift_codegen::ir::Block,
+) {
+    let is_taken = b
+        .ins()
+        .icmp_imm_u(IntCC::Equal, status, super::vm_jit::JIT_STATUS_TAKEN as i64);
+    let not_taken = b.create_block();
+    let raised = b.create_block();
+    b.ins().brif(is_taken, taken, &[], not_taken, &[]);
+    b.switch_to_block(not_taken);
+    b.ins().brif(status, raised, &[], fall, &[]);
+    b.switch_to_block(raised);
+    b.ins().return_(&[status]);
 }

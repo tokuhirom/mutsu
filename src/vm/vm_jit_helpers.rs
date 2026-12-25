@@ -516,19 +516,32 @@ pub(super) unsafe extern "C" fn step(
     })
 }
 
-/// `OpCode::JumpIfFalse` condition (`Interpreter::jump_if_false_taken`):
-/// pops the tested value; returns 1 when the jump must be taken, 0 to fall
-/// through.
+/// `OpCode::JumpIfFalse` condition (`Interpreter::try_jump_if_false_taken`):
+/// pops the tested value; returns [`JIT_STATUS_TAKEN`] when the jump must be
+/// taken, [`JIT_STATUS_OK`] to fall through, or an error status: a user `Bool`
+/// can throw.
 pub(super) unsafe extern "C" fn jump_if_false_cond(interp: *mut Interpreter) -> u32 {
+    // SAFETY: the JIT passes the live interpreter it runs on, and nothing else
+    // holds a reference to it for the duration of the call.
     let interp = unsafe { &mut *interp };
-    interp.jump_if_false_taken() as u32
+    panic_boundary(|| match interp.try_jump_if_false_taken() {
+        Ok(true) => JIT_STATUS_TAKEN,
+        Ok(false) => JIT_STATUS_OK,
+        Err(e) => park_err(interp, e),
+    })
 }
 
-/// `OpCode::JumpIfTrue` condition (`Interpreter::jump_if_true_taken`): PEEKS
-/// the tested value; returns 1 when the jump must be taken, 0 to fall through.
+/// `OpCode::JumpIfTrue` condition (`Interpreter::try_jump_if_true_taken`):
+/// PEEKS the tested value; answers as [`jump_if_false_cond`].
 pub(super) unsafe extern "C" fn jump_if_true_cond(interp: *mut Interpreter) -> u32 {
+    // SAFETY: the JIT passes the live interpreter it runs on, and nothing else
+    // holds a reference to it for the duration of the call.
     let interp = unsafe { &mut *interp };
-    interp.jump_if_true_taken() as u32
+    panic_boundary(|| match interp.try_jump_if_true_taken() {
+        Ok(true) => JIT_STATUS_TAKEN,
+        Ok(false) => JIT_STATUS_OK,
+        Err(e) => park_err(interp, e),
+    })
 }
 
 /// `OpCode::JumpIfNotNil` condition (`Interpreter::jump_if_not_nil_taken`):
