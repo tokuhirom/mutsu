@@ -127,9 +127,7 @@ fn directive_tally(fmt: &str) -> (usize, usize, bool) {
         // Width
         if pos < len && bytes[pos] == b'*' {
             pos += 1;
-            if positional_arg.is_none() {
-                sequential_args += 1;
-            }
+            sequential_args += 1;
         } else {
             while pos < len && bytes[pos].is_ascii_digit() {
                 pos += 1;
@@ -140,9 +138,7 @@ fn directive_tally(fmt: &str) -> (usize, usize, bool) {
             pos += 1;
             if pos < len && bytes[pos] == b'*' {
                 pos += 1;
-                if positional_arg.is_none() {
-                    sequential_args += 1;
-                }
+                sequential_args += 1;
             } else {
                 while pos < len && bytes[pos].is_ascii_digit() {
                     pos += 1;
@@ -172,7 +168,6 @@ pub(crate) fn validate_sprintf_directives(fmt: &str, arg_count: usize) -> Result
     let len = bytes.len();
     let mut pos = 0usize;
     let mut sequential_args = 0usize;
-    let mut max_positional = 0usize;
     let mut uses_positional = false;
     while pos < len {
         if bytes[pos] != b'%' {
@@ -185,15 +180,14 @@ pub(crate) fn validate_sprintf_directives(fmt: &str, arg_count: usize) -> Result
             continue;
         }
         // Check for positional argument specifier: N$ (digits followed by '$')
-        let mut positional_arg = None;
+        let mut positional_arg = false;
         {
             let start = pos;
             while pos < len && bytes[pos].is_ascii_digit() {
                 pos += 1;
             }
             if pos > start && pos < len && bytes[pos] == b'$' {
-                let n: usize = fmt[start..pos].parse().unwrap_or(0);
-                positional_arg = Some(n);
+                positional_arg = true;
                 uses_positional = true;
                 pos += 1; // skip '$'
             } else {
@@ -216,9 +210,7 @@ pub(crate) fn validate_sprintf_directives(fmt: &str, arg_count: usize) -> Result
         // Skip width
         if pos < len && bytes[pos] == b'*' {
             pos += 1;
-            if positional_arg.is_none() {
-                sequential_args += 1;
-            }
+            sequential_args += 1;
         } else {
             while pos < len && bytes[pos].is_ascii_digit() {
                 pos += 1;
@@ -229,9 +221,7 @@ pub(crate) fn validate_sprintf_directives(fmt: &str, arg_count: usize) -> Result
             pos += 1;
             if pos < len && bytes[pos] == b'*' {
                 pos += 1;
-                if positional_arg.is_none() {
-                    sequential_args += 1;
-                }
+                sequential_args += 1;
             } else {
                 while pos < len && bytes[pos].is_ascii_digit() {
                     pos += 1;
@@ -301,21 +291,19 @@ pub(crate) fn validate_sprintf_directives(fmt: &str, arg_count: usize) -> Result
             )));
             return Err(err);
         }
-        if let Some(p) = positional_arg {
-            if p > max_positional {
-                max_positional = p;
-            }
-        } else {
+        if !positional_arg {
             sequential_args += 1;
         }
     }
-    // When positional args are used, expected_args is the max position referenced
-    let expected_args = if uses_positional {
-        max_positional
+    let expected_args = sequential_args;
+    // An explicit index can name any argument, so a format with one may leave
+    // arguments out, or read one that is not there (it formats as undefined).
+    let fits = if uses_positional {
+        arg_count >= expected_args
     } else {
-        sequential_args
+        arg_count == expected_args
     };
-    if expected_args != arg_count {
+    if !fits {
         let message = directives_count_message(fmt, expected_args, arg_count);
         let mut attrs = std::collections::HashMap::new();
         attrs.insert("args-have".to_string(), Value::int(arg_count as i64));
@@ -357,7 +345,7 @@ pub(crate) fn validate_sprintf_arg_types(fmt: &str, args: &[Value]) -> Result<()
             }
             if pos > start && pos < len && bytes[pos] == b'$' {
                 let n: usize = fmt[start..pos].parse().unwrap_or(1);
-                positional_arg = Some(n - 1);
+                positional_arg = Some(n.wrapping_sub(1));
                 pos += 1;
             } else {
                 pos = start;
@@ -375,9 +363,7 @@ pub(crate) fn validate_sprintf_arg_types(fmt: &str, args: &[Value]) -> Result<()
         // Skip width
         if pos < len && bytes[pos] == b'*' {
             pos += 1;
-            if positional_arg.is_none() {
-                arg_index += 1;
-            }
+            arg_index += 1;
         } else {
             while pos < len && bytes[pos].is_ascii_digit() {
                 pos += 1;
@@ -390,9 +376,7 @@ pub(crate) fn validate_sprintf_arg_types(fmt: &str, args: &[Value]) -> Result<()
             if pos < len && bytes[pos] == b'*' {
                 pos += 1;
                 negative_precision = super::sprintf::star_count(args.get(arg_index)) < 0;
-                if positional_arg.is_none() {
-                    arg_index += 1;
-                }
+                arg_index += 1;
             } else {
                 while pos < len && bytes[pos].is_ascii_digit() {
                     pos += 1;
@@ -533,7 +517,7 @@ pub(crate) fn sprintf_arg_specs(fmt: &str) -> Vec<(usize, char)> {
             }
             if pos > start && pos < len && bytes[pos] == b'$' {
                 let n: usize = fmt[start..pos].parse().unwrap_or(1);
-                positional_arg = Some(n - 1);
+                positional_arg = Some(n.wrapping_sub(1));
                 pos += 1;
             } else {
                 pos = start;
@@ -551,10 +535,8 @@ pub(crate) fn sprintf_arg_specs(fmt: &str) -> Vec<(usize, char)> {
         // Skip width (a `*` consumes an arg)
         if pos < len && bytes[pos] == b'*' {
             pos += 1;
-            if positional_arg.is_none() {
-                out.push((arg_index, '*'));
-                arg_index += 1;
-            }
+            out.push((arg_index, '*'));
+            arg_index += 1;
         } else {
             while pos < len && bytes[pos].is_ascii_digit() {
                 pos += 1;
@@ -565,10 +547,8 @@ pub(crate) fn sprintf_arg_specs(fmt: &str) -> Vec<(usize, char)> {
             pos += 1;
             if pos < len && bytes[pos] == b'*' {
                 pos += 1;
-                if positional_arg.is_none() {
-                    out.push((arg_index, '*'));
-                    arg_index += 1;
-                }
+                out.push((arg_index, '*'));
+                arg_index += 1;
             } else {
                 while pos < len && bytes[pos].is_ascii_digit() {
                     pos += 1;

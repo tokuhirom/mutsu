@@ -963,6 +963,9 @@ impl Interpreter {
                 && !self.grammar_has_user_method(class_name.as_str(), method)
             {
                 let cls = class_name.resolve();
+                if self.is_cathandle_open(&cls, method) {
+                    return Ok(target);
+                }
                 if crate::runtime::native_methods::native_method_blocks_on_other_thread(&cls, method) {
                     let snapshot = attributes.to_map();
                     return self.call_native_instance_method(&cls, &snapshot, method, args);
@@ -1673,70 +1676,56 @@ impl Interpreter {
                 // *` — registered as `"&inner"`, mirroring
                 // `forward_resolved_delegation`'s explicit-list handling).
                 let wildcard_attrs = self.types.collect_wildcard_handles(class_name.as_str());
-                if let ValueView::Instance { attributes, .. } = target.view() {
-                    for attr_var in &wildcard_attrs {
-                        // Check for regex delegation pattern: "attr_var:regex:pattern"
-                        if let Some(regex_idx) = attr_var.find(":regex:") {
-                            let real_attr = &attr_var[..regex_idx];
-                            let pattern = &attr_var[regex_idx + ":regex:".len()..];
-                            // Check if method name matches the Raku regex pattern first
-                            // (cheap, no re-entrant call) before resolving the
-                            // delegate.
-                            // `parse_regex` caches the compiled pattern, so this
-                            // compiles once per distinct pattern.
-                            let matches = self.regex_find_first(pattern, method).is_some();
-                            if !matches {
-                                continue;
-                            }
-                            let delegate = if let Some(source_method) = real_attr.strip_prefix('&')
-                            {
-                                self.call_method_with_values(
-                                    target.clone(),
-                                    source_method,
-                                    Vec::new(),
-                                )
-                                .ok()
-                            } else {
-                                let attr_key =
-                                    real_attr.trim_start_matches('!').trim_start_matches('.');
-                                // Clone the delegate out *in its own statement* so
-                                // the attribute read guard is released before the
-                                // (re-entrant) method call below — a let-chain
-                                // condition keeps its temporaries (the guard) alive
-                                // for the whole `if` body, which would deadlock
-                                // when the callee writes back to this same
-                                // instance's cell.
-                                attributes.as_map().get(attr_key).cloned()
-                            };
-                            if let Some(delegate) = delegate {
-                                match self.call_method_with_values(delegate, method, args.clone()) {
-                                    Ok(val) => return Ok(val),
-                                    // A failure raised BY the delegate's method
-                                    // propagates; only "the delegate has no such
-                                    // method" moves on to the next delegate.
-                                    Err(e) if e.is_method_not_found_for(method) => continue,
-                                    Err(e) => return Err(e),
-                                }
-                            }
+                for entry in &wildcard_attrs {
+                    // `source`: where the delegate is; `forwards`: whether the
+                    // entry forwards this name (cheap, no re-entrant call).
+                    let (source, forwards) = if let Some((source, pattern)) =
+                        entry.split_once(":regex:")
+                    {
+                        // `parse_regex` caches the compiled pattern, so this
+                        // compiles once per distinct pattern.
+                        (source, self.regex_find_first(pattern, method).is_some())
+                    } else if let Some((source, type_name)) = entry.split_once(":type:") {
+                        (source, self.type_can_method(type_name, method))
+                    } else {
+                        (entry.as_str(), true)
+                    };
+                    if !forwards {
+                        continue;
+                    }
+                    let delegate = if let Some(source_method) = source.strip_prefix('&') {
+                        if !matches!(target.view(), ValueView::Instance { .. }) {
                             continue;
                         }
-                        let delegate = if let Some(source_method) = attr_var.strip_prefix('&') {
-                            self.call_method_with_values(target.clone(), source_method, Vec::new())
-                                .ok()
-                        } else {
-                            let attr_key = attr_var.trim_start_matches('!').trim_start_matches('.');
-                            // Clone out before calling (release the read guard first).
-                            attributes.as_map().get(attr_key).cloned()
-                        };
-                        if let Some(delegate) = delegate {
-                            // Try calling the method on the delegate; if it succeeds, return
-                            match self.call_method_with_values(delegate, method, args.clone()) {
-                                Ok(val) => return Ok(val),
-                                // See the regex arm above: only a missing method
-                                // falls through; the delegate's own error propagates.
-                                Err(e) if e.is_method_not_found_for(method) => continue,
-                                Err(e) => return Err(e),
-                            }
+                        self.call_method_with_values(target.clone(), source_method, Vec::new())
+                            .ok()
+                    } else if let ValueView::Instance { attributes, .. } = target.view() {
+                        let attr_key = source.trim_start_matches('!').trim_start_matches('.');
+                        // Clone the delegate out *in its own statement* so
+                        // the attribute read guard is released before the
+                        // (re-entrant) method call below — a let-chain
+                        // condition keeps its temporaries (the guard) alive
+                        // for the whole `if` body, which would deadlock
+                        // when the callee writes back to this same
+                        // instance's cell.
+                        attributes.as_map().get(attr_key).cloned()
+                    } else if entry.len() > source.len() && entry[source.len()..].starts_with(":type:")
+                    {
+                        return Err(RuntimeError::new(format!(
+                            "Cannot look up attributes in a {class_name} type object. \
+                             Did you forget a '.new'?"
+                        )));
+                    } else {
+                        None
+                    };
+                    if let Some(delegate) = delegate {
+                        match self.call_method_with_values(delegate, method, args.clone()) {
+                            Ok(val) => return Ok(val),
+                            // A failure raised BY the delegate's method
+                            // propagates; only "the delegate has no such
+                            // method" moves on to the next delegate.
+                            Err(e) if e.is_method_not_found_for(method) => continue,
+                            Err(e) => return Err(e),
                         }
                     }
                 }

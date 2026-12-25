@@ -111,13 +111,6 @@ pub fn global_base_contains(name: &str) -> bool {
 /// registry misses. See `exec_register_sub_op`.
 pub const BLOCK_LEXICAL_SUB_PREFIX: &str = "__mutsu_block_lexical_sub::";
 
-/// Env-key prefix under which a class body's `my method` stores its `Sub`
-/// value. Unlike a block `sub` (whose registry entry stays authoritative while
-/// the block is live), the methods of the class are closures over the body and
-/// the lexical method shadows a same-named routine registered globally: `&STORE`
-/// in a sibling method is the class's own `my method STORE`.
-pub const CLASS_LEXICAL_METHOD_PREFIX: &str = "__mutsu_class_lexical_method::";
-
 pub use crate::env_key_names::{
     IMPLICIT_SELF_ASSIGN_NAME, LEX_SELF, is_declaring_scope_lexical, is_dynamic_var_env_key,
     is_dynamic_var_name, is_eval_context_lexical, is_magic_sigilless_key, is_plain_user_lexical,
@@ -2412,6 +2405,14 @@ impl Env {
         };
         env.refresh_file_sym();
         Some(env)
+    }
+
+    /// Count this env, filled by the caller with a closure's captures, as one
+    /// capture in the name-resolution statistics, as [`Self::layered_capture`]
+    /// counts the ones it builds.
+    // Cost: O(1).
+    pub fn record_as_capture(&self) {
+        stats::record_capture(self.inner.len(), 0);
     }
 
     /// Overlay-only iterator: yields exactly this frame's own writes (the

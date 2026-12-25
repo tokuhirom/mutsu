@@ -146,11 +146,12 @@ impl Interpreter {
     fn run_lane_unit_in_frames(&mut self, stmts: &[Stmt]) -> Option<Result<Value, RuntimeError>> {
         // An operator held in a lexical (`my &postfix:<!>`) needs the caller's
         // code variables seeded into the compile.
-        if self.running_code().is_some_and(|code| {
-            code.eval_scope_names
-                .iter()
-                .any(|name| name.starts_with('&') && name.contains(":<"))
-        }) {
+        if self
+            .eval_scope_names()
+            .iter()
+            .flatten()
+            .any(|name| name.starts_with('&') && name.contains(":<"))
+        {
             return None;
         }
         // A method's `EVAL` compiles under its declaring package, as in

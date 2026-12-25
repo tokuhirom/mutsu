@@ -278,65 +278,16 @@ pub(crate) fn sum(target: &Value, args: &[Value]) -> Option<Result<Value, Runtim
         ValueView::RangeExclBoth(a, b) => {
             Some(Ok(int_range_sum(a.checked_add(1), b.checked_sub(1), b)))
         }
-        ValueView::GenericRange {
-            start,
-            end,
-            excl_start,
-            excl_end,
-        } => {
-            // An unbounded range (`1..^Inf`, `^Inf`) sums to `Inf`, as `1..*`.
-            if crate::builtins::is_infinite_range(target)
-                && match start.view() {
-                    ValueView::Int(_) | ValueView::BigInt(_) | ValueView::Rat(..) => true,
-                    ValueView::Num(n) => n.is_finite(),
-                    _ => false,
-                }
-            {
-                return Some(Ok(Value::num(f64::INFINITY)));
-            }
-            let start_bi = value_as_bigint(start);
-            let end_bi = value_as_bigint(end);
-            if let (Some(a), Some(b)) = (start_bi, end_bi) {
-                let one = NumBigInt::from(1);
-                let two = NumBigInt::from(2);
-                let zero = NumBigInt::from(0);
-                let effective_start = if excl_start { &a + &one } else { a };
-                let effective_end = if excl_end { &b - &one } else { b };
-                if effective_start > effective_end {
-                    Some(Ok(Value::int(0)))
-                } else {
-                    let n = &effective_end - &effective_start + &one;
-                    let s_plus = &effective_start + &effective_end;
-                    let sum = if &s_plus % &two == zero {
-                        (&s_plus / &two) * &n
-                    } else {
-                        &s_plus * (&n / &two)
-                    };
-                    if let Ok(val) = i64::try_from(&sum) {
-                        Some(Ok(Value::int(val)))
-                    } else {
-                        Some(Ok(Value::bigint(sum)))
-                    }
-                }
-            } else {
-                // From a whole number (`1.0 .. 3`) the elements are summed as
-                // Ints, whatever type the range lists them in.
-                let from = runtime::to_float_value(start);
-                let whole = from.is_some_and(|f| f.is_finite() && f == f.floor())
-                    && !matches!(start.view(), ValueView::Str(_));
-                Some(
+        ValueView::GenericRange { .. } => {
+            let sum = crate::builtins::range_bounds_int::range_sum(target);
+            Some(sum.map_or_else(
+                || {
                     runtime::value_to_list(target)
                         .into_iter()
-                        .map(|v| {
-                            if whole {
-                                Value::int(runtime::to_int(&v))
-                            } else {
-                                v
-                            }
-                        })
-                        .try_fold(Value::int(0), crate::builtins::arith_add),
-                )
-            }
+                        .try_fold(Value::int(0), crate::builtins::arith_add)
+                },
+                Ok,
+            ))
         }
         _ => {
             let list_target = crate::runtime::utils::hashlike_receiver_as_pairs_list(target, "sum")
@@ -498,34 +449,5 @@ pub(crate) fn combinations_of(
                 Some(Ok(combinations_seq(items, k, k)))
             }
         }
-    }
-}
-
-/// If a value represents an integer, return it as BigInt.
-// Cost: O(b + t), b = integer digits and t = input string bytes parsed.
-fn value_as_bigint(v: &Value) -> Option<NumBigInt> {
-    match v.view() {
-        ValueView::Int(i) => Some(NumBigInt::from(i)),
-        ValueView::BigInt(n) => Some((**n).clone()),
-        ValueView::Num(f) => {
-            if f.is_finite() && f == f.trunc() && f.abs() < i64::MAX as f64 {
-                Some(NumBigInt::from(f as i64))
-            } else {
-                None
-            }
-        }
-        ValueView::Rat(n, d) => {
-            if d != 0 && n % d == 0 {
-                Some(NumBigInt::from(n / d))
-            } else {
-                None
-            }
-        }
-        ValueView::Str(s) => {
-            let trimmed = s.trim();
-            trimmed.parse::<i64>().ok().map(NumBigInt::from)
-        }
-        ValueView::Bool(b) => Some(NumBigInt::from(if b { 1 } else { 0 })),
-        _ => None,
     }
 }

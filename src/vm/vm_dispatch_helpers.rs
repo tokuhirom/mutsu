@@ -961,19 +961,26 @@ impl Interpreter {
                 })
                 && !crate::vm::vm_light_aggregate_params::light_slurpy_needs_bare_args(cf)
                 // The light path's arity errors word an optional tail
-                // differently; a call that supplies exactly the positionals
-                // the signature declares cannot raise one.
-                && Self::positional_light_argc(args)
-                    == cf.param_defs.iter().filter(|pd| !pd.named && !pd.is_invocant).count()
+                // differently; a call within the signature's arity cannot
+                // raise one.
+                && {
+                    let given = Self::positional_light_argc(args);
+                    let declared =
+                        cf.param_defs.iter().filter(|pd| !pd.named && !pd.is_invocant).count();
+                    given == declared
+                        || (given < declared
+                            && cf.light_required_positionals.is_some_and(|n| n <= given))
+                }
                 && data.assumed_positional.is_empty()
                 && data.assumed_named.is_empty()
                 && !args.iter().any(|a| a.is_string_pair_value())
-                && self.is_positional_light_call_eligible(
+                && self.is_positional_light_call_eligible_where(
                     cf,
                     data.name.as_str(),
                     Self::positional_light_argc(args),
                     args,
                     None,
+                    crate::vm::LightBindTrust::OnlyRoutine,
                 )
     }
 

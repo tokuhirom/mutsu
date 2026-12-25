@@ -127,6 +127,22 @@ pub(super) fn park_err(interp: &mut Interpreter, e: RuntimeError) -> u32 {
     JIT_STATUS_ERR
 }
 
+/// [`park_err`] for an error of the op at `op_idx`, located there with the
+/// frames that are live now, as `exec_one` leaves it.
+// Cost: as `finish_op_result`'s error path.
+#[cold]
+pub(super) fn park_op_err(
+    interp: &mut Interpreter,
+    code: &CompiledCode,
+    op_idx: u32,
+    e: RuntimeError,
+) -> u32 {
+    match interp.finish_op_result(code, op_idx as usize, Err(e)) {
+        Ok(()) => JIT_STATUS_OK,
+        Err(e) => park_err(interp, e),
+    }
+}
+
 /// `OpCode::GetLocal`
 pub(super) unsafe extern "C" fn get_local(
     interp: *mut Interpreter,
@@ -516,19 +532,39 @@ pub(super) unsafe extern "C" fn step(
     })
 }
 
-/// `OpCode::JumpIfFalse` condition (`Interpreter::jump_if_false_taken`):
-/// pops the tested value; returns 1 when the jump must be taken, 0 to fall
-/// through.
-pub(super) unsafe extern "C" fn jump_if_false_cond(interp: *mut Interpreter) -> u32 {
-    let interp = unsafe { &mut *interp };
-    interp.jump_if_false_taken() as u32
+/// The status of a branch condition: [`JIT_STATUS_TAKEN`] when the jump must be
+/// taken, [`JIT_STATUS_OK`] to fall through, or an error status when the test
+/// itself raised.
+#[inline]
+fn condition_status(interp: &mut Interpreter, taken: Result<bool, RuntimeError>) -> u32 {
+    match taken {
+        Ok(true) => JIT_STATUS_TAKEN,
+        Ok(false) => JIT_STATUS_OK,
+        Err(e) => park_err(interp, e),
+    }
 }
 
-/// `OpCode::JumpIfTrue` condition (`Interpreter::jump_if_true_taken`): PEEKS
-/// the tested value; returns 1 when the jump must be taken, 0 to fall through.
-pub(super) unsafe extern "C" fn jump_if_true_cond(interp: *mut Interpreter) -> u32 {
+/// `OpCode::JumpIfFalse` condition (`Interpreter::try_jump_if_false_taken`):
+/// pops the tested value. An error status is its own `Bool`'s exception.
+pub(super) unsafe extern "C" fn jump_if_false_cond(interp: *mut Interpreter) -> u32 {
+    // SAFETY: the JIT passes the live interpreter it runs on, and nothing else
+    // holds a reference to it for the duration of the call.
     let interp = unsafe { &mut *interp };
-    interp.jump_if_true_taken() as u32
+    panic_boundary(|| {
+        let taken = interp.try_jump_if_false_taken();
+        condition_status(interp, taken)
+    })
+}
+
+/// `OpCode::JumpIfTrue` condition (`Interpreter::try_jump_if_true_taken`): PEEKS
+/// the tested value. An error status as for [`jump_if_false_cond`].
+pub(super) unsafe extern "C" fn jump_if_true_cond(interp: *mut Interpreter) -> u32 {
+    // SAFETY: as for `jump_if_false_cond`.
+    let interp = unsafe { &mut *interp };
+    panic_boundary(|| {
+        let taken = interp.try_jump_if_true_taken();
+        condition_status(interp, taken)
+    })
 }
 
 /// `OpCode::JumpIfNotNil` condition (`Interpreter::jump_if_not_nil_taken`):
@@ -539,10 +575,9 @@ pub(super) unsafe extern "C" fn jump_if_not_nil_cond(interp: *mut Interpreter) -
     // SAFETY: the JIT passes the live interpreter it runs on, and nothing else
     // holds a reference to it for the duration of the call.
     let interp = unsafe { &mut *interp };
-    panic_boundary(|| match interp.jump_if_not_nil_taken() {
-        Ok(true) => JIT_STATUS_TAKEN,
-        Ok(false) => JIT_STATUS_OK,
-        Err(e) => park_err(interp, e),
+    panic_boundary(|| {
+        let taken = interp.jump_if_not_nil_taken();
+        condition_status(interp, taken)
     })
 }
 
@@ -616,6 +651,28 @@ pub(super) fn call_site_status(
     }
 }
 
+/// [`call_site_status`] for the call op at `op_idx` itself: an error goes
+/// through what `exec_one` does with a failed op, so it carries the frames of
+/// the call and a handler can resume after it (#23921).
+// Cost: O(1) on success; else as `exec_one_failed`.
+#[inline]
+fn call_op_status(
+    interp: &mut Interpreter,
+    code: &CompiledCode,
+    op_idx: u32,
+    r: Result<(), RuntimeError>,
+) -> u32 {
+    let r = match r {
+        Ok(()) => Ok(()),
+        r => {
+            interp.current_code = code as *const CompiledCode as usize;
+            let mut ip = op_idx as usize;
+            interp.exec_one_failed(code, ip, &mut ip, r)
+        }
+    };
+    call_site_status(interp, code, r)
+}
+
 /// `OpCode::CallMethod` (`Interpreter::exec_call_method_site`). `op_idx`
 /// addresses the opcode in `code.ops` so the payload is read in place.
 pub(super) unsafe extern "C" fn call_method(
@@ -630,7 +687,7 @@ pub(super) unsafe extern "C" fn call_method(
         if r.is_ok() {
             interp.hllize_method_return();
         }
-        call_site_status(interp, code, r)
+        call_op_status(interp, code, op_idx, r)
     })
 }
 
@@ -646,7 +703,7 @@ pub(super) unsafe extern "C" fn call_method_mut(
         if r.is_ok() {
             interp.hllize_method_return();
         }
-        call_site_status(interp, code, r)
+        call_op_status(interp, code, op_idx, r)
     })
 }
 
@@ -738,6 +795,6 @@ pub(super) unsafe extern "C" fn call_func(
     let (interp, code, fns) = unsafe { (&mut *interp, &*code, &*fns) };
     panic_boundary(|| {
         let r = interp.exec_call_func_site(code, op_idx as usize, fns);
-        call_site_status(interp, code, r)
+        call_op_status(interp, code, op_idx, r)
     })
 }

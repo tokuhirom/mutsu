@@ -1,6 +1,6 @@
-//! Range-arithmetic helpers: offset, scale, divide, and mixin-range wrappers.
+//! Range-arithmetic helpers: the ends of a Range, and `Range op Real`.
 
-use crate::value::{RuntimeError, Value, ValueView, make_rat};
+use crate::value::{Value, ValueView};
 
 /// Extract `(start, end, excl_start, excl_end)` from any Range variant
 /// (the int-endpoint variants or a `GenericRange`). Returns `None` for
@@ -26,46 +26,81 @@ pub(crate) fn range_bounds(range_val: &Value) -> Option<(Value, Value, bool, boo
     })
 }
 
-/// Offset both bounds of a Range by `delta` using `op` (add or subtract),
-/// preserving exclusivity. Returns `Some(range)` when `range_val` is a Range and
-/// `delta` is a real number (Int/Num/Rat/FatRat/BigInt). Collapses to a
-/// canonical integer range when both endpoints remain `Int` (so `(2..4) + 1`
-/// is `eqv` to the literal `3..5`); falls back to `GenericRange` otherwise.
-pub(crate) fn range_offset(
-    range_val: &Value,
-    delta: &Value,
-    op: impl Fn(Value, Value) -> Value,
-) -> Option<Value> {
-    if !matches!(
-        delta.view(),
+/// The number a `Range` operator takes beside its Range: a real number, an
+/// allomorph by its number. `None` for anything else, with which the Range
+/// numifies instead.
+// Cost: O(1).
+fn real_operand(value: &Value) -> Option<Value> {
+    match value.view() {
         ValueView::Int(_)
-            | ValueView::Num(_)
-            | ValueView::Rat(_, _)
-            | ValueView::FatRat(_, _)
-            | ValueView::BigInt(_)
-    ) {
+        | ValueView::BigInt(_)
+        | ValueView::Num(_)
+        | ValueView::Rat(..)
+        | ValueView::FatRat(..)
+        | ValueView::BigRat(..)
+        | ValueView::Bool(_) => Some(value.clone()),
+        ValueView::Scalar(inner) => real_operand(inner),
+        ValueView::Mixin(inner, _) => real_operand(inner),
+        _ => None,
+    }
+}
+
+/// `Range op Real` (and `Real op Range`): the Range with `op` applied to both
+/// ends, which keeps the excluded ends and the roles mixed into the Range.
+/// `None` when `range` is no Range or `real` no real number.
+// Cost: O(1) plus two applications of `op`.
+pub(crate) fn range_arith(
+    range: &Value,
+    real: &Value,
+    op: &impl Fn(Value, Value) -> Value,
+) -> Option<Value> {
+    match range.view() {
+        ValueView::Scalar(inner) => return range_arith(inner, real, op),
+        ValueView::Mixin(inner, mixins) if inner.descalarize().is_range() => {
+            let result = range_arith(inner, real, op)?;
+            return Some(Value::mixin_with_state(result, (**mixins).clone()));
+        }
+        _ => {}
+    }
+    if !range.is_range() {
         return None;
     }
-    let (start, end, excl_start, excl_end) = range_bounds(range_val)?;
+    let real = real_operand(real)?;
+    let (start, end, excl_start, excl_end) =
+        crate::builtins::range_bounds_int::arith_bounds(range)?;
     Some(canonical_int_range(
-        op(start, delta.clone()),
-        op(end, delta.clone()),
+        op(start, real.clone()),
+        op(end, real),
         excl_start,
         excl_end,
     ))
 }
 
-/// `Range * Real`: both endpoints multiplied as `*` multiplies them, so a Rat
-/// endpoint stays a Rat and a numeric string becomes its number.
-// Cost: O(1) (O(b) for big endpoints, b = size in bits).
-pub(crate) fn range_scale(range_val: &Value, factor: &Value) -> Option<Value> {
-    range_offset(range_val, factor, crate::builtins::arith_mul)
+/// `range` as an instance of the subclass of Range that `like` is one of, with
+/// the attributes of `like`; `range` itself when `like` carries no range.
+// Cost: O(a), a = attributes of `like`.
+pub(crate) fn in_class_of(like: &Value, range: Value) -> Value {
+    let ValueView::Instance {
+        class_name,
+        attributes,
+        ..
+    } = like.view()
+    else {
+        return range;
+    };
+    let payload = crate::symbol::wk::range_payload();
+    let mut attributes = attributes.as_map().clone();
+    if !range.is_range() || !attributes.contains_key(payload) {
+        return range;
+    }
+    attributes.insert(payload, range);
+    Value::make_instance(class_name, attributes)
 }
 
 /// Build a Range value, collapsing to the canonical integer-range variant
 /// (`Range`/`RangeExcl`/`RangeExclStart`/`RangeExclBoth`) when both endpoints
 /// are `Int`, so the result is `eqv` to a literal range (e.g. `(2..^5) * 5`
-/// must equal `10..^25`). Falls back to `GenericRange` for non-Int endpoints.
+/// must equal `10..^25`); so is `Int..Inf`. Falls back to `GenericRange` for non-Int endpoints.
 pub(crate) fn canonical_int_range(
     start: Value,
     end: Value,
@@ -74,6 +109,11 @@ pub(crate) fn canonical_int_range(
 ) -> Value {
     if let (Some(a), Some(b)) = (start.as_int(), end.as_int()) {
         return int_range(a, b, excl_start, excl_end);
+    }
+    if let (ValueView::Int(a), ValueView::Num(f64::INFINITY), false, false) =
+        (start.view(), end.view(), excl_start, excl_end)
+    {
+        return Value::range(a, i64::MAX);
     }
     Value::generic_range(start, end, excl_start, excl_end)
 }
@@ -98,133 +138,5 @@ pub(crate) fn int_range(a: i64, b: i64, excl_start: bool, excl_end: bool) -> Val
         (false, true) => Value::range_excl(a, b),
         (true, false) => Value::range_excl_start(a, b),
         (true, true) => Value::range_excl_both(a, b),
-    }
-}
-
-/// Divide a Range by a numeric factor. Returns Some(range) if the left is a Range.
-pub(crate) fn range_divide(range_val: &Value, divisor: &Value) -> Option<Value> {
-    // Numeric allomorphs such as `<4>` are represented as a numeric value
-    // mixed with a string facet. Range arithmetic uses the numeric facet for
-    // the divisor, just like the ordinary arithmetic operators do.
-    let divisor = match divisor.view() {
-        ValueView::Mixin(inner, _) => inner.as_ref(),
-        _ => divisor,
-    };
-    // Get divisor as rational (num, den) for exact division
-    let (div_n, div_d): (i64, i64) = match divisor.view() {
-        ValueView::Int(i) if i != 0 => (i, 1),
-        ValueView::Rat(n, d) if d != 0 && n != 0 => (n, d),
-        ValueView::Num(f) if f != 0.0 => return range_divide_float(range_val, f),
-        _ => return None,
-    };
-    let (start, end, excl_start, excl_end) = match range_val.view() {
-        ValueView::Range(a, b) => (Value::int(a), Value::int(b), false, false),
-        ValueView::RangeExcl(a, b) => (Value::int(a), Value::int(b), false, true),
-        ValueView::RangeExclStart(a, b) => (Value::int(a), Value::int(b), true, false),
-        ValueView::RangeExclBoth(a, b) => (Value::int(a), Value::int(b), true, true),
-        ValueView::GenericRange {
-            start,
-            end,
-            excl_start,
-            excl_end,
-        } => (
-            start.as_ref().clone(),
-            end.as_ref().clone(),
-            excl_start,
-            excl_end,
-        ),
-        _ => return None,
-    };
-    // Dividing by (div_n/div_d) = multiplying by (div_d/div_n)
-    // Use make_rat for proper normalization, but preserve Rat type (don't collapse to Int)
-    let div_val = |v: Value| -> Value {
-        let num = match v.view() {
-            ValueView::Int(i) => i,
-            ValueView::Rat(n, d) => {
-                // (n/d) / (div_n/div_d) = (n*div_d) / (d*div_n)
-                let result = make_rat(n * div_d, d * div_n);
-                // Ensure result stays Rat even if whole number
-                if let Some(i) = result.as_int() {
-                    return Value::rat_raw(i, 1);
-                }
-                return result;
-            }
-            _ => return Value::num(v.to_f64() * div_d as f64 / div_n as f64),
-        };
-        let result = make_rat(num * div_d, div_n);
-        // Ensure result stays Rat even if whole number
-        if let Some(i) = result.as_int() {
-            return Value::rat_raw(i, 1);
-        }
-        result
-    };
-    let new_start = div_val(start);
-    let new_end = div_val(end);
-    Some(Value::generic_range(
-        new_start, new_end, excl_start, excl_end,
-    ))
-}
-
-/// Divide a Range by a float factor.
-pub(crate) fn range_divide_float(range_val: &Value, n: f64) -> Option<Value> {
-    let (start, end, excl_start, excl_end) = match range_val.view() {
-        ValueView::Range(a, b) => (Value::int(a), Value::int(b), false, false),
-        ValueView::RangeExcl(a, b) => (Value::int(a), Value::int(b), false, true),
-        ValueView::RangeExclStart(a, b) => (Value::int(a), Value::int(b), true, false),
-        ValueView::RangeExclBoth(a, b) => (Value::int(a), Value::int(b), true, true),
-        ValueView::GenericRange {
-            start,
-            end,
-            excl_start,
-            excl_end,
-        } => (
-            start.as_ref().clone(),
-            end.as_ref().clone(),
-            excl_start,
-            excl_end,
-        ),
-        _ => return None,
-    };
-    let div_val = |v: Value| -> Value { Value::num(v.to_f64() / n) };
-    let new_start = div_val(start);
-    let new_end = div_val(end);
-    Some(Value::generic_range(
-        new_start, new_end, excl_start, excl_end,
-    ))
-}
-
-// ── Mixin-Range arithmetic helper ────────────────────────────────────
-/// If the left operand is a Mixin wrapping a Range (e.g. `(2..^5) but Meows`),
-/// perform the arithmetic on the inner Range and re-wrap the result with the
-/// same Mixin. Returns `None` if neither operand is a Mixin-wrapped Range.
-pub(crate) fn mixin_range_arith<F>(
-    left: Value,
-    right: Value,
-    op: F,
-) -> Option<Result<Value, RuntimeError>>
-where
-    F: Fn(Value, Value) -> Result<Value, RuntimeError>,
-{
-    match left.view() {
-        ValueView::Mixin(inner, mixins) if inner.is_range() => {
-            let inner_val = (**inner).clone();
-            let mix_clone = (**mixins).clone();
-            Some(op(inner_val, right).map(|r| Value::mixin_with_state(r, mix_clone)))
-        }
-        _ => None,
-    }
-}
-
-/// Same as `mixin_range_arith` but for non-Result arithmetic functions.
-pub(crate) fn mixin_range_arith_val<F>(left: Value, right: Value, op: F) -> Option<Value>
-where
-    F: Fn(Value, Value) -> Value,
-{
-    match left.view() {
-        ValueView::Mixin(inner, mixins) if inner.is_range() => {
-            let result = op((**inner).clone(), right);
-            Some(Value::mixin_with_state(result, (**mixins).clone()))
-        }
-        _ => None,
     }
 }

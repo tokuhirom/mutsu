@@ -1071,7 +1071,11 @@ impl Interpreter {
         // found what the matching write had stored.
         if is_positional {
             if let ValueView::Scalar(inner) = index.view()
-                && (inner.is_range() || matches!(inner.view(), ValueView::Array(..)))
+                && inner.is_range()
+            {
+                index = Self::itemized_range_index(inner)?;
+            } else if let ValueView::Scalar(inner) = index.view()
+                && matches!(inner.view(), ValueView::Array(..))
             {
                 let n = crate::runtime::utils::value_to_list(inner).len() as i64;
                 index = Value::int(n);

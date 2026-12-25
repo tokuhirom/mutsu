@@ -841,8 +841,15 @@ impl Interpreter {
         let mut captures: std::collections::HashMap<usize, Vec<Env>> =
             std::collections::HashMap::new();
         for (method_code, signature_reads) in method_codes {
+            // A variable the body only writes (`method inc { ++$x }`) is
+            // captured like one it reads.
             let mut capture_syms = method_code.free_var_syms.clone();
-            for sym in signature_reads {
+            for sym in method_code
+                .free_var_writes
+                .iter()
+                .copied()
+                .chain(signature_reads)
+            {
                 if !capture_syms.contains(&sym) {
                     capture_syms.push(sym);
                 }
@@ -936,8 +943,11 @@ impl Interpreter {
             // Callable container, and a method that assigns it (`&k = ...`)
             // must share one cell with the declaring frame, or either side's
             // later store leaves the other reading a stale copy (#11046).
-            for (_, slot) in &capture_slots {
+            for (sym, slot) in &capture_slots {
                 self.box_decl_local_cell_any_sigil(code, *slot);
+                if code.is_routine || code.lexically_in_routine {
+                    self.share_package_lexical(owner, *sym, *slot);
+                }
             }
             let mut env = Env::new();
             // Declaration-time parameter expressions are evaluated from their
@@ -1599,7 +1609,7 @@ impl Interpreter {
         }
     }
 
-    fn inject_mainline_lexical_captures(&self, cc: &CompiledCode, env: &mut Env) {
+    pub(super) fn inject_mainline_lexical_captures(&self, cc: &CompiledCode, env: &mut Env) {
         self.inject_lexsub_alias_captures(cc, env);
         let Some(bucket) = self.active_unit_lexical_bucket() else {
             return;
@@ -1729,12 +1739,13 @@ impl Interpreter {
                 // method's captured env ahead of that slot copy. Otherwise an
                 // inner closure would snapshot the slot as non-cell and later
                 // resolve the same name through its caller chain.
-                let capture_view = self.env().capture_view();
-                let inherited_cell = code
+                let capture_view = code
                     .free_var_syms
                     .contains(sym)
-                    .then(|| capture_view.get(sym))
-                    .flatten()
+                    .then(|| self.env().capture_view());
+                let inherited_cell = capture_view
+                    .as_ref()
+                    .and_then(|view| view.get(sym))
                     .filter(|value| value.is_container_ref());
                 // Resolve the creating frame's current binding: an inherited
                 // captured cell, then own local slot, then the enclosing env.
