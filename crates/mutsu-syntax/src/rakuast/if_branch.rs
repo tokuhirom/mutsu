@@ -121,7 +121,15 @@ fn expand_if_pointy(
     param_defs: Vec<ParamDef>,
     then_branch: Vec<Stmt>,
 ) -> (Option<String>, Vec<Stmt>) {
-    if param_defs.len() == 1 && is_simple_if_binding(&param_defs[0]) {
+    // A term the branch assigns is the condition's own container, which the
+    // signature binder below hands over.
+    let assigned_term = |p: &ParamDef| {
+        p.sigilless && crate::ast::scalar_writes::writes_scalar(&then_branch, &p.name)
+    };
+    if param_defs.len() == 1
+        && is_simple_if_binding(&param_defs[0])
+        && !assigned_term(&param_defs[0])
+    {
         // A sigilless pointy (`if EXPR -> \r { }`) is marked with a leading
         // `\` so the compiler binds the value itself (no scalar itemization)
         // and resolves the name as a bare word — see
