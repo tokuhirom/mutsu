@@ -418,6 +418,9 @@ fn in_range(target: &Value, value: &Value, what: &str) -> Option<Result<Value, R
 // Cost: O(1) for numeric ends; O(n) for a string range, n = chars of the
 // endpoints and the value.
 fn range_contains_value(range: &Value, val: &Value) -> bool {
+    if let Some(inside) = crate::builtins::arith::range::exact_in_range(range, val) {
+        return inside;
+    }
     let Some((start, end, excl_start, excl_end)) =
         crate::builtins::arith::range::range_bounds(range)
     else {

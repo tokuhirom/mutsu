@@ -476,6 +476,22 @@ impl Interpreter {
         Ok(Value::array(result))
     }
 
+    /// `circumfix:<[ ]>(LIST)`, the routine behind `[LIST]`: a lone argument
+    /// gives its elements unless it is in a `$` container.
+    // Cost: O(n), n = elements.
+    pub(super) fn builtin_array_circumfix(args: &[Value]) -> Value {
+        let elements = match args {
+            [list] if !matches!(list.view(), ValueView::Scalar(_))
+                && !matches!(list.view(), ValueView::Array(_, kind) if kind.is_itemized())
+                && !list.hash_is_itemized() =>
+            {
+                Self::value_to_list(list)
+            }
+            _ => args.to_vec(),
+        };
+        Value::real_array(elements)
+    }
+
     /// The words of a word quote (`«a $x»`): an interpolated one gives as many
     /// as its value splits into.
     // Cost: O(n), n = words.

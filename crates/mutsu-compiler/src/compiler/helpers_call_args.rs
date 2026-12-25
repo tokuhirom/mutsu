@@ -1583,6 +1583,7 @@ impl Compiler {
                 modifier: None,
                 quoted: false, ..
             } if args.len() == 1
+                && !matches!(args[0], Expr::Unary { op: crate::token_kind::TokenKind::Pipe, .. })
                 && matches!(**target, Expr::ArrayVar(_))
                 && name.with_str(|n| n == "AT-POS")
         )

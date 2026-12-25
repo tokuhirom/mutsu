@@ -138,6 +138,31 @@ pub fn resolve_op_precedence(ref_op: &str) -> Option<i32> {
     resolve_infix_symbol_precedence(op)
 }
 
+/// The level of an operator declared `is RELATION(...)` of one at `level`:
+/// `tighter` lands between it and the next tighter built-in level, `looser`
+/// between it and the next looser one.
+// Cost: O(1).
+pub fn relative_precedence(relation: &str, level: i32) -> i32 {
+    // `~`, `x` and `+` are only five apart, so each side of a gap needs its
+    // own place in it, looser than what the other side of the gap declares.
+    let (tighter, looser) = match level {
+        PREC_STRUCTURAL => (3, 5),
+        PREC_CONCAT => (2, 3),
+        PREC_REPLICATION => (2, 2),
+        PREC_ADDITIVE => (5, 2),
+        _ if level > PREC_STRUCTURAL && level < PREC_ADDITIVE => (1, 1),
+        // Looser than `**` is still tighter than a symbolic prefix, which is
+        // tighter than an infix just above `*`.
+        PREC_POWER => (5, 1),
+        _ => (5, 5),
+    };
+    match relation {
+        "tighter" => level + tighter,
+        "looser" => level - looser,
+        _ => level,
+    }
+}
+
 fn resolve_infix_symbol_precedence(symbol: &str) -> Option<i32> {
     match symbol {
         "+" | "-" => Some(PREC_ADDITIVE),
