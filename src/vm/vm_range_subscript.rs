@@ -51,6 +51,34 @@ impl RangeElements {
     }
 }
 
+/// [`range_params`] of the range of positions `positions`, which also knows an
+/// excluded open end (`0..^Inf`, `0 ..^ *`): there is no last position to
+/// leave out.
+// Cost: O(1).
+fn position_params(positions: &Value) -> Option<(i64, i64, bool, bool)> {
+    if let ValueView::GenericRange {
+        start,
+        end,
+        excl_start,
+        ..
+    } = positions.view()
+        && match end.view() {
+            ValueView::Whatever | ValueView::HyperWhatever => true,
+            ValueView::Num(n) => n == f64::INFINITY,
+            _ => false,
+        }
+    {
+        let from_start = Value::generic_range(
+            start.as_ref().clone(),
+            Value::int(i64::MAX),
+            excl_start,
+            false,
+        );
+        return range_params(&from_start);
+    }
+    range_params(positions)
+}
+
 /// `X::OutOfRange` for the position `i` of a slice, which is before the first
 /// element.
 // Cost: O(1).
@@ -112,7 +140,7 @@ impl Interpreter {
         is_positional: bool,
     ) -> Result<Value, RuntimeError> {
         let elements = RangeElements::of(range);
-        if let Some((first, end, _, excl_end)) = range_params(positions) {
+        if let Some((first, end, _, excl_end)) = position_params(positions) {
             if first < 0 && first <= end.saturating_sub(i64::from(excl_end)) {
                 return Err(position_error(first));
             }

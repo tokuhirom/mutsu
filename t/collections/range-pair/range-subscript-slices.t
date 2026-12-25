@@ -1,7 +1,7 @@
 use v6;
 use Test;
 
-plan 54;
+plan 63;
 
 # Every element, and lists of positions.
 is-deeply (1..3)[*], (1, 2, 3), '[*] of a Range is every element';
@@ -75,3 +75,16 @@ is-deeply (*+1..*+2, 0)[0](1, 2), 2..4, 'each * is a parameter of its own';
 # An open start is -Inf.
 ok (*..4) eqv (-Inf..4), '*..4 eqv -Inf..4';
 ok (*..*) eqv (-Inf..Inf), '*..* eqv -Inf..Inf';
+
+# A string end after a bare * stays a string.
+is-deeply (* .. "5").max, "5", 'the end of *.."5" is a string';
+is (* .. "5").min, -Inf, '... and its start is -Inf';
+ok 42 ~~ * .. "5", '... which is compared as a string';
+ok 'b' ~~ * .. 'c', 'a string before the end is in *.."c"';
+nok 'd' ~~ * .. 'c', '... and one after it is not';
+nok 'c' ~~ * ..^ 'c', '... nor an excluded end';
+
+# An excluded open end is as open as an included one.
+is-deeply (^3)[0 ..^ Inf], (0, 1, 2), 'a slice up to an excluded Inf stops at the end';
+is-deeply (^3)[1 ..^ *], (1, 2), '... and up to an excluded *';
+is-deeply (^3)[0 ^..^ Inf], (1, 2), '... also from an excluded start';

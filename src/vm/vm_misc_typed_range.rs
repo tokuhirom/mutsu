@@ -136,12 +136,22 @@ impl Interpreter {
     fn range_endpoints(&self, left: Value, right: Value) -> Result<(Value, Value), RuntimeError> {
         let open = |v: &Value| matches!(v.view(), ValueView::Whatever | ValueView::HyperWhatever);
         // `*..4` is the value `-Inf..4` is, and `*..*` is `-Inf..Inf`.
-        let (left, right) = match (open(&left), open(&right)) {
-            (true, true) => (Value::num(f64::NEG_INFINITY), Value::num(f64::INFINITY)),
-            (true, false) => (Value::num(f64::NEG_INFINITY), right),
-            _ => (left, right),
+        // The endpoints are checked with the star, which leaves a string end a
+        // string: `*.."5"` runs up to "5", where `-Inf.."5"` runs up to 5.
+        let from_star = open(&left);
+        let right = if from_star && open(&right) {
+            Value::num(f64::INFINITY)
+        } else {
+            right
         };
-        checked_range_endpoints(left, right, |im| self.complex_im_is_negligible(im))
+        let (left, right) =
+            checked_range_endpoints(left, right, |im| self.complex_im_is_negligible(im))?;
+        let left = if from_star {
+            Value::num(f64::NEG_INFINITY)
+        } else {
+            left
+        };
+        Ok((left, right))
     }
 
     /// Build a Range value from an operator name (`..`, `..^`, `^..`, `^..^`)
