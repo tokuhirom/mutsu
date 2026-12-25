@@ -236,6 +236,7 @@ OVERRIDES: dict[str, str] = {
     # compatibility test; the basename does not otherwise identify its type
     # category.
     "qualified-rat-new": "types/coercion",
+    "object-as-count-or-position": "types/coercion",
     # The object-hash key identity regression belongs with associative
     # collection behavior, despite the basename's stringification wording.
     "object-hash-distinct-stringification": "collections/hash",

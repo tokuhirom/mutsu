@@ -166,9 +166,16 @@ impl Interpreter {
     /// A `[ ]` subscript that is a Hash, a Set, a Bag, a Mix or a list in a `$`, or a slice
     /// that holds one, as the `Int` each of them is
     /// ([`counted_subscript`]). A bare Hash is the slice of its pairs, and a
-    /// `Pair` has no `Int`. Every other subscript passes unchanged.
-    // Cost: O(n), n = elements of a list subscript, else O(1).
-    pub(crate) fn aggregate_index_to_int(&self, index: Value) -> Result<Value, RuntimeError> {
+    /// `Pair` has no `Int`. An object is what its `Int` method answers. Every
+    /// other subscript passes unchanged.
+    // Cost: O(n), n = elements of a list subscript, else O(1), plus the methods
+    // called.
+    pub(crate) fn aggregate_index_to_int(&mut self, index: Value) -> Result<Value, RuntimeError> {
+        let index = if self.user_positional_subscript_possible() {
+            index
+        } else {
+            self.object_subscript(index)?
+        };
         let holds_one = match index.view() {
             ValueView::Array(items, kind) => {
                 kind.is_itemized() || items.iter().any(|item| counted_subscript(item).is_some())
