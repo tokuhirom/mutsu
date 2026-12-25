@@ -965,7 +965,7 @@ fn captured_lexical_cells(
 fn bareword_term_keys(code: &crate::opcode::CompiledCode) -> Vec<Symbol> {
     let mut keys: Vec<Symbol> = Vec::new();
     for op in &code.ops {
-        if let crate::opcode::OpCode::GetBareWord(idx) | crate::opcode::OpCode::GetBareWordOverScalar(idx) = op {
+        if let crate::opcode::OpCode::GetBareWord(idx, _) | crate::opcode::OpCode::GetBareWordOverScalar(idx, _) = op {
             let key = crate::term_names::term_key_sym(code.const_sym(*idx));
             if !keys.contains(&key) {
                 keys.push(key);

@@ -777,8 +777,10 @@ pub(super) fn nqp_attr_value(obj: &Value, name: &str) -> Option<Value> {
         }
         // A Junction's `$!type` ("any"/"all"/"one"/"none") and
         // `$!eigenstates`: MUGS::Util::StructureValidator reads both to
-        // validate against a junction schema. The eigenstates answer is a
-        // fresh list, as rakudo's is a buffer the caller only iterates.
+        // validate against a junction schema. The eigenstates answer is an
+        // `IterationBuffer`, as in rakudo, so the positional `nqp::` ops take
+        // it (BDD::Behave counts it with `nqp::elems`). It is a fresh copy:
+        // a push to it does not reach the junction.
         // `(A | B) but Optional` is still a Junction underneath.
         ValueView::Mixin(inner, _) if matches!(inner.view(), ValueView::Junction { .. }) => {
             return nqp_attr_value(inner, name);
@@ -791,7 +793,7 @@ pub(super) fn nqp_attr_value(obj: &Value, name: &str) -> Option<Value> {
                     JunctionKind::One => "one",
                     JunctionKind::None => "none",
                 })),
-                "eigenstates" => Some(Value::array(values.to_vec())),
+                "eigenstates" => Value::array(values.to_vec()).raw_storage_view(),
                 _ => None,
             };
         }
