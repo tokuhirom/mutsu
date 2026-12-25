@@ -178,6 +178,21 @@ impl Compiler {
     // Cost: O(r), r = routines the `use` imports.
     pub(super) fn note_use_set_exports(&mut self, id: Symbol, stmt: &Stmt) {
         let known = match stmt {
+            // `Test`'s list is fixed, so it is known without a parse that
+            // loaded the module: a RakuAST tree has no use site, and an
+            // unknown set puts a prefix on every operator of the unit.
+            Stmt::Use {
+                module,
+                arg: None,
+                tags,
+                condition: None,
+                ..
+            } if module == "Test" && tags.is_empty() => Some(std::sync::Arc::new(
+                crate::parser::TEST_EXPORTS
+                    .iter()
+                    .map(|n| Symbol::intern(n))
+                    .collect(),
+            )),
             Stmt::Use {
                 site,
                 condition: None,
@@ -560,7 +575,11 @@ impl Compiler {
         stmts
             .iter()
             .map(|stmt| {
-                let id = Self::eval_unit_set_id(Self::lexical_use_set_id(stmt)?);
+                let id = Self::eval_unit_set_id(
+                    // `Test` too: the closures that outlive the `EVAL` call it.
+                    Self::lexical_use_set_id(stmt)
+                        .or_else(|| Self::block_lexical_use_set_id(stmt))?,
+                );
                 let local = local_multis.get_or_insert_with(|| Self::block_multi_names(stmts));
                 Some(Self::with_block_multis(id, local))
             })
@@ -634,6 +653,18 @@ impl Compiler {
     // Cost: O(c + m), c = enclosing `use`-blocks, m = bytes of `op`.
     pub(super) fn emit_lex_import_infix(&mut self, op: &str) {
         let name = Symbol::intern(&format!("infix:<{op}>"));
+        // The `InfixFunc` op finds the binding of an operator that a block or
+        // an `EVAL` unit around this closure declares (`block_lexsubs.rs`). A
+        // block that extends an imported family binds both in the import set.
+        if self.reads_enclosing_lexsub(name)
+            && !self
+                .lexical_import_chain
+                .iter()
+                .any(|id| Self::set_extends_family(*id, name))
+        {
+            self.note_lexsub_ref(name);
+            return;
+        }
         if let Some(chain_idx) = self.lexical_import_chain_idx(name) {
             let name_idx = self.code.add_constant(Value::str(name.resolve()));
             self.code.emit(OpCode::LexImportInfix {

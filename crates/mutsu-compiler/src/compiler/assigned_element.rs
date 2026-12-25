@@ -58,6 +58,47 @@ fn isa(value: &Expr, type_name: &str) -> Expr {
     }
 }
 
+/// The invocant and the method of `$o.name = value` and `$.name = value`,
+/// where reading the invocant again is the same.
+// Cost: O(1), plus a copy of the name.
+fn assigned_accessor(expr: &Expr) -> Option<(Expr, String)> {
+    if let Expr::AssignExpr {
+        name,
+        is_bind: false,
+        ..
+    } = expr
+    {
+        let method = name.strip_prefix('.').filter(|name| is_method_name(name))?;
+        return Some((Expr::BareWord("self".to_string()), method.to_string()));
+    }
+    let Expr::LvalueCall { form, args } = expr else {
+        return None;
+    };
+    let Some(crate::lvalue_call::LvalueCall::AssignMethod(call)) =
+        crate::lvalue_call::classify(form.name(), args)
+    else {
+        return None;
+    };
+    let (Expr::Literal(name), Expr::ArrayLiteral(method_args)) = (call.method, call.method_args)
+    else {
+        return None;
+    };
+    // `$o!name` and `$o.^name` keep their sigil in the name.
+    let name = name.as_str().filter(|name| is_method_name(name))?;
+    let reads_twice = match call.invocant {
+        Expr::Var(_) => true,
+        Expr::BareWord(word) => word == "self",
+        _ => false,
+    };
+    (method_args.is_empty() && reads_twice).then(|| (call.invocant.clone(), name.to_string()))
+}
+
+/// Whether `name` is the name of a public method, without a sigil.
+// Cost: O(1).
+fn is_method_name(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_alphabetic() || c == '_')
+}
+
 impl Compiler {
     /// Whether the block tail `expr` assigns, plainly or with an operator, to
     /// one element of a variable. An element of what a call returned is left
@@ -123,7 +164,88 @@ impl Compiler {
     /// element assignment, whose container the bind gets.
     // Cost: O(d), d = depth of the subscript chain.
     pub(super) fn names_tail_container(&self, expr: &Expr) -> bool {
-        self.return_rw_container_name(expr).is_some() || Self::assigns_to_element(expr)
+        self.return_rw_container_name(expr).is_some()
+            || Self::assigns_to_element(expr)
+            || Self::assigns_to_container(expr)
+    }
+
+    /// [`Self::names_tail_container`] for the tail of a branch, which in a
+    /// block that hands out its tail's container is also an element.
+    // Cost: O(d), d = depth of the subscript chain.
+    pub(super) fn branch_names_container(&self, expr: &Expr) -> bool {
+        self.names_tail_container(expr)
+            || (self.rw_tail && self.rw_tail_block && self.rw_tail_shape_is_container(expr))
+    }
+
+    /// Whether `expr` assigns to a scalar variable or through an accessor
+    /// (`($x = 4)`, `$o.a = 4`), or is a compound assignment.
+    // Cost: O(1), plus the parentheses around `expr`.
+    pub(super) fn assigns_to_container(expr: &Expr) -> bool {
+        match expr.peel_parens() {
+            Expr::CompoundAssign { .. } => true,
+            Expr::AssignExpr {
+                name,
+                is_bind: false,
+                ..
+            } if !name.starts_with('.') => {
+                Self::is_plain_lexical_name(name) || Self::rw_tail_attribute_name(name).is_some()
+            }
+            assign => assigned_accessor(assign).is_some(),
+        }
+    }
+
+    /// Run the assignment `expr` to a scalar variable, and answer that
+    /// variable. `None`, with nothing emitted, for any other expression.
+    // Cost: O(n), n = nodes of `expr`.
+    pub(super) fn assigned_scalar_source(&mut self, expr: &Expr) -> Option<Expr> {
+        let expr = expr.peel_parens();
+        let Expr::AssignExpr { name, .. } = expr else {
+            return None;
+        };
+        if name.starts_with('.') || !Self::assigns_to_container(expr) {
+            return None;
+        }
+        self.outside_container_position(|c| c.compile_expr(expr));
+        self.code.emit(OpCode::Pop);
+        Some(Expr::Var(name.clone()))
+    }
+
+    /// Compile `$o.a = v` so that it leaves the container of the attribute.
+    /// The assignment runs as it is written, with its own checks; for a method
+    /// the class wrote it leaves the value. `false`, with nothing emitted, for
+    /// any other expression.
+    // Cost: O(n), n = nodes of `expr`.
+    pub(super) fn compile_accessor_assign_container(&mut self, expr: &Expr) -> bool {
+        let expr = expr.peel_parens();
+        let Some((invocant, method)) = assigned_accessor(expr) else {
+            return false;
+        };
+        self.outside_container_position(|c| {
+            c.compile_expr(expr);
+            c.compile_expr(&invocant);
+        });
+        let name_idx = self.code.add_constant(Value::str(method));
+        self.code.emit(OpCode::AssignedAccessorContainer(name_idx));
+        true
+    }
+
+    /// Run `call = value`: `call` runs once, its result is bound to a
+    /// temporary, and the value is stored through that. Answers the temporary.
+    // Cost: O(n), n = nodes of `call` and `value`.
+    pub(super) fn assign_to_call_result(&mut self, call: Expr, value: Expr) -> Expr {
+        let (body, result) = call_result::bind_call(call);
+        let assign = crate::rakuast::lower_expression_assign(crate::ast::parsed::Assign::written(
+            result.clone(),
+            value,
+        ));
+        self.outside_container_position(|c| {
+            for stmt in &body {
+                c.compile_stmt(stmt);
+            }
+            c.compile_expr(&assign);
+        });
+        self.code.emit(OpCode::Pop);
+        result
     }
 
     /// Compile `(@a[i] = v) OP= rhs` and `(@a[i] = v).=method`: the assignment

@@ -1,3 +1,4 @@
+use super::matched_defaults::MatchDefaults;
 use super::*;
 use crate::value::ValueView;
 
@@ -288,13 +289,37 @@ impl Interpreter {
         result
     }
 
-    fn eval_param_default_in_candidate_package(
+    /// The value of omitted `pd`'s default in the candidate's package. A match
+    /// evaluates it once, and `defaults` keeps it for the winner's bind.
+    // Cost: O(d) beyond running the default, d = the defaults evaluated so far.
+    fn match_param_default(
         &mut self,
         pd: &ParamDef,
         default_expr: &Expr,
         package: Option<Symbol>,
+        defaults: &mut MatchDefaults,
     ) -> Result<Value, RuntimeError> {
-        self.with_candidate_package(package, |this| this.eval_param_default(pd, default_expr))
+        if let Some(value) = defaults.get(pd) {
+            return Ok(value);
+        }
+        let value =
+            self.with_candidate_package(package, |this| this.eval_param_default(pd, default_expr))?;
+        defaults.record(pd, &value);
+        Ok(value)
+    }
+
+    /// Whether matching a call that omits `pd` evaluates its default because
+    /// its type is a `subset`.
+    // Cost: O(n), n = the length of the type's name.
+    fn matches_default_against_subset(&self, pd: &ParamDef) -> bool {
+        pd.default.is_some()
+            && !pd.name.starts_with(['@', '%'])
+            && pd.type_constraint.as_deref().is_some_and(|constraint| {
+                self.types
+                    .constraint_is_subset(crate::runtime::dispatch::constraint_base_name(
+                        crate::runtime::types::strip_type_smiley(constraint).0,
+                    ))
+            })
     }
 
     /// Bind every named parameter declared before `upto` into the (scoped,
@@ -309,6 +334,7 @@ impl Interpreter {
         upto: &ParamDef,
         named_args: &[(String, Value)],
         package: Option<Symbol>,
+        defaults: &mut MatchDefaults,
     ) {
         for sib in param_defs.iter().filter(|p| p.named) {
             if std::ptr::eq(sib, upto) {
@@ -324,7 +350,7 @@ impl Interpreter {
             let value = match (supplied, &sib.default) {
                 (Some(v), _) => v,
                 (None, Some(default_expr)) => {
-                    match self.eval_param_default_in_candidate_package(sib, default_expr, package) {
+                    match self.match_param_default(sib, default_expr, package, defaults) {
                         Ok(v) => v,
                         Err(_) => continue,
                     }
@@ -362,7 +388,9 @@ impl Interpreter {
                 || pd.sub_signature.is_some()
                 || pd.outer_sub_signature.is_some()
                 || pd.code_signature.is_some()
+                || self.matches_default_against_subset(pd)
         });
+        let mut defaults = MatchDefaults::default();
         // When binds DO happen, do them in a *scoped child* overlay rather than
         // in the flat env. Both costs the flat env charges are proportional to
         // the whole env: the first `insert` `make_mut`-deep-copies every entry,
@@ -621,15 +649,13 @@ impl Interpreter {
                     // right`). Only a subset is evaluated here, so a plain
                     // typed default still binds (and dies) at bind time.
                     if let Some(default_expr) = pd.default.as_ref()
-                        && let Some(constraint) = &pd.type_constraint
-                        && !pd.name.starts_with('@')
-                        && !pd.name.starts_with('%')
-                        && self.types.constraint_is_subset(crate::runtime::dispatch::constraint_base_name(
-                            crate::runtime::types::strip_type_smiley(constraint).0,
-                        ))
-                        && let Ok(default) = self.with_candidate_package(candidate_package, |this| {
-                            this.eval_param_default_expr(pd, default_expr)
-                        })
+                        && self.matches_default_against_subset(pd)
+                        && let Ok(default) = self.match_param_default(
+                            pd,
+                            default_expr,
+                            candidate_package,
+                            &mut defaults,
+                        )
                         && !default.is_nil()
                     {
                         missing = default;
@@ -950,10 +976,8 @@ impl Interpreter {
                     && !arg_was_supplied
                     && let Some(default_expr) = pd.default.as_ref()
                 {
-                    self.with_candidate_package(candidate_package, |this| {
-                        this.eval_param_default_expr(pd, default_expr)
-                    })
-                    .ok()
+                    self.match_param_default(pd, default_expr, candidate_package, &mut defaults)
+                        .ok()
                 } else {
                     None
                 };
@@ -1209,6 +1233,33 @@ impl Interpreter {
                     }
                 }
 
+                // A default its subset type refuses makes the candidate
+                // inapplicable too, as for a positional.
+                if arg_val.is_none()
+                    && let Some(default_expr) = &pd.default
+                    && self.matches_default_against_subset(pd)
+                {
+                    self.bind_earlier_named_params(
+                        param_defs,
+                        pd,
+                        &named_args,
+                        candidate_package,
+                        &mut defaults,
+                    );
+                    let default = self.match_param_default(
+                        pd,
+                        default_expr,
+                        candidate_package,
+                        &mut defaults,
+                    );
+                    if let Ok(default) = default
+                        && !default.is_nil()
+                        && self.checked_default_param_value(pd, default).is_err()
+                    {
+                        return Ok(false);
+                    }
+                }
+
                 // A named `::T` capture binds before a later parameter's `T`
                 // is checked, as a positional one does (#21757).
                 if let Some(captured_name) = pd.captured_type_name()
@@ -1300,11 +1351,13 @@ impl Interpreter {
                                     pd,
                                     &named_args,
                                     candidate_package,
+                                    &mut defaults,
                                 );
-                                match self.eval_param_default_in_candidate_package(
+                                match self.match_param_default(
                                     pd,
                                     default_expr,
                                     candidate_package,
+                                    &mut defaults,
                                 ) {
                                     Ok(v) => v,
                                     Err(_) => return Ok(false),
@@ -1472,6 +1525,9 @@ impl Interpreter {
             }
             Ok(true)
         })();
+        if matches!(result, Ok(true)) {
+            self.publish_match_defaults(defaults);
+        }
         if param_defs.iter().any(|pd| pd.where_constraint.is_some()) {
             // Keep where clauses' dynamic-variable side effects across the
             // bindings rollback (A01-limits/misc.t).
