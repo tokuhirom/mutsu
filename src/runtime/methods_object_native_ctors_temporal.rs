@@ -173,7 +173,6 @@ pub(crate) fn build_native_datetime(args: &[Value]) -> Result<Value, RuntimeErro
     let mut timezone: i64 = 0;
     let mut timezone_set = false;
     let mut formatter: Option<Value> = None;
-    let mut has_component_named = false;
     let mut positional = Vec::new();
     let mut has_named = false;
     for arg in args {
@@ -184,27 +183,21 @@ pub(crate) fn build_native_datetime(args: &[Value]) -> Result<Value, RuntimeErro
                 "year" => {
                     year = to_int(&value);
                     has_named = true;
-                    has_component_named = true;
                 }
                 "month" => {
                     month = to_int(&value);
-                    has_component_named = true;
                 }
                 "day" => {
                     day = to_int(&value);
-                    has_component_named = true;
                 }
                 "hour" => {
                     hour = to_int(&value);
-                    has_component_named = true;
                 }
                 "minute" => {
                     minute = to_int(&value);
-                    has_component_named = true;
                 }
                 "second" => {
                     second = temporal::second_of(&value);
-                    has_component_named = true;
                 }
                 "timezone" => {
                     timezone = to_int(&value);
@@ -223,7 +216,6 @@ pub(crate) fn build_native_datetime(args: &[Value]) -> Result<Value, RuntimeErro
                         month = m;
                         day = d;
                         has_named = true;
-                        has_component_named = true;
                     }
                 }
                 "formatter" => {

@@ -597,6 +597,9 @@ impl Compiler {
         if self.try_compile_atomic_elem_call(name, args) {
             return;
         }
+        if self.try_compile_element_substr_rw(name, args) {
+            return;
+        }
         // `substr-rw($s, ...)` / `subbuf-rw($b, ...)` outside an assignment
         // return a Proxy whose FETCH/STORE read and write `$s` BY NAME, from a
         // routine the free-var analysis never sees -- so keep `$s` env-synced

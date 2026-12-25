@@ -447,12 +447,7 @@ pub(crate) fn collection_gist(target: &Value) -> Option<Option<Result<Value, Run
         // (`(red => 2) => apples`), matching raku's gist and the `gist_value`
         // fast path.
         ValueView::ValuePair(k, v) => {
-            let key_gist = match k.view() {
-                ValueView::Pair(..) | ValueView::ValuePair(..) => {
-                    format!("({})", runtime::gist_value(k))
-                }
-                _ => runtime::gist_value(k),
-            };
+            let key_gist = pair_key_gist(k, runtime::gist_value);
             Value::str(format!("{} => {}", key_gist, runtime::gist_value(v)))
         }
         // An immutable `Map` gists as `Map.new((...))`, its first 100 sorted
@@ -464,7 +459,7 @@ pub(crate) fn collection_gist(target: &Value) -> Option<Option<Result<Value, Run
                 .iter()
                 .take(GIST_ELEM_CAP)
                 .map(|k| {
-                    let key_disp = runtime::gist_value(&map.typed_key(k));
+                    let key_disp = pair_key_gist(&map.typed_key(k), runtime::gist_value);
                     format!("{} => {}", key_disp, runtime::gist_value(&map[*k]))
                 })
                 .collect();
@@ -481,7 +476,7 @@ pub(crate) fn collection_gist(target: &Value) -> Option<Option<Result<Value, Run
                 .map(|k| {
                     // Object hashes store `.WHICH` string keys; show the original
                     // typed key (e.g. `a`, not `Str|a`).
-                    let key_disp = runtime::gist_value(&map.typed_key(k));
+                    let key_disp = pair_key_gist(&map.typed_key(k), runtime::gist_value);
                     format!("{} => {}", key_disp, runtime::gist_value(&map[*k]))
                 })
                 .collect();
