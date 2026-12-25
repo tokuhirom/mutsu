@@ -539,12 +539,9 @@ impl Interpreter {
                     super::regex_ltm_fate::ltm_record_fate(pos);
                     return None;
                 }
-                super::super::regex_parse::PENDING_REGEX_ERROR.with(|e| {
-                    *e.borrow_mut() = Some(RuntimeError::new(format!(
-                        "No such method '{}' for invocant of type 'Match'",
-                        spec.lookup_name
-                    )));
-                });
+                let error = self.no_such_subrule(&spec.lookup_name, pkg);
+                super::super::regex_parse::PENDING_REGEX_ERROR
+                    .with(|e| *e.borrow_mut() = Some(error));
                 return None;
             }
         }
@@ -896,5 +893,32 @@ impl Interpreter {
         } else {
             None
         }
+    }
+
+    /// What a call of the rule `name` dies with when nothing answers it. The
+    /// cursor it is looked up on is a grammar's own, or a `Match`.
+    // Cost: O(t) for the `t` declared rules; see `did_you_mean::method_not_found_with`.
+    pub(super) fn no_such_subrule(&mut self, name: &str, pkg: Symbol) -> RuntimeError {
+        let grammar = pkg.resolve();
+        if self.class_is_grammar(&grammar) {
+            let mut extra = self.user_method_names_for_suggestions(&grammar);
+            let owners = self.types.class_mro(&grammar);
+            // `G::item`, or `G::item:sym<x>` for a candidate of a proto.
+            for key in self.types.routines().token_defs.keys() {
+                let key = key.resolve();
+                let Some((owner, rule)) = key.rsplit_once("::") else {
+                    continue;
+                };
+                let rule = rule.split_once(':').map_or(rule, |(rule, _)| rule);
+                if owners.iter().any(|class| class.as_str() == owner)
+                    && !extra.iter().any(|name| name == rule)
+                {
+                    extra.push(rule.to_string());
+                }
+            }
+            let shown = crate::value::user_facing_type_name(&grammar);
+            return crate::runtime::did_you_mean::method_not_found_with(name, &shown, &extra);
+        }
+        crate::runtime::did_you_mean::method_not_found(name, "Match")
     }
 }

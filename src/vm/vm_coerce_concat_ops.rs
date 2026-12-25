@@ -610,7 +610,7 @@ impl Interpreter {
             | ValueView::Routine { is_regex: true, .. } => {
                 // The IMPLICIT topic of a bare regex coerces quietly -- see
                 // `quiet_topic_for_regex_match`.
-                Value::truth(self.regex_bool(&val, true))
+                Value::truth(self.regex_bool(&val, true)?)
             }
             // A type with a user `^find_method` answers `.Bool` itself, as
             // `?$obj` is `$obj.Bool` (Object::Trampoline).

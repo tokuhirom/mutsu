@@ -146,6 +146,9 @@ impl Interpreter {
         }
 
         if matches.is_empty() {
+            if let Some(err) = crate::runtime::runtime_init::take_pending_regex_error() {
+                return Err(err);
+            }
             // No match: the original string is returned. `$/` becomes an empty
             // List for a global subst (Rakudo: `$/` is always a List under `:g`),
             // or Nil for a non-global subst.

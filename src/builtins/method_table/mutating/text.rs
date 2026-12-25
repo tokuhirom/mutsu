@@ -142,7 +142,9 @@ fn subst_mutate(
     args: &[Value],
     store_on_miss: bool,
 ) -> Result<Value, RuntimeError> {
-    let new_str = interp.dispatch_subst(target.clone(), args)?;
+    let new_str = crate::runtime::runtime_init::surface_regex_error(
+        interp.dispatch_subst(target.clone(), args),
+    )?;
     // `.match` takes the pattern + adverbs but not the replacement (the 2nd
     // positional), so drop the replacement when building its args.
     let mut match_args: Vec<Value> = Vec::new();

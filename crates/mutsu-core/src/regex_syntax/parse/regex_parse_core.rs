@@ -3500,6 +3500,19 @@ impl RegexParser<'_> {
                                     } else if trimmed == "?" {
                                         // <?>  null assertion: matches zero-width at any position
                                         RegexAtom::ZeroWidth
+                                    } else if let Some(assertion) = value_lookahead(trimmed) {
+                                        // `<?&foo>`, `<!$r>`, `<?::($name)>`: a lookahead
+                                        // over the assertion without its marker.
+                                        let Some(pattern) = self
+                                            .parse_regex_with_mode(&format!("<{assertion}>"), mode)
+                                        else {
+                                            continue;
+                                        };
+                                        RegexAtom::Lookaround {
+                                            pattern,
+                                            negated: trimmed.starts_with('!'),
+                                            is_behind: false,
+                                        }
                                     } else if let Some(prop_name) = trimmed.strip_prefix("!:") {
                                         // <!:PropName> — zero-width negative Unicode property assertion
                                         let (name, inner_neg) =
@@ -4849,18 +4862,16 @@ impl RegexParser<'_> {
                             });
                             return None;
                         }
-                        // Detect P5-style {N,M} or {N,} quantifiers
-                        let trimmed_code = code.trim();
-                        if !trimmed_code.is_empty() {
-                            let is_p5_quant =
-                                if let Some((left, right)) = trimmed_code.split_once(',') {
-                                    left.trim().chars().all(|c| c.is_ascii_digit())
-                                        && !left.trim().is_empty()
-                                        && (right.is_empty()
-                                            || right.trim().chars().all(|c| c.is_ascii_digit()))
-                                } else {
-                                    false
-                                };
+                        // `a{2}`, `a{2,}`, `a{2,3}` is Perl's quantifier; with
+                        // nothing to quantify, or any space, the braces hold
+                        // code.
+                        let quantifies = tokens
+                            .last()
+                            .is_some_and(|token| matches!(token.quant, RegexQuant::One));
+                        if quantifies {
+                            let digits = |s: &str| s.bytes().all(|c| c.is_ascii_digit());
+                            let (least, most) = code.split_once(',').unwrap_or((&code, ""));
+                            let is_p5_quant = !least.is_empty() && digits(least) && digits(most);
                             if is_p5_quant {
                                 PENDING_REGEX_ERROR.with(|e| {
                                     *e.borrow_mut() = Some(RuntimeError::obsolete(
@@ -4897,7 +4908,7 @@ impl RegexParser<'_> {
                             && !other.is_alphanumeric()
                             && other != '_'
                             && !unicode_normalization::char::is_combining_mark(other)
-                            && !matches!(other, '=' | ',' | '|' | '&')
+                            && !matches!(other, '|' | '&')
                         {
                             // If an earlier sorrow was already recorded for this
                             // pattern (e.g. a malformed `**` range), this metachar is
@@ -5474,6 +5485,17 @@ impl RegexParser<'_> {
             exact_mark: false,
         }))
     }
+}
+
+/// What a `?` / `!` assertion body looks ahead for when that is a routine, a
+/// scalar or a computed name (`?&foo`, `!$r`, `?::($name)`).
+// Cost: O(1).
+fn value_lookahead(body: &str) -> Option<&str> {
+    let assertion = body.strip_prefix(['?', '!'])?;
+    ["&", "$", "::("]
+        .iter()
+        .any(|start| assertion.starts_with(start))
+        .then_some(assertion)
 }
 
 /// The position of a literal `<at(N)>` assertion body (`at(N)`, `.at(N)`,

@@ -225,10 +225,8 @@ impl RegexParser<'_> {
                             }
                             if end < ch {
                                 PENDING_REGEX_ERROR.with(|e| {
-                                    *e.borrow_mut() = Some(RuntimeError::new(format!(
-                                        "Illegal reversed character range in regex: {}..{}",
-                                        ch, end
-                                    )));
+                                    *e.borrow_mut() =
+                                        Some(RuntimeError::new("Illegal reversed character range"));
                                 });
                                 return None;
                             }
@@ -329,10 +327,8 @@ impl RegexParser<'_> {
                 }
                 if end < c {
                     PENDING_REGEX_ERROR.with(|e| {
-                        *e.borrow_mut() = Some(RuntimeError::new(format!(
-                            "Illegal reversed character range in regex: {}..{}",
-                            c, end
-                        )));
+                        *e.borrow_mut() =
+                            Some(RuntimeError::new("Illegal reversed character range"));
                     });
                     return None;
                 }
@@ -346,9 +342,9 @@ impl RegexParser<'_> {
             {
                 // Bare '-' between characters in a bracket class is a Perl 5 range syntax error
                 PENDING_REGEX_ERROR.with(|e| {
-                    *e.borrow_mut() = Some(RuntimeError::new(
-                        "Unsupported use of - as character range. In Raku please use: .. for range"
-                            .to_string(),
+                    *e.borrow_mut() = Some(RuntimeError::obsolete(
+                        "- as character range",
+                        ".. for range, for explicit - in character class, escape it or place it as the first or last thing",
                     ));
                 });
                 return None;

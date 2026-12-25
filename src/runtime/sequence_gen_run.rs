@@ -300,7 +300,8 @@ impl Interpreter {
                         }
                         EndpointKind::Regex(pat) => {
                             let s = item.to_string_value();
-                            if self.regex_find_first(pat, &s).is_some() {
+                            let found = self.regex_find_first(pat, &s).is_some();
+                            if crate::runtime::runtime_init::surface_regex_error(Ok(found))? {
                                 if !g.exclusive {
                                     result.push(item);
                                 }

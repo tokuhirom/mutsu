@@ -1151,12 +1151,13 @@ impl Interpreter {
                     self.env.insert("_".to_string(), predicate_value);
                     let result =
                         match self.eval_precompiled_block_fast(&compiled.0, &compiled.1) {
-                            Ok(v) => self.smart_match(value, &v),
-                            Err(e) => {
-                                record_subset_where_fail(why, e);
-                                false
-                            }
+                            Ok(v) => self.try_smart_match(value, &v),
+                            Err(e) => Err(e),
                         };
+                    let result = result.unwrap_or_else(|e| {
+                        record_subset_where_fail(why, e);
+                        false
+                    });
                     if let Some(old) = saved {
                         self.env.insert("_".to_string(), old);
                     } else {

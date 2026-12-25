@@ -45,6 +45,8 @@ impl Interpreter {
                 cx.class_def.parents.insert(0, role_name_str.clone());
                 cx.class_def.mro = [].into();
             }
+            self.types
+                .record_builtin_role(cx.name, &mut cx.class_def, &role_name_str);
             return Ok(ClassBodyFlow::SkipTail);
         }
         let has_type_expr_arg = role_name_str
