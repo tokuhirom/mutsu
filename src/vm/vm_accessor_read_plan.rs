@@ -106,7 +106,7 @@ impl Interpreter {
         method_sym: Symbol,
     ) -> Option<Result<Value, RuntimeError>> {
         if self.accessor_ref().get()
-            || crate::runtime::find_method_intercept::any_user_find_method()
+            || self.types.find_method_for(target)
             || target.is_lazy_match_value()
         {
             return None;
@@ -155,11 +155,17 @@ impl Interpreter {
             || quoted
             || arg_sources_idx.is_some()
             || self.accessor_ref().get()
-            || crate::runtime::find_method_intercept::any_user_find_method()
         {
             return None;
         }
         let method = method_sym.as_str();
+        if self
+            .stack
+            .last()
+            .is_some_and(|target| self.types.find_method_for(target))
+        {
+            return None;
+        }
         if matches!(method, "take" | "message")
             || crate::vm::vm_sequence_role_delegate::is_sequence_role_method(method)
         {

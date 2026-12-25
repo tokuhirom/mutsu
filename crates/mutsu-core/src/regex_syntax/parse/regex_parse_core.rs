@@ -2165,6 +2165,16 @@ impl RegexParser<'_> {
                         }
                         continue 'atoms;
                     }
+                    if mode == RegexParseMode::Validate && remaining.starts_with(':') {
+                        let control = match remaining.starts_with("::") {
+                            true => ":::",
+                            false => "::",
+                        };
+                        PENDING_REGEX_ERROR.with(|e| {
+                            *e.borrow_mut() = Some(make_backtrack_control_nyi_error(control))
+                        });
+                        return None;
+                    }
                     // Standalone backtrack control `:` — "commit to the atom just
                     // matched, never backtrack into it" (`token key { <.plainfirst> :
                     // <-[\:\#]>* }`). It is not a modifier and not a `:my` decl: it

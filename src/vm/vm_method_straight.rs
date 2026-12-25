@@ -451,7 +451,6 @@ impl Interpreter {
             && !crate::vm::vm_call_method_mut_prenative::dispatch_branches_before_native_probe(
                 method,
             )
-            && !crate::runtime::find_method_intercept::any_user_find_method()
             && !self.native_lever_a_user_override_sym(receiver, method_sym)
     }
 }

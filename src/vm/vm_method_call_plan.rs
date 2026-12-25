@@ -343,6 +343,8 @@ impl Interpreter {
             self.caches.method_call_plans_generation = generation;
             self.caches.method_call_plans.clear();
         }
+        // The kernels replay a plan they find with no question of their own.
+        let plan = plan.filter(|_| !self.types.find_method_on(key.0));
         self.caches.method_call_plans.insert(key, plan);
     }
 

@@ -39,12 +39,13 @@
 //!   parameter, no `*%h`, the arity) is a function of the plan;
 //! * whether the method was ever wrapped is a function of the registry, so
 //!   it holds as long as both registry generations are the entry's;
-//! * the process-wide latches (a user `^find_method`, a user infix
-//!   operator, a wrapped routine, a rebound `&return`, a dirty shared
+//! * no user `^find_method` answers for the receiver's class: such a class
+//!   gets no site entry, which holds as the previous point does;
+//! * the process-wide latches (a user infix operator, a wrapped routine, a rebound `&return`, a dirty shared
 //!   variable, one of the frame's names marked in `local_read_names`, a lexical operator
 //!   scope) only move through `crate::spec_gate::note_change`.
 //!
-//! So the arm decides the first two when it is built, and reads the spec
+//! So the arm decides the first three when it is built, and reads the spec
 //! gate epoch before it finds the latches clear ([`Interpreter::folded_gates_clear`]). A
 //! call whose entry passed and whose epoch is unchanged checks only the
 //! per-interpreter flags, the two generations and the per-call argument
@@ -206,8 +207,7 @@ impl Interpreter {
     /// `crate::spec_gate::note_change`.
     // Cost: O(1), two of them a lock-free snapshot read.
     fn folded_gates_clear(&self) -> bool {
-        !crate::runtime::find_method_intercept::any_user_find_method()
-            && super::vm_jit::USER_INFIX_DECLS.load(std::sync::atomic::Ordering::Relaxed) == 0
+        !super::vm_jit::user_infix_declared()
             && !crate::env::return_rebound_possible()
             && !self.threads.shared_vars_dirty_any()
             && !self.dispatch.compiled_bodies_miss_a_wrap()
