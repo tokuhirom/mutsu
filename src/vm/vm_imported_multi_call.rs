@@ -19,6 +19,29 @@ pub(super) enum ImportedMultiProbe {
 }
 
 impl Interpreter {
+    /// Whether the dispatcher `data` or one of the candidates it captured has
+    /// a wrapper or roles composed in, which a remembered plan would skip.
+    // Cost: O(1) while no routine was wrapped or composed into, else O(c),
+    // c = candidates.
+    pub(super) fn imported_family_changed(data: &SubData) -> bool {
+        use crate::value::RoutineCell;
+        if !RoutineCell::any_wrapped() && !RoutineCell::any_composed() {
+            return false;
+        }
+        let changed = |cell: &RoutineCell| cell.has_wrappers() || cell.get().is_some();
+        changed(&data.routine_cell)
+            || match data
+                .env
+                .get_sym(crate::symbol::well_known::multi_dispatch_candidates())
+                .map(Value::view)
+            {
+                Some(ValueView::Array(candidates, _)) => candidates.iter().any(
+                    |cand| matches!(cand.view(), ValueView::Sub(cand) if changed(&cand.routine_cell)),
+                ),
+                _ => false,
+            }
+    }
+
     // Cost: O(1).
     #[inline]
     pub(super) fn imported_multi_world(&self) -> ImportedMultiWorld {
@@ -57,8 +80,7 @@ impl Interpreter {
         };
         let data: &Gc<SubData> = &data;
         if !enabled()
-            || crate::value::RoutineCell::any_wrapped()
-            || crate::value::RoutineCell::any_composed()
+            || Self::imported_family_changed(data)
             || self.in_lvalue_assignment
             || self.stack.len() < arity
             || !self.dispatch.grown_family_dispatch.is_empty()

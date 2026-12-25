@@ -45,7 +45,7 @@ impl Interpreter {
         if !self.stack[target_idx + 1..].iter().all(plain_pair_part) {
             return None;
         }
-        if crate::runtime::find_method_intercept::any_user_find_method()
+        if self.types.find_method_on(crate::sym!("Pair"))
             || self.types.registry().method_name_ever_wrapped("new")
             || self.types.user_declared_classes.contains("Pair")
             || self.has_user_method_sym("Pair", crate::symbol::wk::new_method())

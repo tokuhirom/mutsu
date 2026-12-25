@@ -168,7 +168,7 @@ impl Interpreter {
         // The process gates every kernel asks (`try_method_kernel`), the slot
         // frame's entry state, and, for a body that stores, the store lane's
         // program-wide latches (`commit_phase_stores`).
-        if super::vm_jit::USER_INFIX_DECLS.load(Relaxed) != 0
+        if super::vm_jit::user_infix_declared()
             || self.dispatch.compiled_bodies_miss_a_wrap()
             || !self.slot_frame_entry_ok(&plan.slot_atomic_names)
             || (spec.stores
