@@ -121,6 +121,25 @@ impl Interpreter {
         Some(cell)
     }
 
+    /// The container a writable scalar parameter (`pointy_rw`) is bound
+    /// to (`given $x -> $v is rw`): a write through either name is then seen
+    /// through the other at once. `None` when the parameter holds the value.
+    // Cost: O(1).
+    pub(super) fn pointy_topic_container(pointy_rw: bool, topic: &Value) -> Option<Value> {
+        (pointy_rw && Self::holds_container(topic)).then(|| topic.clone())
+    }
+
+    /// Whether `topic` is a location a parameter can be bound to: a cell, an
+    /// element still to be made, or a `Proxy`.
+    // Cost: O(1).
+    pub(super) fn holds_container(topic: &Value) -> bool {
+        topic.is_proxy_value()
+            || matches!(
+                topic.view(),
+                ValueView::ContainerRef(_) | ValueView::HashEntryRef { .. }
+            )
+    }
+
     /// The topic of `given $x<a>[0]` while `$x` still holds `Any`, and of
     /// `given @a[0]` for a typed `@a`: the deferred element a write through `$_` creates, `$x`'s own container
     /// included. The root is on the stack top (`GetLocalDeferred` leaves a

@@ -1547,6 +1547,7 @@ fn phaser_kind(node: &RakuAstNode) -> Result<crate::ast::PhaserKind, ParseFailur
 /// them where they were written, `nested_methods::unhoist`).
 pub(super) fn lower_package_body(mut body: Vec<Stmt>) -> Vec<Stmt> {
     super::nested_methods::hoist(&mut body);
+    crate::ast::bare_attributes::resolve_body(&mut body);
     body
 }
 
@@ -6064,18 +6065,17 @@ pub(super) fn lower_expr(names: &NameScope, node: &RakuAstNode) -> Result<Expr, 
                         }
                         if list_field(postfix, "colonpairs").is_ok_and(|c| !c.is_empty()) {
                             // `@a[]:exists` is the zen slice itself.
-                            let subscript = if super::subscript_adverb::leads_with_exists(postfix)
-                                && is_positional
-                            {
+                            let exists = super::subscript_adverb::leads_with_exists(postfix);
+                            let subscript = if exists && is_positional {
                                 Expr::ZenSlice(Box::new(operand))
                             } else {
                                 Expr::Index {
                                     target: Box::new(operand),
                                     // `%h{}:exists` answers like `%h{*}:exists`.
-                                    index: Box::new(if is_positional {
-                                        Expr::Literal(crate::ast::Literal::WHATEVER)
-                                    } else {
+                                    index: Box::new(if exists {
                                         Expr::Whatever
+                                    } else {
+                                        Expr::Literal(crate::ast::Literal::WHATEVER)
                                     }),
                                     is_positional,
                                     spelling: Default::default(),

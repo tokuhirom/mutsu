@@ -2949,6 +2949,12 @@ impl Interpreter {
                         self.topic_state.topic_source_var = None;
                         self.topic_state.topic_owner = None;
                         self.topic_state.topic_container_source = None;
+                    } else if is_rebind {
+                        // The topic of a `for` that names its source: the
+                        // rebound `$_` is no longer that container.
+                        self.topic_state.topic_source_var = None;
+                        self.topic_state.topic_owner = None;
+                        self.topic_state.topic_container_source = None;
                     } else {
                         self.write_topic_to_source_var(code, &val);
                     }
@@ -3064,14 +3070,18 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(1).
-            OpCode::GetGivenPointyTopic => {
-                self.stack.push(
-                    self.topic_state
-                        .given_pointy_topic_values
-                        .last()
-                        .cloned()
-                        .unwrap_or(Value::NIL),
-                );
+            OpCode::GetGivenPointyTopic { must_hold } => {
+                let topic = self.topic_state.given_pointy_topic_values.last();
+                let topic = topic.cloned().unwrap_or(Value::NIL);
+                if let Some(name) = must_hold
+                    && !Self::holds_container(&topic)
+                {
+                    let param = format!("${}", crate::vm::vm_value_helpers::const_str(code, *name));
+                    return Err(crate::runtime::utils::parameter_rw_not_container(
+                        &param, &topic,
+                    ));
+                }
+                self.stack.push(topic);
                 *ip += 1;
             }
             // Cost: O(1).
@@ -6444,6 +6454,7 @@ impl Interpreter {
                 pointy_param_idx,
                 restore_outer_topic,
                 has_pointy_topic_binding,
+                pointy_rw,
                 tagged_source,
                 topic_slot,
             } => {
@@ -6475,6 +6486,7 @@ impl Interpreter {
                         *pointy_param_idx,
                         *restore_outer_topic,
                         *has_pointy_topic_binding,
+                        *pointy_rw,
                         ip,
                         compiled_fns,
                     )?;
@@ -7752,6 +7764,7 @@ impl Interpreter {
                 body_end,
                 restore_outer_topic,
                 topic_slot,
+                pointy_rw,
             } => {
                 self.sync_source_line(code, *ip);
                 if let Some(slot) = topic_slot {
@@ -7763,6 +7776,7 @@ impl Interpreter {
                         code,
                         *body_end,
                         *restore_outer_topic,
+                        *pointy_rw,
                         ip,
                         compiled_fns,
                     )?;
@@ -8677,7 +8691,10 @@ impl Interpreter {
                         .unwrap_or(Value::NIL);
                     matches!(
                         bound.view(),
-                        ValueView::ContainerRef(_) | ValueView::Array(..) | ValueView::Proxy { .. }
+                        ValueView::ContainerRef(_)
+                            | ValueView::Array(..)
+                            | ValueView::Proxy { .. }
+                            | ValueView::HashEntryRef { .. }
                     ) || (matches!(bound.view(), ValueView::Hash(..)) && !bound.is_immutable_map())
                 });
                 // A lean bound term's declaration does not clear its marker

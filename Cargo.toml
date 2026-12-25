@@ -211,8 +211,6 @@ libc = "0.2"
 unicode_names2 = "4"
 # Used only by tests: the scanners that replaced runtime `regex` patterns
 # (#10439) are pinned against those patterns.
-# The features `regex-syntax` has in the library: more would make `cargo build` and
-# `cargo test` recompile each other's work (scripts/check-build-features.sh).
 regex = { version = "1.12.3", default-features = false, features = [
     "std",
     "unicode-age",
