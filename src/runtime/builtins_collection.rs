@@ -458,6 +458,7 @@ impl Interpreter {
             let list = arg.list_subclass_storage().filter(|_| arg.instance_is_itemized());
             flat_values.extend(match list {
                 Some(list) => vec![Self::itemize_value(list)],
+                None if arg.is_quanthash() => vec![arg.clone()],
                 None => Self::value_to_list(arg),
             });
         }

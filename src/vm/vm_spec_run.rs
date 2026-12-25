@@ -17,6 +17,7 @@
 
 use super::vm_spec_body::{MAX_SPEC_BAIL_STREAK, MAX_SPEC_STORES, SpecBody};
 use super::vm_spec_exec::{RunEnd, SpecRun};
+use super::vm_spec_leaf_call::LazyFrame;
 use super::vm_spec_target::SpecTarget;
 use super::*;
 use std::sync::atomic::Ordering::Relaxed;
@@ -43,6 +44,9 @@ pub(crate) struct SpecResume {
     /// The `SetVarTypeScoped` ops of the typed `my`s the body declared
     /// before it stopped: the frame registers their constraints first.
     pub(super) typed_decls: Vec<u16>,
+    /// The body stopped inside a `do given`: its `DoGivenExpr` op, and the
+    /// first op of the clause the frame starts with (`vm_spec_body_given`).
+    pub(super) given_from: Option<(usize, usize)>,
 }
 
 /// The attribute stores a body has buffered, in body order.
@@ -105,6 +109,20 @@ impl Interpreter {
         args: &[Value],
         lean_args: &mut Option<bool>,
         resume: &mut Option<Box<SpecResume>>,
+    ) -> Option<Result<Value, RuntimeError>> {
+        self.run_planned_method_spec((plan, method_sym), target, args, lean_args, (resume, None))
+    }
+
+    /// [`Self::try_planned_method_spec`], or with `light` set
+    /// [`Self::run_light_method_spec`].
+    // Cost: as theirs.
+    pub(super) fn run_planned_method_spec(
+        &mut self,
+        (plan, method_sym): (&super::vm_method_call_plan::MethodCallPlan, Symbol),
+        target: &Value,
+        args: &[Value],
+        lean_args: &mut Option<bool>,
+        (resume, light): (&mut Option<Box<SpecResume>>, Option<u8>),
     ) -> Option<Result<Value, RuntimeError>> {
         if !super::vm_spec_tier::spec_tier_enabled()
             || !plan.lean
@@ -185,12 +203,19 @@ impl Interpreter {
                 spec.args_proved.store(true, Relaxed);
             }
         }
-        if spec.calls() && !spec_resume_frame_ok(plan, body_code, cc) {
+        // (A light run is never continued by a frame.)
+        if light.is_none() && spec.calls() && !spec_resume_frame_ok(plan, body_code, cc) {
             return None;
         }
         let mut stores = SpecStores::new();
+        // A body that calls is a frame its callees' backtraces and
+        // `callframe` see, as the slot frame pushes one: at its first call
+        // that is really made when nothing else in it looks at the frame.
+        let frame = LazyFrame::new(plan, method_sym);
         let run = SpecRun {
             upvalues: &[],
+            frame: spec.calls().then_some(&frame),
+            light,
             spec,
             target: SpecTarget::method(plan),
             cc,
@@ -199,11 +224,9 @@ impl Interpreter {
             receiver: target,
             args,
         };
-        // A body that calls is a frame its callees' backtraces and
-        // `callframe` see, as the slot frame pushes one.
-        let routine = spec
-            .calls()
-            .then(|| self.push_spec_routine((plan, method_sym), target));
+        if !spec.lazy_frame {
+            self.spec_ensure_frame(&run)?;
+        }
         // As the lean frame: the body's names resolve from the package of the
         // class that declares the method, not from the caller's.
         let package = spec
@@ -231,7 +254,7 @@ impl Interpreter {
             }
             end => end,
         };
-        if routine.is_some() {
+        if frame.is_pushed() {
             self.pop_routine();
         }
         let value = match end {
@@ -239,6 +262,11 @@ impl Interpreter {
             RunEnd::Err(e) => {
                 spec.bail_streak.store(0, Relaxed);
                 return Some(Err(e));
+            }
+            // The call is made in full next, and counts there.
+            RunEnd::Bail | RunEnd::Stop(_) if light.is_some() && spec.calls() => {
+                spec.light_misses.fetch_add(1, Relaxed);
+                return None;
             }
             RunEnd::Bail | RunEnd::Stop(_) => {
                 // A stop hands the frame the work done so far, so the run was
@@ -259,6 +287,9 @@ impl Interpreter {
             }
         };
         spec.bail_streak.store(0, Relaxed);
+        if light.is_some() && spec.light_misses.load(Relaxed) != 0 {
+            spec.light_misses.store(0, Relaxed);
+        }
         super::vm_spec_tier::record_entry();
         self.dispatch.discard_pending_call_arg_sources();
         self.coherence.pending_rw_writeback_sources.clear();
@@ -273,11 +304,11 @@ impl Interpreter {
     /// Push the routine-stack entry of a spec body that calls, as the slot
     /// frame pushes its own (`call_compiled_method_slot_in_unit`).
     // Cost: O(1).
-    fn push_spec_routine(
+    pub(super) fn push_spec_routine(
         &mut self,
         (plan, method_sym): (&super::vm_method_call_plan::MethodCallPlan, Symbol),
         target: &Value,
-    ) -> u64 {
+    ) {
         let def = &*plan.def;
         let callable_id = crate::value::next_instance_id();
         let role = match plan.facts {
@@ -303,7 +334,6 @@ impl Interpreter {
             },
             true,
         );
-        callable_id
     }
 
     /// No parameter's type default is resolved per call
@@ -552,6 +582,7 @@ pub(super) fn apply_spec_resume(
     if let Some(state) = resume.for_resume {
         vm.async_state.gather_for_loop_resume = Some(state);
     }
+    vm.topic_state.given_starts_at = resume.given_from;
     if resume.drain {
         vm.apply_pending_rw_writeback(code);
         vm.drain_pending_local_updates_after_call(code);

@@ -198,12 +198,11 @@ impl Interpreter {
     }
 
     /// Whether an element store may write a node in place: the lean lanes'
-    /// program-wide conditions (`lean_store_preamble`).
+    /// program-wide conditions (`lean_store_preamble`). A store into an array
+    /// also asks about a user `[ ]` ([`Self::spec_store_elem`]).
     // Cost: O(1).
-    fn spec_element_store_ok(&self, is_positional: bool) -> bool {
-        !(self.attr_container_may_be_shared()
-            || self.user_subscript_routine_may_answer(false)
-            || (is_positional && self.user_subscript_routine_may_answer(true)))
+    fn spec_element_store_ok(&self) -> bool {
+        !(self.attr_container_may_be_shared() || self.user_subscript_routine_may_answer(false))
     }
 
     /// `%h{key} = v` (key, value on the stack) into the body's own hash,
@@ -213,7 +212,7 @@ impl Interpreter {
         let [key, val] = stack.top(2)? else {
             return None;
         };
-        if !self.spec_element_store_ok(false) || !storable(val) {
+        if !self.spec_element_store_ok() || !storable(val) {
             return None;
         }
         let guard = LaneGuard::node(container_node_addr(hash)?)?;
@@ -256,7 +255,7 @@ impl Interpreter {
         let [val, index, key] = stack.top(3)? else {
             return None;
         };
-        if !self.spec_element_store_ok(true) || !storable(val) {
+        if !self.spec_element_store_ok() || !storable(val) {
             return None;
         }
         let i = usize::try_from(index.as_int()?).ok()?;
@@ -291,7 +290,7 @@ impl Interpreter {
         let [index, val] = stack.top(2)? else {
             return None;
         };
-        if !self.spec_element_store_ok(true) || !storable(val) {
+        if !self.spec_element_store_ok() || !storable(val) {
             return None;
         }
         let i = usize::try_from(index.as_int()?).ok()?;
@@ -313,6 +312,11 @@ impl Interpreter {
         (i, val): (usize, Value),
         (stores, effected): (&mut SpecStores, &mut bool),
     ) -> Option<()> {
+        if self.user_subscript_routine_may_answer(true)
+            && self.plain_list_skips_user_subscript(row) != Some(true)
+        {
+            return None;
+        }
         // Other threads stay out of the node while it is looked at, and again
         // for the write: committing the stores in between takes other locks.
         let node = container_node_addr(row)?;

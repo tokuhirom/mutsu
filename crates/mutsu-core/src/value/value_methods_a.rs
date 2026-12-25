@@ -932,6 +932,16 @@ impl Value {
         Value::from_repr(ValueRepr::Hash(Gc::new(data), false))
     }
 
+    /// Whether this is a Set, a Bag or a Mix, mutable or not. None of them is
+    /// `Iterable`: an operator that reads lists takes one as a single item.
+    // Cost: O(1).
+    pub fn is_quanthash(&self) -> bool {
+        matches!(
+            self.view(),
+            ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
+        )
+    }
+
     /// True when this value is a `$`-scalar-itemized hash (`$(%h)` / `.item` /
     /// `my $h = %x`). The per-holder itemization flag lives on the `Value::Hash`
     /// variant, not in the shared `HashData`, so two holders of the same hash

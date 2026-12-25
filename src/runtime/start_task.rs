@@ -161,7 +161,7 @@ pub(crate) fn is_take_call(cc: &CompiledCode, op: &OpCode) -> bool {
 // Cost: O(1).
 pub(crate) fn takes(cc: &CompiledCode, op: &OpCode) -> bool {
     match op {
-        OpCode::Take => true,
+        OpCode::Take | OpCode::TakeLoopValue => true,
         OpCode::CallMethod { name_idx, .. } | OpCode::CallMethodMut { name_idx, .. } => {
             cc.constants.get(*name_idx as usize).and_then(Value::as_str) == Some("take")
         }
