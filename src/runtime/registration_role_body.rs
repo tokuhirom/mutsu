@@ -1,6 +1,7 @@
 //! Attribute declarations and eager lexical routine/subset registration for
 //! the role-body walk (ADR-0019 D0).
 
+use super::registration_role_arguments::insert_own_attribute;
 use super::registration_role_decl::RoleDeclCx;
 use super::*;
 
@@ -193,6 +194,21 @@ impl Interpreter {
                 attr_name_str
             )));
         }
+        // The type may be a parameter of the role, or a name only a consumer
+        // binds: what a default can never fit is decided for a core type.
+        if let Some(constraint) = decl.type_constraint.as_deref()
+            && crate::known_types::is_known_type_constraint(constraint)
+            && !cx.type_params.iter().any(|p| p.trim_start_matches(':') == constraint)
+        {
+            self.validate_static_attribute_default(
+                &attr_name_str,
+                decl.sigil,
+                decl.default.as_ref().filter(|_| !decl.default_is_seed),
+                Some(constraint),
+                decl.type_smiley.as_deref(),
+                decl.default_is_trait,
+            )?;
+        }
         // Apply role-level `is rw`: same logic as class_is_rw
         // `is readonly` on individual attributes overrides `is rw` on the role
         let effective_is_rw =
@@ -201,7 +217,7 @@ impl Interpreter {
             .declared_shape
             .clone()
             .or_else(|| self.resolve_dynamic_attr_shape(&decl));
-        cx.role_def.attributes.push(ClassAttributeDef {
+        let own = ClassAttributeDef {
             name: attr_name_str.clone(),
             is_public: decl.is_public,
             default: decl.default.clone(),
@@ -219,7 +235,8 @@ impl Interpreter {
             source_file: self.current_source_file_sym(),
             default_is_seed: decl.default_is_seed,
             default_is_trait: decl.default_is_trait,
-        });
+        };
+        insert_own_attribute(&mut cx.role_def.attributes, own);
         if decl.where_constraint.is_some() {
             Self::mark_attr_where_constraint_seen();
         }
