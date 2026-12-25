@@ -325,7 +325,13 @@ impl Interpreter {
         let result = self.call_compiled_method_lean_in_unit(call, args, base, resume);
         self.current_unit = saved_unit;
         result.map_err(|err| {
-            self.binder_error_in_method(err, call.owner_sym, call.method_sym, call.method_def, call.cc)
+            self.binder_error_in_method(
+                err,
+                call.owner_sym,
+                call.method_sym,
+                call.method_def,
+                call.cc,
+            )
         })
     }
 
