@@ -561,7 +561,8 @@ impl RegexParser<'_> {
         let value = rt
             .env_var(var_name)
             .or_else(|| rt.env_var(&format!("${var_name}")))?
-            .into_deref();
+            .into_deref()
+            .without_regex_roles();
         match value.view() {
             ValueView::Regex(_) | ValueView::RegexWithAdverbs(_) => {
                 Some((format!("&{call}"), false))
@@ -613,6 +614,11 @@ impl RegexParser<'_> {
         };
         let mut alt_patterns = Vec::new();
         for elt in &elements {
+            // A named regex or one with roles is the regex it stands for.
+            let elt = match self.rt() {
+                Some(rt) => rt.regex_routine_as_regex_value(elt.clone()),
+                None => elt.clone(),
+            };
             let pat_str = match elt.view() {
                 ValueView::Regex(pat) => pat.to_string(),
                 ValueView::RegexWithAdverbs(a) => a.pattern.to_string(),
