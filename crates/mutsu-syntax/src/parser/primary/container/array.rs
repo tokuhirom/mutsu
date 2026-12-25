@@ -1,5 +1,5 @@
 use crate::ast::Expr;
-use crate::parser::expr::expression;
+use crate::parser::expr::{expression, expression_no_word_logical};
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult, parse_char};
 use crate::symbol::Symbol;
@@ -61,6 +61,17 @@ fn array_literal_inner(input: &str) -> PResult<'_, Expr> {
     items.push(first);
     loop {
         let (r, _) = ws(rest)?;
+        if let Some(chain) = crate::parser::stmt::word_logical_split::list_before_word_logical(
+            r,
+            &mut items,
+            Expr::ArrayLiteral,
+        ) {
+            let (r, ()) = chain?;
+            let (r, value) = modified_element(r, items.remove(0))?;
+            items.push(value);
+            rest = r;
+            continue;
+        }
         if let Ok((r, _)) = parse_char(r, ',') {
             let (r, _) = ws(r)?;
             if let Ok((r, _)) = parse_char(r, ']') {
@@ -164,7 +175,13 @@ fn parse_array_element(input: &str) -> PResult<'_, Expr> {
     if let Some(item) = super::colonpair_run_item(input, ']') {
         return Ok(item);
     }
-    let (rest, expr) = expression(input)?;
+    let (rest, expr) = expression_no_word_logical(input)?;
+    modified_element(rest, expr)
+}
+
+/// `expr` with the statement modifier at `rest`, if one stands there.
+// Cost: O(n), n = length of the modifier.
+fn modified_element(rest: &str, expr: Expr) -> PResult<'_, Expr> {
     let (after_ws, _) = ws(rest)?;
     if let Some(result) =
         crate::parser::primary::container::meta_ops::try_inline_modifier(after_ws, || expr.clone())

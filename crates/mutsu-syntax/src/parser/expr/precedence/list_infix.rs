@@ -15,12 +15,23 @@ use super::*;
 pub(super) fn sequence_operator_node(
     op_str: &str,
     op: crate::token_kind::TokenKind,
-    left: Expr,
+    mut left: Expr,
     right: Expr,
 ) -> Expr {
-    if crate::parser::stmt::simple::is_user_defined_infix(op_str) {
+    if let Some(name) = declared_sequence_op(op_str) {
+        // `1 ... 2 ... 3` is one call, as with the core operator.
+        if let Expr::InfixFunc {
+            name: chained,
+            right: operands,
+            ..
+        } = &mut left
+            && *chained == name
+        {
+            operands.push(right);
+            return left;
+        }
         return Expr::InfixFunc {
-            name: op_str.to_string(),
+            name,
             left: Box::new(left),
             right: vec![right],
             modifier: None,
@@ -35,6 +46,39 @@ pub(super) fn sequence_operator_node(
             form: Default::default(),
         },
     )
+}
+
+/// The name a sequence operator is called by when the program declared it.
+// Cost: O(s), s = enclosing parser scopes.
+pub(in crate::parser) fn declared_sequence_op(op_str: &str) -> Option<String> {
+    crate::parser::stmt::simple::is_user_defined_infix(op_str).then(|| op_str.to_string())
+}
+
+/// The call of a declared sequence operator over comma lists:
+/// `1, 2 ... 3, 4` hands it `(1, 2)` and `(3, 4)`.
+// Cost: O(n), n = operands.
+pub(in crate::parser) fn declared_sequence_call(
+    name: String,
+    seeds: Vec<Expr>,
+    mut operands: Vec<Expr>,
+    extra_items: Vec<Expr>,
+) -> Expr {
+    let list = |mut items: Vec<Expr>| {
+        if items.len() == 1 {
+            items.remove(0)
+        } else {
+            Expr::ArrayLiteral(items)
+        }
+    };
+    if let Some(end) = operands.pop() {
+        operands.push(list(std::iter::once(end).chain(extra_items).collect()));
+    }
+    Expr::InfixFunc {
+        name,
+        left: Box::new(list(seeds)),
+        right: operands,
+        modifier: None,
+    }
 }
 
 fn wrap_left_exclusive_sequence(op_str: &str, expr: Expr) -> Expr {

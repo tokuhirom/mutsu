@@ -396,7 +396,10 @@ fn sub_decl_body_parsed(
             return Err(err);
         }
         // Validate circumfix/postcircumfix operator part count
-        validate_categorical_parts(&name)?;
+        validate_categorical_parts(&name).map_err(|mut err| {
+            err.remaining_len.get_or_insert(rest.len());
+            err
+        })?;
         // `sub meow:sym<bar> {}` (6.d+): the `:sym<>` colonpair is reserved.
         if let Some(err) = super::sub_name::reserved_sym_colonpair_error(&name) {
             return Err(err);

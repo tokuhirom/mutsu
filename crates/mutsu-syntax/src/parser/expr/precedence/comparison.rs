@@ -338,6 +338,26 @@ fn comparison_tail_ops(rest: &str, mut left: Expr, mode: ExprMode) -> PResult<'_
             return comparison_tail(new_rest, left, mode);
         }
     }
+    // `3 ∈ $s` with an `infix:<(elem)>` declared: the core operator, by name.
+    if let Some((_, len)) = parse_comparison_op(r)
+        && let Some(name) = crate::parser::expr::precedence::undeclared_spelling(r, len)
+    {
+        let (r, _) = ws(&r[len..])?;
+        let (r, right) = structural_comparison_expr_mode(r, mode).map_err(|err| {
+            enrich_expected_error(
+                err,
+                "expected expression after comparison operator",
+                r.len(),
+            )
+        })?;
+        let left = Expr::InfixFunc {
+            name: name.to_string(),
+            left: Box::new(left),
+            right: vec![right],
+            modifier: None,
+        };
+        return comparison_tail(r, left, mode);
+    }
     // Longest-token rule (Raku LTM): a user-declared *symbol* infix operator that
     // starts here and is LONGER than the comparison operator that would otherwise
     // match (e.g. `infix:<==⨧>` vs `==`) is that infix, not a comparison. Leave it

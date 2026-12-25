@@ -506,6 +506,17 @@ fn my_decl_hoisting<'a>(
         if is_code && !n.is_empty() && !n.contains(':') {
             super::super::simple::register_user_sub(&n);
         }
+        if is_code
+            && let Some((category, symbol)) = n.split_once(":<")
+            && let Some(opname) = symbol.strip_suffix('>')
+        {
+            crate::parser::stmt::sub::refuse_special_form(category, opname).map_err(
+                |mut err| {
+                    err.remaining_len.get_or_insert(r.len());
+                    err
+                },
+            )?;
+        }
         (r, format!("{}{}", prefix, n))
     } else {
         return Err(illegal_my_var_error(

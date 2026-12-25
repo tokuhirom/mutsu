@@ -402,6 +402,7 @@ pub fn multiplicative_expr(input: &str) -> PResult<'_, Expr> {
         }
         if let Some((op, len)) = parse_multiplicative_op(r) {
             let form = crate::parser::expr::operators::sequential_form(r);
+            let spelling = crate::parser::expr::precedence::undeclared_spelling(r, len);
             let r = &r[len..];
             let (r, _) = ws(r)?;
             let (r, right) = multiplicative_operand(r).map_err(|err| {
@@ -411,11 +412,19 @@ pub fn multiplicative_expr(input: &str) -> PResult<'_, Expr> {
                     r.len(),
                 )
             })?;
-            left = Expr::Binary {
-                left: Box::new(left),
-                op: op.token_kind(),
-                right: Box::new(right),
-                form,
+            left = match spelling {
+                Some(name) => Expr::InfixFunc {
+                    name: name.to_string(),
+                    left: Box::new(left),
+                    right: vec![right],
+                    modifier: None,
+                },
+                None => Expr::Binary {
+                    left: Box::new(left),
+                    op: op.token_kind(),
+                    right: Box::new(right),
+                    form,
+                },
             };
             rest = r;
             continue;

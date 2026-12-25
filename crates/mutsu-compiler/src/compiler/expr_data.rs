@@ -664,8 +664,26 @@ impl Compiler {
         self.code.patch_body_end(once_idx);
     }
 
+    /// The call of a visible `my &infix:<,>` that the comma list `elems` is.
+    // Cost: O(1) unless a `&infix:<…>` lexical is in scope; then O(n), n = size
+    // of the elements.
+    pub(super) fn lexical_comma_call(&mut self, elems: &[Expr]) -> Option<Expr> {
+        if elems.len() < 2 {
+            return None;
+        }
+        let callee = self.lexical_infix_named(",")?;
+        self.note_lexical_infix_call(&callee);
+        Some(Expr::CallOn {
+            target: Box::new(Expr::CodeVar(callee)),
+            args: elems.to_vec(),
+        })
+    }
+
     /// Compile BracketArray expression ([...]).
     pub(super) fn compile_expr_bracket_array(&mut self, elems: &[Expr], trailing_comma: bool) {
+        if let Some(call) = self.lexical_comma_call(elems) {
+            return self.compile_expr_bracket_array(&[call], false);
+        }
         // Elements are stored into the array -> a closure element escapes.
         self.with_escape(true, |s| {
             let single_with_trailing_comma = trailing_comma && elems.len() == 1;

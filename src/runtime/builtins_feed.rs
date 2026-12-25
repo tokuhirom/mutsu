@@ -218,7 +218,7 @@ impl Interpreter {
         result
     }
 
-    pub(super) fn builtin_andthen_finalize(
+    pub(crate) fn builtin_andthen_finalize(
         &mut self,
         args: &[Value],
     ) -> Result<Value, RuntimeError> {

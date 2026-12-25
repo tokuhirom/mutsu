@@ -785,6 +785,9 @@ impl Compiler {
                 let rw_arg_callee = self.pending_rw_arg_list_callee.take();
                 let named_arg_list = std::mem::take(&mut self.pending_named_arg_list);
                 let is_arg_list = named_arg_list || rw_arg_callee.is_some();
+                if !is_arg_list && let Some(call) = self.lexical_comma_call(elems) {
+                    return self.compile_expr(&call);
+                }
                 let is_root_list = self.expr_depth <= 1;
                 // Elements are stored into the list -> a closure element escapes.
                 let deferred_slips = Self::deferred_slips(elems);

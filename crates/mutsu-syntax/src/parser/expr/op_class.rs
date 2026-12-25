@@ -35,9 +35,21 @@ const fn is_closer(byte: u8) -> bool {
     matches!(byte, b';' | b')' | b']' | b'}' | b'{')
 }
 
+/// Some infix was declared. Process-wide and never cleared, as above.
+static USER_INFIX: AtomicBool = AtomicBool::new(false);
+
+/// Whether an infix was ever declared: `false` answers every question about
+/// a declared operator without a walk over the scopes.
+// Cost: O(1).
+#[inline]
+pub fn any_user_infix() -> bool {
+    USER_INFIX.load(Ordering::Relaxed)
+}
+
 /// Record a user-declared `infix:<symbol>`.
 // Cost: O(1).
 pub fn note_user_infix_symbol(symbol: &str) {
+    USER_INFIX.store(true, Ordering::Relaxed);
     if symbol
         .as_bytes()
         .first()

@@ -1013,6 +1013,38 @@ impl Compiler {
         }
     }
 
+    /// `operand` as the block a declared thunking operator receives; a
+    /// constant, and with `keep_blocks` a block literal, is passed as it is.
+    // Cost: O(n), n = size of `operand`.
+    fn thunk_operand(&mut self, operand: &Expr, keep_blocks: bool) -> Expr {
+        if self.is_constant_operand(operand)
+            || (keep_blocks && Self::is_closure_literal_arg(operand))
+        {
+            return operand.clone();
+        }
+        Expr::AnonSub {
+            body: vec![Stmt::Expr(operand.clone())],
+            is_rw: false,
+            is_raw: false,
+            is_block: true,
+            doc: Default::default(),
+        }
+    }
+
+    /// Whether `operand` is known at compile time: a literal, a bare name of a
+    /// type or constant, or a list of those.
+    // Cost: O(n), n = size of `operand`.
+    // ast-walkers: allow -- looks through parentheses and list items only
+    fn is_constant_operand(&mut self, operand: &Expr) -> bool {
+        match operand {
+            Expr::Literal(_) | Expr::BareWord(_) | Expr::Whatever => true,
+            Expr::Grouped(inner) => self.is_constant_operand(inner),
+            Expr::Spelled(spelled) => self.is_constant_operand(&spelled.expr),
+            Expr::ArrayLiteral(items) => items.iter().all(|item| self.is_constant_operand(item)),
+            _ => self.const_operand(operand).is_some(),
+        }
+    }
+
     /// Compile InfixFunc (atan2, sprintf, flip-flop, etc.).
     pub(super) fn compile_expr_infix_func(
         &mut self,
@@ -1021,6 +1053,23 @@ impl Compiler {
         right: &[Expr],
         modifier: &Option<String>,
     ) {
+        // A declared `andthen` / `orelse` / `notandthen` / `xx` receives the
+        // operand the core operator runs on demand as a block.
+        let thunked_left;
+        let thunked_right: Vec<Expr>;
+        let (left, right) = match name {
+            "xx" if modifier.is_none() => {
+                thunked_left = self.thunk_operand(left, false);
+                (&thunked_left, right)
+            }
+            "andthen" | "orelse" | "notandthen" if modifier.is_none() => {
+                thunked_right = (right.iter())
+                    .map(|operand| self.thunk_operand(operand, true))
+                    .collect();
+                (left, thunked_right.as_slice())
+            }
+            _ => (left, right),
+        };
         // A lexical `&infix:<op>` is what the operator calls, whether or not
         // there is a builtin of that name (#23987).
         if modifier.is_none()

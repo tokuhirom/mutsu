@@ -4948,8 +4948,9 @@ impl Interpreter {
             // Cost: O(n + k), n = operands, k = elements produced (as MakeArray).
             OpCode::MakeRealArray(n) => {
                 self.fetch_element_refs_on_top(*n);
-                if *n != 1 || !self.real_array_of_itemized_slip() {
-                    self.exec_make_array_op(code, *n, true)?;
+                let n = if self.try_comma_overload(*n)? { 1 } else { *n };
+                if n != 1 || !self.real_array_of_itemized_slip() {
+                    self.exec_make_array_op(code, n, true)?;
                 }
                 *ip += 1;
             }

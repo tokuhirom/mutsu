@@ -1,4 +1,5 @@
 use crate::ast::{Expr, Stmt};
+use crate::parser::expr::precedence::{declared_sequence_call, declared_sequence_op};
 use crate::parser::expr::precedence::{non_list_associative_error, top_list_infix};
 use crate::parser::expr::{contains_whatever, expression, expression_no_sequence};
 use crate::parser::helpers::ws;
@@ -52,6 +53,11 @@ pub fn try_parse_sequence_in_paren<'a>(
             r = r2;
         }
         let (r, _) = parse_char(r, ')')?;
+        if let Some(name) = declared_sequence_op(written) {
+            let operands = std::iter::once(endpoint).chain(waypoints).collect();
+            let call = declared_sequence_call(name, seeds.to_vec(), operands, extra_items);
+            return Ok((r, call));
+        }
         if !waypoints.is_empty() {
             let chain = waypoint_chain(seeds.to_vec(), endpoint, waypoints, extra_items);
             return Ok((r, chain));
@@ -308,6 +314,11 @@ pub(super) fn build_sequence_from_seeds(input: &str, seeds: Vec<Expr>) -> PResul
         // whole (`sequence_chain_call`), which needs to see the operator.
         extra_items.push(item);
         rest = r2;
+    }
+    if let Some(name) = declared_sequence_op(written) {
+        let operands = std::iter::once(endpoint).chain(waypoints).collect();
+        let call = declared_sequence_call(name, seeds, operands, extra_items);
+        return Ok((rest, call));
     }
     if !waypoints.is_empty() {
         return Ok((

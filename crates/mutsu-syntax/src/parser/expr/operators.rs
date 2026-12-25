@@ -201,6 +201,11 @@ fn parse_pure_concat_op_plain(r: &str) -> Option<(ConcatOp, usize)> {
     if crate::parser::stmt_ending_brace::infix_barred_by_stmt_ending_brace(r) {
         return None;
     }
+    if let Some((canonical, len)) = crate::parser::stmt::simple::l10n_match_infix(r)
+        && canonical == "o"
+    {
+        return Some((ConcatOp::Compose, len));
+    }
     if r.starts_with('~')
         && !r.starts_with("~~")
         && !r.starts_with("~=")
@@ -211,6 +216,10 @@ fn parse_pure_concat_op_plain(r: &str) -> Option<(ConcatOp, usize)> {
         && !r.starts_with("~>")
     {
         Some((ConcatOp::Concat, 1))
+    } else if r.starts_with('o') && word_infix_ends(&r[1..]) && !assign_meta_follows(&r[1..]) {
+        Some((ConcatOp::Compose, 1))
+    } else if r.starts_with('∘') && !assign_meta_follows(&r['∘'.len_utf8()..]) {
+        Some((ConcatOp::Compose, '∘'.len_utf8()))
     } else {
         None
     }
@@ -242,7 +251,6 @@ fn parse_replication_op_plain(r: &str) -> Option<(ConcatOp, usize)> {
         return match canonical.as_str() {
             "x" => Some((ConcatOp::Repeat, len)),
             "xx" => Some((ConcatOp::ListRepeat, len)),
-            "o" => Some((ConcatOp::Compose, len)),
             _ => None,
         };
     }
@@ -256,10 +264,6 @@ fn parse_replication_op_plain(r: &str) -> Option<(ConcatOp, usize)> {
         && r.as_bytes().get(1).copied() != Some(b'=')
     {
         Some((ConcatOp::Repeat, 1))
-    } else if r.starts_with('o') && word_infix_ends(&r[1..]) && !assign_meta_follows(&r[1..]) {
-        Some((ConcatOp::Compose, 1))
-    } else if r.starts_with('\u{2218}') && !assign_meta_follows(&r['\u{2218}'.len_utf8()..]) {
-        Some((ConcatOp::Compose, '\u{2218}'.len_utf8()))
     } else {
         None
     }
@@ -508,6 +512,8 @@ pub(in crate::parser) enum LogicalOp {
     OrElse,     // orelse
     Min,        // min (infix)
     Max,        // max (infix)
+    /// A declared operator at the level of the word-logicals or near it.
+    Declared,
 }
 
 impl LogicalOp {
@@ -524,6 +530,8 @@ impl LogicalOp {
             LogicalOp::OrElse => TokenKind::OrElse,
             LogicalOp::Min => TokenKind::Ident("min".to_string()),
             LogicalOp::Max => TokenKind::Ident("max".to_string()),
+            // `word_logical` builds the call of a declared operator itself.
+            LogicalOp::Declared => TokenKind::Ident(String::new()),
         }
     }
 }
@@ -928,6 +936,10 @@ pub(in crate::parser) fn parse_word_logical_op(input: &str) -> Option<(LogicalOp
             crate::parser::expr::operators::sequential_meta(input, parse_word_logical_op_plain)
         })
         .or_else(|| negated_word_logical_op(input))
+        .or_else(|| {
+            let (_, len) = crate::parser::stmt::simple::declared_word_level_infix(input)?;
+            Some((LogicalOp::Declared, len))
+        })
 }
 
 /// The negate metaoperator on a word-logical infix: `!or`, `!xor`, `!and`

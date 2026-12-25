@@ -116,6 +116,16 @@ impl Interpreter {
                 return Ok(result);
             }
         }
+        self.set_elem_core_values(left, right)
+    }
+
+    /// The core `(elem)`, once no declared candidate of it took the operands.
+    // Cost: O(e) for a list operand, e = its elements; O(1) for a QuantHash.
+    pub(crate) fn set_elem_core_values(
+        &mut self,
+        left: Value,
+        right: Value,
+    ) -> Result<Value, RuntimeError> {
         let right = self.walk_set_operand(right)?;
         let left = crate::value::container_read::read_operand(left);
         refuse_lazy_collection(&right)?;
@@ -137,6 +147,16 @@ impl Interpreter {
                 return Ok(result);
             }
         }
+        self.set_cont_core_values(left, right)
+    }
+
+    /// The core `(cont)`, once no declared candidate of it took the operands.
+    // Cost: O(e) for a list operand, e = its elements; O(1) for a QuantHash.
+    pub(crate) fn set_cont_core_values(
+        &mut self,
+        left: Value,
+        right: Value,
+    ) -> Result<Value, RuntimeError> {
         let left = self.walk_set_operand(left)?;
         let right = crate::value::container_read::read_operand(right);
         refuse_lazy_collection(&left)?;

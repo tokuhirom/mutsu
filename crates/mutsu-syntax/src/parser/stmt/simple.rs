@@ -189,11 +189,12 @@ pub use pragma_preseed::{
 pub use pragma_preseed::{is_user_declared_enum_value, is_user_declared_type};
 pub use registry::lookup_custom_infix_precedence;
 pub(in crate::parser) use registry::{
-    declare_keywords_snapshot, declared_loop_label_value, is_declared_loop_label, lookup_op_prec,
-    lookup_postfix_precedence, lookup_prefix_precedence, lookup_user_infix_assoc,
-    register_loop_label, register_op_prec, register_op_precedence, register_user_infix_assoc,
-    register_user_sub, register_user_test_assertion_sub, reset_user_subs, resolve_op_precedence,
-    restore_declare_keywords, set_eval_language_version_preseed,
+    declare_keywords_snapshot, declared_loop_label_value, declared_word_level_infix,
+    is_declared_loop_label, lookup_op_prec, lookup_postfix_precedence, lookup_prefix_precedence,
+    lookup_user_infix_assoc, register_loop_label, register_op_prec, register_op_precedence,
+    register_user_infix_assoc, register_user_sub, register_user_test_assertion_sub,
+    reset_user_subs, resolve_op_precedence, restore_declare_keywords,
+    set_eval_language_version_preseed,
 };
 pub use slang_hooks::{
     NameSite, extend_slang_name, parse_slang_arglist, parse_slang_for_expr,
@@ -680,6 +681,13 @@ pub fn eval_preseed_active() -> bool {
         || EVAL_LANGUAGE_VERSION_PRESEED.with(|p| p.borrow().is_some())
 }
 
+/// `or` `xor` `orelse`, and `and` `andthen` `notandthen`: looser than every
+/// list infix. An operator declared at or around these levels is read by the
+/// word-logical chain, up to [`PREC_LOOSEST_WORD`].
+pub(in crate::parser) const PREC_WORD_OR: i32 = -200;
+pub(in crate::parser) const PREC_WORD_AND: i32 = -100;
+/// The tightest level of the word-logical chain; the list infixes start above.
+pub(in crate::parser) const PREC_LOOSEST_WORD: i32 = -50;
 /// Numeric precedence levels for built-in operator categories.
 /// Higher values mean tighter binding.
 pub const PREC_SEQUENCE: i32 = 10;

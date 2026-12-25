@@ -139,13 +139,24 @@ fn parse_bracket_indices_body(input: &str) -> PResult<'_, ParsedBracketIndex> {
             }
         }
     }
-    let (r, first) = crate::parser::expr::expression(input)?;
+    let (r, first) = crate::parser::expr::expression_no_word_logical(input)?;
     // A bracket subscript is a semilist, so its first expression can carry an
     // inline statement modifier just like an array or parenthesized composer:
     // `%h{S/b/c/ with $key}`. The ordinary expression parser deliberately
     // leaves statement modifiers to statement/composer callers; without this
     // handoff the modifier's keyword is reported as an unexpected second term.
     let (r, first) = {
+        let (after_ws, _) = ws(r)?;
+        let mut value = vec![first];
+        let r = match crate::parser::stmt::word_logical_split::list_before_word_logical(
+            after_ws,
+            &mut value,
+            Expr::ArrayLiteral,
+        ) {
+            Some(chain) => chain?.0,
+            None => r,
+        };
+        let first = value.remove(0);
         let (after_ws, _) = ws(r)?;
         match crate::parser::primary::container::try_inline_modifier(after_ws, || first.clone()) {
             Some(result) => result?,
@@ -159,6 +170,14 @@ fn parse_bracket_indices_body(input: &str) -> PResult<'_, ParsedBracketIndex> {
     let mut r = r;
     loop {
         let (r2, _) = ws(r)?;
+        if let Some(chain) = crate::parser::stmt::word_logical_split::list_before_word_logical(
+            r2,
+            &mut current_dim,
+            Expr::ArrayLiteral,
+        ) {
+            r = chain?.0;
+            continue;
+        }
         if r2.starts_with(',') {
             let (r3, _) = parse_char(r2, ',')?;
             let (r3, _) = ws(r3)?;
@@ -168,7 +187,7 @@ fn parse_bracket_indices_body(input: &str) -> PResult<'_, ParsedBracketIndex> {
                 r = r3;
                 continue;
             }
-            let (r3, next) = crate::parser::expr::expression(r3)?;
+            let (r3, next) = crate::parser::expr::expression_no_word_logical(r3)?;
             // `@a[0, 2 ... *]` — the sequence operator's seed is the WHOLE
             // preceding comma list, not just its immediate left operand
             // (raku parses this as `(0, 2) ... *`). When a comma item turns out
@@ -228,7 +247,7 @@ fn parse_bracket_indices_body(input: &str) -> PResult<'_, ParsedBracketIndex> {
                     },
                 ));
             }
-            let (r3, next) = crate::parser::expr::expression(r3)?;
+            let (r3, next) = crate::parser::expr::expression_no_word_logical(r3)?;
             current_dim.push(next);
             r = r3;
             continue;

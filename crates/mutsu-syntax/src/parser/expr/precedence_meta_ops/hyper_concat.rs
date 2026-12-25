@@ -2,8 +2,10 @@ use crate::ast::Expr;
 use crate::parser::expr::operators::{
     enrich_expected_error, parse_pure_concat_op, parse_replication_op,
 };
+use crate::parser::expr::precedence::{redeclared_core_infix, try_custom_infix_word};
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::PResult;
+use crate::parser::stmt::simple::PREC_REPLICATION;
 
 use super::arith::{OpPrecedence, additive_expr, classify_base_op, try_custom_infix_at_level};
 use super::hyper_spelling::{parse_hyper_func_op, parse_hyper_op};
@@ -145,7 +147,7 @@ fn parse_hyper_rhs(input: &str, parent_prec: i32) -> PResult<'_, Expr> {
     Ok((rest, left))
 }
 
-/// String concatenation: ~
+/// String concatenation and function composition: ~, o
 pub fn concat_expr(input: &str) -> PResult<'_, Expr> {
     let (mut rest, mut left) = replication_expr(input)?;
     // Whether `left` is an application this loop built (#18907).
@@ -245,24 +247,24 @@ pub fn concat_expr(input: &str) -> PResult<'_, Expr> {
             // A user candidate of `~` (`multi infix:<~>`, as Red exports) makes
             // the application a call of the operator, so an `is rw` candidate
             // binds the operands' containers; it keeps this level.
-            left =
-                if crate::parser::stmt::simple::match_user_declared_infix_symbol_op(rest_before_op)
-                    .is_some_and(|(_, user_len)| user_len == len)
-                {
-                    Expr::InfixFunc {
-                        name: "~".to_string(),
-                        left: Box::new(left),
-                        right: vec![right],
-                        modifier: None,
-                    }
-                } else {
-                    Expr::Binary {
-                        left: Box::new(left),
-                        op: op.token_kind(),
-                        right: Box::new(right),
-                        form,
-                    }
-                };
+            let declared =
+                crate::parser::stmt::simple::match_user_declared_infix_symbol_op(rest_before_op)
+                    .filter(|(_, user_len)| *user_len == len);
+            left = if let Some((name, _)) = declared {
+                Expr::InfixFunc {
+                    name,
+                    left: Box::new(left),
+                    right: vec![right],
+                    modifier: None,
+                }
+            } else {
+                Expr::Binary {
+                    left: Box::new(left),
+                    op: op.token_kind(),
+                    right: Box::new(right),
+                    form,
+                }
+            };
             rest = r;
             continue;
         }
@@ -271,7 +273,7 @@ pub fn concat_expr(input: &str) -> PResult<'_, Expr> {
     Ok((rest, shifted.finish(left)))
 }
 
-/// Replication: x, xx, o (function composition)
+/// Replication: x, xx
 /// These bind tighter than ~ (concatenation) but looser than + (additive).
 pub(super) fn replication_expr(input: &str) -> PResult<'_, Expr> {
     let (mut rest, mut left) = additive_expr(input)?;
@@ -297,6 +299,18 @@ pub(super) fn replication_expr(input: &str) -> PResult<'_, Expr> {
             ReverseLevel::Replication,
             &additive_expr,
         )? {
+            rest = new_rest;
+            continue;
+        }
+        if redeclared_core_infix(r, &["xx"])
+            && let Some(new_rest) = try_custom_infix_word(
+                r,
+                &mut left,
+                PREC_REPLICATION - 1,
+                PREC_REPLICATION,
+                &additive_expr,
+            )?
+        {
             rest = new_rest;
             continue;
         }

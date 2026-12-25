@@ -51,11 +51,14 @@ impl Interpreter {
         if call_args.len() == 2 {
             let compare: Option<CoreBinary> = match name {
                 "==" => Some(Self::num_eq_values),
-                "!=" | "≠" => Some(Self::num_ne_values),
+                "!=" => Some(Self::num_ne_values),
+                "≠" => Some(Self::num_ne_core_values),
                 "<" => Some(Self::num_lt_values),
-                "<=" | "≤" => Some(Self::num_le_values),
+                "<=" => Some(Self::num_le_values),
+                "≤" => Some(Self::num_le_core_values),
                 ">" => Some(Self::num_gt_values),
-                ">=" | "≥" => Some(Self::num_ge_values),
+                ">=" => Some(Self::num_ge_values),
+                "≥" => Some(Self::num_ge_core_values),
                 _ => None,
             };
             if let Some(compare) = compare {

@@ -29,8 +29,34 @@ pub fn angle_term(input: &str) -> PResult<'_, Expr> {
     }
     Ok((
         rest,
-        Expr::spelled(expr, || Spelling::Words(content.into())),
+        Expr::spelled(without_comma_operator(expr), || {
+            Spelling::Words(content.into())
+        }),
     ))
+}
+
+/// The words of a quote are a list of their own: a declared `infix:<,>`, which
+/// a comma list calls, takes no part in it.
+// Cost: O(1) unless some infix is declared; then O(s + n), s = enclosing parser
+// scopes, n = words.
+fn without_comma_operator(expr: Expr) -> Expr {
+    match expr {
+        Expr::ArrayLiteral(words)
+            if words.len() > 1
+                && crate::parser::expr::any_user_infix()
+                && crate::parser::stmt::simple::is_user_defined_infix(",") =>
+        {
+            Expr::MethodCall {
+                target: Box::new(Expr::BareWord("List".to_string())),
+                name: Symbol::intern("new"),
+                args: words,
+                modifier: None,
+                quoted: false,
+                sugar: Default::default(),
+            }
+        }
+        expr => expr,
+    }
 }
 
 /// Parse a « » quote-word list.
@@ -45,12 +71,14 @@ pub fn double_angle_list(input: &str) -> PResult<'_, Expr> {
 
 /// A `«…»` term; see [`angle_term`].
 pub fn french_quote_term(input: &str) -> PResult<'_, Expr> {
-    french_quote_list(input)
+    let (rest, expr) = french_quote_list(input)?;
+    Ok((rest, without_comma_operator(expr)))
 }
 
 /// A `<<…>>` term; see [`angle_term`].
 pub fn double_angle_term(input: &str) -> PResult<'_, Expr> {
-    double_angle_list(input)
+    let (rest, expr) = double_angle_list(input)?;
+    Ok((rest, without_comma_operator(expr)))
 }
 
 /// The source of a `«…»` / `<<…>>` list or interpolating angle subscript: the

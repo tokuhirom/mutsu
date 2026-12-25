@@ -1,7 +1,10 @@
 use crate::ast::Expr;
-use crate::parser::expr::{expression, expression_no_sequence, expression_no_word_logical};
+use crate::parser::expr::{
+    expression, expression_no_sequence_or_word_logical, expression_no_word_logical,
+};
 use crate::parser::helpers::ws;
 use crate::parser::parse_result::{PError, PResult, parse_char};
+use crate::parser::stmt::word_logical_split::list_before_word_logical;
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
 
@@ -133,7 +136,7 @@ fn paren_expr_inner(input: &str) -> PResult<'_, Expr> {
         }
         let (input, first) = match super::semilist_pragma::item(input, ')') {
             Some(item) => item,
-            None => expression_no_sequence(input)?,
+            None => expression_no_sequence_or_word_logical(input)?,
         };
         return paren_sections_tail(input, sections, vec![first], true);
     }
@@ -173,7 +176,7 @@ fn paren_expr_inner(input: &str) -> PResult<'_, Expr> {
     }
     // Try assignment expression: ($var = expr), (@arr = expr), (%hash = expr), or compound forms.
     // Its value stops at a loose word-logical: `($x = 0 or 5)` is `($x = 0) or 5`.
-    let (input, first) = if let Ok((r, var_expr)) = expression_no_sequence(input) {
+    let (input, first) = if let Ok((r, var_expr)) = expression_no_sequence_or_word_logical(input) {
         let (r2, _) = ws(r)?;
         let assign_target = match &var_expr {
             Expr::Var(name) => Some((name.clone(), Expr::Var(name.clone()))),
@@ -255,7 +258,7 @@ fn paren_expr_inner(input: &str) -> PResult<'_, Expr> {
             }
         }
     } else {
-        expression_no_sequence(input)?
+        expression_no_sequence_or_word_logical(input)?
     };
     let (input, first) =
         crate::parser::stmt::word_logical_split::wrap_trailing_word_logical_expr(input, first)?;
@@ -377,8 +380,16 @@ fn paren_sections_tail(
 ) -> PResult<'_, Expr> {
     let mut input_rest = input_rest;
     let mut folded = (0, crate::ast::left_sigil::LeftSigil::Unset);
+    // The section is one word-logical, not a list with one element.
+    let mut one_value = false;
     loop {
         let (input, _) = ws(input_rest)?;
+        if let Some(chain) = list_before_word_logical(input, &mut items, finalize_paren_list) {
+            input_rest = chain?.0;
+            folded = (0, crate::ast::left_sigil::LeftSigil::Unset);
+            one_value = true;
+            continue;
+        }
         // Space-separated colonpairs form a list without commas: (:$a :$b),
         // (:a(1) :b(2) :c(3)). A colonpair immediately followed by another
         // colonpair (no separating comma) continues the current list.
@@ -389,6 +400,9 @@ fn paren_sections_tail(
             continue;
         }
         if let Ok((input, _)) = parse_char(input, ')') {
+            if one_value && !saw_semicolon && items.len() == 1 {
+                return Ok((input, items.remove(0)));
+            }
             return Ok((
                 input,
                 finalize_paren_sections(sections, items, saw_semicolon),
@@ -408,7 +422,7 @@ fn paren_sections_tail(
         // multi-item one, which used to die with "',' or ';' in parenthesized
         // list".
         if !items.is_empty()
-            && let Some(result) = try_inline_modifier(input, || finalize_paren_list(items.clone()))
+            && let Some(result) = try_inline_modifier(input, || section_value(&items, one_value))
         {
             let (rest, modified) = result?;
             return after_modified_statement(rest, sections, modified, saw_semicolon);
@@ -432,7 +446,7 @@ fn paren_sections_tail(
             saw_semicolon = true;
             sections.push(std::mem::take(&mut items));
             folded = (0, crate::ast::left_sigil::LeftSigil::Unset);
-            let (r, next) = expression_no_sequence(input)?;
+            let (r, next) = expression_no_sequence_or_word_logical(input)?;
             items.push(next);
             input_rest = r;
             continue;
@@ -458,6 +472,7 @@ fn paren_sections_tail(
         let mut input = input;
         if sep == ';' {
             saw_semicolon = true;
+            one_value = false;
             sections.push(std::mem::take(&mut items));
             // `(1;;2)`: each further `;` ends an empty statement, a `Nil` section.
             input = take_empty_statements(input, &mut sections)?;
@@ -491,10 +506,20 @@ fn paren_sections_tail(
             .iter()
             .fold(sigil, crate::ast::left_sigil::after);
         folded = (items.len(), sigil);
-        let (input, next) =
-            crate::ast::left_sigil::inherit(input, sigil, || expression_no_sequence(input))?;
+        let (input, next) = crate::ast::left_sigil::inherit(input, sigil, || {
+            expression_no_sequence_or_word_logical(input)
+        })?;
         items.push(next);
         input_rest = input;
+    }
+}
+
+/// The value of the statement `items` makes up inside parentheses.
+// Cost: O(n), n = size of the items.
+fn section_value(items: &[Expr], one_value: bool) -> Expr {
+    match items {
+        [value] if one_value => value.clone(),
+        _ => finalize_paren_list(items.to_vec()),
     }
 }
 
