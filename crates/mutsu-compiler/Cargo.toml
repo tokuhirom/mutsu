@@ -10,7 +10,7 @@ repository = "https://github.com/tokuhirom/mutsu"
 include = ["/src/**/*", "/LICENSE"]
 
 [dependencies]
-mutsu-core = { path = "../mutsu-core", version = "=2.0.0" }
-mutsu-syntax = { path = "../mutsu-syntax", version = "=2.0.0" }
+mutsu-core = { path = "../mutsu-core", version = "=2.0.1" }
+mutsu-syntax = { path = "../mutsu-syntax", version = "=2.0.1" }
 rustc-hash = "2.1.1"
 serde = { version = "1", features = ["derive", "rc"] }
