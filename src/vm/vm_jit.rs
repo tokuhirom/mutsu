@@ -97,13 +97,6 @@ pub(crate) fn retract_user_infix_decls(n: u32) {
     USER_INFIX_DECLS.fetch_sub(n, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// Process-wide, monotonic count of `$CALLER::x := ...` variable-binding
-/// aliases ever created (`Interpreter::var_bindings` inserts). Zero proves
-/// `resolve_binding` is a no-op everywhere, letting the Tier B inline
-/// `GetLocal` fast path skip it; never decremented.
-pub(crate) static CALLER_VAR_BINDS: std::sync::atomic::AtomicU32 =
-    std::sync::atomic::AtomicU32::new(0);
-
 /// Native entry signature: `(interp, code, compiled_fns) -> status`.
 #[cfg(feature = "jit")]
 pub(crate) type JitEntryFn =

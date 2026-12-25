@@ -281,6 +281,7 @@ fn reorder_at_level(
     let mut begin: Vec<Stmt> = Vec::new();
     let mut check: Vec<Vec<Stmt>> = Vec::new();
     let mut init: Vec<Vec<Stmt>> = Vec::new();
+    let mut pre: Vec<Stmt> = Vec::new();
     let mut rest: Vec<Stmt> = Vec::new();
     // Constants that textually precede a CHECK and have nothing but other such
     // constants before them: compile-time values a CHECK must see.
@@ -380,6 +381,11 @@ fn reorder_at_level(
                     init.push(body.clone());
                     continue;
                 }
+                // The mainline's PRE runs ahead of the unit's INITs.
+                PhaserKind::Pre if is_top => {
+                    pre.push(stmt);
+                    continue;
+                }
                 _ => {}
             }
         }
@@ -441,7 +447,8 @@ fn reorder_at_level(
     }
 
     // Reconstruct: VarDecls first, then `use` (compile-time imports),
-    // then BEGIN (forward), CHECK (reverse), INIT (forward), then rest.
+    // then BEGIN (forward), CHECK (reverse), the mainline's PRE, INIT (forward),
+    // then rest.
     stmts.extend(var_decls);
     stmts.extend(use_stmts);
     stmts.extend(begin);
@@ -469,6 +476,7 @@ fn reorder_at_level(
     // TODO: For multiple CHECK PhaserExprs, pairs should be reversed.
     // For now, just extend in forward order (correct for single CHECK).
     stmts.extend(extra_check);
+    stmts.extend(pre);
     // Keep statement-level INIT bodies wrapped as phasers.  Compiling an INIT
     // node runs its body inline just as the old raw-body expansion did, but
     // retaining the node preserves compile-time checks that are specific to a
