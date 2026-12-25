@@ -748,12 +748,48 @@ impl Interpreter {
         if self.exec_set_local_cell_scalar_fast(code, idx)? {
             return Ok(());
         }
+        // Either store of what a call returned as a container (`$r = f($i)`,
+        // where a closure of `f` captured the parameter it returns).
+        if self.exec_set_local_from_cell_fast(code, idx)? {
+            return Ok(());
+        }
         if let Some(captured) = self.mainline_capture_at(code, idx as usize) {
             self.exec_set_local_op_hoisted(code, idx)?;
             self.follow_mainline_redeclaration(code, idx as usize, captured);
             return Ok(());
         }
         self.exec_set_local_op_hoisted(code, idx)
+    }
+
+    /// `$x = <cell>` of a cell holding an inert value: the value is read out
+    /// first, as the general store does, and the two scalar lanes store it.
+    /// Declines (`false`, the operand as it was) when neither takes it.
+    // Cost: O(1).
+    fn exec_set_local_from_cell_fast(
+        &mut self,
+        code: &CompiledCode,
+        idx: u32,
+    ) -> Result<bool, RuntimeError> {
+        let Some(top) = self.stack.last_mut().filter(|v| v.is_container_ref()) else {
+            return Ok(false);
+        };
+        if !self.mark_ctx.store_flags_clear() {
+            return Ok(false);
+        }
+        let held = top.deref_container();
+        if !(held.is_inert_scalar_store_payload() || held.is_inert_instance_store_payload()) {
+            return Ok(false);
+        }
+        let cell = std::mem::replace(top, held);
+        if self.exec_set_local_scalar_fast(code, idx)
+            || self.exec_set_local_cell_scalar_fast(code, idx)?
+        {
+            return Ok(true);
+        }
+        if let Some(top) = self.stack.last_mut() {
+            *top = cell;
+        }
+        Ok(false)
     }
 
     fn exec_set_local_op_hoisted(
