@@ -137,6 +137,18 @@ impl Interpreter {
                 ValueView::Int(_) | ValueView::BigInt(_),
                 ValueView::Int(_) | ValueView::BigInt(_),
             ) => crate::runtime::compare_values(a, b) == 0,
+            (
+                ValueView::Int(_)
+                | ValueView::BigInt(_)
+                | ValueView::Rat(..)
+                | ValueView::FatRat(..)
+                | ValueView::BigRat(..),
+                ValueView::Int(_)
+                | ValueView::BigInt(_)
+                | ValueView::Rat(..)
+                | ValueView::FatRat(..)
+                | ValueView::BigRat(..),
+            ) => crate::runtime::compare_values(a, b) == 0,
             (ValueView::Str(x), ValueView::Str(y)) => *x == *y,
             (ValueView::Bool(x), ValueView::Bool(y)) => x == y,
             (ValueView::Complex(..), ValueView::Complex(..)) => a == b,

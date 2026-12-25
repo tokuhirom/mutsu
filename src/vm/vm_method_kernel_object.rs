@@ -101,8 +101,8 @@ impl Interpreter {
     /// of `body` (`KOp::AttrElems`), as the built-in row answers it: the
     /// length of a reified, unshaped Array or of a Hash, neither with a role
     /// composed in. `None` (a bail) for anything else, and whenever a user
-    /// could have changed what `.elems` means for the value: a user
-    /// `^find_method`, a wrapped built-in `elems`, or a user override of it
+    /// could have changed what `.elems` means for the value: a wrapped
+    /// built-in `elems`, or a user override of it
     /// (`native_lever_a_user_override_sym`).
     // Cost: O(1): one attribute-site load, the value's tag and the override
     // probes.
@@ -112,9 +112,6 @@ impl Interpreter {
         idx: usize,
         receiver: &Value,
     ) -> Option<KV> {
-        if crate::runtime::find_method_intercept::any_user_find_method() {
-            return None;
-        }
         let (layout_id, slot) = body.attr_sites.cached(body.attr_site_words(), idx)?;
         let ValueView::Instance { attributes, .. } = receiver.view() else {
             return None;
@@ -133,8 +130,7 @@ impl Interpreter {
     /// The length of a reified, unshaped Array or of a Hash, neither with a
     /// role composed in, when the built-in `method` (`elems`, `Bool`) answers
     /// for it: `None` for anything else, a wrapped built-in, or a user
-    /// override of `method` (`native_lever_a_user_override_sym`). The caller
-    /// checks `any_user_find_method` first.
+    /// override of `method` (`native_lever_a_user_override_sym`).
     // Cost: O(1): the value's tag and the override probes.
     pub(super) fn builtin_aggregate_len(&mut self, value: &Value, method: Symbol) -> Option<i64> {
         let len = match value.view() {

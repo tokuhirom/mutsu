@@ -14,7 +14,36 @@
 /// scanner as main-slang whitespace, including repeated and Unicode brackets.
 // Cost: O(n), n = chars scanned.
 pub fn code_block_body_len(rest: &[char]) -> Option<usize> {
-    let mut depth = 1usize;
+    code_end(rest, false)
+}
+
+/// The number of chars of the declaration clause `:my $x = …;` in a regex,
+/// where `rest` starts right after its `:`: up to and including the `;` that
+/// ends it, or through the `}` of a block that ends its line, which ends the
+/// statement as it does in code. `None` when the clause never ends. A `;` in
+/// a block, brackets, a string, `< … >` words or a comment ends nothing.
+// Cost: O(n), n = chars scanned.
+pub fn decl_clause_len(rest: &[char]) -> Option<usize> {
+    let end = code_end(rest, true)?;
+    Some(end + 1)
+}
+
+/// The index just past the declaration clause whose `:` is `source[colon]`.
+/// One that never ends as code runs to the next `;`, or to the end.
+// Cost: O(n), n = chars scanned.
+pub fn decl_clause_end(source: &[char], colon: usize) -> usize {
+    let rest = &source[colon + 1..];
+    let len = decl_clause_len(rest)
+        .or_else(|| rest.iter().position(|&c| c == ';').map(|at| at + 1))
+        .unwrap_or(rest.len());
+    colon + 1 + len
+}
+
+/// The index of the char that ends the code `rest` starts in: the `}` closing
+/// the block around it or, for a `clause`, the last char of the statement.
+// Cost: O(n), n = chars scanned.
+fn code_end(rest: &[char], clause: bool) -> Option<usize> {
+    let mut depth = usize::from(!clause);
     // The last non-whitespace code character, to tell a nested regex
     // literal's opening `/` from a division.
     let mut prev_sig = '{';
@@ -53,10 +82,24 @@ pub fn code_block_body_len(rest: &[char]) -> Option<usize> {
                 i = end;
                 continue;
             }
+            '<' if clause && slash_opens_regex_after(prev_sig) => {
+                i += rest[i..].iter().position(|&c| c == '>')? + 1;
+                prev_sig = '>';
+                continue;
+            }
+            ';' if clause && depth == 0 => return Some(i),
+            '(' | '[' if clause => depth += 1,
+            ')' | ']' if clause => depth = depth.checked_sub(1)?,
             '{' => depth += 1,
             '}' => {
-                depth -= 1;
-                if depth == 0 {
+                depth = depth.checked_sub(1)?;
+                if depth == 0
+                    && (!clause
+                        || rest[i + 1..]
+                            .iter()
+                            .find(|c| !matches!(c, ' ' | '\t'))
+                            .is_some_and(|&c| c == '\n'))
+                {
                     return Some(i);
                 }
             }

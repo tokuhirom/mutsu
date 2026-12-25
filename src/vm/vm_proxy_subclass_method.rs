@@ -53,9 +53,7 @@ impl Interpreter {
         // The arm resolves the private method, applies the trust rules and
         // runs it with the Proxy as `self`, exactly as the cascade does.
         if method.starts_with('!') {
-            if self.types.has_any_wrap_chains()
-                || crate::runtime::find_method_intercept::any_user_find_method()
-            {
+            if self.types.has_any_wrap_chains() || self.types.find_method_on(class_sym) {
                 return None;
             }
             return self.dispatch_private_method_on_proxy_subclass(target, method, args);
@@ -66,7 +64,7 @@ impl Interpreter {
         if (attrs.as_map().contains_key(method)
             && self.types.has_public_accessor(class_sym.as_str(), method))
             || self.types.has_any_wrap_chains()
-            || crate::runtime::find_method_intercept::any_user_find_method()
+            || self.types.find_method_on(class_sym)
         {
             return None;
         }

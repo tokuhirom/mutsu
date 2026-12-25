@@ -42,9 +42,7 @@ pub fn declared_regex_var_names(pattern: &str) -> std::collections::HashSet<Stri
                 Some("my" | "let")
             ) {
                 let start = i;
-                while i < bytes.len() && bytes[i] != ';' {
-                    i += 1;
-                }
+                i = crate::regex_code_nested::decl_clause_end(&bytes, i);
                 let decl: String = bytes[start..i.min(bytes.len())].iter().collect();
                 names.extend(scalar_names_in_decl(&decl));
                 continue;
@@ -2097,12 +2095,20 @@ impl RegexParser<'_> {
                         };
                     if declares {
                         // Collect everything up to and including the semicolon
+                        let rest: Vec<char> = remaining.chars().collect();
+                        let len = crate::regex_code_nested::decl_clause_len(&rest);
                         let mut decl_code = String::new();
-                        for ch in chars.by_ref() {
-                            if ch == ';' {
-                                break;
+                        for (at, ch) in chars.by_ref().enumerate() {
+                            match len {
+                                Some(len) if at + 1 == len => {
+                                    if ch != ';' {
+                                        decl_code.push(ch);
+                                    }
+                                    break;
+                                }
+                                None if ch == ';' => break,
+                                _ => decl_code.push(ch),
                             }
-                            decl_code.push(ch);
                         }
                         // Record each scalar name this declaration introduces so a
                         // later bare `$name` becomes a match-time interpolation of the
@@ -2164,6 +2170,16 @@ impl RegexParser<'_> {
                             }
                         }
                         continue 'atoms;
+                    }
+                    if mode == RegexParseMode::Validate && remaining.starts_with(':') {
+                        let control = match remaining.starts_with("::") {
+                            true => ":::",
+                            false => "::",
+                        };
+                        PENDING_REGEX_ERROR.with(|e| {
+                            *e.borrow_mut() = Some(make_backtrack_control_nyi_error(control))
+                        });
+                        return None;
                     }
                     // Standalone backtrack control `:` — "commit to the atom just
                     // matched, never backtrack into it" (`token key { <.plainfirst> :
@@ -5303,9 +5319,7 @@ impl RegexParser<'_> {
                 && !matches!(quant, RegexQuant::One)
                 && matches!(
                     atom,
-                    RegexAtom::CodeAssertion { .. }
-                        | RegexAtom::VarDecl { .. }
-                        | RegexAtom::ClosureInterpolation { .. }
+                    RegexAtom::CodeAssertion { .. } | RegexAtom::VarDecl { .. }
                 )
             {
                 PENDING_REGEX_ERROR.with(|e| *e.borrow_mut() = Some(make_non_quantifiable_error()));

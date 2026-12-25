@@ -105,10 +105,23 @@ pub fn regex_unparseable_panic_value() -> Value {
     Value::make_instance(crate::sym!("X::AdHoc"), attrs)
 }
 
+/// The `::` and `:::` backtrack controls, which rakudo reserves.
+// Cost: O(1).
+pub fn make_backtrack_control_nyi_error(control: &str) -> RuntimeError {
+    make_comp_adhoc_error(format!("{control} not yet implemented"))
+}
+
 /// `a % ','`: a separator goes between the matches of a quantifier.
 // Cost: O(1).
 pub fn make_missing_quantifier_error(separator: &str) -> RuntimeError {
-    let msg = format!("Missing quantifier on the left argument of {separator}");
+    make_comp_adhoc_error(format!(
+        "Missing quantifier on the left argument of {separator}"
+    ))
+}
+
+/// An `X::Comp::AdHoc` that says `msg`.
+// Cost: O(l), l = length of the message.
+fn make_comp_adhoc_error(msg: String) -> RuntimeError {
     let attrs = HashMap::from([
         ("payload".to_string(), Value::str(msg.clone())),
         ("message".to_string(), Value::str(msg.clone())),
@@ -124,17 +137,7 @@ pub fn make_missing_quantifier_error(separator: &str) -> RuntimeError {
 /// `<sym>` in a regex that is no `:sym<...>` candidate of a proto.
 // Cost: O(1).
 pub fn make_sym_outside_proto_error() -> RuntimeError {
-    let msg = "Can only use <sym> token in a proto regex";
-    let attrs = HashMap::from([
-        ("payload".to_string(), Value::str(msg.to_string())),
-        ("message".to_string(), Value::str(msg.to_string())),
-    ]);
-    let mut err = RuntimeError::new(msg);
-    err.exception = Some(Box::new(Value::make_instance(
-        crate::sym!("X::Comp::AdHoc"),
-        attrs,
-    )));
-    err
+    make_comp_adhoc_error("Can only use <sym> token in a proto regex".to_string())
 }
 
 /// `a ** 9..8`: no count satisfies the range.

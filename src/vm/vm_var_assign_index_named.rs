@@ -4540,7 +4540,9 @@ impl Interpreter {
         // The inner subscript addresses the Pair's value, and the outer one
         // then indexes THAT — neither arm below recognizes a Pair as a root, so
         // the whole store used to be dropped while reporting success.
+        // A captured or aliased `$p` holds it in a cell.
         if let Some(root) = self.place_env_get_sym(place, var_sym).cloned() {
+            let root = root.into_deref();
             let inner_key_for_pair = (!inner_positional).then_some(inner_key.as_str());
             if let Some(mut aggregate) = Self::pair_subscript_aggregate(&root, inner_key_for_pair) {
                 assign_into_nested_container(&mut aggregate, &outer_key, val.clone())?;

@@ -65,6 +65,7 @@ pub(crate) fn note_wrap_probe_name(name: &str) {
 /// routine whose cell it could ask, so a wrap of one turns the compiled
 /// bodies off (ADR-23783 D1's exception); a wrap of any other routine does
 /// not touch them.
+// Process flag: a compiled `$a + $b` names no routine whose cell it could ask.
 static INLINED_ROUTINE_REWRAPPED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 

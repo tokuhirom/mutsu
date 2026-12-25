@@ -228,7 +228,11 @@ fn skip_regex_decl_clause(chars: &mut std::str::CharIndices<'_>, rest: &str) -> 
             ')' => paren -= 1,
             '[' => bracket += 1,
             ']' => bracket -= 1,
-            '{' => brace += 1,
+            // A block's comments and strings are its own.
+            '{' => skip_interp_block(chars)?,
+            '#' if !chars.as_str().starts_with(['`', '|', '=']) => {
+                chars.find(|(_, c)| *c == '\n')?;
+            }
             '}' => brace -= 1,
             ';' if paren == 0 && bracket == 0 && brace == 0 => return Some(()),
             _ => {}

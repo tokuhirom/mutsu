@@ -176,8 +176,8 @@ fn join(a: Operand<'_>, b: Operand<'_>) -> Value {
 /// `infix:<~>` joins plain `Str` and `Int` pieces (`str_prim`'s joiner, which a
 /// method kernel's `~` uses too): the typing pass admits only `Str` lanes,
 /// `Str` constants, machine `Int`s and at most one attribute of a carried
-/// object, and the entry checked that no user `infix:<~>` or `^find_method`
-/// could answer instead. Answers 0, or 1 (a decline: the iteration bails)
+/// object, and the entry checked that no user `infix:<~>` could
+/// answer instead. Answers 0, or 1 (a decline: the iteration bails)
 /// when an attribute operand is no longer a plain `Str` or a generation or
 /// the spec gate epoch moved since the entry (as `loop_obj_read`).
 ///
@@ -326,11 +326,10 @@ impl Interpreter {
     }
 
     /// Whether `~` in a kernel answers as the plain-operand branch of
-    /// `infix:<~>` does: no user `infix:<~>` and no user `^find_method`.
+    /// `infix:<~>` does: no user `infix:<~>`.
     // Cost: O(1).
     pub(super) fn strv_concat_ok(&self) -> bool {
-        !crate::runtime::find_method_intercept::any_user_find_method()
-            && !self.plain_infix_override("infix:<~>")
+        !self.plain_infix_override("infix:<~>")
     }
 
     /// The end of a run for `Str` value slot `slot`, whose lane is `lane`:

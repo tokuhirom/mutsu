@@ -7148,6 +7148,7 @@ impl Compiler {
             )
         });
         if has_enter {
+            self.emit_enter_type_shells(stmts);
             for s in stmts.iter().filter(|s| Self::is_enter_hoistable_decl(s)) {
                 self.compile_stmt(s);
             }

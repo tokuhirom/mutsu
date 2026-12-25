@@ -136,13 +136,13 @@ pub(super) fn body_references_topic(input: &str) -> bool {
 
 /// The hash subscripts open at the top level of a scanned body.
 #[derive(Default)]
-struct Subscripts(u32);
+pub(super) struct Subscripts(u32);
 
 impl Subscripts {
     /// Whether the `{` at `at` opens a hash subscript of the body itself
     /// (`%h{…}`, `f(1){…}`, `%h.{…}`), which is then counted.
     // Cost: O(n), n = length of the name before it.
-    fn open(&mut self, bytes: &[u8], at: usize, depth: u32) -> bool {
+    pub(super) fn open(&mut self, bytes: &[u8], at: usize, depth: u32) -> bool {
         let subscript = depth == 1 && follows_term(bytes, at);
         self.0 += u32::from(subscript);
         subscript
@@ -150,7 +150,7 @@ impl Subscripts {
 
     /// Whether the `}` being read closes a counted subscript.
     // Cost: O(1).
-    fn close(&mut self, depth: u32) -> bool {
+    pub(super) fn close(&mut self, depth: u32) -> bool {
         let closes = depth == 1 && self.0 > 0;
         self.0 -= u32::from(closes);
         closes
@@ -194,11 +194,18 @@ fn follows_variable(bytes: &[u8], at: usize) -> bool {
 
 /// The closing delimiter (or end of input) of a single-quoted string.
 fn single_quote_end(bytes: &[u8], open: usize) -> usize {
+    quote_end(bytes, open)
+}
+
+/// The delimiter (or end of input) that closes the quote at `open`. The closures
+/// of a double-quoted string are taken as text.
+// Cost: O(n), n = length of the string.
+pub(super) fn quote_end(bytes: &[u8], open: usize) -> usize {
     let mut i = open + 1;
     while let Some(&byte) = bytes.get(i) {
         match byte {
             b'\\' => i += 2,
-            b'\'' => return i,
+            c if c == bytes[open] => return i,
             _ => i += 1,
         }
     }
@@ -209,7 +216,7 @@ fn single_quote_end(bytes: &[u8], open: usize) -> usize {
 /// index just past that signature: after the closing `)` for `sub`, at the
 /// body's `{` for a pointy block. Gives up (`None`) at a `;` or an unbalanced
 /// closer, so a misread can never swallow the rest of the body.
-fn nested_signature_end(bytes: &[u8], at: usize) -> Option<usize> {
+pub(super) fn nested_signature_end(bytes: &[u8], at: usize) -> Option<usize> {
     let is_ident = |c: u8| c.is_ascii_alphanumeric() || c == b'_' || c == b'-';
     let pointy = bytes[at..].starts_with(b"->");
     if !pointy {
@@ -261,7 +268,7 @@ fn nested_signature_end(bytes: &[u8], at: usize) -> Option<usize> {
 /// `<<`, `<=`, `<=>` and `<==` are operators. The scan gives up (returning
 /// `None`, i.e. "not a word list") at a brace or `;` before any `>`, so a
 /// misread `<` can never swallow the rest of the body.
-fn angle_words_end(bytes: &[u8], at: usize) -> Option<usize> {
+pub(super) fn angle_words_end(bytes: &[u8], at: usize) -> Option<usize> {
     if matches!(bytes.get(at + 1), Some(b'<' | b'=')) {
         return None;
     }

@@ -40,7 +40,10 @@ impl Interpreter {
             || arg_sources_idx.is_some()
             || self.accessor_ref().get()
             || self.types.registry().method_name_ever_wrapped(method)
-            || crate::runtime::find_method_intercept::any_user_find_method()
+            || self
+                .stack
+                .last()
+                .is_some_and(|target| self.types.find_method_for(target))
         {
             return None;
         }

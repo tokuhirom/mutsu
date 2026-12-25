@@ -54,16 +54,6 @@ impl Compiler {
         });
     }
 
-    /// Tell the `StateVarInit` that follows that the `state` variable
-    /// initialized with `init` is declared with a shape (`state @a[2]`), so
-    /// that it keeps the shape a plain `state @a = @shaped` drops.
-    // Cost: O(d), d = dimensions of the declaration.
-    pub(in crate::compiler) fn mark_shaped_state_decl(&mut self, init: &Expr) {
-        if crate::ast::shaped_decl::split(init).is_some() {
-            self.code.emit(OpCode::MarkShapedDeclContext);
-        }
-    }
-
     /// `state @a is default(D) = RHS`: store the initializer into the
     /// container [`Compiler::emit_default_before_initializer`] already
     /// gave its default, then hand that container (not the raw RHS list) to
@@ -75,6 +65,16 @@ impl Compiler {
         self.code.emit(OpCode::MarkExplicitInitializerContext);
         self.code.emit(OpCode::SetLocal(slot));
         self.code.emit(OpCode::GetLocal(slot));
+    }
+
+    /// Tell the `StateVarInit` that follows whether the shape of its value is
+    /// the declared one (`state @a[2]`) or that of a source whose elements an
+    /// array without a shape takes (`state @u = @shaped`).
+    // Cost: O(1).
+    pub(in crate::compiler) fn emit_state_shape_mark(&mut self, name: &str, declared: bool) {
+        if declared && name.starts_with('@') {
+            self.code.emit(OpCode::MarkShapedDeclContext);
+        }
     }
 
     /// Check if a default value expression statically mismatches a type constraint.
