@@ -253,6 +253,37 @@ pub fn named_routine(routine: Expr, right: Expr) -> (String, Expr) {
     (name, right)
 }
 
+/// The term that [`named_routine`] declared for the operator `op`, and the
+/// right operand it stands in front of; `None` when `op` names a routine of
+/// the program.
+// Cost: O(k), k = length of `op`.
+pub(super) fn declared_routine<'e>(op: &str, right: &'e Expr) -> Option<(&'e Expr, &'e Expr)> {
+    let routine = routine_infix(op)?.name;
+    let Expr::DoBlock { body, .. } = right else {
+        return None;
+    };
+    match body.as_slice() {
+        [Stmt::VarDecl { name, expr, .. }, Stmt::Expr(right)]
+            if routine.starts_with(ROUTINE) && name.strip_prefix('&') == Some(routine) =>
+        {
+            Some((expr, right))
+        }
+        _ => None,
+    }
+}
+
+/// `declaring`, the right operand [`named_routine`] built, with `right` as the
+/// operand it holds.
+// Cost: O(1).
+pub(super) fn declare_before(mut declaring: Expr, right: Expr) -> Expr {
+    if let Expr::DoBlock { body, .. } = &mut declaring
+        && let Some(operand) = body.last_mut()
+    {
+        *operand = Stmt::Expr(right);
+    }
+    declaring
+}
+
 /// `FunctionInfix(Var::Lexical("&op"))`, the infix node of the routine `name`.
 // Cost: O(k), k = length of `name`.
 pub(super) fn infix_node(name: &str) -> RakuAstNode {
