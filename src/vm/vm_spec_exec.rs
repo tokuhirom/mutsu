@@ -631,10 +631,15 @@ impl Interpreter {
                 stack.pop()?;
                 stack.set_top(r)?;
             }
-            SOp::StrEq(negate) => {
-                let r = kv::str_eq(&KV::of(stack.peek(1)?)?, &KV::of(stack.peek(0)?)?, negate)?;
+            SOp::StrCmp(cmp) => {
+                let holds = super::vm_spec_str_cmp::str_cmp(cmp, stack.peek(1)?, stack.peek(0)?)?;
                 stack.pop()?;
-                stack.set_top(r.into_value())?;
+                stack.set_top(Value::truth(holds))?;
+            }
+            SOp::StrCmpRead { cmp, left, right } => {
+                let read = (cmp, left, right);
+                let holds = super::vm_spec_str_cmp::str_cmp_read(run, locals, read)?;
+                stack.push(Value::truth(holds))?;
             }
             SOp::Not => {
                 let t = self.kernel_truthy(&KV::of(stack.peek(0)?)?)?;
@@ -821,10 +826,15 @@ impl Interpreter {
                 stack.pop()?;
                 *local = v;
             }
+            SOp::MapDecl { m } => self.spec_map_decl(run, m, stack, locals)?,
+            SOp::KeyUpvalue { .. } | SOp::IndexUpvalue { .. } => {
+                self.spec_upvalue_index(run, op, stack, locals)?;
+            }
             SOp::Nip => {
                 let v = stack.pop()?;
                 stack.set_top(v)?;
             }
+            SOp::ReplaceBelow(n) => stack.replace_below(usize::from(n))?,
             SOp::NamedPair => Self::spec_named_pair(stack)?,
             SOp::MakeHash(n) => self.spec_make_hash(stack, n)?,
             SOp::FromEnd { k, upto, at } => self.spec_from_end(run.body, stack, (k, upto, at))?,
@@ -878,7 +888,7 @@ impl Interpreter {
 /// for a variable the frame reads by name and for a value whose read runs
 /// code.
 // Cost: O(1), one cell read.
-fn spec_upvalue(run: &SpecRun<'_>, i: u16) -> Option<Value> {
+pub(super) fn spec_upvalue(run: &SpecRun<'_>, i: u16) -> Option<Value> {
     let held = run.upvalues.get(usize::from(i))?.as_ref()?;
     let v = if held.is_container_ref() {
         held.deref_clone()

@@ -445,7 +445,7 @@ fn lower_word_term(
     Ok((variants, form))
 }
 
-/// A `:key(value)` / `:key` colonpair word of a `«…»` body.
+/// A `:key(value)` / `:key` / `:!key` colonpair word of a `«…»` body.
 fn lower_atom_pair(
     names: &NameScope,
     term: &RakuAstNode,
@@ -461,10 +461,19 @@ fn lower_atom_pair(
             let value = lower_expr(names, named_child(pair, "value")?)?;
             Ok((key, Some(value)))
         }
-        RakuAstClass::ColonPairTrue => match positional_leaf(pair)?.view() {
-            ItemView::Str(key) => Ok((key.to_string(), None)),
-            _ => Err(unsupported(term)),
-        },
+        RakuAstClass::ColonPairTrue | RakuAstClass::ColonPairFalse => {
+            match positional_leaf(pair)?.view() {
+                ItemView::Str(key) => {
+                    let value = if pair.class == RakuAstClass::ColonPairTrue {
+                        crate::ast::Literal::TRUE
+                    } else {
+                        crate::ast::Literal::FALSE
+                    };
+                    Ok((key.to_string(), Some(Expr::Literal(value))))
+                }
+                _ => Err(unsupported(term)),
+            }
+        }
         _ => Err(unsupported(term)),
     }
 }

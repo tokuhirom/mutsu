@@ -1960,7 +1960,6 @@ impl Interpreter {
             upvalues: Vec::new(),
             captured_fatal_mode: false,
             param_name_syms_cache: std::sync::OnceLock::new(),
-            source_file_sym_cache: std::sync::OnceLock::new(),
             _state_scope_guard: None,
             captured_readonly: None,
             routine_cell: Default::default(),

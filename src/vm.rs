@@ -167,6 +167,7 @@ mod vm_decimal_key;
 pub(crate) mod vm_dispatch_protocol;
 mod vm_eval_unit_capture;
 mod vm_frame_lexical;
+mod vm_frame_lexical_front;
 mod vm_frame_type_aliases;
 mod vm_get_aggregate_var;
 mod vm_get_global;
@@ -572,6 +573,8 @@ mod vm_loop_kernel_emit_live;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_emit_str;
 #[cfg(feature = "jit")]
+mod vm_loop_kernel_free_read;
+#[cfg(feature = "jit")]
 mod vm_loop_kernel_k;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_nqp_attr;
@@ -881,6 +884,7 @@ mod vm_spec_leaf_call;
 #[cfg(feature = "jit")]
 mod vm_spec_leaf_closure;
 mod vm_spec_loop_run;
+mod vm_spec_map_decl;
 #[cfg(feature = "jit")]
 mod vm_spec_native;
 #[cfg(feature = "jit")]
@@ -894,6 +898,7 @@ mod vm_spec_native_words;
 mod vm_spec_ops;
 mod vm_spec_run;
 mod vm_spec_stack;
+mod vm_spec_str_cmp;
 mod vm_spec_sub;
 mod vm_spec_sub_call;
 mod vm_spec_sub_named;

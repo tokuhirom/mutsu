@@ -221,6 +221,14 @@ impl Interpreter {
         if arity > 0 && !method_table::admits(row, &self.stack[base + 1..]) {
             return None;
         }
+        // A count that is no `Real` is read as one first, by the full path
+        // (`.head("2")`, `count_argument`).
+        if arity > 0
+            && method_table::row(row).name_facts() & method_table::name_fact::READS_COUNTS != 0
+            && crate::runtime::count_argument::may_need_reading(&self.stack[base + 1..])
+        {
+            return None;
+        }
         // A native renderer stands in for the per-element `.Str`/`.gist`/`.raku`
         // call Rakudo would make, so a `Proxy` among the receiver's elements
         // (`(a => @buf[0])` with a bound Proxy) owes its FETCH, which only the
