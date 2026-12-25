@@ -463,7 +463,7 @@ fn malformed_initializer(err: PError, rhs_input: &str) -> PError {
     if err.exception.is_some() || err.is_fatal() || !failed_immediately {
         return err;
     }
-    PError::malformed("initializer")
+    PError::malformed("initializer", rhs_input)
 }
 
 fn handle_simple_assign(input: &str, s: MyDeclState) -> PResult<'_, Stmt> {

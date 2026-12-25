@@ -41,8 +41,8 @@ fn illegal_my_var_error(class: &str, message: &str, extra_attrs: &[(&str, &str)]
 /// The refusal of a declaration rakudo cannot read past its declarator
 /// (`Malformed my`).
 // Cost: O(1).
-pub(super) fn malformed_scope(scope_name: &str) -> PError {
-    PError::malformed(scope_name)
+pub(super) fn malformed_scope(scope_name: &str, at: &str) -> PError {
+    PError::malformed(scope_name, at)
 }
 
 /// State accumulated during `my_decl_inner` that is passed to the
@@ -331,7 +331,7 @@ fn my_decl_hoisting<'a>(
             .0
             .starts_with(['$', '@', '%', '&', '(', '\\'])
     {
-        return Err(malformed_scope(scope_name));
+        return Err(malformed_scope(scope_name, rest));
     }
     let (mut rest, mut type_constraint) = if type_constraint.is_some() {
         (rest, type_constraint)
@@ -464,7 +464,7 @@ fn my_decl_hoisting<'a>(
             // combining mark, and Raku reports the declarator itself as
             // malformed rather than blaming the character.
             if after.starts_with(unicode_normalization::char::is_combining_mark) {
-                return Err(malformed_scope(scope_name));
+                return Err(malformed_scope(scope_name, after));
             }
             // `my $<a>` — match variables cannot be declared.
             if after.starts_with('<') {
