@@ -9,15 +9,16 @@ use crate::value::{Value, ValueView};
 use std::sync::Arc;
 
 impl Value {
-    /// The value under containers when it is an allomorph (`<1>`, `<1.5>`).
+    /// The value under containers when it is an allomorph (`<1>`, `<1.5>`) or
+    /// a number with a role (`1 but R`).
     // Cost: O(1).
-    pub fn as_allomorph(&self) -> Option<Value> {
+    pub fn as_mixed_in_number(&self) -> Option<Value> {
         match self.view() {
-            ValueView::Mixin(inner, mixins) => {
-                crate::value::types::allomorph_type_name(inner, mixins).map(|_| self.clone())
+            ValueView::Mixin(inner, _) => {
+                crate::value::types::is_built_in_number(inner).then(|| self.clone())
             }
-            ValueView::Scalar(inner) => inner.as_allomorph(),
-            ValueView::ContainerRef(_) => self.deref_container().as_allomorph(),
+            ValueView::Scalar(inner) => inner.as_mixed_in_number(),
+            ValueView::ContainerRef(_) => self.deref_container().as_mixed_in_number(),
             _ => None,
         }
     }

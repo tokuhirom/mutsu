@@ -375,6 +375,10 @@ pub(crate) fn arith_negate(val: Value) -> Result<Value, RuntimeError> {
         ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..) => {
             arith_negate(crate::runtime::coerce_to_numeric(val))
         }
+        // An allomorph (`<1.5>`) or a number with a role negates the number.
+        ValueView::Mixin(inner, _) if crate::value::types::is_built_in_number(inner) => {
+            arith_negate(inner.as_ref().clone())
+        }
         _ => {
             if let Some(seconds) = super::temporal::instance_duration_raw_value(&val) {
                 return Ok(super::temporal::make_duration_real(&arith_negate(seconds)?));

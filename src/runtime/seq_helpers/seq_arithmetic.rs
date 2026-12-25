@@ -1,13 +1,12 @@
 use super::super::*;
 
-/// The number an allomorph (`<1>`) holds; any other value unchanged. A
+/// The number an allomorph (`<1>`) or a number with a role holds; any other
+/// value unchanged. A
 /// sequence steps from it, and only its seeds keep their text.
 // Cost: O(1).
 pub(in crate::runtime) fn allomorph_number(val: &Value) -> Value {
     match val.view() {
-        ValueView::Mixin(inner, mixins)
-            if crate::value::types::allomorph_type_name(inner, mixins).is_some() =>
-        {
+        ValueView::Mixin(inner, _) if crate::value::types::is_built_in_number(inner) => {
             inner.as_ref().clone()
         }
         _ => val.clone(),

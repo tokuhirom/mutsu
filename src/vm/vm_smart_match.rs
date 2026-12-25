@@ -92,6 +92,13 @@ pub(crate) fn big_number_match(left: &Value, right: &Value) -> Option<bool> {
     }
 }
 
+/// Whether two machine-size fractions `(numerator, denominator)` are equal.
+/// The products are 128 bits wide: they pass an `i64`.
+// Cost: O(1).
+pub(crate) fn rats_equal(a: (i64, i64), b: (i64, i64)) -> bool {
+    i128::from(a.0) * i128::from(b.1) == i128::from(b.0) * i128::from(a.1)
+}
+
 /// `Str ~~ Numeric`: whether `text` stands for the number `matcher`
 /// (`"0x10" ~~ 16`, `"" ~~ 0`). A string that is no number matches none.
 // Cost: O(n) to read a number of up to 18 digits, n = bytes of `text`.
@@ -319,9 +326,9 @@ pub(crate) fn pure_smart_match(left: &Value, right: &Value) -> Option<bool> {
         (ValueView::Num(a), ValueView::Num(b)) => Some(a == b),
         (ValueView::Int(a), ValueView::Num(b)) => Some((a as f64) == b),
         (ValueView::Num(a), ValueView::Int(b)) => Some(a == (b as f64)),
-        (ValueView::Rat(an, ad), ValueView::Rat(bn, bd)) => Some(an * bd == bn * ad),
-        (ValueView::Int(a), ValueView::Rat(n, d)) => Some(a * d == n),
-        (ValueView::Rat(n, d), ValueView::Int(b)) => Some(n == b * d),
+        (ValueView::Rat(an, ad), ValueView::Rat(bn, bd)) => Some(rats_equal((an, ad), (bn, bd))),
+        (ValueView::Int(a), ValueView::Rat(n, d)) => Some(rats_equal((a, 1), (n, d))),
+        (ValueView::Rat(n, d), ValueView::Int(b)) => Some(rats_equal((n, d), (b, 1))),
 
         // String equality
         (ValueView::Str(a), ValueView::Str(b)) => Some(*a == *b),
@@ -652,6 +659,25 @@ pub(crate) fn pure_smart_match(left: &Value, right: &Value) -> Option<bool> {
     }
 }
 
+/// Whether matching against `matcher` compares the topic's elements. A type
+/// asks what the topic is, and a code value or a Pair is handed the topic
+/// itself.
+// Cost: O(1); O(v) for a Junction, v = its values at every level.
+fn matcher_reads_elements(matcher: &Value) -> bool {
+    match matcher.view() {
+        ValueView::Package(_)
+        | ValueView::Nil
+        | ValueView::ParametricRole { .. }
+        | ValueView::CustomType { .. }
+        | ValueView::Sub(_)
+        | ValueView::Routine { .. }
+        | ValueView::Pair(..)
+        | ValueView::ValuePair(..) => false,
+        ValueView::Junction { values, .. } => values.iter().any(matcher_reads_elements),
+        _ => true,
+    }
+}
+
 impl Interpreter {
     /// Perform a smart match, trying pure value matching first, falling back to
     /// the interpreter for complex cases (regex, callable, type checks, etc.).
@@ -729,13 +755,46 @@ impl Interpreter {
         if let Some(matched) = self.direct_native_lhs_match(None, false, None, left, right) {
             return matched;
         }
+        // A list with a role mixed in matches by its elements. (A Hash matcher
+        // compares with `eqv`, which also asks for the same type.)
+        if matches!(
+            right.view(),
+            ValueView::Array(..)
+                | ValueView::Seq(_)
+                | ValueView::Set(..)
+                | ValueView::Bag(..)
+                | ValueView::Mix(..)
+        ) && let Some(elements) = self.types.mixed_in_elements(left)
+        {
+            return self.vm_smart_match_into(&elements, right, err);
+        }
+        let pair = |v: &Value| matches!(v.view(), ValueView::Pair(..) | ValueView::ValuePair(..));
+        if pair(right)
+            && let ValueView::Mixin(inner, _) = left.view()
+            && pair(inner)
+        {
+            return self.vm_smart_match_into(inner, right, err);
+        }
         // ADR-0058: list matching reads a Seq's elements through pure code, so
         // a still-deferred `.map`/`.grep` operand has to run its callback
-        // first. Smartmatch answers a Bool, so a callback that throws here is
-        // reported as "no match" — the same shape every other pure predicate
-        // reachable from this infallible signature uses.
-        let _ = self.reify_map_grep_seq(left);
-        let _ = self.reify_map_grep_seq(right);
+        // first. A type, a code value or a Pair never compares them, so the
+        // operand stays unread (#24280).
+        let type_topic = matches!(left.view(), ValueView::Package(_));
+        let read = [(left, matcher_reads_elements(right)), (right, !type_topic)];
+        for (operand, compares) in read {
+            if compares && let Err(e) = self.reify_map_grep_seq(operand) {
+                // Rakudo's `List.ACCEPTS` and `Numeric.ACCEPTS` answer False
+                // for a topic whose block dies; every other matcher lets the
+                // exception out.
+                let swallows = std::ptr::eq(operand, left)
+                    && (is_numericish_matcher(right)
+                        || matches!(right.view(), ValueView::Array(..) | ValueView::Slip(_)));
+                if !swallows {
+                    err.get_or_insert(e);
+                }
+                return false;
+            }
+        }
         // A plain gather matched against a list is read whole (ADR-11678); a
         // type or a code matcher does not need its elements. Either side may
         // be the gather: `$seq ~~ gather {...}` compares elements too, so two
@@ -955,10 +1014,6 @@ impl Interpreter {
             && !matches!(
                 left.view(),
                 ValueView::Hash(_)
-                    | ValueView::Array(..)
-                    | ValueView::Seq(_)
-                    | ValueView::Slip(_)
-                    | ValueView::LazyList(_)
                     // A Pair LHS has its own Pair-vs-Pair smartmatch (key AND value
                     // equality), NOT method-key dispatch — `("a"=>"b") ~~ ("a"=>"b")`
                     // must compare, not call method `a` on the left Pair.
@@ -968,9 +1023,7 @@ impl Interpreter {
         {
             // Route the key-method call through the Interpreter's unified compiled-first
             // dispatch (ledger §1): user-defined methods run as compiled bytecode;
-            // only native/reflective methods bottom out at the interpreter. `left`
-            // is never an Array/Hash/Seq here (excluded above), so the native
-            // array/list fast paths inside are inert.
+            // only native/reflective methods bottom out at the interpreter.
             match self.try_compiled_method_or_interpret(left.clone(), &method_name, Vec::new()) {
                 Ok(result) => {
                     return self.match_answer_truth(Ok(result), err)
