@@ -145,6 +145,8 @@ impl Walker<'_> {
     /// `loc` is the statement's index in the list being walked and whether it
     /// is that list's last statement, or `None` for a statement embedded in an
     /// expression.
+    // ast-walkers: allow -- rewrites in place and keeps a frame per scope;
+    // every other variant goes on through `walk_stmt_mut`.
     pub(super) fn walk_stmt(&mut self, stmt: &mut Stmt, loc: Option<(usize, bool)>) {
         match stmt {
             Stmt::Phaser {
@@ -490,6 +492,8 @@ impl Walker<'_> {
         }
     }
 
+    // ast-walkers: allow -- rewrites in place and keeps a frame per scope;
+    // every other variant goes on through `walk_expr_mut`.
     pub(super) fn walk_expr(&mut self, expr: &mut Expr) {
         match expr {
             Expr::PhaserExpr {
@@ -652,6 +656,7 @@ impl Walker<'_> {
     /// `BEGIN` runs ahead of the package. One that needs something of the
     /// package stays in its place, where it runs at its first use.
     // Cost: O(n), n = size of `expr`, besides the lift.
+    // ast-walkers: allow -- replaces one node; it does not recurse itself.
     fn lift_attribute_begin(&mut self, expr: &mut Expr) {
         if !self.directly_in_real_package() {
             return self.walk_expr(expr);
@@ -699,6 +704,8 @@ struct AttributeBegins<'a, 'w>(&'a mut Walker<'w>);
 
 impl VisitMut for AttributeBegins<'_, '_> {
     // Cost: O(n), n = size of `expr`, besides the lifts.
+    // ast-walkers: allow -- a `VisitMut` impl whose other nodes go through
+    // `walk_expr_mut`.
     fn visit_expr_mut(&mut self, expr: &mut Expr) {
         let Expr::PhaserExpr {
             kind: PhaserKind::Begin,
@@ -754,6 +761,8 @@ pub(super) fn state_replays_of_package(body: &mut Vec<Stmt>, bindings: &[super::
     }
     impl VisitMut for Replays<'_> {
         fn visit_stmts_mut(&mut self, _: &mut Vec<Stmt>) {}
+        // ast-walkers: allow -- a `VisitMut` impl whose other nodes go through
+        // `walk_expr_mut`.
         fn visit_expr_mut(&mut self, expr: &mut Expr) {
             let Expr::PhaserExpr {
                 kind: PhaserKind::Begin,
