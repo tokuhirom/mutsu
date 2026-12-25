@@ -321,6 +321,7 @@ mod tests {
             unit_scoped: false,
             fixtures_floor: 0,
             value_only_result: false,
+            display: Default::default(),
         }
     }
 
@@ -404,6 +405,7 @@ mod tests {
                 unit_scoped: false,
                 fixtures_floor: 0,
                 value_only_result: false,
+                display: Default::default(),
             },
             RoutineFrame {
                 package: crate::sym!("Module"),
@@ -426,6 +428,7 @@ mod tests {
                 unit_scoped: false,
                 fixtures_floor: 0,
                 value_only_result: false,
+                display: Default::default(),
             },
         ];
         buffer.record(1000, at("Module.rakumod", 5), Region::Interp, &stack);

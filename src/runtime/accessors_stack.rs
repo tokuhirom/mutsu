@@ -1,6 +1,8 @@
 //! Routine / block / gather execution-stack accessors and current-package state.
 use super::*;
 
+use mutsu_core::routine_frame::FrameDisplay;
+
 impl Interpreter {
     /// Announce that something a name-keyed dispatch cache depends on changed,
     /// **other than** the registry's functions map itself — a routine was
@@ -378,6 +380,32 @@ impl Interpreter {
         }
     }
 
+    /// Have a backtrace name the frame just pushed after `kind`, the routine
+    /// value's own `__mutsu_callable_type`.
+    // Cost: O(1).
+    pub(crate) fn show_top_routine_as_declared(&mut self, kind: &Value) {
+        let display = match kind.view() {
+            ValueView::Str(kind) if kind.as_str() == "Method" => FrameDisplay::Method,
+            ValueView::Str(kind) if kind.as_str() == "Submethod" => FrameDisplay::Submethod,
+            _ => return,
+        };
+        self.routine_stack.show_top_as(display);
+    }
+
+    /// Push the frame of a `token`, `rule` or `regex`.
+    // Cost: as `push_routine_with_visibility`.
+    pub(crate) fn push_regex_routine(
+        &mut self,
+        package: Symbol,
+        name: Symbol,
+        line: Option<u32>,
+        file: Option<Symbol>,
+        def_file: Option<Symbol>,
+    ) {
+        self.push_routine_with_location(package, name, line, file, def_file);
+        self.routine_stack.show_top_as(FrameDisplay::Regex);
+    }
+
     /// Push a routine frame with its declaration's backtrace visibility and
     /// the address of its body (`RoutineFrame::code`, `0` = not recorded).
     #[allow(clippy::too_many_arguments)]
@@ -422,6 +450,7 @@ impl Interpreter {
             unit_scoped,
             fixtures_floor: 0,
             value_only_result: false,
+            display: Default::default(),
         };
         self.record_profile_routine_frame(&frame);
         self.routine_stack.push(frame);
@@ -512,6 +541,7 @@ impl Interpreter {
             unit_scoped: false,
             fixtures_floor: 0,
             value_only_result: false,
+            display: Default::default(),
         };
         self.record_profile_routine_frame(&frame);
         self.routine_stack.push(frame);
@@ -1929,6 +1959,7 @@ mod call_site_file_tests {
             unit_scoped: false,
             fixtures_floor: 0,
             value_only_result: false,
+            display: Default::default(),
         }
     }
 
