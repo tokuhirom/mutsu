@@ -1345,6 +1345,15 @@ fn parse_single_param_inner(input: &str) -> PResult<'_, ParamDef> {
                 .unwrap_or(after_dot.len());
             let ident = &after_dot[..end];
             (&after_dot[end..], format!("{}.{}", sigil_prefix, ident))
+        } else if rest.starts_with("$$") {
+            // `sub f($$)`: an anonymous parameter and no comma after it, not
+            // Perl 5's `$$` variable.
+            return Err(PError::raw_with_what(
+                "X::Syntax::Malformed: Malformed parameter".to_string(),
+                Some(rest.len() - 1),
+                "X::Syntax::Malformed",
+                "parameter",
+            ));
         } else {
             let (after, name) = super::super::var_name(rest)?;
             // rakudo keeps the backslash of `&infix:<\<>` in the name of a
