@@ -4801,7 +4801,7 @@ impl Interpreter {
                 // so the enclosing CATCH handler (or `try`) sees it, while a
                 // normal value remains on the stack as the block's return value.
                 if let Some(val) = self.stack.last()
-                    && let Some(err) = self.failure_to_runtime_error_if_unhandled(val)
+                    && let Some(err) = self.trailing_failure_error(val)
                 {
                     return Err(err);
                 }

@@ -18,7 +18,8 @@ pub(super) fn is_storage_backed_instance(v: &Value) -> bool {
 /// key for an associative subscript, an index for a positional one. A
 /// `bind` installs `val` as the slot (a `:=` cell); otherwise it stores
 /// through any container already there. `false` when `target` has no such
-/// storage for this subscript (or a positional key is no index).
+/// storage for this subscript (or a positional key is no index). A `Map`
+/// subclass refuses.
 // Cost: O(1) amortized (one storage insert; an index past the end extends
 // the array to it, O(i)).
 pub(super) fn store_into_storage_backed_instance(
@@ -27,16 +28,16 @@ pub(super) fn store_into_storage_backed_instance(
     positional: bool,
     val: Value,
     bind: bool,
-) -> bool {
+) -> Result<bool, RuntimeError> {
     let ValueView::Instance { attributes, .. } = target.view() else {
-        return false;
+        return Ok(false);
     };
     if positional {
         let Ok(i) = key.parse::<usize>() else {
-            return false;
+            return Ok(false);
         };
         if !attributes.contains_key(crate::symbol::wk::array_storage()) {
-            return false;
+            return Ok(false);
         }
         attributes.with_attr_mut("__mutsu_array_storage", |storage| {
             storage.with_array_mut(|gc, _| {
@@ -51,10 +52,23 @@ pub(super) fn store_into_storage_backed_instance(
                 }
             });
         });
-        return true;
+        return Ok(true);
     }
     if !attributes.contains_key(crate::symbol::wk::hash_storage()) {
-        return false;
+        return Ok(false);
+    }
+    // The storage of a `Map` subclass is immutable.
+    if let Some(storage) = attributes
+        .as_map()
+        .get(crate::symbol::wk::hash_storage())
+        .filter(|storage| storage.is_immutable_map())
+    {
+        let type_name = crate::value::types::what_type_name(target);
+        return Err(if bind {
+            RuntimeError::bind(&type_name)
+        } else {
+            crate::runtime::refuse_map_assignment_of(&type_name, storage, &Value::str_from(key))
+        });
     }
     attributes.with_attr_mut("__mutsu_hash_storage", |storage| {
         storage.with_hash_mut(|gc| {
@@ -66,7 +80,7 @@ pub(super) fn store_into_storage_backed_instance(
             }
         });
     });
-    true
+    Ok(true)
 }
 
 /// The backing storage (a shared handle on the Hash / Array held in the

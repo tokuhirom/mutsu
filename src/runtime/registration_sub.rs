@@ -496,6 +496,14 @@ impl Interpreter {
             Expr::AnonSub { .. } | Expr::AnonSubParams { .. } => {
                 self.eval_block_value(&[Stmt::Expr(expr.clone())]).ok()
             }
+            Expr::ArrayLiteral(items)
+                if items.iter().all(|item| matches!(item, Expr::Literal(_))) =>
+            {
+                self.eval_block_value(&[Stmt::Expr(expr.clone())]).ok()
+            }
+            Expr::BareWord(name) if crate::ast::core_named_type::is_core_type_name(name) => {
+                Some(Value::package(Symbol::intern(name)))
+            }
             _ => None,
         }
     }
@@ -767,8 +775,17 @@ impl Interpreter {
             let Some(constraint) = &pd.type_constraint else {
                 continue;
             };
+            // A container or callable default is checked when a call binds it,
+            // and a coercion takes the default through its source type.
+            if pd.name.starts_with(['@', '%', '&'])
+                || crate::runtime::types::is_coercion_constraint(constraint)
+            {
+                continue;
+            }
             let base_constraint = default_check_constraint_base(constraint);
-            if !self.has_type(base_constraint) {
+            if !self.has_type(base_constraint)
+                && !crate::ast::core_named_type::is_core_type_name(base_constraint)
+            {
                 continue;
             }
             let Some(default_expr) = &pd.default else {
@@ -777,14 +794,7 @@ impl Interpreter {
             let Some(default_value) = self.static_default_value_for_typecheck(default_expr) else {
                 continue;
             };
-            if !self.param_value_matches_constraint(&pd.name, constraint, &default_value) {
-                return Err(RuntimeError::new(format!(
-                    "X::Parameter::Default::TypeCheck: Type check failed for default value of parameter '{}'; expected {}, got {}",
-                    pd.name,
-                    constraint,
-                    super::value_type_name(&default_value)
-                )));
-            }
+            self.check_declared_default(constraint, default_value)?;
         }
         Ok(())
     }
