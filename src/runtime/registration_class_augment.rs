@@ -1217,7 +1217,6 @@ impl Interpreter {
                 (None, None) => super::sym_mro(&[role_name, "Any", "Mu"]),
             },
             wildcard_handles: all_wildcard_handles,
-            alias_attributes: HashSet::new(),
             class_level_attrs: ValueMap::default(),
         };
         self.types.registry_mut()

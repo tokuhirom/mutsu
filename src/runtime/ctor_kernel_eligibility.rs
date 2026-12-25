@@ -31,7 +31,6 @@ impl Interpreter {
             || plan.has_subset_attr
             || plan.user_buildall.is_some()
             || !plan.attr_is_types.is_empty()
-            || !plan.alias_attributes.is_empty()
             || plan.attr_binds.iter().any(|&b| b)
         {
             return false;

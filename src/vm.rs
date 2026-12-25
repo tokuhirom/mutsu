@@ -812,6 +812,7 @@ mod vm_multidim_user_at_pos;
 mod vm_named_root_guard;
 mod vm_named_sub_lvalue_target;
 mod vm_object_hash_keys;
+mod vm_one_item_subscript;
 pub(crate) mod vm_op_diag;
 mod vm_proto_winner_light;
 mod vm_proxy_subclass_method;
@@ -898,6 +899,8 @@ mod vm_spec_native_build;
 mod vm_spec_native_ops;
 #[cfg(feature = "jit")]
 mod vm_spec_native_reads;
+#[cfg(feature = "jit")]
+mod vm_spec_native_str;
 #[cfg(feature = "jit")]
 mod vm_spec_native_words;
 mod vm_spec_ops;

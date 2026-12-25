@@ -1911,6 +1911,10 @@ impl Interpreter {
             self.stack.push(result);
             return Ok(());
         }
+        if is_positional && let Some(result) = self.one_item_computed_subscript(&target, &index)? {
+            self.stack.push(result);
+            return Ok(());
+        }
         // ADR-0068 §20: the Array arms below walk the target's node, which
         // another thread may be restructuring. They run no user code, so they
         // hold the node's stripe -- except a `WhateverCode` index (`@a[*-1]`,
@@ -2366,24 +2370,6 @@ impl Interpreter {
                     self.typed_container_default(&Value::hash_with_data(items.clone()))
                 } else {
                     v
-                }
-            }
-            // WhateverCode positional index on Hash: {}[*-1]
-            // Treat hash as a list of pairs with elems = hash.len()
-            (ValueView::Hash(items), ValueView::Sub(data)) => {
-                let len = items.len() as i64;
-                let idx = self.call_subscript_code_checked(&data, len)?;
-                crate::vm::vm_var_ops::throw_if_failure(&idx)?;
-                match idx.view() {
-                    ValueView::Int(i) if i < 0 => make_out_of_range_failure(i),
-                    ValueView::Int(i) => {
-                        let pairs: Vec<Value> = items
-                            .iter()
-                            .map(|(k, v)| Value::pair(k.clone(), v.clone()))
-                            .collect();
-                        pairs.get(i as usize).cloned().unwrap_or(Value::NIL)
-                    }
-                    _ => Value::NIL,
                 }
             }
             (ValueView::Hash(items), _) => {
@@ -4304,7 +4290,7 @@ pub(super) fn numeric_index_to_int(n: &Value) -> i64 {
 /// ized, as `Any.AT-POS` is) and every other index answers the out-of-range
 /// Failure. An index list reads each of its elements this way, so a slice
 /// keeps its shape.
-fn one_element_positional_read(target: &Value, index: &Value) -> Value {
+pub(super) fn one_element_positional_read(target: &Value, index: &Value) -> Value {
     if let ValueView::Array(indices, ..) = index.view() {
         return Value::array(
             indices
@@ -4357,7 +4343,7 @@ fn lazy_index_selects_many(index: &Value) -> bool {
 /// Whether a positional subscript calls a `WhateverCode` with the target's
 /// element count: the index is one, or a list holding one (`@a[0, *-1]`).
 // Cost: O(k), k = elements of a list index.
-fn index_needs_target_elems(index: &Value) -> bool {
+pub(super) fn index_needs_target_elems(index: &Value) -> bool {
     match index.view() {
         ValueView::Sub(_) => true,
         ValueView::Array(items, _) => items
