@@ -60,6 +60,11 @@ pub(in crate::parser) fn assign_stmt(input: &str) -> PResult<'_, Stmt> {
         return Err(PError::expected("assignment"));
     }
 
+    // `&[+=]($x, 1)` calls the routine of an operator; it assigns to no `&`.
+    if input.starts_with("&[") {
+        return Err(PError::expected("assignment"));
+    }
+
     let prefix = match sigil {
         b'@' => "@",
         b'%' => "%",

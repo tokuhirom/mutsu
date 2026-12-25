@@ -595,6 +595,9 @@ impl Interpreter {
         } else {
             args
         };
+        // The candidates iterate the operand: the item it was read from
+        // (`-«$list`) does not reach the result.
+        let args = &[args[0].clone(), args[1].clone().deitemize_element()][..];
         let op = args[0].to_string_value();
         let routine = format!("prefix:<{}>", op);
         if let Some(result) = self.hyper_prefix_quanthash(&op, &routine, &args[1])? {

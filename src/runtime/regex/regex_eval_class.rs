@@ -42,6 +42,16 @@ pub(super) fn class_matches_ignorecase(class: &CharClass, c: char, ignore_case: 
             let m = check_unicode_property(name, c);
             if *negated { !m } else { m }
         }
+        // Rakudo puts a letter into the class with its other case, and tests a
+        // range with the subject's: `ſ` is in `<[A..Z]>`, but not in `<[S]>`.
+        // A case of several letters (`ß` is `SS`) is no member.
+        ClassItem::Char(entry) => {
+            if entry.is_ascii() {
+                entry.eq_ignore_ascii_case(&c)
+            } else {
+                *entry == c || entry.to_lowercase().eq([c]) || entry.to_uppercase().eq([c])
+            }
+        }
         _ => {
             let single_item_class = CharClass {
                 items: vec![item.clone()],

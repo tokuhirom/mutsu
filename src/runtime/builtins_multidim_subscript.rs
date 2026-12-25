@@ -1170,7 +1170,11 @@ pub(super) fn builtin_subscript_adverb_error(args: &[Value]) -> Result<Value, Ru
     // Both the conflicting-adverb (`nogo`) and unknown-adverb (`unexpected`)
     // cases must surface as a typed X::Adverb so `throws-like X::Adverb` and
     // attribute matching (.what/.source/.nogo/.unexpected) work.
-    Err(RuntimeError::x_adverb(&what, &source, &nogo, &unexpected))
+    // The refusal is a `Failure`: it throws when it is used or sunk, not when
+    // it is stored.
+    Ok(crate::runtime::native_io::fs_errors::open_error_failure(
+        RuntimeError::x_adverb(&what, &source, &nogo, &unexpected),
+    ))
 }
 
 /// The captures a subscript adverb on the Match `target` reads: its

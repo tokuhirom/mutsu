@@ -48,7 +48,11 @@ impl std::ops::DerefMut for RegexPattern {
 }
 
 impl RegexPattern {
-    pub fn from_syntax(syntax: RegexPatternSyntax) -> Self {
+    /// A pattern level of `syntax`, its `:i` literals ready to be compared as
+    /// texts ([`super::case_runs`]).
+    // Cost: O(t), t = the literal text of a `:i` level; O(1) otherwise.
+    pub fn from_syntax(mut syntax: RegexPatternSyntax) -> Self {
+        super::case_runs::join_case_runs(&mut syntax);
         Self {
             syntax,
             derived: Default::default(),

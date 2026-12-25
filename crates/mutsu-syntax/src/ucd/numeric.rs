@@ -3,6 +3,18 @@
 //! parser reads them for numeric literals and the runtime for `.unival`
 //! and friends, so they live below both (issue #10779).
 
+/// The value of a fraction that may follow a number as a postfix (`1½`). Only
+/// the characters that decompose with a fraction slash do; any other numeral
+/// with a fractional value (`༯`, `৴`) is a term of its own.
+/// Cost: O(1).
+pub fn vulgar_fraction_value(c: char) -> Option<(i64, i64)> {
+    match c {
+        '↉' => Some((0, 1)),
+        '¼'..='¾' | '⅐'..='⅞' => unicode_rat_value(c),
+        _ => None,
+    }
+}
+
 /// Return the Rat (numerator, denominator) for a Unicode vulgar fraction character.
 pub fn unicode_rat_value(c: char) -> Option<(i64, i64)> {
     match c {
