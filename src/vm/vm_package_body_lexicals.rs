@@ -212,6 +212,31 @@ impl Interpreter {
         })
     }
 
+    /// The cell a plain store of the running code to the free scalar `sym`
+    /// lands in when the variable is a package block's own `my`, found in the
+    /// order a by-name read looks (`get_global_chain_value`).
+    // Cost: O(1) while no package block has lexicals; else as
+    // `package_scope_lexical_in`.
+    pub(super) fn package_lexical_store_cell(
+        &self,
+        code: &CompiledCode,
+        sym: crate::symbol::Symbol,
+    ) -> Option<crate::gc::Gc<crate::value::ContainerCell>> {
+        let name = sym.as_str();
+        if self.lexicals.package_lexicals.read().is_empty()
+            || !crate::env::is_plain_user_lexical(name)
+            || name.starts_with(['@', '%', '&'])
+            || !code.local_slots_of(sym).is_empty()
+            || self.escaping_our_write_cell(code, name).is_some()
+        {
+            return None;
+        }
+        match self.package_scope_lexical_in(code, name)?.view() {
+            ValueView::ContainerRef(cell) => Some(Self::value_cell_of(&cell)),
+            _ => None,
+        }
+    }
+
     /// Store `value` as the package-block `@`/`%` lexical `name` resolves to
     /// (the entry's cell when it is boxed, else the entry itself).
     // Cost: O(1) beyond `package_scope_lexical_key`'s, plus one table write
