@@ -495,6 +495,22 @@ impl Interpreter {
         Ok(())
     }
 
+    /// A Hash, Map or Slip written as an associative subscript, on top of the
+    /// stack, as the List of its items: `%h{%k}` is a slice, one key a Pair.
+    /// An itemized one is a single key and stays.
+    // Cost: O(1) unless the top is one; then O(n), n = its items.
+    pub(super) fn aggregate_key_on_top(&mut self) {
+        let is_aggregate = self.stack.last().is_some_and(|index| match index.view() {
+            ValueView::Slip(_) => !index.slip_is_itemized(),
+            ValueView::Hash(_) => !index.hash_is_itemized(),
+            _ => false,
+        });
+        if is_aggregate && let Some(index) = self.stack.pop() {
+            self.stack
+                .push(Value::array(crate::runtime::value_to_list(&index)));
+        }
+    }
+
     /// `index` as [`Self::seq_subscript_on_top`] leaves it.
     // Cost: as `seq_subscript_on_top`.
     fn seq_subscript_as_list(&mut self, index: Value) -> Result<Value, RuntimeError> {

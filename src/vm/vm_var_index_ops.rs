@@ -369,6 +369,9 @@ impl Interpreter {
         raw_list_elem: bool,
     ) -> Result<(), RuntimeError> {
         self.seq_subscript_on_top()?;
+        if !is_positional {
+            self.aggregate_key_on_top();
+        }
         if self.take_one_item_container(is_positional, terminal)? {
             return Ok(());
         }
