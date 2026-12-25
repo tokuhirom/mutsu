@@ -675,6 +675,51 @@ Attempt to return outside of any Routine
     ｢my $o; EVAL 'die 1; CATCH { default { $o = 5 } }'; say $o｣
         => ｢5
 ｣,
+    ｢sub f(&c) {
+  c()
+}
+sub g {
+  f {
+    EVAL q[
+
+die 'x']
+  }
+}
+g｣
+        => ｢x
+  in block  at -e line 3
+  in sub f at -e line 2
+  in sub g at -e line 5
+  in block <unit> at -e line 11
+
+｣,
+    ｢sub f(&c) { c() }
+EVAL q[f {
+  die 'y' }]｣
+        => ｢y
+  in block <unit> at EVAL_0 line 2
+  in block <unit> at -e line 2
+
+｣,
+    ｢sub f(&c) { c() }
+f { EVAL q[die 5] }｣
+        => ｢5
+  in block  at -e line 1
+  in sub f at -e line 1
+  in block <unit> at -e line 2
+
+｣,
+    ｢sub h { EVAL q[
+
+EVAL q{
+ die 3}] }
+h｣
+        => ｢3
+  in block <unit> at EVAL_0 line 2
+  in sub h at -e line 1
+  in block <unit> at -e line 5
+
+｣,
 ;
 
 plan +@rows;
