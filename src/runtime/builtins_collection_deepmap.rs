@@ -103,7 +103,11 @@ impl Interpreter {
                     let cells = element_cells
                         .then(|| Self::zip_column_element_cells(arg))
                         .flatten();
-                    lists.push(cells.unwrap_or_else(|| super::utils::value_to_list(arg)));
+                    lists.push(match cells {
+                        Some(cells) => cells,
+                        None if arg.is_quanthash() => vec![arg.clone()],
+                        None => super::utils::value_to_list(arg),
+                    });
                 }
             }
         }

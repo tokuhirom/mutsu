@@ -551,6 +551,8 @@ mod vm_loop_kernel;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_bind;
 #[cfg(feature = "jit")]
+mod vm_loop_kernel_branch;
+#[cfg(feature = "jit")]
 mod vm_loop_kernel_call;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_call_emit;
@@ -600,6 +602,8 @@ mod vm_loop_kernel_types;
 mod vm_loop_kernel_typing;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_undo;
+#[cfg(feature = "jit")]
+mod vm_loop_kernel_uniprop;
 #[cfg(feature = "jit")]
 mod vm_loop_kernel_val;
 #[cfg(feature = "jit")]
@@ -745,6 +749,7 @@ pub(crate) mod vm_undefined_operands;
 mod vm_user_infix_candidates;
 mod vm_user_iterator_lazy;
 pub(crate) use vm_slot_type_constraint::StoreDecl;
+mod vm_aggregate_assign_form;
 mod vm_attr_owner;
 pub(crate) mod vm_capture_element_store;
 mod vm_index_bind_result;
