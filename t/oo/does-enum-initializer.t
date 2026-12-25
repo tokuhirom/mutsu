@@ -21,6 +21,7 @@ is (1 but Weekday(Tue)).Weekday, Tue, 'but';
 throws-like { my $n = 1; $n does Tue }, X::AdHoc, message => /"did you mean 'but'"/, 'the member itself is refused';
 { my $v = Weekday(Tue); dies-ok { my $n = 1; $n does $v }, 'also in a variable' }
 
-is (1 but Weekday(1)).Weekday, Mon, '`but` mixes in the member the call returns';
+enum Colour <red green>;
+is (1.5 but Colour(1)).Colour, green, '`but` mixes in the member the call returns';
 { my $v = Tue; my $n = 1; $n does Weekday($v); is $n.Weekday, Tue, 'a member in a variable' }
 throws-like { my $n = 1; $n does Weekday(2) }, X::TypeCheck::Assignment, 'a number is not a member';
