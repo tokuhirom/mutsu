@@ -211,8 +211,8 @@ impl Compiler {
                 is_statement_modifier,
                 ..
             } => {
-                if self.given_with_own_args(topic, body, *is_statement_modifier, |c| {
-                    c.compile_expr_do_stmt(stmt)
+                if self.given_with_own_args(topic, body, *is_statement_modifier, |c, given| {
+                    c.compile_expr_do_stmt(given)
                 }) {
                     return;
                 }
@@ -296,7 +296,7 @@ impl Compiler {
                         self.code.emit(OpCode::Dup);
                     }
                     self.emit_inlined_body_placeholder_binds(body, ArgSupply::Topic);
-                    self.emit_given_args();
+                    self.emit_given_args(topic);
                 }
                 self.pointy_param_must_hold = pointy_must_hold;
                 let restore_outer_topic = body

@@ -863,9 +863,10 @@ impl Interpreter {
         if self.exec_set_local_decl_array_fast(code, idx)? {
             return Ok(());
         }
-        // `my $*x = <scalar>` and `my &f = <Sub>` in a routine (see
-        // `vm_decl_mirrored_lane`).
-        if self.exec_set_local_decl_dynamic_fast(code, idx)
+        // `my $x = <scalar>` shared with a closure, `my $*x = <scalar>` and
+        // `my &f = <Sub>` in a routine (see `vm_decl_mirrored_lane`).
+        if self.exec_set_local_decl_captured_fast(code, idx)
+            || self.exec_set_local_decl_dynamic_fast(code, idx)
             || self.exec_set_local_decl_code_fast(code, idx)
         {
             return Ok(());
@@ -2542,6 +2543,7 @@ impl Interpreter {
         } else if !is_bind
             && !is_rebind
             && !is_vardecl
+            && !cell_answers_nil_reset(&self.locals[idx])
             && let Some(decayed) = self.sigilless_alias_nil_decay(code, idx)
         {
             // A sigilless alias of another variable: the Nil decays against
@@ -4826,4 +4828,14 @@ fn sigilless_or_code_sym(sym: Symbol) -> Symbol {
     BARE.get(sym, |text| {
         Symbol::intern(text.trim_start_matches(['$', '@', '%', '&']))
     })
+}
+
+/// Whether the slot holds a shared cell that itself carries what a `Nil`
+/// resets it to (an `is default` value or an `of` type). The variable's name
+/// may mean something else in the frame the alias is written from.
+// Cost: O(1).
+fn cell_answers_nil_reset(slot: &Value) -> bool {
+    matches!(slot.view(), ValueView::ContainerRef(cell)
+        if cell.default_value().is_some()
+            || crate::value::lookup_container_constraint(&cell).is_some())
 }

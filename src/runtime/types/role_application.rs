@@ -137,6 +137,30 @@ impl Interpreter {
         false
     }
 
+    /// Whether `base[args]` does the role `target`, however `target` is
+    /// applied. The declaration of `base` that takes so many arguments
+    /// answers (`role U[::T] {}; role U[::T, ::V] does R {}`: `U[Int]` does
+    /// no `R`); any of them does when none is written for that number, as one
+    /// with a default or a slurpy parameter.
+    // Cost: as `role_application_does`, plus O(c), c = declarations of `base`.
+    pub(in crate::runtime) fn curried_role_does(
+        &self,
+        base: &str,
+        args: &[Value],
+        target: &str,
+    ) -> bool {
+        if self.role_application_does(base, args, target, None) {
+            return true;
+        }
+        let decided = self
+            .types
+            .registry()
+            .role_candidates
+            .get(base)
+            .is_some_and(|candidates| candidates.iter().any(|c| c.type_params.len() == args.len()));
+        !decided && self.types.role_is_subtype(base, target)
+    }
+
     /// Whether a class of `class_name`'s MRO composes `target[expected]`.
     // Cost: O(m * r * a * d), m = MRO length, the rest as
     // `role_application_does`.
