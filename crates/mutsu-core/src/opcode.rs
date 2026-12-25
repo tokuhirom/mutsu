@@ -1837,7 +1837,11 @@ pub enum OpCode {
     ///
     /// The compiler emits this only for that declaration; the matching topic is
     /// held in the runtime's scoped `given_pointy_topic_values` stack.
-    GetGivenPointyTopic,
+    ///
+    /// `must_hold` names a writable parameter whose topic always hands over
+    /// its container when it has one: a bare value is refused
+    /// (`X::Parameter::RW`).
+    GetGivenPointyTopic { must_hold: Option<u32> },
     /// Save the current `$_` onto the interpreter's topic save stack.
     /// Stack: `[] → []`.
     ///
@@ -3703,6 +3707,8 @@ pub enum OpCode {
         restore_outer_topic: bool,
         /// As [`Self::Given`]'s `topic_slot` (ADR-19613).
         topic_slot: Option<u32>,
+        /// As [`Self::Given`]'s `pointy_rw`.
+        pointy_rw: bool,
     },
     /// Create a lazy gather list from `stmt_pool[.0]`. `.1` indexes the
     /// analysis-only escaping closure compiled from the same body
@@ -4680,6 +4686,9 @@ pub enum OpCode {
         /// Whether the body contains a synthetic declaration that reads the
         /// active topic through [`OpCode::GetGivenPointyTopic`].
         has_pointy_topic_binding: bool,
+        /// A scalar pointy parameter that is the topic's own container (`given
+        /// $x -> $v is rw`), not a value written back at exit.
+        pointy_rw: bool,
         /// Whether the topic expression ends in a `TagContainerRef` naming
         /// the topic's source variable. Only then does this op take the
         /// container-ref register; otherwise it discards whatever an earlier

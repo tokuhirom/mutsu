@@ -167,7 +167,7 @@ impl OpCode {
             | OpCode::BoxOuterRef { .. }
             | OpCode::ShareLaterDecl { .. } => FrameOpClass::Closure,
             OpCode::SetTopic
-            | OpCode::GetGivenPointyTopic
+            | OpCode::GetGivenPointyTopic { .. }
             | OpCode::SaveTopic
             | OpCode::RestoreTopic
             | OpCode::EnterPointyTopic

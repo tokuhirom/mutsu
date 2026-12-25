@@ -578,62 +578,9 @@ impl Interpreter {
             )
         };
 
-        // Bind attributes
-        for (attr_name, attr_val) in attributes {
-            let attr_name = attr_name.as_str();
-            // Skip class-qualified private attribute entries (ClassName\0attrName)
-            // — these are handled below when binding $!attr for the owner class.
-            if attr_name.contains('\0') {
-                continue;
-            }
-            if let Some(actual_attr) = attr_name.strip_prefix(ATTR_ALIAS_META_PREFIX) {
-                if let ValueView::Str(source_name) = attr_val.view() {
-                    // A sigilless attribute is in play — enable the cell-direct
-                    // routing's alias-table lookup (Phase 3 Stage 2c (ii)), and
-                    // spoil the JIT's inline local read, which skips exactly
-                    // that lookup (`vm_jit::LOCAL_READ_SPOILERS`).
-                    self.threads.sigilless_attrs_active = true;
-                    crate::vm::vm_jit::note_local_read_spoiler();
-                    // Set up bidirectional alias: !x ↔ alias_name, and
-                    // @!a ↔ @a / %!h ↔ %h for an array or hash attribute.
-                    let attr_var = match source_name.as_bytes().first() {
-                        Some(sigil @ (b'@' | b'%')) => {
-                            format!("{}!{actual_attr}", *sigil as char)
-                        }
-                        _ => format!("!{actual_attr}"),
-                    };
-                    self.env_mut().insert_sym_noting(
-                        crate::runtime::sigilless_alias_key(&attr_var),
-                        Value::str(source_name.to_string()),
-                    );
-                    self.env_mut().insert_sym_noting(
-                        crate::runtime::sigilless_readonly_key(&attr_var),
-                        Value::FALSE,
-                    );
-                    // Reverse alias: alias_name → !attr so writing to $x updates $!x
-                    self.env_mut().insert_sym_noting(
-                        crate::runtime::sigilless_alias_key(&source_name),
-                        Value::str(attr_var),
-                    );
-                    self.env_mut().insert_sym_noting(
-                        crate::runtime::sigilless_readonly_key(&source_name),
-                        Value::FALSE,
-                    );
-                    // Also set up the alias name with the current attribute value
-                    if let Some(attr_value) = attributes.get(actual_attr) {
-                        self.env_mut()
-                            .insert(source_name.to_string(), attr_value.clone());
-                    }
-                }
-                continue;
-            }
-            // Phase 3 Stage 2c (iii-b): the attribute value env copies (`!attr`,
-            // `.attr`, `@!attr`, …) that materialize used to insert here are no
-            // longer needed — every read of `$!x`/`$.x`/`@!a`/`%!h`/sigilless `$x`
-            // goes cell-direct (Stage 2a/2b/2c (ii)), and every bind seats the
-            // cell (ADR-18356). Only the sigilless alias table above is still
-            // required.
-        }
+        // The attributes themselves are not bound: every read of `$!x`/`$.x`/
+        // `@!a`/`%!h` goes to the attribute's own cell, and `has $x` is spelled
+        // `$!x` by the time a body is compiled (`ast::bare_attributes`).
 
         // Register `is default(...)` values for attribute variables so that
         // .VAR.default returns the correct value inside methods. Gated on the

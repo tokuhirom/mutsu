@@ -113,9 +113,6 @@ pub(crate) static CALLER_VAR_BINDS: std::sync::atomic::AtomicU32 =
 ///   `resolve_binding` could answer;
 /// - an atomic variable was registered (`Interpreter::mark_atomic_var_seen`) —
 ///   the atomic-read branch could fire;
-/// - a sigilless attribute alias was materialized
-///   (`Interpreter::sigilless_attrs_active`) — the alias table must be
-///   consulted;
 ///
 /// A packed `ContainerRef` cell or `Proxy` used to be a source too, for
 /// the env cell-adoption probe. They are not any more (ADR-0097 §15): the
@@ -143,15 +140,6 @@ pub(crate) static LOCAL_READ_SPOILERS: std::sync::atomic::AtomicU32 =
 /// emitted code (which cannot ask a name) reads the total.
 pub(crate) static NAME_INDEPENDENT_LOCAL_READ_SPOILERS: std::sync::atomic::AtomicU32 =
     std::sync::atomic::AtomicU32::new(0);
-
-/// Record one Tier B local-read spoiler that applies to every variable (see
-/// [`LOCAL_READ_SPOILERS`]).
-#[inline]
-pub(crate) fn note_local_read_spoiler() {
-    LOCAL_READ_SPOILERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    NAME_INDEPENDENT_LOCAL_READ_SPOILERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    crate::spec_gate::note_change();
-}
 
 /// Record that an atomic variable was registered: a Tier B spoiler for the
 /// emitted inline read, but not for the interpreter's per-name fast path (see

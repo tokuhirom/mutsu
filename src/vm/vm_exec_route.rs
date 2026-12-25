@@ -59,7 +59,7 @@ impl Interpreter {
             | OpCode::Div
             | OpCode::EnterPointyTopic
             | OpCode::ExitPointyTopic
-            | OpCode::GetGivenPointyTopic
+            | OpCode::GetGivenPointyTopic { .. }
             | OpCode::IndexBindValue
             | OpCode::IntBitNeg
             | OpCode::ItemArgContainer(..)

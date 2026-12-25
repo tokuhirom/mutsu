@@ -1546,6 +1546,7 @@ fn phaser_kind(node: &RakuAstNode) -> Result<crate::ast::PhaserKind, ParseFailur
 /// them where they were written, `nested_methods::unhoist`).
 pub(super) fn lower_package_body(mut body: Vec<Stmt>) -> Vec<Stmt> {
     super::nested_methods::hoist(&mut body);
+    crate::ast::bare_attributes::resolve_body(&mut body);
     body
 }
 

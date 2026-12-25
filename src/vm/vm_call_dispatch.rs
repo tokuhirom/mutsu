@@ -622,8 +622,10 @@ impl Interpreter {
     /// package-qualified name (`RE::name`) is never cached as what its bare
     /// name means in the calling package (#13873); it is cached under the
     /// qualified name itself, which the call site looks up (#22850).
-    /// `WHERE_VERDICT_KNOWN`: a candidate match already ran `def`'s `where`
-    /// clauses on these arguments, so the bind does not run them again.
+    ///
+    /// `WHERE_VERDICT_KNOWN` says that resolving `def` checked its `where`
+    /// clauses against `args`; an `only` sub is resolved by name alone, and
+    /// its bind checks them.
     // Cost: O(1) on top of the call.
     pub(crate) fn compile_and_call_function_def_named<const WHERE_VERDICT_KNOWN: bool>(
         &mut self,

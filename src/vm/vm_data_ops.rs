@@ -611,77 +611,52 @@ impl Interpreter {
     pub(crate) fn capture_outer_scalar_cell(&mut self, name: &str) -> Option<Value> {
         let current = self.get_env_with_main_alias(name)?;
         if current.is_container_ref() {
-            return Some(current);
+            return Some(Self::bound_container(current));
         }
         let cell = current.into_container_ref();
         self.set_env_with_main_alias(name, cell.clone());
         Some(cell)
     }
 
-    /// Whether `$_` in `code` is an array element a `.map` bound by value.
-    // Cost: O(1).
-    #[inline]
-    pub(super) fn topic_is_bound_element(&self, code: &CompiledCode) -> bool {
-        self.topic_state
-            .topic_element
-            .as_ref()
-            .is_some_and(|element| element.code == std::ptr::from_ref(code) as usize)
+    /// What another name bound to a variable takes: the container the variable
+    /// is bound to, not the binding cell the variable's own frame and its
+    /// closures share (`Self::binding_cell_of`), which a `:=` through the
+    /// other name would reseat.
+    // Cost: O(c), c = binding cells chained in front of the value cell.
+    pub(super) fn bound_container(cell: Value) -> Value {
+        match cell.view() {
+            ValueView::ContainerRef(arc) if Self::binding_cell_of(&cell).is_some() => {
+                Value::container_ref(Self::value_cell_of(&arc))
+            }
+            _ => cell,
+        }
     }
 
-    /// The container of the element `$_` was bound to by value in `code`, the
-    /// running body, which from here on is its topic. Only a block that
-    /// captures its topic asks, so the elements of an array that is merely
-    /// read stay plain values.
-    // Cost: O(1).
-    pub(super) fn capture_topic_element(&mut self, code: &CompiledCode) -> Option<Value> {
-        if !self.topic_is_bound_element(code) {
-            return None;
-        }
-        let current = self.env().get_sym(crate::symbol::wk::topic())?.clone();
-        let cell = self.promote_topic_element(current)?;
-        self.set_env_with_main_alias("_", cell.clone());
-        Some(cell)
-    }
-
-    /// [`Self::capture_topic_element`] for a `$_` argument of the call that
-    /// pushed the running frame.
-    // Cost: O(1).
-    pub(crate) fn capture_caller_topic_element(&mut self) -> Option<Value> {
-        let caller = self.call_frames.last()?.caller_code;
-        if self.topic_state.topic_element.as_ref()?.code != caller {
-            return None;
-        }
-        let topic = crate::symbol::wk::topic();
-        let current = self.call_frames.last()?.saved_env.get_sym(topic)?.clone();
-        let cell = self.promote_topic_element(current)?;
-        self.call_frames
-            .last_mut()?
-            .saved_env
-            .insert_sym(topic, cell.clone());
-        Some(cell)
-    }
-
-    /// Turn the element behind the topic into a container holding `current`,
-    /// what the block has assigned to `$_` so far.
-    // Cost: O(1).
-    fn promote_topic_element(&mut self, current: Value) -> Option<Value> {
-        if current.is_container_ref() {
-            return None;
-        }
-        let element = self.topic_state.topic_element.take()?;
-        if element.index >= Self::promotable_array_len(&element.array)? {
-            return None;
-        }
-        let cell = element.array.array_slot_ref(element.index, true)?;
-        let ValueView::ContainerRef(slot) = cell.view() else {
-            return None;
-        };
-        slot.store(current);
-        Some(cell)
+    /// The cell of [`Self::capture_var_binding`], or the container behind it
+    /// when that is a binding cell.
+    // Cost: O(l), l = locals of the frame (the by-name slot fallback).
+    fn capture_var_cell_with(
+        &mut self,
+        code: &CompiledCode,
+        name: &str,
+        inner: Value,
+        box_type_objects: bool,
+        box_references: bool,
+        slot_hint: Option<u32>,
+    ) -> (Value, bool) {
+        let (cell, local) = self.capture_var_binding(
+            code,
+            name,
+            inner,
+            box_type_objects,
+            box_references,
+            slot_hint,
+        );
+        (Self::bound_container(cell), local)
     }
 
     // Cost: O(l), l = locals of the frame (the by-name slot fallback).
-    fn capture_var_cell_with(
+    fn capture_var_binding(
         &mut self,
         code: &CompiledCode,
         name: &str,

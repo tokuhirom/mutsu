@@ -71,14 +71,14 @@ impl Interpreter {
     }
 
     /// [`Self::vm_call_function_fallback`] for a call whose multi resolution
-    /// already raised `prefailed` (#20035): the fallback raises it where it
-    /// would resolve the call again.
+    /// already ended without a winner, as `prefailed` says (#20035): the
+    /// fallback does not resolve the call again.
     #[inline]
     pub(crate) fn vm_call_function_fallback_with(
         &mut self,
         name: &str,
         args: &[Value],
-        prefailed: Option<RuntimeError>,
+        prefailed: Option<crate::runtime::fallback_prefailed::NoWinner>,
         site: &crate::runtime::call_site::CallSite,
     ) -> Result<Value, RuntimeError> {
         self.loan_env_for(|i| i.call_function_fallback_with(name, args, prefailed, site))

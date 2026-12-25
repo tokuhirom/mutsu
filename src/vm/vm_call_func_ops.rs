@@ -2611,9 +2611,9 @@ impl Interpreter {
             // The multi winner this resolves on the way, so the multi branch
             // below does not resolve the identical call a second time (#7573).
             let mut multi_def_memo: Option<Arc<crate::ast::FunctionDef>> = None;
-            // The error the memoised resolution raised, raised once below in
-            // place of resolving the call again (#20035).
-            let mut multi_def_failed: Option<RuntimeError> = None;
+            // How the memoised resolution ended without a winner, so that the
+            // call is not resolved again below (#20035).
+            let mut multi_def_failed: Option<crate::runtime::fallback_prefailed::NoWinner> = None;
             // A lexical block called from the tail of an `is rw` routine must
             // retain the container it returns.  Do not let the ordinary
             // function cache turn that indirect call into a positional-light
@@ -3098,8 +3098,8 @@ impl Interpreter {
                             // above, and only ever memoised when that answer is
                             // a pure function of the argument type keys.
                             memoised @ Some(_) => memoised,
-                            // The memoised resolution raised: the fallback
-                            // below raises it, without resolving again.
+                            // The memoised resolution found no winner: the
+                            // fallback below says so, without resolving again.
                             None if multi_def_failed.is_some() => None,
                             None => loan_env!(self, resolve_function_multi_cached(name, &args)).ok().flatten(),
                         }
@@ -3146,7 +3146,9 @@ impl Interpreter {
                         let result = result?;
                         loan_env!(self, maybe_fetch_rw_proxy(result, true))
                     }
-                } else if loan_env!(self, user_function_matches_call(name, &args, site))? {
+                } else if multi_def_failed.is_none()
+                    && loan_env!(self, user_function_matches_call(name, &args, site))?
+                {
                     // A user-defined sub shadows a same-named builtin (③ PR-2). When
                     // the resolved def is a plain single candidate that is
                     // OTF-compilable, run it as compiled bytecode — but resolve it
@@ -3296,7 +3298,7 @@ impl Interpreter {
                     // (mutsu#10520).
                     self.dispatch
                         .set_pending_call_arg_sources_shared(arg_sources);
-                    let result = self.compile_and_call_function_def_named::<true>(
+                    let result = self.compile_and_call_function_def_named::<false>(
                         &def,
                         args,
                         compiled_fns,
@@ -3610,7 +3612,25 @@ impl Interpreter {
         }
         // A dispatch error is handed to the caller, which raises it.
         let def = match self.resolve_proto_candidate_with_types(name, args, site) {
-            Ok(def) => def?,
+            Ok(Some(def)) => def,
+            // Every candidate was tried: the interpreter path would only try
+            // them all again (#23833), but for a Junction it threads, a core
+            // routine of the name, and a proto of another package (a role's,
+            // called from a class that composes it), whose candidates are
+            // looked up from there.
+            Ok(None) => {
+                if proto_matches
+                    && proto.package == self.current_package_sym()
+                    && !args
+                        .iter()
+                        .any(crate::runtime::class_dispatch::holds_junction)
+                    && self.has_multi_candidates(name)
+                    && !Self::is_builtin_routine_name(name)
+                {
+                    *failed = Some(self.multi_no_match_error(name, args));
+                }
+                return None;
+            }
             Err(e) => {
                 *failed = Some(e);
                 return None;

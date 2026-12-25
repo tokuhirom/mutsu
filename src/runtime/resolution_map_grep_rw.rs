@@ -534,6 +534,8 @@ impl Interpreter {
                             wrote_back.set(true);
                         } else if let Some(bound) = &bound_topic
                             && let Some(now) = vm.env().get_sym(crate::symbol::wk::topic())
+                            // `$_ := v` took the topic off the element.
+                            && (elements.is_none() || vm.topic_state.topic_element.is_some())
                             && !crate::runtime::values_identical(now, bound)
                         {
                             // A call that bound `$_` to an `is rw` / `is raw`
