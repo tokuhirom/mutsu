@@ -785,7 +785,8 @@ fn parse_variable_traits<'a>(
             // type — parameterizes, as in `is Array[Int]`.
             let mut trait_name = trait_name;
             let mut bracket_arg: Option<Expr> = None;
-            let r2 = if r2.starts_with('[') && !is_uppercase_start {
+            // The native `array` is a type all the same.
+            let r2 = if r2.starts_with('[') && !is_uppercase_start && trait_name != "array" {
                 let (r3, arg) = crate::parser::primary::container::array_literal(r2)?;
                 let (r3, _) = ws(r3)?;
                 bracket_arg = Some(arg);
@@ -824,6 +825,7 @@ fn parse_variable_traits<'a>(
                 || trait_name == "default"
                 || is_buf_trait
                 || is_list_trait
+                || trait_name.starts_with("array[")
                 || is_uppercase_start;
             if let Some(arg) = bracket_arg {
                 if include_in_traits {

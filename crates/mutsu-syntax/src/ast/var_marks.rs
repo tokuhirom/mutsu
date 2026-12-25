@@ -194,15 +194,16 @@ impl VarMarks {
         if type_constraint.is_some() {
             return;
         }
-        let container = match sigil {
-            '@' => "Array[",
-            '%' => "Hash[",
+        let containers: &[&str] = match sigil {
+            '@' => &["Array[", "array["],
+            '%' => &["Hash["],
             _ => return,
         };
-        let Some(arguments) = traits
-            .iter()
-            .find_map(|(name, _)| name.strip_prefix(container)?.strip_suffix(']'))
-        else {
+        let Some(arguments) = traits.iter().find_map(|(name, _)| {
+            containers
+                .iter()
+                .find_map(|container| name.strip_prefix(container)?.strip_suffix(']'))
+        }) else {
             return;
         };
         let mut depth = 0usize;

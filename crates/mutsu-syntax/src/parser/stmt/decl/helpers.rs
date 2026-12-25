@@ -7,6 +7,10 @@ pub fn is_supported_variable_trait(trait_name: &str) -> bool {
     if matches!(trait_name, "default" | "export" | "dynamic") {
         return true;
     }
+    // `my @a is array[int]`: the declaration has the element type.
+    if trait_name.starts_with("array[") {
+        return true;
+    }
     // Native typed buffer traits (e.g. `my @a is buf8`, `my @a is blob16`)
     if matches!(
         trait_name,
