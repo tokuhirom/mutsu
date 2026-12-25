@@ -148,10 +148,7 @@ impl Interpreter {
                             make_delegation_method(attr_var, target),
                         );
                     }
-                    ResolvedHandle::Regex { attr_var, pattern } => {
-                        wildcards.push(format!("{attr_var}:regex:{pattern}"));
-                    }
-                    ResolvedHandle::WildcardHandle(attr_var) => wildcards.push(attr_var.clone()),
+                    other => wildcards.extend(other.wildcard_entry()),
                 }
             }
             if !wildcards.is_empty()
