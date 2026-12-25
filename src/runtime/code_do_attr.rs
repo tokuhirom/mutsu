@@ -332,10 +332,45 @@ impl Interpreter {
         candidate_idx: usize,
         method_code: &Value,
     ) -> Result<(), RuntimeError> {
+        let Some(body) = self.call_me_forwarder(method_code)? else {
+            return Ok(());
+        };
+        self.types.registry_mut().bind_method_do_body(
+            None,
+            class_name,
+            method_name,
+            candidate_idx,
+            body,
+        );
+        Ok(())
+    }
+
+    /// The same for `candidate`, a multi sub's candidate whose traits composed
+    /// a role with a `CALL-ME`: dispatch picks the candidate by its signature,
+    /// and running it runs that `CALL-ME` (#23839).
+    // Cost: as `bind_method_call_me_body`, plus one `code_do_bind`.
+    pub(crate) fn bind_multi_candidate_call_me_body(
+        &mut self,
+        candidate: &Value,
+    ) -> Result<(), RuntimeError> {
+        let Some(data) = code_do_target(candidate, "$!do") else {
+            return Ok(());
+        };
+        match self.call_me_forwarder(candidate)? {
+            Some(body) => self.code_do_bind(candidate, &data, &body),
+            None => Ok(()),
+        }
+    }
+
+    /// A direct code object forwarding its whole argument list to the
+    /// `CALL-ME` a role composed onto `code` provides; `None` without one.
+    // Cost: O(r) to look for the role's `CALL-ME` (r = composed roles); a
+    // closure creation when there is one.
+    fn call_me_forwarder(&mut self, code: &Value) -> Result<Option<Value>, RuntimeError> {
         use std::sync::OnceLock;
         static FACTORY: OnceLock<Vec<crate::ast::Stmt>> = OnceLock::new();
-        let Some(view) = self.routine_call_me_view(method_code) else {
-            return Ok(());
+        let Some(view) = self.routine_call_me_view(code) else {
+            return Ok(None);
         };
         let stmts = match FACTORY.get() {
             Some(stmts) => stmts,
@@ -348,16 +383,9 @@ impl Interpreter {
         let factory = self.eval_block_value(stmts)?;
         let forwarder = self.call_sub_value(factory, vec![view])?;
         let ValueView::Sub(forwarder_data) = forwarder.view() else {
-            return Ok(());
+            return Ok(None);
         };
-        self.types.registry_mut().bind_method_do_body(
-            None,
-            class_name,
-            method_name,
-            candidate_idx,
-            direct_code(&forwarder_data),
-        );
-        Ok(())
+        Ok(Some(direct_code(&forwarder_data)))
     }
 
     /// `nqp::bindattr($method, Code, '$!do', $body)` on a `Method` object:
