@@ -63,4 +63,11 @@ is ~("xa" ~~ /^\X[78,79]/), 'x', 'where the whole run does not start';
 nok "xy" ~~ /^\X[78,79]/, 'and refuses the run';
 ok "A" ~~ /^"\o[101]"$/, 'an octal number in a quoted regex term';
 
+
+# A flag answers to the name of its region alone.
+is-deeply "\c[united states]".ords, (0x1F1FA, 0x1F1F8), 'the name of a region is its flag';
+is-deeply "\c[canada, semicolon]".ords, (0x1F1E8, 0x1F1E6, 0x3B), 'also in a list';
+is-deeply "\c[turkey]".ords, (0x1F983,), 'an emoji of that name comes first';
+is-deeply "\c[flag: Japan]".ords, (0x1F1EF, 0x1F1F5), 'the full name';
+
 done-testing;
