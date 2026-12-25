@@ -895,7 +895,8 @@ impl Interpreter {
                     }
                     return Ok(with_kind(result, list_kind(itemize)));
                 }
-                match value.view() {
+                // The item may be the element's container.
+                match value.deref_container().view() {
                     ValueView::Array(items, kind) => {
                         let child_itemize = !kind.is_real_array();
                         let mut result = Vec::new();
