@@ -189,17 +189,11 @@ impl Value {
     }
 
     /// Check if this value is a numeric type (Int, Num, Rat, FatRat, BigInt).
-    /// Returns the inner items if this value is an Array, Seq, or Slip.
+    /// Returns the inner items if this value is an Array, Seq, HyperSeq, RaceSeq, or Slip.
     /// Decoded inside the seam so the returned slice borrows from `self`'s
     /// payload, not from a temporary view guard.
     pub fn as_list_items(&self) -> Option<&[Value]> {
-        self.0.as_list_slice(false)
-    }
-
-    /// Like [`Self::as_list_items`], but also accepts the parallel Seq
-    /// variants (`HyperSeq` / `RaceSeq`). Used by list-comparison helpers.
-    pub fn as_list_items_with_hyper(&self) -> Option<&[Value]> {
-        self.0.as_list_slice(true)
+        self.0.as_list_slice()
     }
 
     pub fn is_numeric(&self) -> bool {

@@ -32,7 +32,7 @@ pub(crate) mod methods_collection_ops;
 mod methods_definitehow;
 mod methods_any_autoviv_binding;
 mod methods_any_list_by_mro;
-mod methods_hyper_seq_rows;
+pub(crate) mod methods_hyper_seq_rows;
 mod methods_mu_late_rows;
 mod methods_mu_rakuseen;
 mod methods_list_from_iterator;

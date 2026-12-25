@@ -193,8 +193,12 @@ impl Interpreter {
         if !Self::has_builtin_seq_read(args) {
             return Ok(std::borrow::Cow::Borrowed(args));
         }
-        self.read_gather_args(builtin_gather_read(name), args)
-            .map(std::borrow::Cow::Owned)
+        let args = self.read_gather_args(builtin_gather_read(name), args)?;
+        Ok(std::borrow::Cow::Owned(if iterates_hyper_seq(name) {
+            args.iter().map(hyper_seq_elements).collect()
+        } else {
+            args
+        }))
     }
 
     /// The arguments of method `method` on `target` with every plain gather
@@ -224,11 +228,17 @@ impl Interpreter {
         // `append` and `prepend` iterate a lone bare Seq only: an itemized one
         // (`@a.append($s)`), and each of several, is one element, stored unread.
         if matches!(method, "append" | "prepend")
-            && !matches!(args.as_slice(), [only] if plain_seq_body(only, false).is_some())
+            && !matches!(args.as_slice(), [only]
+                if plain_seq_body(only, false).is_some() || is_hyper_seq(only))
         {
             return Ok(args);
         }
-        self.read_gather_args(method_gather_read(target, method), &args)
+        let args = self.read_gather_args(method_gather_read(target, method), &args)?;
+        Ok(if matches!(method, "append" | "prepend") {
+            args.iter().map(hyper_seq_elements).collect()
+        } else {
+            args
+        })
     }
 
     /// Every argument of `args` read as `read` says.
@@ -313,11 +323,11 @@ impl Interpreter {
     }
 
     /// Whether [`Self::builtin_gather_args`] has anything to do for `args`: a
-    /// plain gather, or a Seq an earlier read consumed.
+    /// plain gather, a Seq an earlier read consumed, or a hyper or race sequence.
     // Cost: O(n), n = arguments.
     pub(crate) fn has_builtin_seq_read(args: &[Value]) -> bool {
         args.iter()
-            .any(|a| is_gather_arg(a) || is_consumed_seq(a) || is_finite_pipe(a))
+            .any(|a| is_gather_arg(a) || is_consumed_seq(a) || is_finite_pipe(a) || is_hyper_seq(a))
     }
 
     /// Run a plain gather `Seq` to completion before a reader that renders it
@@ -405,6 +415,73 @@ fn plain_seq_body(value: &Value, item: bool) -> Option<std::sync::Arc<crate::val
 // Cost: O(1).
 fn is_finite_pipe(value: &Value) -> bool {
     matches!(value.view(), ValueView::LazyList(list) if !list.is_lazy_now())
+}
+
+/// Whether `value` is a settled hyper or race sequence.
+// Cost: O(1).
+fn is_hyper_seq(value: &Value) -> bool {
+    matches!(value.view(), ValueView::HyperSeq(_) | ValueView::RaceSeq(_))
+}
+
+/// A hyper or race sequence as the `List` of its elements, for a reader that
+/// iterates it; every other value as it is.
+// Cost: O(n), n = elements of the sequence; O(1) for any other value.
+pub(crate) fn hyper_seq_elements(value: &Value) -> Value {
+    crate::runtime::methods_hyper_seq_rows::hyper_seq_as_list(value)
+        .unwrap_or_else(|| value.clone())
+}
+
+/// Whether builtin routine `name` iterates a hyper or race sequence passed to
+/// it (rakudo's go through the argument's `.list` or `.iterator`). Any other
+/// routine gets the sequence itself.
+// Cost: O(1).
+fn iterates_hyper_seq(name: &str) -> bool {
+    matches!(
+        name,
+        "sum"
+            | "min"
+            | "max"
+            | "minmax"
+            | "elems"
+            | "sort"
+            | "reverse"
+            | "rotate"
+            | "join"
+            | "map"
+            | "grep"
+            | "first"
+            | "flat"
+            | "slip"
+            | "reduce"
+            | "produce"
+            | "unique"
+            | "repeated"
+            | "squish"
+            | "pick"
+            | "roll"
+            | "classify"
+            | "categorize"
+            | "keys"
+            | "values"
+            | "kv"
+            | "pairs"
+            | "antipairs"
+            | "permutations"
+            | "combinations"
+            | "cross"
+            | "zip"
+            | "roundrobin"
+            | "head"
+            | "tail"
+            | "skip"
+            | "append"
+            | "prepend"
+            | "set"
+            | "bag"
+            | "mix"
+            | "end"
+            | "splice"
+    )
 }
 
 /// Whether `value` is a `Seq` whose source an earlier read already took.
