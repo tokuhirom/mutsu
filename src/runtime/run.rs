@@ -1484,6 +1484,8 @@ impl Interpreter {
             compiler.enter_role_body();
         }
         if let Some(origin) = origin {
+            // As in `compile_gather_body_cached`.
+            compiler.in_closure_body = true;
             compiler.seed_outer_code_var_names(origin.outer_code_var_names.iter().cloned());
             compiler.seed_enclosing_terms_from(origin);
             compiler.seed_lexical_import_chain_from(origin);

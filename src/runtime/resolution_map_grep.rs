@@ -1882,6 +1882,9 @@ impl crate::runtime::resolution_caches::ResolutionCaches {
         }
         let mut compiler = crate::compiler::Compiler::new();
         compiler.unit_tail_discards = true;
+        // The outer scope of a sub the body declares is the body, not the
+        // program (#24036).
+        compiler.in_closure_body = true;
         // Same as the map/grep recompile: keep the enclosing `&`-lexicals
         // visible to closures nested in the gather body (#12384).
         if let Some(origin) = analysis_cc.as_deref() {
