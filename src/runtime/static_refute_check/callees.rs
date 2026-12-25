@@ -4,7 +4,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::ast::{Expr, Stmt};
+use crate::ast::{Expr, ParamDef, Stmt};
+use crate::value::{Value, ValueView};
 
 use super::{Declared, InnerSub, Interpreter, Rules, Site, Survey};
 
@@ -70,16 +71,63 @@ impl Interpreter {
     pub(super) fn core_routine_refused(&mut self, survey: &Survey<'_>, site: &Site<'_>) -> bool {
         crate::builtins::rakudo_protos::proto_arity(site.name)
             .is_some_and(|arity| !arity.takes(site.args.len()))
-            && !survey.imports
+            && self.names_core_routine(survey, site)
+    }
+
+    /// Whether `site` calls `pop`, `shift` or `splice` of the core: their one
+    /// candidate binds its first argument to an `@` parameter.
+    // Cost: O(1) for another name, else the lookups of the name.
+    pub(super) fn core_array_routine(&mut self, survey: &Survey<'_>, site: &Site<'_>) -> bool {
+        crate::runtime::listop_functions::array_parameter_signature(site.name).is_some()
+            && self.names_core_routine(survey, site)
+    }
+
+    /// Whether nothing the unit declares, imports or runs under can be what
+    /// the name of `site` means.
+    // Cost: O(1) lookups of the name.
+    fn names_core_routine(&mut self, survey: &Survey<'_>, site: &Site<'_>) -> bool {
+        !survey.imports
             && !survey.decls.contains_key(site.name)
             && self.fn_keys_for_base(site.name).is_empty()
             && !self.env.contains_key(&format!("&{}", site.name))
     }
 }
 
+/// Whether a static argument can never bind an `@` parameter: a literal or a
+/// type object of a plain scalar type. rakudo leaves a `Bool` to the run time.
+// Cost: O(1).
+pub(super) fn never_binds_array(arg: &Value) -> bool {
+    match arg.view() {
+        ValueView::Int(_)
+        | ValueView::BigInt(_)
+        | ValueView::Num(_)
+        | ValueView::Rat(..)
+        | ValueView::Str(_)
+        | ValueView::Nil => true,
+        ValueView::Package(name) => matches!(name.as_str(), "Int" | "Num" | "Rat" | "Str"),
+        _ => false,
+    }
+}
+
 /// Core traits, which leave the signature as written.
 const CORE_TRAITS: &[&str] = &["DEPRECATED", "test-assertion", "implementation-detail"];
 const CORE_PARAM_TRAITS: &[&str] = &["copy", "rw", "raw", "readonly"];
+
+/// Whether the routine trait `name` leaves the signature as written: a core
+/// one, or an internal `__` marker.
+// Cost: O(1).
+pub(super) fn is_core_trait(name: &str) -> bool {
+    name.starts_with("__") || CORE_TRAITS.contains(&name)
+}
+
+/// Whether every parameter trait is a core one.
+// Cost: O(t), t = parameter traits.
+pub(super) fn has_core_param_traits(params: &[ParamDef]) -> bool {
+    params
+        .iter()
+        .flat_map(|p| &p.traits)
+        .all(|t| CORE_PARAM_TRAITS.contains(&t.as_str()))
+}
 
 /// A judged callee: its rules, its candidates' signatures, and for each
 /// candidate whether it has a user trait, whose refutations are conditional
@@ -149,7 +197,7 @@ pub(super) fn callees<'ast>(
                     && !crate::builtins::rakudo_candidates::is_core_sub_name(name)
                     && !Interpreter::is_test_function_name(name)
             }
-            Rules::Core => false,
+            Rules::Proto | Rules::Core | Rules::CoreArray => false,
         };
         // The unit's own declarations: every declaration of the name, less
         // the `sub`s in nested scopes (judged per call, `Survey::inner_callee`)
@@ -171,7 +219,7 @@ pub(super) fn callees<'ast>(
 /// parameter trait (Deps' `is injected`, which makes its parameter optional)
 /// is not judged at all.
 // Cost: O(t + p), t = traits, p = parameters.
-fn judgeable_sub(stmt: &Stmt) -> Option<(bool, Declared<'_>, bool)> {
+pub(super) fn judgeable_sub(stmt: &Stmt) -> Option<(bool, Declared<'_>, bool)> {
     let Stmt::SubDecl {
         name_expr: None,
         param_defs,
@@ -184,15 +232,8 @@ fn judgeable_sub(stmt: &Stmt) -> Option<(bool, Declared<'_>, bool)> {
     else {
         return None;
     };
-    let core = |t: &String, core: &[&str]| core.contains(&t.as_str());
-    let plain = signature_alternates.is_empty()
-        && param_defs
-            .iter()
-            .flat_map(|p| &p.traits)
-            .all(|t| core(t, CORE_PARAM_TRAITS));
-    let traited = custom_traits
-        .iter()
-        .any(|(t, _)| !t.starts_with("__") && !core(t, CORE_TRAITS));
+    let plain = signature_alternates.is_empty() && has_core_param_traits(param_defs);
+    let traited = custom_traits.iter().any(|(t, _)| !is_core_trait(t));
     plain.then_some({
         let declared = Declared {
             params: param_defs,

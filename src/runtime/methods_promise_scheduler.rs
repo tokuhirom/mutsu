@@ -100,7 +100,8 @@ impl Interpreter {
     /// body is cued through that scheduler's `.cue`, as Rakudo does
     /// (`Test::Time`'s `:auto-advance` escapes a virtual-time scheduler with
     /// an explicit `:scheduler($orig)` for exactly this reason); otherwise it
-    /// runs on the worker pool.
+    /// runs on the worker pool. `catch` is the caller's `:&catch`, run with
+    /// the exception before the promise is broken.
     // Cost: O(1) on the pool path; O(cue) for a user scheduler, cue = the
     // user scheduler's `.cue` method.
     pub(in crate::runtime) fn start_callable_promise(
@@ -108,30 +109,32 @@ impl Interpreter {
         block: Value,
         class_name: Symbol,
         scheduler: Option<Value>,
+        catch: Option<Value>,
     ) -> Result<Value, RuntimeError> {
-        let Some(scheduler) = scheduler else {
+        if scheduler.is_none() && catch.is_none() {
             return Ok(self.spawn_callable_promise(block, class_name));
-        };
+        }
         let promise = SharedPromise::new_with_class(class_name);
-        promise.set_scheduler(Some(scheduler.clone()));
+        promise.set_scheduler(scheduler.clone());
+        let scheduler = match scheduler {
+            Some(scheduler) => scheduler,
+            None => self.promise_scheduler_value(&promise),
+        };
         // The body's outcome resolves the promise, so the runtime holds its
         // vow — the same as the pool path.
         promise.mark_vowed();
         let block = strip_start_block_topics(block);
-        let thunk = promise_start_thunk(&promise, block);
-        // TODO: Rakudo also passes `:catch(-> $ex { $vow.break($ex) })`; the
-        // thunk breaks the promise itself instead, because a synthesized
-        // block has no parameter list to receive the exception with.
-        self.call_method_with_values(scheduler, "cue", vec![thunk])?;
+        let thunk = routine_thunk(RUN_START, Value::promise(promise.clone()), block);
+        let breaker = start_breaker(&promise, catch.unwrap_or(Value::NIL));
+        let named_catch = Value::pair("catch".to_string(), breaker);
+        self.call_method_with_values(scheduler, "cue", vec![thunk, named_catch])?;
         Ok(Value::promise(promise))
     }
 
-
-
-
     /// `__mutsu_run_start($promise, &block)`: run a scheduler-cued `start`
-    /// body on the current thread and resolve the vowed promise with its
-    /// outcome (Rakudo's `$vow.keep(code())` / `:catch` pair).
+    /// body on the current thread and keep the vowed promise with its value
+    /// (Rakudo's `$vow.keep(code())`). What the body throws is the
+    /// scheduler's to hand to `:catch` ([`Self::break_cued_start`]).
     // Cost: O(1) plus the block's own cost.
     pub(in crate::runtime) fn run_cued_start_body(
         &mut self,
@@ -145,22 +148,30 @@ impl Interpreter {
         };
         let block = block.clone();
         promise.set_thread_id(crate::runtime::current_mutsu_thread_id());
-        // The body's failure breaks `promise`, so no `CATCH` around the cue
-        // site may run for it (ADR-0072): keep it behind a catch marker.
-        let result = self.with_catch_marker(|this| {
-            crate::vm::guard_worker_panic(|| this.call_value(block, vec![]))
-        });
-        let (kept, value) = match result {
-            Ok(v) => (true, v),
-            Err(e) => {
-                let error_val = e
-                    .exception
-                    .map(|ex| *ex)
-                    .unwrap_or_else(|| Value::str(e.message.into_owned()));
-                (false, error_val)
-            }
+        let value = crate::vm::guard_worker_panic(|| self.call_value(block, vec![]))?;
+        let _ = self.resolve_promise_dispatching(&promise, true, value, None)?;
+        Ok(Value::NIL)
+    }
+
+    /// `__mutsu_break_start($promise, &catch, $exception)`: the body of the
+    /// `:catch` handler `start` cues its block with. Runs the caller's own
+    /// `:&catch`, if any, and breaks the promise.
+    // Cost: O(1) plus the caller's handler.
+    pub(in crate::runtime) fn break_cued_start(
+        &mut self,
+        args: &[Value],
+    ) -> Result<Value, RuntimeError> {
+        let [promise, catch, exception] = args else {
+            return Err(RuntimeError::new("__mutsu_break_start takes a promise, a handler and an exception"));
         };
-        let _ = self.resolve_promise_dispatching(&promise, kept, value, None)?;
+        let ValueView::Promise(promise) = promise.view() else {
+            return Err(RuntimeError::new("__mutsu_break_start takes a promise, a handler and an exception"));
+        };
+        let exception = exception.deref_container();
+        if !catch.is_nil() {
+            self.call_value(catch.clone(), vec![exception.clone()])?;
+        }
+        let _ = self.resolve_promise_dispatching(&promise, false, exception, None)?;
         Ok(Value::NIL)
     }
 
@@ -241,8 +252,23 @@ pub(in crate::runtime) fn synthesized_thunk(
     body: Vec<crate::ast::Stmt>,
     env: Env,
 ) -> Value {
-    let chunk = crate::runtime::synthesized_closure_code(key, &[], &[], &body);
-    let mut thunk = Value::make_sub_compiled(crate::sym!(""), Vec::<String>::new(), Vec::<crate::ast::ParamDef>::new(), body, env, chunk);
+    synthesized_block(key, &[], body, env)
+}
+
+/// [`synthesized_thunk`] for a block that takes the positional `params`.
+fn synthesized_block(
+    key: &str,
+    params: &[&str],
+    body: Vec<crate::ast::Stmt>,
+    env: Env,
+) -> Value {
+    let param_defs: Vec<crate::ast::ParamDef> = params
+        .iter()
+        .map(|name| crate::runtime::methods_format::positional_param(name))
+        .collect();
+    let params: Vec<String> = params.iter().map(|name| name.to_string()).collect();
+    let chunk = crate::runtime::synthesized_closure_code(key, &params, &param_defs, &body);
+    let mut thunk = Value::make_sub_compiled(crate::sym!(""), params, param_defs, body, env, chunk);
     if let ValueView::Sub(data) = thunk.view() {
         let mut data = (**data).clone();
         data.package = crate::sym!("GLOBAL");
@@ -272,17 +298,60 @@ pub(in crate::runtime) fn strip_start_block_topics(block: Value) -> Value {
     Value::sub_value(crate::gc::Gc::new(new_data))
 }
 
-/// The routine a scheduler-cued `start` block calls ([`promise_start_thunk`]).
+/// The routine a scheduler-cued `start` block calls.
 const RUN_START: &str = "__mutsu_run_start";
+/// The routine the `:catch` handler of such a block calls ([`start_breaker`]).
+const BREAK_START: &str = "__mutsu_break_start";
 /// The routine a scheduler-cued dispatcher calls
 /// ([`Interpreter::cue_user_dispatch`]).
 const RUN_DISPATCH: &str = "__mutsu_run_dispatch";
 
-/// The block a user scheduler is cued with for `start`: its body is
-/// `__mutsu_run_start($promise, &block)`, which runs `block` and keeps or
-/// breaks the promise with its outcome.
-fn promise_start_thunk(promise: &SharedPromise, block: Value) -> Value {
-    routine_thunk(RUN_START, Value::promise(promise.clone()), block)
+/// The handler `start` cues its block with as `:catch`: a block of one
+/// parameter whose body is `__mutsu_break_start($promise, &catch, $exception)`.
+fn start_breaker(promise: &SharedPromise, catch: Value) -> Value {
+    let mut env = Env::new();
+    env.insert(THUNK_VOW_VAR.to_string(), Value::promise(promise.clone()));
+    env.insert(THUNK_ARG_VAR.to_string(), catch);
+    let body = vec![crate::ast::Stmt::Expr(crate::ast::Expr::Call {
+        name: Symbol::intern(BREAK_START),
+        args: vec![
+            crate::ast::Expr::Var(THUNK_VOW_VAR.to_string()),
+            crate::ast::Expr::Var(THUNK_ARG_VAR.to_string()),
+            crate::ast::Expr::Var("ex".to_string()),
+        ],
+        listop: false,
+    })];
+    synthesized_block("thunk:break-start", &["ex"], body, env)
+}
+
+/// The block that stands for `callback` of a nested `whenever` while its
+/// supply block opens its sources ([`crate::runtime::supply_setup_queue`]). Its
+/// body is `__mutsu_setup_event($emitter-id, $kind, &callback)`, with the
+/// value for an emit or a quit.
+// Cost: O(1).
+pub(in crate::runtime) fn setup_event_block(
+    emitter_id: u64,
+    kind: crate::runtime::supply_setup_queue::SetupEventKind,
+    callback: Value,
+) -> Value {
+    use crate::ast::{Expr, Stmt};
+    use crate::runtime::supply_setup_queue::SetupEventKind;
+    let mut env = Env::new();
+    env.insert(THUNK_VOW_VAR.to_string(), Value::int(emitter_id as i64));
+    env.insert(THUNK_ARG_VAR.to_string(), callback);
+    let mut args = vec![
+        Expr::Var(THUNK_VOW_VAR.to_string()),
+        Expr::Literal(crate::ast::Literal::int(kind as i64)),
+        Expr::Var(THUNK_ARG_VAR.to_string()),
+    ];
+    let params: &[&str] = if kind == SetupEventKind::Done { &[] } else { &["value"] };
+    args.extend(params.iter().map(|name| Expr::Var(name.to_string())));
+    let body = vec![Stmt::Expr(Expr::Call {
+        name: Symbol::intern("__mutsu_setup_event"),
+        args,
+        listop: false,
+    })];
+    synthesized_block(&format!("thunk:setup-event:{}", kind as u8), params, body, env)
 }
 
 /// A zero-arg block whose body is `routine($first, $second)`, a call of a

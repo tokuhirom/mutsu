@@ -482,7 +482,8 @@ impl Interpreter {
                 },
             );
         }
-        let type_obj = Value::package(Symbol::intern(type_name));
+        let type_name = crate::ast::keyed_hash::canonical_name(type_name);
+        let type_obj = Value::package(Symbol::intern(&type_name));
         match self.call_method_with_values(type_obj, "new", vec![]) {
             Ok(v) => v,
             Err(_) if sigil == '@' => Value::real_array(Vec::new()),
@@ -715,6 +716,16 @@ impl Interpreter {
             self.env.insert_sym(dot, a_val.clone());
         }
         saved_attr_env.extend(self.install_attribute_role_arguments(role));
+        // A string the default `EVAL`s finds a `my &code` of the class body in
+        // the env, as one a method `EVAL`s does.
+        if matches!(arg, DeclTraitArg::Compiled(chunk) if chunk.code.static_name_lookup) {
+            self.inject_class_body_statics_saving(decl_package, &mut saved_attr_env);
+            // A role's body runs per composition: its lexicals are kept under
+            // the class it was composed into.
+            if decl_package != class_key {
+                self.inject_class_body_statics_saving(class_key, &mut saved_attr_env);
+            }
+        }
         // Temporarily switch to the class package so that class-scoped subs
         // (e.g. `sub inner`) are found when evaluating the initializer.
         let saved_package = self.current_package();
@@ -990,8 +1001,8 @@ impl Interpreter {
     /// declaration (`Compiler::bubble_attr_decl_captures`), and a name it
     /// could not box keeps resolving by name at construction. A constant the
     /// default reads by its bare name is captured by value (#20613).
-    // Cost: O((f + o) * d), f = free variables of the default's chunk, o = its
-    // ops, d = env tiers.
+    // Cost: O((f + o + e) * d), f = free variables of the default's chunk, o =
+    // its ops, e = the names its `EVAL`s may use, d = env tiers.
     pub(crate) fn capture_attr_decl_lexicals(
         &self,
         default: Option<&DeclTraitArg>,
@@ -1000,14 +1011,15 @@ impl Interpreter {
             return None;
         };
         let mut cells = crate::env_tier::SymMap::default();
-        for sym in chunk.code.free_var_syms.iter() {
+        let free = chunk.code.free_var_syms.iter().copied();
+        for sym in free.chain(chunk.code.eval_reachable_syms()) {
             if !sym.with_str(crate::env::is_declaring_scope_lexical) {
                 continue;
             }
-            if let Some(value) = self.env.get_sym(*sym)
+            if let Some(value) = self.env.get_sym(sym)
                 && value.is_container_ref()
             {
-                cells.insert(*sym, value.clone());
+                cells.insert(sym, value.clone());
             }
         }
         // A routine of the declaring block is bound by the registration

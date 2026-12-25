@@ -101,6 +101,8 @@ pub struct ParkedFrame {
     pub loop_resume: Option<ForLoopResumeState>,
     /// The routine tables of the regions the frame was in.
     pub registries: Vec<SuspendedRegistry>,
+    /// What the dynamic variables of the loop bodies the frame was in hide.
+    pub loop_scopes: Vec<SuspendedLoopScope>,
 }
 
 /// The routine tables a region that declares a `sub` had when it suspended.
@@ -111,4 +113,25 @@ pub struct SuspendedRegistry {
     pub ip: usize,
     /// The interpreter's registry snapshot, which this crate cannot name.
     pub tables: std::sync::Arc<dyn std::any::Any + Send + Sync>,
+}
+
+/// A dynamic variable that a loop body declares, and what its name meant
+/// before the loop.
+#[derive(Clone, Debug)]
+pub struct HiddenDynamic {
+    pub name: crate::symbol::Symbol,
+    /// The enclosing variable's value; `None` when there was no such name.
+    pub value: Option<Value>,
+    /// The slot of the enclosing variable, when the code has one.
+    pub slot: Option<u32>,
+}
+
+/// The dynamic variables that the body of a suspended loop declared. The loop
+/// takes them back when it ends, after it was resumed.
+#[derive(Clone, Debug)]
+pub struct SuspendedLoopScope {
+    /// The code object (its ops' address) and the loop op.
+    pub code: usize,
+    pub ip: usize,
+    pub hidden: Vec<HiddenDynamic>,
 }

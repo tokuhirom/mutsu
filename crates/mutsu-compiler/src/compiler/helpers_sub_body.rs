@@ -326,11 +326,12 @@ impl Compiler {
         self.nest_static_info(&mut sub_compiler, name);
         // A routine nested in a fatal scope fatalizes its call results too,
         // and so does one whose own body holds `use fatal` anywhere.
-        sub_compiler.fatalize_calls =
-            self.fatalize_active() || Self::scope_declares_use_fatal(body);
+        sub_compiler.fatalize_calls = self.fatalize_active();
+        sub_compiler.enter_fatal_scope(body);
         self.inherit_fold_ctx(&mut sub_compiler);
         self.inherit_outer_code_var_names(&mut sub_compiler);
         self.inherit_enclosing_scopes(&mut sub_compiler);
+        Self::note_param_chunks_naming_lexicals(&mut sub_compiler, param_defs);
         sub_compiler.narrow_rebound_scalars(body);
         self.inherit_deferred_unit_sets(&mut sub_compiler);
         sub_compiler.user_listop_shadows = self.user_listop_shadows.clone();
@@ -762,11 +763,11 @@ impl Compiler {
             return_spec_capture_free,
             return_spec_cache: Default::default(),
             fingerprint,
-            // Named subs with no params and no param_defs that don't use @_/%_ have
-            // explicit empty signature :() and should reject any arguments.
+            // A routine without parameters that takes no implicit `*@_` / `*%_`
+            // has the signature `()` and rejects any argument.
             empty_sig: params.is_empty()
                 && param_defs.is_empty()
-                && !Self::body_writes_legacy_args(body),
+                && !Self::takes_implicit_slurpy(body, outer_args),
             is_rw,
             is_raw,
             is_hidden_from_backtrace,
@@ -1628,8 +1629,8 @@ impl Compiler {
         self.nest_closure_static_info(&mut sub_compiler);
         // A closure nested in a fatal scope fatalizes its call results too,
         // and so does one whose own body holds `use fatal` anywhere.
-        sub_compiler.fatalize_calls =
-            self.fatalize_active() || Self::scope_declares_use_fatal(body);
+        sub_compiler.fatalize_calls = self.fatalize_active();
+        sub_compiler.enter_fatal_scope(body);
         sub_compiler.rw_tail = rw_tail;
         sub_compiler.rw_tail_block = rw_tail_block;
         if rw_tail_block {
@@ -1748,6 +1749,7 @@ impl Compiler {
             sub_compiler.declare_param(param);
         }
         Self::force_param_chunk_captures(&mut sub_compiler, param_defs);
+        Self::note_param_chunks_naming_lexicals(&mut sub_compiler, param_defs);
         Self::note_param_chunk_lexsubs(&mut sub_compiler, param_defs);
         // A WhateverCode is a compiler-generated callable, not a source lexical
         // scope. Its `my` declarations therefore use captured slots belonging to

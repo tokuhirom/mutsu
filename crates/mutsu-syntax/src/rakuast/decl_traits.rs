@@ -257,6 +257,29 @@ pub(super) fn lower(
     }
 }
 
+/// The declaration `node` without its `is` traits, and those as
+/// `custom_traits` entries.
+// Cost: O(t + a), t = traits of the declaration, a = size of their arguments.
+pub(super) fn take_is_traits(
+    names: &NameScope,
+    node: &RakuAstNode,
+) -> Result<(RakuAstNode, CustomTraits), ParseFailure> {
+    let mut kept = node.clone();
+    let mut taken = node.clone();
+    let is_trait = |item: &Item| matches!(item.view(), ItemView::RakuAst(t) if t.class == RakuAstClass::TraitIs);
+    for (part, wanted) in [(&mut kept, false), (&mut taken, true)] {
+        part.fields.retain_mut(|field| match &mut field.value {
+            RakuAstFieldValue::List(items) if field.name == Some("traits") => {
+                items.retain(|item| is_trait(item) == wanted);
+                !items.is_empty()
+            }
+            _ => !wanted,
+        });
+    }
+    let (traits, _) = lower(names, &taken)?;
+    Ok((kept, traits))
+}
+
 /// A variable declaration's lowered `traits` ([`lower_with_of`]).
 pub(super) struct LoweredTraits {
     /// The `custom_traits` entries, in order.

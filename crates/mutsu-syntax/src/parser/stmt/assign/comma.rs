@@ -158,6 +158,23 @@ fn merge_sequence_seeds(items: Vec<Expr>) -> Vec<Expr> {
     // first sequence are its seeds and every element after it belongs to its
     // right operand (`0 ... 2, 5` is `0 ... (2, 5)`), and two or more of them
     // form one list-associative chain (`1 ... 3, 10 ... 20`).
+    let mut items = items;
+    if let Some(idx) = items.iter().position(is_declared_sequence) {
+        let extra_items = items.split_off(idx + 1);
+        if let Some(Expr::InfixFunc {
+            name, left, right, ..
+        }) = items.pop()
+        {
+            items.push(*left);
+            return vec![crate::parser::expr::precedence::declared_sequence_call(
+                name,
+                items,
+                right,
+                extra_items,
+            )];
+        }
+        return items;
+    }
     if let Some(idx) = items.iter().position(is_sequence_binary) {
         let seeds = items[..idx].to_vec();
         if let Some(call) =
@@ -191,6 +208,13 @@ fn merge_sequence_seeds(items: Vec<Expr>) -> Vec<Expr> {
         Some(merged) => vec![merged],
         None => items,
     }
+}
+
+/// Whether `expr` calls a sequence operator the program declared.
+// Cost: O(1).
+fn is_declared_sequence(expr: &Expr) -> bool {
+    matches!(expr, Expr::InfixFunc { name, .. }
+        if matches!(name.trim_matches('^'), "..." | "…"))
 }
 
 /// Whether `expr` is a `...`/`...^` sequence term.

@@ -841,6 +841,7 @@ impl Interpreter {
                     && let Some(sigil @ ('@' | '%')) = name_str.chars().next()
                 {
                     self.own_stack_top_seq_for_store(sigil)?;
+                    self.hint_stack_top_seq_copied(sigil);
                 }
                 if !is_bind_ctx
                     && !is_rebind
@@ -1869,15 +1870,6 @@ impl Interpreter {
                         };
                     } else {
                         if !val.is_nil() && !self.declared_type_accepts(&constraint, &val)? {
-                            // When assigning an unhandled Failure to a typed variable
-                            // that can't hold it, explode the Failure first (Raku behavior)
-                            if let ValueView::Instance { class_name, .. } = val.view()
-                                && crate::value::failure_class::is_failure_class(class_name)
-                                && !val.is_failure_handled()
-                                && let Some(err) = self.failure_to_runtime_error_if_unhandled(&val)
-                            {
-                                return Err(err);
-                            }
                             if is_bind_ctx || is_rebind {
                                 return Err(self.type_check_binding_failure(&constraint, &val));
                             }
@@ -3196,7 +3188,7 @@ impl Interpreter {
                 self.exec_bool_bit_neg_op();
                 *ip += 1;
             }
-            // Cost: O(n), n = chars (or bytes of a Buf) of the operand.
+            // Cost: O(n), n = bytes of a Buf operand.
             OpCode::StrBitNeg => {
                 self.exec_str_bit_neg_op();
                 *ip += 1;
@@ -4982,8 +4974,9 @@ impl Interpreter {
             // Cost: O(n + k), n = operands, k = elements produced (as MakeArray).
             OpCode::MakeRealArray(n) => {
                 self.fetch_element_refs_on_top(*n);
-                if *n != 1 || !self.real_array_of_itemized_slip() {
-                    self.exec_make_array_op(code, *n, true)?;
+                let n = if self.try_comma_overload(*n)? { 1 } else { *n };
+                if n != 1 || !self.real_array_of_itemized_slip() {
+                    self.exec_make_array_op(code, n, true)?;
                 }
                 *ip += 1;
             }
@@ -7115,6 +7108,11 @@ impl Interpreter {
                     *trait_idx,
                     *explicit_argument,
                 )?;
+                *ip += 1;
+            }
+            // Cost: O(1), plus one name lookup of the handler in a shell.
+            OpCode::ClaimTypeTraits { site_idx, shell } => {
+                self.exec_claim_type_traits_op(code, *site_idx, *shell);
                 *ip += 1;
             }
             // Cost: O(m), m = bytes of the name (copied and interned), plus O(1) avg table inserts

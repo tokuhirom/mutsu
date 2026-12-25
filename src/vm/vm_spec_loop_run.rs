@@ -7,43 +7,91 @@ use super::*;
 
 impl Interpreter {
     /// The for-loop resume state for a frame that continues the body at
-    /// body op `ip` with `held` values, when `ip` is inside a running loop of
-    /// the body: the
-    /// state, the `ForLoop` op's ip to continue from, and the value-stack
-    /// depth the loop runs above (the rest is the iteration's own stack).
-    // Cost: O(l), l = the body's loops.
+    /// body op `ip` with the values `items`, when `ip` is inside a running
+    /// loop of the body: the state, which takes the iteration's own values
+    /// off `items`, and the `ForLoop` op's ip to continue from. A loop around
+    /// that one resumes too, at the inner loop's op with its state inside.
+    // Cost: O(l + i), l = the running loops, i = their items.
     pub(super) fn spec_loop_resume(
         run_body: &CompiledCode,
         loops: &[SpecLoop],
         (locals, lr): (&[Value], &LoopRun),
-        (ip, held): (usize, usize),
-    ) -> Option<(Option<crate::value::ForLoopResumeState>, usize, usize)> {
-        // The innermost running loop around `ip`; an outer one around it
-        // would have to resume too, which the state's `inner` chain does
-        // not carry here: a body nests no loops (`SpecBody::compile`).
-        let l = lr.active?;
-        let lp = loops.get(usize::from(l))?;
-        if ip <= lp.loop_ip as usize || ip > lp.body_end as usize {
+        ip: usize,
+        items: &mut Vec<Value>,
+    ) -> Option<(Option<crate::value::ForLoopResumeState>, usize)> {
+        use crate::value::ForLoopResumeState as State;
+        let mut l = lr.active?;
+        let mut lp = loops.get(usize::from(l))?;
+        if ip <= lp.loop_ip as usize
+            || ip > lp.body_end as usize
+            || usize::from(lp.depth) > items.len()
+        {
             return None;
         }
+        let mut at = ip;
+        let mut nested: Option<Box<State>> = None;
+        loop {
+            let mut state =
+                Self::spec_loop_state(run_body, (l, lp), (locals, lr), (at, items.len()));
+            let own = items.split_off(usize::from(lp.depth).min(items.len()));
+            if let Some(
+                State::IntRange {
+                    body_stack, inner, ..
+                }
+                | State::List {
+                    body_stack, inner, ..
+                }
+                | State::CStyleLoop {
+                    body_stack, inner, ..
+                },
+            ) = &mut state
+            {
+                *body_stack = own;
+                *inner = nested.take();
+            }
+            at = lp.loop_ip as usize;
+            let Some(outer) = lp.outer else {
+                return Some((state, at));
+            };
+            nested = state.map(Box::new);
+            l = outer;
+            lp = loops.get(usize::from(l))?;
+        }
+    }
+
+    /// The state the frame's loop op of loop `l` continues its running
+    /// iteration from at body op `ip`, with `held` values on the stack.
+    /// `None`: the op starts as on entry, with its condition.
+    // Cost: O(i), i = the loop's items.
+    fn spec_loop_state(
+        run_body: &CompiledCode,
+        (l, lp): (u8, &SpecLoop),
+        (locals, lr): (&[Value], &LoopRun),
+        (ip, held): (usize, usize),
+    ) -> Option<crate::value::ForLoopResumeState> {
         let (current, end_val) = lr.counters[usize::from(l)];
         let code_id = run_body.ops.as_ptr() as usize;
         if let LoopSource::While { cond_end } = lp.source {
             // Past the body, the frame's loop starts with the condition. In
             // the condition, which may have made calls, it goes on where the
             // body stopped; the condition's test is its end, reached with
-            // the value to test above the loop's own depth.
+            // the value to test above the loop's own depth. The `True` of a
+            // `loop { ... }` just runs again.
             let cond_end = cond_end as usize;
             let in_cond = ip < cond_end || (ip == cond_end && held > usize::from(lp.depth));
-            let state =
-                (ip < lp.body_end as usize).then(|| crate::value::ForLoopResumeState::CStyleLoop {
+            let constant = matches!(
+                run_body.ops.get(lp.loop_ip as usize),
+                Some(OpCode::CStyleLoop { .. })
+            );
+            return (ip < lp.body_end as usize && !(in_cond && constant)).then(|| {
+                crate::value::ForLoopResumeState::CStyleLoop {
                     inner: None,
                     in_body: !in_cond,
                     site: (code_id, lp.loop_ip as usize),
                     resume_body_ip: Some(ip),
                     body_stack: Vec::new(),
-                });
-            return Some((state, lp.loop_ip as usize, usize::from(lp.depth)));
+                }
+            });
         }
         let state = if !lp.source.counts() {
             // The iteration at `current` resumes (`next_index`), as the
@@ -99,7 +147,7 @@ impl Interpreter {
                 inner: None,
             }
         };
-        Some((Some(state), lp.loop_ip as usize, usize::from(lp.depth)))
+        Some(state)
     }
 }
 
@@ -111,7 +159,7 @@ pub(super) struct LoopRun {
     /// the items; allocated
     /// by the first such loop, so a run without one drops nothing here.
     items: Option<Box<[Vec<Value>; MAX_SPEC_LOOPS]>>,
-    /// The loop running now (a body nests none).
+    /// The innermost loop running now (`SpecLoop::outer` is around it).
     pub(super) active: Option<u8>,
     /// The Array the running `LoopSource::Array` loop reads, registered so
     /// that a wholesale assignment to it leaves the loop its elements.
@@ -158,14 +206,21 @@ impl LoopRun {
     pub(super) fn enter(&mut self, l: u8, counter: (i64, i64)) {
         self.counters[usize::from(l)] = counter;
         self.active = Some(l);
-        self.guard = Some(crate::runtime::loop_handler_depth::LoopHandlerGuard::new());
+        self.guard
+            .get_or_insert_with(crate::runtime::loop_handler_depth::LoopHandlerGuard::new);
     }
 
+    /// The innermost running loop ends; the one around it goes on.
     // Cost: O(1).
-    pub(super) fn leave(&mut self) {
-        self.active = None;
-        self.array = None;
-        self.guard = None;
+    pub(super) fn leave(&mut self, spec: &super::vm_spec_body::SpecBody) {
+        self.active = self
+            .active
+            .and_then(|l| spec.loops.get(usize::from(l)))
+            .and_then(|lp| lp.outer);
+        if self.active.is_none() {
+            self.array = None;
+            self.guard = None;
+        }
     }
 
     /// `ForNext` of loop `l`: the next pc.
@@ -211,7 +266,7 @@ impl LoopRun {
             }
         };
         let Some(item) = item else {
-            self.leave();
+            self.leave(spec);
             return Some(pc + 1);
         };
         // Counted only once the item is known to fit: a stop here continues
@@ -237,7 +292,7 @@ impl LoopRun {
             return Some((usize::from(lp.next), usize::from(lp.depth)));
         }
         if e.is_last() {
-            self.leave();
+            self.leave(spec);
             return Some((usize::from(lp.next) + 1, usize::from(lp.depth)));
         }
         None

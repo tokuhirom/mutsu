@@ -81,7 +81,11 @@ pub(super) fn refutation_error(
         Rules::Core => crate::builtins::rakudo_protos::proto_signature(name)
             .into_iter()
             .collect(),
-        Rules::Only | Rules::Multi => candidates
+        Rules::CoreArray => crate::runtime::listop_functions::array_parameter_signature(name)
+            .map(str::to_string)
+            .into_iter()
+            .collect(),
+        Rules::Only | Rules::Multi | Rules::Proto => candidates
             .iter()
             .map(|declared| {
                 Interpreter::build_signature_string(declared.params, declared.return_type, None)
@@ -94,11 +98,11 @@ pub(super) fn refutation_error(
             "{call} will never work with declared signature {}",
             signatures[0]
         ),
-        Rules::Multi => format!(
+        Rules::Multi | Rules::CoreArray => format!(
             "{call} will never work with any of these multi signatures:\n    {}",
             signatures.join("\n    ")
         ),
-        Rules::Core => format!(
+        Rules::Proto | Rules::Core => format!(
             "{call} will never work with signature of the proto {}",
             signatures.join("")
         ),
@@ -118,6 +122,9 @@ pub(super) fn refutation_error(
         "arguments".to_string(),
         Value::array(arg_types.into_iter().map(Value::str).collect()),
     );
+    if matches!(rules, Rules::Proto | Rules::Core) {
+        attrs.insert("protoguilt".to_string(), Value::TRUE);
+    }
     attrs.insert("line".to_string(), Value::int(line as i64));
     attrs.insert("column".to_string(), Value::int(column as i64));
     attrs.insert("pos".to_string(), Value::int(pos as i64));

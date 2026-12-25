@@ -5222,6 +5222,12 @@ pub enum OpCode {
         trait_idx: u32,
         explicit_argument: bool,
     },
+    /// Whether the traits of the type declaration whose `decl_id` the constant
+    /// `site_idx` holds are still to run: they run once, however often the
+    /// declaration is reached. In the `shell`, which registers a type before
+    /// the code around it runs, they are left to the declaration itself while
+    /// no handler is known. Stack: `[] → [Bool]`.
+    ClaimTypeTraits { site_idx: u32, shell: bool },
     /// Record the declarator keyword (`package`/`module`/`grammar`) of a bare
     /// `Stmt::Package` so `.HOW` reports the matching metaclass.
     SetPackageKind {
@@ -6479,6 +6485,33 @@ impl CompiledDeclExpr {
             && code.free_var_container_writes.is_empty()
             && !code.needs_reflective_capture
             && self.fns.is_empty()
+    }
+
+    /// Whether the chunk is one expression of built-in operators over
+    /// constants and plain `$` variables (`$x + 1`). Such a chunk has no jump,
+    /// no slot and no call, so it can run on the stack of the frame that asks
+    /// for its value. The tail `SetTopic` of a chunk that has one is not part
+    /// of the expression.
+    // Cost: O(n), n = the chunk's ops.
+    pub fn is_operator_expression(&self) -> bool {
+        let code = &*self.code;
+        let ops = match code.ops.as_slice() {
+            [ops @ .., OpCode::SetTopic] => ops,
+            ops => ops,
+        };
+        self.opens_no_scope()
+            && !ops.is_empty()
+            && ops.iter().all(|op| match op {
+                OpCode::GetGlobal(name_idx, _) => code.const_sym(*name_idx).with_str(|name| {
+                    name.starts_with(char::is_alphabetic) && !name.contains(':') && name != "self"
+                }),
+                OpCode::Index { .. }
+                | OpCode::IndexInvocantRef { .. }
+                | OpCode::IndexAutovivifyLazyTerminal { .. }
+                | OpCode::ReadonlyParamCell
+                | OpCode::ReadonlyParamLocal(_) => false,
+                op => crate::light_closure_shape::LightClosureShape::op_is_pure(op),
+            })
     }
 
     /// The CORE term keyword (`True`, `False`, `Nil`, ...) this chunk is, and
@@ -13360,7 +13393,8 @@ impl CompiledCode {
             || self
                 .closure_compiled_codes
                 .iter()
-                .any(|c| c.static_name_lookup);
+                .any(|c| c.static_name_lookup)
+            || self.type_chunks_name_lexicals_by_string();
         self.needs_reflective_capture |=
             own_reflective || self.static_name_lookup || self.chunk_reflective_capture_traits();
     }

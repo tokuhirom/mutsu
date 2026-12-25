@@ -14,6 +14,7 @@
 //! (any `use`/`need`/`import`/`require` other than a pragma or `Test`, a
 //! dynamically named sub) is not judged at all.
 
+use super::eval_type_scans::{TypeArgs, scan};
 use super::undeclared_routines::{module_imports_no_names, scope_blind_declared_names};
 use super::*;
 use crate::ast_visit::{NameKind, Visit, walk_stmt, walk_stmts};
@@ -138,7 +139,9 @@ impl Interpreter {
             return Ok(());
         }
         let declared = crate::runtime::eval_check::unit_declared_types(stmts).types;
-        match self.first_undeclared_type_in(stmts, &declared, true) {
+        let own = crate::runtime::eval_check::unit_declared_types(stmts);
+        let types = TypeArgs::new(self, &declared, own, true).judging_parents(stmts);
+        match scan(types, stmts).found {
             Some(found) => Err(self.types.undeclared_type_error(found)),
             None => Ok(()),
         }

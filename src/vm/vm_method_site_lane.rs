@@ -225,7 +225,10 @@ impl Interpreter {
         // (`.head("2")`, `count_argument`).
         if arity > 0
             && method_table::row(row).name_facts() & method_table::name_fact::READS_COUNTS != 0
-            && crate::runtime::count_argument::may_need_reading(&self.stack[base + 1..])
+            && crate::runtime::count_argument::call_must_read(
+                code.const_sym(name_idx),
+                &self.stack[base + 1..],
+            )
         {
             return None;
         }

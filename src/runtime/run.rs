@@ -711,7 +711,11 @@ impl Interpreter {
         // does not install a second phaser; it only records the scope the body
         // closes over. See `runtime::end_phasers`.
         // `-c` and `--doc` run no END phaser: the unit's mainline never runs.
-        if !compile_only && !matches!(run, UnitRun::Doc(_)) {
+        // The walk also installs the package symbol of each `our`, which is the
+        // compile's work and happens there too.
+        if compile_only || matches!(run, UnitRun::Doc(_)) {
+            self.preinstall_unit_our_symbols(&stmts);
+        } else {
             self.preregister_main_end_phasers(&stmts);
         }
         // A routine a BEGIN-time expression uses before its declaration (#9927):
@@ -745,7 +749,8 @@ impl Interpreter {
         // So are the types its declarations name.
         let undeclared_types = self
             .check_mainline_undeclared_types(&stmts)
-            .and(unknown_traits);
+            .and(unknown_traits)
+            .and(crate::runtime::undeclared_attributes::check_undeclared_attributes(&stmts));
         // `my $x will leave { ... }` expands to a scopeless `SyntheticBlock`
         // holding the declaration and its exit phasers. Those phasers belong to
         // the unit's scope, so lift them out where `split_block_phasers` sees

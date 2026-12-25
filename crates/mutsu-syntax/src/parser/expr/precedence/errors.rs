@@ -221,3 +221,56 @@ pub fn conditional_second_part_gobbled_error() -> PError {
         "Your !! was gobbled by the expression in the middle; please parenthesize",
     )
 }
+
+/// The infix operator `input` starts with, and what Rakudo calls its
+/// precedence level, when it answers no Bool and so takes no `!`.
+// Cost: O(1), a fixed number of operators.
+pub(super) fn not_iffy_operator(input: &str) -> Option<(&'static str, &'static str)> {
+    // A longer operator comes before the one it starts with.
+    const SYMBOLS: &[(&str, &str)] = &[
+        ("+&", "multiplicative"),
+        ("+<", "multiplicative"),
+        ("+>", "multiplicative"),
+        ("+|", "additive"),
+        ("+^", "additive"),
+        ("+", "additive"),
+        ("-", "additive"),
+        ("**", "exponentiation"),
+        ("*", "multiplicative"),
+        ("/", "multiplicative"),
+        ("%", "multiplicative"),
+    ];
+    const WORDS: &[(&str, &str)] = &[
+        ("div", "multiplicative"),
+        ("mod", "multiplicative"),
+        ("gcd", "multiplicative"),
+        ("lcm", "multiplicative"),
+        ("x", "replication-x"),
+        ("xx", "replication-xx"),
+        ("min", "tight-minmax"),
+        ("max", "tight-minmax"),
+        ("cmp", "structural"),
+        ("leg", "structural"),
+    ];
+    if ["--", "//", "%%"].iter().any(|op| input.starts_with(op)) {
+        return None;
+    }
+    let symbol = SYMBOLS.iter().find(|(op, _)| input.starts_with(op));
+    // `%h`, `+$x` after a `!` is no operator only where a term stands, which
+    // the caller has ruled out; a sigil and its name still read as a term.
+    if let Some(&(op, _)) = symbol
+        && op == "%"
+        && input[1..].starts_with(|c: char| c.is_alphanumeric() || c == '_')
+    {
+        return None;
+    }
+    symbol
+        .or_else(|| {
+            WORDS.iter().find(|(op, _)| {
+                input
+                    .strip_prefix(op)
+                    .is_some_and(|after| !is_ident_char(after.as_bytes().first().copied()))
+            })
+        })
+        .copied()
+}

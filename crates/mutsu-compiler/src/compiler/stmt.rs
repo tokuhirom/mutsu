@@ -782,6 +782,7 @@ impl Compiler {
         let verdicts_before = self.sigilless_bind_verdicts;
         let init_aggregate = self.begin_decl_initializer_aggregate(stmt);
         self.compile_stmt_inner(stmt);
+        self.note_implicit_slurpy_store(stmt);
         if init_aggregate {
             self.decl_initializer_aggregates.pop();
         }
@@ -1098,6 +1099,8 @@ impl Compiler {
                 anonymous: _,
             } => {
                 self.note_call_result(name, expr);
+                // A member of `my ($*x, @*y)` has the twigil but not the flag.
+                let is_dynamic = &(*is_dynamic || super::body_scans::has_dynamic_twigil(name));
                 let cells = super::list_item_cells::stored_containers(
                     name,
                     bind.is_some() || marks.bound,
@@ -1239,7 +1242,7 @@ impl Compiler {
                             // The generated name is already unique per site.
                             decl_id: 0,
                         };
-                        self.emit_register_subset(subset_stmt, false);
+                        self.emit_register_subset(subset_stmt, false, false);
                         Some(anon)
                     }
                     _ => type_constraint.clone(),
@@ -2474,52 +2477,6 @@ impl Compiler {
                         });
                         return;
                     }
-                    // `is default(expr)` with a type constraint: check that the
-                    // default value is compatible with the type at compile time.
-                    if trait_name == "default"
-                        && let Some(tc) = type_constraint
-                        && let Some(arg_expr) = trait_arg
-                        && let Some(type_mismatch) = Self::check_default_type_mismatch(tc, arg_expr)
-                    {
-                        // Construct the expected type name based on sigil:
-                        // @-sigil → Array[Type], %-sigil → Hash[Type], $-sigil → Type
-                        let expected_type_name = if name.starts_with('@') {
-                            format!("Array[{}]", tc)
-                        } else if name.starts_with('%') {
-                            format!("Hash[{}]", tc)
-                        } else {
-                            tc.to_string()
-                        };
-                        let err_msg = format!(
-                            "X::Parameter::Default::TypeCheck: Default value '{}' will never bind to a parameter of type {}",
-                            type_mismatch, expected_type_name
-                        );
-                        let mut attrs = std::collections::HashMap::new();
-                        attrs.insert("message".to_string(), Value::str(err_msg));
-                        attrs.insert(
-                            "expected".to_string(),
-                            Value::package(Symbol::intern(&expected_type_name)),
-                        );
-                        attrs.insert(
-                            "got".to_string(),
-                            if type_mismatch == "Nil" {
-                                Value::NIL
-                            } else {
-                                Value::str(type_mismatch)
-                            },
-                        );
-                        let err = Value::make_instance(
-                            Symbol::intern("X::Parameter::Default::TypeCheck"),
-                            attrs,
-                        );
-                        let idx = self.code.add_constant(err);
-                        self.code.emit(OpCode::LoadConst(idx));
-                        self.code.emit(OpCode::Die {
-                            user_throw: false,
-                            list_arg: false,
-                        });
-                        return;
-                    }
                     if trait_name == "default" && preapply_container_default {
                         continue;
                     }
@@ -3266,6 +3223,7 @@ impl Compiler {
                 });
                 // Compile condition (or push True if none)
                 if let Some(cond_expr) = cond {
+                    self.exempt_condition(cond_expr);
                     self.compile_condition_expr(cond_expr);
                 } else {
                     self.code.emit(OpCode::LoadTrue);
@@ -3512,7 +3470,10 @@ impl Compiler {
                 if self.in_routine_entry_phaser
                     || self.fatal_call_name(crate::sym!("fail")) != crate::sym!("fail") =>
             {
-                self.compile_stmt(&Stmt::Die(expr.clone()));
+                match self.user_die_call(expr) {
+                    Some(call) => self.compile_stmt(&Stmt::Expr(call)),
+                    None => self.compile_stmt(&Stmt::Die(expr.clone())),
+                }
             }
             Stmt::Fail(expr) => {
                 // A failed value is stored/propagated -> closure escapes.
@@ -4256,7 +4217,9 @@ impl Compiler {
                 if Self::has_phasers(body) || Self::has_catch_or_control(body) {
                     self.compile_stmt(&Stmt::Block(body.clone()));
                 // Its declarations end with the block (#23440).
-                } else if Self::branch_declares_block_local(body) {
+                } else if Self::branch_declares_block_local(body)
+                    || super::body_scans::declares_dynamic_local(body)
+                {
                     self.compile_block_local_branch(body);
                 } else {
                     let saved_scope = self.push_dynamic_scope_lexical();
@@ -4308,7 +4271,7 @@ impl Compiler {
                         kind: *kind,
                         declare_ancestors: true,
                     });
-                    self.emit_package_traits(Some(name_idx), custom_traits);
+                    self.emit_package_traits(Some(name_idx), custom_traits, None);
                     // Keep the runtime package in step with the compiler's, so
                     // routines declared after this point register under
                     // `Foo::name` instead of leaking into `GLOBAL::` (PLAN 8.22).
@@ -4322,7 +4285,7 @@ impl Compiler {
                         kind: *kind,
                         declare_ancestors: true,
                     });
-                    self.emit_package_traits(Some(name_idx), custom_traits);
+                    self.emit_package_traits(Some(name_idx), custom_traits, None);
                     self.code.emit(OpCode::RegisterPackageStub { name_idx });
                 } else {
                     // A `my package` is stored under its declaration's own name
@@ -4353,7 +4316,7 @@ impl Compiler {
                         kind: *kind,
                         declare_ancestors: !*is_my,
                     });
-                    self.emit_package_traits(Some(name_idx), custom_traits);
+                    self.emit_package_traits(Some(name_idx), custom_traits, None);
                     // Clear any previous stub status for this package
                     self.code.emit(OpCode::ClearPackageStub { name_idx });
                     let pkg_idx = self.code.emit(OpCode::PackageScope {
@@ -4405,6 +4368,10 @@ impl Compiler {
                     let lexical_scope = self.push_dynamic_scope_lexical();
                     let has_handler = Self::has_catch_or_control(body);
                     let outer_level = self.enter_package_body_level(body, has_handler);
+                    // The body's own `use fatal` covers all of it.
+                    let saved_fatal_cancelled = self.fatal_pragma_cancelled;
+                    let saved_fatalize_calls = self.fatalize_calls;
+                    self.enter_fatal_scope(body);
                     let outer_split = std::mem::take(&mut self.package_body_split);
                     self.hoist_sub_decls(body, true);
                     self.hoist_type_decl_shells(body);
@@ -4418,6 +4385,8 @@ impl Compiler {
                             self.compile_stmt_discarding_value(s);
                         }
                     }
+                    self.fatalize_calls = saved_fatalize_calls;
+                    self.fatal_pragma_cancelled = saved_fatal_cancelled;
                     self.package_body_level = outer_level;
                     self.package_body_split = outer_split;
                     let own_my = self.scope_my_beside_our();
@@ -5258,6 +5227,9 @@ impl Compiler {
                 // this on block exit is `compile_block_construct`'s job,
                 // matching the runtime `ImportScope` region.
                 if module == "fatal" {
+                    if self.fatal_pragma_cancelled {
+                        return;
+                    }
                     self.fatal_pragma_active = true;
                 }
                 // A module `use`d here may export operators
@@ -5383,6 +5355,9 @@ impl Compiler {
                 });
             }
             Stmt::No { module, .. } => {
+                if module == "fatal" {
+                    self.fatal_pragma_active = false;
+                }
                 let name_idx = self.code.add_constant(Value::str(module.clone()));
                 self.code.emit(OpCode::NoModule(name_idx));
             }
@@ -5434,6 +5409,7 @@ impl Compiler {
                 }
                 let idx = self.code.add_stmt(stmt.clone());
                 self.code.emit(OpCode::RegisterEnum(idx));
+                self.emit_enum_traits(stmt, None);
             }
             Stmt::ClassDecl { body, .. } if self.emit_block_placeholder_die(body) => {}
             Stmt::ClassDecl {

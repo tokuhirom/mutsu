@@ -108,6 +108,7 @@ impl Compiler {
                 else_expr,
             } => {
                 self.rw_return_operand = saved_rw;
+                self.exempt_condition(cond);
                 self.compile_expr(cond);
                 self.rw_return_operand = true;
                 let jump_else = self.code.emit(OpCode::JumpIfFalse(0));
@@ -1593,6 +1594,7 @@ impl Compiler {
                 modifier: None,
                 quoted: false, ..
             } if args.len() == 1
+                && !matches!(args[0], Expr::Unary { op: crate::token_kind::TokenKind::Pipe, .. })
                 && matches!(**target, Expr::ArrayVar(_))
                 && name.with_str(|n| n == "AT-POS")
         )

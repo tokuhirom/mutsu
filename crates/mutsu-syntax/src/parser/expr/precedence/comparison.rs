@@ -1,5 +1,6 @@
 use super::*;
 use crate::chain_compare::{ChainParts, into_chain};
+use crate::parser::expr::precedence::errors::not_iffy_operator;
 use crate::parser::expr::precedence_meta_ops::{ReverseLevel, Shifted, reversed_infix};
 
 /// Comparison: ==, !=, <, >, <=, >=, eq, ne, lt, gt, le, ge, ~~, !~~, ===, <=>
@@ -236,38 +237,12 @@ fn comparison_tail_ops(rest: &str, mut left: Expr, mode: ExprMode) -> PResult<'_
             ));
         }
     }
-    // Detect !% which is an attempt to negate the non-boolean infix:<%;>
-    if r.starts_with("!%") && !r.starts_with("!%%") && !is_ident_char(r.as_bytes().get(2).copied())
-    {
-        return Err(PError::expected_at(
-            "X::Syntax::CannotMeta: Cannot negate % because it is not iffy enough",
-            r,
-        ));
-    }
-    // Detect !+ !- !* !/ !~ (non-comparison) which cannot be negated
-    if r.starts_with("!+") && !r.starts_with("!+&") {
-        return Err(PError::expected_at(
-            "X::Syntax::CannotMeta: Cannot negate + because it is not iffy enough",
-            r,
-        ));
-    }
-    if r.starts_with("!-") && !r.starts_with("!--") {
-        return Err(PError::expected_at(
-            "X::Syntax::CannotMeta: Cannot negate - because it is not iffy enough",
-            r,
-        ));
-    }
-    if r.starts_with("!*") && !r.starts_with("!**") {
-        return Err(PError::expected_at(
-            "X::Syntax::CannotMeta: Cannot negate * because it is not iffy enough",
-            r,
-        ));
-    }
-    if r.starts_with("!/") && !r.starts_with("!//") {
-        return Err(PError::expected_at(
-            "X::Syntax::CannotMeta: Cannot negate / because it is not iffy enough",
-            r,
-        ));
+    // `5 !+ 3`: only an operator that answers a Bool can be negated.
+    if let Some((op, kind)) = r.strip_prefix('!').and_then(not_iffy_operator) {
+        let message = format!(
+            "X::Syntax::CannotMeta: Cannot negate {op} because {kind} operators are not iffy enough"
+        );
+        return Err(PError::expected_at(message, r));
     }
     // Detect !. which is not a valid metaop
     if r.starts_with("!.") && !r.starts_with("!..") {
@@ -337,6 +312,26 @@ fn comparison_tail_ops(rest: &str, mut left: Expr, mode: ExprMode) -> PResult<'_
         )? {
             return comparison_tail(new_rest, left, mode);
         }
+    }
+    // `3 ∈ $s` with an `infix:<(elem)>` declared: the core operator, by name.
+    if let Some((_, len)) = parse_comparison_op(r)
+        && let Some(name) = crate::parser::expr::precedence::undeclared_spelling(r, len)
+    {
+        let (r, _) = ws(&r[len..])?;
+        let (r, right) = structural_comparison_expr_mode(r, mode).map_err(|err| {
+            enrich_expected_error(
+                err,
+                "expected expression after comparison operator",
+                r.len(),
+            )
+        })?;
+        let left = Expr::InfixFunc {
+            name: name.to_string(),
+            left: Box::new(left),
+            right: vec![right],
+            modifier: None,
+        };
+        return comparison_tail(r, left, mode);
     }
     // Longest-token rule (Raku LTM): a user-declared *symbol* infix operator that
     // starts here and is LONGER than the comparison operator that would otherwise

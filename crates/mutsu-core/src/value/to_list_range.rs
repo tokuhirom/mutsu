@@ -154,10 +154,7 @@ pub(super) fn generic_range_to_list(
                 // Check for Date-like instances with .succ support
                 let is_date_like = |v: &Value| -> bool {
                     if let ValueView::Instance { attributes, .. } = v.view() {
-                        attributes.contains_key("year")
-                            && attributes.contains_key("month")
-                            && attributes.contains_key("day")
-                            && !attributes.contains_key("hour")
+                        crate::value::temporal_core::is_date(&attributes.as_map())
                     } else {
                         false
                     }
@@ -238,13 +235,18 @@ pub(super) fn generic_range_to_list(
             } else {
                 start_num
             };
+            // A fractional range hands out its first end as it was written.
+            let mut written = val
+                .range_written_ends()
+                .filter(|_| !excl_start && current.as_int().is_none())
+                .map(|(start, _)| start.clone());
             let limit = MAX_RANGE_EXPAND as usize;
             while result.len() < limit {
                 let cmp = compare_values(&current, &end_num);
                 if cmp > 0 || (excl_end && cmp == 0) {
                     break;
                 }
-                result.push(current.clone());
+                result.push(written.take().unwrap_or_else(|| current.clone()));
                 let Some(next) = next_numeric(&current) else {
                     break;
                 };

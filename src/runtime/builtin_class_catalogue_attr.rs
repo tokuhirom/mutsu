@@ -33,6 +33,7 @@ pub(super) const ATTR_CLASS_ROWS: &str = concat!(
     "IO::Handle\t\t\n",
     "IO::Notification\t\t\n",
     "IO::Notification::Change\t\t\n",
+    "IO::Socket::Async::Datagram\t\t\n",
     "Kernel\t\t\n",
     "Perl\t\t\n",
     "Pod::Block\t\t\n",
@@ -420,6 +421,27 @@ fn build_all() -> rustc_hash::FxHashMap<String, ClassDef> {
                 .map(str::to_string)
                 .collect(),
             mro: sym_mro(&["Compiler"]),
+            attribute_types: HashMap::new(),
+            attribute_smileys: HashMap::new(),
+            attribute_built: HashMap::new(),
+            embedded_attributes: HashSet::new(),
+            wildcard_handles: Vec::new(),
+            class_level_attrs: ValueMap::default(),
+        },
+    );
+    // One datagram of a UDP socket's `Supply(:datagram)`.
+    let datagram = crate::runtime::native_methods::socket_datagram::DATAGRAM;
+    classes.insert(
+        datagram.to_string(),
+        ClassDef {
+            parents: Vec::new(),
+            attributes: systemic_attributes(
+                &crate::runtime::native_methods::socket_datagram::DATAGRAM_ATTRIBUTES,
+            ),
+            native_methods: crate::builtins::method_table::handle_names(datagram)
+                .map(str::to_string)
+                .collect(),
+            mro: sym_mro(&[datagram]),
             attribute_types: HashMap::new(),
             attribute_smileys: HashMap::new(),
             attribute_built: HashMap::new(),

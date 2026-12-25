@@ -386,7 +386,7 @@ fn parse_for_param_traits(input: &str) -> PResult<'_, (Vec<String>, TraitArgs)> 
         };
         let (after_is, _) = ws1(after_is)?;
         let (after_is, trait_name) = ident(after_is)?;
-        let (_, trait_arg) = sub::validate_param_trait_pub(&trait_name, &traits, after_is)?;
+        let (_, trait_arg) = sub::validate_param_trait_pub(&trait_name, after_is)?;
         if let Some(trait_arg) = trait_arg {
             trait_args.push((trait_name.clone(), trait_arg));
         }
@@ -536,6 +536,10 @@ fn destructure_spans(input: &str, rest: &str, ty: Option<&str>) -> crate::ast::p
 
 fn parse_for_pointy_param(input: &str) -> PResult<'_, ParamDef> {
     let (rest, mut p) = parse_for_pointy_param_inner(input)?;
+    if !input.starts_with("::") {
+        let names = p.traits.iter().map(String::as_str);
+        crate::parser::stmt::decl::warn_repeated_traits(names, input);
+    }
     // Where the parameter was written (the parameter parser records it for
     // every other pointy block): `Signature` / `Parameter` ranges in `.AST`.
     if !p.spans.param.is_some() {

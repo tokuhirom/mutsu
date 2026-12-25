@@ -39,32 +39,24 @@ pub(crate) fn frame_str(attributes: &Gc<InstanceAttrs>) -> String {
         .unwrap_or_else(|| "0".to_string());
     format!(
         "{}\n",
-        frame_entry(
-            frame_kind(&map),
-            &subname,
-            &file,
-            &line,
-            is_nameless_routine(&map)
-        )
+        frame_entry(frame_kind(&map), &subname, &file, &line)
     )
 }
 
-/// Whether the frame is that of a routine written without a name (`sub { }`).
-// Cost: O(1).
-fn is_nameless_routine(map: &crate::value::AttrMap) -> bool {
-    map.get("is-block").is_some_and(|v| !v.truthy())
-        && map
-            .get("subname")
-            .is_some_and(|v| v.to_string_value().is_empty())
-}
-
-/// The routine kind a frame's `Str` names: `method`, `submethod` or `sub`.
+/// The kind of code a frame's `Str` names: `method`, `submethod`, `sub` or
+/// `block`.
 // Cost: O(1).
 fn frame_kind(map: &crate::value::AttrMap) -> &'static str {
     if map.get("is-submethod").is_some_and(Value::truthy) {
         "submethod"
     } else if map.get("is-method").is_some_and(Value::truthy) {
         "method"
+    } else if map.get("is-block").is_some_and(Value::truthy)
+        || map
+            .get("subname")
+            .is_some_and(|name| name.to_string_value() == "<unit>")
+    {
+        "block"
     } else {
         "sub"
     }
@@ -81,14 +73,9 @@ fn frame_kind_of(frame: &Value) -> &'static str {
 
 /// The un-terminated `  in <subtype> <name> at <file> line <n>` body.
 ///
-/// A frame with no subname is an anonymous block, and Rakudo renders it as
-/// `  in block  at ...` (an empty name after the subtype), not as a `sub`.
-fn frame_entry(kind: &str, subname: &str, file: &str, line: &str, nameless: bool) -> String {
-    if subname == "<unit>" || (subname.is_empty() && !nameless) {
-        format!("  in block {} at {} line {}", subname, file, line)
-    } else {
-        format!("  in {} {} at {} line {}", kind, subname, file, line)
-    }
+/// Anonymous code has an empty name after its kind (`  in block  at ...`).
+fn frame_entry(kind: &str, subname: &str, file: &str, line: &str) -> String {
+    format!("  in {kind} {subname} at {file} line {line}")
 }
 
 /// The `Backtrace::Frame.code` value: mutsu does not retain the actual
@@ -139,15 +126,11 @@ pub(crate) fn frame_code_value(attributes: &Gc<InstanceAttrs>) -> Value {
     )
 }
 
-/// A `Backtrace::Frame` is a "routine" frame when it has a real subname
-/// (not the synthetic `<unit>` bottom frame and not an anonymous block).
+/// A `Backtrace::Frame` is a "routine" frame unless it is an anonymous block
+/// or a unit's mainline. An anonymous `sub` is one, without a name.
+// Cost: O(1).
 pub(crate) fn frame_is_routine(attributes: &Gc<InstanceAttrs>) -> bool {
-    let subname = attributes
-        .as_map()
-        .get("subname")
-        .map(|v| v.to_string_value())
-        .unwrap_or_default();
-    !subname.is_empty() && subname != "<unit>"
+    frame_kind(&attributes.as_map()) != "block"
 }
 
 /// The `frames` list of a `Backtrace` instance.
@@ -246,8 +229,9 @@ pub(crate) fn next_interesting_index(
 }
 
 /// The index of the frame around the block frame at `idx`: the recorded one,
-/// or the next frame of the stack for a block that records none.
-// Cost: O(1).
+/// or the next frame of the program for one that records none (the setting's
+/// frames, as below an `EVAL`'s mainline, enclose no code of the program).
+// Cost: O(k), k = the setting's frames right below.
 fn outer_idx(frames: &[Value], idx: usize) -> Option<usize> {
     let recorded = match frames[idx].view() {
         ValueView::Instance { attributes, .. } => {
@@ -263,7 +247,8 @@ fn outer_idx(frames: &[Value], idx: usize) -> Option<usize> {
     };
     match recorded {
         Some(0) => None,
-        distance => Some(idx + distance.unwrap_or(1)).filter(|&outer| outer < frames.len()),
+        Some(distance) => Some(idx + distance).filter(|&outer| outer < frames.len()),
+        None => (idx + 1..frames.len()).find(|&at| !is_setting(&frames[at])),
     }
 }
 
@@ -320,47 +305,32 @@ pub(crate) fn outer_caller_idx(frames: &[Value], start: i64) -> Vec<usize> {
 
 /// Render one `nice` entry for the frame at `idx`.
 ///
-/// An anonymous frame borrows its enclosing scope's name (Rakudo does the
-/// same, which is how `  in block <unit> at ...` gets its name), and reports
-/// the index that name came from so the caller can resume the scan past it.
+/// A frame that is no routine (a block, an `EVAL`'s mainline) borrows its
+/// enclosing scope's name and file (Rakudo does the same, which is how
+/// `  in block <unit> at ...` gets its name), and reports the index they came
+/// from so the caller can resume the scan past it.
 fn nice_entry(frames: &[Value], idx: usize) -> (String, Option<usize>) {
     let frame = &frames[idx];
-    let file = frame_field(frame, "file");
     let line = frame_field(frame, "line");
     let subname = subname_of(frame);
-    let nameless = |frame: &Value| match frame.view() {
-        ValueView::Instance { attributes, .. } => is_nameless_routine(&attributes.as_map()),
-        _ => false,
-    };
-    if subname.is_empty()
-        && !nameless(frame)
+    if !is_routine(frame)
         && let Some(&caller) = outer_caller_idx(frames, idx as i64).first()
     {
         let name = subname_of(&frames[caller]);
+        let file = frame_field(&frames[caller], "file");
         return (
             format!(
                 "{}\n",
-                frame_entry(
-                    frame_kind_of(&frames[caller]),
-                    &name,
-                    &file,
-                    &line,
-                    nameless(&frames[caller])
-                )
+                frame_entry(frame_kind_of(&frames[caller]), &name, &file, &line)
             ),
             Some(caller),
         );
     }
+    let file = frame_field(frame, "file");
     (
         format!(
             "{}\n",
-            frame_entry(
-                frame_kind_of(frame),
-                &subname,
-                &file,
-                &line,
-                nameless(frame)
-            )
+            frame_entry(frame_kind_of(frame), &subname, &file, &line)
         ),
         None,
     )

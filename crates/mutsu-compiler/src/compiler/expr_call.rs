@@ -597,6 +597,9 @@ impl Compiler {
         if self.try_compile_atomic_elem_call(name, args) {
             return;
         }
+        if self.try_compile_element_substr_rw(name, args) {
+            return;
+        }
         // `substr-rw($s, ...)` / `subbuf-rw($b, ...)` outside an assignment
         // return a Proxy whose FETCH/STORE read and write `$s` BY NAME, from a
         // routine the free-var analysis never sees -- so keep `$s` env-synced
@@ -663,9 +666,15 @@ impl Compiler {
             if !block {
                 self.note_implicit_slurpy_reads(body);
             }
-            if params.iter().all(|p| self.placeholder_is_outer_slurpy(p)) {
+            // Without a block, the placeholders belong to the code around.
+            if !block || params.iter().all(|p| self.placeholder_is_outer_slurpy(p)) {
+                let body = if block {
+                    body.to_vec()
+                } else {
+                    crate::ast::outer_placeholders::read_outer_placeholders(body)
+                };
                 let block = Expr::AnonSub {
-                    body: body.to_vec(),
+                    body,
                     is_rw: false,
                     is_raw: false,
                     is_block: true,
@@ -2090,18 +2099,22 @@ impl Compiler {
             new_args[0] = viv;
             self.compile_expr_call_inner(name, &new_args, true);
         }
-        // Rewrite push(@arr, val...)/unshift(@arr, val...)/append/prepend/splice -> @arr.method(val...)
-        // splice needs only 1 arg (the array); others need at least 2
+        // Rewrite push(@arr, val...)/unshift(@arr, val...)/append/prepend/splice -> @arr.method(val...).
+        // With no value the call still vivifies: `push $u` leaves `[]` in `$u`.
+        // A type object (`push(Any, 1)`) is refused by the method, which knows
+        // that no variable holds it.
         else if !args.is_empty()
-            && matches!(
+            && (matches!(
                 args[0],
                 Expr::ArrayVar(_) | Expr::Var(_) | Expr::Index { .. }
-            )
-            && (matches!(
+            ) && matches!(
                 name.resolve().as_str(),
-                "push" | "unshift" | "append" | "prepend"
-            ) && args.len() >= 2
-                || name.resolve().as_str() == "splice")
+                "push" | "unshift" | "append" | "prepend" | "splice"
+            ) || matches!(&args[0], Expr::BareWord(ty) if crate::known_types::is_known_type_constraint(ty))
+                && matches!(
+                    name.resolve().as_str(),
+                    "push" | "unshift" | "append" | "prepend"
+                ))
             && !suppress_listop_rewrite
         {
             // `push %h<key>, ...` / `push @a[2], ...` is the method call on the

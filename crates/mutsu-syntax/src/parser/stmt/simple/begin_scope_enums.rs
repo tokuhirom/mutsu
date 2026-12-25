@@ -77,6 +77,7 @@ fn lexical_enum_name(decl: &Stmt) -> Option<String> {
         is_my: true,
         base_type: None,
         roles,
+        custom_traits,
         ..
     } = decl
     else {
@@ -86,6 +87,7 @@ fn lexical_enum_name(decl: &Stmt) -> Option<String> {
     let plain = !name.is_empty()
         && !crate::qualified::is_qualified_str(&name)
         && roles.is_empty()
+        && custom_traits.is_empty()
         && !matches!(variant_form, EnumVariantForm::Computed)
         && variants.iter().all(|(variant, value)| {
             variant != "__DYNAMIC__"

@@ -93,6 +93,7 @@ impl Interpreter {
         // (owned_captures). Balanced by pop on every exit path.
         self.topic_state
             .push_loop_local_scope(Default::default(), Default::default());
+        self.resume_loop_scope_dynamics(code, cond_start - 1);
         // A DESTROY exists: the body's scalars die at each iteration end
         // (`vm_loop_body_release`), which a native kernel would skip.
         let release =
@@ -167,7 +168,7 @@ impl Interpreter {
                         resume_body_ip: None,
                         body_stack: Vec::new(),
                     });
-                self.suspend_loop_local_scope(code);
+                self.suspend_loop_local_scope(code, cond_start - 1);
                 return Err(RuntimeError::new(
                     crate::runtime::Interpreter::LAZY_GATHER_TAKE_LIMIT_SIGNAL,
                 ));
@@ -355,7 +356,7 @@ impl Interpreter {
                                 resume_body_ip,
                                 body_stack,
                             });
-                        self.suspend_loop_local_scope(code);
+                        self.suspend_loop_local_scope(code, cond_start - 1);
                         return Err(e);
                     }
                     Err(e) => {
@@ -483,6 +484,7 @@ impl Interpreter {
         // (owned_captures). Balanced by pop on every exit path.
         self.topic_state
             .push_loop_local_scope(Default::default(), Default::default());
+        self.resume_loop_scope_dynamics(code, loop_ip);
         // See `vm_loop_body_release`.
         let release =
             crate::vm::vm_loop_body_release::loop_body_release_slots(code, body_start, cond_start);
@@ -502,7 +504,7 @@ impl Interpreter {
                         resume_body_ip: None,
                         body_stack: Vec::new(),
                     });
-                self.suspend_loop_local_scope(code);
+                self.suspend_loop_local_scope(code, loop_ip);
                 return Err(RuntimeError::new(
                     crate::runtime::Interpreter::LAZY_GATHER_TAKE_LIMIT_SIGNAL,
                 ));
@@ -589,7 +591,7 @@ impl Interpreter {
                                 resume_body_ip,
                                 body_stack,
                             });
-                        self.suspend_loop_local_scope(code);
+                        self.suspend_loop_local_scope(code, loop_ip);
                         return Err(e);
                     }
                     Err(e) => {

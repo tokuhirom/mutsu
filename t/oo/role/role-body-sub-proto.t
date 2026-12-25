@@ -5,7 +5,7 @@
 use Test;
 use lib 't/lib';
 
-plan 4;
+plan 5;
 
 use RoleBodyUse::Tie :tie-it;
 
@@ -21,3 +21,11 @@ class A does R { }
 class B does R { }
 is A.new.m, 'int 3', 'role sub proto in the first composing class';
 is B.new.m, 'int 3', 'and in a second one';
+
+role V {
+    proto sub g(|) {*}
+    multi sub g(Int $x) { "int $x" }
+    method m { my $n = 3; g($n) }
+}
+class E does V { }
+is E.new.m, 'int 3', 'called with a variable';

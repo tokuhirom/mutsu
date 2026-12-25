@@ -42,6 +42,10 @@ impl Compiler {
         // a chunk before the mainline has stored the constant (#21992).
         chunk_compiler.outer_constant_values = self.visible_constant_values();
         chunk_compiler.type_body_constants = std::sync::Arc::clone(&self.type_body_constants);
+        chunk_compiler.declaring_scopes = self.declaring_scopes.clone();
+        chunk_compiler
+            .declaring_scopes
+            .extend(self.full_scope_chain());
         chunk_compiler.is_routine = self.is_routine;
         chunk_compiler.lexically_in_routine = self.lexically_in_routine;
         chunk_compiler.in_closure_body = self.in_closure_body;
@@ -172,6 +176,7 @@ impl Compiler {
         chunk_compiler.class_body_static_code_vars = class_body_static_code_vars.clone();
         chunk_compiler.class_body_our_code_vars = self.class_body_our_code_vars.clone();
         chunk_compiler.body_statement_unit = true;
+        chunk_compiler.fatalize_calls = self.fatalize_active();
         self.inherit_my_over_our(&mut chunk_compiler);
         chunk_compiler.package_body_lexicals = package_body_lexicals.names.clone();
         chunk_compiler.enclosing_package_ours = package_body_lexicals.ours.clone();
@@ -180,6 +185,23 @@ impl Compiler {
             .type_aliases
             .extend(class_body_type_aliases.clone());
         chunk_compiler
+    }
+
+    /// Compile parts of the class or role body `body` with `f`, the names the
+    /// body declares known to the `EVAL` calls in them.
+    // Cost: O(b), b = the body's top-level statements, plus `f`.
+    fn within_type_body_scope<R>(&mut self, body: &[Stmt], f: impl FnOnce(&Self) -> R) -> R {
+        let mut frame = super::lex_scope::ScopeFrame::new();
+        for name in Self::package_body_runtime_lexical_names(body)
+            .iter()
+            .chain(&Self::package_body_our_names(body))
+        {
+            frame.note_predeclared(name, false);
+        }
+        self.declaring_scopes.push(std::rc::Rc::new(frame));
+        let result = f(self);
+        self.declaring_scopes.pop();
+        result
     }
 
     // Cost: O(n), n = size of `stmts`.
@@ -201,6 +223,14 @@ impl Compiler {
         match expr {
             Expr::Literal(value) => {
                 crate::opcode::DeclTraitArg::Literal(crate::value::Value::from(value.clone()))
+            }
+            // What the parse evaluated `is default($t)` to.
+            Expr::Host(_)
+                if let Some(value) = expr.constant_literal()
+                    && let value = crate::value::Value::from(value)
+                    && matches!(value.view(), crate::value::ValueView::Package(_)) =>
+            {
+                crate::opcode::DeclTraitArg::Literal(value)
             }
             _ => crate::opcode::DeclTraitArg::Compiled(self.compile_decl_expr_inner(expr, true)),
         }
@@ -370,6 +400,9 @@ impl Compiler {
         };
         let name_chunk = name_expr.as_ref().map(|e| self.compile_decl_expr(e));
         let trait_args = self.compile_decl_trait_args(custom_traits);
+        // The body's own `use fatal` covers all of it.
+        let saved_fatalize_calls = self.fatalize_calls;
+        self.fatalize_calls |= Self::own_fatal_pragma(body) == Some(true);
         let saved_constants = self.enter_type_body_constants(
             body,
             name_expr
@@ -377,7 +410,8 @@ impl Compiler {
                 .then(|| self.declared_type_name(&name.resolve(), self.decl_name_is_prequalified()))
                 .as_deref(),
         );
-        let attr_decls = self.compile_class_attr_decls(body);
+        let attr_decls =
+            self.within_type_body_scope(body, |compiler| compiler.compile_class_attr_decls(body));
         self.bubble_attr_decl_captures(&attr_decls);
         let method_name_chunks = self.compile_method_name_chunks(body);
         let parent_arg_chunks = self.compile_parent_arg_chunks(parent_args);
@@ -446,10 +480,12 @@ impl Compiler {
         let saved_our_code_vars = self.class_body_our_code_vars.clone();
         self.class_body_our_code_vars
             .extend(Self::body_our_code_var_names(body));
-        let body_plan = self.within_class_body_names(body, |c| {
+        let mut body_plan = self.within_class_body_names(body, |c| {
             c.compile_class_body_plan(body, package_name.as_deref(), *is_hidden, &method_writes)
         });
+        super::class_body_order::run_statements_after_attributes(&mut body_plan, body, *name);
         self.class_body_our_code_vars = saved_our_code_vars;
+        self.fatalize_calls = saved_fatalize_calls;
         self.type_body_constants = saved_constants;
         let attr_reads = self.attr_decl_free_var_syms(&attr_decls);
         let plan_idx = self.code.add_class_decl_plan(
@@ -1071,6 +1107,7 @@ impl Compiler {
                         .free_var_syms
                         .iter()
                         .copied()
+                        .chain(chunk.code.eval_reachable_syms())
                         .filter(|sym| sym.with_str(crate::env::is_declaring_scope_lexical))
                         .collect(),
                     crate::opcode::DeclTraitArg::Ast(expr) => {
@@ -1116,7 +1153,8 @@ impl Compiler {
         };
         let trait_args = self.compile_decl_trait_args(custom_traits);
         let saved_constants = self.enter_type_body_constants(body, None);
-        let attr_decls = self.compile_role_attr_decls(body);
+        let attr_decls =
+            self.within_type_body_scope(body, |compiler| compiler.compile_role_attr_decls(body));
         self.type_body_constants = saved_constants;
         self.bubble_attr_decl_captures(&attr_decls);
         let method_name_chunks = self.compile_method_name_chunks(body);
@@ -1401,21 +1439,31 @@ impl Compiler {
                 crate::opcode::DeferredBodyOpKind::TypeDecl
                     | crate::opcode::DeferredBodyOpKind::Begin
             ) {
+                let is_begin = kind == crate::opcode::DeferredBodyOpKind::Begin;
                 // A `BEGIN` reads and writes the declaring scope's lexicals,
                 // as a class body statement does, not same-named variables of
                 // the role's package.
-                let lexicals = if kind == crate::opcode::DeferredBodyOpKind::Begin {
+                let lexicals = if is_begin {
                     self.package_chunk_lexicals(body)
                 } else {
                     PackageChunkLexicals::default()
                 };
-                Some(self.compile_decl_stmts_chunk_in_package(
-                    std::slice::from_ref(raw.as_ref()),
+                let mut chunk_compiler = self.package_chunk_compiler(
                     package_name,
                     &std::collections::HashSet::new(),
                     &std::collections::HashMap::new(),
                     &lexicals,
                     None,
+                );
+                if is_begin {
+                    // Also where this unit does not contain the declaration
+                    // of such a lexical: the role of an `EVAL`'d string.
+                    chunk_compiler.package_runtime_our_names =
+                        Some(Self::package_body_our_names(body));
+                }
+                Some(Self::compile_decl_chunk(
+                    chunk_compiler,
+                    std::slice::from_ref(raw.as_ref()),
                 ))
             } else if Self::role_statement_compiles_at_declaration(&raw) {
                 let mut chunk_compiler = self.package_chunk_compiler(

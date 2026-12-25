@@ -119,6 +119,8 @@ impl Interpreter {
                 AttrTarget { cell, hint },
             )
         {
+            // Also when nothing was given: the assignment makes it exist.
+            stored.note_vivified();
             return (stored, outcome);
         }
         let val = match bound {
@@ -212,6 +214,7 @@ impl Interpreter {
             // A CStruct object owns its native body before BUILD runs, so the
             // field lands in C memory too (ADR-11209, #20178).
             self.cstruct_store_through(cell, attr_sym, &val);
+            val.note_vivified();
             cell.insert(attr_sym, val.clone());
         }
         (val, outcome)

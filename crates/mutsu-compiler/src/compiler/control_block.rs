@@ -295,9 +295,12 @@ impl Compiler {
         // (only a block that owns an import scope can have changed it).
         let saved_fatal_pragma_active = plan.import_scope.then_some(self.fatal_pragma_active);
         // `use fatal` covers its whole block, the statements before it too.
-        if plan.import_scope && Self::scope_declares_use_fatal(stmts) {
-            self.fatal_pragma_active = true;
-        }
+        let own_fatal = plan.import_scope.then(|| Self::own_fatal_pragma(stmts));
+        self.fatal_pragma_active |= own_fatal == Some(Some(true));
+        let saved_fatal_cancelled = std::mem::replace(
+            &mut self.fatal_pragma_cancelled,
+            own_fatal == Some(Some(false)),
+        );
         // `plan.import_scope` is the same `has_use_stmt` test the region makes.
         self.with_import_scope_region(stmts, |c| {
             c.emit_block_shape(stmts, label, position, &plan, is_bare)
@@ -305,6 +308,7 @@ impl Compiler {
         if let Some(saved) = saved_fatal_pragma_active {
             self.fatal_pragma_active = saved;
         }
+        self.fatal_pragma_cancelled = saved_fatal_cancelled;
         self.sigilless_locals = sigilless_before;
         self.user_listop_shadows = saved_listop_shadows;
         if let Some(saved) = saved_dynamic_scope {

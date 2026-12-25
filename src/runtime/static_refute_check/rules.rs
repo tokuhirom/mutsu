@@ -20,8 +20,13 @@ use super::Interpreter;
 pub(super) enum Rules {
     Only,
     Multi,
+    /// The `{*}`-only `proto` of a family (`proto`).
+    Proto,
     /// A core routine's `proto`, by the number of positionals alone.
     Core,
+    /// A core routine whose one candidate starts with an `@` parameter, by
+    /// the type of its first argument.
+    CoreArray,
 }
 
 /// What a parameter's nominal type says about a static argument.

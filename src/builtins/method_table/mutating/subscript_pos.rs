@@ -211,6 +211,14 @@ fn delete_pos(
     let ValueView::Array(items, _) = target.view() else {
         return None;
     };
+    // `Any.DELETE-POS`: only an `Array` lets an element go.
+    if crate::value::type_name::value_type_name(&target) == "List" {
+        return Some(Ok(
+            crate::runtime::methods_subscript_protocol::removal_refused_failure(
+                "elements", &target,
+            ),
+        ));
+    }
     if let Some(shape) = crate::runtime::utils::shaped_array_shape(&target)
         && shape.len() > 1
     {

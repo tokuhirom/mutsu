@@ -77,10 +77,9 @@ impl Interpreter {
                 _ => None,
             };
             if let Some(cell) = &topic_cell {
+                let stored = self.coerce_container_cell_store(cell, translated_value.clone())?;
                 crate::vm::vm_var_assign_ops::cell_store_preserving_container_identity(
-                    "_",
-                    cell,
-                    &translated_value,
+                    "_", cell, &stored,
                 );
             } else {
                 self.env_mut()
