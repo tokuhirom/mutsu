@@ -7,7 +7,7 @@ impl IoHandleState {
     /// non-file targets).
     pub(crate) fn tell(&mut self) -> Result<i64, RuntimeError> {
         if self.closed {
-            return Err(RuntimeError::io_closed("handle operation"));
+            return Err(RuntimeError::io_closed("tell"));
         }
         match self.target {
             IoHandleTarget::File => {
@@ -27,7 +27,7 @@ impl IoHandleState {
     /// `.eof` — whether the read position is at end of file.
     pub(crate) fn eof(&mut self) -> Result<bool, RuntimeError> {
         if self.closed {
-            return Err(RuntimeError::io_closed("handle operation"));
+            return Err(RuntimeError::io_closed("eof"));
         }
         match self.target {
             IoHandleTarget::File => {
@@ -55,6 +55,8 @@ impl IoHandleState {
             // reports `.eof` from the decoder having hit end-of-stream, which
             // only happens once a read came back empty.
             IoHandleTarget::Stdin => Ok(self.stream_hit_eof),
+            // Nothing was ever read from it, so it has not reached an end.
+            IoHandleTarget::Stdout | IoHandleTarget::Stderr => Ok(false),
             _ => Err(RuntimeError::new("Handle not readable")),
         }
     }
@@ -63,7 +65,7 @@ impl IoHandleState {
     /// beginning, 1 = from current, 2 = from end. Returns the new position.
     pub(crate) fn seek(&mut self, pos: i64, mode: i32) -> Result<i64, RuntimeError> {
         if self.closed {
-            return Err(RuntimeError::io_closed("handle operation"));
+            return Err(RuntimeError::io_closed("seek"));
         }
         self.read_attempted = true;
         let file = self
@@ -268,11 +270,29 @@ impl Interpreter {
         // blocking) fcntl outside the handle table guard.
         #[cfg(unix)]
         {
-            let fd = self.with_handle_mut(handle_value, |state| Ok(state.raw_fd()))?;
-            let Some(fd) = fd else {
-                return Ok(io_lock_failure(
-                    "Cannot lock a handle with no file descriptor",
+            let (fd, mode) =
+                self.with_handle_mut(handle_value, |state| Ok((state.raw_fd(), state.mode)))?;
+            let refusal = |reason: &str| {
+                let blocking = if non_blocking { "non-blocking" } else { "blocking" };
+                let kind = if shared { "shared" } else { "exclusive" };
+                super::native_io::io_exception_failure(
+                    "X::IO::Lock",
+                    format!("Could not obtain {blocking}, {kind} lock: {reason}"),
+                )
+            };
+            // The mode is known here; the kernel would only say `EBADF`.
+            if shared && matches!(mode, IoHandleMode::Write | IoHandleMode::Append) {
+                return Ok(refusal(
+                    "Cannot create a shared lock on a write-only filehandle",
                 ));
+            }
+            if !shared && mode == IoHandleMode::Read {
+                return Ok(refusal(
+                    "Cannot create a non-shared lock on a read-only filehandle",
+                ));
+            }
+            let Some(fd) = fd else {
+                return Ok(refusal("the handle has no file descriptor"));
             };
             let mut fl: libc::flock = unsafe { std::mem::zeroed() };
             fl.l_type = if shared { libc::F_RDLCK } else { libc::F_WRLCK } as libc::c_short;
@@ -294,8 +314,9 @@ impl Interpreter {
                 if err.raw_os_error() == Some(libc::EINTR) {
                     continue;
                 }
-                return Ok(io_lock_failure(&format!(
-                    "Could not obtain a lock on the file: {err}"
+                return Ok(refusal(&format!(
+                    "Failed to lock filehandle: {}",
+                    err.raw_os_error().unwrap_or(0)
                 )));
             }
         }
@@ -342,6 +363,19 @@ impl Interpreter {
         encoding: Option<String>,
     ) -> Result<String, RuntimeError> {
         self.with_handle_mut(handle_value, |state| Ok(state.encoding_setting(encoding)))
+    }
+
+    /// The `Failure` of an open whose `:mode` names no mode, if `args` has one.
+    // Cost: O(a), a = arguments.
+    pub(super) fn unknown_open_mode(args: &[Value]) -> Option<Value> {
+        args.iter().find_map(|arg| match arg.view() {
+            ValueView::Pair(name, mode) if name == "mode" && !mode.is_nil() => {
+                let mode = mode.to_string_value();
+                (!matches!(mode.as_str(), "ro" | "wo" | "rw"))
+                    .then(|| RuntimeError::adhoc_failure(&format!("Unknown mode '{mode}'")))
+            }
+            _ => None,
+        })
     }
 
     #[allow(clippy::type_complexity)]
@@ -635,21 +669,6 @@ impl Interpreter {
         let id = self.io.insert_handle_state(state);
         Ok(self.make_handle_instance_with_bin(id, bin))
     }
-}
-
-/// Build a `Failure` carrying an `X::IO::Lock` exception (returned, not
-/// thrown — `.lock` soft-fails so callers can `~~ Failure` test it).
-///
-/// Advisory record locks are `fcntl`-only, so only the unix build ever
-/// reports a lock failure this way; elsewhere `.lock` refuses outright.
-#[cfg(unix)]
-fn io_lock_failure(message: &str) -> Value {
-    let mut ex_attrs = HashMap::new();
-    ex_attrs.insert("message".to_string(), Value::str_from(message));
-    let ex = Value::make_instance(crate::sym!("X::IO::Lock"), ex_attrs);
-    let mut failure_attrs = HashMap::new();
-    failure_attrs.insert("exception".to_string(), ex);
-    Value::make_instance(crate::sym!("Failure"), failure_attrs)
 }
 
 /// errno of an invalid argument (a negative target position), as `lseek` reports it.

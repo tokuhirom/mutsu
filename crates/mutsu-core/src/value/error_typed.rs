@@ -482,6 +482,16 @@ impl RuntimeError {
         Self::typed("X::IO::Closed", attrs)
     }
 
+    /// X::IO::BinaryMode - a text method on a handle with no encoding
+    // Cost: O(n), n = chars of the method's name.
+    pub fn io_binary_mode(trying: &str) -> Self {
+        let msg = format!("Cannot do '{trying}' on a handle in binary mode");
+        let mut attrs = ValueMap::default();
+        attrs.insert("trying".to_string(), Value::str(trying.to_string()));
+        attrs.insert("message".to_string(), Value::str(msg));
+        Self::typed("X::IO::BinaryMode", attrs)
+    }
+
     /// X::Bind with no target: a `:=` whose left-hand side cannot be bound
     /// at all (a slice in a chained subscript, #18535).
     // Cost: O(1).
