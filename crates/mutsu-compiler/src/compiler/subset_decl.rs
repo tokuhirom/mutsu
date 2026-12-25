@@ -48,9 +48,9 @@ impl Compiler {
         // The last statement of a chunk comes here with `keep`, past the
         // statement compiler, which does this for the other declarations.
         if keep {
-            self.keep_scalar_beside_type(stmt, true, |c| {
-                c.emit_register_subset(stmt.clone(), true, false)
-            });
+            let kept = self.push_scalar_beside_type(stmt);
+            self.emit_register_subset(stmt.clone(), true, false);
+            self.pop_scalar_beside_type(kept, true);
         } else {
             self.emit_register_subset(stmt.clone(), false, false);
         }

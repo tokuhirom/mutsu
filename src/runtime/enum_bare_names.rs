@@ -198,11 +198,13 @@ impl Interpreter {
         if !enum_bare_keys_in_use() {
             return None;
         }
-        let (scope, key) = name.split_once("::")?;
-        if matches!(scope, "OUR" | "GLOBAL") {
+        let (scope, key) = ["OUR::", "GLOBAL::", "UNIT::", "LEXICAL::"]
+            .into_iter()
+            .find_map(|scope| Some((scope, name.strip_prefix(scope)?)))?;
+        if matches!(scope, "OUR::" | "GLOBAL::") {
             // An enum's own key (`OUR::E::a`), or that of a package body's
             // enum, is bound under its full name.
-            let full = if scope == "GLOBAL" || self.current_package_is_global() {
+            let full = if scope == "GLOBAL::" || self.current_package_is_global() {
                 key.to_string()
             } else {
                 format!("{}::{key}", self.current_package_str())
@@ -218,14 +220,14 @@ impl Interpreter {
             return None;
         }
         let owner = match scope {
-            "GLOBAL" => GLOBAL_OWNER,
-            "OUR" if self.current_package_is_global() => GLOBAL_OWNER,
-            "OUR" => self.current_package_str(),
-            "UNIT" | "LEXICAL" => return self.enum_bare_value(key),
+            "GLOBAL::" => GLOBAL_OWNER,
+            "OUR::" if self.current_package_is_global() => GLOBAL_OWNER,
+            "OUR::" => self.current_package_str(),
+            "UNIT::" | "LEXICAL::" => return self.enum_bare_value(key),
             _ => return None,
         };
         self.package_enum_key(owner, key).or_else(|| {
-            (scope == "OUR")
+            (scope == "OUR::")
                 .then(|| self.own_package_enum_member(key))
                 .flatten()
         })

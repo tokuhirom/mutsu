@@ -44,11 +44,9 @@ impl Interpreter {
         }
         // The key of the scalar `$Local` is that of a type `Local` too.
         if let ValueView::Package(ty) = value.view()
-            && ty.with_str(|ty| {
-                ty.split('\u{0}')
-                    .next()
-                    .is_some_and(|ty| ty == name || ty.rsplit("::").next() == Some(name))
-            })
+            && crate::qualified::unqualified_part(Symbol::intern(
+                &crate::value::user_facing_type_name(ty.as_str()),
+            )) == sym
         {
             return None;
         }

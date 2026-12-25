@@ -419,8 +419,6 @@ impl Interpreter {
             | OpCode::FirstPhaser { .. }
             | OpCode::GetHookExport { .. }
             | OpCode::GetImportedVar { .. }
-            | OpCode::PushScalarBesideType(..)
-            | OpCode::PopScalarBesideType { .. }
             | OpCode::ImportModule { .. }
             | OpCode::ImportScope { .. }
             | OpCode::IndexAssignGeneric { .. }
@@ -435,8 +433,10 @@ impl Interpreter {
             | OpCode::NeedModule(..)
             | OpCode::NoModule(..)
             | OpCode::OnceExpr { .. }
+            | OpCode::PopScalarBesideType { .. }
             | OpCode::PreloadModule(..)
             | OpCode::ProtectRegion { .. }
+            | OpCode::PushScalarBesideType(..)
             | OpCode::RegisterDecl(..)
             | OpCode::RegisterEnum(..)
             | OpCode::RegisterEnumShell { .. }

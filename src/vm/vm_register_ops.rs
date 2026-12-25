@@ -18,15 +18,9 @@ pub(super) fn captures_pop(
 /// instructions.
 // Cost: O(n), n = instructions of `code` and of the closures in it.
 fn names_type_by(code: &CompiledCode, sym: Symbol) -> bool {
-    use crate::opcode::ByNameReason;
     code.ops.iter().any(|op| {
-        let name_idx = match op {
-            OpCode::GetBareWord(idx, _)
-            | OpCode::GetTypeCapture(idx)
-            | OpCode::GetGlobal(idx, ByNameReason::LexicalType) => *idx,
-            _ => return false,
-        };
-        code.const_sym(name_idx) == sym
+        op.type_name_const()
+            .is_some_and(|name_idx| code.const_sym(name_idx) == sym)
     }) || code
         .closure_compiled_codes
         .iter()

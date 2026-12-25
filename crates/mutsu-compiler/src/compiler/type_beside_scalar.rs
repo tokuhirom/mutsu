@@ -43,28 +43,33 @@ pub(super) fn types_beside_scalars(body: &[Stmt]) -> HashSet<String> {
 }
 
 impl Compiler {
-    /// Compile the declaration `stmt` with `f`, keeping the entry of a scalar
-    /// the same package body declared earlier under the type's name.
-    // Cost: O(1) plus `f`.
-    ///
-    /// `under_value` says that the declaration leaves a value on the stack.
-    pub(super) fn keep_scalar_beside_type(
-        &mut self,
-        stmt: &Stmt,
-        under_value: bool,
-        f: impl FnOnce(&mut Self),
-    ) {
-        let name = declared_type(stmt).filter(|name| self.scalar_beside_type(name));
-        let Some(name) = name else {
-            return f(self);
-        };
+    /// Before the declaration `stmt`: push the entry of a scalar the same
+    /// package body declared earlier under the type's name. The answer goes to
+    /// [`Self::pop_scalar_beside_type`].
+    // Cost: O(1).
+    pub(super) fn push_scalar_beside_type(&mut self, stmt: &Stmt) -> Option<u32> {
+        let name = declared_type(stmt).filter(|name| self.scalar_beside_type(name))?;
         let name_idx = self.code.add_constant(Value::str(name));
         self.code.emit(OpCode::PushScalarBesideType(name_idx));
-        f(self);
-        self.code.emit(OpCode::PopScalarBesideType {
-            name_idx,
-            under_value,
-        });
+        Some(name_idx)
+    }
+
+    /// After that declaration: put the entry back. `under_value` says that the
+    /// declaration left a value on the stack.
+    // Cost: O(1).
+    pub(super) fn pop_scalar_beside_type(&mut self, kept: Option<u32>, under_value: bool) {
+        if let Some(name_idx) = kept {
+            self.code.emit(OpCode::PopScalarBesideType {
+                name_idx,
+                under_value,
+            });
+        }
+    }
+
+    /// Whether the declaration statement `stmt` leaves a value on the stack.
+    // Cost: O(1).
+    pub(super) fn declaration_leaves_value(stmt: &Stmt) -> bool {
+        matches!(stmt, Stmt::EnumDecl { .. })
     }
 
     /// Whether the package body whose own level this is declares a scalar
