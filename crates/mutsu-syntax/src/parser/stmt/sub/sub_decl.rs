@@ -417,7 +417,7 @@ fn sub_decl_body_parsed(
         let (r, _) = parse_char(rest, '(')?;
         let (r, _) = ws(r)?;
         let sig_from = r;
-        let (r, (pd, rt)) = parse_param_list_with_return(r)?;
+        let (r, (pd, rt)) = super::parse_routine_params(r)?;
         signature_start = Some((sig_from, r));
         validate_signature_params(&pd)?;
         reject_invocant_in_sub(&pd)?;

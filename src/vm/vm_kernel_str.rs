@@ -32,15 +32,9 @@ impl Interpreter {
     /// in local `slot`: the gates `OpCode::ConcatAssignLocal`'s in-place path
     /// asks per append, for a slot without an env mirror (whose store would
     /// also write the mirror) and that is not an attribute's.
-    ///
-    /// An `Int` appended to the slot (`$s ~= $i`) is stringified by the
-    /// built-in decimal formatting only while no user `^find_method` exists,
-    /// which `infix:<~>`'s plain-operand path also asks; the latch is asked
-    /// here for every `Str` slot rather than per append kind (#19751).
     // Cost: O(1), as `concat_in_place_gates`.
     pub(super) fn kernel_str_slot_ok(&self, code: &CompiledCode, slot: u32) -> bool {
         code.local_attr_key(slot as usize).is_none()
-            && !crate::runtime::find_method_intercept::any_user_find_method()
             && matches!(self.concat_in_place_gates(code, slot as usize), Some(None))
     }
 
@@ -378,9 +372,7 @@ pub(super) fn interpolation_typed(
 /// `slot`, which the kernel knows to be `len` bytes long. Answers the new
 /// byte length, or `-1` (decline, nothing appended) when the slot no longer
 /// holds a `Str` of that length. The text is formatted by the same
-/// `IntDecimal` that `infix:<~>` uses; the kernel entry checked that no user
-/// `^find_method` could stringify an `Int` differently
-/// ([`Interpreter::kernel_str_slot_ok`]).
+/// `IntDecimal` that `infix:<~>` uses.
 ///
 /// # Safety
 /// As [`kernel_str_append`].

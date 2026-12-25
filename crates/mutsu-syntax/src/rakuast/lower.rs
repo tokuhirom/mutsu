@@ -744,7 +744,8 @@ pub(super) fn lower_stmt_kept(names: &NameScope, node: &RakuAstNode) -> Result<S
                 },
                 // A bare `die` / `fail` throws `$!` again, as the parser has it.
                 "die" | "fail" if args.is_empty() => {
-                    let error = crate::ast::spelled::implicit_error();
+                    let default = if name == "die" { "Died" } else { "Failed" };
+                    let error = crate::ast::spelled::implicit_error(default);
                     Ok(if name == "die" {
                         Stmt::Die(error)
                     } else {

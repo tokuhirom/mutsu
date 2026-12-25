@@ -331,9 +331,6 @@ impl Interpreter {
     /// override). `None` for anything else.
     // Cost: O(k), k = keys.
     fn spec_loop_keys(&mut self, hash: &Value) -> Option<Vec<Value>> {
-        if crate::runtime::find_method_intercept::any_user_find_method() {
-            return None;
-        }
         let ValueView::Hash(map) = hash.view() else {
             return None;
         };
@@ -355,9 +352,6 @@ impl Interpreter {
     /// a `method` no user changed; `None` for anything else.
     // Cost: O(k), k = items.
     fn spec_loop_values(&mut self, list: &Value, method: Symbol) -> Option<Vec<Value>> {
-        if crate::runtime::find_method_intercept::any_user_find_method() {
-            return None;
-        }
         let ValueView::Array(items, kind) = list.view() else {
             return None;
         };

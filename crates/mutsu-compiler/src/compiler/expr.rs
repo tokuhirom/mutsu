@@ -1127,6 +1127,10 @@ impl Compiler {
                 let name_idx = self.code.add_constant(crate::value::Value::from(v.clone()));
                 self.code.emit(OpCode::VarHasContainer(name_idx));
             }
+            // `$x or return $y`: the statement's own op, not a routine call.
+            Expr::Call { name, args, .. } if self.is_return_term(name, args) => {
+                self.compile_return_term(args);
+            }
             Expr::Call { name, args, .. } => {
                 let eval_scope = name
                     .with_str(|n| n == "EVAL")

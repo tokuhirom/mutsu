@@ -159,6 +159,19 @@ impl PError {
         }
     }
 
+    /// [`PError::infix_in_term_position`] where no other reading is left.
+    // Cost: O(1).
+    pub fn fatal_infix_in_term_position(op: &str, input: &str) -> Self {
+        let soft = Self::infix_in_term_position(op, input);
+        let message = soft.messages.first().map_or("", |message| &**message);
+        PError {
+            messages: super::expected_list::Expected::one(
+                format!("{FATAL_PREFIX}{message}").into(),
+            ),
+            ..soft
+        }
+    }
+
     /// Build a fatal (non-recoverable) parse error.
     /// Fatal errors are not swallowed by the statement dispatcher.
     pub fn fatal(message: String) -> Self {

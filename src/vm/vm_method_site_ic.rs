@@ -32,8 +32,9 @@
 //!   plain-method lanes) and the registry write generation (which clears the
 //!   plan table) at install time; a hit requires both unchanged;
 //! * **the process-wide gates** the skipped layers test on every call (an
-//!   accessor-ref request, a user `^find_method`, a wrap chain, `use fatal`)
-//!   are re-tested on every hit.
+//!   accessor-ref request, a wrap chain, `use fatal`) are re-tested on every
+//!   hit. A class with a user `^find_method` gets no entry; declaring one
+//!   moves the method generation.
 //!
 //! A chunk's address can be reused by another chunk after it is freed. That
 //! cannot make an entry wrong: the entry is a function of the op shape, the
@@ -192,7 +193,7 @@ impl Interpreter {
     // Cost: O(1).
     #[inline]
     pub(super) fn method_site_ic_gates_clear_for_replay(&self) -> bool {
-        !self.accessor_ref().get() && !crate::runtime::find_method_intercept::any_user_find_method()
+        !self.accessor_ref().get()
     }
 
     /// [`Self::install_method_site_ic`] for the `CallMethod` site `key`,
@@ -242,6 +243,9 @@ impl Interpreter {
             // A plan off the lean frame may run a body that rebinds the
             // receiver's variable through `CALLER::`; the site's writeback
             // check stays on the full path for it.
+            return;
+        }
+        if self.types.find_method_on(class) {
             return;
         }
         let method_generation = self.types.registry().method_generation;

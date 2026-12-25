@@ -416,10 +416,16 @@ impl Interpreter {
         // env as the full call path does (ADR-21102 §2.5): only a
         // capture-free spec reaches here (`fast_return_spec_ok`), so this is
         // the routine's cache probe.
-        let return_spec = cf
-            .return_type
-            .as_deref()
-            .map(|spec| self.resolve_routine_return_spec(cf, &cf.package, cf.package_sym(), spec));
+        // A value the declared core type admits by its tag (`returns Bool` of
+        // a `Bool`) needs neither the resolution nor the general check.
+        let admitted = result.is_ok()
+            && !fail_bypass
+            && cf.return_type.is_some()
+            && self.core_return_type_admits(cf, explicit_return.as_ref().unwrap_or(&ret_val));
+        let return_spec =
+            cf.return_type.as_deref().filter(|_| !admitted).map(|spec| {
+                self.resolve_routine_return_spec(cf, &cf.package, cf.package_sym(), spec)
+            });
 
         self.cur_source_line = saved_line;
         // Sync state variables back to persistent storage. Prefer the env
