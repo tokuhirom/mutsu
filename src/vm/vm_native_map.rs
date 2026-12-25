@@ -327,6 +327,13 @@ impl<'ast> Visit<'ast> for MapBodyClassifier {
             // mutates the source element; assignments to other
             // (captured/outer) names are handled by the closure's free-var
             // writeback and are not a topic mutation.
+            // `$_ := …` takes the topic off the element, which the shared
+            // loop follows.
+            Stmt::Assign {
+                name,
+                op: crate::ast::AssignOp::Bind,
+                ..
+            } if name == "_" => self.escapes = true,
             Stmt::Assign { name, expr, .. } => {
                 self.mutates_topic |= name == "_";
                 self.visit_expr(expr);

@@ -669,7 +669,7 @@ impl Interpreter {
             return (inner, true);
         }
         if name == "_"
-            && let Some(cell) = self.capture_topic_element(code)
+            && let Some(cell) = self.capture_topic_element(code, &inner)
         {
             return (cell, true);
         }

@@ -73,7 +73,7 @@ impl Interpreter {
             let Some(arg) = args.get(i) else {
                 return true;
             };
-            self.light_sigilless_bind(arg, caller_code).is_some()
+            self.light_sigilless_bind(arg, caller_code, &cf.code).is_some()
         })
     }
 
@@ -90,6 +90,7 @@ impl Interpreter {
         &self,
         arg: &Value,
         caller_code: Option<&CompiledCode>,
+        callee: &CompiledCode,
     ) -> Option<LightSigillessBind> {
         // A plain value (the common argument) is told apart by tag probes,
         // without decoding it through `view()`.
@@ -113,7 +114,7 @@ impl Interpreter {
                     return Some(LightSigillessBind::Readonly);
                 }
                 if source == "_" {
-                    return self.light_sigilless_topic_bind(arg, value, caller_code);
+                    return self.light_sigilless_topic_bind(arg, value, caller_code, callee);
                 }
                 // The routine-reset magic, pseudo-packages, dynamics,
                 // attributes, aggregates and qualified names each have their
@@ -194,6 +195,7 @@ impl Interpreter {
         arg: &Value,
         value: &Value,
         caller_code: Option<&CompiledCode>,
+        callee: &CompiledCode,
     ) -> Option<LightSigillessBind> {
         let slot = arg.varref_slot()?;
         if slot != u32::MAX {
@@ -244,9 +246,10 @@ impl Interpreter {
         Some(if self.name_is_readonly_binding_for("_", Some(topic)) {
             LightSigillessBind::Readonly
         } else if caller_code.is_some_and(|code| self.topic_is_bound_element(code))
+            && callee.hands_on_containers()
         {
-            // An array's element a `.map` bound by value: it has a container
-            // for the parameter.
+            // An array's element a `.map` bound by value: a body that may
+            // keep the parameter's container gets the element's own.
             LightSigillessBind::Promote
         } else {
             LightSigillessBind::TopicValue
@@ -276,7 +279,7 @@ impl Interpreter {
                 continue;
             }
             let pos = args_base + param_idx;
-            let bind = self.light_sigilless_bind(&self.stack[pos], caller_code);
+            let bind = self.light_sigilless_bind(&self.stack[pos], caller_code, &cf.code);
             match bind {
                 Some(LightSigillessBind::Readonly) => {
                     let arg = std::mem::replace(&mut self.stack[pos], Value::NIL);

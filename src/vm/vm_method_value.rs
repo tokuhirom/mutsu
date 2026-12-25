@@ -57,18 +57,7 @@ impl Interpreter {
             .bindings();
             self.check_param_custom_traits(param_defs)?;
             self.resolve_closure_parameterizations(param_defs);
-            // A pointy block or a routine has no topic of its own: its `$_` is
-            // the creating block's, here an element a `.map` bound by value.
-            if self.topic_is_bound_element(code)
-                && param_defs.iter().all(|pd| pd.name != "_")
-                && cc_idx.is_some_and(|cc| {
-                    code.closure_compiled_codes[cc as usize]
-                        .free_var_syms
-                        .contains(&crate::symbol::wk::topic())
-                })
-            {
-                self.capture_topic_element(code);
-            }
+            self.capture_topic_element_in_closure(code, cc_idx, param_defs);
             let signature = code.closure_signature(idx as usize);
             // A `method`/`submethod` literal compiles down this same routine
             // path; its declarator is what makes the closure answer

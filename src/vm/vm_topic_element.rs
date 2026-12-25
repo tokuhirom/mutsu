@@ -19,18 +19,45 @@ impl Interpreter {
     }
 
     /// The container of the element `$_` was bound to by value in `code`, the
-    /// running body, which from here on is its topic. Only a block that
-    /// captures its topic asks, so the elements of an array that is merely
-    /// read stay plain values.
+    /// running body, which from here on is its topic; `current` is what `$_`
+    /// reads now. Only a block that captures its topic asks, so the elements
+    /// of an array that is merely read stay plain values.
     // Cost: O(1).
-    pub(super) fn capture_topic_element(&mut self, code: &CompiledCode) -> Option<Value> {
+    pub(super) fn capture_topic_element(
+        &mut self,
+        code: &CompiledCode,
+        current: &Value,
+    ) -> Option<Value> {
         if !self.topic_is_bound_element(code) {
             return None;
         }
-        let current = self.env().get_sym(crate::symbol::wk::topic())?.clone();
-        let cell = self.promote_topic_element(current)?;
+        let cell = self.promote_topic_element(current.clone())?;
         self.set_env_with_main_alias("_", cell.clone());
         Some(cell)
+    }
+
+    /// [`Self::capture_topic_element`] for a closure `code` creates that names
+    /// the topic without having one of its own (a pointy block, a routine).
+    // Cost: O(p + f), p = parameters, f = free names of the closure, in a
+    // `.map` block over an Array; O(1) elsewhere.
+    pub(super) fn capture_topic_element_in_closure(
+        &mut self,
+        code: &CompiledCode,
+        cc_idx: Option<u32>,
+        param_defs: &[crate::ast::ParamDef],
+    ) {
+        let topic = crate::symbol::wk::topic();
+        if self.topic_is_bound_element(code)
+            && param_defs.iter().all(|pd| pd.name != "_")
+            && cc_idx.is_some_and(|cc| {
+                code.closure_compiled_codes[cc as usize]
+                    .free_var_syms
+                    .contains(&topic)
+            })
+            && let Some(current) = self.get_env_with_main_alias("_")
+        {
+            self.capture_topic_element(code, &current);
+        }
     }
 
     /// [`Self::capture_topic_element`] for a `$_` argument of the call that

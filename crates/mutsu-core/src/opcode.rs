@@ -4,6 +4,7 @@ mod borrow_call_sites;
 mod by_name_reason;
 mod capture_free_closure;
 pub mod compound_store_sites;
+mod container_use;
 pub mod default_prologue_scan;
 pub mod fast_param_check;
 pub mod frame_needs;
@@ -9570,6 +9571,8 @@ pub struct CompiledCode {
     /// function of the body alone, so each `.map` over a fresh closure of the
     /// same block reads it instead of walking the body again.
     pub native_rw_map_body: std::sync::OnceLock<Option<bool>>,
+    /// See [`Self::hands_on_containers`].
+    pub hands_on_containers: std::sync::OnceLock<bool>,
     /// Memo of [`Self::capture_hidden_set`].
     pub capture_hidden_set: std::sync::OnceLock<Option<Arc<rustc_hash::FxHashSet<Symbol>>>>,
     /// Lazily-built list of the env keys a closure capture probes by name
@@ -10646,6 +10649,7 @@ impl CompiledCode {
             take_reach: std::sync::OnceLock::new(),
             callee_take_reach: std::sync::OnceLock::new(),
             native_rw_map_body: std::sync::OnceLock::new(),
+            hands_on_containers: std::sync::OnceLock::new(),
             capture_hidden_set: std::sync::OnceLock::new(),
             capture_probe_keys: std::sync::OnceLock::new(),
             declares_inner_routines_memo: std::sync::OnceLock::new(),

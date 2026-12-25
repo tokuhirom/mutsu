@@ -33,6 +33,7 @@ fn uses_container(body: &[Stmt], name: &str, sigilless: bool) -> bool {
     let mut scan = ContainerUse {
         name: name.trim_start_matches('\\'),
         sigilless,
+        in_closure: false,
         found: false,
         value_reads: Vec::new(),
     };
@@ -49,6 +50,9 @@ struct ContainerUse<'a> {
     name: &'a str,
     /// `\x`, spelled as a bare word; else `$x`, a variable.
     sigilless: bool,
+    /// Inside a closure the body makes, which may outlive the call: any use
+    /// there is one of the container.
+    in_closure: bool,
     found: bool,
     /// The operands seen so far that name the parameter and are only read for
     /// its value.
@@ -149,7 +153,20 @@ impl<'ast> Visit<'ast> for ContainerUse<'_> {
             self.found |= !self.value_reads.contains(&std::ptr::from_ref(expr));
             return;
         }
+        if matches!(
+            expr,
+            Expr::AnonSub { .. }
+                | Expr::AnonSubParams { .. }
+                | Expr::Lambda { .. }
+                | Expr::Gather(_)
+        ) {
+            let outer = std::mem::replace(&mut self.in_closure, true);
+            walk_expr(self, expr);
+            self.in_closure = outer;
+            return;
+        }
         match expr {
+            _ if self.in_closure => {}
             Expr::Binary {
                 left, op, right, ..
             } if reads_values(op) => {
@@ -170,7 +187,7 @@ impl<'ast> Visit<'ast> for ContainerUse<'_> {
     }
 
     fn visit_name(&mut self, name: &str, kind: NameKind) {
-        self.found |= self.sigilless
+        self.found |= (self.sigilless || self.in_closure)
             && matches!(kind, NameKind::AssignTarget | NameKind::Term)
             && name.trim_start_matches('\\') == self.name;
     }
