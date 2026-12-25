@@ -59,7 +59,10 @@ impl Interpreter {
             return false;
         }
         for (param, arg) in params.iter().zip(args) {
-            if param.nominal().is_some_and(|n| !n.admits(arg)) {
+            if param
+                .nominal()
+                .is_some_and(|n| !self.light_nominal_admits(n.name(), n.admits(arg)))
+            {
                 return false;
             }
             if !light_def_arg_is_plain_value(arg)
@@ -131,6 +134,18 @@ impl Interpreter {
                 .mark_readonly_sym_with(param.sym(), param.readonly());
         }
         true
+    }
+
+    /// Whether a light bind may take an argument the parameter's core type
+    /// `name` admits by its tag (`admitted`): not when the program declared a
+    /// subset under that name (`subset Int of Any where ...`), whose `where`
+    /// the general binder runs.
+    // Cost: O(1) when no such subset was declared; else one registry probe.
+    #[inline]
+    pub(super) fn light_nominal_admits(&self, name: &str, admitted: bool) -> bool {
+        admitted
+            && !(self.types.core_scalar_name_subset
+                && self.types.registry().subsets.contains_key(name))
     }
 }
 

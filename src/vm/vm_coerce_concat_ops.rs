@@ -118,6 +118,41 @@ impl Interpreter {
         }
     }
 
+    /// `OpCode::CaptureSlipCells`. An Array of native elements has no containers
+    /// to hand over.
+    // Cost: O(e), e = elements.
+    #[inline(never)]
+    pub(super) fn exec_capture_slip_cells_op(&mut self) -> Result<(), RuntimeError> {
+        let Some(operand) = self.stack.last() else {
+            return Ok(());
+        };
+        let operand = operand.clone().into_deref().into_descalarized();
+        let cells = match operand.view() {
+            ValueView::Array(data, _)
+                if data
+                    .value_type
+                    .as_deref()
+                    .is_some_and(crate::native_types::is_native_type_name) =>
+            {
+                None
+            }
+            ValueView::Array(..) => Self::array_element_cells(&operand).map(Value::array),
+            // A named argument is the entry's container, too.
+            ValueView::Hash(map) if !operand.is_immutable_map() && !map.has_typed_keys() => operand
+                .hash_element_cells(|key, cell| Value::pair(key.to_string(), cell))
+                .map(Value::slip),
+            _ => None,
+        };
+        if let (Some(cells), Some(top)) = (cells, self.stack.last_mut()) {
+            let slipped = matches!(cells.view(), ValueView::Slip(_));
+            *top = cells;
+            if slipped {
+                return Ok(());
+            }
+        }
+        self.exec_make_slip_op()
+    }
+
     /// `OpCode::SlipArgCells`: the operand of a `|EXPR` argument gives its
     /// elements' containers to a callee that binds containers. An element that
     /// is a Pair stays a value, which the spread keeps positional.

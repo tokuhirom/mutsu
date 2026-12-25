@@ -137,9 +137,12 @@ pub fn normalize_comma_list_items(items: Vec<Expr>) -> Vec<Expr> {
     // never had (`my @m = 1, 2 minmax 3, 4` is `1..4`, not `1, 2..3, 4`).
     match crate::parser::lift_feed_in_list(items, finish_comma_list) {
         Ok(feed) => vec![feed],
-        Err(items) => {
-            merge_sequence_seeds(crate::parser::primary::lift_list_infix_in_arg_list(items))
-        }
+        Err(items) => match crate::parser::lift_loose_infixes(items, finish_comma_list) {
+            Ok(loose) => vec![loose],
+            Err(items) => {
+                merge_sequence_seeds(crate::parser::primary::lift_list_infix_in_arg_list(items))
+            }
+        },
     }
 }
 

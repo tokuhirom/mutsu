@@ -218,6 +218,7 @@ impl OpCode {
             | OpCode::LoadEnterResult
             | OpCode::LoadOutputResult
             | OpCode::OnceExpr { .. }
+            | OpCode::BlockOnceExpr { .. }
             | OpCode::FirstPhaser { .. }
             | OpCode::BeginOnceExpr { .. }
             | OpCode::PhaserEnd { .. }
@@ -255,6 +256,7 @@ impl OpCode {
             | OpCode::SlipPositionals
             | OpCode::MakeListSlip(..)
             | OpCode::ArrayElementCells(..)
+            | OpCode::CaptureSlipCells
             | OpCode::SlipArgCells(..)
             | OpCode::DeSlip
             | OpCode::UnpackCheck { .. }
@@ -276,6 +278,7 @@ impl OpCode {
             | OpCode::MarkReadonlyRwTail
             | OpCode::AttrContainerRef(..)
             | OpCode::PublicRwAttrContainerRef(..)
+            | OpCode::AssignedAccessorContainer(..)
             | OpCode::ResolveAttrRwCandidate(..)
             | OpCode::MarkBindContext
             | OpCode::MarkScalarBindContext

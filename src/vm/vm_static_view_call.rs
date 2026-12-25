@@ -5,7 +5,7 @@
 //! links to its declaring block (`$CALLER::OUTER::x` read from code it calls).
 
 use super::*;
-use crate::vm::vm_call_func_ops::CodeVarBinding;
+use crate::vm::vm_call_func_ops::{CodeVarBinding, CodeVarSite};
 
 impl Interpreter {
     /// The env key naming the declaration of `name` visible in the running
@@ -124,7 +124,7 @@ impl Interpreter {
             name_idx,
             arity,
             arg_sources_idx,
-            false,
+            CodeVarSite::default(),
             CodeVarBinding::Bound(captured),
             compiled_fns,
         ))

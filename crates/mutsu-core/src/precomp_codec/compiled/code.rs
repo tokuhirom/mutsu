@@ -139,7 +139,7 @@ impl Encode for CompiledCode {
             lexsub_refs,
             code_var_upvalue_reads,
             lexical_subtree,
-            closures_name_inner_routines,
+            inner_routine_escape,
             nested_routine_free_reads,
             bounded_lazy_decl_plans,
             lazy_body_env_sync_slots,
@@ -231,6 +231,7 @@ impl Encode for CompiledCode {
             take_reach: _,
             callee_take_reach: _,
             native_rw_map_body: _,
+            hands_on_containers: _,
             capture_hidden_set: _,
             capture_probe_keys: _,
             declares_inner_routines_memo: _,
@@ -366,7 +367,7 @@ impl Encode for CompiledCode {
         lexsub_refs.encode(encoder)?;
         code_var_upvalue_reads.encode(encoder)?;
         lexical_subtree.encode(encoder)?;
-        closures_name_inner_routines.encode(encoder)?;
+        inner_routine_escape.encode(encoder)?;
         nested_routine_free_reads.encode(encoder)?;
         bounded_lazy_decl_plans.encode(encoder)?;
         lazy_body_env_sync_slots.encode(encoder)?;
@@ -563,7 +564,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             deferred_root_syms: Vec::new(),
             var_reflected_slots: Vec::new(),
             lexical_subtree: Decode::decode(decoder)?,
-            closures_name_inner_routines: Decode::decode(decoder)?,
+            inner_routine_escape: Decode::decode(decoder)?,
             nested_routine_free_reads: Decode::decode(decoder)?,
             bounded_lazy_decl_plans: Decode::decode(decoder)?,
             lazy_body_env_sync_slots: Decode::decode(decoder)?,
@@ -660,6 +661,7 @@ impl Decode<DecodeCtx> for CompiledCode {
             take_reach: Default::default(),
             callee_take_reach: Default::default(),
             native_rw_map_body: Default::default(),
+            hands_on_containers: Default::default(),
             capture_hidden_set: Default::default(),
             capture_probe_keys: Default::default(),
             declares_inner_routines_memo: Default::default(),

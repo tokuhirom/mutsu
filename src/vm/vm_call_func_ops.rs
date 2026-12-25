@@ -9,6 +9,23 @@ use crate::runtime::native_increment_dispatch::IncrementOp;
 use crate::symbol::Symbol;
 use crate::value::FunctionDefHostExt;
 
+/// What the site of a `CallOnCodeVar` says of its arguments (the op's fields
+/// of these names).
+#[derive(Clone, Copy)]
+pub(super) struct CodeVarSite {
+    pub(super) bare_args: bool,
+    pub(super) static_arg_types: StaticArgTypes,
+}
+
+impl Default for CodeVarSite {
+    fn default() -> Self {
+        Self {
+            bare_args: false,
+            static_arg_types: StaticArgTypes::NONE,
+        }
+    }
+}
+
 /// Where [`Interpreter::exec_call_on_code_var_op`] finds the code object a
 /// `&name(...)` call invokes.
 pub(super) enum CodeVarBinding {
@@ -254,14 +271,19 @@ impl Interpreter {
         }
         // An exported `&name` is visible throughout the importing unit;
         // a caller's `&name` is visible here only when this code captured it.
-        let is_export_override = self.module.export_amp_override_names.contains(&name_sym);
+        // A routine of a unit that declares `name` itself was written outside
+        // the block that imports it (a call in that block reads the block's
+        // import set), so an exported `&name` there is its caller's.
+        let is_export_override = self.module.export_amp_override_names.contains(&name_sym)
+            && !(code.is_routine && self.running_unit_declares_routine(name));
         let amp_sym = dispatch_key::amp_sym(name_sym);
         let candidate = code
             .local_slots_of(amp_sym)
             .first()
             .map(|&slot| self.locals[slot as usize].clone())
             .or_else(|| {
-                let captured = code.free_var_syms.contains(&amp_sym);
+                let captured = code.free_var_syms.contains(&amp_sym)
+                    && !self.lexsub_env_binding_is_callers(code, name_sym);
                 (is_export_override || captured)
                     .then(|| self.env().get_sym(amp_sym).cloned())
                     .flatten()
@@ -1072,7 +1094,7 @@ impl Interpreter {
                 name_idx,
                 arity,
                 arg_sources_idx,
-                false,
+                CodeVarSite::default(),
                 CodeVarBinding::ByName,
                 compiled_fns,
             ));
@@ -2095,7 +2117,7 @@ impl Interpreter {
         name_idx: u32,
         arity: u32,
         arg_sources_idx: Option<u32>,
-        bare_args: bool,
+        call: CodeVarSite,
         binding: CodeVarBinding,
         compiled_fns: &CompiledFns,
     ) -> Result<(), RuntimeError> {
@@ -2105,11 +2127,14 @@ impl Interpreter {
         // A block's `multi` called through the closure's binding while its
         // family is the live by-name one: the `CallFunc` path, with its
         // call-site caches, dispatches exactly that candidate set.
-        if let CodeVarBinding::Upvalue(index) = binding
-            && self.family_dispatcher_is_current(code, name_idx, index)
+        // So does a routine of the program scope that its name still reaches.
+        if matches!(binding, CodeVarBinding::Upvalue(index)
+            if self.family_dispatcher_is_current(code, name_idx, index))
+            || self.lexsub_binding_is_the_named_routine(code, name_idx, &binding)
         {
-            let static_arg_types =
-                StaticArgTypes::NONE.with_bare_args(self.dispatch.call_site_bare_args);
+            let static_arg_types = call
+                .static_arg_types
+                .with_bare_args(self.dispatch.call_site_bare_args);
             return self.exec_call_func_op(
                 code,
                 name_idx,
@@ -2165,6 +2190,12 @@ impl Interpreter {
         // `&cas(...)`, `&atomic-fetch(...)`: a setting routine's compiled `Sub`
         // (ADR-20164), unless the program declares the name itself.
         let binding = match binding {
+            CodeVarBinding::ByName
+                if let Some(sub) =
+                    self.enclosing_lexsub_binding(code, code.const_sym(name_idx)) =>
+            {
+                CodeVarBinding::Bound(sub)
+            }
             CodeVarBinding::ByName => {
                 match self
                     .setting_sub_code_var(crate::vm::vm_value_helpers::const_str(code, name_idx))?
@@ -2340,41 +2371,52 @@ impl Interpreter {
             // candidates returns. Asked once: both decisions below need it.
             let container_dispatcher = matches!(target.view(),
                 ValueView::Sub(data) if dispatcher_has_container_candidate(&data));
+            // A family's candidates bind what a Proxy argument FETCHes, as in
+            // a call by name; a single routine's own binder decides.
+            if args
+                .iter()
+                .any(|a| crate::vm::vm_call_helpers::bound_proxy(a).is_some())
+                && let ValueView::Sub(data) = target.view()
+                && let Some(candidates) = dispatcher_candidates(&data)
+            {
+                args = self.auto_fetch_proxy_args_for_candidates(&candidates, args)?;
+            }
             let sub_is_rw = if let ValueView::Sub(data) = target.view() {
                 data.fetches_returned_proxy() && !container_dispatcher
             } else {
                 false
             };
             let site = super::vm_closure_dispatch::TopicArgSite {
-                bare: bare_args,
+                bare: call.bare_args,
                 bare_slurpy,
                 source: Self::topic_alias_source(&args, arg_sources.as_deref()),
                 written_call: true,
             };
             self.dispatch
                 .set_pending_call_arg_sources_shared(arg_sources);
-            let rw_callable = matches!(
-                target.view(),
-                ValueView::Sub(data)
-                    if (self.in_lvalue_assignment && data.returns_container())
-                        || container_dispatcher
-            );
+            // The candidates of a dispatcher are routines, whose own returns
+            // keep the container; their `where` clauses read values.
+            let rw_callable = self.in_lvalue_assignment
+                && !container_dispatcher
+                && matches!(target.view(), ValueView::Sub(data) if data.returns_container());
             let saved_rw_context = self.rw_return_context;
             self.rw_return_context |= rw_callable;
-            let result = match self.activation_routine_of(&target) {
+            let names_routine = code.lexsub_refs.contains(&name_sym);
+            let result = match self.activation_routine_of(&target, names_routine) {
                 // A block-declared routine's code object (#13049): its
                 // compiled routine runs on the named-call path, linked to the
                 // activation it captured, as a `CallFunc` of it would.
                 Some((data, cf)) => {
                     // The routine runs under its declaring method's record.
                     let fixtures_mark = data.fixtures.clone().map(|f| self.push_scoped_fixtures(f));
+                    self.rearm_task_root_call_as_routine();
                     let result = self.call_compiled_function_named_in(
                         &cf,
                         args,
                         cf.compiled_fns.as_deref().unwrap_or(compiled_fns),
                         (self.current_package_sym(), name_sym),
-                        Some(&data.env),
-                        &CallSite::none(),
+                        data.env.is_activation_capture().then_some(&data.env),
+                        &CallSite::with_static(StaticCallSite::of(code, call.static_arg_types)),
                     );
                     if let Some(mark) = fixtures_mark {
                         self.end_scoped_fixtures(mark);
@@ -4105,6 +4147,19 @@ fn dispatcher_has_container_candidate(data: &crate::value::SubData) -> bool {
         Some(ValueView::Array(cands, _))
             if cands.iter().any(|c| matches!(c.view(), ValueView::Sub(d) if d.candidate_returns_container()))
     )
+}
+
+/// The candidates `data` dispatches to when it is a multi dispatcher value.
+// Cost: O(c), c = captured candidates.
+fn dispatcher_candidates(data: &crate::value::SubData) -> Option<Vec<Value>> {
+    match data
+        .env
+        .get_sym(crate::symbol::wk::multi_dispatch_candidates())?
+        .view()
+    {
+        ValueView::Array(candidates, _) => Some(candidates.iter().cloned().collect()),
+        _ => None,
+    }
 }
 
 /// Whether a signature is exactly one bare capture parameter (`(|)`, no

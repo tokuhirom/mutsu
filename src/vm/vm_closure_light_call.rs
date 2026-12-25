@@ -480,7 +480,8 @@ impl Interpreter {
             // pointy block does.
             LightBind::Def(params) => {
                 params.iter().zip(args).all(|(p, a)| {
-                    p.nominal().is_none_or(|n| n.admits(a))
+                    p.nominal()
+                        .is_none_or(|n| self.light_nominal_admits(n.name(), n.admits(a)))
                         && (light_def_arg_is_plain_value(a)
                             || (!p.implicit_any() && light_def_arg_is_object(a)))
                 }) && !(sources_any
