@@ -252,6 +252,51 @@ pub(super) fn stmt_names(stmt: &Stmt, sym: &str) -> bool {
     find.found
 }
 
+/// The routines of a body that code other than its closures names: a type's
+/// methods and a regex's code blocks are compiled apart and look a routine up
+/// by name whenever they run, so a `&name` binding does not serve them.
+pub(super) struct NamedApart<'a> {
+    pub(super) names: &'a [Symbol],
+    pub(super) found: HashSet<Symbol>,
+}
+
+impl NamedApart<'_> {
+    fn note(&mut self, mentions: impl Fn(&str) -> bool) {
+        let all = REJECT_ALL_NAMES.iter().any(|word| mentions(word));
+        let named = self
+            .names
+            .iter()
+            .filter(|name| all || mentions(name.as_str()));
+        self.found.extend(named.copied());
+    }
+}
+
+impl<'ast> Visit<'ast> for NamedApart<'_> {
+    // Cost: O(n * r) in a type declaration, n = its size, r = the routines.
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        if matches!(
+            stmt,
+            Stmt::ClassDecl { .. }
+                | Stmt::RoleDecl { .. }
+                | Stmt::SubsetDecl { .. }
+                | Stmt::AugmentClass { .. }
+                | Stmt::Package { .. }
+                | Stmt::TokenDecl { .. }
+                | Stmt::RuleDecl { .. }
+        ) {
+            self.note(|word| stmt_names(stmt, word));
+            return;
+        }
+        walk_stmt(self, stmt);
+    }
+
+    fn visit_name(&mut self, s: &str, kind: NameKind) {
+        if kind == NameKind::Source {
+            self.note(|word| contains_word(s, word));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -302,50 +347,5 @@ mod tests {
         assert!(!names(r#"say "g""#));
         assert!(names("g()"));
         assert!(names("say &Foo::g"));
-    }
-}
-
-/// The routines of a body that code other than its closures names: a type's
-/// methods and a regex's code blocks are compiled apart and look a routine up
-/// by name whenever they run, so a `&name` binding does not serve them.
-pub(super) struct NamedApart<'a> {
-    pub(super) names: &'a [Symbol],
-    pub(super) found: HashSet<Symbol>,
-}
-
-impl NamedApart<'_> {
-    fn note(&mut self, mentions: impl Fn(&str) -> bool) {
-        let all = REJECT_ALL_NAMES.iter().any(|word| mentions(word));
-        let named = self
-            .names
-            .iter()
-            .filter(|name| all || mentions(name.as_str()));
-        self.found.extend(named.copied());
-    }
-}
-
-impl<'ast> Visit<'ast> for NamedApart<'_> {
-    // Cost: O(n * r) in a type declaration, n = its size, r = the routines.
-    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
-        if matches!(
-            stmt,
-            Stmt::ClassDecl { .. }
-                | Stmt::RoleDecl { .. }
-                | Stmt::SubsetDecl { .. }
-                | Stmt::AugmentClass { .. }
-                | Stmt::Package { .. }
-                | Stmt::TokenDecl { .. }
-                | Stmt::RuleDecl { .. }
-        ) {
-            self.note(|word| stmt_names(stmt, word));
-            return;
-        }
-        walk_stmt(self, stmt);
-    }
-
-    fn visit_name(&mut self, s: &str, kind: NameKind) {
-        if kind == NameKind::Source {
-            self.note(|word| contains_word(s, word));
-        }
     }
 }
