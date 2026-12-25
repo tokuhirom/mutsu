@@ -16,6 +16,10 @@ pub enum ScalarParamBind {
     /// A plain `$` parameter: the value is put in a (read-only) Scalar, so an
     /// Array/List/Hash argument is ONE item in list context.
     Itemize,
+    /// [`Self::Itemize`] for a parameter the body applies `does` to
+    /// (ADR-14144): the argument's own container stays, because the composed
+    /// value goes back into it.
+    ItemizeInPlace,
     /// Bound as passed: `@`/`%`/`&`, sigilless, `is raw` / `is rw`, invocants.
     Keep,
     /// A `$` parameter whose nominal type cannot be Iterable-related
@@ -53,6 +57,9 @@ pub fn scalar_param_bind(pd: &ParamDef) -> ScalarParamBind {
     }
     if has_trait("copy") {
         return ScalarParamBind::Itemize;
+    }
+    if pd.is_does_target() {
+        return ScalarParamBind::ItemizeInPlace;
     }
     match pd
         .type_constraint

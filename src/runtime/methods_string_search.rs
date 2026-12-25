@@ -75,7 +75,7 @@ impl Interpreter {
             let found = self
                 .regex_find_first_from_with_all_captures_in_value(&needle, &target, min_pos)
                 .is_some();
-            return Ok(Value::truth(found));
+            return crate::runtime::runtime_init::surface_regex_error(Ok(Value::truth(found)));
         }
         Ok(crate::builtins::str_prim::contains(
             &text,

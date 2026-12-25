@@ -45,7 +45,15 @@ impl Compiler {
             self.shadow_constant_with_enum_or_subset(&name.resolve());
             self.record_block_lexical_type_decl(*name);
         }
-        self.emit_register_subset(stmt.clone(), keep, false);
+        // The last statement of a chunk comes here with `keep`, past the
+        // statement compiler, which does this for the other declarations.
+        if keep {
+            let kept = self.push_scalar_beside_type(stmt);
+            self.emit_register_subset(stmt.clone(), true, false);
+            self.pop_scalar_beside_type(kept, true);
+        } else {
+            self.emit_register_subset(stmt.clone(), false, false);
+        }
     }
 
     /// Emit the registration of `stmt` (a `Stmt::SubsetDecl`).

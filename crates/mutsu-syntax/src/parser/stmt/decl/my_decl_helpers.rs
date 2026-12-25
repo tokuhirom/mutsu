@@ -321,6 +321,20 @@ pub(super) fn try_dot_twigil_attr<'a>(
             is_type = Some(full);
             after_name = ws(after_type)?.0;
         }
+        // `my $.x is default(3)`: also the initial value of a `$` attribute.
+        let mut is_default = None;
+        if let Some(after_is) = keyword("is", after_name)
+            && let Ok((after_is, _)) = ws1(after_is)
+            && let Some(after_default) = keyword("default", after_is)
+            && let Some(argument) = after_default.strip_prefix('(')
+        {
+            let (argument, _) = ws(argument)?;
+            let (argument, value) = expression(argument)?;
+            let (argument, _) = ws(argument)?;
+            let (argument, _) = crate::parser::parse_result::parse_char(argument, ')')?;
+            is_default = Some(value);
+            after_name = ws(argument)?.0;
+        }
         // A class-level attribute may be BOUND as well as assigned:
         // `our @.operations := @operations` (Math::Symbolic, #7954) makes the
         // accessor hand back the very container on the right, so a later push
@@ -401,11 +415,16 @@ pub(super) fn try_dot_twigil_attr<'a>(
             is_embedded: false,
             is_our,
             is_my: !is_our && !is_state,
-            is_default: None,
             trait_order: is_type
                 .iter()
                 .map(|_| crate::ast::attr_trait::AttrTrait::Type)
+                .chain(
+                    is_default
+                        .iter()
+                        .map(|_| crate::ast::attr_trait::AttrTrait::Default),
+                )
                 .collect(),
+            is_default,
             is_type,
             deprecated_message: None,
             is_built: None,

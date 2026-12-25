@@ -5,7 +5,7 @@ use FileScopeLexClassMethod;
 # A method of a block-declared `my class R` tells the class `R` from a scalar
 # `$R` of the declaring scope: `$R` and `R` are different symbols (#18327).
 
-plan 10;
+plan 12;
 
 sub f { my $R = 5; my class R { method r { $R } }; R.new.r }
 is f(), 5, 'a method reads its routine\'s same-named scalar';
@@ -40,3 +40,5 @@ is U.new.u, '5U', '... on every call';
 my $R = 1;
 is make-r().r, '9FileScopeLexClassMethod::RFileScopeLexClassMethod::R',
     'a module class method called from another unit reads its own class and scalar';
+is FileScopeLexClassMethod::type-r().^name, 'FileScopeLexClassMethod::R', 'a sub of the module reads the class';
+is FileScopeLexClassMethod::scalar-r(), 9, 'and the scalar';

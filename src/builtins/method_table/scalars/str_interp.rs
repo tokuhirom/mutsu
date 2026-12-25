@@ -214,7 +214,9 @@ fn trans(
             })
             .cloned(),
     );
-    Some(interp.dispatch_trans(target.clone(), &all))
+    Some(crate::runtime::runtime_init::surface_regex_error(
+        interp.dispatch_trans(target.clone(), &all),
+    ))
 }
 
 /// `.indices`.
