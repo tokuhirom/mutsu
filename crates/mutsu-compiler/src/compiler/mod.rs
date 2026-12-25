@@ -4673,6 +4673,10 @@ impl Compiler {
                 } else {
                     self.local_map.insert(name, outer_slot);
                 }
+            } else if matches!(name.as_str(), "@_" | "%_") {
+                // No undeclared-variable check speaks for these two: a block
+                // that reads one after the scope takes it as its own slurpy.
+                self.local_map.remove(&name);
             }
         }
     }
