@@ -132,6 +132,7 @@ impl Interpreter {
         call_args.extend(args);
         let site = super::vm_closure_dispatch::TopicArgSite {
             written_call: true,
+            value_decides: true,
             bare_slurpy,
             ..Default::default()
         };
@@ -1363,17 +1364,8 @@ impl Interpreter {
             return Ok(());
         }
         // Convert HyperSeq/RaceSeq to List for remaining method dispatch
-        let target = match target.view() {
-            ValueView::HyperSeq(items) | ValueView::RaceSeq(items)
-                if !crate::builtins::method_table::hyper_seq_answers_as_itself(method) =>
-            {
-                Value::array_with_kind(
-                    crate::value::Value::array_arc(items.to_vec()),
-                    crate::value::ArrayKind::List,
-                )
-            }
-            _ => target,
-        };
+        self.run_hyper_stage_for(&target, method)?;
+        let target = crate::builtins::method_table::hyper_seq_invocant(target, method);
 
         // For .* and .+ modifiers, skip the single-dispatch call and go
         // directly to the all-methods-in-MRO path to avoid double execution.

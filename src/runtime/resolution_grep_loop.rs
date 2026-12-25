@@ -39,7 +39,7 @@ impl<'a> LoopFeed<'a> {
     }
 
     // Cost: O(1) plus `fetch`'s cost.
-    fn fetch(&self, i: usize) -> Option<Value> {
+    pub(crate) fn fetch(&self, i: usize) -> Option<Value> {
         (self.fetch)(i)
     }
 
@@ -375,6 +375,21 @@ impl Interpreter {
                 return Ok((list_items, matched));
             }
 
+            let mut start = 0usize;
+            if arity == 1 {
+                let mut run = crate::vm::LightGrepRun {
+                    items: &mut list_items,
+                    feed: feed.as_ref(),
+                    result: &mut *result,
+                    matched: &mut matched,
+                    consumed: &mut *consumed,
+                };
+                match self.light_grep_front(&data, slot, &mut run)? {
+                    Some(at) => start = at,
+                    None => return Ok((list_items, Some(matched))),
+                }
+            }
+
             // Compile once, reuse VM for every iteration (and reuse a cached
             // compile across repeated calls to this same closure literal —
             // see `compile_loop_block_cached`). `return` inside this block
@@ -455,7 +470,7 @@ impl Interpreter {
                     .is_none()
                     .then(|| vm.light_item_block(&data, code, arity))
                     .flatten();
-                let mut i = 0usize;
+                let mut i = start;
                 let mut stop = false;
                 loop {
                     if let Some(feed) = &feed {
@@ -543,7 +558,9 @@ impl Interpreter {
                                 if let Some(&p) = plan.param_syms.get(assumed_count)
                                     && !topic_env_free
                                 {
-                                    vm.env_mut().insert_sym_noting(p, first.clone());
+                                    let bound =
+                                        vm.loop_param_value(&data, assumed_count, first.clone());
+                                    vm.env_mut().insert_sym_noting(p, bound);
                                 }
                                 if topic_unobservable {
                                     // Nothing can write the topic back: the
@@ -583,17 +600,11 @@ impl Interpreter {
                                     plan.param_syms.iter().skip(assumed_count).enumerate()
                                 {
                                     if idx < chunk.len() {
-                                        let copies = data
-                                            .param_defs
-                                            .get(assumed_count + idx)
-                                            .is_some_and(|pd| {
-                                                pd.traits.iter().any(|t| t == "copy")
-                                            });
-                                        let val = if copies {
-                                            chunk[idx].deref_container()
-                                        } else {
-                                            chunk[idx].clone()
-                                        };
+                                        let val = vm.loop_param_value(
+                                            &data,
+                                            assumed_count + idx,
+                                            chunk[idx].clone(),
+                                        );
                                         vm.env_mut().insert_sym_noting(p, val);
                                     }
                                 }

@@ -1,5 +1,8 @@
 use super::vm_call_method_ops::MethodName;
 use super::*;
+use crate::runtime::quanthash_map::{
+    quanthash_hyper_kind, rebuild_quanthash_hyper, split_quanthash_items,
+};
 use crate::symbol::Symbol;
 use crate::value::ValueMap;
 
@@ -40,137 +43,6 @@ fn hyper_source_items(target: &Value) -> Vec<Value> {
     match target.view() {
         ValueView::Array(items, kind) if kind.is_itemized() => items.to_vec(),
         _ => crate::runtime::value_to_list(target),
-    }
-}
-
-/// Which QuantHash a hyper is walking, and how its result is rebuilt.
-///
-/// A hyper over a Bag/Mix/Set works exactly like a hyper over a Hash: the
-/// method is applied to each *weight*, and the result is a QuantHash of the
-/// same type built from the **original elements** paired with the mapped
-/// weights. `<a a b>.Bag>>.uc` is still `a => 2, b => 1` — `.uc` never sees the
-/// elements, only the counts (`2.uc` is `"2"`, which coerces back to `2`).
-///
-/// The per-type coercion mirrors Rakudo's `deepmap` candidates
-/// (`Baggy`/`Mixy`/`MixHash`/`Set`/`SetHash`): a Bag count truncates to `Int`
-/// and the element is dropped at `<= 0`; an immutable `Mix` truncates to `Int`
-/// too (keeping negatives, dropping `0`) while a `MixHash` keeps the full
-/// `Real` weight; a Set feeds the mapper `1` and keeps the element when the
-/// result is truthy.
-#[derive(Clone, Copy)]
-enum QuantHashHyper {
-    Bag { mutable: bool },
-    Mix { mutable: bool },
-    Set { mutable: bool },
-}
-
-fn quanthash_hyper_kind(target: &Value) -> Option<QuantHashHyper> {
-    match target.view() {
-        ValueView::Bag(_, mutable) => Some(QuantHashHyper::Bag { mutable }),
-        ValueView::Mix(_, mutable) => Some(QuantHashHyper::Mix { mutable }),
-        ValueView::Set(_, mutable) => Some(QuantHashHyper::Set { mutable }),
-        _ => None,
-    }
-}
-
-/// Split a QuantHash's `elem => weight` pair list (as produced by
-/// [`hyper_source_items`]) into the parallel element and weight lists. The
-/// weights become the hyper's items, so the method is applied to them; the
-/// elements are kept aside to rebuild the result.
-fn split_quanthash_items(kind: QuantHashHyper, items: &[Value]) -> (Vec<Value>, Vec<Value>) {
-    let mut elems = Vec::with_capacity(items.len());
-    let mut weights = Vec::with_capacity(items.len());
-    for item in items {
-        let (elem, weight) = match item.view() {
-            ValueView::Pair(k, v) => (Value::str(k.to_string()), v.clone()),
-            ValueView::ValuePair(k, v) => ((*k).clone(), (*v).clone()),
-            // A bare element (no weight recorded): a Set entry, whose weight is 1.
-            _ => (item.clone(), Value::int(1)),
-        };
-        elems.push(elem);
-        // Rakudo's Set/SetHash `deepmap` calls the mapper with the Int `1`, not
-        // with the `True` that `.values` reports.
-        weights.push(match kind {
-            QuantHashHyper::Set { .. } => Value::int(1),
-            _ => weight,
-        });
-    }
-    (elems, weights)
-}
-
-/// `.Int` on a mapped weight, the way Rakudo's Baggy/Mixy `deepmap` coerces it:
-/// truncating towards zero. This is deliberately not plain
-/// [`crate::runtime::utils::to_int`], which parses a string as an integer and so
-/// reads the `"1.5"` that `(a => 1.5).Mix>>.Str` produces as `0` — dropping the
-/// element instead of weighting it `1`.
-fn hyper_weight_as_int(v: &Value) -> i64 {
-    match crate::runtime::utils::to_float_value(v) {
-        Some(f) => f.trunc() as i64,
-        // Not a number at all (a list, an instance, ...): fall back to the
-        // general coercion, which counts elements the way `.Int` on a Cool does.
-        None => crate::runtime::utils::to_int(v),
-    }
-}
-
-/// Rebuild the QuantHash result of a hyper from the original elements and the
-/// per-weight method results. See [`QuantHashHyper`] for the coercion rules.
-fn rebuild_quanthash_hyper(kind: QuantHashHyper, elems: &[Value], results: &[Value]) -> Value {
-    let mut originals = ValueMap::default();
-    match kind {
-        QuantHashHyper::Bag { mutable } => {
-            let mut counts = std::collections::HashMap::new();
-            for (elem, result) in elems.iter().zip(results) {
-                let count = hyper_weight_as_int(result);
-                if count <= 0 {
-                    continue;
-                }
-                let (key, elem) = crate::runtime::utils::quanthash_elem_entry(elem);
-                crate::runtime::utils::record_quanthash_original(&mut originals, &key, &elem);
-                *counts.entry(key).or_insert(0) += count;
-            }
-            if mutable {
-                Value::bag_hash_typed(counts, originals)
-            } else {
-                Value::bag_typed(counts, originals)
-            }
-        }
-        QuantHashHyper::Mix { mutable } => {
-            let mut weights = std::collections::HashMap::new();
-            for (elem, result) in elems.iter().zip(results) {
-                // An immutable Mix truncates the mapped weight to Int; a
-                // MixHash keeps it Real. Either way a zero weight drops the
-                // element (a negative one does not).
-                let weight = if mutable {
-                    crate::runtime::utils::to_float_value(result).unwrap_or(0.0)
-                } else {
-                    hyper_weight_as_int(result) as f64
-                };
-                if weight == 0.0 {
-                    continue;
-                }
-                let (key, elem) = crate::runtime::utils::quanthash_elem_entry(elem);
-                crate::runtime::utils::record_quanthash_original(&mut originals, &key, &elem);
-                *weights.entry(key).or_insert(0.0) += weight;
-            }
-            if mutable {
-                Value::mix_hash_with_original_keys(weights, originals)
-            } else {
-                Value::mix_with_original_keys(weights, originals)
-            }
-        }
-        QuantHashHyper::Set { mutable } => {
-            let mut set = std::collections::HashSet::new();
-            for (elem, result) in elems.iter().zip(results) {
-                if result.truthy() {
-                    crate::runtime::utils::quanthash_insert_set(&mut set, &mut originals, elem);
-                }
-            }
-            if mutable {
-                Value::set_hash_typed(set, originals)
-            } else {
-                Value::set_typed(set, originals)
-            }
-        }
     }
 }
 
@@ -490,6 +362,7 @@ impl Interpreter {
             RuntimeError::new("Interpreter stack underflow in HyperMethodCall target")
         })?;
         let (target, target_was_itemized) = hyper_target(target);
+        self.reify_hyper_stage(&target)?;
         if arity == 0 && !quoted && method_raw == "__mutsu_hyper_zen" {
             let items = hyper_source_items(&target);
             let result = items.into_iter().map(Value::deitemize_element).collect();
@@ -1631,8 +1504,9 @@ impl Interpreter {
             let body = std::sync::Arc::clone(&body);
             let (items, _) = self.take_seq_body(&body)?;
             body.store_taken_elements(items);
+            return Ok(());
         }
-        Ok(())
+        self.reify_hyper_stage(target)
     }
 
     /// `OpCode::HyperMethodCallDynamic` (`@a>>."$name"()`, `@a>>.&f`). Owns

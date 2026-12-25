@@ -25,10 +25,6 @@ pub(crate) struct DeclaratorDocs {
     /// the entries `collect_pod_blocks` put there (empty when unknown); the
     /// declarator blocks are merged among them in source order.
     pub(crate) pod_block_starts: Vec<usize>,
-    /// The text of the unit's `=data` blocks in source order, with the `:key`
-    /// of each. `$=data` is made of them as the unit starts
-    /// (`run_prelude_rakudoc_data`).
-    pub(crate) data_blocks: Vec<(Option<Value>, String)>,
     /// The named-declaration docs of every module loaded so far, by the
     /// module's compilation unit, in load order. A module's own
     /// [`Self::doc_comments`] are replaced by the importer's when the load

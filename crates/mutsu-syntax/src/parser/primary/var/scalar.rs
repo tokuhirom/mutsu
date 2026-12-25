@@ -201,9 +201,6 @@ pub fn parse_var_name_from_str(input: &str) -> (&str, String) {
 
 /// Parse a $variable reference.
 pub fn scalar_var(input: &str) -> PResult<'_, Expr> {
-    if let Some(error) = super::sigil_vars::rakudoc_var_refused(input) {
-        return Err(error);
-    }
     let (input, _) = parse_char(input, '$')?;
     // Detect Perl 5 special variables and throw X::Syntax::Perl5Var errors.
     if let Some(err) = detect_perl5_scalar_var(input) {
@@ -338,6 +335,9 @@ pub fn scalar_var(input: &str) -> PResult<'_, Expr> {
             .next()
             .is_some_and(is_raku_identifier_start)
     {
+        if let Some(err) = super::sigil_vars::doc_var_error('$', input) {
+            return Err(err);
+        }
         let (rest, name) = parse_ident_with_hyphens(after_eq)?;
         let full_name = format!("={}", name);
         return Ok((rest, Expr::Var(full_name)));

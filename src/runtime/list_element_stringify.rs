@@ -218,9 +218,10 @@ impl crate::Interpreter {
     /// on the element, which iterates it; here the resolver reifies it first.
     // Cost: O(1), a tag probe and a source-state read.
     fn is_unrun_nested_seq(item: &Value) -> bool {
-        item.is_seq_value()
+        item.holds_seq_body()
             && matches!(item.view(), ValueView::Seq(body)
-                if body.is_map_grep_source() || body.is_gather_source())
+                | ValueView::HyperSeq(body)
+                | ValueView::RaceSeq(body) if body.is_map_grep_source() || body.is_gather_source())
     }
 
     /// Replace every `Instance` element with the string its class's `Str`

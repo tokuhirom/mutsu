@@ -229,7 +229,6 @@ pub(super) fn inject_unit_preludes(code: &CodeText<'_>, stmts: &mut Vec<Stmt>) {
     crate::runtime::run_prelude_iterator::inject_iterator_role_prelude(code, stmts);
     crate::runtime::run_prelude_array_typed::inject_array_typed_role_prelude(code, stmts);
     crate::runtime::run_prelude_hash_ordered::inject_hash_ordered_prelude(code, stmts);
-    crate::runtime::run_prelude_rakudoc_data::inject_rakudoc_data_prelude(code, stmts);
     inject_x_wrapper_prelude(code, stmts);
     crate::runtime::run_prelude_tappable::inject_tappable_prelude(code, stmts);
     crate::runtime::run_prelude_scheduler::inject_scheduler_prelude(code, stmts);
@@ -240,6 +239,7 @@ pub(super) fn inject_unit_preludes(code: &CodeText<'_>, stmts: &mut Vec<Stmt>) {
     crate::runtime::run_prelude_deparse::inject_deparse_prelude(code, stmts);
     crate::runtime::run_prelude_doc_markup::inject_doc_markup_prelude(code, stmts);
     crate::runtime::run_prelude_operator_properties::inject_operator_properties_prelude(code, stmts);
+    crate::runtime::run_prelude_pod_data::inject_hashray_prelude(code, stmts);
     crate::runtime::run_prelude_reducers::inject_reducers_prelude(code, stmts);
     crate::runtime::nqp_descriptor::inject_container_descriptor_prelude(code, stmts);
 }

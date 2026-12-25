@@ -64,7 +64,7 @@ impl Interpreter {
             return None;
         }
         let name = arg_sources?.first()?.as_ref()?;
-        if name.contains('=') {
+        if name.contains('=') || Self::is_named_value(arg.unwrap_varref(), name) {
             return None;
         }
         // A dynamic scalar (`*V`) is a plain scalar of the frame that declared
@@ -79,6 +79,44 @@ impl Interpreter {
             .then(|| name.clone())
     }
 
+
+    /// Whether what the call passes shows if the sole argument is a container
+    /// (`TopicArgSite::value_decides`): anything but a `$` variable or an
+    /// attribute, which reach the call as their value.
+    // Cost: O(1).
+    pub(crate) fn topic_value_decides(
+        args: &[Value],
+        arg_sources: Option<&Vec<Option<String>>>,
+        denotes_container: impl FnOnce(&str) -> bool,
+    ) -> bool {
+        let Some(name) = arg_sources
+            .and_then(|sources| sources.first())
+            .and_then(Option::as_deref)
+        else {
+            return true;
+        };
+        if crate::runtime::term_names::term_spelling(name).is_some() {
+            return !denotes_container(name);
+        }
+        name.starts_with(['@', '%', '&'])
+            || args
+                .first()
+                .is_some_and(|arg| Self::is_named_value(arg.unwrap_varref(), name))
+    }
+
+    /// Whether `value` is what the bareword `name` names: a type object or an
+    /// enum value of that name, which the call site cannot tell from a
+    /// variable's.
+    // Cost: O(l), l = the length of the name.
+    fn is_named_value(value: &Value, name: &str) -> bool {
+        match value.view() {
+            ValueView::Package(package) => {
+                crate::qualified::unqualified_part(package).as_str() == name
+            }
+            ValueView::Enum { key, .. } => key.as_str() == name,
+            _ => value.is_iteration_end() && name == "IterationEnd",
+        }
+    }
 
     /// Whether a string pair of this name is the callsite-line marker
     /// ([`Self::is_callsite_line_marker`]).

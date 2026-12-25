@@ -216,9 +216,7 @@ impl Interpreter {
             {
                 return self.temporal_add_sub(normalized_op, left.clone(), right.clone());
             }
-            if let Some(failure) = crate::runtime::utils::str_numeric_operand_failure(left)
-                .or_else(|| crate::runtime::utils::str_numeric_operand_failure(right))
-            {
+            if let Some(failure) = crate::runtime::utils::operand_pair_failure(left, right) {
                 return Ok(failure);
             }
             let (l, r) = self.coerce_numeric_bridge_pair(left.clone(), right.clone())?;
@@ -291,10 +289,15 @@ impl Interpreter {
         // (The integer operators `+|`/`gcd`/... carry the same check in their
         // `builtins::arith` primitive, which the table below calls.)
         if matches!(normalized_op, "+" | "-" | "*" | "/" | "%" | "**")
-            && let Some(failure) = crate::runtime::utils::str_numeric_operand_failure(left)
-                .or_else(|| crate::runtime::utils::str_numeric_operand_failure(right))
+            && let Some(failure) = crate::runtime::utils::operand_pair_failure(left, right)
         {
             return Ok(failure);
+        }
+        // A `Seq` operand is its element count, which a `.map` that has not
+        // run yet does not know (`[+] 1, @a.map(...)`).
+        if Interpreter::reduction_op_is_numeric(normalized_op) {
+            self.reify_map_grep_seq(left)?;
+            self.reify_map_grep_seq(right)?;
         }
         // A reduction or meta-op reaches the pure arithmetic table without
         // passing through the plain infix opcode's strict operand bridge.
@@ -368,6 +371,8 @@ impl Interpreter {
         let value = value.into_deref();
         // A plain gather numifies to its element count (ADR-11678).
         self.reify_gather_seq(&value)?;
+        // A `.map`/`.grep` that has not run yet numifies to its element count too.
+        self.reify_map_grep_seq(&value)?;
         // Slice F (compiled-method redispatch coherence): a user `Numeric`/`Bridge`
         // method run by this internal coercion can mutate a captured-outer caller
         // lexical (`my $c; method Numeric { $c++; ... }`). `call_compiled_method`
@@ -532,9 +537,7 @@ impl Interpreter {
         self.require_infix_operands(op, &left, &right)?;
         crate::vm::vm_comparison_ops::check_type_object_in_numeric_context(&left)?;
         crate::vm::vm_comparison_ops::check_type_object_in_numeric_context(&right)?;
-        if let Some(failure) = crate::runtime::utils::str_numeric_operand_failure(&left)
-            .or_else(|| crate::runtime::utils::str_numeric_operand_failure(&right))
-        {
+        if let Some(failure) = crate::runtime::utils::operand_pair_failure(&left, &right) {
             return Ok(Err(failure));
         }
         // Any other type object (`Any`, `Str`, `Complex`, ...) warns and
@@ -1311,6 +1314,10 @@ impl Interpreter {
             ..
         } = target.view()
         {
+            // A wrapped core routine runs its chain, as a call by name does.
+            if !is_regex && let Some(wrapped) = self.wrapped_core_routine(package, name) {
+                return self.call_sub_value(wrapped, args);
+            }
             // A plain builtin operator on two operands (#15847).
             if !is_regex
                 && let Some(result) = self.try_plain_infix_routine_value(package, name, &args)

@@ -112,7 +112,6 @@ impl<'a> CodeText<'a> {
                     // (`use Hash::Ordered`) key on it.
                     NameKind::Module => write!(self.0, "use {name} need {name} "),
                     NameKind::Decl => write!(self.0, "role {name} class {name} "),
-                    NameKind::Var if name.starts_with('=') => write!(self.0, "${name} "),
                     NameKind::Call
                     | NameKind::UserRoutineCall
                     | NameKind::CodeVar

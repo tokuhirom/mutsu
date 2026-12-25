@@ -1662,7 +1662,7 @@ impl Interpreter {
                 && args.is_empty()
                 && self.types.has_class_level_attr(&cn, method)
                 && !self.types.has_public_accessor(&cn, method)
-                && let Some(val) = self.types.get_class_level_attr(&cn, method)
+                && let Some(val) = self.types.class_level_attr_container(&cn, method)
             {
                 return Ok(val);
             }
@@ -2150,6 +2150,9 @@ impl Interpreter {
                 }
                 if let Some(answer) = self.any_element_method(&target, method, &args) {
                     return Ok(answer);
+                }
+                if let Some(answer) = self.one_item_list_method(&target, method, &args) {
+                    return answer;
                 }
                 if let Some(err) = self.array_mutator_refusal(&target, method, &args) {
                     return Err(err);

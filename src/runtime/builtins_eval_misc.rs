@@ -507,7 +507,6 @@ impl Interpreter {
             let Some(pod) = crate::rakuast::origin_pod_source(node)
                 .or_else(|| crate::rakuast::pod_source(node))
             else {
-                self.declarator_docs.data_blocks.clear();
                 let result = self.eval_lowered_unit_with_docs(stmts, docs, finish.map(|i| i.to_value()));
                 if result.is_ok() {
                     self.record_evaluated_package_types(node);

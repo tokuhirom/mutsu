@@ -76,7 +76,13 @@ impl Interpreter {
         let own = data.compiled_code.as_ref();
         let twins = own
             .into_iter()
-            .flat_map(|own| [&own.topic_param_code, &own.topic_call_code])
+            .flat_map(|own| {
+                [
+                    &own.topic_param_code,
+                    &own.topic_call_code,
+                    &own.topic_element_code,
+                ]
+            })
             .filter_map(|twin| twin.get()?.as_ref());
         let Some(cc) = own
             .into_iter()

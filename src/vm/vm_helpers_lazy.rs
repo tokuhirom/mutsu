@@ -73,6 +73,11 @@ impl Interpreter {
             // Cost: the callback runs over the source elements from `pos` on
             // (see `pull_map_grep_rest`).
             SeqSource::MapGrep { .. } => self.pull_map_grep_rest_into(source, out),
+            // Cost: one callback call per element of the hyper sequence.
+            SeqSource::HyperMapGrep(stage) => {
+                out.produced = self.run_hyper_stage(stage)?;
+                Ok(())
+            }
             // Cost: runs the gather body to completion (ADR-11678).
             SeqSource::Gather(list) => {
                 if let ValueView::LazyList(ll) = list.view() {
@@ -346,6 +351,9 @@ impl Interpreter {
         }
         // A deferred `.map`/`.grep` runs its callback over only as much of
         // its source as the subscript reaches (`$s[5]` runs it six times).
+        if body.is_hyper_stage() {
+            return self.pull_seq_body(body);
+        }
         if body.is_map_grep_source() {
             let have = body.len();
             if have < needed {
@@ -622,14 +630,48 @@ impl Interpreter {
         // Tag-probed before `view()`: this guard sits on hot operand/argument
         // paths, and `view()` on a lazy `Match` materializes every capture
         // (ADR-0016 P5).
-        if !value.is_seq_value() {
+        if !value.holds_seq_body() {
             return Ok(());
         }
-        if let ValueView::Seq(body) = value.view()
+        if let Some(body) = value.seq_body_of()
             && body.is_map_grep_source()
         {
-            let body = Arc::clone(&body);
             self.pull_seq_body(&body)?;
+        }
+        Ok(())
+    }
+
+    /// [`Self::reify_map_grep_seq`] for a hyper or race sequence only: a `Seq`
+    /// is left to the reader, which decides whether it consumes it.
+    // Cost: as `reify_map_grep_seq`; O(1) for every other value.
+    pub(crate) fn reify_hyper_stage(&mut self, value: &Value) -> Result<(), RuntimeError> {
+        if value
+            .seq_body_of()
+            .is_some_and(|body| body.is_hyper_stage())
+        {
+            self.reify_map_grep_seq(value)?;
+        }
+        Ok(())
+    }
+
+    /// Run the pending stage of a hyper or race sequence, also of one held in a
+    /// `$`, before a call of `method` that reads its elements.
+    // Cost: as `reify_hyper_stage`.
+    pub(crate) fn run_hyper_stage_for(
+        &mut self,
+        target: &Value,
+        method: &str,
+    ) -> Result<(), RuntimeError> {
+        use crate::builtins::method_table::{hyper_seq_answers_as_itself, hyper_seq_declares};
+        if let ValueView::Scalar(held) = target.view() {
+            if held.holds_seq_body()
+                && !hyper_seq_answers_as_itself(method)
+                && !hyper_seq_declares(method)
+            {
+                self.reify_hyper_stage(held)?;
+            }
+        } else if target.holds_seq_body() && !hyper_seq_answers_as_itself(method) {
+            self.reify_hyper_stage(target)?;
         }
         Ok(())
     }
@@ -643,13 +685,12 @@ impl Interpreter {
         value: &Value,
         gather: bool,
     ) -> Result<(), RuntimeError> {
-        if !value.is_seq_value() {
+        if !value.holds_seq_body() {
             return Ok(());
         }
-        if let ValueView::Seq(body) = value.view()
+        if let Some(body) = value.seq_body_of()
             && (body.is_map_grep_source() || (gather && body.is_gather_source()))
         {
-            let body = Arc::clone(&body);
             body.pull(|source, out| self.pull_seq_source_listing(source, out))?;
         }
         Ok(())
@@ -670,7 +711,7 @@ impl Interpreter {
         value: &Value,
         needed: usize,
     ) -> Result<(), RuntimeError> {
-        if !value.is_seq_value() {
+        if !value.holds_seq_body() {
             return Ok(());
         }
         self.reify_map_grep_prefix_seq(value, needed)
@@ -682,6 +723,11 @@ impl Interpreter {
         value: &Value,
         needed: usize,
     ) -> Result<(), RuntimeError> {
+        if let Some(body) = value.seq_body_of()
+            && body.is_hyper_stage()
+        {
+            return self.pull_seq_body(&body);
+        }
         if let ValueView::Seq(body) = value.view()
             && body.is_gather_source()
         {
@@ -723,13 +769,9 @@ impl Interpreter {
     /// exception escapes). A no-op for every value that is not a not-yet-run
     /// `.map`/`.grep` Seq (docs/adr/0058).
     pub(crate) fn sink_map_grep_seq(&mut self, value: &Value) -> Result<(), RuntimeError> {
-        if !value.is_seq_value() {
-            return Ok(());
-        }
-        if let ValueView::Seq(body) = value.view()
+        if let Some(body) = value.seq_body_of()
             && body.is_map_grep_source()
         {
-            let body = Arc::clone(&body);
             self.sink_seq_body(&body)?;
         }
         Ok(())
@@ -827,9 +869,9 @@ impl Interpreter {
     ) -> Result<(), RuntimeError> {
         let holds_seq = |arg: &Value| match arg.view() {
             ValueView::Pair(_, v) | ValueView::ValuePair(_, v) => {
-                v.with_deref(|inner| inner.is_seq_value() || inner.is_lazy_list_value())
+                v.with_deref(|inner| inner.holds_seq_body() || inner.is_lazy_list_value())
             }
-            _ => arg.is_seq_value() || arg.is_lazy_list_value(),
+            _ => arg.holds_seq_body() || arg.is_lazy_list_value(),
         };
         if !args.iter().any(holds_seq) {
             return Ok(());
@@ -995,7 +1037,7 @@ impl Interpreter {
                     // Every step below is a no-op unless the value (through
                     // its container) is a Seq or a lazy list: ask the tags
                     // before copying the value out of its container.
-                    if !v.with_deref(|inner| inner.is_seq_value() || inner.is_lazy_list_value()) {
+                    if !v.with_deref(|inner| inner.holds_seq_body() || inner.is_lazy_list_value()) {
                         continue;
                     }
                     let v = v.deref_container();

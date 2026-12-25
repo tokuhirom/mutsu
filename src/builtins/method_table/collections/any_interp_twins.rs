@@ -30,6 +30,11 @@ const TWIN_DECLARED: RowFlags = RowFlags::OWNER_ONLY
     .or(RowFlags::ANY_ARGS)
     .or(RowFlags::SLURPY)
     .or(RowFlags::TYPE_OBJECT_OK);
+/// [`TWIN_DECLARED`] for a multi method whose every candidate is `Any:D:`.
+const TWIN_DEFINITE: RowFlags = RowFlags::OWNER_ONLY
+    .or(RowFlags::ANY_ARGS)
+    .or(RowFlags::SLURPY)
+    .or(RowFlags::DEFINITE_MULTI);
 /// `minpairs`/`maxpairs(&by)` of a defined receiver.
 const PAIRS_BY: RowFlags = RowFlags::OWNER_ONLY
     .or(RowFlags::ANY_ARGS)
@@ -183,7 +188,7 @@ pub(super) static ROWS: &[MethodRow] = &[
         TWIN.or(RowFlags::CONSUMES).or(RowFlags::PULL_ONE),
         |interp, target, args| Some(interp.dispatch_min_max_method(target, "max", args))
     ),
-    twin!("minmax", TWIN_DECLARED.or(RowFlags::CONSUMES).or(RowFlags::PULL_ONE), named: &["by"], |interp, target, args| interp
+    twin!("minmax", TWIN_DEFINITE.or(RowFlags::CONSUMES).or(RowFlags::PULL_ONE), named: &["by"], |interp, target, args| interp
         .dispatch_minmax_method(target, "minmax", args)),
     twin!("minpairs", PAIRS_BY, |interp, target, args| {
         minmaxpairs(interp, target, "minpairs", &args)

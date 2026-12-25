@@ -297,7 +297,10 @@ fn descends_together(held: &Value, result: &Value) -> bool {
         (held.view(), result.view()),
         (
             ValueView::Array(..),
-            ValueView::Array(..) | ValueView::Seq(_)
+            ValueView::Array(..)
+                | ValueView::Seq(_)
+                | ValueView::HyperSeq(_)
+                | ValueView::RaceSeq(_)
         ) | (ValueView::Hash(_), ValueView::Hash(_))
     )
 }

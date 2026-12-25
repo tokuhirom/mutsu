@@ -17,6 +17,11 @@ impl Interpreter {
         if args.is_empty() {
             return Ok(Value::NIL);
         }
+        if let [regex] = args
+            && let Some(answer) = self.match_through_wrappers(&target, regex)
+        {
+            return answer;
+        }
         let text = crate::runtime::MatchTarget::primed_subject(&target);
         let mut overlap = false;
         let mut exhaustive = false;

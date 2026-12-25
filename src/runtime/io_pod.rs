@@ -197,22 +197,21 @@ fn class_of(item: &Item) -> Option<RakuAstClass> {
     }
 }
 
-/// The `:key` and the text of a `=data` block, `None` for any other block.
-/// The text is as written, without the margin its lines share.
+/// The text and the `:key` of a `=data` block; `None` for any other block.
 // Cost: O(n), n = size of the block.
-pub(super) fn data_block(interp: &mut Interpreter, block: &Item) -> Option<(Option<Value>, String)> {
-    let ItemView::RakuAst(node) = block.view() else {
+pub(super) fn data_block(interp: &mut Interpreter, item: &Item) -> Option<(String, Option<String>)> {
+    let ItemView::RakuAst(node) = item.view() else {
         return None;
     };
     if leaf_str(node, "type") != "data" {
         return None;
     }
-    let key = resolved_config(interp, node).remove("key");
-    let text = list(node, "paragraphs")
-        .iter()
-        .map(text_of)
-        .collect::<String>();
-    Some((key, text.trim_end_matches('\n').to_string()))
+    let text: String = list(node, "paragraphs").iter().map(text_of).collect();
+    let key = resolved_config(interp, node)
+        .get("key")
+        .filter(|key| key.truthy())
+        .map(Value::to_string_value);
+    Some((text.trim_end().to_string(), key))
 }
 
 // Cost: O(n), n = size of the block.

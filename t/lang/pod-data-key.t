@@ -1,7 +1,7 @@
 use Test;
 
 # A `=data` block with a `:key` is a value of the Hash part of `$=data`. The key
-# is the one written: docs/rakudo-divergences.md C26 (#24238).
+# is the one written (#24238).
 
 plan 7;
 
