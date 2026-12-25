@@ -142,6 +142,8 @@ impl<'ast> Visit<'ast> for Handlers {
 struct UnknownTraits<'a> {
     interp: &'a Interpreter,
     handlers: Handlers,
+    /// The types the unit declares.
+    own_types: HashSet<String>,
     line: i64,
     found: Option<RuntimeError>,
 }
@@ -161,9 +163,13 @@ impl UnknownTraits<'_> {
     /// run time.
     // Cost: O(1), plus a few registry probes for a capitalized name.
     fn is_unknown(&self, name: &str) -> bool {
+        let name = crate::ast::unescape_user_trait(name);
         !self.handlers.taken.contains(name)
             && !name.starts_with("__")
             && !name.contains(' ')
+            && !name.starts_with("DEPRECATED:")
+            && !crate::qualified::is_qualified_str(name)
+            && !self.own_types.contains(name)
             && !(name.starts_with(char::is_uppercase) && self.interp.may_name_declaration_type(name))
     }
 
@@ -281,6 +287,7 @@ impl Interpreter {
         let mut checker = UnknownTraits {
             interp: self,
             handlers,
+            own_types: crate::runtime::eval_check::unit_declared_types(stmts).types,
             line: 0,
             found: None,
         };

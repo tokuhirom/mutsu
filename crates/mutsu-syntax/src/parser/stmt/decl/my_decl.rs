@@ -873,6 +873,14 @@ fn parse_variable_traits<'a>(
         }
         r
     };
+    let sigil = if is_array {
+        '@'
+    } else if is_hash {
+        '%'
+    } else {
+        '$'
+    };
+    marks.imply_element_type(sigil, &custom_traits, type_constraint);
 
     // Parse one or more `will <phaser> { ... }` traits
     let mut will_phasers: Vec<(crate::ast::PhaserKind, Vec<Stmt>)> = Vec::new();

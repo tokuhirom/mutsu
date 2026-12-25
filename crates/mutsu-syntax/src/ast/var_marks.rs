@@ -175,10 +175,57 @@ pub enum TermMark {
 
 impl VarMarks {
     /// The type the source wrote before the name: `type_constraint`, unless it
-    /// is the one an `is Mix` trait implied.
+    /// is the one an `is Mix` or `is Hash[Int]` trait implied.
     // Cost: O(1).
     pub fn written_type<'a>(&self, type_constraint: &'a Option<String>) -> Option<&'a str> {
         type_constraint.as_deref().filter(|_| !self.type_from_trait)
+    }
+
+    /// Give a declaration without a type the one its `is Array[V]`, `is
+    /// Hash[V]` or `is Hash[V,K]` trait implies: `my %h is Hash[Int,Str]`
+    /// checks its elements as `my Int %h{Str}` does.
+    // Cost: O(n) per trait, n = length of the trait's name.
+    pub fn imply_element_type(
+        &mut self,
+        sigil: char,
+        traits: &[(String, Option<super::Expr>)],
+        type_constraint: &mut Option<String>,
+    ) {
+        if type_constraint.is_some() {
+            return;
+        }
+        let container = match sigil {
+            '@' => "Array[",
+            '%' => "Hash[",
+            _ => return,
+        };
+        let Some(arguments) = traits
+            .iter()
+            .find_map(|(name, _)| name.strip_prefix(container)?.strip_suffix(']'))
+        else {
+            return;
+        };
+        let mut depth = 0usize;
+        let comma = arguments.char_indices().find_map(|(at, c)| {
+            match c {
+                '[' | '(' => depth += 1,
+                ']' | ')' => depth = depth.saturating_sub(1),
+                ',' if depth == 0 => return Some(at),
+                _ => {}
+            }
+            None
+        });
+        *type_constraint = match (comma, sigil) {
+            (None, _) => Some(arguments.trim().to_string()),
+            (Some(at), '%') => Some(format!(
+                "{}{{{}}}",
+                arguments[..at].trim(),
+                arguments[at + 1..].trim()
+            )),
+            // An `Array` takes one parameter: the run time refuses it.
+            (Some(_), _) => return,
+        };
+        self.type_from_trait = true;
     }
 
     /// True for a declaration the parser built without any of these marks,

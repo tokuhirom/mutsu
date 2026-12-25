@@ -797,6 +797,14 @@ impl<'a> TypeArgs<'a> {
     /// The types a declaration statement names.
     // Cost: O(n) plus a few probes, n = the length of its type.
     fn check_statement(&mut self, stmt: &Stmt) {
+        // `my %h is Hash[Foo]`, `my %h is Map[Int]`.
+        if let Stmt::VarDecl { custom_traits, .. } = stmt {
+            for (name, _) in custom_traits {
+                if name.starts_with(char::is_uppercase) && name.ends_with(']') {
+                    self.check(Some(name));
+                }
+            }
+        }
         match stmt {
             Stmt::VarDecl {
                 name,
