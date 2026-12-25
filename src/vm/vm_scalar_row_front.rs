@@ -150,7 +150,7 @@ impl Interpreter {
         if arity > 0
             && (!method_table::admits(row, args)
                 || method_table::row(row).name_facts() & method_table::name_fact::READS_COUNTS != 0
-                    && crate::runtime::count_argument::may_need_reading(args))
+                    && crate::runtime::count_argument::call_must_read(method_sym, args))
         {
             return None;
         }

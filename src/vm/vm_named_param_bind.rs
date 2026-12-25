@@ -61,7 +61,15 @@ impl Interpreter {
         let attrs_cell = attrs.map(|t| t.cell);
         let hint = attrs.and_then(|t| t.hint);
         let mut outcome = NamedParamBind::Plain;
-        let bound = crate::vm::vm_call_eligibility::named_arg_value(pd, args);
+        // The element a `|%h` hands over may be a container (`%h<x> := $v`),
+        // which only an `is rw` or `is raw` parameter keeps.
+        let bound = crate::vm::vm_call_eligibility::named_arg_value(pd, args).map(|value| {
+            if pd.binds_caller_container() {
+                value
+            } else {
+                value.into_deref()
+            }
+        });
         let attributive = crate::value::attr_twigil_base(&pd.name);
         let bound = bound.map(|value| {
             if attributive.is_some() {

@@ -492,8 +492,9 @@ impl Interpreter {
             } else {
                 item
             };
-            // A string that is no number ends the sum.
-            crate::runtime::utils::check_str_numeric(item)?;
+            // A string that is no number makes the sum a Failure, which the
+            // next addend throws.
+            Self::unhandled_failure_error(&total)?;
             total = self.eval_infix_leaf(plus.as_ref(), &total, item)?;
         }
         Ok(total)
