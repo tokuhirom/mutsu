@@ -949,40 +949,7 @@ impl Compiler {
             self.emit_set_named_var(&target);
             return true;
         }
-        // A literal list of scalar lvalues (`($a, $b) Z[+=] ...`) needs the same
-        // MetaOpAssign result, but its mutated-left value must be distributed
-        // back across the individual containers. Stash that value temporarily,
-        // reuse the regular list-lvalue assignment compiler, and discard the
-        // assignment helper's value so the original per-op Seq remains.
-        if crate::rakuast::function_meta::is_assignment_op(op)
-            && let Expr::ArrayLiteral(targets) = left
-            // Literals alone are no lvalues: the general path refuses them.
-            && !targets.iter().all(|t| matches!(t, Expr::Literal(_)))
-        {
-            self.compile_expr(left);
-            self.compile_expr(right);
-            self.code.emit(OpCode::MetaOpAssign {
-                meta: meta_kind,
-                op: Symbol::intern(op),
-                right_outer: reversed,
-            });
-            let tmp_name = format!("__mutsu_meta_assign_tmp_{}", self.code.constants.len());
-            let tmp_idx = self.code.add_constant(Value::str(tmp_name.clone()));
-            self.emit_store_by_name(tmp_idx);
-            let result_name = format!("__mutsu_meta_assign_result_{}", self.code.constants.len());
-            let result_idx = self.code.add_constant(Value::str(result_name));
-            self.emit_store_by_name(result_idx);
-            let assign_call = crate::lvalue_call::assign_callable(
-                Expr::ArrayLiteral(targets.clone()),
-                Vec::new(),
-                Expr::Var(tmp_name),
-            );
-            self.compile_expr(&assign_call);
-            self.code.emit(OpCode::Pop);
-            self.emit_read_by_name(result_idx);
-            return true;
-        }
-        // Any other left side (`@a.values X+= 1`, `$c.a Z= 1, 2`) is a list of
+        // Any other left side (`($a, $b) X+= 1`, `@a.values X+= 1`) is a list of
         // containers the operator assigns through (#23204).
         if op == "=" || crate::rakuast::function_meta::is_assignment_op(op) {
             self.compile_assign_targets(left, false);
@@ -1008,6 +975,11 @@ impl Compiler {
     /// when the op is not an assignment or the left operand is not a plain
     /// variable lvalue.
     fn meta_assign_writeback_target(op: &str, left: &Expr) -> Option<String> {
+        // The topic may stand for the element it aliases: `$_ X= 3` stores
+        // through the name, as `$_ = 3` does.
+        if op == "=" && matches!(left, Expr::Var(name) if name == "_") {
+            return Some("_".to_string());
+        }
         if !crate::rakuast::function_meta::is_assignment_op(op) {
             return None;
         }

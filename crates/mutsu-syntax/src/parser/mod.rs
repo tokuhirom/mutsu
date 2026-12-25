@@ -346,26 +346,14 @@ pub fn parsing_package_scope() -> Option<String> {
     stmt::simple::parsing_package_scope()
 }
 
-/// Whether a package the unit being parsed finished at its top level declares
-/// `name` (the compiler's qualified name) as an `our` variable whose static
-/// state is modelled: the first segment of the package's name (ADR-20414 B1).
-// Cost: O(1) expected.
-pub fn unit_package_our_var(name: &str) -> Option<String> {
-    stmt::simple::unit_package_our_var(name)
-}
+pub use stmt::simple::UnitNames;
 
-/// Whether the unit being parsed declared `name` (the compiler's name) as a
-/// top-level `our` variable of `GLOBAL` (ADR-20414 B1).
-// Cost: O(o), o = the unit's `our` variables.
-pub fn unit_our_var(name: &str) -> bool {
-    stmt::simple::unit_our_var(name)
-}
-
-/// Whether the unit being parsed declared `name` as a top-level term constant
-/// of a literal value (ADR-20414 B1).
-// Cost: O(c), c = the unit's such constants.
-pub fn unit_constant(name: &str) -> bool {
-    stmt::simple::unit_constant(name)
+/// What the unit being parsed has declared so far that a `BEGIN` may reach by
+/// name: a copy, for code that asks while the parse is suspended
+/// ([`unit_state::suspend`]).
+// Cost: O(n), n = the names [`UnitNames`] holds.
+pub fn unit_names() -> UnitNames {
+    stmt::simple::unit_names()
 }
 
 /// Whether the unit being parsed provides `name` at the parse position: it
@@ -636,7 +624,7 @@ pub use stmt::sub::is_builtin_param_trait;
 /// declaration/assignment that binds tighter than the feed.
 pub use expr::precedence::{feed_leftmost_operand_mut, lift_feed_in_list};
 
-pub use stmt::decl::{enum_value_names, enum_variants_from_body};
+pub use stmt::decl::{enum_value_names, enum_variants_from_body, is_supported_variable_trait};
 
 pub fn current_language_version() -> String {
     stmt::simple::current_language_version()
@@ -802,8 +790,6 @@ struct InheritedScopes {
     language_version: String,
 }
 
-/// Install the scope state [`parse_nested_block_fragment`] armed, if any
-/// (one-shot: a parse nested inside the fragment starts fresh).
 /// The parse-level thread-locals of this module, for [`unit_state::suspend`].
 // Cost: O(1).
 fn suspend_unit_state(unit: &mut unit_state::SuspendedUnit) {
@@ -813,8 +799,13 @@ fn suspend_unit_state(unit: &mut unit_state::SuspendedUnit) {
     unit.take_cell(&EVAL_VALUE_TAIL, false);
     unit.take_cell(&SUPPRESS_SINK_WARNINGS, false);
     unit.take(&INHERITED_SCOPES, None);
+    unit.take_cell(&FRAGMENT_DEPTH, 0);
+    unit.take_cell(&IN_BLOCK_FRAGMENT, false);
 }
 
+/// Install the scope state [`parse_nested_block_fragment`] armed, if any
+/// (one-shot: a parse nested inside the fragment starts fresh).
+// Cost: O(s), s = the inherited scopes.
 fn apply_inherited_scopes() {
     let Some(inherited) = INHERITED_SCOPES.with(|slot| slot.borrow_mut().take()) else {
         return;

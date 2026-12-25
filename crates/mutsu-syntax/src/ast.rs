@@ -232,7 +232,8 @@ pub enum HandleSpec {
     Expr(Box<Expr>),
     /// Rename: expose `exposed` on the class, forwarding to `target` on the delegate.
     Rename { exposed: String, target: String },
-    /// Forward all methods defined in the given type (class or role name).
+    /// Forward every method the given type can do and the class itself does
+    /// not have (rakudo's `handles TypeObject`).
     Type(String),
     /// Forward all methods whose name matches the regex pattern.
     Regex(String),
@@ -2907,6 +2908,9 @@ pub enum Stmt {
         /// The body's own package aliases, which shadow caller local slots
         /// without becoming entries in the private lexical store.
         our_names: Vec<String>,
+        /// The `our`-scoped sigilless `constant`s the declaration's body
+        /// declares, as spelled: a bare word here means the package's.
+        constants: Vec<String>,
         /// Which declaration the body belongs to, so the package name is
         /// qualified the way that declaration's own registration qualifies it.
         decl: PackageRuntimeDecl,
@@ -4167,6 +4171,7 @@ mod chains;
 pub mod implicit_args;
 mod param_default_ref;
 pub mod param_display;
+mod replayable_default;
 pub use param_default_ref::default_reads_earlier_param;
 pub mod core_named_type;
 pub mod decl_compound_assign;
@@ -4231,6 +4236,7 @@ pub use placeholders::{
     collect_placeholders, collect_placeholders_shallow, collect_unattached_placeholders,
     collect_where_assign_placeholders, implicit_placeholder_signature, placeholder_params,
 };
+pub use replayable_default::default_is_replayable;
 pub use scope_members::{scope_members, scope_members_mut};
 pub use tail::{TailSkip, is_nil_valued_tail_phaser, last_value_stmt, last_value_stmt_index};
 pub use virtual_call::first_virtual_call_in_expr;

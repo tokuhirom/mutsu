@@ -138,6 +138,23 @@ pub(super) fn scan_range(
             // which only the arm of that statement does: accepted where that
             // arm runs it, not as an op of the generated code.
             OpCode::When { .. } | OpCode::Default { .. } if i < statement_end => {}
+            // The shim runs the in-place body and the generated code goes on
+            // at `end`, or at `body_end` for the ordinary call
+            // (`vm_protect_region`).
+            OpCode::ProtectRegion {
+                body_end, end: to, ..
+            } => {
+                let (call, to) = (*body_end as usize, *to as usize);
+                if call <= i || to < call || to > end {
+                    crate::vm::vm_stats::record_jit_bailout(op);
+                    return None;
+                }
+                targets.insert(call);
+                targets.insert(to);
+                if !nested {
+                    shim_ranges.push((i, call));
+                }
+            }
             OpCode::StateVarInitGuard(_, jump_to) => {
                 let t = *jump_to as usize;
                 if t < start || t > end {

@@ -154,9 +154,11 @@ pub(super) fn reverse(
     sum_reverse(target, list, args, "reverse")
 }
 
+/// The answer of [`sum`] and [`reverse`]; `None` for another method and for a
+/// list that ends.
 // Cost: O(1).
-fn sum_reverse(target: &Value, list: &LazyList, args: &[Value], method: &str) -> Answer {
-    if !args.is_empty() || !list.is_lazy_now() {
+pub(crate) fn sum_reverse(target: &Value, list: &LazyList, args: &[Value], method: &str) -> Answer {
+    if !matches!(method, "sum" | "reverse") || !args.is_empty() || !list.is_lazy_now() {
         return None;
     }
     let what = reported_type(target);

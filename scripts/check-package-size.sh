@@ -7,7 +7,10 @@
 # - when a crate's dependency on another of the four is not the exact
 #   requirement `=<workspace version>` (D8: the lower crates are
 #   implementation details, pinned exactly; the release bump changes the
-#   workspace version and these pins together).
+#   workspace version and these pins together);
+# - when the `include` list of `mutsu` leaves out a source that is not declared
+#   under `#[cfg(test)]`: the published crate would not build, and only a
+#   release packages with verification.
 #
 # `cargo package --no-verify` only lists and compresses; it builds nothing
 # (about 5 s). Pass --verify to also build each crate from its packaged
@@ -30,6 +33,56 @@ pins() {
     done
 }
 
+# `untested <source file>...`: print each file that is not a module declared
+# under `#[cfg(test)]`, nor below one that is.
+untested() {
+    python3 - "$@" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+DECL = re.compile(
+    r'((?:^[ \t]*#\[[^\n]*\]\n)*)^[ \t]*(?:pub(?:\([a-z]+\))? )?mod (\w+);', re.M
+)
+
+
+def declared(path):
+    """The attributes of the `mod` item that loads `path`, or None."""
+    stem = path.parent.name if path.name == "mod.rs" else path.stem
+    home = path.parent.parent if path.name == "mod.rs" else path.parent
+    # The file may be declared by its directory's module or, with `#[path]`,
+    # by one further up.
+    for folder in (home, *home.parents):
+        for source in sorted(folder.glob("*.rs")):
+            for attrs, name in DECL.findall(source.read_text(encoding="utf-8")):
+                by_path = re.search(r'#\[path = "([^"]+)"\]', attrs)
+                if by_path:
+                    if (source.parent / by_path[1]).resolve() == path.resolve():
+                        return attrs
+                elif name == stem and (folder == home or source.stem in home.parts):
+                    # The second form is `a.rs` declaring `a/x.rs`, or, from
+                    # an inline `mod b`, `a/b/x.rs`.
+                    return attrs
+        if folder.name == "src":
+            break
+    return None
+
+
+def test_only(path):
+    attrs = declared(path)
+    if attrs is not None and "#[cfg(test)]" in attrs:
+        return True
+    # A file below a test-only module is test-only with it.
+    above = path.parent / "mod.rs"
+    return path.name != "mod.rs" and above.exists() and test_only(above)
+
+
+for name in sys.argv[1:]:
+    if not test_only(Path(name)):
+        print(name)
+PY
+}
+
 if [ "${1:-}" = "--self-test" ]; then
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
@@ -39,6 +92,15 @@ if [ "${1:-}" = "--self-test" ]; then
     [ -z "$(pins "$tmp/ok.toml" 1.2.3)" ] || { echo "self-test: exact pin flagged" >&2; exit 1; }
     [ -n "$(pins "$tmp/loose.toml" 1.2.3)" ] || { echo "self-test: loose pin missed" >&2; exit 1; }
     [ -n "$(pins "$tmp/stale.toml" 1.2.3)" ] || { echo "self-test: stale pin missed" >&2; exit 1; }
+    mkdir -p "$tmp/src/a/tests"
+    printf '%s\n' '#[cfg(test)]' '#[path = "a_tests.rs"]' 'mod tests;' 'mod b_tests;' 'mod a;' >"$tmp/src/lib.rs"
+    printf '%s\n' '#[cfg(test)]' 'mod tests;' >"$tmp/src/a/mod.rs"
+    printf '%s\n' 'mod part;' >"$tmp/src/a/tests/mod.rs"
+    touch "$tmp/src/a_tests.rs" "$tmp/src/b_tests.rs" "$tmp/src/a/tests/part.rs"
+    [ -z "$(untested "$tmp/src/a_tests.rs" "$tmp/src/a/tests/mod.rs" "$tmp/src/a/tests/part.rs")" ] \
+        || { echo "self-test: test-only source flagged" >&2; exit 1; }
+    [ "$(untested "$tmp/src/b_tests.rs")" = "$tmp/src/b_tests.rs" ] \
+        || { echo "self-test: excluded library source missed" >&2; exit 1; }
     echo "check-package-size self-test: ok"
     exit 0
 fi
@@ -60,14 +122,37 @@ if [ -n "$bad" ]; then
     exit 1
 fi
 
+# Sources the archive leaves out. `git ls-files` also lists a file deleted but
+# not yet committed, hence the existence test.
+listed=$(cargo package --list --allow-dirty -p mutsu | LC_ALL=C sort)
+mapfile -t left_out < <(comm -13 <(printf '%s\n' "$listed") \
+    <(git ls-files --cached --others --exclude-standard -- 'src/*.rs' | LC_ALL=C sort -u) \
+    | while read -r f; do if [ -f "$f" ]; then echo "$f"; fi; done)
+if [ ${#left_out[@]} -gt 0 ]; then
+    bad=$(untested "${left_out[@]}")
+    if [ -n "$bad" ]; then
+        echo "check-package-size: \`include\` in Cargo.toml leaves out sources that are not under #[cfg(test)]:" >&2
+        echo "$bad" >&2
+        exit 1
+    fi
+fi
+
+# Not always `target/`: CARGO_TARGET_DIR and `build.target-dir` move it.
+packages=$(cargo metadata --format-version 1 --no-deps \
+    | python3 -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])')/package
+
 args=()
-for c in "${crates[@]}"; do args+=(-p "$c"); done
+for c in "${crates[@]}"; do
+    args+=(-p "$c")
+    # An archive of an earlier run must not pass for this one's.
+    rm -f "$packages/${c}-${version}.crate"
+done
 # shellcheck disable=SC2086
 cargo package --quiet --allow-dirty $verify "${args[@]}"
 
 status=0
 for c in "${crates[@]}"; do
-    file="target/package/${c}-${version}.crate"
+    file="$packages/${c}-${version}.crate"
     [ -f "$file" ] || { echo "check-package-size: $file was not written" >&2; exit 1; }
     size=$(wc -c <"$file")
     awk -v c="$c" -v s="$size" -v l="$limit" \
