@@ -15,3 +15,5 @@
   `STORE`, also from a closure.
 - A `constant` refuses a write from a sub whose caller has a parameter of the
   same name.
+- A block called where it is written (`{ step($n) }()`) hands its variable to
+  an `is rw` parameter; the write was lost.

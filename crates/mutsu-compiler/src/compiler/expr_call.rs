@@ -691,7 +691,7 @@ impl Compiler {
         // activation that created it (`block_lexsubs.rs`).
         if self.reads_enclosing_lexsub(*name) {
             let target = Expr::CodeVar(name.resolve());
-            self.compile_expr_call_on(&target, args);
+            self.compile_expr_call_on_named(&target, args, true);
             let facts = self.static_arg_types(*name, args);
             if let Some(OpCode::CallOnCodeVar {
                 static_arg_types, ..
