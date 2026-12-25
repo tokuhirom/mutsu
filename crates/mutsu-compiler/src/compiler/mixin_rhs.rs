@@ -25,12 +25,16 @@ impl Compiler {
     /// Returns whether the operand is a parenthesized list, whose elements are
     /// composed one by one (the `tuple` flag of the mixin ops): `(A, B)`, but
     /// not `<a b>`, `((A, B))` or a variable holding a list.
-    pub(super) fn compile_mixin_rhs(&mut self, rhs: &Expr) -> bool {
-        self.compile_mixin_operand(rhs);
+    ///
+    /// `does` tells the two operators apart for an enum: `$n does E(v)` takes
+    /// `v` as the initial value of the role E composes as, while `$n but E(v)`
+    /// mixes in the member the call returns.
+    pub(super) fn compile_mixin_rhs(&mut self, rhs: &Expr, does: bool) -> bool {
+        self.compile_mixin_operand(rhs, does);
         matches!(rhs, Expr::Grouped(inner) if matches!(**inner, Expr::ArrayLiteral(_)))
     }
 
-    fn compile_mixin_operand(&mut self, rhs: &Expr) {
+    fn compile_mixin_operand(&mut self, rhs: &Expr, does: bool) {
         // `X does R :value(V)`: the role (any expression yielding one) and
         // its initial value (#20550).
         if let Expr::Binary {
@@ -54,7 +58,9 @@ impl Compiler {
             return;
         };
         // `R(Int)`, with a type written as one, names the coercion type.
-        if self.names_a_type(arg) {
+        let enum_value = matches!(arg, Expr::BareWord(name)
+            if super::compile_inputs::is_user_declared_enum_value(name));
+        if !enum_value && self.names_a_type(arg) {
             self.compile_expr(rhs);
             return;
         }
@@ -76,7 +82,7 @@ impl Compiler {
         let name_idx = self
             .code
             .add_constant(Value::str(name.resolve().to_string()));
-        let not_role = self.code.emit(OpCode::JumpIfNotRole(name_idx, 0));
+        let not_role = self.code.emit(OpCode::JumpIfNotRole(name_idx, 0, does));
         self.compile_expr(value);
         self.code.emit(OpCode::MakeRoleInit);
         let end = self.code.emit(OpCode::Jump(0));

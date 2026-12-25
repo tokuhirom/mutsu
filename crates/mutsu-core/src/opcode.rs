@@ -2968,7 +2968,9 @@ pub enum OpCode {
     /// role is only known at run time here, so the compiler emits both arms:
     /// the fall-through one builds the initializer with
     /// [`Self::MakeRoleInit`], the jump target is the ordinary call.
-    JumpIfNotRole(u32, i32),
+    ///
+    /// `.2` counts an enum as the role it composes as (`does`, not `but`).
+    JumpIfNotRole(u32, i32, bool),
     /// Build the role application `R => [v]` that `does`/`but` consume from
     /// the role and its initializer value. Stack: `[R, v] → [R => [v]]`. See
     /// [`Self::JumpIfNotRole`].
@@ -16387,7 +16389,7 @@ impl CompiledCode {
             | OpCode::JumpIfFalse(offset)
             | OpCode::JumpIfTrue(offset)
             | OpCode::JumpIfNotNil(offset)
-            | OpCode::JumpIfNotRole(_, offset) => {
+            | OpCode::JumpIfNotRole(_, offset, _) => {
                 *offset = target;
             }
             _ => panic!("patch_jump on non-jump opcode"),
