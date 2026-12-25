@@ -89,10 +89,7 @@ impl Compiler {
                 self.with_escape(true, |c| c.compile_expr(&rhs));
                 let qualified = format!("{stash_name}{bare}");
                 self.emit_set_named_var(&qualified);
-                let name_idx = self
-                    .code
-                    .add_constant(Value::str(self.qualify_variable_name(&qualified)));
-                self.code.emit(OpCode::GetGlobal(name_idx));
+                self.emit_variable_read_by_name(&qualified);
                 return true;
             }
             // `$Pkg::v` compiles to AssignExpr name "Pkg::v" (sigil dropped).

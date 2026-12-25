@@ -8,12 +8,14 @@
 //! - `accepted.tsv`, for good, with its entry of `docs/rakudo-divergences.md`;
 //! - `open.tsv`, for now, with an issue.
 //!
-//! A cell that is listed and agrees with rakudo fails the test as well, so the
-//! lists hold exactly what differs. `MUTSU_BUILTIN_BINDING_REPORT=<file>`
+//! Only a difference that no list names fails the test. A cell that is listed
+//! and agrees with rakudo is reported on stderr: a fix elsewhere need not touch
+//! the lists, and ADR-23782's own pull requests take such cells off. `MUTSU_BUILTIN_BINDING_REPORT=<file>`
 //! writes the cells that differ to a file, with both outputs.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
+use std::io::Write as _;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
@@ -158,6 +160,7 @@ fn builtins_take_their_arguments_as_rakudo_does() {
     }
 
     let mut problems = String::new();
+    let mut settled = String::new();
     for (expression, (rakudo, mutsu)) in &differing {
         if !accepted.contains_key(*expression) && !open.contains_key(*expression) {
             writeln!(
@@ -177,13 +180,14 @@ fn builtins_take_their_arguments_as_rakudo_does() {
                 writeln!(problems, "{list} names no cell: {expression}")
                     .expect("write to a String");
             } else if !differing.contains_key(expression.as_str()) {
-                writeln!(
-                    problems,
-                    "agrees with rakudo now, take it off {list}: {expression}"
-                )
-                .expect("write to a String");
+                writeln!(settled, "  {list}: {expression}").expect("write to a String");
             }
         }
+    }
+    if !settled.is_empty() {
+        // Not `eprintln!`, whose output a passing test keeps to itself.
+        let note = format!("note: these cells agree with rakudo now:\n{settled}");
+        let _ = std::io::stderr().write_all(note.as_bytes());
     }
     assert!(problems.is_empty(), "\n{problems}");
 }

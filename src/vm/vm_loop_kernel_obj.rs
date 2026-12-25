@@ -150,7 +150,7 @@ impl Interpreter {
         )?;
         let (ops, result, strs) = match action {
             MethodSiteIcAction::Accessor(slot) => {
-                if arity != 0 || self.types.has_any_wrap_chains() {
+                if arity != 0 || self.types.method_wrapped_on(class_name, method) {
                     return None;
                 }
                 let (layout, entry) = match slot {
@@ -170,7 +170,7 @@ impl Interpreter {
             MethodSiteIcAction::Plan { arg_keys, plan } => {
                 if !self
                     .types
-                    .method_site_ic_plan_current(method, write_generation)
+                    .method_site_ic_plan_current(class_name, method, write_generation)
                 {
                     return None;
                 }
@@ -182,7 +182,7 @@ impl Interpreter {
                 if !(kernel.numeric || kernel.concats)
                     || kernel.disabled.load(std::sync::atomic::Ordering::Relaxed)
                     || !super::vm_method_kernel_run::kernels_on()
-                    || self.dispatch.any_routine_rewrapped()
+                    || self.dispatch.compiled_bodies_miss_a_wrap()
                     || !args
                         .iter()
                         .zip(arg_keys.iter())

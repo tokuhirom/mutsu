@@ -902,6 +902,22 @@ impl Interpreter {
                 }
             }
         }
+        // An instance of a QuantHash subclass is compared by what it holds; a
+        // class with its own `ACCEPTS` was asked above.
+        let holds_quanthash = |v: &Value| {
+            matches!(v.view(), ValueView::Instance { attributes, .. }
+                if crate::runtime::instance_backing::InstanceBacking::Baggy.is_in(&attributes))
+        };
+        if holds_quanthash(left)
+            && (holds_quanthash(right)
+                || matches!(
+                    right.view(),
+                    ValueView::Set(..) | ValueView::Bag(..) | ValueView::Mix(..)
+                ))
+        {
+            let held = crate::runtime::utils::set_operand;
+            return self.vm_smart_match_into(&held(left), &held(right), err);
+        }
         // Try pure matching first
         if let Some(result) = pure_smart_match(left, right) {
             return result;

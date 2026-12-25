@@ -129,9 +129,15 @@ check-panic-surface:
 # the caller already holds, so it belongs in crates/mutsu-syntax/src/qualified.rs's memoizing
 # constructor, built once per pair. A ban since #11507 took the last of the
 # 577 original sites to zero: any match fails.
+#
+# The compiler's half: only crates/mutsu-compiler/src/compiler/resolve.rs builds
+# an instruction that looks a name up at run time, because it states the reason
+# (ADR-23781 D2).
 check-name-scans:
 	scripts/check-name-scans.sh --self-test
 	scripts/check-name-scans.sh
+	scripts/check-by-name-ops.sh --self-test
+	scripts/check-by-name-ops.sh
 
 # Ban on `Env` access under a fixed frame name (ADR-14843, #14843): `self`,
 # `?CLASS` and `?ROLE` live in the frame record, never in an `Env` key. An
@@ -148,11 +154,9 @@ check-interp-construction:
 	python3 scripts/check-interp-construction.py --self-test
 	python3 scripts/check-interp-construction.py
 
-# Ratchet on the slow-path fallbacks (#11510): `TODO: compile to bytecode`
-# markers and `call_method_with_values(` call sites under src/vm/, per file,
-# may go down, never up (a fall needs no edit). The dynamic counterpart is
-# scripts/slow-path-survey.sh. Re-cut the baseline with
-#   scripts/check-slow-path.py --update
+# Ban on slow-path fallbacks (#11510): no `TODO: compile to bytecode` marker
+# and no `call_method_with_values(` call under src/vm/ beyond the two carriers
+# the script names. The dynamic counterpart is scripts/slow-path-survey.sh.
 check-slow-path:
 	python3 scripts/check-slow-path.py --self-test
 	python3 scripts/check-slow-path.py

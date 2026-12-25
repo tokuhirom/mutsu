@@ -442,7 +442,7 @@ impl Interpreter {
         if !matches!(index.view(), ValueView::Sub(_)) {
             return Ok(());
         }
-        let resolved = self.call_sub_value(index.clone(), vec![Value::int(0)])?;
+        let resolved = self.call_index_code(index, 0)?;
         match resolved.view() {
             ValueView::Int(i) if i < 0 => Err(RuntimeError::out_of_range(
                 "Effective index",

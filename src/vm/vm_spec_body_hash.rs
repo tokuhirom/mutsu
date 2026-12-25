@@ -213,7 +213,7 @@ pub(super) fn hash_op(body: &CompiledCode, at: usize, sc: &MakeScope<'_>) -> Opt
             )
         }
         OpCode::LexImportCall { chain_idx } => {
-            let Some(OpCode::GetBareWord(name)) = body.ops.get(at + 1) else {
+            let Some(OpCode::GetBareWord(name, _)) = body.ops.get(at + 1) else {
                 return None;
             };
             let (chain, name) = (*chain_idx, *name);

@@ -628,7 +628,9 @@ pub(crate) fn format_method_def_signature(
         } else {
             ""
         };
-        let name = if pd.name.is_empty() {
+        let name = if pd.name.contains("__ANON_STATE") {
+            format!("{sigil_prefix}$")
+        } else if pd.name.is_empty() {
             String::new()
         } else if pd.name.starts_with('$')
             || pd.name.starts_with('@')

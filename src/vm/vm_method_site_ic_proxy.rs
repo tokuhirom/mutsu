@@ -88,9 +88,7 @@ impl Interpreter {
         {
             return;
         }
-        if !self.method_site_ic_gates_clear()
-            || self.types.registry().method_sym_ever_wrapped(method)
-        {
+        if !self.method_site_ic_gates_clear() || self.types.method_wrapped_on(class, method) {
             self.caches.method_site_ic_site = None;
             return;
         }

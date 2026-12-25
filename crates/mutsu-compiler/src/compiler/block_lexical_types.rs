@@ -52,8 +52,10 @@ impl Compiler {
         // A method's or a role body's type may be per class or per
         // composition; those keep the run-time lookup.
         // The routine's own declaration of the spelling is the nearer one.
+        // A closure does the same, unless a routine is around it: it may run
+        // when a type of the same spelling is the one bound around it.
         if shadowed_later
-            || self.in_closure_body
+            || (self.in_closure_body && self.lexically_in_routine)
             || self.lexically_in_method
             || self.in_role_body
             || self.local_scopes.iter().any(|frame| frame.declared_type(name).is_some())

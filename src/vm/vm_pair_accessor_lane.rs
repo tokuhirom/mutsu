@@ -149,7 +149,7 @@ impl Interpreter {
     ) -> Option<Result<Value, RuntimeError>> {
         if !crate::sym_in!(name, "key" | "value")
             || !is_plain_pair_receiver(target)
-            || self.types.has_any_wrap_chains()
+            || self.types.registry().method_sym_ever_wrapped(name)
             || crate::runtime::find_method_intercept::any_user_find_method()
             || self.pair_accessor_overridden(name)
         {
@@ -182,7 +182,7 @@ impl Interpreter {
             || quoted
             || !crate::sym_in!(name, "key" | "value")
             || (self.accessor_ref().get() && name != crate::sym!("value"))
-            || self.types.has_any_wrap_chains()
+            || self.types.registry().method_sym_ever_wrapped(name)
             || crate::runtime::find_method_intercept::any_user_find_method()
         {
             return None;

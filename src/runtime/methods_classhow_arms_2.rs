@@ -174,6 +174,12 @@ impl Interpreter {
                 ValueView::RakuAst(node) => node.class.printed_name().to_string(),
                 _ => return Ok(Value::int(0)),
             };
+            // Nothing derives from a role, not even the role itself.
+            if matches!(args[1].view(), ValueView::Package(_))
+                && self.types.is_role_type_name(other_name.split('[').next().unwrap_or(&other_name))
+            {
+                return Ok(Value::int(0));
+            }
             let is_same = class_name == other_name;
             if is_same {
                 return Ok(Value::int(1));

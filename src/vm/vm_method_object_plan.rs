@@ -57,10 +57,7 @@ impl Interpreter {
         };
         if method_sym.as_str().starts_with('!')
             || crate::runtime::find_method_intercept::any_user_find_method()
-            || self
-                .types
-                .registry()
-                .method_name_ever_wrapped(method_sym.as_str())
+            || self.types.method_wrapped_on(class_name, method_sym)
             || args.iter().any(|a| {
                 matches!(a.view(), ValueView::VarRef { .. }) || a.needs_hllize_for_binding()
             })
@@ -111,10 +108,7 @@ impl Interpreter {
             return None;
         };
         if crate::runtime::find_method_intercept::any_user_find_method()
-            || self
-                .types
-                .registry()
-                .method_name_ever_wrapped(method_sym.as_str())
+            || self.types.method_wrapped_on(class_name, method_sym)
         {
             return None;
         }

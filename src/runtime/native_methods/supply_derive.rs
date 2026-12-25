@@ -198,7 +198,7 @@ impl Interpreter {
     /// complete differently: the block when its body and `whenever`s finish,
     /// the producer only when it calls `done`.
     // Cost: O(p), p = the callback's parameter count.
-    pub(in crate::runtime) fn is_supply_block_producer(callback: &Value) -> bool {
+    pub(crate) fn is_supply_block_producer(callback: &Value) -> bool {
         callback.as_sub().is_some_and(|data| {
             data.compiled_code
                 .as_ref()

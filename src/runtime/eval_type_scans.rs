@@ -659,6 +659,52 @@ impl<'a> TypeArgs<'a> {
         }
     }
 
+    /// Refuses `expr` when it gives a type name arguments (`Int[0]`, also
+    /// none, `Int[]`) that the type does not take.
+    // Cost: as `check_parametric`; O(1) for any other expression.
+    fn check_subscripted_type(&mut self, expr: &Expr) {
+        let target = match expr {
+            // `Int.[0]` reads an element, as `$t[0]` does.
+            Expr::Index {
+                spelling: crate::ast::IndexSpelling::DottedBareword,
+                ..
+            } => return,
+            Expr::Index {
+                target,
+                is_positional: true,
+                ..
+            }
+            | Expr::MultiDimIndex {
+                target,
+                is_positional: true,
+                ..
+            }
+            | Expr::ZenSlice(target) => &**target,
+            _ => return,
+        };
+        let name = match target {
+            Expr::BareWord(name) => name.to_string(),
+            Expr::Literal(value) | Expr::ShadowableTermKeyword { value, .. } => {
+                match value.view() {
+                    crate::ast::LitView::Package(name) => name.resolve(),
+                    // `Nil[0]`: rakudo names the parent of `Nil` that refuses.
+                    crate::ast::LitView::Nil => "Any".to_string(),
+                    _ => return,
+                }
+            }
+            _ => return,
+        };
+        // Any other type is judged when the subscript runs: what the word
+        // names may be a sub of this unit (a session's `sub Out` beside the
+        // running program's class `Out`).
+        let base = crate::type_smiley::strip_type_smiley(&name);
+        if self.plain_classes.contains(base)
+            || super::runtime_class_query::is_non_parametric_builtin_type_name(base)
+        {
+            self.check_parametric(&format!("{name}["));
+        }
+    }
+
     /// Whether `name`, a plain or `::`-qualified type name, may name a type here.
     // Cost: a few set, registry and environment probes.
     fn is_known(&self, name: &str) -> bool {
@@ -989,6 +1035,7 @@ impl<'ast> Visit<'ast> for TypeArgs<'_> {
             }
             return;
         }
+        self.check_subscripted_type(expr);
         let added = expr_captures(expr);
         Captures::scoped(
             self,

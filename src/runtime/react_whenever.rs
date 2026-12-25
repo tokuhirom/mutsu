@@ -43,9 +43,24 @@ pub(crate) struct ReactSubscription {
     /// subscriber's `QUIT` (see
     /// `todo/deep/nested-on-demand-supply-last-phaser-die-does-not-reach-outer-quit.md`).
     pub emitter_supplier_id: Option<u64>,
+    /// Keeps what an on-demand producer emitted from another thread before
+    /// this subscription's sink was registered (see
+    /// `Interpreter::async_emitter_subscription`).
+    pub setup: Option<crate::runtime::native_methods::TapSetupHold>,
 }
 
 impl ReactSubscription {
+    /// The supplier-backed ones of `subs[first..]`, as
+    /// `supplier_sinks_register_batch` takes them.
+    // Cost: O(n), n = `subs.len() - first`.
+    pub(crate) fn supplier_regs(subs: &[Self], first: usize) -> Vec<(u64, usize, Option<u64>)> {
+        subs[first..]
+            .iter()
+            .enumerate()
+            .filter_map(|(i, sub)| sub.supplier_id.map(|sid| (sid, first + i, sub.whenever_id)))
+            .collect()
+    }
+
     /// A subscription with no source wired up and no phasers: every field at
     /// its inert default except `callback`. Callers fill in the source field
     /// (`receiver` / `supplier_id` / `channel` / `promise`) and any collected
@@ -68,6 +83,7 @@ impl ReactSubscription {
             promise: None,
             on_demand_done: None,
             emitter_supplier_id: None,
+            setup: None,
         }
     }
 }
@@ -211,6 +227,7 @@ impl Interpreter {
                 done: false,
             });
         let stream_idx = self.async_state.supply_stream_consumers.len() - 1;
+        let setup = crate::runtime::native_methods::TapSetupHold::new(emitter_supplier_id);
         let (result, emitted, body_ran_done) =
             self.run_on_demand_body(on_demand_cb, Some(emitter_supplier_id));
         self.async_state.prerun_on_demand.insert(
@@ -222,6 +239,7 @@ impl Interpreter {
                 result,
                 emitted,
                 body_ran_done,
+                setup,
             },
         );
     }
@@ -443,6 +461,7 @@ impl Interpreter {
                     super::react_setup::ReactSetup::hold(
                         &mut last.react_setup,
                         sid as u64,
+                        whenever_id,
                         preserving,
                     );
                 }
@@ -453,6 +472,7 @@ impl Interpreter {
                 // it on its next round. Pin emissions until adoption.
                 super::react_setup::hold_pending_subscription(
                     &supply_val,
+                    whenever_id,
                     self.async_state.current_react_waker.as_ref(),
                 );
                 self.async_state.pending_react_subscriptions.push(sub);

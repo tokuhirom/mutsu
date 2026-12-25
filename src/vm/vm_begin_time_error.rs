@@ -39,12 +39,11 @@ impl Interpreter {
             .unwrap_or_else(|| inner.message.to_string());
         let mut type_name = crate::value::what_type_name(&exception);
         // rakudo mixes `X::Comp` into what escapes a `BEGIN`, not a `CHECK`.
-        if phaser == "BEGIN" && !self.exception_does_comp(&exception) {
-            let comp = Value::package(crate::sym!("X::Comp"));
-            if let Ok(mixed) = self.eval_does_values(exception.clone(), comp) {
-                exception = mixed;
-                type_name.push_str("+{X::Comp}");
-            }
+        if phaser == "BEGIN"
+            && let Some(mixed) = self.with_comp_role(&exception)
+        {
+            exception = mixed;
+            type_name.push_str("+{X::Comp}");
         }
         let use_case = format!("evaluating a {phaser}");
         let mut attrs = ValueMap::default();
@@ -67,6 +66,46 @@ impl Interpreter {
             error.set_line(Some(line as usize));
         }
         error
+    }
+
+    /// `err` of a class declaration: rakudo composes the class while it
+    /// compiles, so what the composition refuses (`X::Role::…`) is a compile
+    /// error there and does `X::Comp`. Any other error is returned as it is.
+    // Cost: O(1) for another error, else as a mixin.
+    pub(super) fn composition_error_at_compile_time(
+        &mut self,
+        mut err: RuntimeError,
+    ) -> RuntimeError {
+        let Some(exception) = err.exception.as_deref().cloned() else {
+            return err;
+        };
+        let ValueView::Instance { class_name, .. } = exception.view() else {
+            return err;
+        };
+        let class_name = class_name.as_str();
+        if !class_name.starts_with("X::Role::") && class_name != "X::Comp::AdHoc" {
+            return err;
+        }
+        if let Some(mixed) = self.with_comp_role(&exception) {
+            err.exception = Some(Box::new(mixed));
+        }
+        err.set_code(Some(RuntimeErrorCode::ParseGeneric));
+        if err.line().is_none()
+            && let Some(line) = self.current_source_line()
+        {
+            err.set_line(Some(line as usize));
+        }
+        err
+    }
+
+    /// `exception` with `X::Comp` mixed in, or `None` when it does that role.
+    // Cost: O(c) plus a mixin, c = classes in its MRO.
+    fn with_comp_role(&mut self, exception: &Value) -> Option<Value> {
+        if self.exception_does_comp(exception) {
+            return None;
+        }
+        let comp = Value::package(crate::sym!("X::Comp"));
+        self.eval_does_values(exception.clone(), comp).ok()
     }
 
     /// Whether `exception` does `X::Comp` already, by its class or a mixin.

@@ -177,9 +177,12 @@ impl Em<'_, '_> {
         self.b.switch_to_block(poll_blk);
         let f = self.b.ins().iconst(self.ptr, self.poll_fn as i64);
         self.b.ins().call_indirect(self.poll_sig, f, &[self.ctxp]);
-        let every = self.b.ins().iconst(
+        // The poll set the next countdown (`LoopCtx::poll_every`).
+        let every = self.b.ins().load(
             types::I32,
-            i64::from(super::vm_loop_kernel_compile::LOOP_POLL_EVERY),
+            MemFlagsData::trusted(),
+            self.ctxp,
+            super::vm_loop_kernel_compile::CTX_POLL,
         );
         self.b.def_var(self.poll_left, every);
         self.b.ins().jump(go, &[]);
@@ -413,7 +416,7 @@ impl Em<'_, '_> {
                 } => {
                     let (v, _) = stack.pop()?;
                     let (index, _) = stack.pop()?;
-                    self.named_shared_store(*name_idx, index, v);
+                    self.named_store(*name_idx, index, v);
                     stack.push((v, K::Int));
                 }
                 OpCode::Index { .. } => {
@@ -507,7 +510,7 @@ impl Em<'_, '_> {
                     let r = self.bitop(op, x, y);
                     stack.push((r, K::Int));
                 }
-                OpCode::GetGlobal(_) => {
+                OpCode::GetGlobal(..) => {
                     debug_assert_eq!(self.var, Some(LoopVar::Topic));
                     stack.push((self.b.use_var(self.counter), K::Int));
                 }

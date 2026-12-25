@@ -382,6 +382,13 @@ impl Interpreter {
         })
     }
 
+    /// Whether the user-declared class `name` descends from `Date` or
+    /// `DateTime`.
+    // Cost: O(c), c = classes in the parent chain.
+    pub(crate) fn class_inherits_dateish(&self, name: &str) -> bool {
+        self.is_subclass_of_any(name, &["Date", "DateTime"], &mut Vec::new())
+    }
+
     /// Whether a user-declared class `name` is (or inherits from) a `Grammar`.
     /// A `grammar G { ... }` declaration lowers to a class whose parent chain
     /// contains `Grammar`, so a grammar *instance* (`G.new`) can be recognised

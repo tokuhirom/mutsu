@@ -12,6 +12,14 @@ impl Interpreter {
             // `SubData` shares these behind an `Arc` (see `SubData::params`);
             // this accessor hands back an owned, caller-mutable pair.
             ValueView::Sub(data) => (data.params.to_vec(), data.param_defs.to_vec()),
+            ValueView::Routine { name, is_regex: true, .. }
+                if let Some(declared) = self
+                    .resolve_token_defs(name.as_str())
+                    .and_then(|defs| defs.first().map(|def| def.param_defs.clone())) =>
+            {
+                let defs = crate::runtime::methods_regex_routine::regex_routine_param_defs("Mu", &declared);
+                (defs.iter().map(|def| def.name.clone()).collect(), defs)
+            }
             ValueView::Routine { name, .. } => {
                 if let Some(def) = self.resolve_function(name.as_str()) {
                     return (def.params.as_ref().clone(), def.param_defs.as_ref().clone());
@@ -29,6 +37,22 @@ impl Interpreter {
                             ..ParamDef::blank(format!("arg{i}"))
                         })
                         .collect();
+                    let params = defs.iter().map(|pd| pd.name.clone()).collect();
+                    return (params, defs);
+                }
+                // `pair(Mu \key, Mu \value)` behind the proto `(Mu, Mu, *%)`.
+                if name.as_str() == "pair" {
+                    let value = || ParamDef {
+                        required: true,
+                        type_constraint: Some("Mu".to_string()),
+                        ..ParamDef::type_only()
+                    };
+                    let nameds = ParamDef {
+                        slurpy: true,
+                        target: crate::ast::ParamTarget::Anonymous('%'),
+                        ..ParamDef::blank(crate::ast::ANON_HASH_PARAM.to_string())
+                    };
+                    let defs = vec![value(), value(), nameds];
                     let params = defs.iter().map(|pd| pd.name.clone()).collect();
                     return (params, defs);
                 }
@@ -104,6 +128,10 @@ impl Interpreter {
             if let Some(callable) = self.env.get(&env_short).cloned() {
                 return self.eval_call_on_value(callable, args);
             }
+        }
+        // `[[&pair]] 1, 2`: a core routine is in no registry.
+        if Self::is_builtin_routine_name(full_name) {
+            return self.call_function(full_name, args);
         }
         let suggestions = self.types.suggest_routine_names(full_name);
         Err(RuntimeError::undeclared_routine_symbols(
@@ -213,29 +241,37 @@ impl Interpreter {
     ///     yet (a call BEFORE the block runs). This deliberately SHORT-CIRCUITS the
     ///     normal env lookup so an unrelated leaked `env` value from a sibling block
     ///     cannot shadow the (still-undefined) captured lexical.
-    ///   * `None`       — not an escaping-our capture, or read outside any routine
+    ///   * `None`       — not an escaping-our capture (the running sub's
+    ///     declaration recorded none of that name), or read outside any routine
     ///     (a bare top-level reference must not see the closure's private lexical):
     ///     the caller resolves normally.
+    // Cost: O(1) once the sub's declaration was reached; before that, O(n), n =
+    // the recorded subs.
     pub(crate) fn escaping_our_read(&self, name: &str) -> Option<Value> {
         if self.lexicals.escaping_our_lexical_names.is_empty()
             || self.routine_stack.is_empty()
             || !self.lexicals.escaping_our_lexical_names.contains(name)
             || crate::qualified::is_qualified_str(name)
-            || !self.in_escaped_our_sub()
         {
             return None;
         }
-        Some(
-            self.lexicals
-                .escaped_our_lexical_cells
-                .get(name)
-                .cloned()
-                .unwrap_or(Value::NIL),
-        )
+        let routine = self.running_escaped_our_sub()?;
+        match self.lexicals.escaped_our_lexical_cells.get(&routine) {
+            Some(cells) => cells.get(name).cloned(),
+            // Not reached yet. A same-named sub of another package, which
+            // lost no variable, never will be: it reads its own scope.
+            None => self
+                .lexicals
+                .escaped_our_sub_names
+                .values()
+                .flatten()
+                .any(|owner| owner.0 == routine.0)
+                .then_some(Value::NIL),
+        }
     }
 
-    /// Whether the innermost NAMED routine frame is one of the `our`-scoped
-    /// subs recorded by `RegisterSub` (`escaped_our_sub_names`). Anonymous
+    /// The package and name of the innermost NAMED routine frame when it is one
+    /// of the `our`-scoped subs of `RegisterSub` (`escaped_our_sub_names`). Anonymous
     /// block/closure frames (`<pointy-block>`, `<anon>`, empty names) are
     /// transparent — a nested `if`/bare block inside the sub still counts.
     /// Gates the escaped-cell resolution so a plain `my sub` that merely
@@ -244,28 +280,30 @@ impl Interpreter {
     /// escaped sub's persisted cell. Note: an escaped sub reached through a
     /// code var (`&OUR::f()`) is pushed as a *block* frame with its real name,
     /// so the walk keys on the NAME, not `is_block`.
-    fn in_escaped_our_sub(&self) -> bool {
+    // Cost: O(d), d = anonymous frames above the routine's.
+    fn running_escaped_our_sub(&self) -> Option<(Symbol, Symbol)> {
         for frame in self.routine_stack.iter().rev() {
             let name = frame.name.as_str();
+            let last = crate::qualified::last_segment(frame.name);
             let running = (frame.package, frame.def_file);
             let known = &self.lexicals.escaped_our_sub_names;
             if known
                 .get(name)
-                .or_else(|| known.get(crate::qualified::last_segment(frame.name).as_str()))
+                .or_else(|| known.get(last.as_str()))
                 .is_some_and(|subs| {
                     subs.iter()
                         .any(|owner| !crate::vm::foreign_owner(*owner, running))
                 })
             {
-                return true;
+                return Some((frame.package, last));
             }
             // A real (named) routine that is NOT an escaped our sub: its own
             // captures win — stop walking.
             if !name.is_empty() && !name.starts_with('<') {
-                return false;
+                return None;
             }
         }
-        false
+        None
     }
 
     /// Resolve a bare-name WRITE (`$a = v`, `$a++`, `$a += v`) of a block
@@ -385,18 +423,12 @@ impl Interpreter {
     }
 
     /// Whether [`Self::wrapped_sub_for_call`] has to find the routine `name`
-    /// reaches: something was wrapped, and either a real wrapper exists
-    /// somewhere or `name` is one a `$!do` rebind or a family wrap named.
-    // Cost: O(1) expected: two relaxed loads, then one intern and two set
-    // probes while only `$!do` rebinds exist.
+    /// reaches: a routine or a multi family of that name was wrapped once.
+    // Cost: O(1) expected: a filter probe, then one intern and two set probes
+    // for a name the filter lets through.
     fn wrap_probe_reaches_routine(&self, name: &str) -> bool {
         if !crate::value::RoutineCell::any_wrapped() {
             return false;
-        }
-        // Only `$!do` rebinds so far (NativeCall's `is native` routines): a
-        // name none of them has carries no chain (#22598).
-        if crate::value::RoutineCell::any_rewrapped() {
-            return true;
         }
         if !super::wrap_tables::wrap_probe_name_may_match(name) {
             return false;
@@ -405,14 +437,14 @@ impl Interpreter {
         if wraps.wrapped_family(name) {
             return true;
         }
-        // A name never interned was never `$!do`-bound. A bare name is its
+        // A name never interned was never wrapped. A bare name is its
         // own short name; only a qualified one is split.
         let short = if name.as_bytes().contains(&b':') {
             Some(crate::qualified::last_segment(Symbol::intern(name)))
         } else {
             Symbol::lookup(name)
         };
-        short.is_some_and(|short| wraps.do_bound_names.contains(&short))
+        short.is_some_and(|short| wraps.wrapped_names.contains(&short))
     }
 
     /// [`Self::wrapped_sub_for_call`] for a caller holding `&mut self`: when
@@ -2099,16 +2131,15 @@ impl crate::runtime::dispatch_state::DispatchState {
         crate::value::RoutineCell::any_wrapped() || self.any_scope_routine_prototype()
     }
 
-    /// [`Self::any_routine_wrapped`] without the `$!do` rebinds: whether a
-    /// `.wrap` (or a scope routine's prototype) may change what some call
-    /// runs. A `$!do` rebind changes only the calls of its own routine, which
-    /// the name-keyed call caches never hold (their fill skips a routine with
-    /// a chain, and a chain edit retires them), so a fast path that runs a
-    /// cached callee or one that no user code declares asks this one (#22598).
+    /// Whether a wrap may change what a compiled body computes without a call
+    /// (`wrap_tables::inlined_routine_rewrapped`), or a scope routine's
+    /// prototype waits for a registration a body could skip. A wrap of a
+    /// routine that is *called* is no reason to refuse a body: each call asks
+    /// its own callee (ADR-23783 D2).
     // Cost: O(1).
     #[inline]
-    pub(crate) fn any_routine_rewrapped(&self) -> bool {
-        crate::value::RoutineCell::any_rewrapped() || self.any_scope_routine_prototype()
+    pub(crate) fn compiled_bodies_miss_a_wrap(&self) -> bool {
+        super::wrap_tables::inlined_routine_rewrapped() || self.any_scope_routine_prototype()
     }
 
     /// Push the callsame frame for a wrapped auto-generated attribute

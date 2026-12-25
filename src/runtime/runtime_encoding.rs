@@ -180,10 +180,16 @@ impl Interpreter {
     /// importing unit. A same-compilation-unit declaration remains visible,
     /// including namespaced `my class` declarations. Exception classes under
     /// `X::` are package-qualified API even when their declaration uses `my`;
-    /// a namespaced lexical type under an existing class is likewise visible
-    /// through that class's package (for example, a package-local test double).
+    /// a namespaced lexical type under an existing class (`my class A::B { }`)
+    /// is likewise visible through that class's package (for example, a
+    /// package-local test double), one declared in its body is not (#23766).
     pub(crate) fn my_scoped_type_visible_here(&self, fq_name: &str) -> bool {
         if !self.types.is_my_scoped_type_name(fq_name) {
+            return true;
+        }
+        // A storage name (`A\0<decl-id>`) cannot be written: whoever holds one
+        // has resolved the type already.
+        if fq_name.contains('\0') {
             return true;
         }
         if fq_name == "X" || fq_name.starts_with("X::") {
@@ -220,8 +226,12 @@ impl Interpreter {
         // package-kind table distinguishes this from a namespaced lexical
         // declaration at file scope (`my class M::C {}`), whose qualified name
         // remains visible within its own compilation unit.
-        if type_package.is_some_and(|package| self.types.registry().package_kinds.contains_key(package))
-            && !self.types.registry().namespaced_lexical_types.contains(fq_name)
+        if type_package.is_some_and(|package| {
+            let registry = self.types.registry();
+            registry.package_kinds.contains_key(package)
+                || registry.classes.contains_key(package)
+                || registry.roles.contains_key(package)
+        }) && !self.types.registry().namespaced_lexical_types.contains(fq_name)
         {
             return false;
         }
@@ -997,8 +1007,10 @@ impl crate::runtime::type_state::TypeState {
             || registry.roles.contains_key(fq_name)
             || registry.enum_types.contains_key(fq_name)
             || registry.subsets.contains_key(fq_name);
-        if exact_key && self.is_my_scoped_package_item(fq_name) {
-            return true;
+        // A type declared under the name itself (`class A::B { }`) is the
+        // symbol, whatever lexical type a body has under the same name.
+        if exact_key {
+            return self.is_my_scoped_package_item(fq_name);
         }
         registry
             .lexical_type_keys_for(fq_name)

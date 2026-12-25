@@ -29,7 +29,7 @@ impl Interpreter {
         if kernel.disabled.load(Relaxed)
             || !kernels_on()
             || super::vm_jit::USER_INFIX_DECLS.load(Relaxed) != 0
-            || self.dispatch.any_routine_rewrapped()
+            || self.dispatch.compiled_bodies_miss_a_wrap()
         {
             return None;
         }
@@ -364,7 +364,7 @@ impl Interpreter {
         let ValueView::Instance { class_name, .. } = receiver.view() else {
             return None;
         };
-        if self.types.registry().method_sym_ever_wrapped(name) {
+        if self.types.method_wrapped_on(class_name, name) {
             return None;
         }
         let plan = self.method_call_plan_lookup(&(class_name, name, Vec::new()))??;
