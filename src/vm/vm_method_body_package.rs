@@ -58,8 +58,7 @@ impl Interpreter {
         // that what its calls resolve to is remembered for the role's package
         // and not for the unit's.
         method_def
-            .role_origin
-            .as_deref()
+            .declaring_role()
             .filter(|role| *role != owner_class && self.has_class_scoped_subs(role))
             .map(Symbol::intern)
     }
