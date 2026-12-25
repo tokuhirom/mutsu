@@ -66,7 +66,9 @@ impl Interpreter {
                     &crate::value::signature::param_defs_to_sig_info(
                         &def.param_defs,
                         def.return_type.clone(),
+                        crate::value::signature::SigHome::Routine,
                     ),
+                    Some(self),
                 );
                 let file = def
                     .source_file

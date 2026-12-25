@@ -1639,7 +1639,7 @@ pub(in crate::runtime) fn callable_signature_info(
     interpreter: &mut Interpreter,
     value: &Value,
 ) -> Option<crate::value::signature::SigInfo> {
-    use crate::value::signature::param_defs_to_sig_info;
+    use crate::value::signature::{SigHome, param_defs_to_sig_info};
 
     let callable = match value.view() {
         ValueView::WeakSub(weak) => weak.upgrade().map(Value::sub_value)?,
@@ -1667,7 +1667,11 @@ pub(in crate::runtime) fn callable_signature_info(
                 let return_type = interpreter
                     .callable_return_type(&callable)
                     .or_else(|| interpreter.routine_return_spec_by_name(data.name.as_str()));
-                Some(param_defs_to_sig_info(&data.param_defs, return_type))
+                Some(param_defs_to_sig_info(
+                    &data.param_defs,
+                    return_type,
+                    data.signature_home(),
+                ))
             }
         }
         ValueView::Routine { name, .. } => {
@@ -1712,7 +1716,7 @@ pub(in crate::runtime) fn callable_signature_info(
                     .collect::<Vec<_>>()
             };
             let return_type = interpreter.routine_return_spec_by_name(name.as_str());
-            Some(param_defs_to_sig_info(&defs, return_type))
+            Some(param_defs_to_sig_info(&defs, return_type, SigHome::Routine))
         }
         _ => {
             let (params, param_defs) = interpreter.callable_signature(&callable);
@@ -1758,6 +1762,7 @@ pub(in crate::runtime) fn callable_signature_info(
             Some(param_defs_to_sig_info(
                 &defs,
                 interpreter.callable_return_type(&callable),
+                SigHome::Routine,
             ))
         }
     }
@@ -1769,7 +1774,7 @@ pub(in crate::runtime) fn code_signature_matches_value(
     expected_return_type: &Option<String>,
     value: &Value,
 ) -> bool {
-    use crate::value::signature::{param_defs_to_sig_info, signature_smartmatch};
+    use crate::value::signature::{SigHome, param_defs_to_sig_info, signature_smartmatch};
 
     fn resolve_captured_constraint(interpreter: &Interpreter, constraint: &str) -> String {
         if let Some(captured) = crate::qualified::type_capture_name(constraint)
@@ -1837,7 +1842,11 @@ pub(in crate::runtime) fn code_signature_matches_value(
     let specialized_return = expected_return_type
         .as_ref()
         .map(|rt| resolve_captured_constraint(interpreter, rt));
-    let expected_info = param_defs_to_sig_info(&specialized_expected, specialized_return);
+    let expected_info = param_defs_to_sig_info(
+        &specialized_expected,
+        specialized_return,
+        SigHome::Block,
+    );
     // Rakudo binds `&c:(Int $x)` with `expected ~~ actual` direction on parameter
     // types: each parameter type of the expected signature must accept the
     // candidate's (`-> Int:D $y` and `-> Int:U $y` bind, `-> Any $y` does not).

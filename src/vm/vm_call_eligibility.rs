@@ -1194,7 +1194,7 @@ pub(super) fn type_check_argument_attrs(
     attrs.insert(
         "signature".to_string(),
         Value::str(crate::runtime::Interpreter::build_signature_string(
-            param_defs,
+            param_defs, None, None,
         )),
     );
     let arg_type_values: Vec<Value> = crate::runtime::Interpreter::arg_type_names(args)

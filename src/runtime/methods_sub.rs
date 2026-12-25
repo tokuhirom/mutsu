@@ -3,7 +3,7 @@ use super::ArityCount;
 use crate::symbol::Symbol;
 use crate::value::ValueMap;
 use crate::value::signature::{
-    SubSignatureKey, cache_sub_signature, cached_sub_signature, extract_sig_info,
+    SigHome, SubSignatureKey, cache_sub_signature, cached_sub_signature, extract_sig_info,
     make_signature_value, param_defs_to_sig_info,
 };
 
@@ -207,7 +207,7 @@ impl Interpreter {
                 })
                 .collect()
         };
-        let info = param_defs_to_sig_info(&defs, None);
+        let info = param_defs_to_sig_info(&defs, None, SigHome::Routine);
         Some(Ok(which.of_info(&info)))
     }
 
@@ -359,7 +359,7 @@ impl Interpreter {
                 .collect()
         };
         let return_type = self.routine_return_spec_by_name(name);
-        let info = param_defs_to_sig_info(&defs, return_type);
+        let info = param_defs_to_sig_info(&defs, return_type, SigHome::Routine);
         let signature = make_signature_value(info, Some(&*self));
         cache_sub_signature(cache_key, signature.clone());
         Some(Ok(signature))

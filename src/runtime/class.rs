@@ -506,17 +506,21 @@ impl Interpreter {
         };
         for cn in mro {
             let is_ancestor = cn.as_str() != receiver_class_name;
-            // No user-code re-entry in this loop body (pure signature-string
-            // building), so a let-bound guard is safe.
             let registry = self.types.registry();
             let Some(overloads) = registry.user_method_overloads(cn.as_str(), method_name) else {
                 continue;
             };
+            // Rendering looks subsets up in the same registry.
+            drop(registry);
             for def in &overloads {
                 if def.is_private || (def.is_my && is_ancestor) {
                     continue;
                 }
-                sigs.push(format_method_def_signature(def, receiver_class_name));
+                sigs.push(format_method_def_signature(
+                    def,
+                    receiver_class_name,
+                    Some(self),
+                ));
             }
         }
         sigs
@@ -604,69 +608,25 @@ pub(super) fn role_base_name(name: &str) -> &str {
 pub(crate) fn format_method_def_signature(
     def: &MethodDef,
     receiver_class_name: &str,
+    interp: Option<&Interpreter>,
 ) -> String {
-    let mut parts = Vec::new();
-    for pd in def.param_defs.iter() {
-        if pd.is_invocant {
-            continue;
+    use crate::value::signature::{SigHome, param_defs_to_sig_info, signature_gist};
+    let mut defs = def.param_defs.to_vec();
+    match defs.iter_mut().find(|pd| pd.is_invocant) {
+        Some(invocant) if invocant.is_implicit_invocant() && invocant.type_constraint.is_none() => {
+            invocant.type_constraint = Some(receiver_class_name.to_string());
         }
-        // Skip the implicit `*%_` slurpy named param; we append it
-        // explicitly at the end of every candidate signature. Not
-        // gated on `pd.named`: `implicit_method_named_slurpy_param`
-        // (method_signature_shared.rs) sets `named: false` on this
-        // param even though its `%`-sigiled name makes it a named
-        // slurpy, so requiring `pd.named` here let it fall through
-        // to the normal per-param rendering and produced a
-        // duplicate `Any *%_, *%_` tail.
-        if (pd.slurpy || pd.double_slurpy)
-            && (pd.name == "%_" || pd.name == "_" || pd.name.is_empty())
-        {
-            continue;
-        }
-        let sigil_prefix = if pd.slurpy || pd.double_slurpy {
-            "*"
-        } else {
-            ""
-        };
-        let name = if pd.name.is_empty() {
-            String::new()
-        } else if pd.name.starts_with('$')
-            || pd.name.starts_with('@')
-            || pd.name.starts_with('%')
-        {
-            format!("{}{}", sigil_prefix, pd.name)
-        } else {
-            format!("{}${}", sigil_prefix, pd.name)
-        };
-        // A named param renders as `:$name` (dropping the
-        // redundant `Any` type raku's own gist omits for an
-        // untyped named param), with a trailing `!` when
-        // required and none when optional — e.g. `:$x!`,
-        // `Int :$y!`. A positional param keeps the existing
-        // `{type} $name` shape.
-        parts.push(if pd.named {
-            let bang = if pd.required { "!" } else { "" };
-            match pd.type_constraint.as_deref() {
-                Some(ty) => format!("{ty} :{name}{bang}"),
-                None => format!(":{name}{bang}"),
-            }
-        } else {
-            let ty = pd.type_constraint.as_deref().unwrap_or("Any");
-            format!("{ty} {name}")
-        });
+        Some(_) => {}
+        None => defs.insert(
+            0,
+            crate::runtime::methods_classhow_lookup::make_invocant_param(receiver_class_name),
+        ),
     }
-    let invocant_pd = def.param_defs.iter().find(|pd| pd.is_invocant);
-    let inv_type = invocant_pd
-        .and_then(|pd| pd.type_constraint.as_deref())
-        .unwrap_or(receiver_class_name);
-    let inv_name = invocant_pd.map(|pd| pd.name.as_str()).unwrap_or("");
-    let mut sig = format!("({} ${}:: ", inv_type, inv_name);
-    sig.push_str(&parts.join(", "));
-    if !parts.is_empty() {
-        sig.push_str(", ");
+    if !defs.iter().any(|pd| pd.slurpy && pd.name.starts_with('%')) {
+        defs.push(crate::runtime::methods_classhow_lookup::implicit_named_slurpy_param());
     }
-    sig.push_str("*%_)");
-    sig
+    let info = param_defs_to_sig_info(&defs, def.return_type.clone(), SigHome::Routine);
+    signature_gist(&info, interp.map(|i| i as _))
 }
 
 impl crate::runtime::type_state::TypeState {

@@ -5,7 +5,7 @@
 //! §9.234) call these routines.
 
 use super::*;
-use crate::value::signature::{make_signature_value, param_defs_to_sig_info};
+use crate::value::signature::{SigHome, make_signature_value, param_defs_to_sig_info};
 
 impl Interpreter {
     /// `gist` / `raku` of a `&name` handle on a routine reached through the
@@ -47,8 +47,8 @@ impl Interpreter {
                 {
                     attributes
                         .as_map()
-                        .get("gist")
-                        .map(|v| v.to_string_value())
+                        .get("raku")
+                        .map(|v| v.to_string_value().trim_start_matches(':').to_string())
                         .unwrap_or_else(|| "()".to_string())
                 } else {
                     "()".to_string()
@@ -94,13 +94,13 @@ impl Interpreter {
                         })
                         .collect()
                 };
-                let info = param_defs_to_sig_info(&defs, None);
+                let info = param_defs_to_sig_info(&defs, None, SigHome::Routine);
                 let sig = make_signature_value(info, Some(&*self));
                 if let ValueView::Instance { attributes, .. } = sig.view() {
                     attributes
                         .as_map()
-                        .get("gist")
-                        .map(|v| v.to_string_value())
+                        .get("raku")
+                        .map(|v| v.to_string_value().trim_start_matches(':').to_string())
                         .unwrap_or_else(|| "()".to_string())
                 } else {
                     "()".to_string()
@@ -142,11 +142,11 @@ impl Interpreter {
         }
         if matches!(method, "raku" | "gist") {
             let sig = self.sub_signature_value(data);
-            let sig_gist = if let ValueView::Instance { attributes, .. } = sig.view() {
+            let sig_text = if let ValueView::Instance { attributes, .. } = sig.view() {
                 attributes
                     .as_map()
-                    .get("gist")
-                    .map(|v| v.to_string_value())
+                    .get("raku")
+                    .map(|v| v.to_string_value().trim_start_matches(':').to_string())
                     .unwrap_or_else(|| "()".to_string())
             } else {
                 "()".to_string()
@@ -160,13 +160,13 @@ impl Interpreter {
             if data.is_bare_block {
                 // Rakudo writes a Block's signature BARE after the arrow --
                 // `-> $a { ... }`, not `-> ($a) { ... }` -- where `.raku` of a
-                // Sub keeps the parens (`sub ($a) { ... }`). `sig_gist` is the
+                // Sub keeps the parens (`sub ($a) { ... }`). `sig_text` is the
                 // Signature's own gist, which is parenthesized, so strip one
                 // layer for this form only.
-                let sig_bare = sig_gist
+                let sig_bare = sig_text
                     .strip_prefix('(')
                     .and_then(|s| s.strip_suffix(')'))
-                    .unwrap_or(&sig_gist);
+                    .unwrap_or(&sig_text);
                 return Some(Ok(Value::str(format!(
                     "-> {} {{ #`(Block|{}) ... }}",
                     sig_bare, id
@@ -193,15 +193,25 @@ impl Interpreter {
             }
             // .raku / .perl — an empty signature is omitted entirely:
             // `sub foo { ... }`, `sub ($x) { ... }`, `sub { ... }`.
-            let sig_part = if sig_gist == "()" {
+            let sig_part = if sig_text == "()" {
                 String::new()
             } else {
-                format!("{} ", sig_gist)
+                format!("{} ", sig_text)
+            };
+            // A method's value (`my method m`, `method { }`) says so.
+            let method_kind = match data.env.get("__mutsu_callable_type").map(Value::view) {
+                Some(ValueView::Str(kind)) if kind.as_str() == "Method" => {
+                    Some(("method", "Method"))
+                }
+                Some(ValueView::Str(kind)) if kind.as_str() == "Submethod" => {
+                    Some(("submethod", "Submethod"))
+                }
+                _ => None,
             };
             if is_anon {
+                let (declarator, class) = method_kind.unwrap_or(("sub", "Sub"));
                 return Some(Ok(Value::str(format!(
-                    "sub {}{{ #`(Sub|{}) ... }}",
-                    sig_part, id
+                    "{declarator} {sig_part}{{ #`({class}|{id}) ... }}"
                 ))));
             }
             // A `multi` candidate (an entry of a dispatcher's `.candidates`)
@@ -211,7 +221,8 @@ impl Interpreter {
             } else {
                 ""
             };
-            let (declarator, class) = declarator_and_class(data.name);
+            let (declarator, class) =
+                method_kind.unwrap_or_else(|| declarator_and_class(data.name));
             return Some(Ok(Value::str(format!(
                 "{multi}{declarator} {name} {sig_part}{{ #`({class}|{id}) ... }}"
             ))));

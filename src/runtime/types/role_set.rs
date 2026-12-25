@@ -462,7 +462,7 @@ pub(in crate::runtime) fn unresolved_multi_error(
         format!(
             // The unpaired quote is rakudo's.
             "Multi method '{method}' with signature :{}' must be resolved by class {class_name} because it exists in multiple roles ({})",
-            format_method_def_signature(def, &class_name),
+            format_method_def_signature(def, &class_name, None),
             roles.join(", ")
         ),
     )
