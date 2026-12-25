@@ -4003,6 +4003,9 @@ pub enum SequenceSpec {
 pub struct ScanSpec {
     /// The base operator name (e.g. "+", "*", "~").
     pub op: String,
+    /// The routine `op` names where the reduction was written (`[\\[&f]]`):
+    /// a later step runs outside that frame.
+    pub callable: Option<Value>,
     /// Whether to negate the result of each step.
     pub negate: bool,
     /// The source value to iterate over (typically a Range variant).

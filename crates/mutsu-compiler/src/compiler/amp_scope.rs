@@ -9,6 +9,7 @@
 
 use super::Compiler;
 use crate::ast::Expr;
+use crate::opcode::OpCode;
 use crate::symbol::Symbol;
 use crate::token_kind::TokenKind;
 
@@ -70,6 +71,9 @@ fn token_spells_infix(op: &TokenKind, text: &str) -> bool {
     }
 }
 
+/// The temporaries of [`Compiler::routine_operator_in_scope`].
+const META_ROUTINE: &str = "&__mutsu_meta_routine_";
+
 impl Compiler {
     /// Remember that `name` (a local being allocated) is a `&infix:<op>`
     /// lexical, so `compile_expr_binary` knows to look for it (#16967).
@@ -123,6 +127,35 @@ impl Compiler {
             None => (self.lexical_infix_named(base.strip_suffix('=')?)?, "="),
         };
         Some(format!("{metas}&{name}{assigns}"))
+    }
+
+    /// The operator `op` of a hyper or a reduction over a routine (`&f`,
+    /// `\\&f`, `R&f`), respelled over a temporary that holds the `&f` in scope
+    /// here. These read `&f` by name when they run, which finds the frame's
+    /// first `&f` slot, not that of an inner block (#23999). `None` when the
+    /// name finds the right one. A scan always takes the temporary.
+    // Cost: O(n), n = locals of the frame.
+    pub(super) fn routine_operator_in_scope(&mut self, op: &str) -> Option<String> {
+        let at = op.find('&')?;
+        let (metas, name) = op.split_at(at);
+        if !metas.chars().all(|c| matches!(c, '\\' | 'R'))
+            || name.len() == 1
+            || name.starts_with(META_ROUTINE)
+        {
+            return None;
+        }
+        let first = self.code.locals.iter().position(|local| local == name);
+        let slot = self.local_map.get(name).copied();
+        let inner = slot.is_some_and(|slot| first != Some(slot as usize));
+        if !inner && !metas.starts_with('\\') {
+            return None;
+        }
+        let temp = format!("{META_ROUTINE}{}", self.tmp_counter);
+        self.tmp_counter += 1;
+        let temp_slot = self.alloc_local(&temp);
+        self.compile_expr(&Expr::CodeVar(name[1..].to_string()));
+        self.code.emit(OpCode::SetLocal(temp_slot));
+        Some(format!("{metas}{temp}"))
     }
 
     /// Record that this code calls the `&infix:<op>` lexical `name`, for a

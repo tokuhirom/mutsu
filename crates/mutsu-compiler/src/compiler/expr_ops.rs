@@ -461,6 +461,8 @@ impl Compiler {
             .and_then(|inner| inner.strip_suffix(']'))
             .unwrap_or(base_op);
         let op = if let Some(name) = routine.strip_prefix('&') {
+            let inner = self.routine_operator_in_scope(routine);
+            let name = inner.as_deref().map_or(name, |op| &op[1..]);
             OpCode::HyperFuncOp {
                 name_idx: self.code.add_constant(Value::str(name.to_string())),
                 dwim_left,
@@ -488,6 +490,9 @@ impl Compiler {
     ) {
         self.compile_expr(left);
         self.compile_expr(right);
+        let sigiled = format!("&{}", func_name.trim_start_matches('&'));
+        let inner = self.routine_operator_in_scope(&sigiled);
+        let func_name = inner.as_deref().unwrap_or(func_name);
         let name_idx = self.code.add_constant(Value::str(func_name.to_string()));
         // When the left operand is a simple lvalue (`$a`, `@a`), the hyper
         // function-op binds each element `rw`; a mutating code-ref (`&[+=]`,

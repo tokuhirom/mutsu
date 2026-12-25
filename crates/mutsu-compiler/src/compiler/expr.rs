@@ -1870,6 +1870,12 @@ impl Compiler {
                     expr: expr.clone(),
                 });
             }
+            Expr::Reduction { op, expr } if let Some(op) = self.routine_operator_in_scope(op) => {
+                self.compile_expr(&Expr::Reduction {
+                    op,
+                    expr: expr.clone(),
+                });
+            }
             Expr::Reduction { op, expr } if self.reduction_without_nameds(op, expr) => {}
             Expr::Reduction { op, expr } => {
                 // For short-circuit operators with a literal argument list, compile
