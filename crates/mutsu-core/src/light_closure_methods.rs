@@ -81,6 +81,83 @@ pub(crate) fn light_method_site(
     })
 }
 
+/// Whether the name constant `name_idx` is an `@` or `%` variable around the
+/// closure, whose name is an ordinary one.
+// Cost: O(|name| + l), l = locals.
+pub(crate) fn captured_aggregate(cc: &CompiledCode, name_idx: u32) -> bool {
+    let sym = cc.const_sym(name_idx);
+    sym.with_str(|name| name.starts_with(['@', '%']) && captured_receiver_name(name))
+        && !cc.locals_sym.contains(&sym)
+}
+
+/// Whether `cc`, a topic-in-a-slot twin, reads its topic after a method call,
+/// which may have written the variable the topic is.
+// Cost: O(n), n = ops.
+pub(crate) fn topic_read_after_method(cc: &CompiledCode) -> bool {
+    let called = cc
+        .ops
+        .iter()
+        .position(|op| matches!(op, OpCode::CallMethodMut { .. } | OpCode::CallMethod { .. }));
+    called.is_some_and(|at| {
+        cc.ops[at..]
+            .iter()
+            .any(|op| matches!(op, OpCode::GetLocal(0) | OpCode::GetLocalDeferred(0)))
+    })
+}
+
+/// The built-in functions that act on their arguments alone: none reads or
+/// writes a variable of the frame that calls it, or leaves that frame.
+// Cost: O(|name|).
+pub(crate) fn frame_free_builtin(name: &str) -> bool {
+    matches!(
+        name,
+        "abs"
+            | "floor"
+            | "ceiling"
+            | "round"
+            | "truncate"
+            | "sign"
+            | "sqrt"
+            | "exp"
+            | "log"
+            | "log2"
+            | "log10"
+            | "sin"
+            | "cos"
+            | "tan"
+            | "asin"
+            | "acos"
+            | "atan"
+            | "atan2"
+            | "sinh"
+            | "cosh"
+            | "tanh"
+            | "min"
+            | "max"
+            | "sum"
+            | "chars"
+            | "uc"
+            | "lc"
+            | "tc"
+            | "fc"
+            | "flip"
+            | "trim"
+            | "trim-leading"
+            | "trim-trailing"
+            | "substr"
+            | "index"
+            | "rindex"
+            | "ord"
+            | "chr"
+            | "join"
+            | "sprintf"
+            | "elems"
+            | "reverse"
+            | "keys"
+            | "values"
+    )
+}
+
 /// The enclosing variables the arguments of the call at `ip` are, which the
 /// callee may bind.
 // Cost: O(a), a = the call's arguments.
