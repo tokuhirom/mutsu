@@ -29,7 +29,7 @@ nothing. The settled defaults:
 
 | Question you might be tempted to ask | The standing answer |
 | --- | --- |
-| One PR per issue, or one for the batch? | **One issue, one PR.** Never bundle. |
+| One PR per issue, or one for the batch? | **Small fixes go together**, up to about five to a PR, when they touch the same area or are each a few lines; each keeps its own commit, test and `Closes #NNNN`. Anything larger gets a PR of its own. See "Spend CI runs sparingly". |
 | Which issues are in scope? | The filter the user named, in queue order ([docs/issue-workflow.md](../../../docs/issue-workflow.md), "Which issue comes next"; oldest-first within equal rank), skipping `working` / live claims. No `tier:*` is a workable state, not a blocker. |
 | Should I claim it? | Yes — the comment protocol below, every time. The `working` label is derived from it; never set it by hand. |
 | Add a test? Write `news/`? `Closes #NNNN`? | Yes to all three, on every code fix. |
@@ -245,8 +245,8 @@ Some sessions (Claude Code on the web, and any run started with a *designated br
 single branch name and forbid pushing anywhere else. That is a **session** setting, not a repository
 rule — nothing here can lift it, and you must not push to a different branch to work around it.
 
-It does not change one-ticket-one-PR. You satisfy both by **reusing** the one branch across tickets,
-never by bundling two tickets into one PR. Substitute this loop for the fresh-branch step above:
+It does not change what goes into a PR. You satisfy both by **reusing** the one branch from PR to
+PR, never by adding an unrelated ticket to the one that is open. Substitute this loop for the fresh-branch step above:
 
 ```sh
 # 1. Land the current ticket's PR, then PROVE it is in main before touching the branch.
@@ -298,6 +298,19 @@ every file in a stage's `unexpected` list is your change's. To see *why* a file 
 job's `stage-<name>.log` (`tmp/jobs/<id>/`) with Grep rather than re-running the suite; the gate's
 result is cached per working tree, so re-running `gate` on an unchanged tree only reports it
 again. Quote `scripts/dev status <id>` in the PR body.
+
+## Spend CI runs sparingly
+
+A code PR uses about 40 runner minutes and at most 20 jobs run at once, so with several threads at
+work the runners are the bottleneck (ADR-23780; `scripts/ci-load.py` shows the current load). What
+you control is how many runs you start:
+
+- put small fixes together, as the table above says;
+- push when the local gate has passed, not to see what CI thinks. A push cancels the run before it,
+  and the minutes that run used are lost;
+- collect review fixes and CI fixes into one push;
+- do not merge or rebase onto `main` only to be up to date. Do it for a conflict, or when `main`
+  has a fix your checks need.
 
 ## Publish, monitor, and verify merge
 
