@@ -56,14 +56,27 @@ impl Interpreter {
         })
     }
 
-    /// Whether the name-keyed cross-thread store may stand for a container
-    /// that is not a plain lexical (an attribute's `@!x`): only the general
-    /// paths ask it (ADR-16595 rule 5).
-    // Cost: O(1), three flag loads.
+    /// Whether the name-keyed cross-thread store may stand for the aggregate
+    /// attribute `@!x` / `%!x`. Its home is the shared instance (ADR-16595
+    /// rule 5): a spawn publishes no name, and every other write to the store
+    /// updates an entry that exists, so only an atomic operation's own entry
+    /// can carry an attribute's name.
+    // Cost: O(1), one flag load.
     #[inline]
-    pub(super) fn named_container_may_be_shared(&self) -> bool {
-        self.io.is_thread_clone()
-            || self.threads.shared_vars_active
-            || crate::runtime::shared_store::atomic_lane_entries_exist()
+    pub(super) fn attr_container_may_be_shared(&self) -> bool {
+        crate::runtime::shared_store::atomic_lane_entries_exist()
+    }
+
+    /// Whether a thread that has run may have to be asked by name for the
+    /// `@`/`%` variable `name`: never for a plain lexical, whose home is its
+    /// slot or its captured cell (ADR-16595), and for an attribute only as
+    /// [`Self::attr_container_may_be_shared`] answers.
+    // Cost: O(1), one flag load, then a prefix check.
+    #[inline]
+    pub(super) fn named_store_may_own(&self, name: &str) -> bool {
+        self.threads.shared_vars_active
+            && self.container_lane_applies(name)
+            && (self.attr_container_may_be_shared()
+                || !matches!(name.as_bytes().get(1), Some(b'!' | b'.')))
     }
 }

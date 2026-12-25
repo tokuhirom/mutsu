@@ -223,6 +223,7 @@ impl Interpreter {
             | OpCode::SeqToList
             | OpCode::SinkPopAssign
             | OpCode::StartPrefix
+            | OpCode::TakeMatchVar
             | OpCode::ThrowIfFailure
             | OpCode::WarnSuppressPop
             | OpCode::WarnSuppressPush => self.exec_ops_group_07(code, ip, compiled_fns),

@@ -18,6 +18,7 @@
 use super::vm_list_assign_contents::list_assign_plain;
 use super::*;
 use crate::binding_desc::DeclaredConstraint;
+use crate::value::container_lane::LaneGuard;
 use crate::value::{ArrayData, ArrayKind};
 
 /// The node of a plain untyped Array: no element type, default, shape,
@@ -56,8 +57,6 @@ impl Interpreter {
         };
         if !desc.flags.simple_array_local()
             || !self.mark_ctx.store_flags_clear()
-            || self.threads.shared_vars_active
-            || self.io.is_thread_clone()
             || (code.declared_constraint(idx) != DeclaredConstraint::Untyped
                 && super::vm_var_assign_set_local::slot_type_constraint_possible(code, idx))
             || !self.set_local_scalar_metadata_lanes_clear(code, idx, desc)
@@ -72,9 +71,11 @@ impl Interpreter {
                 {
                     return Ok(false);
                 }
-                plain_array_node(&cell.load())
+                LaneGuard::load_cell(&cell).and_then(|(held, _guard)| plain_array_node(&held))
             }
-            _ => plain_array_node(&self.locals[idx]),
+            _ => crate::value::container_lock::container_node_addr(&self.locals[idx])
+                .and_then(LaneGuard::node)
+                .and_then(|_guard| plain_array_node(&self.locals[idx])),
         };
         let Some(old_gc) = old_gc else {
             return Ok(false);

@@ -27,6 +27,7 @@
 //! runs unchanged as the authority on semantics.
 
 use super::*;
+use crate::value::container_lane::LaneGuard;
 
 impl Interpreter {
     /// Append the value on top of the stack to the `Array` just below it,
@@ -40,10 +41,8 @@ impl Interpreter {
         // keeps it only in the by-name constraint record. Its latch is a bit
         // test; a set bit sends the push the general way.
         if crate::runtime::runtime_var_meta::env_type_constraint_seen_for(target)
-            || self.io.is_thread_clone()
             || crate::runtime::shared_store::atomic_lane_entries_exist()
-            || crate::value::container_lock::multi_mutator_threads_live()
-            || self.threads.shared_vars_active
+            || target.as_str().as_bytes().get(1) == Some(&b'*') && self.threads.shared_vars_active
         {
             return false;
         }
@@ -61,6 +60,10 @@ impl Interpreter {
             ValueView::Array(items, crate::value::ArrayKind::Array) => items.clone(),
             _ => return false,
         };
+        // Declared after `items`, so it is released first.
+        let Some(guard) = LaneGuard::node(crate::gc::Gc::as_ptr(&items) as usize) else {
+            return false;
+        };
         if items.has_type_meta()
             || items.has_native_backing()
             || items.default.is_some()
@@ -77,11 +80,11 @@ impl Interpreter {
         // SAFETY: audited aliased in-place container write (see
         // `value::aliased_mut`), the append `exec_array_push_op` and the lean
         // local push make. No borrow into this node is live across the write:
-        // `items` is a `Gc` handle and the view it came from is dropped, and no
-        // second mutator thread exists (`multi_mutator_threads_live` was
-        // false), so this thread is the only writer of the node.
+        // `items` is a `Gc` handle and the view it came from is dropped, and
+        // `guard` excludes every other thread from the node.
         let data: &mut crate::value::ArrayData = unsafe { crate::value::gc_contents_mut(&items) };
         data.push(Self::itemize_value(val));
+        drop(guard);
         true
     }
 }

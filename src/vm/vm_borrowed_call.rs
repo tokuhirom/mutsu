@@ -244,7 +244,7 @@ impl Interpreter {
             MethodSiteIcAction::Plan { arg_keys, plan } => {
                 if !self
                     .types
-                    .method_site_ic_plan_current(method, write_generation)
+                    .method_site_ic_plan_current(class_name, method, write_generation)
                 {
                     return None;
                 }
