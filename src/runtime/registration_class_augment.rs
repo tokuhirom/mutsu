@@ -1217,7 +1217,6 @@ impl Interpreter {
                 (None, None) => super::sym_mro(&[role_name, "Any", "Mu"]),
             },
             wildcard_handles: all_wildcard_handles,
-            alias_attributes: HashSet::new(),
             class_level_attrs: ValueMap::default(),
         };
         self.types.registry_mut()
@@ -1334,11 +1333,6 @@ impl Interpreter {
         // loses its own body scope.
         let mut declared: HashSet<String> = HashSet::new();
         collect_role_body_declared_names(&role_def.deferred_body, &mut declared);
-        for ancestor in self.types.role_ancestor_names(role_name) {
-            if let Some(parent) = self.types.registry().roles.get(&ancestor).cloned() {
-                collect_role_body_declared_names(&parent.deferred_body, &mut declared);
-            }
-        }
         let saved_constants = self.save_role_body_constant_bindings(&role_def.deferred_body);
         self.run_role_body_for_composition(
             role_name,
@@ -1346,8 +1340,9 @@ impl Interpreter {
             &role_def.deferred_body,
             decl_file.as_deref(),
         )?;
-        self.run_composed_role_ancestor_bodies(role_name, role_name)?;
+        // An ancestor's body keeps its own.
         self.persist_role_body_lexicals(role_name, &declared);
+        self.run_composed_role_ancestor_bodies(role_name, role_name)?;
         self.restore_role_body_constant_bindings(saved_constants);
         Ok(())
     }
@@ -1406,7 +1401,8 @@ impl Interpreter {
             // next role body run must not overwrite them in the env.
             let mut declared: HashSet<String> = HashSet::new();
             collect_role_body_declared_names(ops, &mut declared);
-            self.persist_role_body_lexicals(regex_owner, &declared);
+            let home = self.role_body_lexicals_home(regex_owner, &ancestor, &[], &declared);
+            self.persist_role_body_lexicals(home.as_str(), &declared);
             self.restore_role_body_constant_bindings(saved_constants);
         }
         Ok(())
@@ -1767,6 +1763,10 @@ pub(crate) fn parametric_role_pun_name(
     (role_spelling, pun_name)
 }
 
+/// Whether the spelling of `arg` in `R[...]` says which value it is. A string
+/// is spelled bare, like the number or the type of that name (`R["2"]`,
+/// `R[2]`; `R["Int"]`, `R[Int]`), and `2.0` and `2e0` like `2` (#24026).
+// Cost: O(1).
 fn pun_arg_spelling_is_identity(arg: &Value) -> bool {
     matches!(
         arg.view(),
@@ -1776,11 +1776,8 @@ fn pun_arg_spelling_is_identity(arg: &Value) -> bool {
             | ValueView::ValuePair(..)
             | ValueView::Int(_)
             | ValueView::BigInt(_)
-            | ValueView::Num(_)
-            | ValueView::Str(_)
             | ValueView::Bool(_)
             | ValueView::Enum { .. }
-            | ValueView::Rat(..)
             | ValueView::Nil
     )
 }

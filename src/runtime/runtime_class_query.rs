@@ -366,6 +366,28 @@ impl Interpreter {
             "Hash", "Array", "Bag", "Set", "Mix", "BagHash", "SetHash", "MixHash",
         ];
         self.is_subclass_of_any(name, PARAMETRIC, &mut Vec::new())
+            // `class L is Array[Int]`, whose parent is spelled with arguments.
+            || PARAMETRIC
+                .iter()
+                .any(|base| self.type_arguments_of(name, base).is_some())
+    }
+
+    /// The arguments text of the parameterized container `base` the type
+    /// `name` is or inherits from: `Int` for `Array[Int]` and for a class that
+    /// `is Array[Int]`.
+    // Cost: O(n + c), n = chars of the name, c = classes in the parent chain.
+    pub(crate) fn type_arguments_of(&self, name: &str, base: &str) -> Option<String> {
+        let own = |name: &str| {
+            name.strip_prefix(base)
+                .and_then(|rest| rest.strip_prefix('['))
+                .and_then(|rest| rest.strip_suffix(']'))
+                .map(str::to_string)
+        };
+        own(name).or_else(|| {
+            self.types.mro_syms_readonly(name)
+                .iter()
+                .find_map(|class| own(class.as_str()))
+        })
     }
 
     // Cost: O(c * b), c = classes in the parent chain, b = `bases`.
@@ -560,6 +582,12 @@ impl Interpreter {
     // Cost: O(s), s = the statics of `class_name` and its enclosing packages.
     pub(crate) fn collect_class_body_statics(&self, class_name: &str) -> Vec<(Symbol, Value)> {
         let mut out = Vec::new();
+        // A role body's scope in a class sees the class's statics, then its own.
+        if let Some((class, _)) = class_name.rsplit_once("::&role:") {
+            let mut out = self.collect_class_body_statics(class);
+            self.collect_own_class_body_statics(class_name, &mut out);
+            return out;
+        }
         let class = Symbol::intern(class_name);
         let enclosing: Vec<Symbol> = crate::qualified::package_ancestors(class)
             .skip(1)

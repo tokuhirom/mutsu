@@ -15,13 +15,12 @@
 //! The lean frame needs the gate's `fast` and `can_skip_merge`. For a
 //! signature of the invocant, the implicit `*%_` and optional, untyped,
 //! default-less attributive named parameters only, the gate's reading of the
-//! arguments reduces to four per-call questions, which
+//! arguments reduces to three per-call questions, which
 //! [`Interpreter::phase_step_lean_args_ok`] asks on every call: every argument
 //! a string-keyed Pair (`has_unmodeled_pair_arg`, `has_arg_mismatch`) whose key
 //! is no internal `__mutsu_*` one, whose value is an `Any` (`named_mu_only_arg`)
-//! and no `Proxy`, no `Seq` argument for an `@` parameter
-//! (`method_binds_seq_into_array_param`), and no alias metadata on the
-//! object's attribute cell (`has_attr_aliases`). Everything else the gate reads
+//! and no `Proxy`, and no `Seq` argument for an `@` parameter
+//! (`method_binds_seq_into_array_param`). Everything else the gate reads
 //! is the signature and the compiled code. `can_skip_merge` is
 //! `!cc.has_env_writes && !cc.has_calls` for such a signature (no aliasable,
 //! shared or rw parameter), and the merge, when kept, is the runtime-name
@@ -36,18 +35,15 @@ use crate::vm::vm_method_lean_frame::{LeanMethodCall, LeanShapes};
 /// frame's per-call check answered at most once for all of the steps.
 pub(crate) struct PhaseStepArgs<'a> {
     pub(crate) args: &'a [Value],
-    /// The object's attribute cell carries sigilless-alias metadata.
-    pub(crate) cell_has_alias: bool,
     /// [`Interpreter::phase_step_args_light`], asked by the first step that
     /// needs it.
     light: std::cell::OnceCell<bool>,
 }
 
 impl<'a> PhaseStepArgs<'a> {
-    pub(crate) fn new(args: &'a [Value], cell_has_alias: bool) -> Self {
+    pub(crate) fn new(args: &'a [Value]) -> Self {
         Self {
             args,
-            cell_has_alias,
             light: std::cell::OnceCell::new(),
         }
     }
@@ -132,8 +128,7 @@ impl Interpreter {
         pargs: &PhaseStepArgs<'_>,
         cell: &crate::value::InstanceAttrs,
     ) -> bool {
-        if pargs.cell_has_alias
-            || crate::vm::vm_call_eligibility::method_binds_seq_into_array_param(def, pargs.args)
+        if crate::vm::vm_call_eligibility::method_binds_seq_into_array_param(def, pargs.args)
             || !self.attributive_args_fit(owner, def, pargs.args, cell)
         {
             return false;
@@ -186,19 +181,10 @@ impl Interpreter {
         }
         #[cfg(debug_assertions)]
         {
-            let cell = Self::self_instance_attrs(inv)?;
-            let gate = self.method_fast_gate(
-                def,
-                cc,
-                owner.as_str(),
-                inv,
-                crate::vm::vm_method_call_attrs::CallAttrs::Cell(&cell),
-                args,
-            );
+            let gate = self.method_fast_gate(def, cc, owner.as_str(), inv, args);
             debug_assert!(
                 gate.fast
                     && !gate.has_rw_params
-                    && !gate.has_attr_aliases
                     && gate.can_skip_merge == plan.can_skip_merge
                     && (gate.can_skip_merge || gate.merge_is_name_carry_only),
                 "phase-step lean plan disagrees with the fast-path gate: {gate:?}"

@@ -24,6 +24,40 @@ struct RoleMethodRow {
 }
 
 impl crate::runtime::type_state::TypeState {
+    /// The classes that do `role`, themselves or through a role that does it.
+    // Cost: O(c * r + p), c = classes with composed roles, r = roles of one,
+    // p = the parents reached from each distinct role.
+    fn classes_composing_role(&self, role: &str) -> Vec<String> {
+        let composed: Vec<(String, Vec<String>)> = self
+            .registry()
+            .class_composed_roles
+            .iter()
+            .map(|(class, roles)| {
+                let bases = roles.iter().map(|r| {
+                    r.split_once('[')
+                        .map_or(r.as_str(), |(base, _)| base)
+                        .to_string()
+                });
+                (class.clone(), bases.collect())
+            })
+            .collect();
+        let mut does: rustc_hash::FxHashMap<String, bool> = Default::default();
+        composed
+            .into_iter()
+            .filter(|(_, bases)| {
+                bases.iter().any(|base| match does.get(base) {
+                    Some(known) => *known,
+                    None => {
+                        let answer = self.role_is_subtype(base, role);
+                        does.insert(base.clone(), answer);
+                        answer
+                    }
+                })
+            })
+            .map(|(class, _)| class)
+            .collect()
+    }
+
     /// Give every class that composed `role` the captures the role's current
     /// registration holds: a composed method takes its role method's
     /// `captured_env` (matched by name and candidate order), a composed attribute its
@@ -87,17 +121,7 @@ impl crate::runtime::type_state::TypeState {
         if method_envs.is_empty() && attr_envs.is_empty() {
             return;
         }
-        let classes: Vec<String> = self
-            .registry()
-            .class_composed_roles
-            .iter()
-            .filter(|(_, roles)| {
-                roles
-                    .iter()
-                    .any(|r| r.split_once('[').map_or(r.as_str(), |(base, _)| base) == role)
-            })
-            .map(|(class, _)| class.clone())
-            .collect();
+        let classes = self.classes_composing_role(role);
         let mut registry = self.registry_mut();
         if !method_envs.is_empty() {
             registry.bump_method_generation();
@@ -117,18 +141,33 @@ impl crate::runtime::type_state::TypeState {
                 else {
                     continue;
                 };
-                // The composed copies keep the role's candidate order.
+                // The composed copies keep the role's candidate order, and all
+                // of them unless a role in between replaced one: a copy finds
+                // its candidate by the body, or else by its place among as
+                // many.
                 // In a family, a copy is this candidate's when it shares the
                 // candidate method's body.
-                let composed = defs.iter_mut().filter(|def| {
-                    def.role_origin.as_deref() == Some(role)
-                        && def.original_role.as_deref().is_none_or(|r| r == role)
-                        && (!family
-                            || envs
-                                .iter()
-                                .any(|row| std::sync::Arc::ptr_eq(&row.body, &def.body)))
-                });
-                for (def, row) in composed.zip(envs) {
+                let mut composed: Vec<_> = defs
+                    .iter_mut()
+                    .filter(|def| {
+                        // `role L does T {}; class D does L {}`: `T`'s method in
+                        // `D` came through `L` and is still `T`'s (#24026).
+                        def.original_role.as_deref().or(def.role_origin.as_deref()) == Some(role)
+                            && (!family
+                                || envs
+                                    .iter()
+                                    .any(|row| std::sync::Arc::ptr_eq(&row.body, &def.body)))
+                    })
+                    .collect();
+                let as_many = composed.len() == envs.len();
+                for (place, def) in composed.iter_mut().enumerate() {
+                    let same_body = envs
+                        .iter()
+                        .find(|row| std::sync::Arc::ptr_eq(&row.body, &def.body));
+                    let Some(row) = same_body.or_else(|| envs.get(place).filter(|_| as_many))
+                    else {
+                        continue;
+                    };
                     if let Some(env) = &row.env {
                         def.captured_env = Some(env.clone());
                     }

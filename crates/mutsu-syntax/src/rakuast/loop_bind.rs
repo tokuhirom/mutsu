@@ -18,6 +18,11 @@ pub fn loop_pointy_clause(
     is_until: bool,
     label: Option<String>,
 ) -> Result<Stmt, ParseFailure> {
+    // The compiler binds a placeholder that is only read to the condition.
+    let defs = defs.filter(|defs| match defs.as_slice() {
+        [def] => !def.name.starts_with('^') || writes_readonly_param(def, &body),
+        _ => true,
+    });
     // `while COND -> $a, $b? { }`: the block is called with the condition
     // value alone, and its own signature binds it.
     // So is a block that writes its read-only parameter: the binder refuses that.
@@ -104,20 +109,6 @@ fn is_plain_scalar_param(def: &ParamDef) -> bool {
 fn next_call_arg() -> usize {
     static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-}
-
-/// The parameter and body of a `given` / `with` block whose one parameter `def`
-/// collects the topic: a call of the block on a hidden parameter, so its `$_` is
-/// the enclosing topic.
-// Cost: O(1) (the parts are moved).
-pub(super) fn collecting_topic(def: ParamDef, body: Vec<Stmt>) -> (ParamDef, Vec<Stmt>) {
-    // A term, so that a List it holds is not itemized: `with (1, 2) -> *@a`
-    // collects two values.
-    let tmp = format!("mutsu-topic-arg-{}", next_call_arg());
-    let body = call_pointy(vec![def], body, Expr::BareWord(tmp.clone()));
-    let mut param = super::lower::positional_param(&tmp);
-    param.sigilless = true;
-    (param, body)
 }
 
 /// `body` as a pointy block with `defs`, called with `arg`: a control block

@@ -1322,11 +1322,6 @@ pub(crate) struct NativeCtorPlan {
     /// `attr_syms` key, in the same order. Every construction path that works
     /// from this plan lays its instance out by it.
     pub(crate) layout: Arc<crate::value::ClassLayout>,
-    /// The `has $x` (no twigil) attribute names across the MRO, whose alias
-    /// metadata a construction adds (`add_alias_attribute_metadata`). Walking
-    /// the MRO for them on every construction cost ~400 instructions of each
-    /// `.new` (#9291), almost always to find none.
-    pub(crate) alias_attributes: Arc<[String]>,
     /// The construction kernels of this class shape, one per named-argument
     /// key sequence seen (`runtime/ctor_kernel.rs`). They live here so that
     /// whatever drops the plan drops them.
