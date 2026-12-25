@@ -292,8 +292,9 @@ impl Interpreter {
         if reads.is_none() && !reads_objects(method) {
             return Ok(None);
         }
+        // An `is rw` or `\SELF` invocant arrives as its container.
         if matches!(
-            target.view(),
+            target.deref_container().view(),
             ValueView::Instance { .. } | ValueView::Package(_) | ValueView::Mixin(..)
         ) {
             return Ok(None);
