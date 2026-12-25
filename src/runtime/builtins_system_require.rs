@@ -10,6 +10,8 @@ pub(crate) struct HiddenToplevelRoutines {
     /// The loading program's pending import aliases (ADR-21203 §2.4): its
     /// imports, hidden like its materialized ones.
     aliases: Option<std::sync::Arc<crate::runtime::function_table_aliases::AliasMap>>,
+    /// How many routine-registry writes each open import scope had noted.
+    scope_writes: Vec<usize>,
 }
 
 impl Interpreter {
@@ -259,16 +261,26 @@ impl Interpreter {
                 if before_function_keys.contains(name) {
                     continue;
                 }
+                // The file's top level runs in GLOBAL: a routine of another
+                // package under a GLOBAL key is one a `use` in the file
+                // imported, not one the file declares (#24344).
+                if crate::qualified::split_qualified(*name)
+                    .is_some_and(|(package, _)| package == crate::sym!("GLOBAL"))
+                    && def.package != crate::sym!("GLOBAL")
+                {
+                    continue;
+                }
                 let tail = crate::qualified::last_segment(*name);
                 if tail.as_str().contains('/') || tail.as_str().contains(':') {
                     continue;
                 }
                 let alias_sym = crate::qualified::qualified(pkg_sym, tail);
-                if !self.types.routines().functions.contains_key(&alias_sym) {
-                    fn_aliases.push((alias_sym, def.clone()));
-                }
+                fn_aliases.push((alias_sym, def.clone()));
             }
             for (alias, def) in fn_aliases {
+                if self.types.routines().functions.contains_key_or_pending(alias) {
+                    continue;
+                }
                 self.types.routines_mut().functions_mut().insert(alias, def);
             }
             // Invalidate name-keyed resolution caches.
@@ -452,10 +464,17 @@ impl Interpreter {
         if !functions.is_empty() || !amp_env.is_empty() || aliases.is_some() {
             self.invalidate_fn_resolution();
         }
+        let scope_writes = self
+            .module
+            .import_scope_stack
+            .iter()
+            .map(|scope| scope.import_writes.len())
+            .collect();
         HiddenToplevelRoutines {
             functions,
             amp_env,
             aliases,
+            scope_writes,
         }
     }
 
@@ -470,6 +489,7 @@ impl Interpreter {
             functions,
             amp_env,
             aliases,
+            scope_writes,
         } = hidden;
         if aliases.is_some() {
             crate::runtime::cow_table_mut(&mut self.types.routines_mut().functions)
@@ -477,6 +497,18 @@ impl Interpreter {
             self.invalidate_fn_resolution();
         }
         if !functions.is_empty() {
+            // The body may have imported a routine under a hidden key. An open
+            // import scope noted that nothing was there, and would remove the
+            // entry put back here when it closes (#24344).
+            for (scope, start) in self.module.import_scope_stack.iter_mut().zip(scope_writes) {
+                let mut index = 0;
+                scope.import_writes.retain(|write| {
+                    index += 1;
+                    index <= start
+                        || !matches!(write, crate::runtime::ImportWrite::Function(key, _)
+                            if functions.iter().any(|(hidden, _)| hidden == key))
+                });
+            }
             for (k, v) in functions {
                 self.types.routines_mut().functions_mut().insert(k, v);
             }

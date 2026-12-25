@@ -940,11 +940,15 @@ impl Compiler {
                     // argument gets the mark but no raw copy, which nothing
                     // here would consume.
                     let container_decl = name.starts_with('@') || name.starts_with('%');
-                    let mut raw_init_pending = container_decl
+                    // A declaration without an initializer has nothing to feed
+                    // it: `f (my @x is C), 1` starts with an empty `C`.
+                    let mut raw_init_pending = has_initializer
+                        && container_decl
                         && custom_traits
                             .iter()
                             .any(|(t, a)| a.is_none() && Self::is_type_named_trait(t));
-                    if container_decl
+                    if has_initializer
+                        && container_decl
                         && custom_traits
                             .iter()
                             .any(|(t, _)| Self::is_type_named_trait(t))

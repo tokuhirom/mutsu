@@ -167,6 +167,7 @@ impl CompiledCode {
             | OpCode::ContainerizePair
             | OpCode::Dup
             | OpCode::ReplaceBelow(_)
+            | OpCode::ReverseTop(_)
             | OpCode::Pop
             | OpCode::Jump(_)
             | OpCode::JumpIfFalse(_)

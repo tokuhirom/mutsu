@@ -3259,6 +3259,10 @@ pub enum OpCode {
     /// short-circuit operator (tested and kept), a `given`/`with` topic
     /// that also binds a placeholder.
     Dup,
+    /// Turn the top `n` entries around: `ReverseTop(3)` is `[a, b, c] → [c, b,
+    /// a]`. A store below two or more subscripts whose operands had to be
+    /// evaluated in source order hands them over this way.
+    ReverseTop(u32),
     /// Pop `v` and put it in place of the `n`th entry from the top of what is
     /// left: `ReplaceBelow(2)` is `[a, b, v] → [v, b]`. An entry that is a
     /// container already shows every later write and stays.
