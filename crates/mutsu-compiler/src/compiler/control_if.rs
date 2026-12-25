@@ -160,6 +160,7 @@ impl Compiler {
             // truthiness test, one for `@_` / the placeholder in the then branch.
             self.code.emit(OpCode::Dup);
         }
+        let else_args = self.keep_condition_for_else(else_branch, is_statement_modifier);
         let jump_else = self.code.emit(OpCode::JumpIfFalse(0));
         self.compile_if_binding_container_decl(&deferred_container_decl);
         let mut saved_args = None;
@@ -267,6 +268,7 @@ impl Compiler {
                     }
                 }
             } else {
+                let saved_args = else_args.map(|value| self.emit_else_args_bind(value));
                 let else_state_reset =
                     self.emit_branch_state_reset(else_branch, is_statement_modifier);
                 self.with_element_tag_pending = has_element_source_capture && else_topicalizes;
@@ -274,6 +276,9 @@ impl Compiler {
                 self.compile_if_branch(else_branch, position, is_statement_modifier);
                 self.with_element_tag_pending = false;
                 self.patch_nested_block_state_reset(else_state_reset);
+                if let Some(saved) = saved_args {
+                    self.emit_if_args_restore(saved);
+                }
             }
             self.code.patch_jump(jump_end);
         }
