@@ -2238,23 +2238,6 @@ impl Interpreter {
             {
                 return true;
             }
-            // `R[Str]` for a class that composes `R[Int]`: the walks below go by
-            // the bare role name, the arguments decide as for an instance.
-            if let Some((constraint_base, constraint_args)) =
-                Self::parse_parametric_type_name(constraint)
-                && self.types.registry().roles.contains_key(&constraint_base)
-                && self.types.registry().classes.contains_key(&registry_key)
-            {
-                let expected: Vec<Value> = constraint_args
-                    .iter()
-                    .map(|arg| self.type_arg_value_from_name(arg))
-                    .collect();
-                return self.class_composes_parameterised_role(
-                    &registry_key,
-                    &constraint_base,
-                    &expected,
-                );
-            }
             // A built-in type's composed roles are catalog data (ADR-0051 P2):
             // `Distribution::Path` does `Distribution` without inheriting it.
             if crate::builtin_types::catalog::builtin_type_has_role(
