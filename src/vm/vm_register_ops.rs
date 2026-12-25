@@ -959,15 +959,9 @@ impl Interpreter {
                     !captured_type_aliases.contains(sym)
                         && !outer_lexical_slots.iter().any(|(outer, _)| outer == *sym)
                         && sym.with_str(|name| !name.starts_with(['$', '@', '%', '&']))
-                        // The body reads a type bound under its type-only key by
-                        // that key, so its read of the bare key is a scalar's
-                        // (`my $Local` beside `my class Local` in a role body).
-                        // A signature names its types by the bare key.
-                        && (signature_names.contains(sym)
-                            || !body_scalars.contains(sym) && self
-                                .env()
-                                .get_sym(crate::term_names::lexical_type_key_sym(**sym))
-                                .is_none())
+                        // `my $Local` in the role body, whose env key a type
+                        // `Local` shares. A signature names its types by it.
+                        && (signature_names.contains(sym) || !body_scalars.contains(sym))
                 })
                 .filter_map(|sym| {
                     // A scalar's env key carries no sigil, so `my Reg $instance`
