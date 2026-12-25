@@ -1137,8 +1137,10 @@ impl Interpreter {
                     if !crate::env::is_user_variable_key(&name) {
                         continue;
                     }
-                    // A variable of the code that called the `EVAL`.
-                    if let Some(cell) = self.eval_caller_capture(code, sym) {
+                    // A variable of the code that called the `EVAL`. A `&g`
+                    // is captured below, as the routine a bare `g()` calls.
+                    if !name.starts_with('&')
+                        && let Some(cell) = self.eval_caller_capture(code, sym) {
                         self.lexicals.unit_lexicals_write(|table| {
                             table
                                 .entry(unit_key.clone())

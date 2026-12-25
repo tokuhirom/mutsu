@@ -61,10 +61,14 @@ impl Interpreter {
         // outside any routine, by an enclosing scope's `my subset` that a
         // top-level routine still names (#22076). A core type's name is taken
         // by the core type (#24157), except in a package body, whose routines
-        // are called where the env does not bind the package's own.
+        // are called where the env does not bind the package's own, and
+        // except a native type's, whose stores ask the registry by the
+        // spelling (`constraint_is_user_subset`).
         let shadows_package_subset = is_my
             && decl_id != 0
-            && ((Self::is_builtin_type(name) && self.current_package_is_global()) || self
+            && ((Self::is_builtin_type(name)
+                && crate::runtime::native_decl::builtin_native_repr(name).is_none()
+                && self.current_package_is_global()) || self
                 .types.registry()
                 .subsets
                 .get(name)
