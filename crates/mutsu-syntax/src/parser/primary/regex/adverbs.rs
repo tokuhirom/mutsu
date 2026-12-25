@@ -70,6 +70,50 @@ pub(super) struct MatchAdverbs {
     pub(super) nth: Option<String>,
 }
 
+impl MatchAdverbs {
+    /// Set the flag fields from the flags `source` lists; `:ii`, `:mm` and
+    /// `:ss` imply `:i`, `:m` and `:s`.
+    // Cost: O(a), a = number of adverbs.
+    fn set_flags_from_source(&mut self) {
+        let has = |flag: &str| {
+            self.source
+                .iter()
+                .any(|(name, _)| flag_adverb(name) == Some(flag))
+        };
+        let (samecase, samemark, samespace) = (has("ii"), has("mm"), has("ss"));
+        let (ignore_case, ignore_mark, sigspace) = (has("i"), has("m"), has("s"));
+        let (ratchet, global, exhaustive, overlap) = (has("r"), has("g"), has("ex"), has("ov"));
+        self.samecase = samecase;
+        self.samemark = samemark;
+        self.samespace = samespace;
+        self.ignore_case = ignore_case || samecase;
+        self.ignore_mark = ignore_mark || samemark;
+        self.sigspace = sigspace || samespace;
+        self.ratchet = ratchet;
+        self.global = global;
+        self.exhaustive = exhaustive;
+        self.overlap = overlap;
+    }
+}
+
+/// The short name of the on/off adverb `name`; `None` for one that takes a
+/// value (`:x`, `:nth`, `:pos`, ...).
+fn flag_adverb(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "i" | "ignorecase" => "i",
+        "ii" | "samecase" => "ii",
+        "m" | "ignoremark" => "m",
+        "mm" | "samemark" => "mm",
+        "s" | "sigspace" => "s",
+        "ss" | "samespace" => "ss",
+        "r" | "ratchet" => "r",
+        "g" | "global" => "g",
+        "ex" | "exhaustive" => "ex",
+        "ov" | "overlap" => "ov",
+        _ => return None,
+    })
+}
+
 /// True for boolean-switch regex adverbs that take no runtime value (unlike the
 /// value adverbs `:x`, `:nth`, `:pos`, `:continue`, `:g`).
 pub(super) fn is_boolean_flag_adverb(name: &str) -> bool {
@@ -244,24 +288,12 @@ pub(super) fn parse_match_adverbs<'a>(
         {
             name = canonical;
         }
-        // A negated flag is its default, off; it sets nothing.
-        if negated
-            && leading_digits.is_empty()
-            && matches!(
-                name.as_str(),
-                "i" | "ignorecase" | "m" | "ignoremark" | "s" | "sigspace" | "r" | "ratchet"
-            )
-        {
-            spec = r;
-            continue;
-        }
-
         if !construct_takes(construct, &name) {
             return Err(regex_adverb_error(&name, construct));
         }
 
         let mut arg: Option<&str> = None;
-        if r.starts_with('(') {
+        if !negated && r.starts_with('(') {
             let Some((content, after)) = parenthesized(r) else {
                 return Err(PError::expected("closing ')' in regex modifier"));
             };
@@ -295,20 +327,13 @@ pub(super) fn parse_match_adverbs<'a>(
             return Err(PError::fatal_with_exception(message, Box::new(ex)));
         }
 
-        let source_name = if leading_digits.is_empty() {
-            name.clone()
-        } else {
-            format!("{leading_digits}{name}")
-        };
-        adverbs.source.push((source_name, arg.map(str::to_string)));
-
         // A boolean-flag regex adverb (`:i`, `:s`, `:m`, ...) is a compile-time
-        // switch and cannot take a runtime value. When such an adverb is given an
-        // argument that references a dynamic variable (e.g. `m:i(@*ARGS[0])/`),
-        // it is X::Value::Dynamic ("Adverb i value must be known at compile time").
+        // switch and cannot take a runtime value: `m:i(@*ARGS[0])/`, and as
+        // Rakudo reads it also `m:i(1)/`, is X::Value::Dynamic ("Adverb i value
+        // must be known at compile time"). `:ex(0)` and `:ov(0)` are read.
         if let Some(arg_src) = arg
             && is_boolean_flag_adverb(&name)
-            && contains_dynamic_var(arg_src)
+            && (contains_dynamic_var(arg_src) || !matches!(flag_adverb(&name), Some("ex" | "ov")))
         {
             let message = format!("Adverb {} value must be known at compile time", name);
             let mut attrs = crate::ast::compile_error::ErrAttrs::new();
@@ -323,30 +348,29 @@ pub(super) fn parse_match_adverbs<'a>(
             return Err(PError::fatal_with_exception(message, Box::new(ex)));
         }
 
-        if name == "g" || name == "global" {
-            adverbs.global = true;
-        } else if name == "ex" || name == "exhaustive" {
-            adverbs.exhaustive = true;
-        } else if name == "ov" || name == "overlap" {
-            adverbs.overlap = true;
-        } else if name == "ii" || name == "samecase" {
-            adverbs.samecase = true;
-            adverbs.ignore_case = true; // :ii implies :i
-        } else if name == "i" || name == "ignorecase" {
-            adverbs.ignore_case = true;
-        } else if name == "m" || name == "ignoremark" {
-            adverbs.ignore_mark = true;
-        } else if name == "mm" || name == "samemark" {
-            adverbs.samemark = true;
-            adverbs.ignore_mark = true; // :mm implies :m
-        } else if name == "ss" || name == "samespace" {
-            adverbs.samespace = true;
-            adverbs.sigspace = true; // :ss implies :s
-        } else if name == "s" || name == "sigspace" {
-            adverbs.sigspace = true;
-        } else if name == "r" || name == "ratchet" {
-            adverbs.ratchet = true;
-        } else if name == "p" || name == "pos" {
+        // A flag may be switched off, and the last spelling of it wins:
+        // `:!i`, `:0i`, `:g(0)`, and `:i:!i`.
+        if let Some(flag) = flag_adverb(&name) {
+            let number = arg.map_or(leading_digits.as_str(), str::trim);
+            let is_zero = !number.is_empty() && number.bytes().all(|b| b == b'0');
+            adverbs
+                .source
+                .retain(|(earlier, _)| flag_adverb(earlier) != Some(flag));
+            if !negated && !is_zero {
+                adverbs.source.push((name, None));
+            }
+            spec = r;
+            continue;
+        }
+
+        let source_name = if leading_digits.is_empty() {
+            name.clone()
+        } else {
+            format!("{leading_digits}{name}")
+        };
+        adverbs.source.push((source_name, arg.map(str::to_string)));
+
+        if name == "p" || name == "pos" {
             adverbs.pos = true;
             // `:pos(N)` anchors the match to character offset N. A non-literal
             // argument (`:pos($x)`) is parsed as a full expression and
@@ -405,6 +429,7 @@ pub(super) fn parse_match_adverbs<'a>(
 
         spec = r;
     }
+    adverbs.set_flags_from_source();
     Ok((spec, adverbs))
 }
 

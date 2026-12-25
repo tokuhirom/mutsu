@@ -758,6 +758,10 @@ impl Compiler {
             self.compile_stmt(&rewritten);
             return;
         }
+        if let Some(rewritten) = self.hoist_elsif_condition_decls(stmt) {
+            self.compile_stmt(&rewritten);
+            return;
+        }
         if let Some(rewritten) = self.hoist_loop_condition_decls(stmt) {
             self.compile_stmt(&rewritten);
             return;

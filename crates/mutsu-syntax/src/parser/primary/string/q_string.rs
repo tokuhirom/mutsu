@@ -259,6 +259,25 @@ pub fn q_string(input: &str) -> PResult<'_, Expr> {
     quoted_content(after_q, flags)
 }
 
+/// The error of a quote whose delimiter `after_q` starts with and does not
+/// come again. A bracket is noted where it is read (`read_bracketed`), and a
+/// character that may be an operator after a name (`q - 1`) leaves the choice
+/// to the other rules: they get `e`.
+// Cost: O(w + l), w = whitespace before the delimiter, l = cost of a line
+// number.
+fn unterminated_quote_error(after_q: &str, e: PError) -> PError {
+    let quote = after_q.trim_start();
+    match quote.chars().next() {
+        Some(delim) if !e.is_fatal() && matches!(delim, '/' | '|') => {
+            let line = crate::parser::primary::current_line_number(quote);
+            PError::fatal(format!(
+                "X::Comp::AdHoc: Couldn't find terminator {delim} (corresponding {delim} was at line {line})"
+            ))
+        }
+        _ => e,
+    }
+}
+
 /// The quote whose delimiter `after_q` starts with, read with `flags`: what `Q`
 /// and `q` share once their adverbs are read.
 // Cost: O(n), n = length of the quote.
@@ -276,7 +295,8 @@ fn quoted_content(
     // Read delimited content
     let escape = flags.q_mode || flags.qq_mode || flags.backslash;
     let (rest, content) =
-        read_delimited_content_interpolating(after_q, escape, flags.interpolating())?;
+        read_delimited_content_interpolating(after_q, escape, flags.interpolating())
+            .map_err(|e| unterminated_quote_error(after_q, e))?;
 
     // For q-mode with symmetric delimiters, pre-process \<delim> → <delim>
     let delim_char = after_q.trim_start().chars().next().unwrap_or('/');

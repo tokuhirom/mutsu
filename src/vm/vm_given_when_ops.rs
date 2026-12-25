@@ -408,17 +408,8 @@ impl Interpreter {
         let polls = crate::vm::vm_poll::DispatchPolls::enter(code);
         let given_base = self.topic_state.inline_given_scopes.len();
         while inner_ip < end {
-            // A `given` body is a nested range that cannot resume (ADR-19820);
-            // counted only while a parkable `start` body runs here.
-            let counted = !self.async_state.task_park.active.is_empty();
-            if counted {
-                self.async_state.enter_task_range();
-            }
             let step =
                 self.exec_one_ladder_polled(code, &mut inner_ip, compiled_fns, polls, given_base);
-            if counted {
-                self.async_state.leave_task_range();
-            }
             if let Err(e) = step {
                 if e.is_succeed() {
                     self.stack.truncate(stack_base);
@@ -430,7 +421,7 @@ impl Interpreter {
                     *ip = end;
                     return Ok(());
                 }
-                let e = if crate::vm::vm_try_catch_gather::is_gather_take_limit_signal(&e) {
+                let e = if crate::vm::vm_try_catch_gather::is_suspension(&e) {
                     // The topic as the body left it, read before `restore`
                     // puts the outer one back.
                     let topic = topic_local_slot
@@ -441,8 +432,12 @@ impl Interpreter {
                         Ok(e) => {
                             restore(self, false)?;
                             // The re-entered op pops its topic again: give it
-                            // back the one the suspended body was using.
-                            self.stack.push(topic);
+                            // back the one the suspended body was using. A
+                            // parked frame's operands are its call site's copy.
+                            match self.async_state.task_park.parked_stack.as_mut() {
+                                Some(parked) if Self::is_await_park(&e) => parked.push(topic),
+                                _ => self.stack.push(topic),
+                            }
                             return Err(e);
                         }
                         Err(e) => e,
@@ -746,11 +741,12 @@ impl Interpreter {
             .clause_gather_resume(code, default_ip)
             .unwrap_or(body_start);
         let clause = crate::runtime::when_clause_depth::WhenClauseGuard::new();
-        let run = self.run_range(code, run_start, end, compiled_fns);
+        let run =
+            self.as_resumable_construct(|vm| vm.run_range(code, run_start, end, compiled_fns));
         drop(clause);
         match run {
             Ok(()) => {}
-            Err(e) if crate::vm::vm_try_catch_gather::is_gather_take_limit_signal(&e) => {
+            Err(e) if crate::vm::vm_try_catch_gather::is_suspension(&e) => {
                 return Err(self
                     .park_clause_gather_suspend(code, default_ip, end, e, stack_base)
                     .unwrap_or_else(|e| e));

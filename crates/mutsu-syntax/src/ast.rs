@@ -4177,6 +4177,7 @@ pub mod core_named_type;
 pub mod decl_compound_assign;
 pub mod decl_modifier;
 pub mod decl_tail;
+pub mod declared_root;
 pub mod does_target;
 pub mod dotty_assign;
 pub(crate) mod element_writes;

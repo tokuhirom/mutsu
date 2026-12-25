@@ -286,6 +286,7 @@ impl OpCode {
             | OpCode::MarkLvalueInvocantRefContext(..)
             | OpCode::MarkRwArgRefContext { .. }
             | OpCode::MarkRwArgRefContextCallee(..)
+            | OpCode::EvalSite(_)
             | OpCode::MarkArrayShareSource(..)
             | OpCode::NumNeNative(..)
             | OpCode::ApproxEq
@@ -368,6 +369,7 @@ impl OpCode {
             | OpCode::CallDefined
             | OpCode::XorXor
             | OpCode::ListAssignRhs
+            | OpCode::ListAssignStep(..)
             | OpCode::MarkPromiseSink
             | OpCode::StartPrefix
             | OpCode::SinkPop(..)
