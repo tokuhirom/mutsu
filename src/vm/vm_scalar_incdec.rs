@@ -68,6 +68,8 @@ impl Interpreter {
             if self.exec_scalar_incdec_slot_fast(code, name_idx, slot as usize, k)? {
                 return Ok(());
             }
+        } else if self.exec_lexsub_free_incdec(code, name_idx, k)? {
+            return Ok(());
         }
         self.exec_scalar_incdec_named(
             code,

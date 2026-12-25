@@ -1,0 +1,17 @@
+# Nested subs that write outer variables, and hot routines that contain loops
+
+`Text::CSV`'s `parse` is one long method: nested `my sub`s that write the
+method's scalars, around a C-style loop. Two things made that shape slow.
+
+- A nested sub's `$x = ...` and `$x++` on a variable of the routine around it
+  went through a lookup by name. They now go to the variable's cell chosen at
+  call entry, as its reads already did. A core return type (`--> Bool:D`) that
+  the value's tag already admits is no longer resolved on each return.
+- One loop, `given`, `~~` or `do` block kept a whole routine out of the JIT.
+  The generated code now runs such a statement through one helper call and
+  continues after it. `MUTSU_VM_STATS=1` names every op that keeps a routine
+  out, not only the first one; for `Text::CSV` that list is now empty.
+
+A method call also no longer looks its own `my` variables up by name when it
+starts, and a loop entry no longer rescans the loop body once a class declares
+`DESTROY`.

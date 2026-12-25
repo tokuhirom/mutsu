@@ -724,6 +724,14 @@ impl Interpreter {
                     *ip += 1;
                     return Ok(());
                 }
+                // A routine-nested sub's `$x = <scalar>` to a variable of its
+                // declaring routine, see `vm_lexsub_free_store`.
+                if matches!(code.ops[*ip], OpCode::SetGlobal(_))
+                    && self.exec_lexsub_free_store(code, *name_idx, false)?
+                {
+                    *ip += 1;
+                    return Ok(());
+                }
                 // `@!x = <list>` of an untyped attribute, see
                 // `vm_attr_array_store_lane`.
                 if matches!(code.ops[*ip], OpCode::SetGlobal(_))
@@ -6267,7 +6275,9 @@ impl Interpreter {
             // -- Assignment as expression --
             // Cost: O(1) for a scalar; O(e) for a whole @/% assignment, e = elements assigned.
             OpCode::AssignExpr(name_idx, dot_twigil_rmw) => {
-                self.exec_assign_expr_op(code, *name_idx, *dot_twigil_rmw)?;
+                if *dot_twigil_rmw || !self.exec_lexsub_free_store(code, *name_idx, true)? {
+                    self.exec_assign_expr_op(code, *name_idx, *dot_twigil_rmw)?;
+                }
                 *ip += 1;
             }
             // Cost: O(1) plus the method call; a whole-container topic adds O(e) list/hash

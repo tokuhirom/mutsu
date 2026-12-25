@@ -629,14 +629,7 @@ impl Compiler {
             };
             if matches!(
                 name.as_str(),
-                "push"
-                    | "pop"
-                    | "shift"
-                    | "unshift"
-                    | "append"
-                    | "prepend"
-                    | "splice"
-                    | "return"
+                "push" | "pop" | "shift" | "unshift" | "append" | "prepend" | "splice" | "return"
             ) {
                 self.user_listop_shadows.insert(name);
             }
