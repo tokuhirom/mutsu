@@ -806,7 +806,16 @@ impl Interpreter {
         let _pkg_guard = self.enter_closure_package(data);
         let _readonly_guard =
             declares.then(|| crate::vm::vm_call_state_guard::ReadonlyFrameGuard::new(self));
-        if uses_capture_env {
+        if shape.makes_closures {
+            self.install_closure_capture(data, cc);
+            self.env_mut().insert_sym(
+                crate::symbol::wk::block_var(),
+                Value::weak_sub(crate::gc::Gc::downgrade(data)),
+            );
+            let mut frame = std::mem::take(self.env_mut());
+            self.name_light_params(&mut frame, cc, shape);
+            *self.env_mut() = frame;
+        } else if uses_capture_env {
             self.lexicals
                 .reconcile_captured_readonly(data.captured_readonly.as_ref(), cc);
         }

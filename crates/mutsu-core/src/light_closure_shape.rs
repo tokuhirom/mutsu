@@ -100,6 +100,8 @@ pub struct LightClosureShape {
     /// The parameter slots the body stores into, one bit each. Each must be
     /// an `is copy` parameter's.
     pub written_params: u64,
+    /// The body makes closures, which capture the frame's env.
+    pub makes_closures: bool,
     /// Those of [`Self::named_captures`] the body writes. Each must be
     /// captured as a shared cell, so the store reaches the variable itself
     /// and nothing has to be copied back.
@@ -229,6 +231,7 @@ impl LightClosureShape {
         let mut reads_self = false;
         let (mut wraps_slot, mut boxes_slots) = (false, false);
         let mut written_params = 0u64;
+        let (mut makes_closures, mut named_decls) = (false, false);
         // Where the `given` blocks opened so far end.
         let mut given_end = 0usize;
         let mut written_captures = Vec::new();
@@ -286,6 +289,25 @@ impl LightClosureShape {
                     && names_slot(cc, *name_idx, *slot) =>
                 {
                     declared |= 1u64 << slot;
+                }
+                // One a closure of the body captures, or `my &g`: it has a
+                // home in the frame's tier as well, which such a body has.
+                OpCode::SetVarDynamic {
+                    name_idx,
+                    dynamic: false,
+                    local_slot: Some(slot),
+                    type_follows: false,
+                    bind_declaration: false,
+                    reset: DeclReset::Fresh | DeclReset::SeedIfUnbound,
+                    ..
+                } if ip >= jump_target
+                    && names_slot(cc, *name_idx, *slot)
+                    && cc
+                        .const_sym(*name_idx)
+                        .with_str(|n| plain_scalar_name(n.strip_prefix('&').unwrap_or(n))) =>
+                {
+                    declared |= 1u64 << slot;
+                    named_decls = true;
                 }
                 // `my @b` and `my %h`, whose only home is the slot too.
                 OpCode::SetVarDynamic {
@@ -353,6 +375,19 @@ impl LightClosureShape {
                 OpCode::When { .. } | OpCode::Default { .. } if ip < given_end => {}
                 OpCode::GetGlobal(name_idx, _)
                     if ip < given_end && cc.const_sym(*name_idx).with_str(|n| n == "_") => {}
+                // A closure made by the body captures the frame's tier, which
+                // then answers lexicals as the full call's does. One with a
+                // `state` keys it by a scope this frame does not open.
+                OpCode::MakeLambda(_, Some(idx), _) | OpCode::MakeBlockClosure(_, Some(idx))
+                    if !topic_param
+                        && cc
+                            .closure_compiled_codes
+                            .get(*idx as usize)
+                            .is_some_and(|inner| inner.state_locals.is_empty()) =>
+                {
+                    makes_closures = true;
+                    needs_names = true;
+                }
                 // A store into a parameter's slot, which only an `is copy`
                 // parameter takes.
                 _ if let Some(slot) = param_store(cc, ip)
@@ -502,6 +537,13 @@ impl LightClosureShape {
                     upvalues.push(*index);
                     code_var_upvalues.push((*index, *name_idx));
                 }
+                // `&g(...)` on a `my &g` of the body.
+                OpCode::CallOnCodeVar {
+                    upvalue: None,
+                    local_slot: Some(slot),
+                    arg_sources_idx,
+                    ..
+                } if slot_in(declared, *slot) && call_args_unsourced(cc, *arg_sources_idx) => {}
                 // `&!name(...)` reads the attribute from the captured `self`.
                 OpCode::CallOnCodeVar {
                     name_idx,
@@ -688,6 +730,11 @@ impl LightClosureShape {
         {
             return None;
         }
+        // `return` in a closure the body makes ends the routine it is written
+        // in, which the full call identifies.
+        if makes_closures && (routine || written_params != 0) || named_decls && !makes_closures {
+            return None;
+        }
         upvalues.sort_unstable();
         upvalues.dedup();
         Some(LightClosureShape {
@@ -709,6 +756,7 @@ impl LightClosureShape {
             reads_self,
             boxes_slots,
             written_params,
+            makes_closures,
             written_captures: written_captures.into_boxed_slice(),
             bare,
             routine,
