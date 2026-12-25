@@ -51,7 +51,12 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::ReplaceBelow(_)
         | SOp::JumpIfFalse(_)
         | SOp::JumpIfTrue(_)
+        | SOp::JumpIfDefined(_)
         | SOp::Jump(_)
+        | SOp::LocalStep(..)
+        | SOp::RealArray(_)
+        | SOp::CommaList(_)
+        | SOp::VarCell { .. }
         | SOp::Ret
         | SOp::PosArg
         | SOp::Sink
@@ -100,7 +105,11 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::CallPure { .. }
         | SOp::ValueArg(_)
         | SOp::Deopt => true,
-        SOp::Call { .. }
+        // The routine's frame selects the bindings it reads.
+        SOp::Free(_)
+        | SOp::FreePush(_)
+        | SOp::FreeHashStore(_)
+        | SOp::Call { .. }
         | SOp::CallValue { .. }
         | SOp::CallSub { .. }
         | SOp::CallImport { .. }
@@ -134,6 +143,7 @@ pub(super) fn is_guard(s: SOp) -> bool {
         s,
         SOp::Attr(_)
             | SOp::Upvalue(_)
+            | SOp::Free(_)
             | SOp::AttrIndex { .. }
             | SOp::Named(_)
             | SOp::Accessor(..)
@@ -147,6 +157,13 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::Truthy
             | SOp::JumpIfFalse(_)
             | SOp::JumpIfTrue(_)
+            | SOp::JumpIfDefined(_)
+            | SOp::LocalStep(..)
+            | SOp::RealArray(_)
+            | SOp::CommaList(_)
+            | SOp::VarCell { .. }
+            | SOp::FreePush(_)
+            | SOp::FreeHashStore(_)
             | SOp::Call { .. }
             | SOp::CallValue { .. }
             | SOp::CallSub { .. }
