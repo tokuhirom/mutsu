@@ -241,29 +241,37 @@ impl Interpreter {
     ///     yet (a call BEFORE the block runs). This deliberately SHORT-CIRCUITS the
     ///     normal env lookup so an unrelated leaked `env` value from a sibling block
     ///     cannot shadow the (still-undefined) captured lexical.
-    ///   * `None`       — not an escaping-our capture, or read outside any routine
+    ///   * `None`       — not an escaping-our capture (the running sub's
+    ///     declaration recorded none of that name), or read outside any routine
     ///     (a bare top-level reference must not see the closure's private lexical):
     ///     the caller resolves normally.
+    // Cost: O(1) once the sub's declaration was reached; before that, O(n), n =
+    // the recorded subs.
     pub(crate) fn escaping_our_read(&self, name: &str) -> Option<Value> {
         if self.lexicals.escaping_our_lexical_names.is_empty()
             || self.routine_stack.is_empty()
             || !self.lexicals.escaping_our_lexical_names.contains(name)
             || crate::qualified::is_qualified_str(name)
-            || !self.in_escaped_our_sub()
         {
             return None;
         }
-        Some(
-            self.lexicals
-                .escaped_our_lexical_cells
-                .get(name)
-                .cloned()
-                .unwrap_or(Value::NIL),
-        )
+        let routine = self.running_escaped_our_sub()?;
+        match self.lexicals.escaped_our_lexical_cells.get(&routine) {
+            Some(cells) => cells.get(name).cloned(),
+            // Not reached yet. A same-named sub of another package, which
+            // lost no variable, never will be: it reads its own scope.
+            None => self
+                .lexicals
+                .escaped_our_sub_names
+                .values()
+                .flatten()
+                .any(|owner| owner.0 == routine.0)
+                .then_some(Value::NIL),
+        }
     }
 
-    /// Whether the innermost NAMED routine frame is one of the `our`-scoped
-    /// subs recorded by `RegisterSub` (`escaped_our_sub_names`). Anonymous
+    /// The package and name of the innermost NAMED routine frame when it is one
+    /// of the `our`-scoped subs of `RegisterSub` (`escaped_our_sub_names`). Anonymous
     /// block/closure frames (`<pointy-block>`, `<anon>`, empty names) are
     /// transparent — a nested `if`/bare block inside the sub still counts.
     /// Gates the escaped-cell resolution so a plain `my sub` that merely
@@ -272,28 +280,30 @@ impl Interpreter {
     /// escaped sub's persisted cell. Note: an escaped sub reached through a
     /// code var (`&OUR::f()`) is pushed as a *block* frame with its real name,
     /// so the walk keys on the NAME, not `is_block`.
-    fn in_escaped_our_sub(&self) -> bool {
+    // Cost: O(d), d = anonymous frames above the routine's.
+    fn running_escaped_our_sub(&self) -> Option<(Symbol, Symbol)> {
         for frame in self.routine_stack.iter().rev() {
             let name = frame.name.as_str();
+            let last = crate::qualified::last_segment(frame.name);
             let running = (frame.package, frame.def_file);
             let known = &self.lexicals.escaped_our_sub_names;
             if known
                 .get(name)
-                .or_else(|| known.get(crate::qualified::last_segment(frame.name).as_str()))
+                .or_else(|| known.get(last.as_str()))
                 .is_some_and(|subs| {
                     subs.iter()
                         .any(|owner| !crate::vm::foreign_owner(*owner, running))
                 })
             {
-                return true;
+                return Some((frame.package, last));
             }
             // A real (named) routine that is NOT an escaped our sub: its own
             // captures win — stop walking.
             if !name.is_empty() && !name.starts_with('<') {
-                return false;
+                return None;
             }
         }
-        false
+        None
     }
 
     /// Resolve a bare-name WRITE (`$a = v`, `$a++`, `$a += v`) of a block

@@ -102,7 +102,8 @@ impl Interpreter {
     /// further up the chain is an outer same-named variable --
     /// `sub a($n is copy) { $n = 7 }` under a captured `my $n` wrote that
     /// outer `$n`.
-    // Cost: O(1) -- one overlay probe, or the env chain walk of `get_for`.
+    // Cost: O(1) -- one overlay probe, or the env chain walk of `get_for`; on
+    // a container also O(s), s = the chunk's slots of the name.
     pub(super) fn own_env_container_for_store(
         &self,
         code: &CompiledCode,
@@ -120,6 +121,22 @@ impl Interpreter {
         }?;
         // Most hits are plain values: answer them from the tag (ADR-22594).
         if !(hit.is_container_ref() || hit.is_proxy_value()) {
+            return None;
+        }
+        // The container of another variable of the name in this chunk (an
+        // enclosing scope's, whose slot holds it) is not this one's.
+        if let Some(&sym) = code.locals_sym.get(idx)
+            && let slots = code.local_slots_of(sym)
+            && slots.len() > 1
+            && slots.iter().any(|&other| {
+                other as usize != idx
+                    && self
+                        .locals
+                        .get(other as usize)
+                        .is_some_and(|v| v.is_container_ref() && v.same_binding(hit))
+            })
+            && !self.locals.get(idx).is_some_and(|v| v.same_binding(hit))
+        {
             return None;
         }
         match hit.view() {

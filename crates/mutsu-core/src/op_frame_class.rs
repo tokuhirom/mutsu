@@ -127,6 +127,7 @@ impl OpCode {
             | OpCode::GetOuterCapture { .. } => FrameOpClass::NameRead,
             OpCode::SetLocalDecl { .. }
             | OpCode::DeclareOurScalar { .. }
+            | OpCode::RedeclareOurContainer { .. }
             | OpCode::MarkConstantContext
             | OpCode::MarkExplicitInitializerContext
             | OpCode::MarkVarDeclContext
@@ -490,6 +491,8 @@ impl OpCode {
             | OpCode::RegisterPackageMy { .. }
             | OpCode::RegisterPackageStub { .. }
             | OpCode::ClearPackageStub { .. }
+            | OpCode::SeedPackageBodySlots { .. }
+            | OpCode::ShadowedBodySlots { .. }
             | OpCode::SetCurrentPackage { .. }
             | OpCode::HyperMethodCall { .. }
             | OpCode::HyperOp { .. }

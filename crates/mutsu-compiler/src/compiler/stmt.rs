@@ -730,7 +730,14 @@ impl Compiler {
         // A statement that opens a block takes what it contains out of the
         // routine's own block (#20539).
         let top = self.enter_inner_block_if(Self::opens_inner_block(stmt));
+        let shadowed = self.publish_slots_stmt_shadows(stmt);
         self.compile_stmt_body(stmt);
+        if let Some(slots_idx) = shadowed {
+            self.code.emit(OpCode::ShadowedBodySlots {
+                slots_idx,
+                publish: false,
+            });
+        }
         self.routine_top_stmt = top;
         if let Stmt::VarDecl { name, .. } = stmt {
             self.publish_requested_outer_var(name);
@@ -1704,6 +1711,7 @@ impl Compiler {
                 // X::Syntax::Variable::Initializer.) Any other declaration is
                 // declared after its initializer, which compiler-synthesized
                 // self-copies (`-> $_ is copy` lowers to `my $_ = $_`) rely on.
+                self.keep_my_and_our_slots_apart(name, *is_our);
                 let early_slot = (init_sees_self || preapply_container_default)
                     .then(|| self.declare_local(name));
                 let declaring_scope =
@@ -2205,6 +2213,21 @@ impl Compiler {
                             && !is_constant
                             && !preapply_container_default
                             && !our_typed_aggregate;
+                        let redeclared = (our_dup
+                            && name.starts_with(['@', '%'])
+                            && type_constraint.is_none()
+                            && !is_native_type
+                            && !bind_vardecl
+                            && !is_bound_container_vardecl
+                            && custom_traits.is_empty()
+                            && marks.is_plain())
+                        .then(|| {
+                            self.emit_redeclare_our_container(
+                                slot,
+                                self.qualify_our_storage_name(spelled, name),
+                                !is_our_bare_decl,
+                            )
+                        });
                         if our_dup && name.starts_with(['@', '%']) {
                             // A lazy initializer is flagged once, so the local
                             // slot and the package store share one lazy list.
@@ -2344,6 +2367,9 @@ impl Compiler {
                                 }
                                 self.emit_our_store(idx);
                             }
+                        }
+                        if let Some(jump) = redeclared.flatten() {
+                            self.code.patch_jump(jump);
                         }
                     }
                 }
@@ -4306,6 +4332,7 @@ impl Compiler {
                     // unit module/package — set package for the rest of the scope
                     self.current_package = qualified_name.clone();
                     self.in_unit_package = true;
+                    self.enter_package_body_level(&[], false);
                     // A `grammar` body legitimately holds attributes; only
                     // `module`/`package` bodies reject `has`.
                     if !matches!(kind, crate::ast::PackageKind::Grammar) {
@@ -4414,11 +4441,14 @@ impl Compiler {
                     self.block_decl_tracker
                         .push((self.decl_scope_depth + 1, Vec::new()));
                     let lexical_scope = self.push_dynamic_scope_lexical();
+                    let has_handler = Self::has_catch_or_control(body);
+                    let outer_level = self.enter_package_body_level(body, has_handler);
+                    let outer_split = std::mem::take(&mut self.package_body_split);
                     self.hoist_sub_decls(body, true);
                     self.hoist_type_decl_shells(body);
                     // A body `CATCH`/`CONTROL` handles the body's own
                     // exceptions, as a block's does (#22352).
-                    if Self::has_catch_or_control(body) {
+                    if has_handler {
                         self.compile_implicit_try_sunk(body);
                         self.code.emit(OpCode::Pop);
                     } else {
@@ -4426,6 +4456,9 @@ impl Compiler {
                             self.compile_stmt_discarding_value(s);
                         }
                     }
+                    self.package_body_level = outer_level;
+                    self.package_body_split = outer_split;
+                    let own_my = self.scope_my_beside_our();
                     self.pop_dynamic_scope_lexical(lexical_scope);
                     self.package_runtime_our_names = saved_our_names;
                     let (_, decls) = self.block_decl_tracker.pop().unwrap_or_default();
@@ -4436,7 +4469,11 @@ impl Compiler {
                     );
                     if !decls.is_empty() {
                         let decls = self.code.add_constant(Value::array(
-                            decls.into_iter().map(Value::str).collect::<Vec<_>>(),
+                            decls
+                                .into_iter()
+                                .map(Value::str)
+                                .chain(own_my.into_iter().map(|n| Value::pair(n, Value::TRUE)))
+                                .collect::<Vec<_>>(),
                         ));
                         if let OpCode::PackageScope { decls_idx, .. } = &mut self.code.ops[pkg_idx]
                         {

@@ -318,19 +318,29 @@ impl Interpreter {
         // the name from env could see a stale copy. A shared cell or Proxy
         // parked in env under the name is still what the variable is, as the
         // slot fast path also decides.
+        let slot = slot.filter(|&s| {
+            code.locals
+                .get(s as usize)
+                .is_some_and(|local| local == name)
+        });
+        let own_env_container = slot
+            .and_then(|s| self.own_env_container_for_store(code, s as usize, name, Some(name_sym)));
         let slot_val = slot
-            .map(|s| s as usize)
-            .filter(|&s| code.locals.get(s).is_some_and(|local| local == name))
-            .filter(|&s| {
-                self.own_env_container_for_store(code, s, name, Some(name_sym))
-                    .is_none()
-            })
-            .and_then(|s| self.locals.get(s).cloned());
+            .filter(|_| own_env_container.is_none())
+            .and_then(|s| self.locals.get(s as usize).cloned());
+        // With several variables of the name in this chunk the slot says which
+        // is meant: a block of a package body has its own beside the body's,
+        // which the package store may hold while the block runs (#23667).
+        let shadowing_val = slot
+            .filter(|_| code.local_slots_of(name_sym).len() > 1)
+            .and_then(|_| own_env_container.or_else(|| slot_val.clone()))
+            .filter(|v| !v.is_nil());
         let raw_val = self
             // A per-call anonymous state reads from the state store, never from
             // the stale env copy -- see `anon_state_key`.
             .per_call_anon_state_read(name, Value::int(0))
             .or_else(|| self.escaping_our_write_cell(code, name))
+            .or(shadowing_val)
             .or_else(|| self.package_scope_lexical(name))
             .or(slot_val)
             .or_else(|| self.get_env_with_main_alias_sym(name, name_sym))
