@@ -56,7 +56,7 @@ impl Interpreter {
                             // instead of stealing it.
                             if let ValueView::Seq(body) = v.view() {
                                 let body = std::sync::Arc::clone(&body);
-                                self.reify_seq_body(&body)?;
+                                self.pull_seq_body(&body)?;
                             }
                             // A generator that returns a container it keeps mutating
                             // (`state @row`) hands back the SAME array every step. The

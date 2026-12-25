@@ -142,6 +142,25 @@ impl Interpreter {
         }
     }
 
+    /// `tr///` is the topic's `.trans`, a method of `Cool`: an object of another
+    /// class has none.
+    // Cost: O(1) for a built-in value, else a parent-chain walk.
+    pub(super) fn refuse_untranslatable(&mut self, topic: &Value) -> Result<(), RuntimeError> {
+        let topic = topic.deref_container();
+        let ValueView::Instance { class_name, .. } = topic.view() else {
+            return Ok(());
+        };
+        if self.type_matches_value("Cool", &topic)
+            || self.has_user_method(class_name.as_str(), "trans")
+        {
+            return Ok(());
+        }
+        Err(crate::runtime::did_you_mean::method_not_found(
+            "trans",
+            class_name.as_str(),
+        ))
+    }
+
     /// Run a substitution against the topic and report what it produced. Shared
     /// by `s///` (which then writes the topic) and `S///` (which does not).
     // Cost: O(n + r) plus per-match engine and replacement work, n = chars of

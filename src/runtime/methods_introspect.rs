@@ -1095,7 +1095,7 @@ impl Interpreter {
         // table, not by the running unit's: same-named declarations of the
         // two (`&inc`) are different declarations (#12037).
         let declaring_unit = match target.view() {
-            ValueView::Sub(sub_data) => Some(self.io.unit_of_source_sym(sub_data.source_file_sym())),
+            ValueView::Sub(sub_data) => Some(self.io.unit_of_source_sym(sub_data.source_file)),
             _ => None,
         };
         if let Some(unit) = declaring_unit

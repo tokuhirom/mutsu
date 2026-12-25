@@ -41,6 +41,15 @@ const ROUTINE_TRAITS: &[&str] = &[
 /// The `is` traits NativeCall takes on a routine.
 const NATIVE_TRAITS: &[&str] = &["native", "symbol", "nativeconv", "encoded", "mangled"];
 
+/// Whether the `is NAME` of a routine is one for a user `trait_mod:<is>`.
+// Cost: O(1).
+pub(crate) fn is_user_routine_trait(name: &str) -> bool {
+    !name.starts_with("__")
+        && !name.starts_with("DEPRECATED")
+        && name != "test-assertion"
+        && !ROUTINE_TRAITS.contains(&name)
+}
+
 /// rakudo's error for the trait `kind NAME` of `declaring` ("sub",
 /// "an attribute").
 // Cost: O(n), n = the length of the names.
@@ -204,6 +213,9 @@ impl<'ast> Visit<'ast> for UnknownTraits<'_> {
         match stmt {
             Stmt::SetLine(n, _) => self.line = *n,
             Stmt::SubDecl { custom_traits, .. } => self.check_routine(custom_traits.iter().map(|(name, _)| name), "sub"),
+            Stmt::TokenDecl { custom_traits, .. } | Stmt::RuleDecl { custom_traits, .. } => {
+                self.check_routine(custom_traits.iter().map(|(name, _)| name), "regex");
+            }
             Stmt::MethodDecl {
                 custom_traits,
                 is_submethod,

@@ -709,7 +709,6 @@ impl Value {
             upvalues: Vec::new(),
             captured_fatal_mode: false,
             param_name_syms_cache: std::sync::OnceLock::new(),
-            source_file_sym_cache: std::sync::OnceLock::new(),
             _state_scope_guard: None,
             captured_readonly: None,
             routine_cell: Default::default(),
@@ -884,11 +883,10 @@ impl Value {
         // `Compiler::compile_sub_body`, the file by
         // `registration_sub::adapt_compiled_to_def` — so every construction site
         // of a declared-routine code object inherits them here rather than
-        // needing its own channel. No extra storage: the `String` is cloned only
-        // when a code object is materialized, not per routine.
+        // needing its own channel.
         if let Some(cf) = &compiled_routine {
             data.source_line = cf.code.source_line.map(|l| l as u32);
-            data.source_file.clone_from(&cf.source_file);
+            data.source_file = cf.source_file_sym();
         }
         data.compiled_routine = compiled_routine;
         data

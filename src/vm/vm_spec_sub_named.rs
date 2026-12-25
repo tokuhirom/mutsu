@@ -198,19 +198,36 @@ impl Interpreter {
     }
 
     /// The `only` sub that a call of `name` with named arguments runs through
-    /// the named light bind, as the name-keyed cache has it.
-    // Cost: O(1), the cache's probes.
-    pub(super) fn named_light_callee<'f>(
-        &self,
+    /// the named light bind, as the name-keyed caches have it: one of this
+    /// unit, or one of another unit, which the call op finds in
+    /// `otf_call_cache`.
+    // Cost: O(1), the caches' probes.
+    pub(super) fn named_light_callee(
+        &mut self,
         name: Symbol,
-        fns: &'f CompiledFns,
-    ) -> Option<&'f Arc<CompiledFunction>> {
+        fns: &CompiledFns,
+    ) -> Option<Arc<CompiledFunction>> {
         let key = (name, self.current_package_sym());
         let (cached, fingerprint) = self
             .caches
             .light_call_cache
-            .get(self.caches.fn_resolve_gen, &key)?;
-        fns.get(cached).filter(|cf| cf.fingerprint == *fingerprint)
+            .get(self.caches.fn_resolve_gen, &key)
+            .copied()
+            .unzip();
+        if let Some(cf) = cached.and_then(|cached| fns.get(&cached))
+            && Some(cf.fingerprint) == fingerprint
+        {
+            return Some(Arc::clone(cf));
+        }
+        if self.name_caches_skipped(name) || self.has_multi_candidates_cached_sym(name) {
+            return None;
+        }
+        let entry = self
+            .caches
+            .otf_call_cache
+            .get(self.caches.fn_resolve_gen, &(key.0, key.1, None))?;
+        super::vm_call_eligibility::is_light_call_eligible(&entry.cf, name.as_str())
+            .then(|| Arc::clone(&entry.cf))
     }
 
     /// `CallSub` of a call with named arguments, or of a `multi`: the call at
@@ -260,7 +277,13 @@ impl Interpreter {
         };
         self.sync_world_wraps();
         self.sync_world_tokens();
-        if !self.name_reaches_light_caches(run.body, name_idx)
+        let name = run.body.const_sym(name_idx);
+        let reaches = self.name_reaches_light_caches(run.body, name_idx);
+        // The named call op asks its own cache for a qualified name too.
+        let qualified_named = spec.is_some()
+            && crate::qualified::is_qualified(name)
+            && !self.lexicals.amp_param_shadowed_names.contains(&name);
+        if !(reaches || qualified_named)
             || stack.top(n)?.iter().any(|a| {
                 a.is_any_pair_value()
                     || a.is_junction_value()
@@ -270,7 +293,6 @@ impl Interpreter {
         {
             return None;
         }
-        let name = run.body.const_sym(name_idx);
         let mut static_args = StaticCallSite::of(run.body, types);
         // The result is read from the body's own stack, where no later call
         // settles a Scalar it still owes.
@@ -289,10 +311,10 @@ impl Interpreter {
             (cf.named_call_plan
                 .as_deref()
                 .is_none_or(|p| !p.named_slurpy && !p.array_slurpy)
-                && self.named_light_admits(cf, stack.top(n)?, spec))
+                && self.named_light_admits(&cf, stack.top(n)?, spec))
             .then_some((cf, spec))
         });
-        if only.is_none() && !self.has_multi_candidates_cached_sym(name) {
+        if only.is_none() && !(reaches && self.has_multi_candidates_cached_sym(name)) {
             return None;
         }
         if !*effected && !self.commit_spec_stores(run.body, run.receiver, stores) {
@@ -303,10 +325,12 @@ impl Interpreter {
         self.set_pending_callsite_line(None);
         if let Some((cf, spec)) = only {
             let args = stack.pop_n(n)?;
+            // A sub of another unit runs against its own nested subs' table.
+            let own_fns = cf.compiled_fns.as_deref();
             let done = self.call_compiled_function_light_spec(
-                cf,
+                &cf,
                 &args,
-                fns,
+                own_fns.unwrap_or(fns),
                 (name.as_str(), name),
                 Some(spec),
                 &site,
