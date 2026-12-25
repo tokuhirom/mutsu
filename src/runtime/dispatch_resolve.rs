@@ -92,7 +92,7 @@ impl Interpreter {
         };
         let own_family = match self.peek_fn_keys_for_base(name) {
             Some(keys) => keys.iter().any(declares),
-            None => self.types.routines().functions.keys_materialized().any(|key| declares(key)),
+            None => self.types.routines().functions.keys_materialized().any(declares),
         };
         if !own_family {
             return pkgs;
