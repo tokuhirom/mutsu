@@ -3,7 +3,7 @@ use Test;
 # An enum value as a nameless parameter, and `but "text"` on a value whose
 # `.gist` does not ask its `.Str`. Every expected value is Rakudo's.
 
-plan 41;
+plan 43;
 
 enum E <a b>;
 enum Z <z>;
@@ -72,6 +72,10 @@ is M.^lookup("m").signature.gist, '(M $:: E::a, *%_)', 'a method';
 enum N «:!no yes»;
 is-deeply no.value, False, ':!key gives False';
 is-deeply yes.value, True, 'and the next value follows it';
+
+enum P «:on off»;
+is-deeply on.value, True, ':key gives True';
+is-deeply off.value, True, 'whose successor is True';
 
 # --- a string mixed in
 is (5 but "foo").gist, "foo", 'an Int gists as its Str';
