@@ -365,6 +365,63 @@ impl Interpreter {
         let slot = self.find_local_slot(code, &format!("&{name}"))?;
         self.locals.get(slot).filter(|v| !v.is_nil()).cloned()
     }
+
+    /// `$m($n)` where `$m` is a method or a method object: replace each
+    /// argument that a raw or rw parameter of the method (its invocant counts,
+    /// as argument 0) takes from a variable by that variable's container.
+    /// A method object runs with its invocant split off the arguments, where
+    /// source names by position would be off by one, so those are dropped.
+    // Cost: O(1) for any other callee; else O(a * p),
+    // a = arguments, p = the method's parameters, plus one cell capture per such argument.
+    pub(super) fn pass_containers_to_method_value(
+        &mut self,
+        code: &CompiledCode,
+        callee: &Value,
+        args: &mut [Value],
+        arg_sources: &mut Option<Vec<Option<String>>>,
+    ) {
+        let sources = match callee.view() {
+            ValueView::Sub(data)
+                if data
+                    .param_defs
+                    .first()
+                    .is_some_and(crate::runtime::raw_invocant::param_is_raw_invocant) =>
+            {
+                arg_sources.clone()
+            }
+            ValueView::Instance { class_name, .. }
+                if crate::sym_in!(class_name, "Method" | "Submethod") =>
+            {
+                arg_sources.take()
+            }
+            _ => return,
+        };
+        let Some(sources) = sources else {
+            return;
+        };
+        for (i, (arg, source)) in args.iter_mut().zip(sources).enumerate() {
+            let Some(name) = source else {
+                continue;
+            };
+            if arg.is_container_ref()
+                || name.starts_with(['@', '%', '&'])
+                || self.name_is_readonly_binding_for(&name, None)
+                || !(code_value_binds_container_at(callee, i)
+                    // A multi method's object: its candidates decide.
+                    || i == 0 && self.types.found_method_raw_invocant_name(callee).is_some())
+            {
+                continue;
+            }
+            let slot = self
+                .dispatch
+                .call_arg_source_slots
+                .get(&Symbol::intern(&name))
+                .copied();
+            if let Some(cell) = self.capture_lvalue_invocant_cell(code, &name, arg.clone(), slot) {
+                *arg = cell;
+            }
+        }
+    }
 }
 
 /// Whether a code value is a bare block whose implicit `$_` binds its sole
@@ -390,7 +447,7 @@ fn code_value_binds_topic_raw(callee: &Value) -> bool {
 // Cost: O(c * p), c = captured multi candidates (1 for a plain code value), p = parameters.
 fn code_value_binds_container_at(callee: &Value, positional: usize) -> bool {
     if let ValueView::Sub(data) = callee.view() {
-        return sub_binds_container_at(&data, positional, false);
+        return sub_binds_container_at(&data, positional);
     }
     let callee = callee.deref_container();
     if let ValueView::Routine { package, name, .. } = callee.view()
@@ -403,42 +460,36 @@ fn code_value_binds_container_at(callee: &Value, positional: usize) -> bool {
     }
     // `.^lookup` / `.^methods` hand back a `Method`/`Submethod` INSTANCE
     // whose `__mutsu_method_callable` attribute is the routine `CALL-ME`
-    // actually runs (ADR-0019 Phase F box F1). Invoked as a CODE value,
-    // such a method takes its invocant as positional argument 0 --
-    // `$obj.^lookup('m')($obj, $c.v)` passes it explicitly -- so its
-    // signature's invocant parameter IS one of the arguments counted here,
-    // and skipping it looked one parameter too far along. Every other
-    // callable (a `sub`, a block, a method reached through ordinary
-    // `.`-dispatch) receives its invocant out of band, so the skip stays.
-    let (callee, counts_invocant) = match callee.view() {
+    // actually runs (ADR-0019 Phase F box F1). Invoked as a CODE value, a
+    // method takes its invocant as positional argument 0 --
+    // `$obj.^lookup('m')($obj, $c.v)` passes it explicitly, and so does
+    // `my $m = method (\SELF:) {...}; $m($n)` -- so its signature's invocant
+    // parameter IS one of the arguments counted here.
+    let callee = match callee.view() {
         ValueView::Instance { attributes, .. } => {
             match attributes
                 .as_map()
                 .get(crate::sym!("__mutsu_method_callable"))
                 .cloned()
             {
-                Some(inner) => (inner, true),
+                Some(inner) => inner,
                 // Any other instance callable (a user class with
                 // `CALL-ME`) is not a shape this producer reads.
                 None => return false,
             }
         }
-        _ => (callee, false),
+        _ => callee,
     };
     match callee.view() {
-        ValueView::Sub(data) => sub_binds_container_at(&data, positional, counts_invocant),
+        ValueView::Sub(data) => sub_binds_container_at(&data, positional),
         _ => false,
     }
 }
 
-/// [`code_value_binds_container_at`] of a `Sub`. `counts_invocant`: its
-/// invocant parameter is one of the positionals counted.
+/// [`code_value_binds_container_at`] of a `Sub`: a method called as code takes
+/// its invocant as positional argument 0.
 // Cost: as `code_value_binds_container_at`.
-fn sub_binds_container_at(
-    data: &crate::value::SubData,
-    positional: usize,
-    counts_invocant: bool,
-) -> bool {
+fn sub_binds_container_at(data: &crate::value::SubData, positional: usize) -> bool {
     // A captured multi dispatcher (`my &h = &q`, a lexical proto returned
     // from a block) binds a container when any candidate it can pick does:
     // its arguments are still being evaluated, so the candidate set is
@@ -452,13 +503,13 @@ fn sub_binds_container_at(
             .iter()
             .any(|c| code_value_binds_container_at(c, positional));
     }
-    crate::runtime::rw_arg_container::positional_binds_container_at(
-        data.param_defs
-            .iter()
-            .filter(|p| !p.named && (counts_invocant || !p.is_invocant)),
-        positional,
-    ) || data
-        .compiled_code
-        .as_ref()
-        .is_some_and(|cc| cc.uses_capture)
+    let mut positionals = data.param_defs.iter().filter(|p| !p.named);
+    crate::runtime::rw_arg_container::positional_binds_container_at(positionals.clone(), positional)
+        || positionals
+            .nth(positional)
+            .is_some_and(crate::runtime::raw_invocant::param_is_raw_invocant)
+        || data
+            .compiled_code
+            .as_ref()
+            .is_some_and(|cc| cc.uses_capture)
 }

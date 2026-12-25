@@ -52,7 +52,7 @@ fn sub_form(stmt: &Stmt, class: Option<Symbol>) -> Option<Stmt> {
     }
     // A method takes any other named argument (`*%_`).
     let effective = crate::method_signature_shared::effective_method_param_defs(param_defs, false);
-    let (mut defs, aliases) = crate::parser::method_literal_params(effective);
+    let mut defs = crate::parser::method_literal_params(effective);
     let declared_receiver = param_defs.first().is_some_and(|p| p.is_invocant);
     if let Some(receiver) = defs.first_mut() {
         receiver.is_invocant = true;
@@ -60,16 +60,6 @@ fn sub_form(stmt: &Stmt, class: Option<Symbol>) -> Option<Stmt> {
             receiver.type_constraint = class.map(|class| class.as_str().to_string());
         }
     }
-    let literal = crate::parser::anon_method_expr(
-        Vec::new(),
-        None,
-        body.clone(),
-        crate::ast::RoutineDeclarator::Method,
-    );
-    let Expr::AnonSubParams { body, .. } = crate::parser::bind_invocant_aliases(literal, &aliases)
-    else {
-        return None;
-    };
     // An `our method` stays a method declaration as well, which applies its
     // traits and exports it.
     let mut traits = if *is_my {
@@ -89,7 +79,7 @@ fn sub_form(stmt: &Stmt, class: Option<Symbol>) -> Option<Stmt> {
         associativity: None,
         precedence_trait: None,
         signature_alternates: Vec::new(),
-        body,
+        body: body.clone(),
         multi: false,
         is_rw: *is_rw,
         is_raw: *is_raw,

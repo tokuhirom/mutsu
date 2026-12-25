@@ -2854,16 +2854,19 @@ pub(super) fn with_block_scope<T>(
 fn lower_method_literal(names: &NameScope, node: &RakuAstNode) -> Result<Expr, ParseFailure> {
     let _method_scope = super::underscore_bindings::MethodScope::enter(true);
     let (_, mut param_defs) = signature_positional_params(names, node)?;
-    // A leading `invocant` parameter is the declared invocant, which the parser
-    // folds into the receiver (`parser::anon_method_expr_declared`).
-    let declared = if param_defs.first().is_some_and(|p| p.is_invocant) {
+    // A leading `invocant` parameter that names itself is the receiver as it
+    // is; a nameless one gives its type and default to the synthetic receiver.
+    let named = param_defs
+        .first()
+        .is_some_and(crate::parser::names_receiver);
+    let declared = if !named && param_defs.first().is_some_and(|p| p.is_invocant) {
         let first = param_defs.remove(0);
-        let alias = (!first.implicit_invocant).then(|| (first.name.clone(), first.sigilless));
-        Some((first.type_constraint, alias, first.default))
+        Some((first.type_constraint, first.default))
     } else {
         None
     };
-    if param_defs.iter().any(|p| p.is_invocant) {
+    let mut rest = param_defs.iter().skip(usize::from(named));
+    if rest.any(|p| p.is_invocant) {
         return Err(unsupported(node));
     }
     let mut flags = super::routine_traits::IsTraits::default();
@@ -2889,9 +2892,8 @@ fn lower_method_literal(names: &NameScope, node: &RakuAstNode) -> Result<Expr, P
     crate::ast::does_target::mark_does_targets("", &mut param_defs, &body);
     crate::ast::slurpy_elems::mark_exposed_slurpies(&mut param_defs, &body);
     let mut literal = match declared {
-        Some((type_constraint, alias, default)) => crate::parser::anon_method_expr_declared(
+        Some((type_constraint, default)) => crate::parser::anon_method_expr_declared(
             type_constraint,
-            alias,
             default,
             param_defs,
             return_type,
