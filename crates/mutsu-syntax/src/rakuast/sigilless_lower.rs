@@ -1,6 +1,7 @@
 //! The lowering of a sigilless declaration (`my \x = ...`, `:=`, `::=`) to the
 //! bind the compiler consumes (ADR-15334).
 
+use crate::ast::bind_decl::assigns_a_container;
 use crate::ast::var_marks::TermMark;
 use crate::ast::{Expr, Stmt};
 
@@ -55,15 +56,6 @@ fn binds_into_package_stash(expr: &Expr) -> bool {
 
 /// Whether `expr` is an element assignment, `@a[0] = v` or `@a[0;1] = v`, which
 /// yields the element's container.
-// Cost: O(1).
-fn assigns_to_element(expr: &Expr) -> bool {
-    matches!(
-        expr,
-        Expr::IndexAssign { value, .. } | Expr::MultiDimIndexAssign { value, .. }
-            if !matches!(value.as_ref(), Expr::IndexBindValue(_))
-    )
-}
-
 // ast-walkers: allow -- a lowering: builds the bind of a sigilless declaration
 pub(super) fn build_sigilless_bind_stmt(
     name: String,
@@ -97,7 +89,6 @@ pub(super) fn build_sigilless_bind_stmt(
         && let Stmt::VarDecl {
             name: inner_name,
             anonymous,
-            is_our: false,
             is_dynamic: false,
             ..
         } = inner.as_ref()
@@ -157,7 +148,8 @@ pub(super) fn build_sigilless_bind_stmt(
         // caller's container (`my \r = g($x); r = 5` writes `$x`), any other
         // return is a value. The run-time verdict of the bind source tells
         // the two apart (#17678).
-        Expr::Call { .. } => true,
+        Expr::Call { .. } | Expr::CallOn { .. } => true,
+        e if assigns_a_container(e) => true,
         Expr::Grouped(inner) => {
             matches!(
                 inner.as_ref(),
@@ -165,10 +157,8 @@ pub(super) fn build_sigilless_bind_stmt(
                     | Expr::Index { .. }
                     | Expr::MultiDimIndex { .. }
                     | Expr::MethodCall { .. }
-                    | Expr::AssignExpr { .. }
-                    | Expr::CompoundAssign { .. }
             ) || binds_into_package_stash(inner)
-                || assigns_to_element(inner)
+                || assigns_a_container(inner)
         }
         Expr::Ternary {
             then_expr,
@@ -191,7 +181,8 @@ pub(super) fn build_sigilless_bind_stmt(
         // call) keeps the readonly path. The sigiled-target twin
         // (`my $x := y`) already routes this way, through the `__scalar_bind`
         // branch in `compile_stmt`'s `VarDecl` arm.
-        Expr::BareWord(n) => is_value_term(n),
+        // `callsame` is a call.
+        Expr::BareWord(n) => is_value_term(n) || n == "callsame",
         // `my \c = do { ...; Proxy.new(...) }`: a `do` source denotes the
         // container of its tail, exactly as the parenthesized spelling does
         // (`my \d = (Proxy.new(...))`), so it binds through the block (#16965).

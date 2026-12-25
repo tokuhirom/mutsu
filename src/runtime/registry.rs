@@ -470,6 +470,8 @@ pub(crate) struct Registry {
     pub(crate) vmhash_classes: CowTable<HashSet<String>>,
     /// Classes marked `is hidden` (excluded from `.^mro` etc.).
     pub(crate) hidden_classes: CowTable<HashSet<String>>,
+    /// Types marked `is implementation-detail`.
+    pub(crate) implementation_detail_types: CowTable<HashSet<String>>,
     /// Roles an `is R` class header punned: `install_role_puns` registered
     /// an attribute-less stand-in class under the role's own name, which a
     /// later `R.new` must not construct through (#20516).
@@ -701,7 +703,8 @@ pub(crate) struct Registry {
     /// its declaration. These generate an accessor on the *type object*
     /// (not per-instance), so at composition they are copied into the consuming
     /// class's `class_level_attrs` rather than its per-instance attributes.
-    pub(crate) role_class_level_attrs: Sharded<(String, String), super::decl_types::RoleClassAttr>,
+    pub(crate) role_class_level_attrs:
+        Sharded<(String, String), super::class_scoped_accessor::RoleClassLevelAttr>,
     /// Every name a class has ever declared a class-level attribute under
     /// (`ClassDef::class_level_attrs`). Only grows. Lets the per-call
     /// "does a class-scoped accessor shadow this method?" query answer the

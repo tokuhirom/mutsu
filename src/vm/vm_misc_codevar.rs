@@ -3,13 +3,21 @@ use crate::compiler::Compiler;
 use crate::compiler::lex_scope::OuterResolution;
 
 impl Interpreter {
-    pub(super) fn exec_get_capture_var_op(&mut self, code: &CompiledCode, name_idx: u32) {
+    pub(super) fn exec_get_capture_var_op(
+        &mut self,
+        code: &CompiledCode,
+        name_idx: u32,
+        slot: Option<u32>,
+    ) {
         let name = crate::vm::vm_value_helpers::const_str(code, name_idx);
         // A frame that binds its own `$/` (`-> $/ { "$<x>" }`, a
         // `method foo($/)`) reads the captures through it: the env's `<x>`
         // entry is whatever match ran last anywhere.
         if let Some(key) = name.strip_prefix('<').and_then(|s| s.strip_suffix('>'))
-            && let Some(local) = self.frame_local_match_var(code)
+            && let Some(local) = match slot {
+                Some(slot) => Some(self.locals[slot as usize].deref_container()),
+                None => self.frame_local_match_var(code),
+            }
             && local.is_match_instance()
         {
             let val = self.match_capture_at_key(local, key);
@@ -822,10 +830,7 @@ impl Interpreter {
         // `$::('x') = 1, 2` is already parsed item-assignment (RHS is `1`), so a
         // list value here is a genuine `$::('x') = (1, 2)` and must be kept whole.
         let value = if sigil == "$" {
-            Self::itemize_scalar_store(
-                &name,
-                crate::vm::vm_var_assign_typed::normalize_scalar_assignment_value(raw_value),
-            )
+            Self::itemize_scalar_store(&name, raw_value)
         } else if matches!(sigil.as_str(), "@" | "%") {
             // A list assignment: into the container there is, else a new one.
             if let Some(existing) = self.get_env_with_main_alias(&store_name)

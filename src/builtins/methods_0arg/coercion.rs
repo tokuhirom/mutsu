@@ -1,5 +1,7 @@
+use crate::builtins::method_table::dateish;
 use crate::builtins::primality::{is_prime_bigint, is_prime_i64};
 use crate::value::ValueMap;
+use crate::value::temporal_core;
 use crate::value::{RuntimeError, Value, ValueView};
 use std::collections::HashMap;
 
@@ -394,8 +396,21 @@ pub(crate) fn value_to_capture(target: &Value) -> Result<Value, RuntimeError> {
         // extra bookkeeping attributes are harmless).
         ValueView::Instance { attributes, .. } => {
             let mut named = ValueMap::default();
-            for (k, v) in attributes.as_map().iter() {
+            let map = attributes.as_map();
+            for (k, v) in map.iter() {
                 named.insert(k.resolve(), v.clone());
+            }
+            // A `Date` or `DateTime` is marked by an attribute of mutsu's own,
+            // and derives two of its public ones.
+            let marks = [temporal_core::DATE_MARK, temporal_core::DATETIME_MARK];
+            if marks
+                .iter()
+                .filter(|mark| named.remove(**mark).is_some())
+                .count()
+                > 0
+            {
+                named.insert("daycount".to_string(), dateish::daycount(&map));
+                named.insert("formatter".to_string(), dateish::formatter(&map));
             }
             Ok(Value::capture(vec![], named))
         }
@@ -418,6 +433,7 @@ pub(crate) fn value_to_capture(target: &Value) -> Result<Value, RuntimeError> {
         | ValueView::Int(_)
         | ValueView::BigInt(_)
         | ValueView::Num(_)
+        | ValueView::Enum { .. }
         | ValueView::Whatever
         | ValueView::HyperWhatever => Err(cannot_capture_value(target)),
         // Sub → X::Cannot::Capture (Callable)

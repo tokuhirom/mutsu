@@ -33,7 +33,7 @@ impl Interpreter {
 
         let base = crate::value::str_iter::shared_text(&target);
         let mut sink = SplitSink::new(&opts, &base);
-        self.split_with_splitter(&base, &splitter, &opts, &mut sink)?;
+        crate::runtime::runtime_init::surface_regex_error(self.split_with_splitter(&base, &splitter, &opts, &mut sink))?;
         Ok(Value::seq(sink.finish()))
     }
 
@@ -59,7 +59,7 @@ impl Interpreter {
 
         let base = crate::value::str_iter::shared_text(&target);
         let mut sink = SplitSink::new(&opts, &base);
-        self.split_with_splitter(&base, &splitter, &opts, &mut sink)?;
+        crate::runtime::runtime_init::surface_regex_error(self.split_with_splitter(&base, &splitter, &opts, &mut sink))?;
         Ok(Value::seq(sink.finish()))
     }
 

@@ -46,6 +46,10 @@ pub(crate) struct TopicArgSite {
     /// is a plain scalar lexical: raku binds the implicit `$_` raw, so `my $b =
     /// { $_ = 9 }; $b($v)` leaves `$v` at 9.
     pub(crate) source: Option<String>,
+    /// A container among the arguments reaches the call as one, so `$_` is
+    /// bound to a bare value when the argument is none
+    /// (`Interpreter::topic_value_decides`).
+    pub(crate) value_decides: bool,
     /// The arguments that fill a slurpy with bare values
     /// ([`crate::opcode::StaticArgTypes::with_bare_args`]). Narrower than
     /// `bare`, which also holds for a list or a read-only parameter.
@@ -1300,13 +1304,17 @@ impl Interpreter {
             // enclosing construct left on `$_` -- `for 1, 2 { @a.map({ $_
             // = 5 }) }` (whose native rw-map topic IS a writable element)
             // wrongly threw. `push_call_frame` above journals either way.
-            if (topic_arg_is_bare || cc.immutable_topic)
+            if (topic_arg_is_bare || cc.immutable_topic || site.value_decides)
                 && !capture_rw_topic
                 && explicit_topic.is_none()
-                && !first.is_container_ref()
+                && !Self::holds_container(first)
             {
-                self.lexicals
-                    .mark_readonly_with("_", crate::ast::ReadonlyKind::Immutable);
+                let kind = if first.is_package_value() || first.is_nil() {
+                    crate::ast::ReadonlyKind::TypeObject
+                } else {
+                    crate::ast::ReadonlyKind::Immutable
+                };
+                self.lexicals.mark_readonly_with("_", kind);
             } else if let Some(kind) = topic_source_readonly
                 && !capture_rw_topic
                 && explicit_topic.is_none()

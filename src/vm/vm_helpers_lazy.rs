@@ -676,6 +676,28 @@ impl Interpreter {
         Ok(())
     }
 
+    /// Run the pending stage of a hyper or race sequence, also of one held in a
+    /// `$`, before a call of `method` that reads its elements.
+    // Cost: as `reify_hyper_stage`.
+    pub(crate) fn run_hyper_stage_for(
+        &mut self,
+        target: &Value,
+        method: &str,
+    ) -> Result<(), RuntimeError> {
+        use crate::builtins::method_table::{hyper_seq_answers_as_itself, hyper_seq_declares};
+        if let ValueView::Scalar(held) = target.view() {
+            if held.holds_seq_body()
+                && !hyper_seq_answers_as_itself(method)
+                && !hyper_seq_declares(method)
+            {
+                self.reify_hyper_stage(held)?;
+            }
+        } else if target.holds_seq_body() && !hyper_seq_answers_as_itself(method) {
+            self.reify_hyper_stage(target)?;
+        }
+        Ok(())
+    }
+
     /// Run a not-yet-run `.map`/`.grep` or a plain gather an argument holds, so
     /// that a callee's pure code sees its elements. The callee decides whether
     /// its read consumes the Seq ([`SeqBody::pull`]).

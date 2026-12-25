@@ -109,7 +109,7 @@ pub fn token_decl(input: &str) -> PResult<'_, Stmt> {
         .iter()
         .any(|sym| name.contains(sym));
     crate::parse_hooks::validate_regex_declaration(&source_pattern, has_sym)
-        .map_err(PError::from_runtime)?;
+        .map_err(|error| PError::from_runtime(error).or_at(body_region))?;
     let regex_kind = if is_rule {
         crate::regex_tree::RegexDeclKind::Rule
     } else if is_regex {
@@ -121,13 +121,17 @@ pub fn token_decl(input: &str) -> PResult<'_, Stmt> {
         &body_region[..body_region.len() - rest.len()],
         &source_pattern,
     );
-    let source_regex =
-        crate::regex_tree::RegexTree::parse_static_at(&source_pattern, true, unit_base).map(
-            |mut tree| {
-                tree.declaration_kind = Some(regex_kind);
-                tree
-            },
-        );
+    let source_regex = crate::parser::primary::regex::regex_tree_in_unit(
+        &source_pattern,
+        true,
+        is_rule,
+        unit_base,
+        body_region,
+    )?
+    .map(|mut tree| {
+        tree.declaration_kind = Some(regex_kind);
+        tree
+    });
     pattern = source_pattern;
     if is_rule {
         pattern = inject_implicit_rule_ws(&pattern);

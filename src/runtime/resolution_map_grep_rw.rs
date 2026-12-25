@@ -458,7 +458,9 @@ impl Interpreter {
                                         .insert_sym_noting(p, Value::container_ref(cell.clone()));
                                     rw_cell = Some(cell);
                                 } else {
-                                    vm.env_mut().insert_sym_noting(p, item.clone());
+                                    let bound =
+                                        vm.loop_param_value(&data, assumed_count, item.clone());
+                                    vm.env_mut().insert_sym_noting(p, bound);
                                 }
                             }
                             // A raw/rw param named `_` (a WhateverCode `* += 1`)
@@ -494,8 +496,12 @@ impl Interpreter {
                                     if let Some(pd) = data.param_defs.get(assumed_count + idx) {
                                         check_rw_loop_param(pd, &src.buf[i + idx], false)?;
                                     }
-                                    vm.env_mut()
-                                        .insert_sym_noting(p, src.buf[i + idx].clone());
+                                    let bound = vm.loop_param_value(
+                                        &data,
+                                        assumed_count + idx,
+                                        src.buf[i + idx].clone(),
+                                    );
+                                    vm.env_mut().insert_sym_noting(p, bound);
                                 }
                             }
                         }

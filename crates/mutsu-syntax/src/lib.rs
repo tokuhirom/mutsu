@@ -145,6 +145,8 @@ pub mod symbol_serde;
 #[doc(hidden)]
 pub mod term_names;
 #[doc(hidden)]
+pub mod text_indent;
+#[doc(hidden)]
 pub mod token_kind;
 #[doc(hidden)]
 pub mod trace;

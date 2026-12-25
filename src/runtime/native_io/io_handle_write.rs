@@ -30,7 +30,7 @@ impl Interpreter {
                 {
                     bytes.extend(self.io.supply_chunk_to_bytes(arg, "utf-8"));
                 }
-                _ => bytes.extend(self.render_str_value(arg).into_bytes()),
+                _ => bytes.extend(self.render_str_value_checked(arg)?.into_bytes()),
             }
         }
         // Write raw bytes directly to avoid UTF-8 lossy conversion
@@ -105,7 +105,7 @@ impl Interpreter {
         {
             let mut content = String::new();
             for v in values.iter() {
-                content.push_str(&self.render_str_value(v));
+                content.push_str(&self.render_str_value_checked(v)?);
             }
             self.write_to_handle_value_trying(target_val, &content, false, "print")?;
             Ok(Value::TRUE)
@@ -156,7 +156,7 @@ impl Interpreter {
         }
         let mut content = String::new();
         for arg in args {
-            content.push_str(&self.render_str_value(arg));
+            content.push_str(&self.render_str_value_checked(arg)?);
         }
         self.write_to_handle_value_trying(target_val, &content, true, "put")?;
         Ok(Value::TRUE)

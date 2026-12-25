@@ -496,6 +496,9 @@ impl Interpreter {
             Ok(Value::array(items.to_vec()))
         } else if matches!(target.view(), ValueView::Slip(..)) {
             Ok(target)
+        } else if let Some((_, items)) = crate::value::value_buf::buf_hyper_operand(&target) {
+            // `Blob.list` is its numbers.
+            Ok(Value::array(items))
         } else if matches!(
             target.view(),
             ValueView::Range(..)
@@ -623,6 +626,8 @@ impl Interpreter {
             ValueView::Hash(map) => Ok(Value::seq(map.values().cloned().collect())),
             ValueView::Pair(_, value) => Ok(Value::seq(vec![value.clone()])),
             ValueView::ValuePair(_, value) => Ok(Value::seq(vec![value.clone()])),
+            // An object that is no list is the one value of its own list.
+            ValueView::Instance { .. } => Ok(Value::array(vec![target.clone()])),
             _ => Ok(Value::seq(Vec::new())),
         }
     }

@@ -308,24 +308,14 @@ impl Interpreter {
             .package_symbols
             .iter()
             .filter(|(key, _)| !self.env.contains_key_sym(**key));
-        // So do a package-less module's top-level enum keys, which are
-        // `GLOBAL` symbols; an env key of the same name shadows one.
-        let global_enum_keys: Vec<(Symbol, Value)> = self
-            .module
-            .module_toplevel
-            .enum_keys
-            .read()
-            .get("GLOBAL")
-            .into_iter()
-            .flat_map(|keys| keys.iter())
-            .map(|(name, val)| {
-                (
-                    Symbol::intern(&crate::runtime::enum_bare_names::enum_bare_key(name)),
-                    val.clone(),
-                )
-            })
-            .filter(|(key, _)| !self.env.contains_key_sym(*key))
-            .collect();
+        // The keys of `GLOBAL`'s `our` enums are terms of the package. The env
+        // holds the lexical bindings of enum keys, a `my enum`'s among them,
+        // which are no members.
+        if pkg_is_global {
+            for (name, val) in self.package_enum_keys("GLOBAL") {
+                symbols.insert(name, val);
+            }
+        }
         // A named package's members are qualified keys naming it, so only the
         // names the package index lists can be any (#9171); GLOBAL's members
         // are every bare key, and its scans stay whole.
@@ -348,20 +338,10 @@ impl Interpreter {
                 .env
                 .iter()
                 .chain(package_symbols)
-                .chain(global_enum_keys.iter().map(|(k, v)| (k, v)))
                 .collect(),
         };
         for (key, val) in env_entries {
             let key_s = key.resolve();
-            // An enum key is a genuine package symbol, so it belongs in the stash
-            // under its BARE name -- but it is stored in the enum-key namespace
-            // (#7914), which the internal-key skip in `env_stash_member` would
-            // otherwise drop. Unwrap it back to the spelling the stash publishes.
-            let key_s = match key_s.strip_prefix(crate::runtime::enum_bare_names::ENUM_BARE_PREFIX)
-            {
-                Some(bare) => bare.to_string(),
-                None => key_s,
-            };
             match self.env_stash_member(&key_s, &package_name) {
                 Some(EnvStashMember::Value(stash_key)) => {
                     let stash_key = type_member_stash_key(val, &key_s, stash_key);

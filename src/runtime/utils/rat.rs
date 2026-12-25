@@ -44,6 +44,17 @@ pub(crate) fn check_str_numeric(value: &Value) -> Result<(), RuntimeError> {
     Ok(())
 }
 
+/// [`str_numeric_operand_failure`] of the first operand of a pair that has
+/// one. `None` when the left operand is a `Failure` already: the operator
+/// reads it as a number first, which throws it (`("a" + 1) + "b"`).
+// Cost: O(n), n = length of a Str operand; O(1) otherwise.
+pub(crate) fn operand_pair_failure(left: &Value, right: &Value) -> Option<Value> {
+    str_numeric_operand_failure(left).or_else(|| {
+        str_numeric_operand_failure(right)
+            .filter(|_| !crate::value::failure_class::is_failure_value(left))
+    })
+}
+
 /// The lazy `Failure` (wrapping X::Str::Numeric) an arithmetic operator
 /// evaluates to when `value` is a `Str` (or allomorph wrapping one) that
 /// cannot be parsed as a number; `None` for every other operand.

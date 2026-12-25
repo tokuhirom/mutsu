@@ -648,7 +648,7 @@ impl crate::runtime::lexical_state::LexicalState {
     /// Whether the sigil-less store key `key` (`Pkg::Baz`) holds a `$` scalar
     /// rather than a term of the same spelling (#17364).
     // Cost: O(1).
-    fn is_our_scalar_key(&self, key: &str) -> bool {
+    pub(crate) fn is_our_scalar_key(&self, key: &str) -> bool {
         Symbol::lookup(key).is_some_and(|sym| self.our_table().is_scalar_key(sym))
     }
 }

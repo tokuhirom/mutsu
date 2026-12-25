@@ -159,7 +159,7 @@ impl Interpreter {
                 // `EXISTS-KEY` returning an object runs that object's own `Bool`
                 // (Red's AST node throws `CX::Red::Bool` from it).
                 Ok(value) => return self.eval_truthy_result(&value),
-                Err(err) if is_method_not_found(&err) => continue,
+                Err(err) if err.is_dispatch_miss(method) => continue,
                 Err(err) => return Err(err),
             }
         }
@@ -620,10 +620,6 @@ pub(super) fn update_proxy_closure_envs(val: Value, var_name: &str) -> Value {
     }
 
     Value::proxy_parts(new_fetcher, new_storer, subclass, false)
-}
-
-fn is_method_not_found(err: &RuntimeError) -> bool {
-    err.is_method_not_found()
 }
 
 /// Convert a Failure's exception Value into a RuntimeError.

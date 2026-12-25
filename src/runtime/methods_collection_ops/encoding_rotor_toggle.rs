@@ -151,7 +151,7 @@ impl Interpreter {
                 // A block ending in a regex literal (`{ /foo/ }`) boolifies by
                 // matching the regex against its lexical topic, not by the
                 // regex object being truthy.
-                let test_result = self.eval_predicate_truthy(&test_value);
+                let test_result = self.eval_predicate_truthy(&test_value)?;
 
                 let old_on = switch_on;
                 switch_on = test_result;

@@ -83,7 +83,7 @@ impl Interpreter {
 
     /// [`Self::eval_param_default_scoped`] for a readonly parameter's default
     /// that does not name the parameter
-    /// (`opcode::positional_prologue::PrologueStep::simple_default`).
+    /// (`crate::param_code::DefaultRun::Simple`).
     // Cost: O(1) beyond running the default itself (a precompiled chunk).
     pub(crate) fn eval_param_simple_default(
         &mut self,
@@ -105,6 +105,24 @@ impl Interpreter {
     /// only for a chunk that needs one.
     // Cost: O(1) beyond running the chunk.
     fn eval_param_chunk(
+        &mut self,
+        chunk: &crate::opcode::CompiledDeclExpr,
+        record_free_var_writes: bool,
+    ) -> Result<Value, RuntimeError> {
+        // An error or a warning in the expression is reported on the line of
+        // the declaration, and the binding goes on at the call's line (#24260).
+        let call_line = self.cur_source_line;
+        if let Some(line) = chunk.code.line_at(0) {
+            self.cur_source_line = line;
+        }
+        let value = self.eval_param_chunk_on_its_line(chunk, record_free_var_writes);
+        self.cur_source_line = call_line;
+        value
+    }
+
+    /// [`Self::eval_param_chunk`] once the current line is the chunk's.
+    // Cost: O(1) beyond running the chunk.
+    fn eval_param_chunk_on_its_line(
         &mut self,
         chunk: &crate::opcode::CompiledDeclExpr,
         record_free_var_writes: bool,
