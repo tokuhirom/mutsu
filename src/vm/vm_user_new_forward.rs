@@ -216,7 +216,9 @@ impl Interpreter {
         // The bless lane's proof that `Class.bless` reaches the native
         // `bless` (`vm_bless_lane`), and the guards its early form asks.
         if !self.bless_lane_hit(class_sym)
-            || self.types.registry().method_name_ever_wrapped("bless")
+            || self
+                .types
+                .method_wrapped_on(class_sym, crate::symbol::wk::bless_method())
             || !self.native_bless_applies(target)
         {
             return Err(args);

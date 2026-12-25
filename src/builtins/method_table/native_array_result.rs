@@ -13,11 +13,11 @@ use crate::value::{ArrayData, ArrayKind, Value, ValueView};
 
 /// Methods whose answer keeps the receiver's native element type.
 const RETYPING: &[&str] = &[
-    "sort", "squish", "reverse", "unique", "head", "tail", "rotate", "values",
+    "sort", "squish", "reverse", "unique", "head", "tail", "rotate", "repeated", "values", "cache",
 ];
 
 /// Whether `method` is one of the methods [`retype`] may retype.
-// Cost: O(1), a scan of eight names.
+// Cost: O(1), a scan of ten names.
 pub(crate) fn retypes(method: &str) -> bool {
     RETYPING.contains(&method)
 }
@@ -58,9 +58,9 @@ pub(crate) fn retype(receiver: &Value, method: &str, answer: Value) -> Value {
     let Some(elem) = data.value_type.as_deref().filter(|e| is_native_elem(e)) else {
         return answer;
     };
-    // `values` is the elements as a plain `List`, not a native array; they are
+    // `values` (and `cache`) is the elements as a plain `List`, not a native array; they are
     // the receiver's own, whatever (possibly lazy) view the full path answered.
-    if method == "values" {
+    if matches!(method, "values" | "cache") {
         let items = data.items().iter().map(|v| v.deref_container().clone());
         return Value::array_with_kind(
             crate::gc::Gc::new(ArrayData::new(items.collect())),

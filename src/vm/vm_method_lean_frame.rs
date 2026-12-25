@@ -325,11 +325,21 @@ impl Interpreter {
         base: Value,
         resume: Option<Box<super::vm_spec_run::SpecResume>>,
     ) -> Result<(Value, Option<AttrMap>), RuntimeError> {
+        // As in `call_compiled_method`.
+        let base = base.with_instance_itemized(false);
         let unit = self.io.unit_of_source_sym(call.cc.source_file);
         let saved_unit = std::mem::replace(&mut self.current_unit, unit);
         let result = self.call_compiled_method_lean_in_unit(call, args, base, resume);
         self.current_unit = saved_unit;
-        result
+        result.map_err(|err| {
+            self.binder_error_in_method(
+                err,
+                call.owner_sym,
+                call.method_sym,
+                call.method_def,
+                call.cc,
+            )
+        })
     }
 
     fn call_compiled_method_lean_in_unit(

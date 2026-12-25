@@ -889,7 +889,8 @@ impl Interpreter {
             self.stack.truncate(saved_stack_depth);
             let frame = self.pop_call_frame();
             *self.env_mut() = frame.saved_env;
-            return Err(Interpreter::reject_args_for_empty_sig(&args));
+            let err = Interpreter::reject_args_for_empty_sig(&args);
+            return Err(self.binder_error_in_closure(err, data, cc));
         }
 
         // Bind parameters. A signature of nothing but plain positional `$`
@@ -961,7 +962,7 @@ impl Interpreter {
                     // binding error so it keeps its runtime X::TypeCheck::Binding
                     // identity, exactly as the carrier's own bind path did.
                     if suppress_bind_enhance {
-                        return Err(e);
+                        return Err(self.binder_error_in_closure(e, data, cc));
                     }
                     return Err(self.enhance_binding_error_at_site(
                         e,
@@ -1470,7 +1471,7 @@ impl Interpreter {
         // (`vm_task_park`); a resumed one continues where it parked.
         let claim = self.claim_task_root(data, cc, saved_stack_depth);
         let task_frame = !matches!(claim, super::vm_task_park::TaskRootClaim::No);
-        let (mut ip, is_task_root) = self.task_frame_start(claim, saved_stack_depth);
+        let (mut ip, is_task_root) = self.task_frame_start(cc, claim, saved_stack_depth);
         let given_base = self.topic_state.inline_given_scopes.len();
         while ip < cc.ops.len() {
             // JIT entry (ADR-0004 J2): same hook as vm_call_named_inner.rs — at
@@ -1619,8 +1620,8 @@ impl Interpreter {
                     result = Ok(());
                     break;
                 }
-                Err(e) => {
-                    if is_task_root && Self::is_await_park(&e) {
+                Err(mut e) => {
+                    if is_task_root && self.frame_parks(&mut e, cc, &mut ip, saved_stack_depth) {
                         self.park_task_root_frame(data, cc, ip);
                     }
                     loan_env!(self, restore_let_saves(let_mark));

@@ -17,11 +17,21 @@ pub enum ByNameReason {
     Dynamic,
     /// `$OUTER::x`, `$CALLER::x`, `$MY::x`: a pseudo-package read by name.
     PseudoPackage,
+    /// A lexical that no scope of an `EVAL`ed unit declares: it belongs to the
+    /// code around the `EVAL`, which is not compiled together with the unit.
+    OutsideEval,
 
     // Gaps.
-    /// A lexical of an enclosing scope, or a name declared nowhere: the two
-    /// are not told apart yet.
-    FreeVariable,
+    /// A lexical that a scope of an enclosing frame declares. The frame has no
+    /// index for it yet.
+    EnclosingLexical,
+    /// A lexical that a scope of this very frame declares, without a slot.
+    SlotlessLexical,
+    /// A lexical in a chunk compiled on its own, away from the scopes it is
+    /// written in, which may declare it.
+    DetachedLexical,
+    /// A lexical that no scope in view declares.
+    Undeclared,
     /// `$Pkg::x`, or an `our` name stored under its package-qualified key.
     PackageVariable,
     /// `$_`, `$/`, `$!`: a routine's own variables that have no slot here.
