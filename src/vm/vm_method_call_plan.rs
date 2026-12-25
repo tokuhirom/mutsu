@@ -44,9 +44,7 @@
 //!   never answers for a plain value. A named argument with a scalar value is
 //!   keyed by its name and its value's type. The receiver must be an
 //!   ordinary instance (a user class's, or a runtime mixin type's the lane
-//!   admits: `plain_method_lane_mixin_eligible`), whose only per-instance
-//!   gate input, sigilless-alias metadata on the attribute cell, is
-//!   re-checked on every replay; or such a class's type object
+//!   admits: `plain_method_lane_mixin_eligible`), or such a class's type object
 //!   (`vm_method_call_plan_type_object`), which has no attribute cell and
 //!   whose lane key carries `type_object_marker`.
 //! * **Both gates replay it**: the early lane, and the late gate a call the
@@ -60,7 +58,6 @@
 //! *Threads*).
 
 use super::*;
-use crate::vm::vm_method_call_attrs::CallAttrs;
 
 /// The replayable outcome of one lane key's dispatch tail.
 #[derive(Debug)]
@@ -430,17 +427,14 @@ impl Interpreter {
             return None;
         }
         let cc = def.compiled_code.as_ref()?;
-        let attrs = attributes
-            .as_ref()
-            .map_or(CallAttrs::Empty, CallAttrs::Cell);
         // A guarded plan's guard runs the winner's `where` clauses on every
         // replay, as the dispatch does before trusting them.
         let gate = if where_guard.is_some() {
-            self.method_fast_gate_with::<true>(def, cc, owner.as_str(), target, attrs, args)
+            self.method_fast_gate_with::<true>(def, cc, owner.as_str(), target, args)
         } else {
-            self.method_fast_gate(def, cc, owner.as_str(), target, attrs, args)
+            self.method_fast_gate(def, cc, owner.as_str(), target, args)
         };
-        if !gate.fast || gate.has_rw_params || gate.has_attr_aliases {
+        if !gate.fast || gate.has_rw_params {
             return None;
         }
         let receiver = match target.view() {

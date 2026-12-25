@@ -354,12 +354,6 @@ impl Interpreter {
                 .is_none_or(|name| !crate::runtime::atomic_names::atomic_name_possible(name)),
             "GetLocal fast path taken for a name registered as atomic"
         );
-        debug_assert!(
-            code.locals
-                .get(idx)
-                .is_none_or(|name| self.canonical_attr_twigil(name).is_none()),
-            "GetLocal fast path taken for the bare name of a sigilless attribute"
-        );
         // ADR-0097 §15: a cell or `Proxy` no longer spoils the latch, so
         // the fast path relies on the env/slot invariant instead — no
         // overlay container this slot does not already hold.
@@ -417,7 +411,7 @@ impl Interpreter {
         //    once per chunk.
         // 2. `local_read_names::possible` — nothing the arm looks for *at
         //    runtime* was ever created under this slot's name: no atomic
-        //    variable, no twigil-less attribute. A name is never unmarked, so
+        //    variable. A name is never unmarked, so
         //    it can only ever turn pessimistic. A cell or `Proxy` is not on
         //    this list (ADR-0097 §15): the env cell-adoption probe only finds a
         //    container the slot does not hold, and the env/slot invariant rules

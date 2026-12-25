@@ -91,7 +91,7 @@ pub(super) fn kernel_elem_entry_ok(
 }
 
 /// The aggregate `GetLocal` fast path's dynamic half for slot `idx`: no
-/// sigilless attribute or atomic variable could answer this name instead of
+/// atomic variable could answer this name instead of
 /// the slot.
 // Cost: O(1) (a latch load; a name probe once such a name exists).
 pub(super) fn local_read_unspoiled_for(code: &CompiledCode, idx: usize) -> bool {

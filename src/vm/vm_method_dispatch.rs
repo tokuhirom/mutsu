@@ -6,8 +6,6 @@ use crate::value::AttrMap;
 use crate::vm::vm_method_fast_gate::MethodFastGate;
 use crate::vm::vm_method_frame_plan::LocalInit;
 
-pub(crate) const ATTR_ALIAS_META_PREFIX: &str = "__mutsu_attr_alias::";
-
 impl Interpreter {
     /// Call a compiled method body (MethodDef with compiled_code).
     /// Mirrors `Interpreter::run_resolved_method_celled` but executes bytecode.
@@ -151,22 +149,11 @@ impl Interpreter {
         // the attributes off `self`'s cell and must see the re-read fields too.
         self.seed_cstruct_fields_for_method(receiver_class_name, Some(&base));
         let gate = if skip_constraint_recheck {
-            self.method_fast_gate_with::<true>(
-                method_def,
-                cc,
-                owner_class,
-                &base,
-                attributes,
-                &args,
-            )
+            self.method_fast_gate_with::<true>(method_def, cc, owner_class, &base, &args)
         } else {
-            self.method_fast_gate(method_def, cc, owner_class, &base, attributes, &args)
+            self.method_fast_gate(method_def, cc, owner_class, &base, &args)
         };
-        let MethodFastGate {
-            can_skip_merge,
-            has_attr_aliases,
-            ..
-        } = gate;
+        let MethodFastGate { can_skip_merge, .. } = gate;
         if gate.fast {
             // A container parameter's caller variable becomes its shared cell
             // while the caller's frame is still current
@@ -587,7 +574,7 @@ impl Interpreter {
         if owner_has_defaults || receiver_has_defaults {
             for attr_name in attributes.keys() {
                 let attr_name = attr_name.as_str();
-                if attr_name.contains('\0') || attr_name.starts_with(ATTR_ALIAS_META_PREFIX) {
+                if attr_name.contains('\0') {
                     continue;
                 }
                 // Check both the owner class and the receiver class for defaults
@@ -1082,7 +1069,6 @@ impl Interpreter {
                             .get(owner_class)
                             .is_some_and(|names| names.contains(s))
                         || attr_twigil_local(attributes, s)
-                        || (has_attr_aliases && attr_alias_local(attributes, s))
                         // Sigilless alias/readonly markers for a method parameter
                         // are frame-local bookkeeping. A raw parameter may reuse a
                         // caller's name, so merging `__mutsu_sigilless_alias::p`
@@ -2923,8 +2909,7 @@ pub(crate) fn cheaply_unchanged(old: &Value, new: &Value) -> bool {
 /// True if `s` is an attribute-twigil env key (`!x` / `.x` / `@!x` / `@.x` /
 /// `%!x` / `%.x`) whose bare name is an attribute of this instance. Predicate
 /// form of the former per-call set build, which inserted all 6 twigil forms
-/// for every attribute key (skipping class-qualified `"C\0attr"` storage keys
-/// and `__mutsu_attr_alias::` metadata keys).
+/// for every attribute key (skipping class-qualified `"C\0attr"` storage keys).
 /// A `my $*x` declared in the method frame is stored under both `*x` (its
 /// compiled local) and `$*x`; the `$*x` spelling is as frame-local as `*x`, so
 /// the merge must not hand the method's `my $*OUT` back to the caller (where
@@ -2941,25 +2926,7 @@ pub(super) fn attr_twigil_local(attributes: &AttrMap, s: &str) -> bool {
         [b'!' | b'.', ..] => &s[1..],
         _ => return false,
     };
-    !bare.contains('\0')
-        && !bare.starts_with(ATTR_ALIAS_META_PREFIX)
-        && attributes.contains_key(bare)
-}
-
-/// True if `s` is a sigilless-attribute alias name for this instance: either
-/// the alias name stored as the value of a `__mutsu_attr_alias::<attr>` key,
-/// or the `<attr>` suffix of such a key. Predicate form of the former set
-/// build's alias branch (slow path only — the fast path gate excludes
-/// alias-carrying instances).
-fn attr_alias_local(attributes: &AttrMap, s: &str) -> bool {
-    attributes.iter().any(|(k, v)| {
-        let k = k.as_str();
-        !k.contains('\0')
-            && k.strip_prefix(ATTR_ALIAS_META_PREFIX)
-                .is_some_and(|actual| {
-                    actual == s || matches!(v.view(), ValueView::Str(alias) if alias.as_str() == s)
-                })
-    })
+    !bare.contains('\0') && attributes.contains_key(bare)
 }
 
 /// True if `s` has the SHAPE of an attribute-twigil env key (`!x` / `.x` /
