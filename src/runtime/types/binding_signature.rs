@@ -3203,7 +3203,7 @@ impl Interpreter {
                                         if fresh {
                                             let root = self.resolve_alias_root(&src);
                                             self.mark_fresh_cell_declared_untyped(&cell, &root);
-self.carry_caller_default(&cell, &root);
+                                            self.carry_caller_descriptor(&cell, &root, None, raw_arg);
                                         }
                                         self.env.insert(src, cell.clone());
                                         cell
@@ -3679,11 +3679,13 @@ self.carry_caller_default(&cell, &root);
                     // value rather than a caller container; allowing the raw
                     // writeback makes a nested call replace the caller's
                     // type-object selector (for example `my \\type = Person`
-                    // passed through JSON::Unmarshal's `$obj is raw`).
+                    // passed through JSON::Unmarshal's `$obj is raw`). Nor
+                    // through a read-only topic.
                     let raw_readonly_source = is_raw
-                        && arg_source_name
-                            .as_deref()
-                            .is_some_and(|name| self.name_is_readonly_binding(name));
+                        && (arg_is_readonly_topic
+                            || arg_source_name
+                                .as_deref()
+                                .is_some_and(|name| self.name_is_readonly_binding(name)));
                     // A coercion-typed `is rw` / `is raw` parameter whose
                     // variable argument the coercion converts (`Int() $b is rw`
                     // given a Str variable) binds the coerced value, immutable,
@@ -4825,7 +4827,9 @@ self.carry_caller_default(&cell, &root);
                                         if fresh {
                                             let root = self.resolve_alias_root(&cell_key);
                                             self.mark_fresh_cell_declared_untyped(&cell, &root);
-self.carry_caller_default(&cell, &root);
+                                            let arg = &args[positional_idx];
+                                            let slot = Self::arg_source_slot(arg, Some(&root), &arg_source_slots);
+                                            self.carry_caller_descriptor(&cell, &root, slot, arg);
                                         }
                                         self.env.insert(cell_key, cell.clone());
                                         cell
