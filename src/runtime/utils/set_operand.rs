@@ -89,6 +89,7 @@ pub(crate) fn is_lazy_set_operand(val: &Value) -> bool {
 /// Add one list element's weight to a count map: a Pair weighs its value,
 /// anything else counts once.
 fn bag_add_item(result: &mut HashMap<String, BigInt>, originals: &mut ValueMap, item: &Value) {
+    let item = held_pair(item);
     match item.view() {
         ValueView::Pair(k, v) => {
             *result.entry(str_elem_key(k)).or_default() += bag_weight(v);
@@ -99,7 +100,7 @@ fn bag_add_item(result: &mut HashMap<String, BigInt>, originals: &mut ValueMap, 
             *result.entry(key).or_default() += bag_weight(v);
         }
         _ => {
-            let (key, elem) = quanthash_elem_entry(item);
+            let (key, elem) = quanthash_elem_entry(&item);
             record_quanthash_original(originals, &key, &elem);
             *result.entry(key).or_default() += 1;
         }
@@ -170,6 +171,7 @@ fn mix_weight_of(v: &Value) -> MixWeight {
 /// Add one list element's weight to a weight map: a Pair weighs its value,
 /// anything else counts once.
 fn mix_add_item(result: &mut HashMap<String, MixWeight>, originals: &mut ValueMap, item: &Value) {
+    let item = held_pair(item);
     let (key, weight) = match item.view() {
         ValueView::Pair(k, v) => (str_elem_key(k), mix_weight_of(v)),
         ValueView::ValuePair(k, v) => {
@@ -178,7 +180,7 @@ fn mix_add_item(result: &mut HashMap<String, MixWeight>, originals: &mut ValueMa
             (key, mix_weight_of(v))
         }
         _ => {
-            let (key, elem) = quanthash_elem_entry(item);
+            let (key, elem) = quanthash_elem_entry(&item);
             record_quanthash_original(originals, &key, &elem);
             (key, MixWeight::Int(1))
         }
