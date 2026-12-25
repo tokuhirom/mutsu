@@ -368,6 +368,7 @@ impl Interpreter {
             | OpCode::ShadowedBodySlots { .. }
             | OpCode::Subst { .. }
             | OpCode::Take
+            | OpCode::TakeLoopValue
             | OpCode::Transliterate { .. } => self.exec_ops_group_12(code, ip, compiled_fns),
             OpCode::AssignTargets { .. }
             | OpCode::AssignThroughTargets(..)
