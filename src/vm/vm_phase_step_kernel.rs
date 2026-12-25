@@ -101,7 +101,7 @@ impl Interpreter {
         if kernel.disabled.load(Relaxed)
             || !kernels_on()
             || super::vm_jit::USER_INFIX_DECLS.load(Relaxed) != 0
-            || self.dispatch.any_routine_rewrapped()
+            || self.dispatch.compiled_bodies_miss_a_wrap()
             || !self.mark_ctx.store_flags_clear()
             || !self.coherence.pending_alias_bind_names.is_empty()
             || self.module.lexical_fatal_mode

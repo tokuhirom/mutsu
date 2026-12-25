@@ -159,7 +159,7 @@ impl Interpreter {
         }
         let (args, ops, temp) = match action {
             MethodSiteIcAction::Accessor(slot) => {
-                if arity != 0 || self.types.has_any_wrap_chains() {
+                if arity != 0 || self.types.method_wrapped_on(shape.class, method) {
                     return None;
                 }
                 let attr = self.call_accessor_attr(slot, &shape, method)?;
@@ -168,7 +168,7 @@ impl Interpreter {
             MethodSiteIcAction::Plan { arg_keys, plan } => {
                 if !self
                     .types
-                    .method_site_ic_plan_current(method, write_generation)
+                    .method_site_ic_plan_current(shape.class, method, write_generation)
                 {
                     return None;
                 }
@@ -176,7 +176,7 @@ impl Interpreter {
                     crate::runtime::Interpreter::method_site_ic_kernel_of(arity, &arg_keys, &plan)?;
                 if kernel.disabled.load(std::sync::atomic::Ordering::Relaxed)
                     || !super::vm_method_kernel_run::kernels_on()
-                    || self.dispatch.any_routine_rewrapped()
+                    || self.dispatch.compiled_bodies_miss_a_wrap()
                     || !self.slot_frame_entry_ok(&plan.slot_atomic_names)
                 {
                     return None;
