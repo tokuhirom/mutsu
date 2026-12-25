@@ -8,8 +8,8 @@ use crate::light_closure_methods::{
 };
 use crate::opcode::frame_needs::FrameNeeds;
 use crate::opcode::{
-    CompiledCode, DeclReset, ENV_FREE_DECL_LEAN_TERM, ENV_FREE_DECL_OK, FrameLexicalRef, OpCode,
-    RwArgCallee,
+    CompiledCode, DeclReset, ENV_FREE_DECL_ARRAY, ENV_FREE_DECL_HASH, ENV_FREE_DECL_LEAN_TERM,
+    ENV_FREE_DECL_OK, ForLoopSpec, FrameLexicalRef, OpCode, RwArgCallee,
 };
 use crate::symbol::Symbol;
 
@@ -187,6 +187,8 @@ impl LightClosureShape {
         // and the furthest target of the forward jumps so far.
         let (mut declared, mut undeclared) = (0u64, 0u64);
         let mut jump_target = 0usize;
+        // Where the loops opened so far end.
+        let mut loop_end = 0usize;
         let mut lexical_call = |name_idx: u32| -> bool {
             match cc.lexical_routine_at(name_idx) {
                 Some(r) => {
@@ -236,11 +238,48 @@ impl LightClosureShape {
                 {
                     declared |= 1u64 << slot;
                 }
+                // `my @b` and `my %h`, whose only home is the slot too.
+                OpCode::SetVarDynamic {
+                    name_idx,
+                    dynamic: false,
+                    local_slot: Some(slot),
+                    type_follows: false,
+                    bind_declaration: false,
+                    shadows_by_name: false,
+                    reset: DeclReset::Keep,
+                } if ip >= jump_target
+                    && cc.env_free_decl_static(*slot as usize)
+                        & (ENV_FREE_DECL_ARRAY | ENV_FREE_DECL_HASH)
+                        != 0
+                    && names_slot(cc, *name_idx, *slot) =>
+                {
+                    declared |= 1u64 << slot;
+                    needs_names = true;
+                }
+                // Element stores and pushes into one.
+                OpCode::IndexAssignLocal { slot, name_idx, .. }
+                | OpCode::PostIncrementIndex(name_idx, Some(slot), _)
+                | OpCode::PostDecrementIndex(name_idx, Some(slot), _)
+                | OpCode::PreIncrementIndex(name_idx, Some(slot), _)
+                | OpCode::PreDecrementIndex(name_idx, Some(slot), _)
+                | OpCode::ArrayPush {
+                    target_name_idx: name_idx,
+                    target_slot: Some(slot),
+                    ..
+                } if slot_in(declared, *slot) && names_slot(cc, *name_idx, *slot) => {}
+                OpCode::MakeHash(0) => {}
                 OpCode::SetLocalDecl { slot, .. } | OpCode::SetLocal(slot)
                     if slot_in(declared, *slot) => {}
-                OpCode::CheckReadOnly(name_idx)
+                OpCode::CheckReadOnly(name_idx) | OpCode::CheckReadOnlyModify(name_idx)
                     if matches!(cc.ops.get(ip + 1), Some(OpCode::SetLocal(slot))
                         if slot_in(declared, *slot) && names_slot(cc, *name_idx, *slot)) => {}
+                // `$x += 1` and `$x++` on a declared scalar.
+                OpCode::GetLocalMetaAssign { slot, .. } if slot_in(declared, *slot) => {}
+                OpCode::PostIncrement(name_idx, Some(slot))
+                | OpCode::PostDecrement(name_idx, Some(slot))
+                | OpCode::PreIncrement(name_idx, Some(slot))
+                | OpCode::PreDecrement(name_idx, Some(slot))
+                    if slot_in(declared, *slot) && names_slot(cc, *name_idx, *slot) => {}
                 // A captured `$` variable read by its name: the value the body
                 // ends with, whose container is handed out, or one the body
                 // also writes.
@@ -410,6 +449,36 @@ impl LightClosureShape {
                     needs_names = true;
                     captured_receivers.push(cc.const_sym(*name_idx));
                 }
+                // A `for` over a variable of the body's own, or a captured one,
+                // names it for the write-back a slot-only loop never makes.
+                OpCode::TagContainerRef(name_idx, slot)
+                    if matches!(cc.ops.get(ip + 1), Some(OpCode::ForLoop(_)))
+                        && match slot {
+                            Some(slot) => (*slot as usize) < cc.locals.len(),
+                            None => captured_aggregate(cc, *name_idx),
+                        } => {}
+                OpCode::UptoRange => {}
+                // A `for` whose variable lives in its own slot. The loop op
+                // still saves and restores names, for which the frame needs
+                // its tier.
+                OpCode::ForLoop(spec) => {
+                    declared |= 1u64 << slot_only_loop_variable(cc, spec)?;
+                    needs_names = true;
+                    loop_end = loop_end.max(spec.body_end as usize);
+                }
+                OpCode::RestoreForParam => {}
+                OpCode::WhileLoop {
+                    body_end,
+                    label: None,
+                    collect: false,
+                    isolate_topic: false,
+                    ..
+                } => {
+                    needs_names = true;
+                    loop_end = loop_end.max(*body_end as usize);
+                }
+                // Left to the loop of this body that handles it.
+                OpCode::Next(None) | OpCode::Last(None) if ip < loop_end => {}
                 op if Self::op_is_pure(op) => {}
                 _ => return None,
             }
@@ -562,6 +631,37 @@ impl LightClosureShape {
                 | OpCode::DeitemizeZen
         )
     }
+}
+
+/// The slot of a `for` loop's variable, when the loop binds each item in that
+/// slot alone and does nothing else with names, threads or the source's
+/// elements.
+// Cost: O(1).
+fn slot_only_loop_variable(cc: &CompiledCode, spec: &ForLoopSpec) -> Option<u32> {
+    let slot = if spec.topic_slot_only && spec.param_idx.is_none() {
+        spec.topic_local
+    } else if spec.param_slot_only {
+        spec.param_local
+    } else {
+        None
+    }?;
+    let plain = !(spec.threaded
+        || spec.collect
+        || spec.is_rw
+        || spec.do_writeback
+        || spec.kv_mode
+        || spec.zero_positional_params
+        || spec.fatal_items
+        || spec.body_declares_routines)
+        && spec.arity == 1
+        && spec.label.is_none()
+        && spec.block_callable_local.is_none()
+        && spec.param_type_constraint.is_none()
+        && spec.rw_param_names.is_empty()
+        && spec.source_var_names.is_empty()
+        && spec.readonly_marked_names.is_empty()
+        && spec.multi_param_names.is_empty();
+    (plain && (slot as usize) < cc.locals.len() && slot < 64).then_some(slot)
 }
 
 /// The storage name of an ordinary `$` variable: no sigil, twigil, package or
