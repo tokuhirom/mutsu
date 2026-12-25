@@ -509,6 +509,17 @@ pub(crate) fn flatten_splice_replacement_args(args: &[Value]) -> Vec<Value> {
     let single = args.len() == 1;
     let mut out: Vec<Value> = Vec::new();
     for arg in args {
+        // A lone Range or list object in a `$` container is the list too.
+        let storage = if single {
+            arg.list_subclass_storage()
+        } else {
+            None
+        };
+        let arg = match &storage {
+            Some(list) => list,
+            None if single && arg.descalarize().is_range() => arg.descalarize(),
+            None => arg,
+        };
         match arg.view() {
             // A Slip flattens regardless of how many arguments there are.
             ValueView::Slip(vals) => out.extend(vals.iter().cloned()),

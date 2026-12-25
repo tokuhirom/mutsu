@@ -68,7 +68,7 @@ impl Interpreter {
         // it parked.
         let task_claim = self.claim_method_frame(method_params, method_code, cc, saved_stack_depth);
         let task_frame = !matches!(task_claim, super::vm_task_park::TaskRootClaim::No);
-        let (mut ip, is_task_root) = self.task_frame_start(task_claim, saved_stack_depth);
+        let (mut ip, is_task_root) = self.task_frame_start(cc, task_claim, saved_stack_depth);
         if start_ip != 0 {
             ip = start_ip;
         }
@@ -154,8 +154,8 @@ impl Interpreter {
                     result = Ok(());
                     break;
                 }
-                Err(e) => {
-                    if is_task_root && Self::is_await_park(&e) {
+                Err(mut e) => {
+                    if is_task_root && self.frame_parks(&mut e, cc, &mut ip, saved_stack_depth) {
                         self.park_method_frame(method_code, cc, ip);
                     }
                     loan_env!(self, restore_let_saves(let_mark));
