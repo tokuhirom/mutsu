@@ -68,7 +68,7 @@ impl Interpreter {
             ValueView::Seq(items) => {
                 // A List over a `.map`/`.grep` that has not run yet holds
                 // nothing until it is read (#23377).
-                self.reify_seq_body(&items)?;
+                self.pull_seq_body(&items)?;
                 let items = items.to_vec();
                 for item in &items {
                     if self.json_subject_needs_prepare(item, depth + 1)? {

@@ -724,7 +724,9 @@ impl DeferredTraitParents {
                     || self.uses_imported_trait(custom_traits)
                     || self.params_use_unit_trait(param_defs)
             }
-            Stmt::VarDecl { custom_traits, .. } => self.uses_unit_trait(custom_traits),
+            Stmt::VarDecl { custom_traits, .. }
+            | Stmt::TokenDecl { custom_traits, .. }
+            | Stmt::RuleDecl { custom_traits, .. } => self.uses_unit_trait(custom_traits),
             Stmt::ClassDecl {
                 parents,
                 does_parents,

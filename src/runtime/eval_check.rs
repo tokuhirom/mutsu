@@ -379,13 +379,15 @@ impl Interpreter {
     /// undeclared type (an uppercase bareword that is neither declared nor a known
     /// built-in / resolvable type). `::T` capture args and lowercase/native args
     /// are ignored. A name in `pending` is the unit's own type, declared
-    /// further down: not visible yet (#20084).
+    /// further down: not visible yet (#20084). `qualified_is_known` answers for
+    /// a `::`-qualified name the registries do not have.
     pub(super) fn first_undeclared_type_arg(
         &self,
         tc: &str,
         declared: &HashSet<String>,
         pending: &HashSet<String>,
         captures: &Captures,
+        qualified_is_known: impl Fn(&str) -> bool,
     ) -> Option<String> {
         let open = tc.find('[')?;
         let close = tc.rfind(']')?;
@@ -418,6 +420,9 @@ impl Interpreter {
             if !pending.contains(arg)
                 && (declared.contains(arg) || self.has_type(arg) || self.is_resolvable_type(arg))
             {
+                continue;
+            }
+            if crate::qualified::is_qualified_str(arg) && qualified_is_known(arg) {
                 continue;
             }
             // A core type name the unit redeclares further down (`my constant

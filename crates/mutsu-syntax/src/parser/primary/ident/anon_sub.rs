@@ -374,6 +374,7 @@ pub fn parse_anon_sub_with_params(input: &str) -> PResult<'_, Expr> {
     let (r, _) = ws(r)?;
     let (r, (param_defs, return_type)) = crate::parser::stmt::sub::parse_routine_params(r)?;
     crate::parser::stmt::sub::validate_signature_params(&param_defs)?;
+    crate::parser::stmt::sub::reject_invocant_in_sub(&param_defs)?;
     let params: Vec<String> = param_defs.iter().map(|p| p.name.clone()).collect();
     parse_anon_sub_rest(
         r,

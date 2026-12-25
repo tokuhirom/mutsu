@@ -430,7 +430,11 @@ impl Interpreter {
         if let ValueView::Instance { attributes, .. } = method_obj.view() {
             attributes.insert("candidates", Value::array(vec![method_obj.clone()]));
         }
-        method_obj
+        if is_regex {
+            self.regex_with_declared_roles(method_obj)
+        } else {
+            method_obj
+        }
     }
 
 

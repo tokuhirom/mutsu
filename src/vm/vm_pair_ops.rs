@@ -20,7 +20,7 @@ impl Interpreter {
         // the deferred source itself, so it is pulled here, once.
         if let ValueView::Seq(body) = left.view() {
             let body = body.clone();
-            self.reify_seq_body(&body)?;
+            self.pull_seq_body(&body)?;
         }
         self.stack.push(Value::value_pair(left, right));
         Ok(())

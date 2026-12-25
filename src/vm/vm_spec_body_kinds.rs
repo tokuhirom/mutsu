@@ -41,12 +41,14 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::Arith(_)
         | SOp::Divide(_)
         | SOp::NumCmp(_)
-        | SOp::StrEq(_)
+        | SOp::StrCmp(_)
+        | SOp::StrCmpRead { .. }
         | SOp::Not
         | SOp::Truthy
         | SOp::Dup
         | SOp::Pop
         | SOp::Nip
+        | SOp::ReplaceBelow(_)
         | SOp::JumpIfFalse(_)
         | SOp::JumpIfTrue(_)
         | SOp::Jump(_)
@@ -73,6 +75,9 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::NumMethod(_)
         | SOp::LocalMeta(..)
         | SOp::ArrayDecl { .. }
+        | SOp::MapDecl { .. }
+        | SOp::KeyUpvalue { .. }
+        | SOp::IndexUpvalue { .. }
         | SOp::Unscalar
         | SOp::MatchNums { .. }
         | SOp::NamedPair
@@ -132,7 +137,8 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::Arith(_)
             | SOp::Divide(_)
             | SOp::NumCmp(_)
-            | SOp::StrEq(_)
+            | SOp::StrCmp(_)
+            | SOp::StrCmpRead { .. }
             | SOp::Not
             | SOp::Truthy
             | SOp::JumpIfFalse(_)
@@ -175,6 +181,9 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::AttrClear(_)
             | SOp::AttrHashAssign(_)
             | SOp::ArrayDecl { .. }
+            | SOp::MapDecl { .. }
+            | SOp::KeyUpvalue { .. }
+            | SOp::IndexUpvalue { .. }
             | SOp::MatchNums { .. }
             | SOp::NamedPair
             | SOp::MakeHash(_)

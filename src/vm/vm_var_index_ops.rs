@@ -1489,7 +1489,7 @@ impl Interpreter {
                     prefix_pulled = true;
                 }
                 None => {
-                    self.reify_seq_body(&body)?;
+                    self.pull_seq_body(&body)?;
                 }
             }
             // `body` is shared by `target` (both alias the same

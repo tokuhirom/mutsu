@@ -405,7 +405,7 @@ impl Interpreter {
                         let body = std::sync::Arc::clone(&body);
                         taken = body.is_consumed();
                         if !taken {
-                            self.reify_seq_body(&body)?;
+                            self.pull_seq_body(&body)?;
                         }
                     }
                     match raw.view() {

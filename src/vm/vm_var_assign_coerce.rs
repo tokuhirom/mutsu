@@ -647,6 +647,13 @@ impl Interpreter {
         // raises "Odd number of elements" when appropriate. Hash values from
         // scalar containers (`$h`) are NOT pre-flattened, so they appear as
         // opaque items (triggering the odd-number check when expected).
+        let value = match value.into_seq_elements() {
+            Ok(items) => {
+                let filled = build_items(self, items, nil_value)?;
+                return self.decont_filled_hash(filled);
+            }
+            Err(value) => value,
+        };
         let hash_val = match value.view() {
             ValueView::Array(items, _) => {
                 // `build_hash_from_items` flattens a bare `%h` element into its
@@ -656,7 +663,6 @@ impl Interpreter {
                 // "Odd number") — matching Raku.
                 build_items(self, items.iter().cloned().collect(), nil_value)?
             }
-            ValueView::Seq(items) => build_items(self, items.iter().cloned().collect(), nil_value)?,
             ValueView::Slip(items) => {
                 build_items(self, items.iter().cloned().collect(), nil_value)?
             }
@@ -699,9 +705,14 @@ impl Interpreter {
             }
             _ => self.coerce_object_to_hash(value),
         };
-        // Decont `:=`-bound `ContainerRef` cells when assigning to a new hash
-        // variable: assignment creates new containers, so the copy snapshots
-        // values instead of sharing cells.
+        self.decont_filled_hash(hash_val)
+    }
+
+    /// Decont `:=`-bound `ContainerRef` cells when assigning to a new hash
+    /// variable: assignment creates new containers, so the copy snapshots
+    /// values instead of sharing cells.
+    // Cost: O(n), n = entries.
+    fn decont_filled_hash(&mut self, hash_val: Value) -> Result<Value, RuntimeError> {
         if let ValueView::Hash(items) = hash_val.view()
             && items.values().any(Value::is_container_ref)
         {

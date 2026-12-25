@@ -491,9 +491,11 @@ impl Interpreter {
 
     /// A named regex/token passed as a VALUE normalized to a `Regex` value built
     /// from its source, as `<$var>` and the `.match`/`.subst`/`.comb` family
-    /// need; any other value is returned unchanged.
+    /// need; a regex with roles mixed in is the regex under them, and any
+    /// other value is returned unchanged.
     // Cost: as `named_regex_routine_pattern` for a regex routine; O(1) otherwise.
     pub(in crate::runtime) fn regex_routine_as_regex_value(&self, value: Value) -> Value {
+        let value = value.without_regex_roles();
         match self.named_regex_routine_pattern(&value) {
             Some(p) => Value::regex(p),
             None => value,
