@@ -476,7 +476,9 @@ impl Interpreter {
         if !operator && in_nested_scope {
             return None;
         }
-        let target = match self.env.get(&format!("&{name}"))?.view() {
+        // A closure that runs an `EVAL` shares the names around it as cells.
+        let named = self.env.get(&format!("&{name}"))?.deref_container();
+        let target = match named.view() {
             // A `multi` on a synonym of a core routine that is no operator is
             // still refused: a call by that name runs the built-in.
             ValueView::Routine { name: target, .. } if operator => target.resolve().to_string(),
