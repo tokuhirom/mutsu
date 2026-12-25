@@ -839,12 +839,6 @@ impl Compiler {
             }
             return;
         }
-        // `@_ = 1, 2` declares the implicit `@_` as a read does.
-        if matches!(stmt, Stmt::Assign { name, .. } if matches!(name.as_str(), "@_" | "%_"))
-            && (self.implicit_underscore || self.implicit_named_underscore)
-        {
-            self.note_implicit_slurpy_reads(std::slice::from_ref(stmt));
-        }
         self.note_construct_body_block(stmt);
         if Self::opens_import_scope(stmt) {
             self.note_import_in_scope();
@@ -4019,13 +4013,6 @@ impl Compiler {
                 } else {
                     self.code.patch_body_end(given_idx);
                 }
-            }
-            Stmt::When {
-                cond,
-                body,
-                is_statement_modifier: false,
-            } if self.when_takes_own_args(cond, body) => {
-                self.compile_when_with_own_args(cond, body);
             }
             Stmt::When {
                 cond,

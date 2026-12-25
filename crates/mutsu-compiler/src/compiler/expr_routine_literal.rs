@@ -65,11 +65,7 @@ impl<'ast> crate::ast_visit::Visit<'ast> for LeadingSlurpyReads {
 
     fn visit_name(&mut self, name: &str, kind: crate::ast_visit::NameKind) {
         match kind {
-            _ if self.block_seen => {}
-            // The target of an assignment comes with its sigil.
-            _ if name == "@_" => self.array = true,
-            _ if name == "%_" => self.hash = true,
-            _ if name != "_" => {}
+            _ if self.block_seen || name != "_" => {}
             crate::ast_visit::NameKind::ArrayVar => self.array = true,
             crate::ast_visit::NameKind::HashVar => self.hash = true,
             _ => {}
@@ -77,7 +73,7 @@ impl<'ast> crate::ast_visit::Visit<'ast> for LeadingSlurpyReads {
     }
 }
 
-/// The `@_` around a block that runs inline and declares its own.
+/// The `@_` around a loop whose block declares its own.
 pub(super) struct OuterArgsState {
     saved: u32,
     own: bool,
@@ -204,78 +200,31 @@ impl Compiler {
             is_statement_modifier,
             with_kind: None,
         };
-        let outer = self.begin_own_args();
+        let saved = self.emit_args_save();
         self.given_binds_args = true;
-        compile(self, &given);
+        self.with_own_args(|c| compile(c, &given));
         self.given_binds_args = false;
-        self.end_own_args(outer);
+        self.emit_if_args_restore(saved);
         true
     }
 
-    /// Whether the block of a `when` has an `@_` of its own, which `body` does
-    /// not declare yet.
-    // Cost: O(n), n = size of the condition and the body.
-    pub(super) fn when_takes_own_args(&mut self, cond: &Expr, body: &[Stmt]) -> bool {
-        !matches!(body.first(), Some(Stmt::VarDecl { name, .. }) if name == "@_")
-            && self.branch_takes_own_args(cond, body)
-    }
-
-    /// Compile a `when` whose block has an `@_` of its own: the block is called
-    /// without arguments, so it is a declaration of an empty one (#24108), which
-    /// is gone however the clause is left.
-    // Cost: O(n), n = size of the body (copied), plus its compilation.
-    pub(super) fn compile_when_with_own_args(&mut self, cond: &Expr, body: &[Stmt]) {
-        let mut own_body = Vec::with_capacity(body.len() + 1);
-        own_body.push(Self::plain_var_decl(
-            "@_".to_string(),
-            Expr::BracketArray(Vec::new(), false),
-        ));
-        own_body.extend_from_slice(body);
-        let when = Stmt::When {
-            cond: cond.clone(),
-            body: own_body,
-            is_statement_modifier: false,
-        };
-        self.with_own_args(|c| c.compile_stmt(&when));
-    }
-
     /// Bind the `@_` of a `given` block to a copy of the topic on the stack.
-    /// Whether the block has one.
     // Cost: O(1).
-    pub(super) fn emit_given_args(&mut self, topic: &Expr) -> bool {
-        let binds = std::mem::take(&mut self.given_binds_args);
-        if binds {
+    pub(super) fn emit_given_args(&mut self, topic: &Expr) {
+        if std::mem::take(&mut self.given_binds_args) {
             self.code.emit(OpCode::Dup);
             self.emit_block_args_bind(topic);
         }
-        binds
     }
 
-    /// Declare the `@_` of a block that runs inline. The code that binds it
-    /// comes next, and [`Self::end_own_args`] after the block. Blocks in it
-    /// find the name declared, and read this `@_` once the block has.
+    /// Keep the enclosing `@_` while a loop whose block has its own runs.
     // Cost: O(1) to emit.
     pub(super) fn begin_own_args(&mut self) -> OuterArgsState {
-        // Keeping the enclosing `@_` reads it, which is no read of the program.
-        let own = self.implicit_underscore;
-        let saved = self.emit_args_save();
-        self.implicit_underscore = true;
-        let outer = OuterArgsState {
-            saved,
-            own,
+        OuterArgsState {
+            saved: self.emit_args_save(),
+            own: std::mem::replace(&mut self.implicit_underscore, true),
             enclosing: std::mem::replace(&mut self.enclosing_underscore_implicit, true),
             slot: self.local_map.get("@_").copied(),
-        };
-        self.alloc_fresh_local("@_");
-        outer
-    }
-
-    /// The block that has just bound its `@_` was made one `do` block, for the
-    /// scope of its declarations: the reads in there are its own.
-    // Cost: O(1).
-    pub(super) fn note_wrapped_block_args(&mut self, branch: &[Stmt]) {
-        if matches!(branch, [Stmt::Expr(Expr::DoBlock { .. })]) {
-            self.implicit_underscore = false;
         }
     }
 
@@ -284,8 +233,8 @@ impl Compiler {
     pub(super) fn end_own_args(&mut self, outer: OuterArgsState) {
         self.implicit_underscore = outer.own;
         self.enclosing_underscore_implicit = outer.enclosing;
-        self.restore_args_slot(outer.slot);
         self.emit_if_args_restore(outer.saved);
+        self.restore_args_slot(outer.slot);
     }
 
     /// Name the `@_` slot of the enclosing code again, or none: the `@_` of a

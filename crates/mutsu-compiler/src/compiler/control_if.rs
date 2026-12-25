@@ -167,7 +167,6 @@ impl Compiler {
         if needs_at_underscore {
             // Flatten the duplicated condition into the branch's own `@_`.
             saved_args = Some(self.emit_if_args_bind(cond));
-            self.note_wrapped_block_args(then_branch);
         } else if bind_cond_placeholders {
             // ADR-0048 D3's shared bind: binds every placeholder the branch
             // declares that the single condition value can satisfy, and raises
@@ -186,7 +185,7 @@ impl Compiler {
         self.with_element_tag_pending = false;
         self.patch_nested_block_state_reset(then_state_reset);
         if let Some(saved) = saved_args {
-            self.end_own_args(saved);
+            self.emit_if_args_restore(saved);
         }
 
         // A statement-position chain with no `else` simply falls through; a
@@ -270,9 +269,6 @@ impl Compiler {
                 }
             } else {
                 let saved_args = else_args.map(|value| self.emit_else_args_bind(value, cond));
-                if saved_args.is_some() {
-                    self.note_wrapped_block_args(else_branch);
-                }
                 let else_state_reset =
                     self.emit_branch_state_reset(else_branch, is_statement_modifier);
                 self.with_element_tag_pending = has_element_source_capture && else_topicalizes;
@@ -281,7 +277,7 @@ impl Compiler {
                 self.with_element_tag_pending = false;
                 self.patch_nested_block_state_reset(else_state_reset);
                 if let Some(saved) = saved_args {
-                    self.end_own_args(saved);
+                    self.emit_if_args_restore(saved);
                 }
             }
             self.code.patch_jump(jump_end);

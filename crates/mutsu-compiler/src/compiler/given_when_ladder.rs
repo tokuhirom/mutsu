@@ -69,7 +69,6 @@ impl super::Compiler {
                     let literal = Self::when_matcher_kind(cond) == WhenMatcherKind::Literal;
                     catching |= !literal || !call_free(cb);
                     slot_closed(cb)
-                        && !crate::ast::implicit_args::auto_signature_uses(cb).0
                         && (literal
                             || super::given_topic_slot::topic_slot_closed(
                                 &[Stmt::Expr(cond.clone())],

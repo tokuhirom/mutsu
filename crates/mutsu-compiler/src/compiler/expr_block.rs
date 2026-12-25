@@ -276,7 +276,6 @@ impl Compiler {
                         tagged_source = self.tag_topic_source(&source_name, body, pointy_rw);
                     }
                 }
-                let mut own_args = false;
                 // A scalar placeholder in the body binds the topic, same as
                 // the statement-position Given arm (`do given 5 { $^a + 1 }`).
                 //
@@ -297,7 +296,7 @@ impl Compiler {
                         self.code.emit(OpCode::Dup);
                     }
                     self.emit_inlined_body_placeholder_binds(body, ArgSupply::Topic);
-                    own_args = self.emit_given_args(topic);
+                    self.emit_given_args(topic);
                 }
                 self.pointy_param_must_hold = pointy_must_hold;
                 let restore_outer_topic = body
@@ -309,11 +308,6 @@ impl Compiler {
                     && !Self::inlined_body_binds_supplied_value(body))
                 .then(|| super::body_scans::scope_dynamic_branch(body, true))
                 .flatten();
-                if own_args && scoped_body.is_some() {
-                    // The `do` that scopes the body is this block, whose `@_`
-                    // is bound: a read in there is not another block's.
-                    self.implicit_underscore = false;
-                }
                 let body = scoped_body.as_ref().unwrap_or(body);
                 // ADR-19613, as the statement `Given` arm. Only a bare
                 // variable topic is writable; anything else is read-only, and

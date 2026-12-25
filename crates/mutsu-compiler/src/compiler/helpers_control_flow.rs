@@ -1,4 +1,3 @@
-use super::expr_routine_literal::OuterArgsState;
 use super::*;
 use crate::ast::CallArg;
 use std::sync::Arc;
@@ -13,13 +12,13 @@ impl Compiler {
     /// Bind the duplicated `if` condition on the stack as the branch's own
     /// `@_` (flattened, like a `*@_` slurpy). The branch is a block with its
     /// own `@_`, so the enclosing routine's `@_` is saved first and must be
-    /// put back with [`Compiler::end_own_args`] when the branch ends:
+    /// put back with [`Compiler::emit_if_args_restore`] when the branch ends:
     /// `sub f { if 1 { say @_ }; say @_ }; f(5, 6)` prints `[1]` then `[5 6]`.
-    /// Stack: `[cond] → []`.
-    pub(super) fn emit_if_args_bind(&mut self, cond: &Expr) -> OuterArgsState {
-        let outer = self.begin_own_args();
+    /// Stack: `[cond] → []`; returns the slot holding the saved `@_`.
+    pub(super) fn emit_if_args_bind(&mut self, cond: &Expr) -> u32 {
+        let saved = self.emit_args_save();
         self.emit_block_args_bind(cond);
-        outer
+        saved
     }
 
     /// `@_ := *@_` of the value on the stack, which `source` computed: the
@@ -93,12 +92,12 @@ impl Compiler {
 
     /// Bind the `@_` of an `else` block to the condition value kept in `value`.
     // Cost: O(1) to emit.
-    pub(super) fn emit_else_args_bind(&mut self, value: u32, cond: &Expr) -> OuterArgsState {
+    pub(super) fn emit_else_args_bind(&mut self, value: u32, cond: &Expr) -> u32 {
         self.code.emit(OpCode::GetLocal(value));
         self.emit_if_args_bind(cond)
     }
 
-    /// Restore the enclosing `@_` saved by [`Compiler::emit_args_save`].
+    /// Restore the enclosing `@_` saved by [`Compiler::emit_if_args_bind`].
     /// Stack-neutral, so it can follow a value-position branch's result.
     pub(super) fn emit_if_args_restore(&mut self, saved: u32) {
         self.code.emit(OpCode::GetLocal(saved));
@@ -552,7 +551,7 @@ impl Compiler {
     }
 
     /// A `my NAME = EXPR;` declaration with no traits/constraints.
-    pub(super) fn plain_var_decl(name: String, expr: Expr) -> Stmt {
+    fn plain_var_decl(name: String, expr: Expr) -> Stmt {
         Stmt::VarDecl {
             marks: Default::default(),
             anonymous: false,
@@ -649,7 +648,6 @@ impl Compiler {
         if needs_at_underscore {
             // Flatten the duplicated condition into the branch's own `@_`.
             saved_args = Some(self.emit_if_args_bind(cond));
-            self.note_wrapped_block_args(then_branch);
         } else if bind_cond_placeholders {
             // Bind the branch's placeholders to the (unflattened) condition value
             // -- ADR-0048 D3.
@@ -692,7 +690,7 @@ impl Compiler {
         self.with_element_tag_pending = false;
         self.patch_nested_block_state_reset(then_state_reset);
         if let Some(saved) = saved_args {
-            self.end_own_args(saved);
+            self.emit_if_args_restore(saved);
         }
         let jump_end = self.code.emit(OpCode::Jump(0));
         self.code.patch_jump(jump_else);
@@ -711,9 +709,6 @@ impl Compiler {
             self.code.emit(OpCode::LoadConst(empty_idx));
         } else {
             let saved_args = else_args.map(|value| self.emit_else_args_bind(value, cond));
-            if saved_args.is_some() {
-                self.note_wrapped_block_args(else_branch);
-            }
             let else_state_reset = self.emit_branch_state_reset(else_branch, is_statement_modifier);
             self.with_element_tag_pending = has_element_source_capture && else_topicalizes;
             self.compile_if_value_branch(else_branch, |c| {
@@ -727,7 +722,7 @@ impl Compiler {
             self.with_element_tag_pending = false;
             self.patch_nested_block_state_reset(else_state_reset);
             if let Some(saved) = saved_args {
-                self.end_own_args(saved);
+                self.emit_if_args_restore(saved);
             }
         }
         self.code.patch_jump(jump_end);
