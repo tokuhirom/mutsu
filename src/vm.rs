@@ -463,6 +463,8 @@ mod vm_jit_element_step;
 #[cfg(feature = "jit")]
 mod vm_jit_engine;
 #[cfg(feature = "jit")]
+mod vm_jit_heat;
+#[cfg(feature = "jit")]
 mod vm_jit_helpers;
 #[cfg(feature = "jit")]
 mod vm_jit_layout;

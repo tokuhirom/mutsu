@@ -265,7 +265,7 @@ pub(crate) fn try_enter(
         // `None`: another thread settled the chunk and is publishing its
         // entry; this call runs on the interpreter.
         let calls = count_call(&code.jit.calls)?;
-        if calls < jit_threshold() {
+        if super::vm_jit_heat::still_cold(code, 0, code.ops.len(), calls) {
             return None;
         }
         // A chunk the speed tier would take starts in the fast tier and
@@ -403,7 +403,7 @@ pub(crate) fn try_enter_range(
         let entry = st.entry.load(Ordering::Acquire);
         if entry == 0 {
             let calls = st.calls.fetch_add(1, Ordering::Relaxed) + 1;
-            if calls < jit_threshold() {
+            if super::vm_jit_heat::still_cold(code, start, end, calls) {
                 return None;
             }
             match super::vm_jit_compile::compile_range(

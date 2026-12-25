@@ -205,10 +205,7 @@ pub(super) fn build(
     // Around a statement that a shim runs (`vm_jit_compound_step`) the code is
     // mostly calls of shims, which the speed tier's optimizer cannot improve;
     // the statement's own body compiles in its own right once it is hot.
-    let runs_statements = code.ops[start..end]
-        .iter()
-        .any(|op| super::vm_jit_compound_step::compound_end(op).is_some());
-    let tier = if runs_statements {
+    let tier = if super::vm_jit_heat::runs_statements(code, start, end) {
         super::vm_jit_engine::Tier::Fast
     } else {
         tier_for(end - start)
