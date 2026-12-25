@@ -53,8 +53,14 @@ impl Interpreter {
             return;
         }
         attributes.store_through_container("is-compile-time", Value::TRUE);
+        let file = attributes.as_map().get("filename").cloned();
+        let exception = exception.clone();
         let comp = Value::package(crate::sym!("X::Comp"));
-        if let Ok(mixed) = self.eval_does_values(exception.clone(), comp) {
+        if let Ok(mixed) = self.eval_does_values(exception.clone(), comp)
+            && self
+                .set_comp_role_position(&exception, &mixed, file.as_ref())
+                .is_ok()
+        {
             err.exception = Some(Box::new(mixed));
         }
     }

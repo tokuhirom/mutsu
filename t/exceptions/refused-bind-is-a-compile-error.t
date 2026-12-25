@@ -3,7 +3,7 @@ use Test;
 # A bind that the compiler of an `EVAL` refuses, and a method it sees twice,
 # are compile errors: the exception does `X::Comp` beside its own class.
 
-plan 10;
+plan 11;
 
 sub refused(Str $code) {
     try EVAL $code;
@@ -30,3 +30,4 @@ try { B.^add_method('m', method { }); B.^add_method('m', method { }) }
 isa-ok $!, X::Method::Duplicate, 'a method added twice at run time';
 nok $! ~~ X::Comp, 'is no compile error';
 is refused('3 := 4').message, 'Cannot use bind operator with this left-hand side', 'the message is unchanged';
+is refused("\n3 := 4").line, 2, 'so is the line';
