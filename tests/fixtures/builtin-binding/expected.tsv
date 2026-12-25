@@ -1,0 +1,2659 @@
+# Built-in argument matrix, rakudo 2026.11.
+# Written by scripts/gen-builtin-binding.raku; do not edit.
+sum	sum((3, 1, 2))	6
+sum	sum(@var)	6
+sum	sum($list)	6
+sum	sum($array)	6
+sum	sum(1..3)	6
+sum	sum($range)	6
+sum	sum(sigilless)	6
+sum	sum(@nested[0])	6
+sum	sum($bound)	6
+sum	sum((3, 1, 2).map({ $_ }).List)	6
+sum	sum((3, 1, 2).map({ $_ }))	6
+sum	sum(%hash)	dies with X::Multi::NoMatch
+sum	sum($hash)	dies with X::Multi::NoMatch
+sum	sum(slip(3, 1, 2))	6
+sum	sum(@typed)	6
+sum	sum(@native)	6
+sum	sum($set)	dies with X::Multi::NoMatch
+sum	sum(7)	7
+sum	sum($sublist)	6
+sum	sum((3, 1, 2), 9)	12
+sum	sum(@var, 9)	12
+sum	sum($list, 9)	12
+sum	sum($array, 9)	12
+sum	sum(1..3, 9)	10..12
+sum	sum($range, 9)	10..12
+sum	sum(sigilless, 9)	12
+sum	sum(@nested[0], 9)	12
+sum	sum($bound, 9)	12
+sum	sum((3, 1, 2).map({ $_ }).List, 9)	12
+sum	sum((3, 1, 2).map({ $_ }), 9)	12
+sum	sum(%hash, 9)	10
+sum	sum($hash, 9)	10
+sum	sum(slip(3, 1, 2), 9)	15
+sum	sum(@typed, 9)	12
+sum	sum(@native, 9)	12
+sum	sum($set, 9)	10
+sum	sum(7, 9)	16
+sum	sum($sublist, 9)	12
+sum	((3, 1, 2)).sum	6
+sum	(@var).sum	6
+sum	($list).sum	6
+sum	($array).sum	6
+sum	(1..3).sum	6
+sum	($range).sum	6
+sum	(sigilless).sum	6
+sum	(@nested[0]).sum	6
+sum	($bound).sum	6
+sum	((3, 1, 2).map({ $_ }).List).sum	6
+sum	((3, 1, 2).map({ $_ })).sum	6
+sum	(%hash).sum	dies with X::Multi::NoMatch
+sum	($hash).sum	dies with X::Multi::NoMatch
+sum	(slip(3, 1, 2)).sum	6
+sum	(@typed).sum	6
+sum	(@native).sum	6
+sum	($set).sum	dies with X::Multi::NoMatch
+sum	(7).sum	7
+sum	($sublist).sum	6
+max	max((3, 1, 2))	3
+max	max(@var)	3
+max	max($list)	$(3, 1, 2)
+max	max($array)	$[3, 1, 2]
+max	max(1..3)	3
+max	max($range)	3
+max	max(sigilless)	3
+max	max(@nested[0])	$[3, 1, 2]
+max	max($bound)	$[3, 1, 2]
+max	max((3, 1, 2).map({ $_ }).List)	3
+max	max((3, 1, 2).map({ $_ }))	3
+max	max(%hash)	:a(1)
+max	max($hash)	${:a(1)}
+max	max(slip(3, 1, 2))	3
+max	max(@typed)	3
+max	max(@native)	3
+max	max($set)	Set(7 => Bool::True)
+max	max(7)	7
+max	max($sublist)	$(3, 1, 2)
+max	max((3, 1, 2), 9)	9
+max	max(@var, 9)	9
+max	max($list, 9)	9
+max	max($array, 9)	9
+max	max(1..3, 9)	9
+max	max($range, 9)	9
+max	max(sigilless, 9)	9
+max	max(@nested[0], 9)	9
+max	max($bound, 9)	9
+max	max((3, 1, 2).map({ $_ }).List, 9)	9
+max	max((3, 1, 2).map({ $_ }), 9)	9
+max	max(%hash, 9)	${:a(1)}
+max	max($hash, 9)	${:a(1)}
+max	max(slip(3, 1, 2), 9)	9
+max	max(@typed, 9)	9
+max	max(@native, 9)	9
+max	max($set, 9)	9
+max	max(7, 9)	9
+max	max($sublist, 9)	9
+max	((3, 1, 2)).max	3
+max	(@var).max	3
+max	($list).max	3
+max	($array).max	3
+max	(1..3).max	3
+max	($range).max	3
+max	(sigilless).max	3
+max	(@nested[0]).max	3
+max	($bound).max	3
+max	((3, 1, 2).map({ $_ }).List).max	3
+max	((3, 1, 2).map({ $_ })).max	3
+max	(%hash).max	:a(1)
+max	($hash).max	:a(1)
+max	(slip(3, 1, 2)).max	3
+max	(@typed).max	3
+max	(@native).max	3
+max	($set).max	7 => Bool::True
+max	(7).max	7
+max	($sublist).max	3
+min	min((3, 1, 2))	1
+min	min(@var)	1
+min	min($list)	$(3, 1, 2)
+min	min($array)	$[3, 1, 2]
+min	min(1..3)	1
+min	min($range)	1
+min	min(sigilless)	1
+min	min(@nested[0])	$[3, 1, 2]
+min	min($bound)	$[3, 1, 2]
+min	min((3, 1, 2).map({ $_ }).List)	1
+min	min((3, 1, 2).map({ $_ }))	1
+min	min(%hash)	:a(1)
+min	min($hash)	${:a(1)}
+min	min(slip(3, 1, 2))	1
+min	min(@typed)	1
+min	min(@native)	1
+min	min($set)	Set(7 => Bool::True)
+min	min(7)	7
+min	min($sublist)	$(3, 1, 2)
+min	min((3, 1, 2), 9)	$(3, 1, 2)
+min	min(@var, 9)	$[3, 1, 2]
+min	min($list, 9)	$(3, 1, 2)
+min	min($array, 9)	$[3, 1, 2]
+min	min(1..3, 9)	1..3
+min	min($range, 9)	1..3
+min	min(sigilless, 9)	$[3, 1, 2]
+min	min(@nested[0], 9)	$[3, 1, 2]
+min	min($bound, 9)	$[3, 1, 2]
+min	min((3, 1, 2).map({ $_ }).List, 9)	$(3, 1, 2)
+min	min((3, 1, 2).map({ $_ }), 9)	$((3, 1, 2).Seq)
+min	min(%hash, 9)	9
+min	min($hash, 9)	9
+min	min(slip(3, 1, 2), 9)	1
+min	min(@typed, 9)	Array[Int].new(3, 1, 2)
+min	min(@native, 9)	array[int].new(3, 1, 2)
+min	min($set, 9)	Set(7 => Bool::True)
+min	min(7, 9)	7
+min	min($sublist, 9)	$(3, 1, 2)
+min	((3, 1, 2)).min	1
+min	(@var).min	1
+min	($list).min	1
+min	($array).min	1
+min	(1..3).min	1
+min	($range).min	1
+min	(sigilless).min	1
+min	(@nested[0]).min	1
+min	($bound).min	1
+min	((3, 1, 2).map({ $_ }).List).min	1
+min	((3, 1, 2).map({ $_ })).min	1
+min	(%hash).min	:a(1)
+min	($hash).min	:a(1)
+min	(slip(3, 1, 2)).min	1
+min	(@typed).min	1
+min	(@native).min	1
+min	($set).min	7 => Bool::True
+min	(7).min	7
+min	($sublist).min	1
+minmax	minmax((3, 1, 2))	1..3
+minmax	minmax(@var)	1..3
+minmax	minmax($list)	1..3
+minmax	minmax($array)	1..3
+minmax	minmax(1..3)	1..3
+minmax	minmax($range)	1..3
+minmax	minmax(sigilless)	1..3
+minmax	minmax(@nested[0])	1..3
+minmax	minmax($bound)	1..3
+minmax	minmax((3, 1, 2).map({ $_ }).List)	1..3
+minmax	minmax((3, 1, 2).map({ $_ }))	1..3
+minmax	minmax(%hash)	:a(1)..:a(1)
+minmax	minmax($hash)	{:a(1)}..{:a(1)}
+minmax	minmax(slip(3, 1, 2))	1..3
+minmax	minmax(@typed)	1..3
+minmax	minmax(@native)	1..3
+minmax	minmax($set)	Set.new(7)..Set.new(7)
+minmax	minmax(7)	7..7
+minmax	minmax($sublist)	1..3
+minmax	minmax((3, 1, 2), 9)	1..9
+minmax	minmax(@var, 9)	1..9
+minmax	minmax($list, 9)	1..9
+minmax	minmax($array, 9)	1..9
+minmax	minmax(1..3, 9)	1..9
+minmax	minmax($range, 9)	1..9
+minmax	minmax(sigilless, 9)	1..9
+minmax	minmax(@nested[0], 9)	1..9
+minmax	minmax($bound, 9)	1..9
+minmax	minmax((3, 1, 2).map({ $_ }).List, 9)	1..9
+minmax	minmax((3, 1, 2).map({ $_ }), 9)	dies with X::Range::InvalidArg
+minmax	minmax(%hash, 9)	9..1
+minmax	minmax($hash, 9)	9..1
+minmax	minmax(slip(3, 1, 2), 9)	1..9
+minmax	minmax(@typed, 9)	1..9
+minmax	minmax(@native, 9)	1..9
+minmax	minmax($set, 9)	Set.new(7)..9
+minmax	minmax(7, 9)	7..9
+minmax	minmax($sublist, 9)	1..9
+minmax	((3, 1, 2)).minmax	1..3
+minmax	(@var).minmax	1..3
+minmax	($list).minmax	1..3
+minmax	($array).minmax	1..3
+minmax	(1..3).minmax	(1, 3)
+minmax	($range).minmax	(1, 3)
+minmax	(sigilless).minmax	1..3
+minmax	(@nested[0]).minmax	1..3
+minmax	($bound).minmax	1..3
+minmax	((3, 1, 2).map({ $_ }).List).minmax	1..3
+minmax	((3, 1, 2).map({ $_ })).minmax	1..3
+minmax	(%hash).minmax	:a(1)..:a(1)
+minmax	($hash).minmax	:a(1)..:a(1)
+minmax	(slip(3, 1, 2)).minmax	1..3
+minmax	(@typed).minmax	1..3
+minmax	(@native).minmax	1..3
+minmax	($set).minmax	7 => Bool::True..7 => Bool::True
+minmax	(7).minmax	7..7
+minmax	($sublist).minmax	1..3
+sort	sort((3, 1, 2))	(1, 2, 3).Seq
+sort	sort(@var)	(1, 2, 3).Seq
+sort	sort($list)	(1, 2, 3).Seq
+sort	sort($array)	(1, 2, 3).Seq
+sort	sort(1..3)	(1, 2, 3).Seq
+sort	sort($range)	(1, 2, 3).Seq
+sort	sort(sigilless)	(1, 2, 3).Seq
+sort	sort(@nested[0])	(1, 2, 3).Seq
+sort	sort($bound)	(1, 2, 3).Seq
+sort	sort((3, 1, 2).map({ $_ }).List)	(1, 2, 3).Seq
+sort	sort((3, 1, 2).map({ $_ }))	(1, 2, 3).Seq
+sort	sort(%hash)	(:a(1),).Seq
+sort	sort($hash)	(${:a(1)},).Seq
+sort	sort(slip(3, 1, 2))	(1, 2, 3).Seq
+sort	sort(@typed)	(1, 2, 3).Seq
+sort	sort(@native)	array[int].new(1, 2, 3)
+sort	sort($set)	(Set.new(7),).Seq
+sort	sort(7)	(7,).Seq
+sort	sort($sublist)	(1, 2, 3).Seq
+sort	sort((3, 1, 2), 9)	((3, 1, 2), 9).Seq
+sort	sort(@var, 9)	([3, 1, 2], 9).Seq
+sort	sort($list, 9)	($(3, 1, 2), 9).Seq
+sort	sort($array, 9)	($[3, 1, 2], 9).Seq
+sort	sort(1..3, 9)	(1..3, 9).Seq
+sort	sort($range, 9)	(1..3, 9).Seq
+sort	sort(sigilless, 9)	([3, 1, 2], 9).Seq
+sort	sort(@nested[0], 9)	($[3, 1, 2], 9).Seq
+sort	sort($bound, 9)	($[3, 1, 2], 9).Seq
+sort	sort((3, 1, 2).map({ $_ }).List, 9)	((3, 1, 2), 9).Seq
+sort	sort((3, 1, 2).map({ $_ }), 9)	((3, 1, 2).Seq, 9).Seq
+sort	sort(%hash, 9)	(9, {:a(1)}).Seq
+sort	sort($hash, 9)	(9, ${:a(1)}).Seq
+sort	sort(slip(3, 1, 2), 9)	(1, 2, 3, 9).Seq
+sort	sort(@typed, 9)	(Array[Int].new(3, 1, 2), 9).Seq
+sort	sort(@native, 9)	(array[int].new(3, 1, 2), 9).Seq
+sort	sort($set, 9)	(Set.new(7), 9).Seq
+sort	sort(7, 9)	(7, 9).Seq
+sort	sort($sublist, 9)	($(3, 1, 2), 9).Seq
+sort	((3, 1, 2)).sort	(1, 2, 3).Seq
+sort	(@var).sort	(1, 2, 3).Seq
+sort	($list).sort	(1, 2, 3).Seq
+sort	($array).sort	(1, 2, 3).Seq
+sort	(1..3).sort	(1, 2, 3).Seq
+sort	($range).sort	(1, 2, 3).Seq
+sort	(sigilless).sort	(1, 2, 3).Seq
+sort	(@nested[0]).sort	(1, 2, 3).Seq
+sort	($bound).sort	(1, 2, 3).Seq
+sort	((3, 1, 2).map({ $_ }).List).sort	(1, 2, 3).Seq
+sort	((3, 1, 2).map({ $_ })).sort	(1, 2, 3).Seq
+sort	(%hash).sort	(:a(1),).Seq
+sort	($hash).sort	(:a(1),).Seq
+sort	(slip(3, 1, 2)).sort	(1, 2, 3).Seq
+sort	(@typed).sort	(1, 2, 3).Seq
+sort	(@native).sort	array[int].new(1, 2, 3)
+sort	($set).sort	(7 => Bool::True,).Seq
+sort	(7).sort	(7,).Seq
+sort	($sublist).sort	(1, 2, 3).Seq
+reverse	reverse((3, 1, 2))	(2, 1, 3).Seq
+reverse	reverse(@var)	(2, 1, 3).Seq
+reverse	reverse($list)	(2, 1, 3).Seq
+reverse	reverse($array)	(2, 1, 3).Seq
+reverse	reverse(1..3)	(3, 2, 1).Seq
+reverse	reverse($range)	(3, 2, 1).Seq
+reverse	reverse(sigilless)	(2, 1, 3).Seq
+reverse	reverse(@nested[0])	(2, 1, 3).Seq
+reverse	reverse($bound)	(2, 1, 3).Seq
+reverse	reverse((3, 1, 2).map({ $_ }).List)	(2, 1, 3).Seq
+reverse	reverse((3, 1, 2).map({ $_ }))	(2, 1, 3).Seq
+reverse	reverse(%hash)	(:a(1),).Seq
+reverse	reverse($hash)	(${:a(1)},).Seq
+reverse	reverse(slip(3, 1, 2))	(2, 1, 3).Seq
+reverse	reverse(@typed)	(2, 1, 3).Seq
+reverse	reverse(@native)	array[int].new(2, 1, 3)
+reverse	reverse($set)	(Set.new(7),).Seq
+reverse	reverse(7)	(7,).Seq
+reverse	reverse($sublist)	(2, 1, 3).Seq
+reverse	reverse((3, 1, 2), 9)	(9, $(3, 1, 2)).Seq
+reverse	reverse(@var, 9)	(9, $[3, 1, 2]).Seq
+reverse	reverse($list, 9)	(9, $(3, 1, 2)).Seq
+reverse	reverse($array, 9)	(9, $[3, 1, 2]).Seq
+reverse	reverse(1..3, 9)	(9, 1..3).Seq
+reverse	reverse($range, 9)	(9, 1..3).Seq
+reverse	reverse(sigilless, 9)	(9, $[3, 1, 2]).Seq
+reverse	reverse(@nested[0], 9)	(9, $[3, 1, 2]).Seq
+reverse	reverse($bound, 9)	(9, $[3, 1, 2]).Seq
+reverse	reverse((3, 1, 2).map({ $_ }).List, 9)	(9, $(3, 1, 2)).Seq
+reverse	reverse((3, 1, 2).map({ $_ }), 9)	(9, $((3, 1, 2).Seq)).Seq
+reverse	reverse(%hash, 9)	(9, ${:a(1)}).Seq
+reverse	reverse($hash, 9)	(9, ${:a(1)}).Seq
+reverse	reverse(slip(3, 1, 2), 9)	(9, 2, 1, 3).Seq
+reverse	reverse(@typed, 9)	(9, Array[Int].new(3, 1, 2)).Seq
+reverse	reverse(@native, 9)	(9, array[int].new(3, 1, 2)).Seq
+reverse	reverse($set, 9)	(9, Set.new(7)).Seq
+reverse	reverse(7, 9)	(9, 7).Seq
+reverse	reverse($sublist, 9)	(9, $(3, 1, 2)).Seq
+reverse	((3, 1, 2)).reverse	(2, 1, 3).Seq
+reverse	(@var).reverse	(2, 1, 3).Seq
+reverse	($list).reverse	(2, 1, 3).Seq
+reverse	($array).reverse	(2, 1, 3).Seq
+reverse	(1..3).reverse	(3, 2, 1).Seq
+reverse	($range).reverse	(3, 2, 1).Seq
+reverse	(sigilless).reverse	(2, 1, 3).Seq
+reverse	(@nested[0]).reverse	(2, 1, 3).Seq
+reverse	($bound).reverse	(2, 1, 3).Seq
+reverse	((3, 1, 2).map({ $_ }).List).reverse	(2, 1, 3).Seq
+reverse	((3, 1, 2).map({ $_ })).reverse	(2, 1, 3).Seq
+reverse	(%hash).reverse	(:a(1),).Seq
+reverse	($hash).reverse	(:a(1),).Seq
+reverse	(slip(3, 1, 2)).reverse	(2, 1, 3).Seq
+reverse	(@typed).reverse	(2, 1, 3).Seq
+reverse	(@native).reverse	array[int].new(2, 1, 3)
+reverse	($set).reverse	(7 => Bool::True,).Seq
+reverse	(7).reverse	(7,).Seq
+reverse	($sublist).reverse	(2, 1, 3).Seq
+unique	unique((3, 1, 2))	(3, 1, 2).Seq
+unique	unique(@var)	(3, 1, 2).Seq
+unique	unique($list)	($(3, 1, 2),).Seq
+unique	unique($array)	($[3, 1, 2],).Seq
+unique	unique(1..3)	(1, 2, 3).Seq
+unique	unique($range)	(1..3,).Seq
+unique	unique(sigilless)	(3, 1, 2).Seq
+unique	unique(@nested[0])	($[3, 1, 2],).Seq
+unique	unique($bound)	($[3, 1, 2],).Seq
+unique	unique((3, 1, 2).map({ $_ }).List)	(3, 1, 2).Seq
+unique	unique((3, 1, 2).map({ $_ }))	(3, 1, 2).Seq
+unique	unique(%hash)	(:a(1),).Seq
+unique	unique($hash)	(${:a(1)},).Seq
+unique	unique(slip(3, 1, 2))	(3, 1, 2).Seq
+unique	unique(@typed)	(3, 1, 2).Seq
+unique	unique(@native)	(3, 1, 2).Seq
+unique	unique($set)	(Set.new(7),).Seq
+unique	unique(7)	(7,).Seq
+unique	unique($sublist)	($(3, 1, 2),).Seq
+unique	unique((3, 1, 2), 9)	((3, 1, 2), 9).Seq
+unique	unique(@var, 9)	([3, 1, 2], 9).Seq
+unique	unique($list, 9)	($(3, 1, 2), 9).Seq
+unique	unique($array, 9)	($[3, 1, 2], 9).Seq
+unique	unique(1..3, 9)	(1..3, 9).Seq
+unique	unique($range, 9)	(1..3, 9).Seq
+unique	unique(sigilless, 9)	([3, 1, 2], 9).Seq
+unique	unique(@nested[0], 9)	($[3, 1, 2], 9).Seq
+unique	unique($bound, 9)	($[3, 1, 2], 9).Seq
+unique	unique((3, 1, 2).map({ $_ }).List, 9)	((3, 1, 2), 9).Seq
+unique	unique((3, 1, 2).map({ $_ }), 9)	((3, 1, 2).Seq, 9).Seq
+unique	unique(%hash, 9)	({:a(1)}, 9).Seq
+unique	unique($hash, 9)	(${:a(1)}, 9).Seq
+unique	unique(slip(3, 1, 2), 9)	(3, 1, 2, 9).Seq
+unique	unique(@typed, 9)	(Array[Int].new(3, 1, 2), 9).Seq
+unique	unique(@native, 9)	(array[int].new(3, 1, 2), 9).Seq
+unique	unique($set, 9)	(Set.new(7), 9).Seq
+unique	unique(7, 9)	(7, 9).Seq
+unique	unique($sublist, 9)	($(3, 1, 2), 9).Seq
+unique	((3, 1, 2)).unique	(3, 1, 2).Seq
+unique	(@var).unique	(3, 1, 2).Seq
+unique	($list).unique	(3, 1, 2).Seq
+unique	($array).unique	(3, 1, 2).Seq
+unique	(1..3).unique	(1, 2, 3).Seq
+unique	($range).unique	(1, 2, 3).Seq
+unique	(sigilless).unique	(3, 1, 2).Seq
+unique	(@nested[0]).unique	(3, 1, 2).Seq
+unique	($bound).unique	(3, 1, 2).Seq
+unique	((3, 1, 2).map({ $_ }).List).unique	(3, 1, 2).Seq
+unique	((3, 1, 2).map({ $_ })).unique	(3, 1, 2).Seq
+unique	(%hash).unique	(:a(1),).Seq
+unique	($hash).unique	(:a(1),).Seq
+unique	(slip(3, 1, 2)).unique	(3, 1, 2).Seq
+unique	(@typed).unique	(3, 1, 2).Seq
+unique	(@native).unique	array[int].new(3, 1, 2)
+unique	($set).unique	(7 => Bool::True,).Seq
+unique	(7).unique	(7,).Seq
+unique	($sublist).unique	(3, 1, 2).Seq
+squish	squish((3, 1, 2))	(3, 1, 2).Seq
+squish	squish(@var)	(3, 1, 2).Seq
+squish	squish($list)	($(3, 1, 2),).Seq
+squish	squish($array)	($[3, 1, 2],).Seq
+squish	squish(1..3)	(1, 2, 3).Seq
+squish	squish($range)	(1..3,).Seq
+squish	squish(sigilless)	(3, 1, 2).Seq
+squish	squish(@nested[0])	($[3, 1, 2],).Seq
+squish	squish($bound)	($[3, 1, 2],).Seq
+squish	squish((3, 1, 2).map({ $_ }).List)	(3, 1, 2).Seq
+squish	squish((3, 1, 2).map({ $_ }))	(3, 1, 2).Seq
+squish	squish(%hash)	(:a(1),).Seq
+squish	squish($hash)	(${:a(1)},).Seq
+squish	squish(slip(3, 1, 2))	(3, 1, 2).Seq
+squish	squish(@typed)	(3, 1, 2).Seq
+squish	squish(@native)	(3, 1, 2).Seq
+squish	squish($set)	(Set.new(7),).Seq
+squish	squish(7)	(7,).Seq
+squish	squish($sublist)	($(3, 1, 2),).Seq
+squish	squish((3, 1, 2), 9)	((3, 1, 2), 9).Seq
+squish	squish(@var, 9)	([3, 1, 2], 9).Seq
+squish	squish($list, 9)	($(3, 1, 2), 9).Seq
+squish	squish($array, 9)	($[3, 1, 2], 9).Seq
+squish	squish(1..3, 9)	(1..3, 9).Seq
+squish	squish($range, 9)	(1..3, 9).Seq
+squish	squish(sigilless, 9)	([3, 1, 2], 9).Seq
+squish	squish(@nested[0], 9)	($[3, 1, 2], 9).Seq
+squish	squish($bound, 9)	($[3, 1, 2], 9).Seq
+squish	squish((3, 1, 2).map({ $_ }).List, 9)	((3, 1, 2), 9).Seq
+squish	squish((3, 1, 2).map({ $_ }), 9)	((3, 1, 2).Seq, 9).Seq
+squish	squish(%hash, 9)	({:a(1)}, 9).Seq
+squish	squish($hash, 9)	(${:a(1)}, 9).Seq
+squish	squish(slip(3, 1, 2), 9)	(3, 1, 2, 9).Seq
+squish	squish(@typed, 9)	(Array[Int].new(3, 1, 2), 9).Seq
+squish	squish(@native, 9)	(array[int].new(3, 1, 2), 9).Seq
+squish	squish($set, 9)	(Set.new(7), 9).Seq
+squish	squish(7, 9)	(7, 9).Seq
+squish	squish($sublist, 9)	($(3, 1, 2), 9).Seq
+squish	((3, 1, 2)).squish	(3, 1, 2).Seq
+squish	(@var).squish	(3, 1, 2).Seq
+squish	($list).squish	(3, 1, 2).Seq
+squish	($array).squish	(3, 1, 2).Seq
+squish	(1..3).squish	(1, 2, 3).Seq
+squish	($range).squish	(1, 2, 3).Seq
+squish	(sigilless).squish	(3, 1, 2).Seq
+squish	(@nested[0]).squish	(3, 1, 2).Seq
+squish	($bound).squish	(3, 1, 2).Seq
+squish	((3, 1, 2).map({ $_ }).List).squish	(3, 1, 2).Seq
+squish	((3, 1, 2).map({ $_ })).squish	(3, 1, 2).Seq
+squish	(%hash).squish	(:a(1),).Seq
+squish	($hash).squish	(:a(1),).Seq
+squish	(slip(3, 1, 2)).squish	(3, 1, 2).Seq
+squish	(@typed).squish	(3, 1, 2).Seq
+squish	(@native).squish	array[int].new(3, 1, 2)
+squish	($set).squish	(7 => Bool::True,).Seq
+squish	(7).squish	(7,).Seq
+squish	($sublist).squish	(3, 1, 2).Seq
+repeated	repeated((3, 1, 2))	().Seq
+repeated	repeated(@var)	().Seq
+repeated	repeated($list)	().Seq
+repeated	repeated($array)	().Seq
+repeated	repeated(1..3)	().Seq
+repeated	repeated($range)	().Seq
+repeated	repeated(sigilless)	().Seq
+repeated	repeated(@nested[0])	().Seq
+repeated	repeated($bound)	().Seq
+repeated	repeated((3, 1, 2).map({ $_ }).List)	().Seq
+repeated	repeated((3, 1, 2).map({ $_ }))	().Seq
+repeated	repeated(%hash)	().Seq
+repeated	repeated($hash)	().Seq
+repeated	repeated(slip(3, 1, 2))	().Seq
+repeated	repeated(@typed)	().Seq
+repeated	repeated(@native)	().Seq
+repeated	repeated($set)	().Seq
+repeated	repeated(7)	().Seq
+repeated	repeated($sublist)	().Seq
+repeated	repeated((3, 1, 2), 9)	().Seq
+repeated	repeated(@var, 9)	().Seq
+repeated	repeated($list, 9)	().Seq
+repeated	repeated($array, 9)	().Seq
+repeated	repeated(1..3, 9)	().Seq
+repeated	repeated($range, 9)	().Seq
+repeated	repeated(sigilless, 9)	().Seq
+repeated	repeated(@nested[0], 9)	().Seq
+repeated	repeated($bound, 9)	().Seq
+repeated	repeated((3, 1, 2).map({ $_ }).List, 9)	().Seq
+repeated	repeated((3, 1, 2).map({ $_ }), 9)	().Seq
+repeated	repeated(%hash, 9)	().Seq
+repeated	repeated($hash, 9)	().Seq
+repeated	repeated(slip(3, 1, 2), 9)	().Seq
+repeated	repeated(@typed, 9)	().Seq
+repeated	repeated(@native, 9)	().Seq
+repeated	repeated($set, 9)	().Seq
+repeated	repeated(7, 9)	().Seq
+repeated	repeated($sublist, 9)	().Seq
+repeated	((3, 1, 2)).repeated	().Seq
+repeated	(@var).repeated	().Seq
+repeated	($list).repeated	().Seq
+repeated	($array).repeated	().Seq
+repeated	(1..3).repeated	().Seq
+repeated	($range).repeated	().Seq
+repeated	(sigilless).repeated	().Seq
+repeated	(@nested[0]).repeated	().Seq
+repeated	($bound).repeated	().Seq
+repeated	((3, 1, 2).map({ $_ }).List).repeated	().Seq
+repeated	((3, 1, 2).map({ $_ })).repeated	().Seq
+repeated	(%hash).repeated	().Seq
+repeated	($hash).repeated	().Seq
+repeated	(slip(3, 1, 2)).repeated	().Seq
+repeated	(@typed).repeated	().Seq
+repeated	(@native).repeated	array[int].new()
+repeated	($set).repeated	().Seq
+repeated	(7).repeated	().Seq
+repeated	($sublist).repeated	().Seq
+flat	flat((3, 1, 2))	(3, 1, 2).Seq
+flat	flat(@var)	(3, 1, 2).Seq
+flat	flat($list)	(3, 1, 2).Seq
+flat	flat($array)	(3, 1, 2).Seq
+flat	flat(1..3)	(1, 2, 3).Seq
+flat	flat($range)	(1, 2, 3).Seq
+flat	flat(sigilless)	(3, 1, 2).Seq
+flat	flat(@nested[0])	(3, 1, 2).Seq
+flat	flat($bound)	(3, 1, 2).Seq
+flat	flat((3, 1, 2).map({ $_ }).List)	(3, 1, 2).Seq
+flat	flat((3, 1, 2).map({ $_ }))	(3, 1, 2).Seq
+flat	flat(%hash)	(:a(1),).Seq
+flat	flat($hash)	(:a(1),).Seq
+flat	flat(slip(3, 1, 2))	(3, 1, 2).Seq
+flat	flat(@typed)	(3, 1, 2).Seq
+flat	flat(@native)	(3, 1, 2).Seq
+flat	flat($set)	(Set.new(7),).Seq
+flat	flat(7)	(7,).Seq
+flat	flat($sublist)	(3, 1, 2).Seq
+flat	flat((3, 1, 2), 9)	(3, 1, 2, 9).Seq
+flat	flat(@var, 9)	(3, 1, 2, 9).Seq
+flat	flat($list, 9)	($(3, 1, 2), 9).Seq
+flat	flat($array, 9)	($[3, 1, 2], 9).Seq
+flat	flat(1..3, 9)	(1, 2, 3, 9).Seq
+flat	flat($range, 9)	(1..3, 9).Seq
+flat	flat(sigilless, 9)	(3, 1, 2, 9).Seq
+flat	flat(@nested[0], 9)	($[3, 1, 2], 9).Seq
+flat	flat($bound, 9)	($[3, 1, 2], 9).Seq
+flat	flat((3, 1, 2).map({ $_ }).List, 9)	(3, 1, 2, 9).Seq
+flat	flat((3, 1, 2).map({ $_ }), 9)	(3, 1, 2, 9).Seq
+flat	flat(%hash, 9)	(:a(1), 9).Seq
+flat	flat($hash, 9)	(${:a(1)}, 9).Seq
+flat	flat(slip(3, 1, 2), 9)	(3, 1, 2, 9).Seq
+flat	flat(@typed, 9)	(3, 1, 2, 9).Seq
+flat	flat(@native, 9)	(3, 1, 2, 9).Seq
+flat	flat($set, 9)	(Set.new(7), 9).Seq
+flat	flat(7, 9)	(7, 9).Seq
+flat	flat($sublist, 9)	($(3, 1, 2), 9).Seq
+flat	((3, 1, 2)).flat	(3, 1, 2).Seq
+flat	(@var).flat	(3, 1, 2).Seq
+flat	($list).flat	(3, 1, 2).Seq
+flat	($array).flat	(3, 1, 2).Seq
+flat	(1..3).flat	(1, 2, 3).Seq
+flat	($range).flat	(1, 2, 3).Seq
+flat	(sigilless).flat	(3, 1, 2).Seq
+flat	(@nested[0]).flat	(3, 1, 2).Seq
+flat	($bound).flat	(3, 1, 2).Seq
+flat	((3, 1, 2).map({ $_ }).List).flat	(3, 1, 2).Seq
+flat	((3, 1, 2).map({ $_ })).flat	(3, 1, 2).Seq
+flat	(%hash).flat	(:a(1),).Seq
+flat	($hash).flat	(:a(1),).Seq
+flat	(slip(3, 1, 2)).flat	(3, 1, 2).Seq
+flat	(@typed).flat	(3, 1, 2).Seq
+flat	(@native).flat	(3, 1, 2).Seq
+flat	($set).flat	(7 => Bool::True,).Seq
+flat	(7).flat	(7,).Seq
+flat	($sublist).flat	(3, 1, 2).Seq
+list	list((3, 1, 2))	(3, 1, 2)
+list	list(@var)	(3, 1, 2)
+list	list($list)	($(3, 1, 2),)
+list	list($array)	($[3, 1, 2],)
+list	list(1..3)	(1, 2, 3)
+list	list($range)	(1..3,)
+list	list(sigilless)	(3, 1, 2)
+list	list(@nested[0])	($[3, 1, 2],)
+list	list($bound)	($[3, 1, 2],)
+list	list((3, 1, 2).map({ $_ }).List)	(3, 1, 2)
+list	list((3, 1, 2).map({ $_ }))	(3, 1, 2).Seq
+list	list(%hash)	(:a(1),)
+list	list($hash)	(${:a(1)},)
+list	list(slip(3, 1, 2))	(3, 1, 2)
+list	list(@typed)	(3, 1, 2)
+list	list(@native)	(3, 1, 2)
+list	list($set)	(Set.new(7),)
+list	list(7)	(7,)
+list	list($sublist)	($(3, 1, 2),)
+list	list((3, 1, 2), 9)	((3, 1, 2), 9)
+list	list(@var, 9)	([3, 1, 2], 9)
+list	list($list, 9)	($(3, 1, 2), 9)
+list	list($array, 9)	($[3, 1, 2], 9)
+list	list(1..3, 9)	(1..3, 9)
+list	list($range, 9)	(1..3, 9)
+list	list(sigilless, 9)	([3, 1, 2], 9)
+list	list(@nested[0], 9)	($[3, 1, 2], 9)
+list	list($bound, 9)	($[3, 1, 2], 9)
+list	list((3, 1, 2).map({ $_ }).List, 9)	((3, 1, 2), 9)
+list	list((3, 1, 2).map({ $_ }), 9)	((3, 1, 2).Seq, 9)
+list	list(%hash, 9)	({:a(1)}, 9)
+list	list($hash, 9)	(${:a(1)}, 9)
+list	list(slip(3, 1, 2), 9)	(3, 1, 2, 9)
+list	list(@typed, 9)	(Array[Int].new(3, 1, 2), 9)
+list	list(@native, 9)	(array[int].new(3, 1, 2), 9)
+list	list($set, 9)	(Set.new(7), 9)
+list	list(7, 9)	(7, 9)
+list	list($sublist, 9)	($(3, 1, 2), 9)
+list	((3, 1, 2)).list	(3, 1, 2)
+list	(@var).list	[3, 1, 2]
+list	($list).list	(3, 1, 2)
+list	($array).list	[3, 1, 2]
+list	(1..3).list	(1, 2, 3)
+list	($range).list	(1, 2, 3)
+list	(sigilless).list	[3, 1, 2]
+list	(@nested[0]).list	[3, 1, 2]
+list	($bound).list	[3, 1, 2]
+list	((3, 1, 2).map({ $_ }).List).list	(3, 1, 2)
+list	((3, 1, 2).map({ $_ })).list	(3, 1, 2)
+list	(%hash).list	(:a(1),)
+list	($hash).list	(:a(1),)
+list	(slip(3, 1, 2)).list	slip(3, 1, 2)
+list	(@typed).list	Array[Int].new(3, 1, 2)
+list	(@native).list	(3, 1, 2)
+list	($set).list	(7 => Bool::True,)
+list	(7).list	(7,)
+list	($sublist).list	(3, 1, 2)
+any	any((3, 1, 2))	any(3, 1, 2)
+any	any(@var)	any(3, 1, 2)
+any	any($list)	any(3, 1, 2)
+any	any($array)	any(3, 1, 2)
+any	any(1..3)	any(1, 2, 3)
+any	any($range)	any(1, 2, 3)
+any	any(sigilless)	any(3, 1, 2)
+any	any(@nested[0])	any(3, 1, 2)
+any	any($bound)	any(3, 1, 2)
+any	any((3, 1, 2).map({ $_ }).List)	any(3, 1, 2)
+any	any((3, 1, 2).map({ $_ }))	any(3, 1, 2)
+any	any(%hash)	any(:a(1))
+any	any($hash)	any({:a(1)})
+any	any(slip(3, 1, 2))	any(3, 1, 2)
+any	any(@typed)	any(3, 1, 2)
+any	any(@native)	any(3, 1, 2)
+any	any($set)	any(Set.new(7))
+any	any(7)	any(7)
+any	any($sublist)	any(3, 1, 2)
+any	any((3, 1, 2), 9)	any((3, 1, 2), 9)
+any	any(@var, 9)	any([3, 1, 2], 9)
+any	any($list, 9)	any((3, 1, 2), 9)
+any	any($array, 9)	any([3, 1, 2], 9)
+any	any(1..3, 9)	any(1..3, 9)
+any	any($range, 9)	any(1..3, 9)
+any	any(sigilless, 9)	any([3, 1, 2], 9)
+any	any(@nested[0], 9)	any([3, 1, 2], 9)
+any	any($bound, 9)	any([3, 1, 2], 9)
+any	any((3, 1, 2).map({ $_ }).List, 9)	any((3, 1, 2), 9)
+any	any((3, 1, 2).map({ $_ }), 9)	any((3, 1, 2).Seq, 9)
+any	any(%hash, 9)	any({:a(1)}, 9)
+any	any($hash, 9)	any({:a(1)}, 9)
+any	any(slip(3, 1, 2), 9)	any(3, 1, 2, 9)
+any	any(@typed, 9)	any(Array[Int].new(3, 1, 2), 9)
+any	any(@native, 9)	any(array[int].new(3, 1, 2), 9)
+any	any($set, 9)	any(Set.new(7), 9)
+any	any(7, 9)	any(7, 9)
+any	any($sublist, 9)	any((3, 1, 2), 9)
+any	((3, 1, 2)).any	any(3, 1, 2)
+any	(@var).any	any(3, 1, 2)
+any	($list).any	any(3, 1, 2)
+any	($array).any	any(3, 1, 2)
+any	(1..3).any	any(1, 2, 3)
+any	($range).any	any(1, 2, 3)
+any	(sigilless).any	any(3, 1, 2)
+any	(@nested[0]).any	any(3, 1, 2)
+any	($bound).any	any(3, 1, 2)
+any	((3, 1, 2).map({ $_ }).List).any	any(3, 1, 2)
+any	((3, 1, 2).map({ $_ })).any	any(3, 1, 2)
+any	(%hash).any	any(:a(1))
+any	($hash).any	any(:a(1))
+any	(slip(3, 1, 2)).any	any(3, 1, 2)
+any	(@typed).any	any(3, 1, 2)
+any	(@native).any	any(3, 1, 2)
+any	($set).any	any(7 => Bool::True)
+any	(7).any	any(7)
+any	($sublist).any	any(3, 1, 2)
+all	all((3, 1, 2))	all(3, 1, 2)
+all	all(@var)	all(3, 1, 2)
+all	all($list)	all(3, 1, 2)
+all	all($array)	all(3, 1, 2)
+all	all(1..3)	all(1, 2, 3)
+all	all($range)	all(1, 2, 3)
+all	all(sigilless)	all(3, 1, 2)
+all	all(@nested[0])	all(3, 1, 2)
+all	all($bound)	all(3, 1, 2)
+all	all((3, 1, 2).map({ $_ }).List)	all(3, 1, 2)
+all	all((3, 1, 2).map({ $_ }))	all(3, 1, 2)
+all	all(%hash)	all(:a(1))
+all	all($hash)	all({:a(1)})
+all	all(slip(3, 1, 2))	all(3, 1, 2)
+all	all(@typed)	all(3, 1, 2)
+all	all(@native)	all(3, 1, 2)
+all	all($set)	all(Set.new(7))
+all	all(7)	all(7)
+all	all($sublist)	all(3, 1, 2)
+all	all((3, 1, 2), 9)	all((3, 1, 2), 9)
+all	all(@var, 9)	all([3, 1, 2], 9)
+all	all($list, 9)	all((3, 1, 2), 9)
+all	all($array, 9)	all([3, 1, 2], 9)
+all	all(1..3, 9)	all(1..3, 9)
+all	all($range, 9)	all(1..3, 9)
+all	all(sigilless, 9)	all([3, 1, 2], 9)
+all	all(@nested[0], 9)	all([3, 1, 2], 9)
+all	all($bound, 9)	all([3, 1, 2], 9)
+all	all((3, 1, 2).map({ $_ }).List, 9)	all((3, 1, 2), 9)
+all	all((3, 1, 2).map({ $_ }), 9)	all((3, 1, 2).Seq, 9)
+all	all(%hash, 9)	all({:a(1)}, 9)
+all	all($hash, 9)	all({:a(1)}, 9)
+all	all(slip(3, 1, 2), 9)	all(3, 1, 2, 9)
+all	all(@typed, 9)	all(Array[Int].new(3, 1, 2), 9)
+all	all(@native, 9)	all(array[int].new(3, 1, 2), 9)
+all	all($set, 9)	all(Set.new(7), 9)
+all	all(7, 9)	all(7, 9)
+all	all($sublist, 9)	all((3, 1, 2), 9)
+all	((3, 1, 2)).all	all(3, 1, 2)
+all	(@var).all	all(3, 1, 2)
+all	($list).all	all(3, 1, 2)
+all	($array).all	all(3, 1, 2)
+all	(1..3).all	all(1, 2, 3)
+all	($range).all	all(1, 2, 3)
+all	(sigilless).all	all(3, 1, 2)
+all	(@nested[0]).all	all(3, 1, 2)
+all	($bound).all	all(3, 1, 2)
+all	((3, 1, 2).map({ $_ }).List).all	all(3, 1, 2)
+all	((3, 1, 2).map({ $_ })).all	all(3, 1, 2)
+all	(%hash).all	all(:a(1))
+all	($hash).all	all(:a(1))
+all	(slip(3, 1, 2)).all	all(3, 1, 2)
+all	(@typed).all	all(3, 1, 2)
+all	(@native).all	all(3, 1, 2)
+all	($set).all	all(7 => Bool::True)
+all	(7).all	all(7)
+all	($sublist).all	all(3, 1, 2)
+one	one((3, 1, 2))	one(3, 1, 2)
+one	one(@var)	one(3, 1, 2)
+one	one($list)	one(3, 1, 2)
+one	one($array)	one(3, 1, 2)
+one	one(1..3)	one(1, 2, 3)
+one	one($range)	one(1, 2, 3)
+one	one(sigilless)	one(3, 1, 2)
+one	one(@nested[0])	one(3, 1, 2)
+one	one($bound)	one(3, 1, 2)
+one	one((3, 1, 2).map({ $_ }).List)	one(3, 1, 2)
+one	one((3, 1, 2).map({ $_ }))	one(3, 1, 2)
+one	one(%hash)	one(:a(1))
+one	one($hash)	one({:a(1)})
+one	one(slip(3, 1, 2))	one(3, 1, 2)
+one	one(@typed)	one(3, 1, 2)
+one	one(@native)	one(3, 1, 2)
+one	one($set)	one(Set.new(7))
+one	one(7)	one(7)
+one	one($sublist)	one(3, 1, 2)
+one	one((3, 1, 2), 9)	one((3, 1, 2), 9)
+one	one(@var, 9)	one([3, 1, 2], 9)
+one	one($list, 9)	one((3, 1, 2), 9)
+one	one($array, 9)	one([3, 1, 2], 9)
+one	one(1..3, 9)	one(1..3, 9)
+one	one($range, 9)	one(1..3, 9)
+one	one(sigilless, 9)	one([3, 1, 2], 9)
+one	one(@nested[0], 9)	one([3, 1, 2], 9)
+one	one($bound, 9)	one([3, 1, 2], 9)
+one	one((3, 1, 2).map({ $_ }).List, 9)	one((3, 1, 2), 9)
+one	one((3, 1, 2).map({ $_ }), 9)	one((3, 1, 2).Seq, 9)
+one	one(%hash, 9)	one({:a(1)}, 9)
+one	one($hash, 9)	one({:a(1)}, 9)
+one	one(slip(3, 1, 2), 9)	one(3, 1, 2, 9)
+one	one(@typed, 9)	one(Array[Int].new(3, 1, 2), 9)
+one	one(@native, 9)	one(array[int].new(3, 1, 2), 9)
+one	one($set, 9)	one(Set.new(7), 9)
+one	one(7, 9)	one(7, 9)
+one	one($sublist, 9)	one((3, 1, 2), 9)
+one	((3, 1, 2)).one	one(3, 1, 2)
+one	(@var).one	one(3, 1, 2)
+one	($list).one	one(3, 1, 2)
+one	($array).one	one(3, 1, 2)
+one	(1..3).one	one(1, 2, 3)
+one	($range).one	one(1, 2, 3)
+one	(sigilless).one	one(3, 1, 2)
+one	(@nested[0]).one	one(3, 1, 2)
+one	($bound).one	one(3, 1, 2)
+one	((3, 1, 2).map({ $_ }).List).one	one(3, 1, 2)
+one	((3, 1, 2).map({ $_ })).one	one(3, 1, 2)
+one	(%hash).one	one(:a(1))
+one	($hash).one	one(:a(1))
+one	(slip(3, 1, 2)).one	one(3, 1, 2)
+one	(@typed).one	one(3, 1, 2)
+one	(@native).one	one(3, 1, 2)
+one	($set).one	one(7 => Bool::True)
+one	(7).one	one(7)
+one	($sublist).one	one(3, 1, 2)
+none	none((3, 1, 2))	none(3, 1, 2)
+none	none(@var)	none(3, 1, 2)
+none	none($list)	none(3, 1, 2)
+none	none($array)	none(3, 1, 2)
+none	none(1..3)	none(1, 2, 3)
+none	none($range)	none(1, 2, 3)
+none	none(sigilless)	none(3, 1, 2)
+none	none(@nested[0])	none(3, 1, 2)
+none	none($bound)	none(3, 1, 2)
+none	none((3, 1, 2).map({ $_ }).List)	none(3, 1, 2)
+none	none((3, 1, 2).map({ $_ }))	none(3, 1, 2)
+none	none(%hash)	none(:a(1))
+none	none($hash)	none({:a(1)})
+none	none(slip(3, 1, 2))	none(3, 1, 2)
+none	none(@typed)	none(3, 1, 2)
+none	none(@native)	none(3, 1, 2)
+none	none($set)	none(Set.new(7))
+none	none(7)	none(7)
+none	none($sublist)	none(3, 1, 2)
+none	none((3, 1, 2), 9)	none((3, 1, 2), 9)
+none	none(@var, 9)	none([3, 1, 2], 9)
+none	none($list, 9)	none((3, 1, 2), 9)
+none	none($array, 9)	none([3, 1, 2], 9)
+none	none(1..3, 9)	none(1..3, 9)
+none	none($range, 9)	none(1..3, 9)
+none	none(sigilless, 9)	none([3, 1, 2], 9)
+none	none(@nested[0], 9)	none([3, 1, 2], 9)
+none	none($bound, 9)	none([3, 1, 2], 9)
+none	none((3, 1, 2).map({ $_ }).List, 9)	none((3, 1, 2), 9)
+none	none((3, 1, 2).map({ $_ }), 9)	none((3, 1, 2).Seq, 9)
+none	none(%hash, 9)	none({:a(1)}, 9)
+none	none($hash, 9)	none({:a(1)}, 9)
+none	none(slip(3, 1, 2), 9)	none(3, 1, 2, 9)
+none	none(@typed, 9)	none(Array[Int].new(3, 1, 2), 9)
+none	none(@native, 9)	none(array[int].new(3, 1, 2), 9)
+none	none($set, 9)	none(Set.new(7), 9)
+none	none(7, 9)	none(7, 9)
+none	none($sublist, 9)	none((3, 1, 2), 9)
+none	((3, 1, 2)).none	none(3, 1, 2)
+none	(@var).none	none(3, 1, 2)
+none	($list).none	none(3, 1, 2)
+none	($array).none	none(3, 1, 2)
+none	(1..3).none	none(1, 2, 3)
+none	($range).none	none(1, 2, 3)
+none	(sigilless).none	none(3, 1, 2)
+none	(@nested[0]).none	none(3, 1, 2)
+none	($bound).none	none(3, 1, 2)
+none	((3, 1, 2).map({ $_ }).List).none	none(3, 1, 2)
+none	((3, 1, 2).map({ $_ })).none	none(3, 1, 2)
+none	(%hash).none	none(:a(1))
+none	($hash).none	none(:a(1))
+none	(slip(3, 1, 2)).none	none(3, 1, 2)
+none	(@typed).none	none(3, 1, 2)
+none	(@native).none	none(3, 1, 2)
+none	($set).none	none(7 => Bool::True)
+none	(7).none	none(7)
+none	($sublist).none	none(3, 1, 2)
+join	join((3, 1, 2))	""
+join	join(@var)	""
+join	join($list)	""
+join	join($array)	""
+join	join(1..3)	""
+join	join($range)	""
+join	join(sigilless)	""
+join	join(@nested[0])	""
+join	join($bound)	""
+join	join((3, 1, 2).map({ $_ }).List)	""
+join	join((3, 1, 2).map({ $_ }))	""
+join	join(%hash)	""
+join	join($hash)	""
+join	join(slip(3, 1, 2))	""
+join	join(@typed)	""
+join	join(@native)	""
+join	join($set)	dies with X::TypeCheck::Binding::Parameter
+join	join(7)	""
+join	join($sublist)	""
+join	join((3, 1, 2), 9)	"9"
+join	join(@var, 9)	"9"
+join	join($list, 9)	"9"
+join	join($array, 9)	"9"
+join	join(1..3, 9)	"9"
+join	join($range, 9)	"9"
+join	join(sigilless, 9)	"9"
+join	join(@nested[0], 9)	"9"
+join	join($bound, 9)	"9"
+join	join((3, 1, 2).map({ $_ }).List, 9)	"9"
+join	join((3, 1, 2).map({ $_ }), 9)	"9"
+join	join(%hash, 9)	"9"
+join	join($hash, 9)	"9"
+join	join(slip(3, 1, 2), 9)	"9"
+join	join(@typed, 9)	"9"
+join	join(@native, 9)	"9"
+join	join($set, 9)	dies with X::TypeCheck::Binding::Parameter
+join	join(7, 9)	"9"
+join	join($sublist, 9)	"9"
+join	((3, 1, 2)).join	"312"
+join	(@var).join	"312"
+join	($list).join	"312"
+join	($array).join	"312"
+join	(1..3).join	"123"
+join	($range).join	"123"
+join	(sigilless).join	"312"
+join	(@nested[0]).join	"312"
+join	($bound).join	"312"
+join	((3, 1, 2).map({ $_ }).List).join	"312"
+join	((3, 1, 2).map({ $_ })).join	"312"
+join	(%hash).join	"a\t1"
+join	($hash).join	"a\t1"
+join	(slip(3, 1, 2)).join	"312"
+join	(@typed).join	"312"
+join	(@native).join	"312"
+join	($set).join	"7\tTrue"
+join	(7).join	"7"
+join	($sublist).join	"312"
+cache	cache((3, 1, 2))	[3, 1, 2]
+cache	cache(@var)	[3, 1, 2]
+cache	cache($list)	[(3, 1, 2),]
+cache	cache($array)	[[3, 1, 2],]
+cache	cache(1..3)	[1, 2, 3]
+cache	cache($range)	[1..3,]
+cache	cache(sigilless)	[3, 1, 2]
+cache	cache(@nested[0])	[[3, 1, 2],]
+cache	cache($bound)	[[3, 1, 2],]
+cache	cache((3, 1, 2).map({ $_ }).List)	[3, 1, 2]
+cache	cache((3, 1, 2).map({ $_ }))	(3, 1, 2)
+cache	cache(%hash)	[:a(1)]
+cache	cache($hash)	[{:a(1)},]
+cache	cache(slip(3, 1, 2))	[3, 1, 2]
+cache	cache(@typed)	[3, 1, 2]
+cache	cache(@native)	[3, 1, 2]
+cache	cache($set)	[Set.new(7)]
+cache	cache(7)	[7]
+cache	cache($sublist)	[(3, 1, 2),]
+cache	cache((3, 1, 2), 9)	[(3, 1, 2), 9]
+cache	cache(@var, 9)	[[3, 1, 2], 9]
+cache	cache($list, 9)	[(3, 1, 2), 9]
+cache	cache($array, 9)	[[3, 1, 2], 9]
+cache	cache(1..3, 9)	[1..3, 9]
+cache	cache($range, 9)	[1..3, 9]
+cache	cache(sigilless, 9)	[[3, 1, 2], 9]
+cache	cache(@nested[0], 9)	[[3, 1, 2], 9]
+cache	cache($bound, 9)	[[3, 1, 2], 9]
+cache	cache((3, 1, 2).map({ $_ }).List, 9)	[(3, 1, 2), 9]
+cache	cache((3, 1, 2).map({ $_ }), 9)	[(3, 1, 2).Seq, 9]
+cache	cache(%hash, 9)	[{:a(1)}, 9]
+cache	cache($hash, 9)	[{:a(1)}, 9]
+cache	cache(slip(3, 1, 2), 9)	[3, 1, 2, 9]
+cache	cache(@typed, 9)	[Array[Int].new(3, 1, 2), 9]
+cache	cache(@native, 9)	[array[int].new(3, 1, 2), 9]
+cache	cache($set, 9)	[Set.new(7), 9]
+cache	cache(7, 9)	[7, 9]
+cache	cache($sublist, 9)	[(3, 1, 2), 9]
+cache	((3, 1, 2)).cache	(3, 1, 2)
+cache	(@var).cache	[3, 1, 2]
+cache	($list).cache	(3, 1, 2)
+cache	($array).cache	[3, 1, 2]
+cache	(1..3).cache	(1, 2, 3)
+cache	($range).cache	(1, 2, 3)
+cache	(sigilless).cache	[3, 1, 2]
+cache	(@nested[0]).cache	[3, 1, 2]
+cache	($bound).cache	[3, 1, 2]
+cache	((3, 1, 2).map({ $_ }).List).cache	(3, 1, 2)
+cache	((3, 1, 2).map({ $_ })).cache	(3, 1, 2)
+cache	(%hash).cache	(:a(1),)
+cache	($hash).cache	(:a(1),)
+cache	(slip(3, 1, 2)).cache	slip(3, 1, 2)
+cache	(@typed).cache	Array[Int].new(3, 1, 2)
+cache	(@native).cache	(3, 1, 2)
+cache	($set).cache	(7 => Bool::True,)
+cache	(7).cache	(7,)
+cache	($sublist).cache	(3, 1, 2)
+hash	hash((3, 1, 2))	dies with X::Hash::Store::OddNumber
+hash	hash(@var)	dies with X::Hash::Store::OddNumber
+hash	hash($list)	dies with X::Hash::Store::OddNumber
+hash	hash($array)	dies with X::Hash::Store::OddNumber
+hash	hash(1..3)	dies with X::Hash::Store::OddNumber
+hash	hash($range)	dies with X::Hash::Store::OddNumber
+hash	hash(sigilless)	dies with X::Hash::Store::OddNumber
+hash	hash(@nested[0])	dies with X::Hash::Store::OddNumber
+hash	hash($bound)	dies with X::Hash::Store::OddNumber
+hash	hash((3, 1, 2).map({ $_ }).List)	dies with X::Hash::Store::OddNumber
+hash	hash((3, 1, 2).map({ $_ }))	dies with X::Hash::Store::OddNumber
+hash	hash(%hash)	{:a(1)}
+hash	hash($hash)	dies with X::Hash::Store::OddNumber
+hash	hash(slip(3, 1, 2))	dies with X::Hash::Store::OddNumber
+hash	hash(@typed)	dies with X::Hash::Store::OddNumber
+hash	hash(@native)	dies with X::Hash::Store::OddNumber
+hash	hash($set)	dies with X::Hash::Store::OddNumber
+hash	hash(7)	dies with X::Hash::Store::OddNumber
+hash	hash($sublist)	dies with X::Hash::Store::OddNumber
+hash	hash((3, 1, 2), 9)	{"2" => 9, "3" => 1}
+hash	hash(@var, 9)	{"2" => 9, "3" => 1}
+hash	hash($list, 9)	{"3 1 2" => 9}
+hash	hash($array, 9)	{"3 1 2" => 9}
+hash	hash(1..3, 9)	{"1" => 2, "3" => 9}
+hash	hash($range, 9)	{"1 2 3" => 9}
+hash	hash(sigilless, 9)	{"2" => 9, "3" => 1}
+hash	hash(@nested[0], 9)	{"3 1 2" => 9}
+hash	hash($bound, 9)	{"3 1 2" => 9}
+hash	hash((3, 1, 2).map({ $_ }).List, 9)	{"2" => 9, "3" => 1}
+hash	hash((3, 1, 2).map({ $_ }), 9)	{"2" => 9, "3" => 1}
+hash	hash(%hash, 9)	dies with X::Hash::Store::OddNumber
+hash	hash($hash, 9)	{"a\t1" => 9}
+hash	hash(slip(3, 1, 2), 9)	{"2" => 9, "3" => 1}
+hash	hash(@typed, 9)	{"2" => 9, "3" => 1}
+hash	hash(@native, 9)	{"2" => 9, "3" => 1}
+hash	hash($set, 9)	{"7" => 9}
+hash	hash(7, 9)	{"7" => 9}
+hash	hash($sublist, 9)	{"3 1 2" => 9}
+hash	((3, 1, 2)).hash	dies with X::Hash::Store::OddNumber
+hash	(@var).hash	dies with X::Hash::Store::OddNumber
+hash	($list).hash	dies with X::Hash::Store::OddNumber
+hash	($array).hash	dies with X::Hash::Store::OddNumber
+hash	(1..3).hash	dies with X::Hash::Store::OddNumber
+hash	($range).hash	dies with X::Hash::Store::OddNumber
+hash	(sigilless).hash	dies with X::Hash::Store::OddNumber
+hash	(@nested[0]).hash	dies with X::Hash::Store::OddNumber
+hash	($bound).hash	dies with X::Hash::Store::OddNumber
+hash	((3, 1, 2).map({ $_ }).List).hash	dies with X::Hash::Store::OddNumber
+hash	((3, 1, 2).map({ $_ })).hash	dies with X::Hash::Store::OddNumber
+hash	(%hash).hash	{:a(1)}
+hash	($hash).hash	{:a(1)}
+hash	(slip(3, 1, 2)).hash	dies with X::Hash::Store::OddNumber
+hash	(@typed).hash	dies with X::Hash::Store::OddNumber
+hash	(@native).hash	dies with X::Hash::Store::OddNumber
+hash	($set).hash	(my Bool %{Mu} = 7 => Bool::True)
+hash	(7).hash	dies with X::Hash::Store::OddNumber
+hash	($sublist).hash	dies with X::Hash::Store::OddNumber
+item	item((3, 1, 2))	$(3, 1, 2)
+item	item(@var)	$[3, 1, 2]
+item	item($list)	$(3, 1, 2)
+item	item($array)	$[3, 1, 2]
+item	item(1..3)	1..3
+item	item($range)	1..3
+item	item(sigilless)	$[3, 1, 2]
+item	item(@nested[0])	$[3, 1, 2]
+item	item($bound)	$[3, 1, 2]
+item	item((3, 1, 2).map({ $_ }).List)	$(3, 1, 2)
+item	item((3, 1, 2).map({ $_ }))	$((3, 1, 2).Seq)
+item	item(%hash)	${:a(1)}
+item	item($hash)	${:a(1)}
+item	item(slip(3, 1, 2))	$(slip(3, 1, 2))
+item	item(@typed)	Array[Int].new(3, 1, 2)
+item	item(@native)	array[int].new(3, 1, 2)
+item	item($set)	Set(7 => Bool::True)
+item	item(7)	7
+item	item($sublist)	$(3, 1, 2)
+item	item((3, 1, 2), 9)	$((3, 1, 2), 9)
+item	item(@var, 9)	$([3, 1, 2], 9)
+item	item($list, 9)	$($(3, 1, 2), 9)
+item	item($array, 9)	$($[3, 1, 2], 9)
+item	item(1..3, 9)	$(1..3, 9)
+item	item($range, 9)	$(1..3, 9)
+item	item(sigilless, 9)	$([3, 1, 2], 9)
+item	item(@nested[0], 9)	$($[3, 1, 2], 9)
+item	item($bound, 9)	$($[3, 1, 2], 9)
+item	item((3, 1, 2).map({ $_ }).List, 9)	$((3, 1, 2), 9)
+item	item((3, 1, 2).map({ $_ }), 9)	$((3, 1, 2).Seq, 9)
+item	item(%hash, 9)	$({:a(1)}, 9)
+item	item($hash, 9)	$(${:a(1)}, 9)
+item	item(slip(3, 1, 2), 9)	$(slip(3, 1, 2), 9)
+item	item(@typed, 9)	$(Array[Int].new(3, 1, 2), 9)
+item	item(@native, 9)	$(array[int].new(3, 1, 2), 9)
+item	item($set, 9)	$(Set.new(7), 9)
+item	item(7, 9)	$(7, 9)
+item	item($sublist, 9)	$($(3, 1, 2), 9)
+item	((3, 1, 2)).item	$(3, 1, 2)
+item	(@var).item	$[3, 1, 2]
+item	($list).item	$(3, 1, 2)
+item	($array).item	$[3, 1, 2]
+item	(1..3).item	1..3
+item	($range).item	1..3
+item	(sigilless).item	$[3, 1, 2]
+item	(@nested[0]).item	$[3, 1, 2]
+item	($bound).item	$[3, 1, 2]
+item	((3, 1, 2).map({ $_ }).List).item	$(3, 1, 2)
+item	((3, 1, 2).map({ $_ })).item	$((3, 1, 2).Seq)
+item	(%hash).item	${:a(1)}
+item	($hash).item	${:a(1)}
+item	(slip(3, 1, 2)).item	$(slip(3, 1, 2))
+item	(@typed).item	Array[Int].new(3, 1, 2)
+item	(@native).item	array[int].new(3, 1, 2)
+item	($set).item	Set(7 => Bool::True)
+item	(7).item	7
+item	($sublist).item	$(3, 1, 2)
+slip	slip((3, 1, 2))	slip(3, 1, 2)
+slip	slip(@var)	slip(3, 1, 2)
+slip	slip($list)	slip(3, 1, 2)
+slip	slip($array)	slip(3, 1, 2)
+slip	slip(1..3)	slip(1, 2, 3)
+slip	slip($range)	slip(1, 2, 3)
+slip	slip(sigilless)	slip(3, 1, 2)
+slip	slip(@nested[0])	slip(3, 1, 2)
+slip	slip($bound)	slip(3, 1, 2)
+slip	slip((3, 1, 2).map({ $_ }).List)	slip(3, 1, 2)
+slip	slip((3, 1, 2).map({ $_ }))	slip(3, 1, 2)
+slip	slip(%hash)	slip(:a(1),)
+slip	slip($hash)	slip(${:a(1)},)
+slip	slip(slip(3, 1, 2))	slip(3, 1, 2)
+slip	slip(@typed)	slip(3, 1, 2)
+slip	slip(@native)	slip(3, 1, 2)
+slip	slip($set)	slip(Set.new(7),)
+slip	slip(7)	slip(7,)
+slip	slip($sublist)	slip(3, 1, 2)
+slip	slip((3, 1, 2), 9)	slip((3, 1, 2), 9)
+slip	slip(@var, 9)	slip([3, 1, 2], 9)
+slip	slip($list, 9)	slip($(3, 1, 2), 9)
+slip	slip($array, 9)	slip($[3, 1, 2], 9)
+slip	slip(1..3, 9)	slip(1..3, 9)
+slip	slip($range, 9)	slip(1..3, 9)
+slip	slip(sigilless, 9)	slip([3, 1, 2], 9)
+slip	slip(@nested[0], 9)	slip($[3, 1, 2], 9)
+slip	slip($bound, 9)	slip($[3, 1, 2], 9)
+slip	slip((3, 1, 2).map({ $_ }).List, 9)	slip((3, 1, 2), 9)
+slip	slip((3, 1, 2).map({ $_ }), 9)	slip((3, 1, 2).Seq, 9)
+slip	slip(%hash, 9)	slip({:a(1)}, 9)
+slip	slip($hash, 9)	slip(${:a(1)}, 9)
+slip	slip(slip(3, 1, 2), 9)	slip(3, 1, 2, 9)
+slip	slip(@typed, 9)	slip(Array[Int].new(3, 1, 2), 9)
+slip	slip(@native, 9)	slip(array[int].new(3, 1, 2), 9)
+slip	slip($set, 9)	slip(Set.new(7), 9)
+slip	slip(7, 9)	slip(7, 9)
+slip	slip($sublist, 9)	slip($(3, 1, 2), 9)
+set	set((3, 1, 2))	Set(1 => Bool::True, 2 => Bool::True, 3 => Bool::True)
+set	set(@var)	Set(1 => Bool::True, 2 => Bool::True, 3 => Bool::True)
+set	set($list)	Set((3, 1, 2) => Bool::True)
+set	set($array)	Set([3, 1, 2] => Bool::True)
+set	set(1..3)	Set(1 => Bool::True, 2 => Bool::True, 3 => Bool::True)
+set	set($range)	Set(1..3 => Bool::True)
+set	set(sigilless)	Set(1 => Bool::True, 2 => Bool::True, 3 => Bool::True)
+set	set(@nested[0])	Set([3, 1, 2] => Bool::True)
+set	set($bound)	Set([3, 1, 2] => Bool::True)
+set	set((3, 1, 2).map({ $_ }).List)	Set(1 => Bool::True, 2 => Bool::True, 3 => Bool::True)
+set	set((3, 1, 2).map({ $_ }))	Set(1 => Bool::True, 2 => Bool::True, 3 => Bool::True)
+set	set(%hash)	Set((:a(1)) => Bool::True)
+set	set($hash)	Set({:a(1)} => Bool::True)
+set	set(slip(3, 1, 2))	Set(1 => Bool::True, 2 => Bool::True, 3 => Bool::True)
+set	set(@typed)	Set(1 => Bool::True, 2 => Bool::True, 3 => Bool::True)
+set	set(@native)	Set(1 => Bool::True, 2 => Bool::True, 3 => Bool::True)
+set	set($set)	Set(Set.new(7) => Bool::True)
+set	set(7)	Set(7 => Bool::True)
+set	set($sublist)	Set((3, 1, 2) => Bool::True)
+set	set((3, 1, 2), 9)	Set(1 => Bool::True, 2 => Bool::True, 3 => Bool::True, 9 => Bool::True)
+set	set(@var, 9)	Set(1 => Bool::True, 2 => Bool::True, 3 => Bool::True, 9 => Bool::True)
+set	set($list, 9)	Set((3, 1, 2) => Bool::True, 9 => Bool::True)
+set	set($array, 9)	Set(9 => Bool::True, [3, 1, 2] => Bool::True)
+set	set(1..3, 9)	Set(1 => Bool::True, 2 => Bool::True, 3 => Bool::True, 9 => Bool::True)
+set	set($range, 9)	Set(1..3 => Bool::True, 9 => Bool::True)
+set	set(sigilless, 9)	Set(1 => Bool::True, 2 => Bool::True, 3 => Bool::True, 9 => Bool::True)
+set	set(@nested[0], 9)	Set(9 => Bool::True, [3, 1, 2] => Bool::True)
+set	set($bound, 9)	Set(9 => Bool::True, [3, 1, 2] => Bool::True)
+set	set((3, 1, 2).map({ $_ }).List, 9)	Set(1 => Bool::True, 2 => Bool::True, 3 => Bool::True, 9 => Bool::True)
+set	set((3, 1, 2).map({ $_ }), 9)	Set(1 => Bool::True, 2 => Bool::True, 3 => Bool::True, 9 => Bool::True)
+set	set(%hash, 9)	Set((:a(1)) => Bool::True, 9 => Bool::True)
+set	set($hash, 9)	Set(9 => Bool::True, {:a(1)} => Bool::True)
+set	set(slip(3, 1, 2), 9)	Set(1 => Bool::True, 2 => Bool::True, 3 => Bool::True, 9 => Bool::True)
+set	set(@typed, 9)	Set(1 => Bool::True, 2 => Bool::True, 3 => Bool::True, 9 => Bool::True)
+set	set(@native, 9)	Set(1 => Bool::True, 2 => Bool::True, 3 => Bool::True, 9 => Bool::True)
+set	set($set, 9)	Set(9 => Bool::True, Set.new(7) => Bool::True)
+set	set(7, 9)	Set(7 => Bool::True, 9 => Bool::True)
+set	set($sublist, 9)	Set((3, 1, 2) => Bool::True, 9 => Bool::True)
+bag	bag((3, 1, 2))	Bag(1 => 1, 2 => 1, 3 => 1)
+bag	bag(@var)	Bag(1 => 1, 2 => 1, 3 => 1)
+bag	bag($list)	Bag((3, 1, 2) => 1)
+bag	bag($array)	Bag([3, 1, 2] => 1)
+bag	bag(1..3)	Bag(1 => 1, 2 => 1, 3 => 1)
+bag	bag($range)	Bag(1..3 => 1)
+bag	bag(sigilless)	Bag(1 => 1, 2 => 1, 3 => 1)
+bag	bag(@nested[0])	Bag([3, 1, 2] => 1)
+bag	bag($bound)	Bag([3, 1, 2] => 1)
+bag	bag((3, 1, 2).map({ $_ }).List)	Bag(1 => 1, 2 => 1, 3 => 1)
+bag	bag((3, 1, 2).map({ $_ }))	Bag(1 => 1, 2 => 1, 3 => 1)
+bag	bag(%hash)	Bag((:a(1)) => 1)
+bag	bag($hash)	Bag({:a(1)} => 1)
+bag	bag(slip(3, 1, 2))	Bag(1 => 1, 2 => 1, 3 => 1)
+bag	bag(@typed)	Bag(1 => 1, 2 => 1, 3 => 1)
+bag	bag(@native)	Bag(1 => 1, 2 => 1, 3 => 1)
+bag	bag($set)	Bag(Set.new(7) => 1)
+bag	bag(7)	Bag(7 => 1)
+bag	bag($sublist)	Bag((3, 1, 2) => 1)
+bag	bag((3, 1, 2), 9)	Bag(1 => 1, 2 => 1, 3 => 1, 9 => 1)
+bag	bag(@var, 9)	Bag(1 => 1, 2 => 1, 3 => 1, 9 => 1)
+bag	bag($list, 9)	Bag((3, 1, 2) => 1, 9 => 1)
+bag	bag($array, 9)	Bag(9 => 1, [3, 1, 2] => 1)
+bag	bag(1..3, 9)	Bag(1 => 1, 2 => 1, 3 => 1, 9 => 1)
+bag	bag($range, 9)	Bag(1..3 => 1, 9 => 1)
+bag	bag(sigilless, 9)	Bag(1 => 1, 2 => 1, 3 => 1, 9 => 1)
+bag	bag(@nested[0], 9)	Bag(9 => 1, [3, 1, 2] => 1)
+bag	bag($bound, 9)	Bag(9 => 1, [3, 1, 2] => 1)
+bag	bag((3, 1, 2).map({ $_ }).List, 9)	Bag(1 => 1, 2 => 1, 3 => 1, 9 => 1)
+bag	bag((3, 1, 2).map({ $_ }), 9)	Bag(1 => 1, 2 => 1, 3 => 1, 9 => 1)
+bag	bag(%hash, 9)	Bag((:a(1)) => 1, 9 => 1)
+bag	bag($hash, 9)	Bag(9 => 1, {:a(1)} => 1)
+bag	bag(slip(3, 1, 2), 9)	Bag(1 => 1, 2 => 1, 3 => 1, 9 => 1)
+bag	bag(@typed, 9)	Bag(1 => 1, 2 => 1, 3 => 1, 9 => 1)
+bag	bag(@native, 9)	Bag(1 => 1, 2 => 1, 3 => 1, 9 => 1)
+bag	bag($set, 9)	Bag(9 => 1, Set.new(7) => 1)
+bag	bag(7, 9)	Bag(7 => 1, 9 => 1)
+bag	bag($sublist, 9)	Bag((3, 1, 2) => 1, 9 => 1)
+mix	mix((3, 1, 2))	Mix(1 => 1, 2 => 1, 3 => 1)
+mix	mix(@var)	Mix(1 => 1, 2 => 1, 3 => 1)
+mix	mix($list)	Mix((3, 1, 2) => 1)
+mix	mix($array)	Mix([3, 1, 2] => 1)
+mix	mix(1..3)	Mix(1 => 1, 2 => 1, 3 => 1)
+mix	mix($range)	Mix(1..3 => 1)
+mix	mix(sigilless)	Mix(1 => 1, 2 => 1, 3 => 1)
+mix	mix(@nested[0])	Mix([3, 1, 2] => 1)
+mix	mix($bound)	Mix([3, 1, 2] => 1)
+mix	mix((3, 1, 2).map({ $_ }).List)	Mix(1 => 1, 2 => 1, 3 => 1)
+mix	mix((3, 1, 2).map({ $_ }))	Mix(1 => 1, 2 => 1, 3 => 1)
+mix	mix(%hash)	Mix((:a(1)) => 1)
+mix	mix($hash)	Mix({:a(1)} => 1)
+mix	mix(slip(3, 1, 2))	Mix(1 => 1, 2 => 1, 3 => 1)
+mix	mix(@typed)	Mix(1 => 1, 2 => 1, 3 => 1)
+mix	mix(@native)	Mix(1 => 1, 2 => 1, 3 => 1)
+mix	mix($set)	Mix(Set.new(7) => 1)
+mix	mix(7)	Mix(7 => 1)
+mix	mix($sublist)	Mix((3, 1, 2) => 1)
+mix	mix((3, 1, 2), 9)	Mix(1 => 1, 2 => 1, 3 => 1, 9 => 1)
+mix	mix(@var, 9)	Mix(1 => 1, 2 => 1, 3 => 1, 9 => 1)
+mix	mix($list, 9)	Mix((3, 1, 2) => 1, 9 => 1)
+mix	mix($array, 9)	Mix(9 => 1, [3, 1, 2] => 1)
+mix	mix(1..3, 9)	Mix(1 => 1, 2 => 1, 3 => 1, 9 => 1)
+mix	mix($range, 9)	Mix(1..3 => 1, 9 => 1)
+mix	mix(sigilless, 9)	Mix(1 => 1, 2 => 1, 3 => 1, 9 => 1)
+mix	mix(@nested[0], 9)	Mix(9 => 1, [3, 1, 2] => 1)
+mix	mix($bound, 9)	Mix(9 => 1, [3, 1, 2] => 1)
+mix	mix((3, 1, 2).map({ $_ }).List, 9)	Mix(1 => 1, 2 => 1, 3 => 1, 9 => 1)
+mix	mix((3, 1, 2).map({ $_ }), 9)	Mix(1 => 1, 2 => 1, 3 => 1, 9 => 1)
+mix	mix(%hash, 9)	Mix((:a(1)) => 1, 9 => 1)
+mix	mix($hash, 9)	Mix(9 => 1, {:a(1)} => 1)
+mix	mix(slip(3, 1, 2), 9)	Mix(1 => 1, 2 => 1, 3 => 1, 9 => 1)
+mix	mix(@typed, 9)	Mix(1 => 1, 2 => 1, 3 => 1, 9 => 1)
+mix	mix(@native, 9)	Mix(1 => 1, 2 => 1, 3 => 1, 9 => 1)
+mix	mix($set, 9)	Mix(9 => 1, Set.new(7) => 1)
+mix	mix(7, 9)	Mix(7 => 1, 9 => 1)
+mix	mix($sublist, 9)	Mix((3, 1, 2) => 1, 9 => 1)
+val	val((3, 1, 2))	(3, 1, 2)
+val	val(@var)	(3, 1, 2)
+val	val($list)	(3, 1, 2)
+val	val($array)	(3, 1, 2)
+val	val(1..3)	1..3
+val	val($range)	1..3
+val	val(sigilless)	(3, 1, 2)
+val	val(@nested[0])	(3, 1, 2)
+val	val($bound)	(3, 1, 2)
+val	val((3, 1, 2).map({ $_ }).List)	(3, 1, 2)
+val	val((3, 1, 2).map({ $_ }))	(3, 1, 2).Seq
+val	val(%hash)	{:a(1)}
+val	val($hash)	${:a(1)}
+val	val(slip(3, 1, 2))	slip(3, 1, 2)
+val	val(@typed)	(3, 1, 2)
+val	val(@native)	array[int].new(3, 1, 2)
+val	val($set)	Set(7 => Bool::True)
+val	val(7)	7
+val	val($sublist)	(3, 1, 2)
+val	val((3, 1, 2), 9)	(3, 1, 2, 9)
+val	val(@var, 9)	(3, 1, 2, 9)
+val	val($list, 9)	((3, 1, 2), 9)
+val	val($array, 9)	((3, 1, 2), 9)
+val	val(1..3, 9)	(1, 2, 3, 9)
+val	val($range, 9)	(1..3, 9)
+val	val(sigilless, 9)	(3, 1, 2, 9)
+val	val(@nested[0], 9)	((3, 1, 2), 9)
+val	val($bound, 9)	((3, 1, 2), 9)
+val	val((3, 1, 2).map({ $_ }).List, 9)	(3, 1, 2, 9)
+val	val((3, 1, 2).map({ $_ }), 9)	(3, 1, 2, 9)
+val	val(%hash, 9)	(:a(1), 9)
+val	val($hash, 9)	(${:a(1)}, 9)
+val	val(slip(3, 1, 2), 9)	(3, 1, 2, 9)
+val	val(@typed, 9)	(3, 1, 2, 9)
+val	val(@native, 9)	(3, 1, 2, 9)
+val	val($set, 9)	(Set.new(7), 9)
+val	val(7, 9)	(7, 9)
+val	val($sublist, 9)	((3, 1, 2), 9)
+map	map({ [$_] }, (3, 1, 2))	([3], [1], [2]).Seq
+map	map({ [$_] }, @var)	([3], [1], [2]).Seq
+map	map({ [$_] }, $list)	([(3, 1, 2),],).Seq
+map	map({ [$_] }, $array)	([[3, 1, 2],],).Seq
+map	map({ [$_] }, 1..3)	([1], [2], [3]).Seq
+map	map({ [$_] }, $range)	([1..3,],).Seq
+map	map({ [$_] }, sigilless)	([3], [1], [2]).Seq
+map	map({ [$_] }, @nested[0])	([[3, 1, 2],],).Seq
+map	map({ [$_] }, $bound)	([[3, 1, 2],],).Seq
+map	map({ [$_] }, (3, 1, 2).map({ $_ }).List)	([3], [1], [2]).Seq
+map	map({ [$_] }, (3, 1, 2).map({ $_ }))	([3], [1], [2]).Seq
+map	map({ [$_] }, %hash)	([:a(1)],).Seq
+map	map({ [$_] }, $hash)	([{:a(1)},],).Seq
+map	map({ [$_] }, slip(3, 1, 2))	([3], [1], [2]).Seq
+map	map({ [$_] }, @typed)	([3], [1], [2]).Seq
+map	map({ [$_] }, @native)	([3], [1], [2]).Seq
+map	map({ [$_] }, $set)	([Set.new(7)],).Seq
+map	map({ [$_] }, 7)	([7],).Seq
+map	map({ [$_] }, $sublist)	([(3, 1, 2),],).Seq
+map	map({ [$_] }, (3, 1, 2), 9)	([3, 1, 2], [9]).Seq
+map	map({ [$_] }, @var, 9)	([3, 1, 2], [9]).Seq
+map	map({ [$_] }, $list, 9)	([(3, 1, 2),], [9]).Seq
+map	map({ [$_] }, $array, 9)	([[3, 1, 2],], [9]).Seq
+map	map({ [$_] }, 1..3, 9)	([1, 2, 3], [9]).Seq
+map	map({ [$_] }, $range, 9)	([1..3,], [9]).Seq
+map	map({ [$_] }, sigilless, 9)	([3, 1, 2], [9]).Seq
+map	map({ [$_] }, @nested[0], 9)	([[3, 1, 2],], [9]).Seq
+map	map({ [$_] }, $bound, 9)	([[3, 1, 2],], [9]).Seq
+map	map({ [$_] }, (3, 1, 2).map({ $_ }).List, 9)	([3, 1, 2], [9]).Seq
+map	map({ [$_] }, (3, 1, 2).map({ $_ }), 9)	([3, 1, 2], [9]).Seq
+map	map({ [$_] }, %hash, 9)	([:a(1)], [9]).Seq
+map	map({ [$_] }, $hash, 9)	([{:a(1)},], [9]).Seq
+map	map({ [$_] }, slip(3, 1, 2), 9)	([3], [1], [2], [9]).Seq
+map	map({ [$_] }, @typed, 9)	([3, 1, 2], [9]).Seq
+map	map({ [$_] }, @native, 9)	([3, 1, 2], [9]).Seq
+map	map({ [$_] }, $set, 9)	([Set.new(7)], [9]).Seq
+map	map({ [$_] }, 7, 9)	([7], [9]).Seq
+map	map({ [$_] }, $sublist, 9)	([(3, 1, 2),], [9]).Seq
+map	((3, 1, 2)).map({ [$_] })	([3], [1], [2]).Seq
+map	(@var).map({ [$_] })	([3], [1], [2]).Seq
+map	($list).map({ [$_] })	([3], [1], [2]).Seq
+map	($array).map({ [$_] })	([3], [1], [2]).Seq
+map	(1..3).map({ [$_] })	([1], [2], [3]).Seq
+map	($range).map({ [$_] })	([1], [2], [3]).Seq
+map	(sigilless).map({ [$_] })	([3], [1], [2]).Seq
+map	(@nested[0]).map({ [$_] })	([3], [1], [2]).Seq
+map	($bound).map({ [$_] })	([3], [1], [2]).Seq
+map	((3, 1, 2).map({ $_ }).List).map({ [$_] })	([3], [1], [2]).Seq
+map	((3, 1, 2).map({ $_ })).map({ [$_] })	([3], [1], [2]).Seq
+map	(%hash).map({ [$_] })	([:a(1)],).Seq
+map	($hash).map({ [$_] })	([:a(1)],).Seq
+map	(slip(3, 1, 2)).map({ [$_] })	([3], [1], [2]).Seq
+map	(@typed).map({ [$_] })	([3], [1], [2]).Seq
+map	(@native).map({ [$_] })	([3], [1], [2]).Seq
+map	($set).map({ [$_] })	([7 => Bool::True],).Seq
+map	(7).map({ [$_] })	([7],).Seq
+map	($sublist).map({ [$_] })	([3], [1], [2]).Seq
+grep	grep({ True }, (3, 1, 2))	(3, 1, 2).Seq
+grep	grep({ True }, @var)	(3, 1, 2).Seq
+grep	grep({ True }, $list)	($(3, 1, 2),).Seq
+grep	grep({ True }, $array)	($[3, 1, 2],).Seq
+grep	grep({ True }, 1..3)	(1, 2, 3).Seq
+grep	grep({ True }, $range)	(1..3,).Seq
+grep	grep({ True }, sigilless)	(3, 1, 2).Seq
+grep	grep({ True }, @nested[0])	($[3, 1, 2],).Seq
+grep	grep({ True }, $bound)	($[3, 1, 2],).Seq
+grep	grep({ True }, (3, 1, 2).map({ $_ }).List)	(3, 1, 2).Seq
+grep	grep({ True }, (3, 1, 2).map({ $_ }))	(3, 1, 2).Seq
+grep	grep({ True }, %hash)	(:a(1),).Seq
+grep	grep({ True }, $hash)	(${:a(1)},).Seq
+grep	grep({ True }, slip(3, 1, 2))	(3, 1, 2).Seq
+grep	grep({ True }, @typed)	(3, 1, 2).Seq
+grep	grep({ True }, @native)	(3, 1, 2).Seq
+grep	grep({ True }, $set)	(Set.new(7),).Seq
+grep	grep({ True }, 7)	(7,).Seq
+grep	grep({ True }, $sublist)	($(3, 1, 2),).Seq
+grep	grep({ True }, (3, 1, 2), 9)	((3, 1, 2), 9).Seq
+grep	grep({ True }, @var, 9)	([3, 1, 2], 9).Seq
+grep	grep({ True }, $list, 9)	($(3, 1, 2), 9).Seq
+grep	grep({ True }, $array, 9)	($[3, 1, 2], 9).Seq
+grep	grep({ True }, 1..3, 9)	(1..3, 9).Seq
+grep	grep({ True }, $range, 9)	(1..3, 9).Seq
+grep	grep({ True }, sigilless, 9)	([3, 1, 2], 9).Seq
+grep	grep({ True }, @nested[0], 9)	($[3, 1, 2], 9).Seq
+grep	grep({ True }, $bound, 9)	($[3, 1, 2], 9).Seq
+grep	grep({ True }, (3, 1, 2).map({ $_ }).List, 9)	((3, 1, 2), 9).Seq
+grep	grep({ True }, (3, 1, 2).map({ $_ }), 9)	((3, 1, 2).Seq, 9).Seq
+grep	grep({ True }, %hash, 9)	({:a(1)}, 9).Seq
+grep	grep({ True }, $hash, 9)	(${:a(1)}, 9).Seq
+grep	grep({ True }, slip(3, 1, 2), 9)	(3, 1, 2, 9).Seq
+grep	grep({ True }, @typed, 9)	(Array[Int].new(3, 1, 2), 9).Seq
+grep	grep({ True }, @native, 9)	(array[int].new(3, 1, 2), 9).Seq
+grep	grep({ True }, $set, 9)	(Set.new(7), 9).Seq
+grep	grep({ True }, 7, 9)	(7, 9).Seq
+grep	grep({ True }, $sublist, 9)	($(3, 1, 2), 9).Seq
+grep	((3, 1, 2)).grep({ True })	(3, 1, 2).Seq
+grep	(@var).grep({ True })	(3, 1, 2).Seq
+grep	($list).grep({ True })	(3, 1, 2).Seq
+grep	($array).grep({ True })	(3, 1, 2).Seq
+grep	(1..3).grep({ True })	(1, 2, 3).Seq
+grep	($range).grep({ True })	(1, 2, 3).Seq
+grep	(sigilless).grep({ True })	(3, 1, 2).Seq
+grep	(@nested[0]).grep({ True })	(3, 1, 2).Seq
+grep	($bound).grep({ True })	(3, 1, 2).Seq
+grep	((3, 1, 2).map({ $_ }).List).grep({ True })	(3, 1, 2).Seq
+grep	((3, 1, 2).map({ $_ })).grep({ True })	(3, 1, 2).Seq
+grep	(%hash).grep({ True })	(:a(1),).Seq
+grep	($hash).grep({ True })	(:a(1),).Seq
+grep	(slip(3, 1, 2)).grep({ True })	(3, 1, 2).Seq
+grep	(@typed).grep({ True })	(3, 1, 2).Seq
+grep	(@native).grep({ True })	(3, 1, 2).Seq
+grep	($set).grep({ True })	(7 => Bool::True,).Seq
+grep	(7).grep({ True })	(7,).Seq
+grep	($sublist).grep({ True })	(3, 1, 2).Seq
+first	first({ True }, (3, 1, 2))	3
+first	first({ True }, @var)	3
+first	first({ True }, $list)	$(3, 1, 2)
+first	first({ True }, $array)	$[3, 1, 2]
+first	first({ True }, 1..3)	1
+first	first({ True }, $range)	1..3
+first	first({ True }, sigilless)	3
+first	first({ True }, @nested[0])	$[3, 1, 2]
+first	first({ True }, $bound)	$[3, 1, 2]
+first	first({ True }, (3, 1, 2).map({ $_ }).List)	3
+first	first({ True }, (3, 1, 2).map({ $_ }))	3
+first	first({ True }, %hash)	:a(1)
+first	first({ True }, $hash)	${:a(1)}
+first	first({ True }, slip(3, 1, 2))	3
+first	first({ True }, @typed)	3
+first	first({ True }, @native)	3
+first	first({ True }, $set)	Set(7 => Bool::True)
+first	first({ True }, 7)	7
+first	first({ True }, $sublist)	$(3, 1, 2)
+first	first({ True }, (3, 1, 2), 9)	(3, 1, 2)
+first	first({ True }, @var, 9)	[3, 1, 2]
+first	first({ True }, $list, 9)	$(3, 1, 2)
+first	first({ True }, $array, 9)	$[3, 1, 2]
+first	first({ True }, 1..3, 9)	1..3
+first	first({ True }, $range, 9)	1..3
+first	first({ True }, sigilless, 9)	[3, 1, 2]
+first	first({ True }, @nested[0], 9)	$[3, 1, 2]
+first	first({ True }, $bound, 9)	$[3, 1, 2]
+first	first({ True }, (3, 1, 2).map({ $_ }).List, 9)	(3, 1, 2)
+first	first({ True }, (3, 1, 2).map({ $_ }), 9)	(3, 1, 2).Seq
+first	first({ True }, %hash, 9)	{:a(1)}
+first	first({ True }, $hash, 9)	${:a(1)}
+first	first({ True }, slip(3, 1, 2), 9)	3
+first	first({ True }, @typed, 9)	Array[Int].new(3, 1, 2)
+first	first({ True }, @native, 9)	array[int].new(3, 1, 2)
+first	first({ True }, $set, 9)	Set(7 => Bool::True)
+first	first({ True }, 7, 9)	7
+first	first({ True }, $sublist, 9)	$(3, 1, 2)
+first	((3, 1, 2)).first({ True })	3
+first	(@var).first({ True })	3
+first	($list).first({ True })	3
+first	($array).first({ True })	3
+first	(1..3).first({ True })	1
+first	($range).first({ True })	1
+first	(sigilless).first({ True })	3
+first	(@nested[0]).first({ True })	3
+first	($bound).first({ True })	3
+first	((3, 1, 2).map({ $_ }).List).first({ True })	3
+first	((3, 1, 2).map({ $_ })).first({ True })	3
+first	(%hash).first({ True })	:a(1)
+first	($hash).first({ True })	:a(1)
+first	(slip(3, 1, 2)).first({ True })	3
+first	(@typed).first({ True })	3
+first	(@native).first({ True })	3
+first	($set).first({ True })	7 => Bool::True
+first	(7).first({ True })	7
+first	($sublist).first({ True })	3
+classify	classify({ .gist }, (3, 1, 2))	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+classify	classify({ .gist }, @var)	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+classify	classify({ .gist }, $list)	(my Mu %{Mu} = "(3 1 2)" => $[(3, 1, 2),])
+classify	classify({ .gist }, $array)	(my Mu %{Mu} = "[3 1 2]" => $[[3, 1, 2],])
+classify	classify({ .gist }, 1..3)	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+classify	classify({ .gist }, $range)	(my Mu %{Mu} = "1..3" => $[1..3,])
+classify	classify({ .gist }, sigilless)	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+classify	classify({ .gist }, @nested[0])	(my Mu %{Mu} = "[3 1 2]" => $[[3, 1, 2],])
+classify	classify({ .gist }, $bound)	(my Mu %{Mu} = "[3 1 2]" => $[[3, 1, 2],])
+classify	classify({ .gist }, (3, 1, 2).map({ $_ }).List)	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+classify	classify({ .gist }, (3, 1, 2).map({ $_ }))	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+classify	classify({ .gist }, %hash)	(my Mu %{Mu} = "a => 1" => $[:a(1)])
+classify	classify({ .gist }, $hash)	(my Mu %{Mu} = "\{a => 1}" => $[{:a(1)},])
+classify	classify({ .gist }, slip(3, 1, 2))	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+classify	classify({ .gist }, @typed)	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+classify	classify({ .gist }, @native)	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+classify	classify({ .gist }, $set)	(my Mu %{Mu} = "Set(7)" => $[Set.new(7)])
+classify	classify({ .gist }, 7)	(my Mu %{Mu} = "7" => $[7])
+classify	classify({ .gist }, $sublist)	(my Mu %{Mu} = "(3 1 2)" => $[(3, 1, 2),])
+classify	classify({ .gist }, (3, 1, 2), 9)	(my Mu %{Mu} = "(3 1 2)" => $[(3, 1, 2),], "9" => $[9])
+classify	classify({ .gist }, @var, 9)	(my Mu %{Mu} = "9" => $[9], "[3 1 2]" => $[[3, 1, 2],])
+classify	classify({ .gist }, $list, 9)	(my Mu %{Mu} = "(3 1 2)" => $[(3, 1, 2),], "9" => $[9])
+classify	classify({ .gist }, $array, 9)	(my Mu %{Mu} = "9" => $[9], "[3 1 2]" => $[[3, 1, 2],])
+classify	classify({ .gist }, 1..3, 9)	(my Mu %{Mu} = "1..3" => $[1..3,], "9" => $[9])
+classify	classify({ .gist }, $range, 9)	(my Mu %{Mu} = "1..3" => $[1..3,], "9" => $[9])
+classify	classify({ .gist }, sigilless, 9)	(my Mu %{Mu} = "9" => $[9], "[3 1 2]" => $[[3, 1, 2],])
+classify	classify({ .gist }, @nested[0], 9)	(my Mu %{Mu} = "9" => $[9], "[3 1 2]" => $[[3, 1, 2],])
+classify	classify({ .gist }, $bound, 9)	(my Mu %{Mu} = "9" => $[9], "[3 1 2]" => $[[3, 1, 2],])
+classify	classify({ .gist }, (3, 1, 2).map({ $_ }).List, 9)	(my Mu %{Mu} = "(3 1 2)" => $[(3, 1, 2),], "9" => $[9])
+classify	classify({ .gist }, (3, 1, 2).map({ $_ }), 9)	(my Mu %{Mu} = "(3 1 2)" => $[(3, 1, 2).Seq,], "9" => $[9])
+classify	classify({ .gist }, %hash, 9)	(my Mu %{Mu} = "9" => $[9], "\{a => 1}" => $[{:a(1)},])
+classify	classify({ .gist }, $hash, 9)	(my Mu %{Mu} = "9" => $[9], "\{a => 1}" => $[{:a(1)},])
+classify	classify({ .gist }, slip(3, 1, 2), 9)	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3], "9" => $[9])
+classify	classify({ .gist }, @typed, 9)	(my Mu %{Mu} = "9" => $[9], "[3 1 2]" => $[Array[Int].new(3, 1, 2),])
+classify	classify({ .gist }, @native, 9)	(my Mu %{Mu} = "9" => $[9], "[3 1 2]" => $[array[int].new(3, 1, 2),])
+classify	classify({ .gist }, $set, 9)	(my Mu %{Mu} = "9" => $[9], "Set(7)" => $[Set.new(7)])
+classify	classify({ .gist }, 7, 9)	(my Mu %{Mu} = "7" => $[7], "9" => $[9])
+classify	classify({ .gist }, $sublist, 9)	(my Mu %{Mu} = "(3 1 2)" => $[(3, 1, 2),], "9" => $[9])
+classify	((3, 1, 2)).classify({ .gist })	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+classify	(@var).classify({ .gist })	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+classify	($list).classify({ .gist })	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+classify	($array).classify({ .gist })	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+classify	(1..3).classify({ .gist })	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+classify	($range).classify({ .gist })	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+classify	(sigilless).classify({ .gist })	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+classify	(@nested[0]).classify({ .gist })	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+classify	($bound).classify({ .gist })	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+classify	((3, 1, 2).map({ $_ }).List).classify({ .gist })	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+classify	((3, 1, 2).map({ $_ })).classify({ .gist })	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+classify	(%hash).classify({ .gist })	(my Mu %{Mu} = "a => 1" => $[:a(1)])
+classify	($hash).classify({ .gist })	(my Mu %{Mu} = "a => 1" => $[:a(1)])
+classify	(slip(3, 1, 2)).classify({ .gist })	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+classify	(@typed).classify({ .gist })	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+classify	(@native).classify({ .gist })	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+classify	($set).classify({ .gist })	(my Mu %{Mu} = "7 => True" => $[7 => Bool::True])
+classify	(7).classify({ .gist })	(my Mu %{Mu} = "7" => $[7])
+classify	($sublist).classify({ .gist })	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+categorize	categorize({ .gist }, (3, 1, 2))	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+categorize	categorize({ .gist }, @var)	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+categorize	categorize({ .gist }, $list)	(my Mu %{Mu} = "(3 1 2)" => $[(3, 1, 2),])
+categorize	categorize({ .gist }, $array)	(my Mu %{Mu} = "[3 1 2]" => $[[3, 1, 2],])
+categorize	categorize({ .gist }, 1..3)	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+categorize	categorize({ .gist }, $range)	(my Mu %{Mu} = "1..3" => $[1..3,])
+categorize	categorize({ .gist }, sigilless)	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+categorize	categorize({ .gist }, @nested[0])	(my Mu %{Mu} = "[3 1 2]" => $[[3, 1, 2],])
+categorize	categorize({ .gist }, $bound)	(my Mu %{Mu} = "[3 1 2]" => $[[3, 1, 2],])
+categorize	categorize({ .gist }, (3, 1, 2).map({ $_ }).List)	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+categorize	categorize({ .gist }, (3, 1, 2).map({ $_ }))	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+categorize	categorize({ .gist }, %hash)	(my Mu %{Mu} = "a => 1" => $[:a(1)])
+categorize	categorize({ .gist }, $hash)	(my Mu %{Mu} = "\{a => 1}" => $[{:a(1)},])
+categorize	categorize({ .gist }, slip(3, 1, 2))	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+categorize	categorize({ .gist }, @typed)	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+categorize	categorize({ .gist }, @native)	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+categorize	categorize({ .gist }, $set)	(my Mu %{Mu} = "Set(7)" => $[Set.new(7)])
+categorize	categorize({ .gist }, 7)	(my Mu %{Mu} = "7" => $[7])
+categorize	categorize({ .gist }, $sublist)	(my Mu %{Mu} = "(3 1 2)" => $[(3, 1, 2),])
+categorize	categorize({ .gist }, (3, 1, 2), 9)	(my Mu %{Mu} = "(3 1 2)" => $[(3, 1, 2),], "9" => $[9])
+categorize	categorize({ .gist }, @var, 9)	(my Mu %{Mu} = "9" => $[9], "[3 1 2]" => $[[3, 1, 2],])
+categorize	categorize({ .gist }, $list, 9)	(my Mu %{Mu} = "(3 1 2)" => $[(3, 1, 2),], "9" => $[9])
+categorize	categorize({ .gist }, $array, 9)	(my Mu %{Mu} = "9" => $[9], "[3 1 2]" => $[[3, 1, 2],])
+categorize	categorize({ .gist }, 1..3, 9)	(my Mu %{Mu} = "1..3" => $[1..3,], "9" => $[9])
+categorize	categorize({ .gist }, $range, 9)	(my Mu %{Mu} = "1..3" => $[1..3,], "9" => $[9])
+categorize	categorize({ .gist }, sigilless, 9)	(my Mu %{Mu} = "9" => $[9], "[3 1 2]" => $[[3, 1, 2],])
+categorize	categorize({ .gist }, @nested[0], 9)	(my Mu %{Mu} = "9" => $[9], "[3 1 2]" => $[[3, 1, 2],])
+categorize	categorize({ .gist }, $bound, 9)	(my Mu %{Mu} = "9" => $[9], "[3 1 2]" => $[[3, 1, 2],])
+categorize	categorize({ .gist }, (3, 1, 2).map({ $_ }).List, 9)	(my Mu %{Mu} = "(3 1 2)" => $[(3, 1, 2),], "9" => $[9])
+categorize	categorize({ .gist }, (3, 1, 2).map({ $_ }), 9)	(my Mu %{Mu} = "(3 1 2)" => $[(3, 1, 2).Seq,], "9" => $[9])
+categorize	categorize({ .gist }, %hash, 9)	(my Mu %{Mu} = "9" => $[9], "\{a => 1}" => $[{:a(1)},])
+categorize	categorize({ .gist }, $hash, 9)	(my Mu %{Mu} = "9" => $[9], "\{a => 1}" => $[{:a(1)},])
+categorize	categorize({ .gist }, slip(3, 1, 2), 9)	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3], "9" => $[9])
+categorize	categorize({ .gist }, @typed, 9)	(my Mu %{Mu} = "9" => $[9], "[3 1 2]" => $[Array[Int].new(3, 1, 2),])
+categorize	categorize({ .gist }, @native, 9)	(my Mu %{Mu} = "9" => $[9], "[3 1 2]" => $[array[int].new(3, 1, 2),])
+categorize	categorize({ .gist }, $set, 9)	(my Mu %{Mu} = "9" => $[9], "Set(7)" => $[Set.new(7)])
+categorize	categorize({ .gist }, 7, 9)	(my Mu %{Mu} = "7" => $[7], "9" => $[9])
+categorize	categorize({ .gist }, $sublist, 9)	(my Mu %{Mu} = "(3 1 2)" => $[(3, 1, 2),], "9" => $[9])
+categorize	((3, 1, 2)).categorize({ .gist })	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+categorize	(@var).categorize({ .gist })	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+categorize	($list).categorize({ .gist })	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+categorize	($array).categorize({ .gist })	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+categorize	(1..3).categorize({ .gist })	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+categorize	($range).categorize({ .gist })	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+categorize	(sigilless).categorize({ .gist })	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+categorize	(@nested[0]).categorize({ .gist })	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+categorize	($bound).categorize({ .gist })	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+categorize	((3, 1, 2).map({ $_ }).List).categorize({ .gist })	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+categorize	((3, 1, 2).map({ $_ })).categorize({ .gist })	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+categorize	(%hash).categorize({ .gist })	(my Mu %{Mu} = "a => 1" => $[:a(1)])
+categorize	($hash).categorize({ .gist })	(my Mu %{Mu} = "a => 1" => $[:a(1)])
+categorize	(slip(3, 1, 2)).categorize({ .gist })	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+categorize	(@typed).categorize({ .gist })	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+categorize	(@native).categorize({ .gist })	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+categorize	($set).categorize({ .gist })	(my Mu %{Mu} = "7 => True" => $[7 => Bool::True])
+categorize	(7).categorize({ .gist })	(my Mu %{Mu} = "7" => $[7])
+categorize	($sublist).categorize({ .gist })	(my Mu %{Mu} = "1" => $[1], "2" => $[2], "3" => $[3])
+head	head(2, (3, 1, 2))	(3, 1).Seq
+head	head(2, @var)	(3, 1).Seq
+head	head(2, $list)	($(3, 1, 2),).Seq
+head	head(2, $array)	($[3, 1, 2],).Seq
+head	head(2, 1..3)	(1, 2).Seq
+head	head(2, $range)	(1..3,).Seq
+head	head(2, sigilless)	(3, 1).Seq
+head	head(2, @nested[0])	($[3, 1, 2],).Seq
+head	head(2, $bound)	($[3, 1, 2],).Seq
+head	head(2, (3, 1, 2).map({ $_ }).List)	(3, 1).Seq
+head	head(2, (3, 1, 2).map({ $_ }))	(3, 1).Seq
+head	head(2, %hash)	(:a(1),).Seq
+head	head(2, $hash)	(${:a(1)},).Seq
+head	head(2, slip(3, 1, 2))	(3, 1).Seq
+head	head(2, @typed)	(3, 1).Seq
+head	head(2, @native)	(3, 1).Seq
+head	head(2, $set)	(Set.new(7),).Seq
+head	head(2, 7)	(7,).Seq
+head	head(2, $sublist)	($(3, 1, 2),).Seq
+head	head(2, (3, 1, 2), 9)	((3, 1, 2), 9).Seq
+head	head(2, @var, 9)	([3, 1, 2], 9).Seq
+head	head(2, $list, 9)	($(3, 1, 2), 9).Seq
+head	head(2, $array, 9)	($[3, 1, 2], 9).Seq
+head	head(2, 1..3, 9)	(1..3, 9).Seq
+head	head(2, $range, 9)	(1..3, 9).Seq
+head	head(2, sigilless, 9)	([3, 1, 2], 9).Seq
+head	head(2, @nested[0], 9)	($[3, 1, 2], 9).Seq
+head	head(2, $bound, 9)	($[3, 1, 2], 9).Seq
+head	head(2, (3, 1, 2).map({ $_ }).List, 9)	((3, 1, 2), 9).Seq
+head	head(2, (3, 1, 2).map({ $_ }), 9)	((3, 1, 2).Seq, 9).Seq
+head	head(2, %hash, 9)	({:a(1)}, 9).Seq
+head	head(2, $hash, 9)	(${:a(1)}, 9).Seq
+head	head(2, slip(3, 1, 2), 9)	(3, 1).Seq
+head	head(2, @typed, 9)	(Array[Int].new(3, 1, 2), 9).Seq
+head	head(2, @native, 9)	(array[int].new(3, 1, 2), 9).Seq
+head	head(2, $set, 9)	(Set.new(7), 9).Seq
+head	head(2, 7, 9)	(7, 9).Seq
+head	head(2, $sublist, 9)	($(3, 1, 2), 9).Seq
+head	((3, 1, 2)).head(2)	(3, 1).Seq
+head	(@var).head(2)	(3, 1).Seq
+head	($list).head(2)	(3, 1).Seq
+head	($array).head(2)	(3, 1).Seq
+head	(1..3).head(2)	(1, 2).Seq
+head	($range).head(2)	(1, 2).Seq
+head	(sigilless).head(2)	(3, 1).Seq
+head	(@nested[0]).head(2)	(3, 1).Seq
+head	($bound).head(2)	(3, 1).Seq
+head	((3, 1, 2).map({ $_ }).List).head(2)	(3, 1).Seq
+head	((3, 1, 2).map({ $_ })).head(2)	(3, 1).Seq
+head	(%hash).head(2)	(:a(1),).Seq
+head	($hash).head(2)	(:a(1),).Seq
+head	(slip(3, 1, 2)).head(2)	(3, 1).Seq
+head	(@typed).head(2)	(3, 1).Seq
+head	(@native).head(2)	array[int].new(3, 1)
+head	($set).head(2)	(7 => Bool::True,).Seq
+head	(7).head(2)	(7,).Seq
+head	($sublist).head(2)	(3, 1).Seq
+tail	tail(2, (3, 1, 2))	(1, 2).Seq
+tail	tail(2, @var)	(1, 2).Seq
+tail	tail(2, $list)	($(3, 1, 2),).Seq
+tail	tail(2, $array)	($[3, 1, 2],).Seq
+tail	tail(2, 1..3)	(2, 3).Seq
+tail	tail(2, $range)	(1..3,).Seq
+tail	tail(2, sigilless)	(1, 2).Seq
+tail	tail(2, @nested[0])	($[3, 1, 2],).Seq
+tail	tail(2, $bound)	($[3, 1, 2],).Seq
+tail	tail(2, (3, 1, 2).map({ $_ }).List)	(1, 2).Seq
+tail	tail(2, (3, 1, 2).map({ $_ }))	(1, 2).Seq
+tail	tail(2, %hash)	(:a(1),).Seq
+tail	tail(2, $hash)	(${:a(1)},).Seq
+tail	tail(2, slip(3, 1, 2))	(1, 2).Seq
+tail	tail(2, @typed)	(1, 2).Seq
+tail	tail(2, @native)	(1, 2).Seq
+tail	tail(2, $set)	(Set.new(7),).Seq
+tail	tail(2, 7)	(7,).Seq
+tail	tail(2, $sublist)	($(3, 1, 2),).Seq
+tail	tail(2, (3, 1, 2), 9)	((3, 1, 2), 9).Seq
+tail	tail(2, @var, 9)	([3, 1, 2], 9).Seq
+tail	tail(2, $list, 9)	($(3, 1, 2), 9).Seq
+tail	tail(2, $array, 9)	($[3, 1, 2], 9).Seq
+tail	tail(2, 1..3, 9)	(1..3, 9).Seq
+tail	tail(2, $range, 9)	(1..3, 9).Seq
+tail	tail(2, sigilless, 9)	([3, 1, 2], 9).Seq
+tail	tail(2, @nested[0], 9)	($[3, 1, 2], 9).Seq
+tail	tail(2, $bound, 9)	($[3, 1, 2], 9).Seq
+tail	tail(2, (3, 1, 2).map({ $_ }).List, 9)	((3, 1, 2), 9).Seq
+tail	tail(2, (3, 1, 2).map({ $_ }), 9)	((3, 1, 2).Seq, 9).Seq
+tail	tail(2, %hash, 9)	({:a(1)}, 9).Seq
+tail	tail(2, $hash, 9)	(${:a(1)}, 9).Seq
+tail	tail(2, slip(3, 1, 2), 9)	(2, 9).Seq
+tail	tail(2, @typed, 9)	(Array[Int].new(3, 1, 2), 9).Seq
+tail	tail(2, @native, 9)	(array[int].new(3, 1, 2), 9).Seq
+tail	tail(2, $set, 9)	(Set.new(7), 9).Seq
+tail	tail(2, 7, 9)	(7, 9).Seq
+tail	tail(2, $sublist, 9)	($(3, 1, 2), 9).Seq
+tail	((3, 1, 2)).tail(2)	(1, 2).Seq
+tail	(@var).tail(2)	(1, 2).Seq
+tail	($list).tail(2)	(1, 2).Seq
+tail	($array).tail(2)	(1, 2).Seq
+tail	(1..3).tail(2)	(2, 3).Seq
+tail	($range).tail(2)	(2, 3).Seq
+tail	(sigilless).tail(2)	(1, 2).Seq
+tail	(@nested[0]).tail(2)	(1, 2).Seq
+tail	($bound).tail(2)	(1, 2).Seq
+tail	((3, 1, 2).map({ $_ }).List).tail(2)	(1, 2).Seq
+tail	((3, 1, 2).map({ $_ })).tail(2)	(1, 2).Seq
+tail	(%hash).tail(2)	(:a(1),).Seq
+tail	($hash).tail(2)	(:a(1),).Seq
+tail	(slip(3, 1, 2)).tail(2)	(1, 2).Seq
+tail	(@typed).tail(2)	(1, 2).Seq
+tail	(@native).tail(2)	array[int].new(1, 2)
+tail	($set).tail(2)	(7 => Bool::True,).Seq
+tail	(7).tail(2)	(7,).Seq
+tail	($sublist).tail(2)	(1, 2).Seq
+skip	skip(2, (3, 1, 2))	(2,).Seq
+skip	skip(2, @var)	(2,).Seq
+skip	skip(2, $list)	().Seq
+skip	skip(2, $array)	().Seq
+skip	skip(2, 1..3)	(3,).Seq
+skip	skip(2, $range)	().Seq
+skip	skip(2, sigilless)	(2,).Seq
+skip	skip(2, @nested[0])	().Seq
+skip	skip(2, $bound)	().Seq
+skip	skip(2, (3, 1, 2).map({ $_ }).List)	(2,).Seq
+skip	skip(2, (3, 1, 2).map({ $_ }))	(2,).Seq
+skip	skip(2, %hash)	().Seq
+skip	skip(2, $hash)	().Seq
+skip	skip(2, slip(3, 1, 2))	(2,).Seq
+skip	skip(2, @typed)	(2,).Seq
+skip	skip(2, @native)	(2,).Seq
+skip	skip(2, $set)	().Seq
+skip	skip(2, 7)	().Seq
+skip	skip(2, $sublist)	().Seq
+skip	skip(2, (3, 1, 2), 9)	().Seq
+skip	skip(2, @var, 9)	().Seq
+skip	skip(2, $list, 9)	().Seq
+skip	skip(2, $array, 9)	().Seq
+skip	skip(2, 1..3, 9)	().Seq
+skip	skip(2, $range, 9)	().Seq
+skip	skip(2, sigilless, 9)	().Seq
+skip	skip(2, @nested[0], 9)	().Seq
+skip	skip(2, $bound, 9)	().Seq
+skip	skip(2, (3, 1, 2).map({ $_ }).List, 9)	().Seq
+skip	skip(2, (3, 1, 2).map({ $_ }), 9)	().Seq
+skip	skip(2, %hash, 9)	().Seq
+skip	skip(2, $hash, 9)	().Seq
+skip	skip(2, slip(3, 1, 2), 9)	(2, 9).Seq
+skip	skip(2, @typed, 9)	().Seq
+skip	skip(2, @native, 9)	().Seq
+skip	skip(2, $set, 9)	().Seq
+skip	skip(2, 7, 9)	().Seq
+skip	skip(2, $sublist, 9)	().Seq
+skip	((3, 1, 2)).skip(2)	(2,).Seq
+skip	(@var).skip(2)	(2,).Seq
+skip	($list).skip(2)	(2,).Seq
+skip	($array).skip(2)	(2,).Seq
+skip	(1..3).skip(2)	(3,).Seq
+skip	($range).skip(2)	(3,).Seq
+skip	(sigilless).skip(2)	(2,).Seq
+skip	(@nested[0]).skip(2)	(2,).Seq
+skip	($bound).skip(2)	(2,).Seq
+skip	((3, 1, 2).map({ $_ }).List).skip(2)	(2,).Seq
+skip	((3, 1, 2).map({ $_ })).skip(2)	(2,).Seq
+skip	(%hash).skip(2)	().Seq
+skip	($hash).skip(2)	().Seq
+skip	(slip(3, 1, 2)).skip(2)	dies with X::Multi::Ambiguous
+skip	(@typed).skip(2)	(2,).Seq
+skip	(@native).skip(2)	(2,).Seq
+skip	($set).skip(2)	().Seq
+skip	(7).skip(2)	().Seq
+skip	($sublist).skip(2)	(2,).Seq
+reduce	reduce({ $^a ~ $^b }, (3, 1, 2))	"312"
+reduce	reduce({ $^a ~ $^b }, @var)	"312"
+reduce	reduce({ $^a ~ $^b }, $list)	dies with X::AdHoc
+reduce	reduce({ $^a ~ $^b }, $array)	dies with X::AdHoc
+reduce	reduce({ $^a ~ $^b }, 1..3)	"123"
+reduce	reduce({ $^a ~ $^b }, $range)	dies with X::AdHoc
+reduce	reduce({ $^a ~ $^b }, sigilless)	"312"
+reduce	reduce({ $^a ~ $^b }, @nested[0])	dies with X::AdHoc
+reduce	reduce({ $^a ~ $^b }, $bound)	dies with X::AdHoc
+reduce	reduce({ $^a ~ $^b }, (3, 1, 2).map({ $_ }).List)	"312"
+reduce	reduce({ $^a ~ $^b }, (3, 1, 2).map({ $_ }))	"312"
+reduce	reduce({ $^a ~ $^b }, %hash)	dies with X::AdHoc
+reduce	reduce({ $^a ~ $^b }, $hash)	dies with X::AdHoc
+reduce	reduce({ $^a ~ $^b }, slip(3, 1, 2))	"312"
+reduce	reduce({ $^a ~ $^b }, @typed)	"312"
+reduce	reduce({ $^a ~ $^b }, @native)	"312"
+reduce	reduce({ $^a ~ $^b }, $set)	dies with X::AdHoc
+reduce	reduce({ $^a ~ $^b }, 7)	dies with X::AdHoc
+reduce	reduce({ $^a ~ $^b }, $sublist)	dies with X::AdHoc
+reduce	reduce({ $^a ~ $^b }, (3, 1, 2), 9)	"3 1 29"
+reduce	reduce({ $^a ~ $^b }, @var, 9)	"3 1 29"
+reduce	reduce({ $^a ~ $^b }, $list, 9)	"3 1 29"
+reduce	reduce({ $^a ~ $^b }, $array, 9)	"3 1 29"
+reduce	reduce({ $^a ~ $^b }, 1..3, 9)	"1 2 39"
+reduce	reduce({ $^a ~ $^b }, $range, 9)	"1 2 39"
+reduce	reduce({ $^a ~ $^b }, sigilless, 9)	"3 1 29"
+reduce	reduce({ $^a ~ $^b }, @nested[0], 9)	"3 1 29"
+reduce	reduce({ $^a ~ $^b }, $bound, 9)	"3 1 29"
+reduce	reduce({ $^a ~ $^b }, (3, 1, 2).map({ $_ }).List, 9)	"3 1 29"
+reduce	reduce({ $^a ~ $^b }, (3, 1, 2).map({ $_ }), 9)	"3 1 29"
+reduce	reduce({ $^a ~ $^b }, %hash, 9)	"a\t19"
+reduce	reduce({ $^a ~ $^b }, $hash, 9)	"a\t19"
+reduce	reduce({ $^a ~ $^b }, slip(3, 1, 2), 9)	"3129"
+reduce	reduce({ $^a ~ $^b }, @typed, 9)	"3 1 29"
+reduce	reduce({ $^a ~ $^b }, @native, 9)	"3 1 29"
+reduce	reduce({ $^a ~ $^b }, $set, 9)	"79"
+reduce	reduce({ $^a ~ $^b }, 7, 9)	"79"
+reduce	reduce({ $^a ~ $^b }, $sublist, 9)	"3 1 29"
+reduce	((3, 1, 2)).reduce({ $^a ~ $^b })	"312"
+reduce	(@var).reduce({ $^a ~ $^b })	"312"
+reduce	($list).reduce({ $^a ~ $^b })	"312"
+reduce	($array).reduce({ $^a ~ $^b })	"312"
+reduce	(1..3).reduce({ $^a ~ $^b })	"123"
+reduce	($range).reduce({ $^a ~ $^b })	"123"
+reduce	(sigilless).reduce({ $^a ~ $^b })	"312"
+reduce	(@nested[0]).reduce({ $^a ~ $^b })	"312"
+reduce	($bound).reduce({ $^a ~ $^b })	"312"
+reduce	((3, 1, 2).map({ $_ }).List).reduce({ $^a ~ $^b })	"312"
+reduce	((3, 1, 2).map({ $_ })).reduce({ $^a ~ $^b })	"312"
+reduce	(%hash).reduce({ $^a ~ $^b })	dies with X::AdHoc
+reduce	($hash).reduce({ $^a ~ $^b })	dies with X::AdHoc
+reduce	(slip(3, 1, 2)).reduce({ $^a ~ $^b })	"312"
+reduce	(@typed).reduce({ $^a ~ $^b })	"312"
+reduce	(@native).reduce({ $^a ~ $^b })	"312"
+reduce	($set).reduce({ $^a ~ $^b })	dies with X::AdHoc
+reduce	(7).reduce({ $^a ~ $^b })	dies with X::AdHoc
+reduce	($sublist).reduce({ $^a ~ $^b })	"312"
+produce	produce({ $^a ~ $^b }, (3, 1, 2))	(3, "31", "312").Seq
+produce	produce({ $^a ~ $^b }, @var)	(3, "31", "312").Seq
+produce	produce({ $^a ~ $^b }, $list)	($(3, 1, 2),).Seq
+produce	produce({ $^a ~ $^b }, $array)	($[3, 1, 2],).Seq
+produce	produce({ $^a ~ $^b }, 1..3)	(1, "12", "123").Seq
+produce	produce({ $^a ~ $^b }, $range)	(1..3,).Seq
+produce	produce({ $^a ~ $^b }, sigilless)	(3, "31", "312").Seq
+produce	produce({ $^a ~ $^b }, @nested[0])	($[3, 1, 2],).Seq
+produce	produce({ $^a ~ $^b }, $bound)	($[3, 1, 2],).Seq
+produce	produce({ $^a ~ $^b }, (3, 1, 2).map({ $_ }).List)	(3, "31", "312").Seq
+produce	produce({ $^a ~ $^b }, (3, 1, 2).map({ $_ }))	(3, "31", "312").Seq
+produce	produce({ $^a ~ $^b }, %hash)	(:a(1),).Seq
+produce	produce({ $^a ~ $^b }, $hash)	(${:a(1)},).Seq
+produce	produce({ $^a ~ $^b }, slip(3, 1, 2))	(3, "31", "312").Seq
+produce	produce({ $^a ~ $^b }, @typed)	(3, "31", "312").Seq
+produce	produce({ $^a ~ $^b }, @native)	(3, "31", "312").Seq
+produce	produce({ $^a ~ $^b }, $set)	(Set.new(7),).Seq
+produce	produce({ $^a ~ $^b }, 7)	(7,).Seq
+produce	produce({ $^a ~ $^b }, $sublist)	($(3, 1, 2),).Seq
+produce	produce({ $^a ~ $^b }, (3, 1, 2), 9)	((3, 1, 2), "3 1 29").Seq
+produce	produce({ $^a ~ $^b }, @var, 9)	([3, 1, 2], "3 1 29").Seq
+produce	produce({ $^a ~ $^b }, $list, 9)	($(3, 1, 2), "3 1 29").Seq
+produce	produce({ $^a ~ $^b }, $array, 9)	($[3, 1, 2], "3 1 29").Seq
+produce	produce({ $^a ~ $^b }, 1..3, 9)	(1..3, "1 2 39").Seq
+produce	produce({ $^a ~ $^b }, $range, 9)	(1..3, "1 2 39").Seq
+produce	produce({ $^a ~ $^b }, sigilless, 9)	([3, 1, 2], "3 1 29").Seq
+produce	produce({ $^a ~ $^b }, @nested[0], 9)	($[3, 1, 2], "3 1 29").Seq
+produce	produce({ $^a ~ $^b }, $bound, 9)	($[3, 1, 2], "3 1 29").Seq
+produce	produce({ $^a ~ $^b }, (3, 1, 2).map({ $_ }).List, 9)	((3, 1, 2), "3 1 29").Seq
+produce	produce({ $^a ~ $^b }, (3, 1, 2).map({ $_ }), 9)	((3, 1, 2).Seq, "3 1 29").Seq
+produce	produce({ $^a ~ $^b }, %hash, 9)	({:a(1)}, "a\t19").Seq
+produce	produce({ $^a ~ $^b }, $hash, 9)	(${:a(1)}, "a\t19").Seq
+produce	produce({ $^a ~ $^b }, slip(3, 1, 2), 9)	(3, "31", "312", "3129").Seq
+produce	produce({ $^a ~ $^b }, @typed, 9)	(Array[Int].new(3, 1, 2), "3 1 29").Seq
+produce	produce({ $^a ~ $^b }, @native, 9)	(array[int].new(3, 1, 2), "3 1 29").Seq
+produce	produce({ $^a ~ $^b }, $set, 9)	(Set.new(7), "79").Seq
+produce	produce({ $^a ~ $^b }, 7, 9)	(7, "79").Seq
+produce	produce({ $^a ~ $^b }, $sublist, 9)	($(3, 1, 2), "3 1 29").Seq
+produce	((3, 1, 2)).produce({ $^a ~ $^b })	(3, "31", "312").Seq
+produce	(@var).produce({ $^a ~ $^b })	(3, "31", "312").Seq
+produce	($list).produce({ $^a ~ $^b })	(3, "31", "312").Seq
+produce	($array).produce({ $^a ~ $^b })	(3, "31", "312").Seq
+produce	(1..3).produce({ $^a ~ $^b })	(1, "12", "123").Seq
+produce	($range).produce({ $^a ~ $^b })	(1, "12", "123").Seq
+produce	(sigilless).produce({ $^a ~ $^b })	(3, "31", "312").Seq
+produce	(@nested[0]).produce({ $^a ~ $^b })	(3, "31", "312").Seq
+produce	($bound).produce({ $^a ~ $^b })	(3, "31", "312").Seq
+produce	((3, 1, 2).map({ $_ }).List).produce({ $^a ~ $^b })	(3, "31", "312").Seq
+produce	((3, 1, 2).map({ $_ })).produce({ $^a ~ $^b })	(3, "31", "312").Seq
+produce	(%hash).produce({ $^a ~ $^b })	(:a(1),).Seq
+produce	($hash).produce({ $^a ~ $^b })	(:a(1),).Seq
+produce	(slip(3, 1, 2)).produce({ $^a ~ $^b })	(3, "31", "312").Seq
+produce	(@typed).produce({ $^a ~ $^b })	(3, "31", "312").Seq
+produce	(@native).produce({ $^a ~ $^b })	(3, "31", "312").Seq
+produce	($set).produce({ $^a ~ $^b })	(Set.new(7),).Seq
+produce	(7).produce({ $^a ~ $^b })	(7,).Seq
+produce	($sublist).produce({ $^a ~ $^b })	(3, "31", "312").Seq
+rotor	((3, 1, 2)).rotor(2)	((3, 1),).Seq
+rotor	(@var).rotor(2)	((3, 1),).Seq
+rotor	($list).rotor(2)	((3, 1),).Seq
+rotor	($array).rotor(2)	((3, 1),).Seq
+rotor	(1..3).rotor(2)	((1, 2),).Seq
+rotor	($range).rotor(2)	((1, 2),).Seq
+rotor	(sigilless).rotor(2)	((3, 1),).Seq
+rotor	(@nested[0]).rotor(2)	((3, 1),).Seq
+rotor	($bound).rotor(2)	((3, 1),).Seq
+rotor	((3, 1, 2).map({ $_ }).List).rotor(2)	((3, 1),).Seq
+rotor	((3, 1, 2).map({ $_ })).rotor(2)	((3, 1),).Seq
+rotor	(%hash).rotor(2)	().Seq
+rotor	($hash).rotor(2)	().Seq
+rotor	(slip(3, 1, 2)).rotor(2)	((3, 1),).Seq
+rotor	(@typed).rotor(2)	((3, 1),).Seq
+rotor	(@native).rotor(2)	((3, 1),).Seq
+rotor	($set).rotor(2)	().Seq
+rotor	(7).rotor(2)	().Seq
+rotor	($sublist).rotor(2)	((3, 1),).Seq
+batch	((3, 1, 2)).batch(2)	((3, 1), (2,)).Seq
+batch	(@var).batch(2)	((3, 1), (2,)).Seq
+batch	($list).batch(2)	((3, 1), (2,)).Seq
+batch	($array).batch(2)	((3, 1), (2,)).Seq
+batch	(1..3).batch(2)	((1, 2), (3,)).Seq
+batch	($range).batch(2)	((1, 2), (3,)).Seq
+batch	(sigilless).batch(2)	((3, 1), (2,)).Seq
+batch	(@nested[0]).batch(2)	((3, 1), (2,)).Seq
+batch	($bound).batch(2)	((3, 1), (2,)).Seq
+batch	((3, 1, 2).map({ $_ }).List).batch(2)	((3, 1), (2,)).Seq
+batch	((3, 1, 2).map({ $_ })).batch(2)	((3, 1), (2,)).Seq
+batch	(%hash).batch(2)	((:a(1),),).Seq
+batch	($hash).batch(2)	((:a(1),),).Seq
+batch	(slip(3, 1, 2)).batch(2)	dies with X::Multi::Ambiguous
+batch	(@typed).batch(2)	((3, 1), (2,)).Seq
+batch	(@native).batch(2)	((3, 1), (2,)).Seq
+batch	($set).batch(2)	((7 => Bool::True,),).Seq
+batch	(7).batch(2)	((7,),).Seq
+batch	($sublist).batch(2)	((3, 1), (2,)).Seq
+elems	elems((3, 1, 2))	3
+elems	elems(@var)	3
+elems	elems($list)	3
+elems	elems($array)	3
+elems	elems(1..3)	3
+elems	elems($range)	3
+elems	elems(sigilless)	3
+elems	elems(@nested[0])	3
+elems	elems($bound)	3
+elems	elems((3, 1, 2).map({ $_ }).List)	3
+elems	elems((3, 1, 2).map({ $_ }))	3
+elems	elems(%hash)	1
+elems	elems($hash)	1
+elems	elems(slip(3, 1, 2))	3
+elems	elems(@typed)	3
+elems	elems(@native)	3
+elems	elems($set)	1
+elems	elems(7)	1
+elems	elems($sublist)	3
+elems	((3, 1, 2)).elems	3
+elems	(@var).elems	3
+elems	($list).elems	3
+elems	($array).elems	3
+elems	(1..3).elems	3
+elems	($range).elems	3
+elems	(sigilless).elems	3
+elems	(@nested[0]).elems	3
+elems	($bound).elems	3
+elems	((3, 1, 2).map({ $_ }).List).elems	3
+elems	((3, 1, 2).map({ $_ })).elems	3
+elems	(%hash).elems	1
+elems	($hash).elems	1
+elems	(slip(3, 1, 2)).elems	3
+elems	(@typed).elems	3
+elems	(@native).elems	3
+elems	($set).elems	1
+elems	(7).elems	1
+elems	($sublist).elems	3
+eager	((3, 1, 2)).eager	(3, 1, 2)
+eager	(@var).eager	[3, 1, 2]
+eager	($list).eager	(3, 1, 2)
+eager	($array).eager	[3, 1, 2]
+eager	(1..3).eager	(1, 2, 3)
+eager	($range).eager	(1, 2, 3)
+eager	(sigilless).eager	[3, 1, 2]
+eager	(@nested[0]).eager	[3, 1, 2]
+eager	($bound).eager	[3, 1, 2]
+eager	((3, 1, 2).map({ $_ }).List).eager	(3, 1, 2)
+eager	((3, 1, 2).map({ $_ })).eager	(3, 1, 2)
+eager	(%hash).eager	(:a(1),)
+eager	($hash).eager	(:a(1),)
+eager	(slip(3, 1, 2)).eager	slip(3, 1, 2)
+eager	(@typed).eager	Array[Int].new(3, 1, 2)
+eager	(@native).eager	array[int].new(3, 1, 2)
+eager	($set).eager	(7 => Bool::True,)
+eager	(7).eager	(7,)
+eager	($sublist).eager	(3, 1, 2)
+zip	zip((3, 1, 2), (7, 8, 9))	((3, 7), (1, 8), (2, 9)).Seq
+zip	zip(@var, (7, 8, 9))	((3, 7), (1, 8), (2, 9)).Seq
+zip	zip($list, (7, 8, 9))	(($(3, 1, 2), 7),).Seq
+zip	zip($array, (7, 8, 9))	(($[3, 1, 2], 7),).Seq
+zip	zip(1..3, (7, 8, 9))	((1, 7), (2, 8), (3, 9)).Seq
+zip	zip($range, (7, 8, 9))	((1..3, 7),).Seq
+zip	zip(sigilless, (7, 8, 9))	((3, 7), (1, 8), (2, 9)).Seq
+zip	zip(@nested[0], (7, 8, 9))	(($[3, 1, 2], 7),).Seq
+zip	zip($bound, (7, 8, 9))	(($[3, 1, 2], 7),).Seq
+zip	zip((3, 1, 2).map({ $_ }).List, (7, 8, 9))	((3, 7), (1, 8), (2, 9)).Seq
+zip	zip((3, 1, 2).map({ $_ }), (7, 8, 9))	((3, 7), (1, 8), (2, 9)).Seq
+zip	zip(%hash, (7, 8, 9))	((:a(1), 7),).Seq
+zip	zip($hash, (7, 8, 9))	((${:a(1)}, 7),).Seq
+zip	zip(slip(3, 1, 2), (7, 8, 9))	((3, 1, 2, 7),).Seq
+zip	zip(@typed, (7, 8, 9))	((3, 7), (1, 8), (2, 9)).Seq
+zip	zip(@native, (7, 8, 9))	((3, 7), (1, 8), (2, 9)).Seq
+zip	zip($set, (7, 8, 9))	((Set.new(7), 7),).Seq
+zip	zip(7, (7, 8, 9))	((7, 7),).Seq
+zip	zip($sublist, (7, 8, 9))	(($(3, 1, 2), 7),).Seq
+cross	cross((3, 1, 2), (7, 8))	((3, 7), (3, 8), (1, 7), (1, 8), (2, 7), (2, 8)).Seq
+cross	cross(@var, (7, 8))	((3, 7), (3, 8), (1, 7), (1, 8), (2, 7), (2, 8)).Seq
+cross	cross($list, (7, 8))	(($(3, 1, 2), 7), ($(3, 1, 2), 8)).Seq
+cross	cross($array, (7, 8))	(($[3, 1, 2], 7), ($[3, 1, 2], 8)).Seq
+cross	cross(1..3, (7, 8))	((1, 7), (1, 8), (2, 7), (2, 8), (3, 7), (3, 8)).Seq
+cross	cross($range, (7, 8))	((1..3, 7), (1..3, 8)).Seq
+cross	cross(sigilless, (7, 8))	((3, 7), (3, 8), (1, 7), (1, 8), (2, 7), (2, 8)).Seq
+cross	cross(@nested[0], (7, 8))	(($[3, 1, 2], 7), ($[3, 1, 2], 8)).Seq
+cross	cross($bound, (7, 8))	(($[3, 1, 2], 7), ($[3, 1, 2], 8)).Seq
+cross	cross((3, 1, 2).map({ $_ }).List, (7, 8))	((3, 7), (3, 8), (1, 7), (1, 8), (2, 7), (2, 8)).Seq
+cross	cross((3, 1, 2).map({ $_ }), (7, 8))	((3, 7), (3, 8), (1, 7), (1, 8), (2, 7), (2, 8)).Seq
+cross	cross(%hash, (7, 8))	((:a(1), 7), (:a(1), 8)).Seq
+cross	cross($hash, (7, 8))	((${:a(1)}, 7), (${:a(1)}, 8)).Seq
+cross	cross(slip(3, 1, 2), (7, 8))	((3, 1, 2, 7), (3, 1, 2, 8)).Seq
+cross	cross(@typed, (7, 8))	((3, 7), (3, 8), (1, 7), (1, 8), (2, 7), (2, 8)).Seq
+cross	cross(@native, (7, 8))	((3, 7), (3, 8), (1, 7), (1, 8), (2, 7), (2, 8)).Seq
+cross	cross($set, (7, 8))	((Set.new(7), 7), (Set.new(7), 8)).Seq
+cross	cross(7, (7, 8))	((7, 7), (7, 8)).Seq
+cross	cross($sublist, (7, 8))	(($(3, 1, 2), 7), ($(3, 1, 2), 8)).Seq
+roundrobin	roundrobin((3, 1, 2), (7, 8))	((3, 7), (1, 8), (2,)).Seq
+roundrobin	roundrobin(@var, (7, 8))	((3, 7), (1, 8), (2,)).Seq
+roundrobin	roundrobin($list, (7, 8))	(($(3, 1, 2), 7), (8,)).Seq
+roundrobin	roundrobin($array, (7, 8))	(($[3, 1, 2], 7), (8,)).Seq
+roundrobin	roundrobin(1..3, (7, 8))	((1, 7), (2, 8), (3,)).Seq
+roundrobin	roundrobin($range, (7, 8))	((1..3, 7), (8,)).Seq
+roundrobin	roundrobin(sigilless, (7, 8))	((3, 7), (1, 8), (2,)).Seq
+roundrobin	roundrobin(@nested[0], (7, 8))	(($[3, 1, 2], 7), (8,)).Seq
+roundrobin	roundrobin($bound, (7, 8))	(($[3, 1, 2], 7), (8,)).Seq
+roundrobin	roundrobin((3, 1, 2).map({ $_ }).List, (7, 8))	((3, 7), (1, 8), (2,)).Seq
+roundrobin	roundrobin((3, 1, 2).map({ $_ }), (7, 8))	((3, 7), (1, 8), (2,)).Seq
+roundrobin	roundrobin(%hash, (7, 8))	((:a(1), 7), (8,)).Seq
+roundrobin	roundrobin($hash, (7, 8))	((${:a(1)}, 7), (8,)).Seq
+roundrobin	roundrobin(slip(3, 1, 2), (7, 8))	((3, 1, 2, 7), (8,)).Seq
+roundrobin	roundrobin(@typed, (7, 8))	((3, 7), (1, 8), (2,)).Seq
+roundrobin	roundrobin(@native, (7, 8))	((3, 7), (1, 8), (2,)).Seq
+roundrobin	roundrobin($set, (7, 8))	((Set.new(7), 7), (8,)).Seq
+roundrobin	roundrobin(7, (7, 8))	((7, 7), (8,)).Seq
+roundrobin	roundrobin($sublist, (7, 8))	(($(3, 1, 2), 7), (8,)).Seq
+push	(my @z = 0; push(@z, (3, 1, 2)); @z)	([0, (3, 1, 2)], [0, (3, 1, 2)], [0, (3, 1, 2)])
+push	(my @z = 0; push(@z, @var); @z)	([0, [3, 1, 2]], [0, [3, 1, 2]], [0, [3, 1, 2]])
+push	(my @z = 0; push(@z, $list); @z)	([0, (3, 1, 2)], [0, (3, 1, 2)], [0, (3, 1, 2)])
+push	(my @z = 0; push(@z, $array); @z)	([0, [3, 1, 2]], [0, [3, 1, 2]], [0, [3, 1, 2]])
+push	(my @z = 0; push(@z, 1..3); @z)	([0, 1..3], [0, 1..3], [0, 1..3])
+push	(my @z = 0; push(@z, $range); @z)	([0, 1..3], [0, 1..3], [0, 1..3])
+push	(my @z = 0; push(@z, sigilless); @z)	([0, [3, 1, 2]], [0, [3, 1, 2]], [0, [3, 1, 2]])
+push	(my @z = 0; push(@z, @nested[0]); @z)	([0, [3, 1, 2]], [0, [3, 1, 2]], [0, [3, 1, 2]])
+push	(my @z = 0; push(@z, $bound); @z)	([0, [3, 1, 2]], [0, [3, 1, 2]], [0, [3, 1, 2]])
+push	(my @z = 0; push(@z, (3, 1, 2).map({ $_ }).List); @z)	([0, (3, 1, 2)], [0, (3, 1, 2)], [0, (3, 1, 2)])
+push	(my @z = 0; push(@z, (3, 1, 2).map({ $_ })); @z)	([0, (3, 1, 2).Seq], [0, (3, 1, 2).Seq], [0, (3, 1, 2).Seq])
+push	(my @z = 0; push(@z, %hash); @z)	([0, {:a(1)}], [0, {:a(1)}], [0, {:a(1)}])
+push	(my @z = 0; push(@z, $hash); @z)	([0, {:a(1)}], [0, {:a(1)}], [0, {:a(1)}])
+push	(my @z = 0; push(@z, slip(3, 1, 2)); @z)	([0, 3, 1, 2], [0, 3, 1, 2], [0, 3, 1, 2])
+push	(my @z = 0; push(@z, @typed); @z)	([0, Array[Int].new(3, 1, 2)], [0, Array[Int].new(3, 1, 2)], [0, Array[Int].new(3, 1, 2)])
+push	(my @z = 0; push(@z, @native); @z)	([0, array[int].new(3, 1, 2)], [0, array[int].new(3, 1, 2)], [0, array[int].new(3, 1, 2)])
+push	(my @z = 0; push(@z, $set); @z)	([0, Set.new(7)], [0, Set.new(7)], [0, Set.new(7)])
+push	(my @z = 0; push(@z, 7); @z)	([0, 7], [0, 7], [0, 7])
+push	(my @z = 0; push(@z, $sublist); @z)	([0, (3, 1, 2)], [0, (3, 1, 2)], [0, (3, 1, 2)])
+push	(my @z = 0; @z.push((3, 1, 2)); @z)	([0, (3, 1, 2)], [0, (3, 1, 2)], [0, (3, 1, 2)])
+push	(my @z = 0; @z.push(@var); @z)	([0, [3, 1, 2]], [0, [3, 1, 2]], [0, [3, 1, 2]])
+push	(my @z = 0; @z.push($list); @z)	([0, (3, 1, 2)], [0, (3, 1, 2)], [0, (3, 1, 2)])
+push	(my @z = 0; @z.push($array); @z)	([0, [3, 1, 2]], [0, [3, 1, 2]], [0, [3, 1, 2]])
+push	(my @z = 0; @z.push(1..3); @z)	([0, 1..3], [0, 1..3], [0, 1..3])
+push	(my @z = 0; @z.push($range); @z)	([0, 1..3], [0, 1..3], [0, 1..3])
+push	(my @z = 0; @z.push(sigilless); @z)	([0, [3, 1, 2]], [0, [3, 1, 2]], [0, [3, 1, 2]])
+push	(my @z = 0; @z.push(@nested[0]); @z)	([0, [3, 1, 2]], [0, [3, 1, 2]], [0, [3, 1, 2]])
+push	(my @z = 0; @z.push($bound); @z)	([0, [3, 1, 2]], [0, [3, 1, 2]], [0, [3, 1, 2]])
+push	(my @z = 0; @z.push((3, 1, 2).map({ $_ }).List); @z)	([0, (3, 1, 2)], [0, (3, 1, 2)], [0, (3, 1, 2)])
+push	(my @z = 0; @z.push((3, 1, 2).map({ $_ })); @z)	([0, (3, 1, 2).Seq], [0, (3, 1, 2).Seq], [0, (3, 1, 2).Seq])
+push	(my @z = 0; @z.push(%hash); @z)	([0, {:a(1)}], [0, {:a(1)}], [0, {:a(1)}])
+push	(my @z = 0; @z.push($hash); @z)	([0, {:a(1)}], [0, {:a(1)}], [0, {:a(1)}])
+push	(my @z = 0; @z.push(slip(3, 1, 2)); @z)	([0, 3, 1, 2], [0, 3, 1, 2], [0, 3, 1, 2])
+push	(my @z = 0; @z.push(@typed); @z)	([0, Array[Int].new(3, 1, 2)], [0, Array[Int].new(3, 1, 2)], [0, Array[Int].new(3, 1, 2)])
+push	(my @z = 0; @z.push(@native); @z)	([0, array[int].new(3, 1, 2)], [0, array[int].new(3, 1, 2)], [0, array[int].new(3, 1, 2)])
+push	(my @z = 0; @z.push($set); @z)	([0, Set.new(7)], [0, Set.new(7)], [0, Set.new(7)])
+push	(my @z = 0; @z.push(7); @z)	([0, 7], [0, 7], [0, 7])
+push	(my @z = 0; @z.push($sublist); @z)	([0, (3, 1, 2)], [0, (3, 1, 2)], [0, (3, 1, 2)])
+append	(my @z = 0; append(@z, (3, 1, 2)); @z)	([0, 3, 1, 2], [0, 3, 1, 2], [0, 3, 1, 2])
+append	(my @z = 0; append(@z, @var); @z)	([0, 3, 1, 2], [0, 3, 1, 2], [0, 3, 1, 2])
+append	(my @z = 0; append(@z, $list); @z)	([0, (3, 1, 2)], [0, (3, 1, 2)], [0, (3, 1, 2)])
+append	(my @z = 0; append(@z, $array); @z)	([0, [3, 1, 2]], [0, [3, 1, 2]], [0, [3, 1, 2]])
+append	(my @z = 0; append(@z, 1..3); @z)	([0, 1, 2, 3], [0, 1, 2, 3], [0, 1, 2, 3])
+append	(my @z = 0; append(@z, $range); @z)	([0, 1..3], [0, 1..3], [0, 1..3])
+append	(my @z = 0; append(@z, sigilless); @z)	([0, 3, 1, 2], [0, 3, 1, 2], [0, 3, 1, 2])
+append	(my @z = 0; append(@z, @nested[0]); @z)	([0, [3, 1, 2]], [0, [3, 1, 2]], [0, [3, 1, 2]])
+append	(my @z = 0; append(@z, $bound); @z)	([0, [3, 1, 2]], [0, [3, 1, 2]], [0, [3, 1, 2]])
+append	(my @z = 0; append(@z, (3, 1, 2).map({ $_ }).List); @z)	([0, 3, 1, 2], [0, 3, 1, 2], [0, 3, 1, 2])
+append	(my @z = 0; append(@z, (3, 1, 2).map({ $_ })); @z)	([0, 3, 1, 2], [0, 3, 1, 2], [0, 3, 1, 2])
+append	(my @z = 0; append(@z, %hash); @z)	([0, :a(1)], [0, :a(1)], [0, :a(1)])
+append	(my @z = 0; append(@z, $hash); @z)	([0, {:a(1)}], [0, {:a(1)}], [0, {:a(1)}])
+append	(my @z = 0; append(@z, slip(3, 1, 2)); @z)	([0, 3, 1, 2], [0, 3, 1, 2], [0, 3, 1, 2])
+append	(my @z = 0; append(@z, @typed); @z)	([0, 3, 1, 2], [0, 3, 1, 2], [0, 3, 1, 2])
+append	(my @z = 0; append(@z, @native); @z)	([0, 3, 1, 2], [0, 3, 1, 2], [0, 3, 1, 2])
+append	(my @z = 0; append(@z, $set); @z)	([0, Set.new(7)], [0, Set.new(7)], [0, Set.new(7)])
+append	(my @z = 0; append(@z, 7); @z)	([0, 7], [0, 7], [0, 7])
+append	(my @z = 0; append(@z, $sublist); @z)	([0, (3, 1, 2)], [0, (3, 1, 2)], [0, (3, 1, 2)])
+append	(my @z = 0; @z.append((3, 1, 2)); @z)	([0, 3, 1, 2], [0, 3, 1, 2], [0, 3, 1, 2])
+append	(my @z = 0; @z.append(@var); @z)	([0, 3, 1, 2], [0, 3, 1, 2], [0, 3, 1, 2])
+append	(my @z = 0; @z.append($list); @z)	([0, (3, 1, 2)], [0, (3, 1, 2)], [0, (3, 1, 2)])
+append	(my @z = 0; @z.append($array); @z)	([0, [3, 1, 2]], [0, [3, 1, 2]], [0, [3, 1, 2]])
+append	(my @z = 0; @z.append(1..3); @z)	([0, 1, 2, 3], [0, 1, 2, 3], [0, 1, 2, 3])
+append	(my @z = 0; @z.append($range); @z)	([0, 1..3], [0, 1..3], [0, 1..3])
+append	(my @z = 0; @z.append(sigilless); @z)	([0, 3, 1, 2], [0, 3, 1, 2], [0, 3, 1, 2])
+append	(my @z = 0; @z.append(@nested[0]); @z)	([0, [3, 1, 2]], [0, [3, 1, 2]], [0, [3, 1, 2]])
+append	(my @z = 0; @z.append($bound); @z)	([0, [3, 1, 2]], [0, [3, 1, 2]], [0, [3, 1, 2]])
+append	(my @z = 0; @z.append((3, 1, 2).map({ $_ }).List); @z)	([0, 3, 1, 2], [0, 3, 1, 2], [0, 3, 1, 2])
+append	(my @z = 0; @z.append((3, 1, 2).map({ $_ })); @z)	([0, 3, 1, 2], [0, 3, 1, 2], [0, 3, 1, 2])
+append	(my @z = 0; @z.append(%hash); @z)	([0, :a(1)], [0, :a(1)], [0, :a(1)])
+append	(my @z = 0; @z.append($hash); @z)	([0, {:a(1)}], [0, {:a(1)}], [0, {:a(1)}])
+append	(my @z = 0; @z.append(slip(3, 1, 2)); @z)	([0, 3, 1, 2], [0, 3, 1, 2], [0, 3, 1, 2])
+append	(my @z = 0; @z.append(@typed); @z)	([0, 3, 1, 2], [0, 3, 1, 2], [0, 3, 1, 2])
+append	(my @z = 0; @z.append(@native); @z)	([0, 3, 1, 2], [0, 3, 1, 2], [0, 3, 1, 2])
+append	(my @z = 0; @z.append($set); @z)	([0, Set.new(7)], [0, Set.new(7)], [0, Set.new(7)])
+append	(my @z = 0; @z.append(7); @z)	([0, 7], [0, 7], [0, 7])
+append	(my @z = 0; @z.append($sublist); @z)	([0, (3, 1, 2)], [0, (3, 1, 2)], [0, (3, 1, 2)])
+unshift	(my @z = 0; unshift(@z, (3, 1, 2)); @z)	([(3, 1, 2), 0], [(3, 1, 2), 0], [(3, 1, 2), 0])
+unshift	(my @z = 0; unshift(@z, @var); @z)	([[3, 1, 2], 0], [[3, 1, 2], 0], [[3, 1, 2], 0])
+unshift	(my @z = 0; unshift(@z, $list); @z)	([(3, 1, 2), 0], [(3, 1, 2), 0], [(3, 1, 2), 0])
+unshift	(my @z = 0; unshift(@z, $array); @z)	([[3, 1, 2], 0], [[3, 1, 2], 0], [[3, 1, 2], 0])
+unshift	(my @z = 0; unshift(@z, 1..3); @z)	([1..3, 0], [1..3, 0], [1..3, 0])
+unshift	(my @z = 0; unshift(@z, $range); @z)	([1..3, 0], [1..3, 0], [1..3, 0])
+unshift	(my @z = 0; unshift(@z, sigilless); @z)	([[3, 1, 2], 0], [[3, 1, 2], 0], [[3, 1, 2], 0])
+unshift	(my @z = 0; unshift(@z, @nested[0]); @z)	([[3, 1, 2], 0], [[3, 1, 2], 0], [[3, 1, 2], 0])
+unshift	(my @z = 0; unshift(@z, $bound); @z)	([[3, 1, 2], 0], [[3, 1, 2], 0], [[3, 1, 2], 0])
+unshift	(my @z = 0; unshift(@z, (3, 1, 2).map({ $_ }).List); @z)	([(3, 1, 2), 0], [(3, 1, 2), 0], [(3, 1, 2), 0])
+unshift	(my @z = 0; unshift(@z, (3, 1, 2).map({ $_ })); @z)	([(3, 1, 2).Seq, 0], [(3, 1, 2).Seq, 0], [(3, 1, 2).Seq, 0])
+unshift	(my @z = 0; unshift(@z, %hash); @z)	([{:a(1)}, 0], [{:a(1)}, 0], [{:a(1)}, 0])
+unshift	(my @z = 0; unshift(@z, $hash); @z)	([{:a(1)}, 0], [{:a(1)}, 0], [{:a(1)}, 0])
+unshift	(my @z = 0; unshift(@z, slip(3, 1, 2)); @z)	([3, 1, 2, 0], [3, 1, 2, 0], [3, 1, 2, 0])
+unshift	(my @z = 0; unshift(@z, @typed); @z)	([Array[Int].new(3, 1, 2), 0], [Array[Int].new(3, 1, 2), 0], [Array[Int].new(3, 1, 2), 0])
+unshift	(my @z = 0; unshift(@z, @native); @z)	([array[int].new(3, 1, 2), 0], [array[int].new(3, 1, 2), 0], [array[int].new(3, 1, 2), 0])
+unshift	(my @z = 0; unshift(@z, $set); @z)	([Set.new(7), 0], [Set.new(7), 0], [Set.new(7), 0])
+unshift	(my @z = 0; unshift(@z, 7); @z)	([7, 0], [7, 0], [7, 0])
+unshift	(my @z = 0; unshift(@z, $sublist); @z)	([(3, 1, 2), 0], [(3, 1, 2), 0], [(3, 1, 2), 0])
+unshift	(my @z = 0; @z.unshift((3, 1, 2)); @z)	([(3, 1, 2), 0], [(3, 1, 2), 0], [(3, 1, 2), 0])
+unshift	(my @z = 0; @z.unshift(@var); @z)	([[3, 1, 2], 0], [[3, 1, 2], 0], [[3, 1, 2], 0])
+unshift	(my @z = 0; @z.unshift($list); @z)	([(3, 1, 2), 0], [(3, 1, 2), 0], [(3, 1, 2), 0])
+unshift	(my @z = 0; @z.unshift($array); @z)	([[3, 1, 2], 0], [[3, 1, 2], 0], [[3, 1, 2], 0])
+unshift	(my @z = 0; @z.unshift(1..3); @z)	([1..3, 0], [1..3, 0], [1..3, 0])
+unshift	(my @z = 0; @z.unshift($range); @z)	([1..3, 0], [1..3, 0], [1..3, 0])
+unshift	(my @z = 0; @z.unshift(sigilless); @z)	([[3, 1, 2], 0], [[3, 1, 2], 0], [[3, 1, 2], 0])
+unshift	(my @z = 0; @z.unshift(@nested[0]); @z)	([[3, 1, 2], 0], [[3, 1, 2], 0], [[3, 1, 2], 0])
+unshift	(my @z = 0; @z.unshift($bound); @z)	([[3, 1, 2], 0], [[3, 1, 2], 0], [[3, 1, 2], 0])
+unshift	(my @z = 0; @z.unshift((3, 1, 2).map({ $_ }).List); @z)	([(3, 1, 2), 0], [(3, 1, 2), 0], [(3, 1, 2), 0])
+unshift	(my @z = 0; @z.unshift((3, 1, 2).map({ $_ })); @z)	([(3, 1, 2).Seq, 0], [(3, 1, 2).Seq, 0], [(3, 1, 2).Seq, 0])
+unshift	(my @z = 0; @z.unshift(%hash); @z)	([{:a(1)}, 0], [{:a(1)}, 0], [{:a(1)}, 0])
+unshift	(my @z = 0; @z.unshift($hash); @z)	([{:a(1)}, 0], [{:a(1)}, 0], [{:a(1)}, 0])
+unshift	(my @z = 0; @z.unshift(slip(3, 1, 2)); @z)	([3, 1, 2, 0], [3, 1, 2, 0], [3, 1, 2, 0])
+unshift	(my @z = 0; @z.unshift(@typed); @z)	([Array[Int].new(3, 1, 2), 0], [Array[Int].new(3, 1, 2), 0], [Array[Int].new(3, 1, 2), 0])
+unshift	(my @z = 0; @z.unshift(@native); @z)	([array[int].new(3, 1, 2), 0], [array[int].new(3, 1, 2), 0], [array[int].new(3, 1, 2), 0])
+unshift	(my @z = 0; @z.unshift($set); @z)	([Set.new(7), 0], [Set.new(7), 0], [Set.new(7), 0])
+unshift	(my @z = 0; @z.unshift(7); @z)	([7, 0], [7, 0], [7, 0])
+unshift	(my @z = 0; @z.unshift($sublist); @z)	([(3, 1, 2), 0], [(3, 1, 2), 0], [(3, 1, 2), 0])
+prepend	(my @z = 0; prepend(@z, (3, 1, 2)); @z)	([3, 1, 2, 0], [3, 1, 2, 0], [3, 1, 2, 0])
+prepend	(my @z = 0; prepend(@z, @var); @z)	([3, 1, 2, 0], [3, 1, 2, 0], [3, 1, 2, 0])
+prepend	(my @z = 0; prepend(@z, $list); @z)	([(3, 1, 2), 0], [(3, 1, 2), 0], [(3, 1, 2), 0])
+prepend	(my @z = 0; prepend(@z, $array); @z)	([[3, 1, 2], 0], [[3, 1, 2], 0], [[3, 1, 2], 0])
+prepend	(my @z = 0; prepend(@z, 1..3); @z)	([1, 2, 3, 0], [1, 2, 3, 0], [1, 2, 3, 0])
+prepend	(my @z = 0; prepend(@z, $range); @z)	([1..3, 0], [1..3, 0], [1..3, 0])
+prepend	(my @z = 0; prepend(@z, sigilless); @z)	([3, 1, 2, 0], [3, 1, 2, 0], [3, 1, 2, 0])
+prepend	(my @z = 0; prepend(@z, @nested[0]); @z)	([[3, 1, 2], 0], [[3, 1, 2], 0], [[3, 1, 2], 0])
+prepend	(my @z = 0; prepend(@z, $bound); @z)	([[3, 1, 2], 0], [[3, 1, 2], 0], [[3, 1, 2], 0])
+prepend	(my @z = 0; prepend(@z, (3, 1, 2).map({ $_ }).List); @z)	([3, 1, 2, 0], [3, 1, 2, 0], [3, 1, 2, 0])
+prepend	(my @z = 0; prepend(@z, (3, 1, 2).map({ $_ })); @z)	([3, 1, 2, 0], [3, 1, 2, 0], [3, 1, 2, 0])
+prepend	(my @z = 0; prepend(@z, %hash); @z)	([:a(1), 0], [:a(1), 0], [:a(1), 0])
+prepend	(my @z = 0; prepend(@z, $hash); @z)	([{:a(1)}, 0], [{:a(1)}, 0], [{:a(1)}, 0])
+prepend	(my @z = 0; prepend(@z, slip(3, 1, 2)); @z)	([3, 1, 2, 0], [3, 1, 2, 0], [3, 1, 2, 0])
+prepend	(my @z = 0; prepend(@z, @typed); @z)	([3, 1, 2, 0], [3, 1, 2, 0], [3, 1, 2, 0])
+prepend	(my @z = 0; prepend(@z, @native); @z)	([3, 1, 2, 0], [3, 1, 2, 0], [3, 1, 2, 0])
+prepend	(my @z = 0; prepend(@z, $set); @z)	([Set.new(7), 0], [Set.new(7), 0], [Set.new(7), 0])
+prepend	(my @z = 0; prepend(@z, 7); @z)	([7, 0], [7, 0], [7, 0])
+prepend	(my @z = 0; prepend(@z, $sublist); @z)	([(3, 1, 2), 0], [(3, 1, 2), 0], [(3, 1, 2), 0])
+prepend	(my @z = 0; @z.prepend((3, 1, 2)); @z)	([3, 1, 2, 0], [3, 1, 2, 0], [3, 1, 2, 0])
+prepend	(my @z = 0; @z.prepend(@var); @z)	([3, 1, 2, 0], [3, 1, 2, 0], [3, 1, 2, 0])
+prepend	(my @z = 0; @z.prepend($list); @z)	([(3, 1, 2), 0], [(3, 1, 2), 0], [(3, 1, 2), 0])
+prepend	(my @z = 0; @z.prepend($array); @z)	([[3, 1, 2], 0], [[3, 1, 2], 0], [[3, 1, 2], 0])
+prepend	(my @z = 0; @z.prepend(1..3); @z)	([1, 2, 3, 0], [1, 2, 3, 0], [1, 2, 3, 0])
+prepend	(my @z = 0; @z.prepend($range); @z)	([1..3, 0], [1..3, 0], [1..3, 0])
+prepend	(my @z = 0; @z.prepend(sigilless); @z)	([3, 1, 2, 0], [3, 1, 2, 0], [3, 1, 2, 0])
+prepend	(my @z = 0; @z.prepend(@nested[0]); @z)	([[3, 1, 2], 0], [[3, 1, 2], 0], [[3, 1, 2], 0])
+prepend	(my @z = 0; @z.prepend($bound); @z)	([[3, 1, 2], 0], [[3, 1, 2], 0], [[3, 1, 2], 0])
+prepend	(my @z = 0; @z.prepend((3, 1, 2).map({ $_ }).List); @z)	([3, 1, 2, 0], [3, 1, 2, 0], [3, 1, 2, 0])
+prepend	(my @z = 0; @z.prepend((3, 1, 2).map({ $_ })); @z)	([3, 1, 2, 0], [3, 1, 2, 0], [3, 1, 2, 0])
+prepend	(my @z = 0; @z.prepend(%hash); @z)	([:a(1), 0], [:a(1), 0], [:a(1), 0])
+prepend	(my @z = 0; @z.prepend($hash); @z)	([{:a(1)}, 0], [{:a(1)}, 0], [{:a(1)}, 0])
+prepend	(my @z = 0; @z.prepend(slip(3, 1, 2)); @z)	([3, 1, 2, 0], [3, 1, 2, 0], [3, 1, 2, 0])
+prepend	(my @z = 0; @z.prepend(@typed); @z)	([3, 1, 2, 0], [3, 1, 2, 0], [3, 1, 2, 0])
+prepend	(my @z = 0; @z.prepend(@native); @z)	([3, 1, 2, 0], [3, 1, 2, 0], [3, 1, 2, 0])
+prepend	(my @z = 0; @z.prepend($set); @z)	([Set.new(7), 0], [Set.new(7), 0], [Set.new(7), 0])
+prepend	(my @z = 0; @z.prepend(7); @z)	([7, 0], [7, 0], [7, 0])
+prepend	(my @z = 0; @z.prepend($sublist); @z)	([(3, 1, 2), 0], [(3, 1, 2), 0], [(3, 1, 2), 0])
+splice	(my @z = 0, 1; splice(@z, 1, 0, (3, 1, 2)); @z)	([0, 3, 1, 2, 1], [], [0, 3, 1, 2, 1])
+splice	(my @z = 0, 1; splice(@z, 1, 0, @var); @z)	([0, 3, 1, 2, 1], [], [0, 3, 1, 2, 1])
+splice	(my @z = 0, 1; splice(@z, 1, 0, $list); @z)	([0, 3, 1, 2, 1], [], [0, 3, 1, 2, 1])
+splice	(my @z = 0, 1; splice(@z, 1, 0, $array); @z)	([0, 3, 1, 2, 1], [], [0, 3, 1, 2, 1])
+splice	(my @z = 0, 1; splice(@z, 1, 0, 1..3); @z)	([0, 1, 2, 3, 1], [], [0, 1, 2, 3, 1])
+splice	(my @z = 0, 1; splice(@z, 1, 0, $range); @z)	([0, 1, 2, 3, 1], [], [0, 1, 2, 3, 1])
+splice	(my @z = 0, 1; splice(@z, 1, 0, sigilless); @z)	([0, 3, 1, 2, 1], [], [0, 3, 1, 2, 1])
+splice	(my @z = 0, 1; splice(@z, 1, 0, @nested[0]); @z)	([0, 3, 1, 2, 1], [], [0, 3, 1, 2, 1])
+splice	(my @z = 0, 1; splice(@z, 1, 0, $bound); @z)	([0, 3, 1, 2, 1], [], [0, 3, 1, 2, 1])
+splice	(my @z = 0, 1; splice(@z, 1, 0, (3, 1, 2).map({ $_ }).List); @z)	([0, 3, 1, 2, 1], [], [0, 3, 1, 2, 1])
+splice	(my @z = 0, 1; splice(@z, 1, 0, (3, 1, 2).map({ $_ })); @z)	([0, 3, 1, 2, 1], [], [0, 3, 1, 2, 1])
+splice	(my @z = 0, 1; splice(@z, 1, 0, %hash); @z)	([0, {:a(1)}, 1], [], [0, {:a(1)}, 1])
+splice	(my @z = 0, 1; splice(@z, 1, 0, $hash); @z)	([0, {:a(1)}, 1], [], [0, {:a(1)}, 1])
+splice	(my @z = 0, 1; splice(@z, 1, 0, slip(3, 1, 2)); @z)	([0, 3, 1, 2, 1], [], [0, 3, 1, 2, 1])
+splice	(my @z = 0, 1; splice(@z, 1, 0, @typed); @z)	([0, 3, 1, 2, 1], [], [0, 3, 1, 2, 1])
+splice	(my @z = 0, 1; splice(@z, 1, 0, @native); @z)	([0, 3, 1, 2, 1], [], [0, 3, 1, 2, 1])
+splice	(my @z = 0, 1; splice(@z, 1, 0, $set); @z)	([0, Set.new(7), 1], [], [0, Set.new(7), 1])
+splice	(my @z = 0, 1; splice(@z, 1, 0, 7); @z)	([0, 7, 1], [], [0, 7, 1])
+splice	(my @z = 0, 1; splice(@z, 1, 0, $sublist); @z)	([0, 3, 1, 2, 1], [], [0, 3, 1, 2, 1])
+splice	(my @z = 0, 1; @z.splice(1, 0, (3, 1, 2)); @z)	([0, 3, 1, 2, 1], [], [0, 3, 1, 2, 1])
+splice	(my @z = 0, 1; @z.splice(1, 0, @var); @z)	([0, 3, 1, 2, 1], [], [0, 3, 1, 2, 1])
+splice	(my @z = 0, 1; @z.splice(1, 0, $list); @z)	([0, 3, 1, 2, 1], [], [0, 3, 1, 2, 1])
+splice	(my @z = 0, 1; @z.splice(1, 0, $array); @z)	([0, 3, 1, 2, 1], [], [0, 3, 1, 2, 1])
+splice	(my @z = 0, 1; @z.splice(1, 0, 1..3); @z)	([0, 1, 2, 3, 1], [], [0, 1, 2, 3, 1])
+splice	(my @z = 0, 1; @z.splice(1, 0, $range); @z)	([0, 1, 2, 3, 1], [], [0, 1, 2, 3, 1])
+splice	(my @z = 0, 1; @z.splice(1, 0, sigilless); @z)	([0, 3, 1, 2, 1], [], [0, 3, 1, 2, 1])
+splice	(my @z = 0, 1; @z.splice(1, 0, @nested[0]); @z)	([0, 3, 1, 2, 1], [], [0, 3, 1, 2, 1])
+splice	(my @z = 0, 1; @z.splice(1, 0, $bound); @z)	([0, 3, 1, 2, 1], [], [0, 3, 1, 2, 1])
+splice	(my @z = 0, 1; @z.splice(1, 0, (3, 1, 2).map({ $_ }).List); @z)	([0, 3, 1, 2, 1], [], [0, 3, 1, 2, 1])
+splice	(my @z = 0, 1; @z.splice(1, 0, (3, 1, 2).map({ $_ })); @z)	([0, 3, 1, 2, 1], [], [0, 3, 1, 2, 1])
+splice	(my @z = 0, 1; @z.splice(1, 0, %hash); @z)	([0, {:a(1)}, 1], [], [0, {:a(1)}, 1])
+splice	(my @z = 0, 1; @z.splice(1, 0, $hash); @z)	([0, {:a(1)}, 1], [], [0, {:a(1)}, 1])
+splice	(my @z = 0, 1; @z.splice(1, 0, slip(3, 1, 2)); @z)	([0, 3, 1, 2, 1], [], [0, 3, 1, 2, 1])
+splice	(my @z = 0, 1; @z.splice(1, 0, @typed); @z)	([0, 3, 1, 2, 1], [], [0, 3, 1, 2, 1])
+splice	(my @z = 0, 1; @z.splice(1, 0, @native); @z)	([0, 3, 1, 2, 1], [], [0, 3, 1, 2, 1])
+splice	(my @z = 0, 1; @z.splice(1, 0, $set); @z)	([0, Set.new(7), 1], [], [0, Set.new(7), 1])
+splice	(my @z = 0, 1; @z.splice(1, 0, 7); @z)	([0, 7, 1], [], [0, 7, 1])
+splice	(my @z = 0, 1; @z.splice(1, 0, $sublist); @z)	([0, 3, 1, 2, 1], [], [0, 3, 1, 2, 1])
+pair	pair('k', (3, 1, 2))	:k((3, 1, 2))
+pair	pair('k', @var)	:k([3, 1, 2])
+pair	pair('k', $list)	:k($(3, 1, 2))
+pair	pair('k', $array)	:k($[3, 1, 2])
+pair	pair('k', 1..3)	:k(1..3)
+pair	pair('k', $range)	:k(1..3)
+pair	pair('k', sigilless)	:k([3, 1, 2])
+pair	pair('k', @nested[0])	:k($[3, 1, 2])
+pair	pair('k', $bound)	:k($[3, 1, 2])
+pair	pair('k', (3, 1, 2).map({ $_ }).List)	:k((3, 1, 2))
+pair	pair('k', (3, 1, 2).map({ $_ }))	:k((3, 1, 2).Seq)
+pair	pair('k', %hash)	:k({:a(1)})
+pair	pair('k', $hash)	:k(${:a(1)})
+pair	pair('k', slip(3, 1, 2))	:k(slip(3, 1, 2))
+pair	pair('k', @typed)	:k(Array[Int].new(3, 1, 2))
+pair	pair('k', @native)	:k(array[int].new(3, 1, 2))
+pair	pair('k', $set)	:k(Set.new(7))
+pair	pair('k', 7)	:k(7)
+pair	pair('k', $sublist)	:k($(3, 1, 2))
+reduction	[+] (3, 1, 2)	6
+reduction	[+] @var	6
+reduction	[+] $list	3
+reduction	[+] $array	3
+reduction	[+] 1..3	6
+reduction	[+] $range	3
+reduction	[+] sigilless	6
+reduction	[+] @nested[0]	3
+reduction	[+] $bound	3
+reduction	[+] (3, 1, 2).map({ $_ }).List	6
+reduction	[+] (3, 1, 2).map({ $_ })	6
+reduction	[+] %hash	dies with X::Multi::NoMatch
+reduction	[+] $hash	1
+reduction	[+] slip(3, 1, 2)	6
+reduction	[+] @typed	6
+reduction	[+] @native	6
+reduction	[+] $set	1
+reduction	[+] 7	7
+reduction	[+] $sublist	3
+reduction	[~] (3, 1, 2)	"312"
+reduction	[~] @var	"312"
+reduction	[~] $list	"312"
+reduction	[~] $array	"312"
+reduction	[~] 1..3	"123"
+reduction	[~] $range	"123"
+reduction	[~] sigilless	"312"
+reduction	[~] @nested[0]	"312"
+reduction	[~] $bound	"312"
+reduction	[~] (3, 1, 2).map({ $_ }).List	"312"
+reduction	[~] (3, 1, 2).map({ $_ })	"312"
+reduction	[~] %hash	"a\t1"
+reduction	[~] $hash	"a\t1"
+reduction	[~] slip(3, 1, 2)	"312"
+reduction	[~] @typed	"312"
+reduction	[~] @native	"312"
+reduction	[~] $set	"7"
+reduction	[~] 7	"7"
+reduction	[~] $sublist	"312"
+reduction	[max] (3, 1, 2)	3
+reduction	[max] @var	3
+reduction	[max] $list	$(3, 1, 2)
+reduction	[max] $array	$[3, 1, 2]
+reduction	[max] 1..3	3
+reduction	[max] $range	1..3
+reduction	[max] sigilless	3
+reduction	[max] @nested[0]	$[3, 1, 2]
+reduction	[max] $bound	$[3, 1, 2]
+reduction	[max] (3, 1, 2).map({ $_ }).List	3
+reduction	[max] (3, 1, 2).map({ $_ })	3
+reduction	[max] %hash	:a(1)
+reduction	[max] $hash	${:a(1)}
+reduction	[max] slip(3, 1, 2)	3
+reduction	[max] @typed	3
+reduction	[max] @native	3
+reduction	[max] $set	Set(7 => Bool::True)
+reduction	[max] 7	7
+reduction	[max] $sublist	$(3, 1, 2)
+reduction	[|] (3, 1, 2)	any(3, 1, 2)
+reduction	[|] @var	any(3, 1, 2)
+reduction	[|] $list	any((3, 1, 2))
+reduction	[|] $array	any([3, 1, 2])
+reduction	[|] 1..3	any(1, 2, 3)
+reduction	[|] $range	any(1..3)
+reduction	[|] sigilless	any(3, 1, 2)
+reduction	[|] @nested[0]	any([3, 1, 2])
+reduction	[|] $bound	any([3, 1, 2])
+reduction	[|] (3, 1, 2).map({ $_ }).List	any(3, 1, 2)
+reduction	[|] (3, 1, 2).map({ $_ })	any(3, 1, 2)
+reduction	[|] %hash	any(:a(1))
+reduction	[|] $hash	any({:a(1)})
+reduction	[|] slip(3, 1, 2)	any(3, 1, 2)
+reduction	[|] @typed	any(3, 1, 2)
+reduction	[|] @native	any(3, 1, 2)
+reduction	[|] $set	any(Set.new(7))
+reduction	[|] 7	any(7)
+reduction	[|] $sublist	any((3, 1, 2))
+reduction	[,] (3, 1, 2)	(3, 1, 2)
+reduction	[,] @var	(3, 1, 2)
+reduction	[,] $list	($(3, 1, 2),)
+reduction	[,] $array	($[3, 1, 2],)
+reduction	[,] 1..3	(1, 2, 3)
+reduction	[,] $range	(1..3,)
+reduction	[,] sigilless	(3, 1, 2)
+reduction	[,] @nested[0]	($[3, 1, 2],)
+reduction	[,] $bound	($[3, 1, 2],)
+reduction	[,] (3, 1, 2).map({ $_ }).List	(3, 1, 2)
+reduction	[,] (3, 1, 2).map({ $_ })	(3, 1, 2)
+reduction	[,] %hash	(:a(1),)
+reduction	[,] $hash	(${:a(1)},)
+reduction	[,] slip(3, 1, 2)	(3, 1, 2)
+reduction	[,] @typed	(3, 1, 2)
+reduction	[,] @native	(3, 1, 2)
+reduction	[,] $set	(Set.new(7),)
+reduction	[,] 7	(7,)
+reduction	[,] $sublist	($(3, 1, 2),)
+infix	((3, 1, 2)) Z (7, 8, 9)	((3, 7), (1, 8), (2, 9)).Seq
+infix	(@var) Z (7, 8, 9)	((3, 7), (1, 8), (2, 9)).Seq
+infix	($list) Z (7, 8, 9)	(($(3, 1, 2), 7),).Seq
+infix	($array) Z (7, 8, 9)	(($[3, 1, 2], 7),).Seq
+infix	(1..3) Z (7, 8, 9)	((1, 7), (2, 8), (3, 9)).Seq
+infix	($range) Z (7, 8, 9)	((1..3, 7),).Seq
+infix	(sigilless) Z (7, 8, 9)	((3, 7), (1, 8), (2, 9)).Seq
+infix	(@nested[0]) Z (7, 8, 9)	(($[3, 1, 2], 7),).Seq
+infix	($bound) Z (7, 8, 9)	(($[3, 1, 2], 7),).Seq
+infix	((3, 1, 2).map({ $_ }).List) Z (7, 8, 9)	((3, 7), (1, 8), (2, 9)).Seq
+infix	((3, 1, 2).map({ $_ })) Z (7, 8, 9)	((3, 7), (1, 8), (2, 9)).Seq
+infix	(%hash) Z (7, 8, 9)	((:a(1), 7),).Seq
+infix	($hash) Z (7, 8, 9)	((${:a(1)}, 7),).Seq
+infix	(slip(3, 1, 2)) Z (7, 8, 9)	((3, 1, 2, 7),).Seq
+infix	(@typed) Z (7, 8, 9)	((3, 7), (1, 8), (2, 9)).Seq
+infix	(@native) Z (7, 8, 9)	((3, 7), (1, 8), (2, 9)).Seq
+infix	($set) Z (7, 8, 9)	((Set.new(7), 7),).Seq
+infix	(7) Z (7, 8, 9)	((7, 7),).Seq
+infix	($sublist) Z (7, 8, 9)	(($(3, 1, 2), 7),).Seq
+infix	((3, 1, 2)) X (7, 8)	((3, 7), (3, 8), (1, 7), (1, 8), (2, 7), (2, 8)).Seq
+infix	(@var) X (7, 8)	((3, 7), (3, 8), (1, 7), (1, 8), (2, 7), (2, 8)).Seq
+infix	($list) X (7, 8)	(($(3, 1, 2), 7), ($(3, 1, 2), 8)).Seq
+infix	($array) X (7, 8)	(($[3, 1, 2], 7), ($[3, 1, 2], 8)).Seq
+infix	(1..3) X (7, 8)	((1, 7), (1, 8), (2, 7), (2, 8), (3, 7), (3, 8)).Seq
+infix	($range) X (7, 8)	((1..3, 7), (1..3, 8)).Seq
+infix	(sigilless) X (7, 8)	((3, 7), (3, 8), (1, 7), (1, 8), (2, 7), (2, 8)).Seq
+infix	(@nested[0]) X (7, 8)	(($[3, 1, 2], 7), ($[3, 1, 2], 8)).Seq
+infix	($bound) X (7, 8)	(($[3, 1, 2], 7), ($[3, 1, 2], 8)).Seq
+infix	((3, 1, 2).map({ $_ }).List) X (7, 8)	((3, 7), (3, 8), (1, 7), (1, 8), (2, 7), (2, 8)).Seq
+infix	((3, 1, 2).map({ $_ })) X (7, 8)	((3, 7), (3, 8), (1, 7), (1, 8), (2, 7), (2, 8)).Seq
+infix	(%hash) X (7, 8)	((:a(1), 7), (:a(1), 8)).Seq
+infix	($hash) X (7, 8)	((${:a(1)}, 7), (${:a(1)}, 8)).Seq
+infix	(slip(3, 1, 2)) X (7, 8)	((3, 1, 2, 7), (3, 1, 2, 8)).Seq
+infix	(@typed) X (7, 8)	((3, 7), (3, 8), (1, 7), (1, 8), (2, 7), (2, 8)).Seq
+infix	(@native) X (7, 8)	((3, 7), (3, 8), (1, 7), (1, 8), (2, 7), (2, 8)).Seq
+infix	($set) X (7, 8)	((Set.new(7), 7), (Set.new(7), 8)).Seq
+infix	(7) X (7, 8)	((7, 7), (7, 8)).Seq
+infix	($sublist) X (7, 8)	(($(3, 1, 2), 7), ($(3, 1, 2), 8)).Seq
+infix	((3, 1, 2)) cmp (3, 1, 2)	Order::Same
+infix	(@var) cmp (3, 1, 2)	Order::Same
+infix	($list) cmp (3, 1, 2)	Order::Same
+infix	($array) cmp (3, 1, 2)	Order::Same
+infix	(1..3) cmp (3, 1, 2)	Order::Less
+infix	($range) cmp (3, 1, 2)	Order::Less
+infix	(sigilless) cmp (3, 1, 2)	Order::Same
+infix	(@nested[0]) cmp (3, 1, 2)	Order::Same
+infix	($bound) cmp (3, 1, 2)	Order::Same
+infix	((3, 1, 2).map({ $_ }).List) cmp (3, 1, 2)	Order::Same
+infix	((3, 1, 2).map({ $_ })) cmp (3, 1, 2)	Order::Same
+infix	(%hash) cmp (3, 1, 2)	Order::More
+infix	($hash) cmp (3, 1, 2)	Order::More
+infix	(slip(3, 1, 2)) cmp (3, 1, 2)	Order::Same
+infix	(@typed) cmp (3, 1, 2)	Order::Same
+infix	(@native) cmp (3, 1, 2)	Order::Same
+infix	($set) cmp (3, 1, 2)	Order::More
+infix	(7) cmp (3, 1, 2)	Order::More
+infix	($sublist) cmp (3, 1, 2)	Order::Same
+infix	((3, 1, 2)) eqv (3, 1, 2)	Bool::True
+infix	(@var) eqv (3, 1, 2)	Bool::False
+infix	($list) eqv (3, 1, 2)	Bool::True
+infix	($array) eqv (3, 1, 2)	Bool::False
+infix	(1..3) eqv (3, 1, 2)	Bool::False
+infix	($range) eqv (3, 1, 2)	Bool::False
+infix	(sigilless) eqv (3, 1, 2)	Bool::False
+infix	(@nested[0]) eqv (3, 1, 2)	Bool::False
+infix	($bound) eqv (3, 1, 2)	Bool::False
+infix	((3, 1, 2).map({ $_ }).List) eqv (3, 1, 2)	Bool::True
+infix	((3, 1, 2).map({ $_ })) eqv (3, 1, 2)	Bool::False
+infix	(%hash) eqv (3, 1, 2)	Bool::False
+infix	($hash) eqv (3, 1, 2)	Bool::False
+infix	(slip(3, 1, 2)) eqv (3, 1, 2)	Bool::False
+infix	(@typed) eqv (3, 1, 2)	Bool::False
+infix	(@native) eqv (3, 1, 2)	Bool::False
+infix	($set) eqv (3, 1, 2)	Bool::False
+infix	(7) eqv (3, 1, 2)	Bool::False
+infix	($sublist) eqv (3, 1, 2)	Bool::False
+infix	(3, 1, 2) ~~ ((3, 1, 2))	Bool::True
+infix	(3, 1, 2) ~~ (@var)	Bool::True
+infix	(3, 1, 2) ~~ ($list)	Bool::True
+infix	(3, 1, 2) ~~ ($array)	Bool::True
+infix	(3, 1, 2) ~~ (1..3)	Bool::True
+infix	(3, 1, 2) ~~ ($range)	Bool::True
+infix	(3, 1, 2) ~~ (sigilless)	Bool::True
+infix	(3, 1, 2) ~~ (@nested[0])	Bool::True
+infix	(3, 1, 2) ~~ ($bound)	Bool::True
+infix	(3, 1, 2) ~~ ((3, 1, 2).map({ $_ }).List)	Bool::True
+infix	(3, 1, 2) ~~ ((3, 1, 2).map({ $_ }))	Bool::True
+infix	(3, 1, 2) ~~ (%hash)	Bool::False
+infix	(3, 1, 2) ~~ ($hash)	Bool::False
+infix	(3, 1, 2) ~~ (slip(3, 1, 2))	Bool::True
+infix	(3, 1, 2) ~~ (@typed)	Bool::True
+infix	(3, 1, 2) ~~ (@native)	Bool::False
+infix	(3, 1, 2) ~~ ($set)	Bool::False
+infix	(3, 1, 2) ~~ (7)	Bool::False
+infix	(3, 1, 2) ~~ ($sublist)	Bool::True
+infix	((3, 1, 2)) (|) (7,)	Set(1 => Bool::True, 2 => Bool::True, 3 => Bool::True, 7 => Bool::True)
+infix	(@var) (|) (7,)	Set(1 => Bool::True, 2 => Bool::True, 3 => Bool::True, 7 => Bool::True)
+infix	($list) (|) (7,)	Set(1 => Bool::True, 2 => Bool::True, 3 => Bool::True, 7 => Bool::True)
+infix	($array) (|) (7,)	Set(1 => Bool::True, 2 => Bool::True, 3 => Bool::True, 7 => Bool::True)
+infix	(1..3) (|) (7,)	Set(1 => Bool::True, 2 => Bool::True, 3 => Bool::True, 7 => Bool::True)
+infix	($range) (|) (7,)	Set(1 => Bool::True, 2 => Bool::True, 3 => Bool::True, 7 => Bool::True)
+infix	(sigilless) (|) (7,)	Set(1 => Bool::True, 2 => Bool::True, 3 => Bool::True, 7 => Bool::True)
+infix	(@nested[0]) (|) (7,)	Set(1 => Bool::True, 2 => Bool::True, 3 => Bool::True, 7 => Bool::True)
+infix	($bound) (|) (7,)	Set(1 => Bool::True, 2 => Bool::True, 3 => Bool::True, 7 => Bool::True)
+infix	((3, 1, 2).map({ $_ }).List) (|) (7,)	Set(1 => Bool::True, 2 => Bool::True, 3 => Bool::True, 7 => Bool::True)
+infix	((3, 1, 2).map({ $_ })) (|) (7,)	Set(1 => Bool::True, 2 => Bool::True, 3 => Bool::True, 7 => Bool::True)
+infix	(%hash) (|) (7,)	Set(7 => Bool::True, :a)
+infix	($hash) (|) (7,)	Set(7 => Bool::True, :a)
+infix	(slip(3, 1, 2)) (|) (7,)	Set(1 => Bool::True, 2 => Bool::True, 3 => Bool::True, 7 => Bool::True)
+infix	(@typed) (|) (7,)	Set(1 => Bool::True, 2 => Bool::True, 3 => Bool::True, 7 => Bool::True)
+infix	(@native) (|) (7,)	Set(1 => Bool::True, 2 => Bool::True, 3 => Bool::True, 7 => Bool::True)
+infix	($set) (|) (7,)	Set(7 => Bool::True)
+infix	(7) (|) (7,)	Set(7 => Bool::True)
+infix	($sublist) (|) (7,)	Set(1 => Bool::True, 2 => Bool::True, 3 => Bool::True, 7 => Bool::True)
+infix	3 (elem) ((3, 1, 2))	Bool::True
+infix	3 (elem) (@var)	Bool::True
+infix	3 (elem) ($list)	Bool::True
+infix	3 (elem) ($array)	Bool::True
+infix	3 (elem) (1..3)	Bool::True
+infix	3 (elem) ($range)	Bool::True
+infix	3 (elem) (sigilless)	Bool::True
+infix	3 (elem) (@nested[0])	Bool::True
+infix	3 (elem) ($bound)	Bool::True
+infix	3 (elem) ((3, 1, 2).map({ $_ }).List)	Bool::True
+infix	3 (elem) ((3, 1, 2).map({ $_ }))	Bool::True
+infix	3 (elem) (%hash)	Bool::False
+infix	3 (elem) ($hash)	Bool::False
+infix	3 (elem) (slip(3, 1, 2))	Bool::True
+infix	3 (elem) (@typed)	Bool::True
+infix	3 (elem) (@native)	Bool::True
+infix	3 (elem) ($set)	Bool::False
+infix	3 (elem) (7)	Bool::False
+infix	3 (elem) ($sublist)	Bool::True
+prefix	+((3, 1, 2))	3
+prefix	+(@var)	3
+prefix	+($list)	3
+prefix	+($array)	3
+prefix	+(1..3)	3
+prefix	+($range)	3
+prefix	+(sigilless)	3
+prefix	+(@nested[0])	3
+prefix	+($bound)	3
+prefix	+((3, 1, 2).map({ $_ }).List)	3
+prefix	+((3, 1, 2).map({ $_ }))	3
+prefix	+(%hash)	1
+prefix	+($hash)	1
+prefix	+(slip(3, 1, 2))	3
+prefix	+(@typed)	3
+prefix	+(@native)	3
+prefix	+($set)	1
+prefix	+(7)	7
+prefix	+($sublist)	3
+prefix	~((3, 1, 2))	"3 1 2"
+prefix	~(@var)	"3 1 2"
+prefix	~($list)	"3 1 2"
+prefix	~($array)	"3 1 2"
+prefix	~(1..3)	"1 2 3"
+prefix	~($range)	"1 2 3"
+prefix	~(sigilless)	"3 1 2"
+prefix	~(@nested[0])	"3 1 2"
+prefix	~($bound)	"3 1 2"
+prefix	~((3, 1, 2).map({ $_ }).List)	"3 1 2"
+prefix	~((3, 1, 2).map({ $_ }))	"3 1 2"
+prefix	~(%hash)	"a\t1"
+prefix	~($hash)	"a\t1"
+prefix	~(slip(3, 1, 2))	"3 1 2"
+prefix	~(@typed)	"3 1 2"
+prefix	~(@native)	"3 1 2"
+prefix	~($set)	"7"
+prefix	~(7)	"7"
+prefix	~($sublist)	"3 1 2"
+subscript	@var[(3, 1, 2)]	(Any, 1, 2)
+subscript	@var[@var]	(Any, 1, 2)
+subscript	@var[$list]	Any
+subscript	@var[$array]	Any
+subscript	@var[1..3]	(1, 2, Any)
+subscript	@var[$range]	Any
+subscript	@var[sigilless]	(Any, 1, 2)
+subscript	@var[@nested[0]]	Any
+subscript	@var[$bound]	Any
+subscript	@var[(3, 1, 2).map({ $_ }).List]	(Any, 1, 2)
+subscript	@var[(3, 1, 2).map({ $_ })]	(Any, 1, 2)
+subscript	@var[%hash]	dies with X::Multi::NoMatch
+subscript	@var[$hash]	1
+subscript	@var[slip(3, 1, 2)]	(Any, 1, 2)
+subscript	@var[@typed]	(Any, 1, 2)
+subscript	@var[@native]	(Any, 1, 2)
+subscript	@var[$set]	1
+subscript	@var[7]	Any
+subscript	@var[$sublist]	Any
+subscript	@var[(3, 1, 2)]:p	(1 => 1, 2 => 2)
+subscript	@var[@var]:p	(1 => 1, 2 => 2)
+subscript	@var[$list]:p	()
+subscript	@var[$array]:p	()
+subscript	@var[1..3]:p	(1 => 1, 2 => 2)
+subscript	@var[$range]:p	()
+subscript	@var[sigilless]:p	(1 => 1, 2 => 2)
+subscript	@var[@nested[0]]:p	()
+subscript	@var[$bound]:p	()
+subscript	@var[(3, 1, 2).map({ $_ }).List]:p	(1 => 1, 2 => 2)
+subscript	@var[(3, 1, 2).map({ $_ })]:p	(1 => 1, 2 => 2)
+subscript	@var[%hash]:p	dies with X::Multi::NoMatch
+subscript	@var[$hash]:p	1 => 1
+subscript	@var[slip(3, 1, 2)]:p	(1 => 1, 2 => 2)
+subscript	@var[@typed]:p	(1 => 1, 2 => 2)
+subscript	@var[@native]:p	(1 => 1, 2 => 2)
+subscript	@var[$set]:p	Set.new(7) => 1
+subscript	@var[7]:p	()
+subscript	@var[$sublist]:p	()
+subscript	%hash{(3, 1, 2)}	(Any, Any, Any)
+subscript	%hash{@var}	(Any, Any, Any)
+subscript	%hash{$list}	Any
+subscript	%hash{$array}	Any
+subscript	%hash{1..3}	(Any, Any, Any)
+subscript	%hash{$range}	Any
+subscript	%hash{sigilless}	(Any, Any, Any)
+subscript	%hash{@nested[0]}	Any
+subscript	%hash{$bound}	Any
+subscript	%hash{(3, 1, 2).map({ $_ }).List}	(Any, Any, Any)
+subscript	%hash{(3, 1, 2).map({ $_ })}	(Any, Any, Any)
+subscript	%hash{%hash}	(Any,)
+subscript	%hash{$hash}	Any
+subscript	%hash{slip(3, 1, 2)}	(Any, Any, Any)
+subscript	%hash{@typed}	(Any, Any, Any)
+subscript	%hash{@native}	(Any, Any, Any)
+subscript	%hash{$set}	Any
+subscript	%hash{7}	Any
+subscript	%hash{$sublist}	Any
+assignment	(my @z = (3, 1, 2); @z)	([3, 1, 2], [3, 1, 2])
+assignment	(my @z = @var; @z)	([3, 1, 2], [3, 1, 2])
+assignment	(my @z = $list; @z)	([(3, 1, 2),], [(3, 1, 2),])
+assignment	(my @z = $array; @z)	([[3, 1, 2],], [[3, 1, 2],])
+assignment	(my @z = 1..3; @z)	([1, 2, 3], [1, 2, 3])
+assignment	(my @z = $range; @z)	([1..3,], [1..3,])
+assignment	(my @z = sigilless; @z)	([3, 1, 2], [3, 1, 2])
+assignment	(my @z = @nested[0]; @z)	([[3, 1, 2],], [[3, 1, 2],])
+assignment	(my @z = $bound; @z)	([[3, 1, 2],], [[3, 1, 2],])
+assignment	(my @z = (3, 1, 2).map({ $_ }).List; @z)	([3, 1, 2], [3, 1, 2])
+assignment	(my @z = (3, 1, 2).map({ $_ }); @z)	([3, 1, 2], [3, 1, 2])
+assignment	(my @z = %hash; @z)	([:a(1)], [:a(1)])
+assignment	(my @z = $hash; @z)	([{:a(1)},], [{:a(1)},])
+assignment	(my @z = slip(3, 1, 2); @z)	([3, 1, 2], [3, 1, 2])
+assignment	(my @z = @typed; @z)	([3, 1, 2], [3, 1, 2])
+assignment	(my @z = @native; @z)	([3, 1, 2], [3, 1, 2])
+assignment	(my @z = $set; @z)	([Set.new(7)], [Set.new(7)])
+assignment	(my @z = 7; @z)	([7], [7])
+assignment	(my @z = $sublist; @z)	([(3, 1, 2),], [(3, 1, 2),])
+assignment	(my ($p, $q) = (3, 1, 2); [$p, $q])	((3, 1), [3, 1])
+assignment	(my ($p, $q) = @var; [$p, $q])	((3, 1), [3, 1])
+assignment	(my ($p, $q) = $list; [$p, $q])	((3, 1), [3, 1])
+assignment	(my ($p, $q) = $array; [$p, $q])	((3, 1), [3, 1])
+assignment	(my ($p, $q) = 1..3; [$p, $q])	((1, 2), [1, 2])
+assignment	(my ($p, $q) = $range; [$p, $q])	((1, 2), [1, 2])
+assignment	(my ($p, $q) = sigilless; [$p, $q])	((3, 1), [3, 1])
+assignment	(my ($p, $q) = @nested[0]; [$p, $q])	((3, 1), [3, 1])
+assignment	(my ($p, $q) = $bound; [$p, $q])	((3, 1), [3, 1])
+assignment	(my ($p, $q) = (3, 1, 2).map({ $_ }).List; [$p, $q])	((3, 1), [3, 1])
+assignment	(my ($p, $q) = (3, 1, 2).map({ $_ }); [$p, $q])	((3, 1), [3, 1])
+assignment	(my ($p, $q) = %hash; [$p, $q])	((:a(1), Any), [:a(1), Any])
+assignment	(my ($p, $q) = $hash; [$p, $q])	((:a(1), Any), [:a(1), Any])
+assignment	(my ($p, $q) = slip(3, 1, 2); [$p, $q])	((3, 1), [3, 1])
+assignment	(my ($p, $q) = @typed; [$p, $q])	((3, 1), [3, 1])
+assignment	(my ($p, $q) = @native; [$p, $q])	((3, 1), [3, 1])
+assignment	(my ($p, $q) = $set; [$p, $q])	((Set.new(7), Any), [Set.new(7), Any])
+assignment	(my ($p, $q) = 7; [$p, $q])	((7, Any), [7, Any])
+assignment	(my ($p, $q) = $sublist; [$p, $q])	((3, 1), [3, 1])
+assignment	[(3, 1, 2)]	[3, 1, 2]
+assignment	[@var]	[3, 1, 2]
+assignment	[$list]	[(3, 1, 2),]
+assignment	[$array]	[[3, 1, 2],]
+assignment	[1..3]	[1, 2, 3]
+assignment	[$range]	[1..3,]
+assignment	[sigilless]	[3, 1, 2]
+assignment	[@nested[0]]	[[3, 1, 2],]
+assignment	[$bound]	[[3, 1, 2],]
+assignment	[(3, 1, 2).map({ $_ }).List]	[3, 1, 2]
+assignment	[(3, 1, 2).map({ $_ })]	[3, 1, 2]
+assignment	[%hash]	[:a(1)]
+assignment	[$hash]	[{:a(1)},]
+assignment	[slip(3, 1, 2)]	[3, 1, 2]
+assignment	[@typed]	[3, 1, 2]
+assignment	[@native]	[3, 1, 2]
+assignment	[$set]	[Set.new(7)]
+assignment	[7]	[7]
+assignment	[$sublist]	[(3, 1, 2),]
+assignment	[(3, 1, 2), 9]	[(3, 1, 2), 9]
+assignment	[@var, 9]	[[3, 1, 2], 9]
+assignment	[$list, 9]	[(3, 1, 2), 9]
+assignment	[$array, 9]	[[3, 1, 2], 9]
+assignment	[1..3, 9]	[1..3, 9]
+assignment	[$range, 9]	[1..3, 9]
+assignment	[sigilless, 9]	[[3, 1, 2], 9]
+assignment	[@nested[0], 9]	[[3, 1, 2], 9]
+assignment	[$bound, 9]	[[3, 1, 2], 9]
+assignment	[(3, 1, 2).map({ $_ }).List, 9]	[(3, 1, 2), 9]
+assignment	[(3, 1, 2).map({ $_ }), 9]	[(3, 1, 2).Seq, 9]
+assignment	[%hash, 9]	[{:a(1)}, 9]
+assignment	[$hash, 9]	[{:a(1)}, 9]
+assignment	[slip(3, 1, 2), 9]	[3, 1, 2, 9]
+assignment	[@typed, 9]	[Array[Int].new(3, 1, 2), 9]
+assignment	[@native, 9]	[array[int].new(3, 1, 2), 9]
+assignment	[$set, 9]	[Set.new(7), 9]
+assignment	[7, 9]	[7, 9]
+assignment	[$sublist, 9]	[(3, 1, 2), 9]
+for	(gather for (3, 1, 2) { take [$_] }).List	([3], [1], [2])
+for	(gather for @var { take [$_] }).List	([3], [1], [2])
+for	(gather for $list { take [$_] }).List	([(3, 1, 2),],)
+for	(gather for $array { take [$_] }).List	([[3, 1, 2],],)
+for	(gather for 1..3 { take [$_] }).List	([1], [2], [3])
+for	(gather for $range { take [$_] }).List	([1..3,],)
+for	(gather for sigilless { take [$_] }).List	([3], [1], [2])
+for	(gather for @nested[0] { take [$_] }).List	([[3, 1, 2],],)
+for	(gather for $bound { take [$_] }).List	([[3, 1, 2],],)
+for	(gather for (3, 1, 2).map({ $_ }).List { take [$_] }).List	([3], [1], [2])
+for	(gather for (3, 1, 2).map({ $_ }) { take [$_] }).List	([3], [1], [2])
+for	(gather for %hash { take [$_] }).List	([:a(1)],)
+for	(gather for $hash { take [$_] }).List	([{:a(1)},],)
+for	(gather for slip(3, 1, 2) { take [$_] }).List	([3], [1], [2])
+for	(gather for @typed { take [$_] }).List	([3], [1], [2])
+for	(gather for @native { take [$_] }).List	([3], [1], [2])
+for	(gather for $set { take [$_] }).List	([Set.new(7)],)
+for	(gather for 7 { take [$_] }).List	([7],)
+for	(gather for $sublist { take [$_] }).List	([(3, 1, 2),],)
+lazy-1	head(2, endless).List, $pulled	((1, 2), 2)
+lazy-2	endless.head(2).List, $pulled	((1, 2), 2)
+lazy-3	first({ $_ > 2 }, endless), $pulled	(3, 3)
+lazy-4	endless.first({ $_ > 2 }), $pulled	(3, 3)
+lazy-5	map({ $_ + 1 }, endless)[^2], $pulled	((2, 3), 2)
+lazy-6	grep({ $_ %% 2 }, endless)[^2], $pulled	((2, 4), 4)
+lazy-7	skip(1, endless)[^2], $pulled	((2, 3), 3)
+lazy-8	endless.skip(1)[^2], $pulled	((2, 3), 3)
+lazy-9	unique(endless)[^2], $pulled	((1, 2), 2)
+lazy-10	squish(endless)[^2], $pulled	((1, 2), 2)
+lazy-11	flat(endless)[^2], $pulled	((1, 2), 2)
+lazy-12	list(endless)[^2], $pulled	((1, 2), 2)
+lazy-13	cache(endless)[^2], $pulled	((1, 2), 2)
+lazy-14	zip(endless, (7, 8)).List, $pulled	(((1, 7), (2, 8)), 3)
+lazy-15	endless.rotor(2)[^2], $pulled	(((1, 2), (3, 4)), 4)
+lazy-16	endless.batch(2)[^2], $pulled	(((1, 2), (3, 4)), 4)
+lazy-17	produce(&[+], endless)[^2], $pulled	((1, 3), 3)
+lazy-18	max(1..Inf)	Inf
+lazy-19	min(1..Inf)	1
+lazy-20	elems(endless)	dies with X::Cannot::Lazy
+lazy-21	sort(endless)	dies with X::Cannot::Lazy
+lazy-22	reverse(endless)	dies with X::Cannot::Lazy
+lazy-23	sum(endless)	dies with X::Cannot::Lazy
+lazy-24	join("", endless)	"..."
+lazy-25	(1, 2).map({ $_ }).eager	(1, 2)
+lazy-26	(my $s = (3, 1, 2).map({ $_ }); sum($s); sum($s))	dies with X::Seq::Consumed
+lazy-27	(my $s = (3, 1, 2).map({ $_ }); sort($s); sort($s))	($((3, 1, 2).Seq), (1, 2, 3).Seq, (1, 2, 3).Seq)
+lazy-28	(my $s = (3, 1, 2).map({ $_ }); max($s); max($s))	dies with X::Seq::Consumed
+lazy-29	(my $s = (3, 1, 2).map({ $_ }); min($s); min($s))	dies with X::Seq::Consumed
+lazy-30	(my $s = (3, 1, 2).map({ $_ }); reverse($s); reverse($s))	($((3, 1, 2).Seq), (2, 1, 3).Seq, (2, 1, 3).Seq)
+lazy-31	(my $s = (3, 1, 2).map({ $_ }); unique($s); unique($s))	dies with X::Seq::Consumed
+lazy-32	(my $s = (3, 1, 2).map({ $_ }); flat($s); flat($s))	dies with X::Seq::Consumed
+lazy-33	(my $s = (3, 1, 2).map({ $_ }); list($s); list($s))	($((3, 1, 2).Seq), $((3, 1, 2).Seq), $((3, 1, 2).Seq))
+lazy-34	(my $s = (3, 1, 2).map({ $_ }); elems($s); elems($s))	($((3, 1, 2).Seq), 3, 3)
+lazy-35	(my $s = (3, 1, 2).map({ $_ }); set($s); set($s))	($((3, 1, 2).Seq), Set.new($((3, 1, 2).Seq)), Set.new($((3, 1, 2).Seq)))

@@ -1,30 +1,27 @@
 #!/usr/bin/env python3
-"""Ratchet on hand-rolled AST walkers (ADR-0137).
+"""Ban on hand-rolled AST walkers (ADR-0137).
 
 An analysis that asks a question about an AST subtree implements
 `crate::ast_visit::Visit` and lets the exhaustive `walk_*` functions do the
 recursion. A private recursive `match` over `Stmt`/`Expr` duplicates that
 recursion, and its `_ =>` arm silently skips every variant it forgot -- or
-that is added later. About a hundred such walkers predate the visitor; they
-are listed with their per-file counts in scripts/ast-walkers-baseline.txt and
-are ported over time. A new walker anywhere, or a higher count in a listed
-file, fails. A count that falls must be re-cut, so the list only ever shrinks:
+that is added later. So a hand-rolled walker fails, unless a comment in the
+block right above its `fn` line says why the visitor cannot express it:
+
+    // ast-walkers: allow -- <reason>
 
     scripts/check-ast-walkers.py              # check
-    scripts/check-ast-walkers.py --update     # re-cut after porting a walker
     scripts/check-ast-walkers.py --self-test
 
 A "walker" here is a function that takes a `Stmt` or `Expr` (in any form:
 `&Stmt`, `&[Stmt]`, `&mut Expr`, `Vec<Stmt>`, ...), matches on `Stmt::` /
 `Expr::` variants in its body, and is recursive -- it calls itself, or is part
-of a cycle of such functions in the same file. Code generation (the compiler's
-`compile_*` cluster, TRIR, RakuAST conversion) and recursion that follows one
-path (an lvalue chain, a statement tail) match that shape too; they are listed
-in the baseline with the rest. A structural walk that must NOT visit every
-child (the sink-context propagation in `parser/sink_warn.rs`, a placeholder
-analysis that stops at block boundaries) may stay hand-rolled: override the
-visitor's hooks first, and keep it hand-rolled only when that cannot express
-it.
+of a cycle of such functions in the same file. Code generation, a lowering
+that builds a new tree, and recursion that follows one path (an lvalue chain,
+a statement tail) match that shape too; they are what the comment is for. For
+a question about a subtree, override the visitor's hooks first, and keep the
+walk hand-rolled only when that cannot express it. An allow comment above a
+function that is no walker fails as well, so a reason goes away with its walker.
 
 Test code is excluded the same way scripts/check-panic-surface.py excludes it,
 and so are comments and string literals.
@@ -38,7 +35,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src"
-BASELINE = ROOT / "scripts" / "ast-walkers-baseline.txt"
 # The parser crate (ADR-21905) is checked with the interpreter.
 SRCS = [SRC, ROOT / "crates" / "mutsu-syntax" / "src", ROOT / "crates" / "mutsu-core" / "src", ROOT / "crates" / "mutsu-compiler" / "src"]
 VISITOR_DIR = SRCS[1] / "ast_visit"
@@ -53,6 +49,8 @@ _ps.CFG_TEST_ATTR_RE = re.compile(r"#\[cfg\((?:test|all\(test\b[^\]]*\))\)\]")
 
 FN_RE = re.compile(r"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^{;]*?>)?\s*\(")
 AST_TYPE_RE = re.compile(r"\b(?:Stmt|Expr)\b")
+ALLOW_RE = re.compile(r"^\s*// ast-walkers: allow\b(.*)$")
+REASON_RE = re.compile(r"^ -- \S")
 VARIANT_RE = re.compile(r"\b(?:Stmt|Expr)::[A-Z]")
 
 
@@ -69,8 +67,8 @@ def _matching(src: str, open_idx: int, open_ch: str, close_ch: str) -> int:
     return len(src) - 1
 
 
-def functions(src: str) -> list[tuple[str, str, str]]:
-    """(name, parameter list, body) of every `fn` with a body, nested ones too."""
+def functions(src: str) -> list[tuple[int, str, str, str]]:
+    """(offset, name, parameter list, body) of every `fn` with a body, nested ones too."""
     out = []
     for m in FN_RE.finditer(src):
         params_open = m.end() - 1
@@ -80,19 +78,20 @@ def functions(src: str) -> list[tuple[str, str, str]]:
         if brace == -1 or (semi != -1 and semi < brace):
             continue  # a trait method signature without a body
         body_close = _matching(src, brace, "{", "}")
-        out.append((m.group(1), src[params_open : params_close + 1], src[brace : body_close + 1]))
+        out.append((m.start(), m.group(1), src[params_open : params_close + 1], src[brace : body_close + 1]))
     return out
 
 
-def walker_count(src: str) -> int:
+def walkers(src: str) -> list[tuple[int, str]]:
+    """(line index, name) of every recursive walker in masked source."""
     fns = [
-        (name, body)
-        for name, params, body in functions(src)
+        (at, name, body)
+        for at, name, params, body in functions(src)
         if AST_TYPE_RE.search(params) and VARIANT_RE.search(body)
     ]
-    names = {name for name, _ in fns}
+    names = {name for _, name, _ in fns}
     calls: dict[str, set[str]] = {}
-    for name, body in fns:
+    for _, name, body in fns:
         # Any reference counts: a call, a method call, or the function passed
         # by name (`.any(walk)`).
         called = {n for n in names if re.search(rf"(?<![A-Za-z0-9_]){re.escape(n)}(?![A-Za-z0-9_])", body)}
@@ -110,79 +109,59 @@ def walker_count(src: str) -> int:
                     stack.append(nxt)
         return False
 
-    return sum(1 for name, _ in fns if reaches(name, name))
+    return [(src.count("\n", 0, at), name) for at, name, _ in fns if reaches(name, name)]
 
 
-def count_masked(src: str) -> int:
-    return walker_count(_ps.blank_test_regions(_ps.mask_non_code(src)))
-
-
-def current_counts() -> dict[str, int]:
-    skip = _ps.test_only_module_files()
-    counts: dict[str, int] = {}
-    for path in sorted(p for root in SRCS for p in root.rglob("*.rs")):
-        if path.resolve() in skip or VISITOR_DIR in path.parents:
-            continue
-        n = count_masked(path.read_text(encoding="utf-8"))
-        if n:
-            counts[path.relative_to(ROOT).as_posix()] = n
-    return counts
-
-
-def read_baseline() -> tuple[dict[str, int], dict[str, str]]:
-    counts: dict[str, int] = {}
-    notes: dict[str, str] = {}
-    for line in BASELINE.read_text(encoding="utf-8").splitlines():
-        body = line.split("#", 1)[0].strip()
-        if not body:
-            continue
-        path, n = body.split()[:2]
-        counts[path] = int(n)
-        if "#" in line:
-            notes[path] = line.split("#", 1)[1].strip()
-    return counts, notes
-
-
-HEADER = """\
-# Hand-rolled recursive Stmt/Expr walkers, per file (see
-# scripts/check-ast-walkers.py, ADR-0137). Format: <path> <count>  # <note>
-# Counts may only go down: port a walker onto crate::ast_visit::Visit and
-# re-cut with
-#   scripts/check-ast-walkers.py --update
-# Adding a walker means editing this list by hand, which a reviewer sees: say
-# why the visitor cannot express it.
-"""
-
-
-def write_baseline(counts: dict[str, int], notes: dict[str, str]) -> None:
-    width = max((len(p) for p in counts), default=0)
-    lines = [HEADER]
-    for path in sorted(counts):
-        note = notes.get(path, "")
-        row = f"{path.ljust(width)} {counts[path]:>2}"
-        lines.append(f"{row}  # {note}" if note else row)
-    BASELINE.write_text("\n".join(lines) + "\n", encoding="utf-8")
+def check_source(src: str) -> list[tuple[int, str]]:
+    """(1-based line, problem) for every violation in one file's text."""
+    lines = src.split("\n")
+    masked = _ps.blank_test_regions(_ps.mask_non_code(src))
+    problems, used = [], set()
+    for at, name in walkers(masked):
+        allowed = False
+        i = at - 1
+        while i >= 0 and lines[i].lstrip().startswith(("//", "#[")):
+            m = ALLOW_RE.match(lines[i])
+            if m:
+                used.add(i)
+                allowed = True
+                if not REASON_RE.match(m.group(1)):
+                    problems.append((i + 1, f"the allow comment of `{name}` gives no reason"))
+            i -= 1
+        if not allowed:
+            problems.append((at + 1, f"`{name}` is a hand-rolled recursive AST walker"))
+    for i, line in enumerate(lines):
+        if ALLOW_RE.match(line) and i not in used:
+            problems.append((i + 1, "an allow comment that is not above a walker"))
+    return sorted(problems)
 
 
 def self_test() -> int:
-    snippet = """
+    snippet = """\
 fn direct(s: &Stmt) -> bool {
     match s { Stmt::Block(b) => b.iter().any(direct), _ => false }
 }
 fn even(e: &Expr) -> bool { match e { Expr::Grouped(i) => odd(i), _ => true } }
+/// Doc.
+// ast-walkers: allow -- a spine
+#[inline]
 fn odd(e: &Expr) -> bool { match e { Expr::Grouped(i) => even(i), _ => false } }
 fn shallow(s: &Stmt) -> bool { matches!(s, Stmt::Block(_)) }
 fn recursive_but_not_ast(n: u32) -> u32 { if n == 0 { 0 } else { recursive_but_not_ast(n - 1) } }
 // fn commented(s: &Stmt) { match s { Stmt::Block(b) => commented(s) } }
 fn visitor(v: &mut V, s: &Stmt) { walk_stmt(v, s) }
+// ast-walkers: allow
+fn no_reason(s: &Stmt) { match s { Stmt::Block(_) => no_reason(s), _ => {} } }
+// ast-walkers: allow -- not needed
+fn no_walker(s: &Stmt) {}
 #[cfg(test)]
 mod tests {
     fn in_test(s: &Stmt) { match s { Stmt::Block(_) => in_test(s), _ => {} } }
 }
 """
-    got = count_masked(snippet)
-    if got != 3:
-        print(f"check-ast-walkers: self-test expected 3, got {got}", file=sys.stderr)
+    got = [line for line, _ in check_source(snippet)]
+    if got != [1, 4, 13, 15]:
+        print(f"check-ast-walkers: self-test expected lines 1, 4, 13, 15, got {got}", file=sys.stderr)
         return 1
     print("check-ast-walkers: self-test ok")
     return 0
@@ -191,39 +170,19 @@ mod tests {
 def main(argv: list[str]) -> int:
     if "--self-test" in argv:
         return self_test()
-    current = current_counts()
-    if "--init" in argv:
-        write_baseline(current, {})
-        print(f"ast-walkers baseline written: {sum(current.values())} walkers in {len(current)} files")
-        return 0
-    allowed, notes = read_baseline()
-    if "--update" in argv:
-        grown = {p: n for p, n in current.items() if n > allowed.get(p, 0)}
-        if grown:
-            for p, n in sorted(grown.items()):
-                print(f"check-ast-walkers: {p} has {n} (allowed {allowed.get(p, 0)});"
-                      " --update only shrinks the list -- add it by hand", file=sys.stderr)
-            return 1
-        write_baseline(current, notes)
-        print(f"ast-walkers baseline re-cut: {sum(current.values())} walkers in {len(current)} files")
-        return 0
-
+    skip = _ps.test_only_module_files()
     failed = False
-    for path in sorted(set(current) | set(allowed)):
-        n, a = current.get(path, 0), allowed.get(path, 0)
-        if n > a:
+    for path in sorted(p for root in SRCS for p in root.rglob("*.rs")):
+        if path.resolve() in skip or VISITOR_DIR in path.parents:
+            continue
+        for line, problem in check_source(path.read_text(encoding="utf-8")):
             failed = True
-            print(f"check-ast-walkers: {path}: {n} hand-rolled AST walker(s), allowed {a}",
+            print(f"check-ast-walkers: {path.relative_to(ROOT).as_posix()}:{line}: {problem}",
                   file=sys.stderr)
-        elif n < a:
-            failed = True
-            print(f"check-ast-walkers: {path}: fell from {a} to {n} -- re-cut:\n"
-                  "  scripts/check-ast-walkers.py --update", file=sys.stderr)
     if failed:
-        print(__doc__.split("\n\n", 2)[1], file=sys.stderr)
+        print("\n" + __doc__.split("\n\n", 1)[1].split("\n\n    scripts/", 1)[0], file=sys.stderr)
         return 1
-    print(f"check-ast-walkers: {sum(current.values())} walkers in {len(current)} files "
-          "(all in the baseline)")
+    print("check-ast-walkers: ok")
     return 0
 
 

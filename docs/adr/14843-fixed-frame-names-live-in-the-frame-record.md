@@ -53,13 +53,13 @@ Both conversions are now done, so the env-first rule has nothing left to protect
    work on the invocant expression.
 6. *`__ANON_STATE#` is not a fixed name.* It is the spelling of the bare `$` variable
    (`t/lang/parsing/bare-sigil.t`) and an ordinary lexical; the fixed names are the three above.
-7. *The audit is a ratchet.* `make check-frame-fixtures` counts the references to the three names
-   in the runtime layers per file (one baseline file per source file under
-   `scripts/frame-fixtures.d/`, [#15467](https://github.com/tokuhirom/mutsu/pull/15467)); a count
-   may only rise by an edit a reviewer sees, and a drop needs no baseline edit. It is an inventory
-   of name tests, not proof that no `Env` key is ever built from a computed name; with the scoped
-   helpers as the only way to rebind a name for a region, it is the auditable ratchet the
-   completion criterion of #14843 asks for.
+7. *The audit is a check of the source.* `make check-frame-fixtures` fails on a call of an
+   environment's method whose first argument spells one of the three names. It began as a count of
+   the references per file ([#15467](https://github.com/tokuhirom/mutsu/pull/15467)); with the
+   migration done, most references left were harmless name tests, so on 2026-12-25 the count gave
+   way to a ban on the accesses themselves. An access that is right carries its reason in a comment
+   beside it. The check does not see a key held in a variable; the scoped helpers stay the only way
+   to rebind a name for a region.
 
 ## 2.1 A plain routine's `$self` parameter is not the `self` term
 

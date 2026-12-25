@@ -251,6 +251,7 @@ pub fn fold_use_lib_path(expr: &Expr, file: Option<&str>, program: Option<&str>)
 
 /// Fold a path-method chain rooted at `$?FILE`, `$*PROGRAM` or a string
 /// literal to its path string (see [`extract_lib_path`]).
+// ast-walkers: allow -- a constant evaluator of a path-method chain
 fn static_path(expr: &Expr, file: Option<&str>, program: Option<&str>) -> Option<String> {
     match expr.peel_parens() {
         // The parser folds `$?FILE` itself to a string literal when it knows

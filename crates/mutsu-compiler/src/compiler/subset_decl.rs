@@ -1,6 +1,7 @@
 //! Compiling a `subset ... where PRED` declaration (and the anonymous subset
 //! a `my $x where PRED` declaration desugars to).
 
+use super::type_redeclaration::TypeDeclKind;
 use super::*;
 use crate::ast_visit::{Visit, walk_expr};
 
@@ -18,6 +19,35 @@ impl<'ast> Visit<'ast> for TypeNameScan {
 }
 
 impl Compiler {
+    /// Compile the `Stmt::SubsetDecl` `stmt`. `keep` leaves its type object on
+    /// the stack: a declaration is an expression whose value is the type.
+    // Cost: O(n), n = size of the declaration.
+    pub(super) fn compile_subset_decl(&mut self, stmt: &Stmt, keep: bool) {
+        let Stmt::SubsetDecl {
+            name,
+            is_my,
+            decl_id,
+            ..
+        } = stmt
+        else {
+            return;
+        };
+        if !self.claim_type_name(&name.resolve(), TypeDeclKind::Subset(*decl_id)) {
+            return;
+        }
+        if *is_my && *decl_id != 0 {
+            // A `my subset` binds its spelling in the declaring block's
+            // env like a `my $x`, so a body run in its consumer's frame
+            // (an inlined `.map` callback) takes the binding back on exit
+            // (#18217), as for a `my enum`.
+            self.code.my_declared_sym.insert(*name);
+            self.note_block_lexical_subset(*name);
+            self.shadow_constant_with_enum_or_subset(&name.resolve());
+            self.record_block_lexical_type_decl(*name);
+        }
+        self.emit_register_subset(stmt.clone(), keep);
+    }
+
     /// Emit the registration of `stmt` (a `Stmt::SubsetDecl`).
     ///
     /// A `where` block that refers to outer lexicals is a closure over its
@@ -28,7 +58,9 @@ impl Compiler {
     /// (`where * > 0`, `where { $_ %% 2 }`) depends on nothing but its
     /// argument and keeps the inline check that binds the topic and runs the
     /// body without a call.
-    pub(super) fn emit_register_subset(&mut self, stmt: Stmt) {
+    ///
+    /// `keep` leaves the subset's type object on the stack.
+    pub(super) fn emit_register_subset(&mut self, stmt: Stmt, keep: bool) {
         let (with_closure, with_refinement) = match &stmt {
             Stmt::SubsetDecl {
                 predicate: Some(pred),
@@ -83,14 +115,16 @@ impl Compiler {
             idx,
             with_closure,
             with_refinement,
-            keep_target: traits.is_some(),
+            keep_target: keep || traits.is_some(),
         });
         // `subset S is foo of T`: hand the registered subset's type object to
         // a user `trait_mod:<is>` (a `$subset.HOW does Role` it performs
         // persists on the subset's metaobject).
         if let Some(traits) = traits {
             self.emit_package_traits(None, &traits);
-            self.code.emit(OpCode::Pop);
+            if !keep {
+                self.code.emit(OpCode::Pop);
+            }
         }
     }
 
