@@ -2605,6 +2605,14 @@ impl Compiler {
                     self.code.emit(OpCode::Pop);
                     return;
                 }
+                if matches!(op, AssignOp::Assign)
+                    && let Some(store) =
+                        super::pseudo_stash_store::dynamic_name_store(name, expr, false)
+                {
+                    self.compile_expr(&store);
+                    self.code.emit(OpCode::Pop);
+                    return;
+                }
                 // A plain object/scalar invocant is immutable, but an aggregate
                 // invocant such as `@items` is a caller-owned container and
                 // Raku lets a method replace it through `self`. Compile the

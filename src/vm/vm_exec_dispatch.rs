@@ -8452,6 +8452,30 @@ impl Interpreter {
                 self.stack.push(val.into_deref());
                 *ip += 1;
             }
+            // Cost: O(s + c), s = caller frames searched, c = live call frames.
+            OpCode::CallerVarCell {
+                name_idx,
+                depth,
+                outward,
+            } => {
+                let name = crate::vm::vm_value_helpers::const_str(code, *name_idx);
+                let depth = if *depth == crate::opcode::CLIENT_CALLER_DEPTH {
+                    self.client_frame_depth()
+                } else {
+                    *depth as usize
+                };
+                // `Nil` and the Failure of a variable that is not dynamic are
+                // no variable's value.
+                let read = self.stack.last().is_some_and(|value| {
+                    !value.is_nil() && crate::vm::vm_var_ops::throw_if_failure(value).is_ok()
+                });
+                if read && let Some(cell) = loan_env!(self, caller_var_cell(name, depth, *outward))
+                {
+                    self.stack.pop();
+                    self.stack.push(cell);
+                }
+                *ip += 1;
+            }
             // Cost: O(1).
             OpCode::SetCallerVar {
                 name_idx,

@@ -189,7 +189,13 @@ impl Compiler {
         index: &Expr,
         value: &Expr,
     ) -> bool {
-        if matches!(index, Expr::Literal(_)) {
+        // `DYNAMIC::<$*x> = v` is `$*x = v`; a plain name is looked for in the
+        // callers' frames.
+        let plain_dynamic = stash == "DYNAMIC::"
+            && matches!(index, Expr::Literal(key) if key.as_str().is_some_and(|key| {
+                key.starts_with(['$', '@', '%']) && key.as_bytes().get(1) != Some(&b'*')
+            }));
+        if matches!(index, Expr::Literal(_)) && !plain_dynamic {
             return false;
         }
         // The key names a variable of the package or a dynamic, which the run
@@ -200,6 +206,9 @@ impl Compiler {
             let scope_idx = self.code.add_constant(Value::str(stash.to_string()));
             self.code.emit(OpCode::SymbolicDerefStore(scope_idx));
             return true;
+        }
+        if plain_dynamic {
+            return false;
         }
         let store = |key: Expr| Expr::IndexAssign {
             target: Box::new(Expr::PseudoStash(stash.to_string())),

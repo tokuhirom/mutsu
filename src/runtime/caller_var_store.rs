@@ -180,6 +180,33 @@ impl Interpreter {
         Some(self.caller_scope_container(&target))
     }
 
+    /// `__mutsu_caller_entry(stash, key)`: what `CALLER::{key}` names, as the
+    /// container it is where the key spells a scalar of that frame (#23955).
+    // Cost: as `caller_scope_container`, plus `caller_var_cell`.
+    pub(super) fn builtin_caller_entry(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
+        let [stash, key] = args else {
+            return Ok(Value::NIL);
+        };
+        let Some(target) = CallerScopeKey::parse(&stash.to_string_value(), &key.to_string_value())
+        else {
+            return Ok(Value::NIL);
+        };
+        let found = self.caller_scope_container(&target)?;
+        if !target.scope.is_empty()
+            || !target.sigil.is_empty()
+            || found.is_nil()
+            || crate::value::failure_class::is_failure_value(&found)
+        {
+            return Ok(found);
+        }
+        let outward = target.any_caller
+            && (target.bare.starts_with('*')
+                || crate::parser::current_language_version_starts_with("6.e"));
+        Ok(self
+            .caller_var_cell(&target.bare, target.depth, outward)
+            .unwrap_or_else(|| found.into_deref()))
+    }
+
     /// `MY::{$k} := v` for a key the scope does not declare.
     // Cost: O(l), l = the length of the key.
     pub(super) fn builtin_no_such_lexical(&mut self, args: &[Value]) -> Result<Value, RuntimeError> {
@@ -340,35 +367,32 @@ impl Interpreter {
         !code.local_slots_of(name).is_empty()
     }
 
-    /// Write `value` into the slot the calling frame of the entry at `index`
-    /// keeps `name` in, and into the env that frame gets back on return.
-    /// `false` when the frame's code was not recorded or the name does not
-    /// settle one slot.
-    // Cost: O(c), c = live call frames.
-    fn store_calling_slot(&mut self, index: usize, name: Symbol, value: &Value) -> bool {
-        let Some((code_addr, base)) = self.callframe_stack[index].flushed_frame else {
-            return false;
-        };
+    /// The one slot the calling frame of the entry at `index` keeps `name` in,
+    /// from the start of the slot stack. `None` when the frame's code was not
+    /// recorded or the name does not settle one slot.
+    // Cost: O(1).
+    fn calling_slot(&self, index: usize, name: Symbol) -> Option<usize> {
+        let (code_addr, base) = self.callframe_stack[index].flushed_frame?;
         if code_addr == 0 {
-            return false;
+            return None;
         }
         // SAFETY: as in `calling_frame_local_names`: the frame waits for the
         // call the entry records, so its code is alive.
         let code = unsafe { &*(code_addr as *const crate::opcode::CompiledCode) };
         let &[slot] = code.local_slots_of(name) else {
-            return false;
+            return None;
         };
         let slot = base + slot as usize;
-        let Some(current) = self.locals.absolute_slot(slot) else {
-            return false;
+        self.locals.absolute_slot(slot).is_some().then_some(slot)
+    }
+
+    /// Give the env the calling frame of the entry at `index` gets back on
+    /// return `value` for `name`, where it has a plain value for it.
+    // Cost: O(c), c = live call frames.
+    fn refresh_calling_env(&mut self, index: usize, name: Symbol, value: &Value) {
+        let Some((code_addr, base)) = self.callframe_stack[index].flushed_frame else {
+            return;
         };
-        match current.view() {
-            ValueView::ContainerRef(cell) => {
-                cell.store(value.clone());
-            }
-            ValueView::HashEntryRef { .. } | ValueView::Proxy { .. } => return false,
-            _ => *self.locals.absolute_slot_mut(slot) = value.clone(),
-        }
         let saved = self.call_frames.iter_mut().rev().find(|frame| {
             frame.caller_code == code_addr
                 && frame
@@ -382,6 +406,105 @@ impl Interpreter {
         {
             frame.saved_env.insert_sym(name, value.clone());
         }
+    }
+
+    /// Write `value` into the slot the calling frame of the entry at `index`
+    /// keeps `name` in, and into the env that frame gets back on return.
+    /// `false` when it has no such slot ([`Self::calling_slot`]).
+    // Cost: O(c), c = live call frames.
+    fn store_calling_slot(&mut self, index: usize, name: Symbol, value: &Value) -> bool {
+        let Some(slot) = self.calling_slot(index, name) else {
+            return false;
+        };
+        let Some(current) = self.locals.absolute_slot(slot) else {
+            return false;
+        };
+        match current.view() {
+            ValueView::ContainerRef(cell) => {
+                cell.store(value.clone());
+            }
+            ValueView::HashEntryRef { .. } | ValueView::Proxy { .. } => return false,
+            _ => *self.locals.absolute_slot_mut(slot) = value.clone(),
+        }
+        self.refresh_calling_env(index, name, value);
         true
+    }
+
+    /// The caller's frame that has the scalar `name`: the entry of the frame
+    /// at `depth`, or with `outward` of the nearest one from there.
+    // Cost: O(s), s = caller frames searched.
+    fn frame_with_var(&self, name: Symbol, depth: usize, outward: bool) -> Option<usize> {
+        let nearest = self.callframe_stack.len().checked_sub(depth)?;
+        let has = |index: &usize| {
+            self.callframe_stack
+                .get(*index)
+                .is_some_and(|entry| entry.env.get_sym_in_frame(name).is_some())
+                && !name.with_str(|name| self.eval_unit_lacks_name(*index, name))
+        };
+        if outward {
+            (0..=nearest).rev().find(has)
+        } else {
+            Some(nearest).filter(has)
+        }
+    }
+
+    /// The container of the scalar `name` of a caller's frame, shared from now
+    /// on by that frame and whoever binds it: `my $q := CALLER::<$x>`. `None`
+    /// when no such frame has the variable, or it holds no plain value.
+    // Cost: O(s + c), s = caller frames searched, c = live call frames.
+    pub(crate) fn caller_var_cell(
+        &mut self,
+        name: &str,
+        depth: usize,
+        outward: bool,
+    ) -> Option<Value> {
+        if depth == 0
+            || matches!(name, "_" | "/" | "!")
+            || name.starts_with(['@', '%', '&'])
+            || crate::qualified::is_qualified_str(name)
+        {
+            return None;
+        }
+        let sym = Symbol::intern(name);
+        let index = self.frame_with_var(sym, depth, outward)?;
+        let slot = self.calling_slot(index, sym);
+        let held = slot
+            .and_then(|slot| self.locals.absolute_slot(slot))
+            .or_else(|| self.callframe_stack[index].env.get_sym_in_frame(sym))?
+            .clone();
+        match held.view() {
+            // A variable that was rebound names its container through a cell
+            // of its own; a bind takes the container.
+            ValueView::ContainerRef(outer) => {
+                return Some(match Self::binding_cell_of(&held) {
+                    Some(_) => outer
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .clone(),
+                    None => held.clone(),
+                });
+            }
+            ValueView::HashEntryRef { .. } | ValueView::Proxy { .. } => return Some(held),
+            _ => {}
+        }
+        let constraint = self.frame_type_constraint(index, sym);
+        let cell = held.into_container_ref();
+        if let ValueView::ContainerRef(inner) = cell.view() {
+            self.seed_container_cell_constraint(&inner, name, constraint);
+        }
+        self.callframe_stack[index]
+            .env
+            .insert_sym(sym, cell.clone());
+        if let Some(slot) = slot {
+            *self.locals.absolute_slot_mut(slot) = cell.clone();
+            self.refresh_calling_env(index, sym, &cell);
+        } else {
+            self.refresh_calling_env(index, sym, &cell);
+            if !self.running_frame_declares(sym) {
+                self.env.insert_sym(sym, cell.clone());
+                self.record_caller_var_writeback(name);
+            }
+        }
+        Some(cell)
     }
 }

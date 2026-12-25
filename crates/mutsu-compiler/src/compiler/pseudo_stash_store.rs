@@ -98,6 +98,23 @@ pub(super) fn caller_variable_as_subscript(expr: &Expr) -> Option<Expr> {
     })
 }
 
+/// `$DYNAMIC::x = value` (`:=` when `binds`) as the `DYNAMIC::<$x> = value` it
+/// stands for. `None` for a name that is in no `DYNAMIC::`, or spells a `$*x`.
+// Cost: O(n), n = size of `value` (it is copied), O(1) for any other name.
+pub(super) fn dynamic_name_store(name: &str, value: &Expr, binds: bool) -> Option<Expr> {
+    let bare = name.strip_prefix("DYNAMIC::")?;
+    if binds || bare.starts_with('*') || bare.contains("::") {
+        return None;
+    }
+    Some(Expr::IndexAssign {
+        target: Box::new(Expr::PseudoStash("DYNAMIC::".to_string())),
+        index: Box::new(Expr::Literal(crate::ast::Literal::str(format!("${bare}")))),
+        value: Box::new(value.clone()),
+        is_positional: false,
+        spelling: IndexSpelling::Angle,
+    })
+}
+
 /// The variable a store expression's target subscript spells
 /// (`OUTER::<$x>++`), as the variable expression.
 // Cost: O(l), l = the length of the names.

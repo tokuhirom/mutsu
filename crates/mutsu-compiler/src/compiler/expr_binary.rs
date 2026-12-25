@@ -828,6 +828,12 @@ impl Compiler {
         // through the container-producing primitive while it still grew the
         // array eagerly would have extended the array at pair-construction
         // time for every out-of-range index.
+        if takes_container && Self::is_outer_entry(right) {
+            self.compile_expr(left);
+            self.compile_outer_entry_cell(right);
+            self.emit_make_pair(mint_named_pair, false);
+            return;
+        }
         if takes_container && matches!(right, Expr::Index { .. }) {
             self.compile_expr(left);
             let saved_av = self.scalar_bind_autovivify;

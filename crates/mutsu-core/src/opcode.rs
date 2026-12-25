@@ -6097,6 +6097,17 @@ pub enum OpCode {
         callers: bool,
     },
 
+    /// The value a `GetCallerVar` or `GetCallersVar` of the same operands just
+    /// read, exchanged for the container of the variable that holds it:
+    /// `my $q := CALLER::<$x>`. A value that no variable of that frame holds
+    /// stays as it is. Stack: `[value] → [container]`.
+    CallerVarCell {
+        name_idx: u32,
+        depth: u32,
+        /// A frame further out answers for one without the name.
+        outward: bool,
+    },
+
     /// Get a variable from an outer lexical scope ($OUTER::varname).
     /// `depth` indicates how many OUTER:: prefixes (1 = $OUTER::x, 2 = $OUTER::OUTER::x).
     /// `slot` is the emit-point local slot of the binding visible `depth` lexical
@@ -13149,6 +13160,11 @@ impl CompiledCode {
                     op_reads_caller = true;
                     true
                 }
+                OpCode::CallerVarCell { .. } => {
+                    op_reads_caller = true;
+                    deep_caller_read = true;
+                    true
+                }
                 // Under 6.e it searches outward from the immediate caller.
                 OpCode::GetCallersVar {
                     depth: 1,
@@ -13187,10 +13203,16 @@ impl CompiledCode {
                 }
                 // `DYNAMIC::<$x>` finds an `is dynamic` lexical in any calling
                 // frame, the immediate one first.
-                OpCode::GetPseudoStash(name_idx) | OpCode::GetPseudoStashKeyed(name_idx)
+                OpCode::GetPseudoStash(name_idx)
+                | OpCode::GetPseudoStashKeyed(name_idx)
+                | OpCode::SymbolicDerefStore(name_idx)
+                | OpCode::CallFunc { name_idx, .. }
                     if matches!(
                         self.constants.get(*name_idx as usize).map(Value::view),
-                        Some(ValueView::Str(name)) if name.as_str() == "DYNAMIC::"
+                        Some(ValueView::Str(name)) if matches!(
+                            name.as_str(),
+                            "DYNAMIC::" | "__mutsu_dynamic_entry" | "__mutsu_caller_entry"
+                        )
                     ) =>
                 {
                     op_reads_caller = true;
@@ -15903,7 +15925,10 @@ impl CompiledCode {
                 OpCode::CallFunc { name_idx, .. } | OpCode::CallFuncNamed { name_idx, .. } => {
                     if let Some(v) = self.constants.get(*name_idx as usize)
                         && let ValueView::Str(s) = v.view()
-                        && matches!(s.as_str(), "callframe" | "callframes")
+                        && matches!(
+                            s.as_str(),
+                            "callframe" | "callframes" | "__mutsu_caller_entry"
+                        )
                     {
                         self.uses_callframe = true;
                     }
@@ -15920,6 +15945,7 @@ impl CompiledCode {
                 }
                 OpCode::GetCallerVar { .. }
                 | OpCode::GetCallersVar { .. }
+                | OpCode::CallerVarCell { .. }
                 | OpCode::SetCallerVar { .. }
                 | OpCode::GetCallerOuterVar { .. } => {
                     self.uses_callframe = true;
