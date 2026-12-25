@@ -541,10 +541,10 @@ impl Interpreter {
         // unless an inner routine escaped via the return value, or a closure
         // literal created during the call may have escaped via a side channel
         // (e.g. handed to `.tap`) — see `closures_created`.
-        if let Some(snapshot) = routine_snapshot {
-            if !self.inner_routines_escaped(&cf.code, closures_created_before, &final_result) {
-                self.restore_routine_registry(snapshot);
-            }
+        if let Some(snapshot) = routine_snapshot
+            && !self.inner_routines_escaped(&cf.code, closures_created_before, &final_result)
+        {
+            self.restore_routine_registry(snapshot);
         }
         self.current_unit = saved_unit;
         final_result

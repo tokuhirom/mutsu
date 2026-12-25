@@ -261,59 +261,6 @@ pub(super) fn stmt_names(stmt: &Stmt, sym: &str) -> bool {
     find.found
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn parse(src: &str) -> Vec<Stmt> {
-        crate::parser::parse_program(src).expect("parse").0
-    }
-
-    fn scan(src: &str, name: &str) -> AstScan {
-        let mut s = AstScan {
-            names: [name.to_string()].into_iter().collect(),
-            ..AstScan::default()
-        };
-        s.scan(&parse(src));
-        s
-    }
-
-    #[test]
-    fn string_literal_naming_a_reject_word_does_not_reject_all() {
-        let s = scan(r#"my sub f() { 1 }; say "EVAL"; say 'samewith'; f()"#, "f");
-        assert!(!s.reject_all);
-        assert_eq!(s.calls.get("f"), Some(&1));
-        assert_eq!(s.decls.get("f"), Some(&1));
-    }
-
-    #[test]
-    fn a_call_to_eval_rejects_all() {
-        assert!(scan(r#"my sub f() { 1 }; EVAL "f()""#, "f").reject_all);
-    }
-
-    #[test]
-    fn a_string_literal_with_the_routine_name_is_not_a_mention() {
-        let s = scan(r#"my sub f() { 1 }; say "f"; f()"#, "f");
-        assert!(s.rejected.is_empty());
-    }
-
-    #[test]
-    fn a_qualified_or_code_object_mention_is_recorded() {
-        let s = scan("my sub f() { 1 }; say &f; f()", "f");
-        assert!(s.values.contains("f"));
-        let s = scan("my sub f() { 1 }; say $x.f; f()", "f");
-        assert!(s.rejected.contains("f"));
-    }
-
-    #[test]
-    fn stmt_names_ignores_string_literals() {
-        let names = |src: &str| parse(src).iter().any(|s| stmt_names(s, "g"));
-        assert!(!names(r#"say "g""#));
-        assert!(names("g()"));
-        assert!(names("say &Foo::g"));
-    }
-}
-
 /// The routines of a body that code other than its closures, methods and
 /// regexes names: a `subset`'s `where` or an `s///` replacement is compiled
 /// apart and looks a routine up by name whenever it runs, so a `&name` binding
@@ -395,5 +342,58 @@ impl<'ast> Visit<'ast> for NamedApart<'_> {
         if kind == NameKind::Source {
             self.note(|word| contains_word(s, word));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(src: &str) -> Vec<Stmt> {
+        crate::parser::parse_program(src).expect("parse").0
+    }
+
+    fn scan(src: &str, name: &str) -> AstScan {
+        let mut s = AstScan {
+            names: [name.to_string()].into_iter().collect(),
+            ..AstScan::default()
+        };
+        s.scan(&parse(src));
+        s
+    }
+
+    #[test]
+    fn string_literal_naming_a_reject_word_does_not_reject_all() {
+        let s = scan(r#"my sub f() { 1 }; say "EVAL"; say 'samewith'; f()"#, "f");
+        assert!(!s.reject_all);
+        assert_eq!(s.calls.get("f"), Some(&1));
+        assert_eq!(s.decls.get("f"), Some(&1));
+    }
+
+    #[test]
+    fn a_call_to_eval_rejects_all() {
+        assert!(scan(r#"my sub f() { 1 }; EVAL "f()""#, "f").reject_all);
+    }
+
+    #[test]
+    fn a_string_literal_with_the_routine_name_is_not_a_mention() {
+        let s = scan(r#"my sub f() { 1 }; say "f"; f()"#, "f");
+        assert!(s.rejected.is_empty());
+    }
+
+    #[test]
+    fn a_qualified_or_code_object_mention_is_recorded() {
+        let s = scan("my sub f() { 1 }; say &f; f()", "f");
+        assert!(s.values.contains("f"));
+        let s = scan("my sub f() { 1 }; say $x.f; f()", "f");
+        assert!(s.rejected.contains("f"));
+    }
+
+    #[test]
+    fn stmt_names_ignores_string_literals() {
+        let names = |src: &str| parse(src).iter().any(|s| stmt_names(s, "g"));
+        assert!(!names(r#"say "g""#));
+        assert!(names("g()"));
+        assert!(names("say &Foo::g"));
     }
 }
