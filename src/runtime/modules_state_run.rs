@@ -50,6 +50,7 @@ mod run_prelude_awaitable_handle;
 mod run_prelude_deparse;
 mod run_prelude_doc_markup;
 mod run_prelude_operator_properties;
+mod run_prelude_pod_data;
 mod run_prelude_reducers;
 mod run_prelude_formatter;
 mod run_prelude_trait_export;

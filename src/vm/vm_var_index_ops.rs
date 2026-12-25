@@ -3777,6 +3777,21 @@ impl Interpreter {
                 },
                 ValueView::Str(key),
             ) => named.get(key.as_str()).cloned().unwrap_or(Value::NIL),
+            // `$capture<a b>`: one named argument per key, `Nil` for a missing one.
+            (ValueView::Capture { named, .. }, ValueView::Array(keys, kind))
+                if !is_positional && !kind.is_itemized() =>
+            {
+                Value::array(
+                    keys.iter()
+                        .map(|key| {
+                            named
+                                .get(&key.to_string_value())
+                                .cloned()
+                                .unwrap_or(Value::NIL)
+                        })
+                        .collect(),
+                )
+            }
             (ValueView::Capture { positional, .. }, ValueView::Int(i)) => {
                 if i < 0 {
                     Value::NIL

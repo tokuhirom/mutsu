@@ -19,14 +19,15 @@ impl Interpreter {
     pub(crate) fn render_public_raku_attrs(
         &mut self,
         values: Vec<(ClassAttributeDef, Value)>,
-    ) -> Vec<String> {
+    ) -> Result<Vec<String>, RuntimeError> {
         let mut parts = Vec::with_capacity(values.len());
         for (attr, value) in values {
             let value = value.deref_container();
-            let rendered = self
-                .dispatch_raku_leaf(&value)
-                .map(|v| v.to_string_value())
-                .unwrap_or_else(|_| value.to_string_value());
+            let rendered = match self.dispatch_raku_leaf(&value) {
+                Ok(text) => text.to_string_value(),
+                Err(e) if e.is_dispatch_miss("raku") => value.to_string_value(),
+                Err(e) => return Err(e),
+            };
             let rendered = if attr.sigil == '$' {
                 crate::builtins::methods_0arg::raku_repr::itemize_scalar_repr(&value, rendered)
             } else {
@@ -34,7 +35,7 @@ impl Interpreter {
             };
             parts.push(format!("{} => {}", attr.name, rendered));
         }
-        parts
+        Ok(parts)
     }
 }
 

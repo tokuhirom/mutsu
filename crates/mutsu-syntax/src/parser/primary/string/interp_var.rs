@@ -151,13 +151,14 @@ pub fn try_interpolate_var<'a>(
     use index::parse_postcircumfix_index;
     if rest.starts_with('$') && rest.len() > 1 {
         let next = rest[1..].chars().next()?;
-        // Special variable $/ (match variable)
-        if next == '/' {
+        // Special variables $/ (the match) and $¢ (the match in progress)
+        if matches!(next, '/' | '¢') {
             if !current.is_empty() {
                 parts.push(Expr::Literal(literal_str(std::mem::take(current))));
             }
-            let var_expr = Expr::Var("/".to_string());
-            let (expr, var_rest) = parse_postcircumfix_index(&rest[2..], var_expr);
+            let var_expr = Expr::Var(next.to_string());
+            let (expr, var_rest) =
+                parse_postcircumfix_index(&rest[1 + next.len_utf8()..], var_expr);
             let (expr, var_rest) = try_parse_interp_method_call(var_rest, expr);
             parts.push(expr);
             return Some(var_rest);
