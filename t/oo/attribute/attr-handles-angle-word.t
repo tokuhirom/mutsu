@@ -12,8 +12,8 @@ plan 5;
 
 # 1. Delegation via a no-space angle-word list works.
 {
-    class Inner { method greet { "hi" } }
-    class C {
+    my class Inner { method greet { "hi" } }
+    my class C {
         has Inner $.inner handles<greet> = Inner.new;
     }
     is C.new.greet, "hi", 'handles<name> (no space) delegates';
@@ -21,8 +21,8 @@ plan 5;
 
 # 2. Multiple delegated methods.
 {
-    class Inner { method a { "A" }; method b { "B" } }
-    class C {
+    my class Inner { method a { "A" }; method b { "B" } }
+    my class C {
         has Inner $.inner handles<a b> = Inner.new;
     }
     is C.new.a ~ C.new.b, "AB", 'handles<a b> delegates multiple methods';
@@ -30,8 +30,8 @@ plan 5;
 
 # 3. The spaced form still works (unchanged).
 {
-    class Inner { method greet { "yo" } }
-    class C {
+    my class Inner { method greet { "yo" } }
+    my class C {
         has Inner $.inner handles <greet> = Inner.new;
     }
     is C.new.greet, "yo", 'handles <name> (with space) still works';
@@ -40,8 +40,8 @@ plan 5;
 # 4. A typed :D attribute with a trailing trait and a no-space handles list —
 #    the exact SQL::Abstract shape.
 {
-    class Row { method elements { <a b c> } }
-    class C {
+    my class Row { method elements { <a b c> } }
+    my class C {
         has Row:D $.values is required handles<elements>;
     }
     is C.new(:values(Row.new)).elements.join, "abc",
@@ -50,7 +50,7 @@ plan 5;
 
 # 5. A single delegated method.
 {
-    class Inner { method only { 42 } }
-    class C { has $.inner handles<only> = Inner.new; }
+    my class Inner { method only { 42 } }
+    my class C { has $.inner handles<only> = Inner.new; }
     is C.new.only, 42, 'handles<only> single method';
 }

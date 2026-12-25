@@ -34,9 +34,10 @@ pub(crate) const JIT_STATUS_PANIC: u32 = 3;
 /// continues at `ip + 2`. The emitted code for that op consumes it.
 #[cfg(feature = "jit")]
 pub(crate) const JIT_STATUS_SKIP: u32 = 4;
-/// Returned only by the `JumpIfNotNil` condition shim: the branch is taken. Its
-/// other results are `JIT_STATUS_OK` (fall through) and the error statuses,
-/// because a `Proxy` operand's FETCH can throw. The emitted branch consumes it.
+/// Returned only by the condition shims of `JumpIfNotNil`, `JumpIfFalse` and
+/// `JumpIfTrue`: the branch is taken. Their other results are `JIT_STATUS_OK`
+/// (fall through) and the error statuses, because a `Proxy` operand's FETCH or
+/// a user `Bool` can throw. The emitted branch consumes it.
 #[cfg(feature = "jit")]
 pub(crate) const JIT_STATUS_TAKEN: u32 = 5;
 
@@ -75,7 +76,7 @@ pub(super) fn resume_parked_panic() -> ! {
 #[cfg(feature = "jit")]
 pub(crate) const JIT_ENTRY_BAILOUT: u64 = 1;
 
-pub(crate) use crate::jit_flag::USER_INFIX_DECLS;
+pub(crate) use crate::jit_flag::{USER_INFIX_DECLS, user_infix_declared};
 
 /// Record one user infix-operator registration (see `USER_INFIX_DECLS`);
 /// `on_core_operands` says two plain core values might reach it.
@@ -102,82 +103,6 @@ pub(crate) fn retract_user_infix_decls(n: u32) {
 /// `GetLocal` fast path skip it; never decremented.
 pub(crate) static CALLER_VAR_BINDS: std::sync::atomic::AtomicU32 =
     std::sync::atomic::AtomicU32::new(0);
-
-/// Process-wide, monotonic count of events that spoil the Tier B inline
-/// `GetLocal` fast path (ADR-0004 J4d). Zero proves that every probe the
-/// interpreter's `exec_get_local_op` arm runs *before* it reaches the slot is
-/// a no-op everywhere, so the inline read may go straight from the slot word
-/// to the stack:
-///
-/// - a `$CALLER::x := ...` alias was registered ([`CALLER_VAR_BINDS`]) —
-///   `resolve_binding` could answer;
-/// - an atomic variable was registered (`Interpreter::mark_atomic_var_seen`) —
-///   the atomic-read branch could fire;
-/// - a sigilless attribute alias was materialized
-///   (`Interpreter::sigilless_attrs_active`) — the alias table must be
-///   consulted;
-///
-/// A packed `ContainerRef` cell or `Proxy` used to be a source too, for
-/// the env cell-adoption probe. They are not any more (ADR-0097 §15): the
-/// probe can only find a container the slot does not hold, and every site
-/// that installs one into an env overlay installs it into the slot too —
-/// asserted on every fast read in debug builds.
-///
-/// **One counter, not three latches.** Each input is already monotonic and is
-/// never cleared, so their OR *is* a counter that every source bumps — and the
-/// emitted form is what makes the difference: four loads, three `or`s and a
-/// test were 12 of the 48 instructions one inline local read cost on
-/// `bench-fib` ([#7737](https://github.com/tokuhirom/mutsu/issues/7737)),
-/// against four for a single load and test. Folding in the two
-/// *per-interpreter* flags makes the latch conservative across interpreters —
-/// one interpreter using sigilless attributes routes every interpreter's
-/// inline read through the shim — which can only cost speed, exactly like the
-/// process-global counters above. Never decremented.
-pub(crate) static LOCAL_READ_SPOILERS: std::sync::atomic::AtomicU32 =
-    std::sync::atomic::AtomicU32::new(0);
-
-/// [`LOCAL_READ_SPOILERS`] without the atomic-variable source: the spoilers
-/// that apply to EVERY variable whatever its name. An atomic variable is a
-/// per-name fact (`Interpreter::atomic_name_possible`), so the interpreter's own
-/// `GetLocal` fast path asks this counter plus the name, and only the JIT's
-/// emitted code (which cannot ask a name) reads the total.
-pub(crate) static NAME_INDEPENDENT_LOCAL_READ_SPOILERS: std::sync::atomic::AtomicU32 =
-    std::sync::atomic::AtomicU32::new(0);
-
-/// Record one Tier B local-read spoiler that applies to every variable (see
-/// [`LOCAL_READ_SPOILERS`]).
-#[inline]
-pub(crate) fn note_local_read_spoiler() {
-    LOCAL_READ_SPOILERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    NAME_INDEPENDENT_LOCAL_READ_SPOILERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    crate::spec_gate::note_change();
-}
-
-/// Record that an atomic variable was registered: a Tier B spoiler for the
-/// emitted inline read, but not for the interpreter's per-name fast path (see
-/// [`NAME_INDEPENDENT_LOCAL_READ_SPOILERS`]).
-#[inline]
-pub(crate) fn note_atomic_local_read_spoiler() {
-    LOCAL_READ_SPOILERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    crate::spec_gate::note_change();
-}
-
-/// Whether no local-read spoiler has ever been recorded (see
-/// [`LOCAL_READ_SPOILERS`]).
-#[inline(always)]
-pub(crate) fn local_read_unspoiled() -> bool {
-    LOCAL_READ_SPOILERS.load(std::sync::atomic::Ordering::Relaxed) == 0
-}
-
-/// Whether no spoiler that applies to every variable has ever been recorded:
-/// the dynamic half of the interpreter's own `GetLocal` fast path (#8332) when
-/// an atomic variable exists somewhere and the slot's name has to be asked
-/// (`Interpreter::atomic_name_possible`). The static half is
-/// [`crate::opcode::CompiledCode::local_read_plain`].
-#[inline(always)]
-pub(crate) fn local_read_unspoiled_by_any_name() -> bool {
-    NAME_INDEPENDENT_LOCAL_READ_SPOILERS.load(std::sync::atomic::Ordering::Relaxed) == 0
-}
 
 /// Native entry signature: `(interp, code, compiled_fns) -> status`.
 #[cfg(feature = "jit")]
@@ -264,7 +189,7 @@ pub(crate) fn try_enter(
         // `None`: another thread settled the chunk and is publishing its
         // entry; this call runs on the interpreter.
         let calls = count_call(&code.jit.calls)?;
-        if calls < jit_threshold() {
+        if super::vm_jit_heat::still_cold(code, 0, code.ops.len(), calls) {
             return None;
         }
         // A chunk the speed tier would take starts in the fast tier and
@@ -402,7 +327,7 @@ pub(crate) fn try_enter_range(
         let entry = st.entry.load(Ordering::Acquire);
         if entry == 0 {
             let calls = st.calls.fetch_add(1, Ordering::Relaxed) + 1;
-            if calls < jit_threshold() {
+            if super::vm_jit_heat::still_cold(code, start, end, calls) {
                 return None;
             }
             match super::vm_jit_compile::compile_range(

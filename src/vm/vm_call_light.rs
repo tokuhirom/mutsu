@@ -1750,6 +1750,24 @@ impl Interpreter {
         Ok(definite_value)
     }
 
+    /// Whether `val` satisfies `cf`'s declared return type by its tag alone: a
+    /// built-in type without a smiley, classified at registration, and a value
+    /// that is no container the general check would look into. `false` decides
+    /// nothing.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn core_return_type_admits(&mut self, cf: &CompiledFunction, val: &Value) -> bool {
+        matches!(
+            cf.return_fast_type,
+            Some(crate::opcode::FastParamCheck::Fast { kind, name_sym, .. })
+                if cf.return_smiley.is_none()
+                    && cf.return_definite_const.is_none()
+                    && !val.is_container_ref()
+                    && !val.is_proxy_value()
+                    && self.light_return_check(val, kind, name_sym)
+        )
+    }
+
     /// Check `check_val` against a declared light return type `rt`, with the
     /// plan [`crate::opcode::CompiledFunction::return_fast_plan`] made for it:
     /// the tag check for a built-in base and its smiley, the general matcher

@@ -112,10 +112,7 @@ impl Interpreter {
         name_idx: u32,
         arity: u32,
     ) -> Option<Result<(), RuntimeError>> {
-        if code.const_sym(name_idx).as_str() != crate::lvalue_call::ASSIGN_METHOD
-            || arity != 5
-            || crate::runtime::find_method_intercept::any_user_find_method()
-        {
+        if code.const_sym(name_idx).as_str() != crate::lvalue_call::ASSIGN_METHOD || arity != 5 {
             return None;
         }
         let base = self.stack.len().checked_sub(5)?;
@@ -125,6 +122,9 @@ impl Interpreter {
             Some((_, inner, _)) => inner.clone(),
             None => args[0].clone(),
         };
+        if self.types.find_method_for(&target) {
+            return None;
+        }
         let target = if target.is_container_ref() {
             target.deref_container()
         } else {

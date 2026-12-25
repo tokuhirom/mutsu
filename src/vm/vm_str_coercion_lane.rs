@@ -52,7 +52,6 @@ impl Interpreter {
             || quoted
             || name != crate::sym!("Str")
             || self.types.registry().method_sym_ever_wrapped(name)
-            || crate::runtime::find_method_intercept::any_user_find_method()
         {
             return None;
         }
