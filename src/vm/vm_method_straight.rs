@@ -17,6 +17,15 @@
 //! ([`straight_line_receiver_calls`]).
 
 use super::*;
+use crate::opcode::frame_needs::FrameNeeds;
+
+/// The body features this lane, which builds no method frame, does not
+/// provide.
+const STRAIGHT_REFUSES: FrameNeeds = FrameNeeds::NONE
+    .with(FrameNeeds::NAMED_SLURPY_READ)
+    .with(FrameNeeds::DISPATCHER)
+    .with(FrameNeeds::CALLER_FRAME)
+    .with(FrameNeeds::STATE);
 
 /// Entries of `caches.class_straight_front` kept before it is cleared.
 const CLASS_STRAIGHT_FRONT_CAP: usize = 1024;
@@ -47,10 +56,7 @@ impl Interpreter {
             || method_def.has_capture()
             || method_def.is_rw
             || method_def.is_submethod
-            || cc.may_observe_named_slurpy
-            || cc.uses_dispatcher
-            || cc.uses_callframe
-            || !cc.state_locals.is_empty()
+            || cc.frame_needs().any_of(STRAIGHT_REFUSES)
         {
             return None;
         }
