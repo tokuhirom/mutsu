@@ -331,6 +331,30 @@ impl crate::runtime::type_state::TypeState {
     }
 }
 
+/// The `X::Package::Stubbed` for the stubs `names`, which nothing defines.
+// Cost: O(n), n = the length of the names.
+pub(crate) fn stubbed_packages_error(names: Vec<String>) -> RuntimeError {
+    let list = names
+        .iter()
+        .map(|n| format!("    {}", n))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let message = format!(
+        "The following packages were stubbed but not defined:\n{}",
+        list
+    );
+    let mut attrs = std::collections::HashMap::new();
+    attrs.insert(
+        "packages".to_string(),
+        Value::array(names.into_iter().map(Value::str).collect()),
+    );
+    attrs.insert("message".to_string(), Value::str(message.clone()));
+    let ex = Value::make_instance(crate::sym!("X::Package::Stubbed"), attrs);
+    let mut err = RuntimeError::new(message);
+    err.exception = Some(Box::new(ex));
+    err
+}
+
 #[cfg(test)]
 mod tests {
     use super::Interpreter;
@@ -517,28 +541,4 @@ mod tests {
             "error message should contain 'boom'"
         );
     }
-}
-
-/// The `X::Package::Stubbed` for the stubs `names`, which nothing defines.
-// Cost: O(n), n = the length of the names.
-pub(crate) fn stubbed_packages_error(names: Vec<String>) -> RuntimeError {
-    let list = names
-        .iter()
-        .map(|n| format!("    {}", n))
-        .collect::<Vec<_>>()
-        .join("\n");
-    let message = format!(
-        "The following packages were stubbed but not defined:\n{}",
-        list
-    );
-    let mut attrs = std::collections::HashMap::new();
-    attrs.insert(
-        "packages".to_string(),
-        Value::array(names.into_iter().map(Value::str).collect()),
-    );
-    attrs.insert("message".to_string(), Value::str(message.clone()));
-    let ex = Value::make_instance(crate::sym!("X::Package::Stubbed"), attrs);
-    let mut err = RuntimeError::new(message);
-    err.exception = Some(Box::new(ex));
-    err
 }
