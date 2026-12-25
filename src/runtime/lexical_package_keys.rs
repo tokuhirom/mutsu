@@ -202,12 +202,11 @@ impl Interpreter {
         // A declaration binds its type-only key before its own header
         // resolves (`my class DateTime is DateTime`): until the type is
         // registered the spelling still names the outer one.
-        // The storage name is `Inner\0<id>`, or `M::Inner\0<id>` for a type
-        // declared in the package `M`.
-        let (declared, _) = text.split_once('\0')?;
-        let of_this_spelling = declared == name
-            || crate::qualified::last_segment(Symbol::intern(declared)).as_str() == name;
-        (of_this_spelling && self.has_type_direct(text)).then_some(storage)
+        (text.len() > name.len()
+            && text.starts_with(name)
+            && text.as_bytes()[name.len()] == 0
+            && self.has_type_direct(text))
+        .then_some(storage)
     }
 }
 
