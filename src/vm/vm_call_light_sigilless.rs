@@ -72,8 +72,11 @@ impl Interpreter {
             }
             // `|c` ends the signature and takes every argument left over.
             if pd.slurpy {
-                return self
-                    .light_capture_args_admitted(args.get(i..).unwrap_or_default(), caller_code);
+                return self.light_capture_args_admitted(
+                    args.get(i..).unwrap_or_default(),
+                    caller_code,
+                    &cf.code,
+                );
             }
             let Some(arg) = args.get(i) else {
                 return true;
