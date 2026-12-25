@@ -1,3 +1,4 @@
+use super::vm_call_eligibility::LightBindTrust;
 use super::*;
 
 /// The value a positional argument's type constraint applies to: through the
@@ -157,7 +158,36 @@ impl Interpreter {
         caller_code: Option<&CompiledCode>,
         site: &crate::runtime::call_site::CallSite,
     ) -> Result<Value, RuntimeError> {
-        self.call_compiled_function_positional_light_impl::<false>(
+        self.call_compiled_function_positional_light_impl::<{ LightBindTrust::None as u8 }>(
+            site,
+            cf,
+            args_base,
+            compiled_fns,
+            (func_name, func_name_sym),
+            caller_code,
+        )
+    }
+
+    /// [`Self::call_compiled_function_positional_light`] for a multi winner
+    /// whose `where` clauses the resolution has just run: the prologue does
+    /// not run them again ([`LightBindTrust::Wheres`]).
+    // Cost: as `call_compiled_function_positional_light`.
+    pub(super) fn call_compiled_function_positional_light_wheres_run(
+        &mut self,
+        cf: &CompiledFunction,
+        args: &[Value],
+        compiled_fns: &CompiledFns,
+        (func_name, func_name_sym): (&str, Symbol),
+        caller_code: Option<&CompiledCode>,
+        site: &crate::runtime::call_site::CallSite,
+    ) -> Result<Value, RuntimeError> {
+        let args_base = self.stack.len();
+        self.stack.extend(
+            args.iter()
+                .filter(|v| !Self::is_callsite_line_marker(v))
+                .cloned(),
+        );
+        self.call_compiled_function_positional_light_impl::<{ LightBindTrust::Wheres as u8 }>(
             site,
             cf,
             args_base,
@@ -188,7 +218,7 @@ impl Interpreter {
                 .filter(|v| !Self::is_callsite_line_marker(v))
                 .cloned(),
         );
-        self.call_compiled_function_positional_light_impl::<true>(
+        self.call_compiled_function_positional_light_impl::<{ LightBindTrust::Constraints as u8 }>(
             site,
             cf,
             args_base,
@@ -199,7 +229,7 @@ impl Interpreter {
     }
 
     // Cost: O(p) binds plus the body, p = parameters.
-    fn call_compiled_function_positional_light_impl<const CONSTRAINTS_VERIFIED: bool>(
+    fn call_compiled_function_positional_light_impl<const TRUST: u8>(
         &mut self,
         site: &crate::runtime::call_site::CallSite,
         cf: &CompiledFunction,
@@ -222,7 +252,7 @@ impl Interpreter {
         // guard-page abort. Same boundary as this path's `Call` GC safepoint.
         crate::guard_native_stack!(
             self,
-            self.call_compiled_function_positional_light_impl::<CONSTRAINTS_VERIFIED>(
+            self.call_compiled_function_positional_light_impl::<TRUST>(
                 site,
                 cf,
                 args_base,
@@ -245,16 +275,23 @@ impl Interpreter {
         // The specializing tier's body, when the routine has one (ADR-23196
         // C1). A run it stopped continues in the frame below.
         let mut spec_resume = None;
-        if let Some(done) = self.try_sub_spec(
-            cf,
-            args_base,
-            (
-                compiled_fns,
-                func_name_sym,
-                site.static_args.value_only_result,
-            ),
-            &mut spec_resume,
-        ) {
+        // The defaults and `where` clauses this call has to run before the
+        // body (ADR-23784 D3). The specialized body has no place for them.
+        let prologue = cf.positional_prologue();
+        let run_wheres = TRUST == LightBindTrust::None as u8;
+        let run_prologue = prologue.runs(self.stack.len() - args_base, run_wheres);
+        if !run_prologue
+            && let Some(done) = self.try_sub_spec(
+                cf,
+                args_base,
+                (
+                    compiled_fns,
+                    func_name_sym,
+                    site.static_args.value_only_result,
+                ),
+                &mut spec_resume,
+            )
+        {
             return done;
         }
         let saved_unit = self.enter_compilation_unit(cf);
@@ -701,7 +738,7 @@ impl Interpreter {
             }
             // A keyed stage program already checked this parameter
             // (ADR-18580 D2); a native `int` still goes through for its coercion.
-            if CONSTRAINTS_VERIFIED
+            if TRUST == LightBindTrust::Constraints as u8
                 && !cf.param_defs[param_idx]
                     .type_constraint
                     .as_deref()
@@ -892,6 +929,21 @@ impl Interpreter {
                 .pop_frame(saved_block_declared_vars);
             self.local_bind_pairs = std::mem::take(&mut saved_local_bind_pairs);
             self.current_unit = saved_unit;
+            // An earlier parameter's default or `where` runs before this
+            // check is reached: the general binder does both in order. Nothing
+            // has run yet and the arguments are still whole.
+            if run_prologue && prologue.runs_before(param_idx, actual_count, run_wheres) {
+                let args = self.stack.split_off(args_base);
+                self.pop_light_call_caller_frame(pushed_caller_frame);
+                return self.call_compiled_function_named(
+                    &Arc::new(cf.clone()),
+                    args,
+                    compiled_fns,
+                    cf.package_sym(),
+                    func_name_sym,
+                    &site.trusting_constraints(!run_wheres),
+                );
+            }
             let err = match native_coerce_err {
                 Some(e) => e,
                 // A sized native-int parameter only reaches this path since
@@ -998,6 +1050,8 @@ impl Interpreter {
                 // own constraint once, at precompute time.
                 match cf.param_const_fills.get(param_idx).and_then(|v| v.clone()) {
                     Some(v) => v,
+                    // The prologue evaluates the default: a seed until then.
+                    None if run_prologue => Value::NIL,
                     None => {
                         // The sized-frame path leaves this slot at the `Nil` the
                         // frame was filled with. The push path has to push that
@@ -1016,6 +1070,8 @@ impl Interpreter {
             // and a named element store (`compute_needs_env_sync`, #12526).
             let needs_env = write_all_params
                 || val.is_nil()
+                || (run_prologue
+                    && (param_idx >= 64 || prologue.reads_params & (1 << param_idx) != 0))
                 || cf.code.needs_env_sync.get(*slot).copied().unwrap_or(true);
             if needs_env {
                 // The env mirror is keyed by the pre-interned param name
@@ -1271,12 +1327,15 @@ impl Interpreter {
         }
         let entry_given_depth = self.topic_state.inline_given_scopes.len();
         let entry_call_depth = self.call_frames.len();
+        // Set when the prologue failed: the call's error is a binding error.
+        let mut failed_bind_args: Option<Vec<Value>> = None;
         let body_outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             // ADR-19820 §5: a routine a parkable frame calls may join the chain
             // of parkable frames (`vm_task_park`); a resumed one continues where
             // it parked.
             let task_claim = self.claim_routine_frame(cf, saved_stack_depth, false);
             let task_frame = !matches!(task_claim, super::vm_task_park::TaskRootClaim::No);
+            let task_resumed = matches!(task_claim, super::vm_task_park::TaskRootClaim::Resume(_));
             let (mut ip, is_task_root) =
                 self.task_frame_start(&cf.code, task_claim, saved_stack_depth);
             let resumed = spec_resume.is_some();
@@ -1284,6 +1343,20 @@ impl Interpreter {
                 ip = super::vm_spec_run::apply_spec_resume(self, &cf.code, spec_resume.take());
             }
             let mut result = Ok(());
+            // A resumed frame restored the prologue's values with its locals.
+            if run_prologue
+                && !task_resumed
+                && let Err(e) = self.run_positional_prologue(
+                    cf,
+                    prologue,
+                    param_slots,
+                    (actual_count, run_wheres),
+                )
+            {
+                failed_bind_args = Some(self.bound_positional_args(param_slots, actual_count));
+                result = Err(e);
+                ip = cf.code.ops.len();
+            }
             let mut explicit_return: Option<Value> = None;
             let mut explicit_origin = crate::value::ReturnOrigin::Routine;
             let mut fail_bypass = false;
@@ -1576,7 +1649,17 @@ impl Interpreter {
                     Ok(ret_val)
                 }
             }
-            Err(e) => Err(e),
+            Err(e) => Err(match failed_bind_args {
+                Some(args) => self.enhance_binding_error_at_site(
+                    e,
+                    site,
+                    cf.package_sym(),
+                    func_name,
+                    &cf.param_defs,
+                    &args,
+                ),
+                None => e,
+            }),
         }
     }
 
@@ -1654,6 +1737,24 @@ impl Interpreter {
             self.light_check_return_type(rt, cf.return_fast_type, cf.return_smiley, check_val)?;
         }
         Ok(definite_value)
+    }
+
+    /// Whether `val` satisfies `cf`'s declared return type by its tag alone: a
+    /// built-in type without a smiley, classified at registration, and a value
+    /// that is no container the general check would look into. `false` decides
+    /// nothing.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn core_return_type_admits(&mut self, cf: &CompiledFunction, val: &Value) -> bool {
+        matches!(
+            cf.return_fast_type,
+            Some(crate::opcode::FastParamCheck::Fast { kind, name_sym, .. })
+                if cf.return_smiley.is_none()
+                    && cf.return_definite_const.is_none()
+                    && !val.is_container_ref()
+                    && !val.is_proxy_value()
+                    && self.light_return_check(val, kind, name_sym)
+        )
     }
 
     /// Check `check_val` against a declared light return type `rt`, with the

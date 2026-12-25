@@ -18,6 +18,10 @@
 @var[%hash]	#23782
 @var[%hash]:p	#23782
 @var[slip(3, 1, 2)]:p	#23782
+[+] $sublist	#23782
+[,] $sublist	#23782
+[max] $sublist	#23782
+[|] $sublist	#23782
 cross($set, (7, 8))	#23782
 hash($set)	#23782
 hash($set, 9)	#23782
@@ -28,6 +32,18 @@ minmax($hash)	#23782
 minmax($set)	#23782
 minmax($set, 9)	#23782
 minmax((3, 1, 2).map({ $_ }), 9)	#23782
+produce(&[+], endless)[^2], $pulled	#23782
+reverse(@native)	#23782
+reverse(endless)	#23782
+roundrobin(%hash, (7, 8))	#23782
+sort($sublist, 9)	#23782
+sort(@native)	#23782
+squish(@native)	#23782
+sum(endless)	#23782
+tail(2, @native)	#23782
+unique(@native)	#23782
+val($sublist)	#23782
+val($sublist, 9)	#23782
 sum($range, 9)	#23782
 zip($set, (7, 8, 9))	#23782
 zip(endless, (7, 8)).List, $pulled	#23782

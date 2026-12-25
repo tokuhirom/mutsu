@@ -663,7 +663,7 @@ impl Interpreter {
                         .collect::<Vec<_>>(),
                     ValueView::Hash(map) => map
                         .keys()
-                        .map(|k| Value::str(k.clone()))
+                        .map(|k| map.typed_key(k))
                         .collect::<Vec<_>>(),
                     _ => Vec::new(),
                 },
@@ -772,7 +772,11 @@ impl Interpreter {
             // the (possibly nested) index tree from the live binding, then format
             // the pre-delete snapshot. The value/key/exists reported are the
             // pre-deletion state (captured in `data_snap`).
-            if delete_after && let Some(var_name) = var_name.as_ref() {
+            // An attribute (`@!a`) is no variable of the env.
+            let named = var_name
+                .as_ref()
+                .filter(|name| !name.starts_with("@!") && !name.starts_with("@."));
+            if delete_after && let Some(var_name) = named {
                 let hole_type = self
                     .var_type_constraint(var_name)
                     .unwrap_or_else(|| "Any".to_string());
@@ -809,6 +813,16 @@ impl Interpreter {
                     // a later read of the array observes the deletion.
                     self.writeback_multidim_var_to_local(var_name);
                 }
+            }
+
+            // A subscript on anything but an `@` variable (`$a[1]:delete:p`,
+            // `%h<x>[1]`, a sigilless `a[1]`) names no variable: delete from
+            // the array itself, which its container shares.
+            if delete_after && named.is_none() {
+                let mut leaves: Vec<i64> = Vec::new();
+                Self::collect_slice_leaf_indices(&indices, &mut leaves);
+                let source = if target_is_real_array { &target } else { &args[0] };
+                crate::vm::delete_unnamed_array_slots(source, &leaves)?;
             }
 
             if !is_multi {
@@ -910,10 +924,11 @@ impl Interpreter {
                 let is_object_hash = map.key_type.is_some();
                 let mut deleted = rustc_hash::FxHashSet::default();
                 for idx in &indices {
-                    let (key_str, key) = if is_object_hash {
-                        (crate::runtime::utils::value_which_key(idx), idx.clone())
+                    let key_str = hash_storage_key(is_object_hash, idx);
+                    let key = if is_object_hash {
+                        idx.clone()
                     } else {
-                        (idx.to_string_value(), subscript_key_value(idx))
+                        subscript_key_value(idx)
                     };
                     // A key deleted as it was read is gone the second time.
                     let gone = delete_after && !deleted.insert(key_str.clone());
@@ -989,8 +1004,9 @@ impl Interpreter {
         {
             entry.with_hash_mut(|map| {
                 let h = crate::value::gc_data_mut(map);
+                let is_object_hash = h.key_type.is_some();
                 for idx in &indices {
-                    h.remove(&idx.to_string_value());
+                    h.remove(&hash_storage_key(is_object_hash, idx));
                 }
             });
         } else if delete_after && var_name.is_none() && target_is_real_hash {
@@ -1001,8 +1017,9 @@ impl Interpreter {
             let mut container = target.clone();
             container.with_hash_mut(|map| {
                 let h = crate::value::gc_data_mut(map);
+                let is_object_hash = h.key_type.is_some();
                 for idx in &indices {
-                    h.remove(&idx.to_string_value());
+                    h.remove(&hash_storage_key(is_object_hash, idx));
                 }
             });
         }
@@ -1211,6 +1228,17 @@ fn format_adverb_rows(
         }
     }
     Value::array(out)
+}
+
+/// The key a hash files the subscript `idx` under: an object hash (`my %h{Int}`)
+/// goes by the key's `.WHICH`, any other by its string.
+// Cost: O(k), k = size of the key.
+fn hash_storage_key(is_object_hash: bool, idx: &Value) -> String {
+    if is_object_hash {
+        crate::runtime::utils::value_which_key(idx)
+    } else {
+        idx.to_string_value()
+    }
 }
 
 /// The key an associative subscript reports, matching the plain-Hash path:

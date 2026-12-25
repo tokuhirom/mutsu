@@ -17,8 +17,14 @@ use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Whether any registered type declares a `^find_method` metamethod. Set-only
-/// and process-global, like `raw_invocant`'s mirror: the gate runs on every
-/// method call, and an over-set only makes the (correct) per-class probe run.
+/// and process-global: the gate runs on every method call, and an over-set
+/// only makes the (correct) per-class probe run. A call lane asks
+/// [`TypeState::find_method_for`] or [`TypeState::find_method_on`] of its own
+/// receiver, never this flag, so one such class leaves the calls of every
+/// other class on the lanes (ADR-23783 D1).
+///
+/// [`TypeState::find_method_for`]: crate::runtime::type_state::TypeState::find_method_for
+/// [`TypeState::find_method_on`]: crate::runtime::type_state::TypeState::find_method_on
 static ANY_USER_FIND_METHOD: AtomicBool = AtomicBool::new(false);
 
 /// The metamethod name a user `method ^find_method` is registered under.
@@ -34,7 +40,7 @@ pub(crate) fn note_user_find_method() {
 /// Whether any type declares `^find_method` (the cheap pre-gate; see
 /// [`ANY_USER_FIND_METHOD`]).
 #[inline]
-pub(crate) fn any_user_find_method() -> bool {
+fn any_user_find_method() -> bool {
     ANY_USER_FIND_METHOD.load(Ordering::Relaxed)
 }
 
@@ -206,7 +212,70 @@ impl Interpreter {
 
 }
 
+/// The answers of [`crate::runtime::type_state::TypeState::find_method_on`]
+/// for one method generation.
+#[derive(Default)]
+pub(crate) struct FindMethodMemo {
+    generation: u64,
+    answers: rustc_hash::FxHashMap<Symbol, bool>,
+}
+
 impl crate::runtime::type_state::TypeState {
+    /// Whether a user `^find_method` answers the method calls on a receiver of
+    /// class `class`: the class or an ancestor declares one, or the class's
+    /// user HOW does. The same question [`Interpreter::user_find_method_lookup`]
+    /// asks before it calls the metamethod.
+    // Cost: O(1) while no type declares one (one atomic load), and for an
+    // answer memoized under the current method generation; O(d) otherwise,
+    // d = the MRO.
+    #[inline]
+    pub(crate) fn find_method_on(&self, class: Symbol) -> bool {
+        any_user_find_method() && self.find_method_on_memoized(class)
+    }
+
+    // Cost: as `find_method_on`.
+    #[inline(never)]
+    fn find_method_on_memoized(&self, class: Symbol) -> bool {
+        let generation = self.registry().method_generation;
+        let mut memo = self.find_method_memo.borrow_mut();
+        if memo.generation != generation {
+            memo.generation = generation;
+            memo.answers.clear();
+        }
+        *memo.answers.entry(class).or_insert_with(|| {
+            let mro = self.mro_syms_readonly(class.as_str());
+            let find_method = Symbol::intern(USER_FIND_METHOD);
+            let registry = self.registry();
+            registry.class_find_method_how.contains_key(class.as_str())
+                || mro.iter().chain([&class]).any(|&owner| {
+                    registry
+                        .user_method_public_presence(owner, find_method)
+                        .is_some()
+                })
+        })
+    }
+
+    /// [`Self::find_method_on`] for the receiver `receiver`. Only an object or
+    /// a type object asks its class; a core value (`Str`, `Int`, `Array`, ...)
+    /// is never intercepted.
+    // Cost: as `find_method_on`.
+    #[inline]
+    pub(crate) fn find_method_for(&self, receiver: &Value) -> bool {
+        any_user_find_method() && self.find_method_for_receiver(receiver)
+    }
+
+    // Cost: as `find_method_on`.
+    #[inline(never)]
+    fn find_method_for_receiver(&self, receiver: &Value) -> bool {
+        match receiver.descalarize().view() {
+            ValueView::Instance { class_name, .. } => self.find_method_on_memoized(class_name),
+            ValueView::Package(class) => self.find_method_on_memoized(class),
+            // The object is behind it: leave the call to the path that looks.
+            ValueView::VarRef { .. } | ValueView::ContainerRef(_) => true,
+            _ => false,
+        }
+    }
+
     /// The `(owner, name)` of a Method object a `^find_method` answered with
     /// (`.^lookup`'s shape: the proto Object::Trampoline hands back), when
     /// one of its candidates binds the invocant raw -- so the caller's

@@ -6,7 +6,7 @@
 use super::rebind::{Rebind, param_rebinds};
 use super::{Ctx, Scope, decl_key, dynamic_key, param_keys, ref_key, walk_list, walk_var_decl};
 use crate::ast::parsed::{ParsedBlock, ParsedExpr};
-use crate::ast::{AssignOp, Expr, ParamDef, PhaserKind, ReadonlyKind, Stmt};
+use crate::ast::{AssignOp, Expr, ParamDef, PhaserKind, ReadonlyKind, Stmt, SubScope};
 use crate::ast_visit::{
     VisitMut, walk_expr_mut, walk_param_mut, walk_regex_node_mut, walk_stmt_mut,
 };
@@ -176,7 +176,10 @@ impl VisitMut for Ctx {
                 name,
                 params,
                 param_defs,
+                name_expr,
                 multi: family,
+                body,
+                spans,
                 ..
             }
             | Stmt::MethodDecl {
@@ -184,14 +187,34 @@ impl VisitMut for Ctx {
                 is_my: true,
                 params,
                 param_defs,
+                name_expr,
                 multi: family,
+                body,
+                spans,
                 ..
             } => {
                 let (name, family) = (name.resolve(), *family);
+                let written = spans.as_ref().map(|spans| spans.name);
+                let site = written.filter(|site| {
+                    site.is_some() && name_expr.is_none() && !crate::ast::stub::is_stub_body(body)
+                });
                 self.note_routine(&name);
-                self.check_redeclared_routine(&name, family);
                 let seeds = param_keys(params, param_defs);
                 let rebinds = param_rebinds(param_defs.iter());
+                // `supersede sub` replaces the routine on purpose.
+                let exempt = matches!(
+                    stmt,
+                    Stmt::SubDecl {
+                        scope: SubScope::Anon,
+                        ..
+                    } | Stmt::SubDecl {
+                        supersede: true,
+                        ..
+                    }
+                );
+                if !exempt {
+                    self.check_redeclared_routine(&name, family, site);
+                }
                 self.scoped(seeds, |c| {
                     c.imply_routine_names();
                     c.note_params(rebinds);
@@ -206,7 +229,7 @@ impl VisitMut for Ctx {
             } => {
                 let name = name.resolve();
                 self.note_routine(&name);
-                self.check_redeclared_routine(&name, true);
+                self.check_redeclared_routine(&name, true, None);
                 let seeds = param_keys(params, param_defs);
                 let rebinds = param_rebinds(param_defs.iter());
                 self.scoped(seeds, |c| {
@@ -269,7 +292,7 @@ impl VisitMut for Ctx {
                 if *is_my {
                     let name = name.resolve();
                     self.note_routine(&name);
-                    self.check_redeclared_routine(&name, false);
+                    self.check_redeclared_routine(&name, false, None);
                 }
                 let rebinds = param_rebinds(param_defs.iter());
                 self.scoped(Vec::new(), |c| {
@@ -303,7 +326,39 @@ impl VisitMut for Ctx {
             Stmt::HasDecl { .. } => {
                 self.check_attribute_literal(stmt);
                 self.imply_bare_attribute(stmt);
+                // The argument of `is default(EXPR)` is evaluated in the
+                // class's own scope. It also stands in for an initializer that
+                // was not written: the program has one `EXPR`.
+                let Stmt::HasDecl {
+                    default,
+                    is_default,
+                    ..
+                } = &mut *stmt
+                else {
+                    return;
+                };
+                let mut trait_arg = is_default.take();
+                let stands_in = trait_arg.as_ref().is_some_and(|arg| {
+                    default
+                        .as_ref()
+                        .is_some_and(|init| format!("{init:?}") == format!("{arg:?}"))
+                });
+                let copy = if stands_in { default.take() } else { None };
+                if let Some(arg) = &mut trait_arg {
+                    self.visit_expr_mut(arg);
+                }
                 self.topic_scoped(|c| walk_stmt_mut(c, stmt));
+                if let Stmt::HasDecl {
+                    default,
+                    is_default,
+                    ..
+                } = stmt
+                {
+                    *is_default = trait_arg;
+                    if stands_in {
+                        *default = copy;
+                    }
+                }
             }
             // Bodies that open a new lexical scope but preserve outer
             // visibility.
@@ -440,8 +495,13 @@ impl VisitMut for Ctx {
                     }
                     c.visit_stmts_mut(then_branch)
                 });
-                // `elsif` chains are a nested `If` inside `else_branch`.
-                self.scoped(Vec::new(), |c| c.visit_stmts_mut(else_branch));
+                // An `elsif` is a lone nested `If` inside `else_branch`; what
+                // its condition declares belongs to the scope around the `if`.
+                if matches!(else_branch.as_slice(), [Stmt::If { .. }]) {
+                    self.visit_stmts_mut(else_branch);
+                } else {
+                    self.scoped(Vec::new(), |c| c.visit_stmts_mut(else_branch));
+                }
             }
             Stmt::For {
                 iterable,

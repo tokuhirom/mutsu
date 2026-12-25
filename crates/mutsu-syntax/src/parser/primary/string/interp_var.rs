@@ -484,6 +484,12 @@ pub fn try_interpolate_var<'a>(
                 expr = Expr::ZenSlice(Box::new(expr));
             }
             let (expr, remainder) = parse_postcircumfix_index(remainder, expr);
+            // `"%h<a>(1)"`: a call of the element.
+            let (expr, remainder) = if remainder.len() < after_name.len() {
+                try_parse_interp_call(remainder, expr)
+            } else {
+                (expr, remainder)
+            };
             // Try method call interpolation: "@arr.method()" or "@arr.join(' ')"
             let (expr, remainder) = try_parse_interp_method_call(remainder, expr);
             if !consumed && remainder.len() == after_name.len() {
@@ -543,6 +549,12 @@ pub fn try_interpolate_var<'a>(
                 return Some(r);
             }
             let (expr, remainder) = parse_postcircumfix_index(tail, expr);
+            // `"%h<a>(1)"`: a call of the element.
+            let (expr, remainder) = if remainder.len() < tail.len() {
+                try_parse_interp_call(remainder, expr)
+            } else {
+                (expr, remainder)
+            };
             // Also allow a trailing method call: `%hash.keys()` (mirrors the
             // `@array.method()` branch above). `try_parse_interp_method_call`
             // only commits when the chain ends in parens, matching Raku.

@@ -67,12 +67,15 @@ impl Compiler {
         } else {
             false
         };
-        self.note_method_eval(expr);
+        let method_eval_scope = self.note_method_eval(expr);
         let slice_mark = self.fatal_slice_indices.len();
         let slice = self.begin_fatal_slice(expr);
         match fatalize.then(|| self.fatal_call(expr)).flatten() {
             Some(call) => self.compile_expr_inner(&call),
             None => self.compile_expr_inner(expr),
+        }
+        if let Some(scope) = method_eval_scope {
+            self.mark_eval_site(scope);
         }
         if self.sets_declared_match_var(expr)
             && !matches!(self.code.ops.last(), Some(OpCode::TakeMatchVar))
@@ -1121,10 +1124,14 @@ impl Compiler {
                 let name_idx = self.code.add_constant(crate::value::Value::from(v.clone()));
                 self.code.emit(OpCode::VarHasContainer(name_idx));
             }
+            // `$x or return $y`: the statement's own op, not a routine call.
+            Expr::Call { name, args, .. } if self.is_return_term(name, args) => {
+                self.compile_return_term(args);
+            }
             Expr::Call { name, args, .. } => {
-                if name.with_str(|n| n == "EVAL") {
-                    self.note_eval_scope_names();
-                }
+                let eval_scope = name
+                    .with_str(|n| n == "EVAL")
+                    .then(|| self.note_eval_scope_names());
                 // `f(@a.AT-POS($i))` hands the callee the element's container
                 // exactly as `f(@a[$i])` does (List::MoreUtils `pairwise`
                 // binds `is rw` parameters this way), so spell it as the
@@ -1134,6 +1141,9 @@ impl Compiler {
                     self.compile_expr_call(name, &args);
                 } else {
                     self.compile_expr_call(name, args);
+                }
+                if let Some(scope) = eval_scope {
+                    self.mark_eval_site(scope);
                 }
             }
             Expr::UserRoutineCall { name, args, .. } => {
@@ -1188,6 +1198,21 @@ impl Compiler {
                     quoted: false,
                     sugar: kind.method() == "list",
                 });
+            }
+            // `$lock.protect: { ... }`: the block runs in place (ADR-15530).
+            Expr::MethodCall {
+                target,
+                name,
+                args,
+                modifier: None,
+                quoted: false,
+                ..
+            } if !self.in_protect_fallback
+                && self.is_value_only(expr)
+                && *name == crate::sym!("protect")
+                && let Some(body) = protect_region::in_place_body(args) =>
+            {
+                self.compile_protect_region(expr, target, &args[0], body);
             }
             Expr::MethodCall {
                 target,
@@ -1848,7 +1873,10 @@ impl Compiler {
                 // MetaOp tree so the per-element thunking is preserved.
                 if !is_scan
                     && let Some(zop) = base_op.strip_prefix('Z')
-                    && matches!(zop, "and" | "&&" | "or" | "||" | "andthen" | "orelse")
+                    && matches!(
+                        zop,
+                        "and" | "&&" | "or" | "||" | "//" | "andthen" | "orelse"
+                    )
                     && let Expr::ArrayLiteral(items) = expr.as_ref()
                     && items.len() >= 2
                 {

@@ -2,7 +2,7 @@
 //! `True`/`False`, `Empty`, a complex or imaginary number, a version, `∅`.
 //! The frontend builds them itself, so a parse with no interpreter linked
 //! converts them too; the runtime's object model only sees host values and
-//! the literals that need it (an allomorph, a regex, a `Uni`).
+//! the literals that need it (a regex, a `Uni`).
 
 use super::item::Item;
 use super::view::{leaf_field, name_from_identifier, node_field};
@@ -19,6 +19,15 @@ fn leaf(class: RakuAstClass, lit: &Literal) -> RakuAstNode {
         class,
         fields: vec![leaf_field(None, Item::Lit(lit.clone()))],
     }
+}
+
+/// Whether `text` can be a word of a `<...>` as it is.
+// Cost: O(n), n = length of the text.
+fn is_plain_word(text: &str) -> bool {
+    !text.is_empty()
+        && !text
+            .chars()
+            .any(|c| c.is_whitespace() || matches!(c, '\\' | '<' | '>' | '#'))
 }
 
 /// The node of the non-host literal `lit`, or `None` when it is not one of
@@ -73,6 +82,9 @@ pub(super) fn spelled(
                 class: RakuAstClass::TermEmptySet,
                 fields: Vec::new(),
             },
+            // `q:v/12/`: only an allomorph written as a word (`<12>`) is one.
+            Repr::Allomorph(text, _) if text.is_empty() => super::empty_val_quote(),
+            Repr::Allomorph(text, _) if is_plain_word(text) => super::view::word_quote(text),
             _ => return None,
         },
     };

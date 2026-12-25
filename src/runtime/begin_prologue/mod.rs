@@ -61,10 +61,10 @@ pub(crate) fn take_unit_prologue(stmts: &mut Vec<Stmt>, is_eval: bool) -> Vec<St
     take_unit_prologue_as(stmts, is_eval, false)
 }
 
-/// [`take_unit_prologue`], for a module unit when `module` is set: a module
-/// with a CHECK phaser declares all its types in the prologue, since a CHECK
-/// runs at the end of the module's compilation, when every type it declares
-/// exists (#21909).
+/// [`take_unit_prologue`], for a module unit when `module` is set. A unit with
+/// a CHECK phaser declares its packages, and a module all its types, in the
+/// prologue: a CHECK runs at the end of the unit's compilation, when every type
+/// it declares exists (#21909, #23893).
 fn take_unit_prologue_as(stmts: &mut Vec<Stmt>, is_eval: bool, module: bool) -> Vec<Stmt> {
     crate::compiler::make_core_named_types_lexical(stmts);
     // The remainder does not hold the `unit module` line of its types.
@@ -137,8 +137,15 @@ fn take_unit_prologue_as(stmts: &mut Vec<Stmt>, is_eval: bool, module: bool) -> 
         .rposition(|(before, after)| !before.is_empty() || !after.is_empty());
     let last_shell = type_shells.iter().rposition(Option::is_some);
     let last_composed = composed_early.iter().rposition(|early| *early);
-    let last_type_for_check = (module && unit_has_check(stmts, &moved_phasers))
-        .then(|| stmts.iter().rposition(is_type_declaration))
+    // A program's own types are hoisted; what its packages hold is not.
+    let last_type_for_check = unit_has_check(stmts, &moved_phasers)
+        .then(|| {
+            stmts.iter().rposition(|stmt| {
+                matches!(stmt, Stmt::Package { .. })
+                    || holds_types(stmt)
+                    || module && is_type_declaration(stmt)
+            })
+        })
         .flatten();
     let Some(last) = last_effect
         .max(last_lifted)
@@ -356,6 +363,14 @@ fn unit_has_check(stmts: &[Stmt], moved_phasers: &[Vec<Stmt>]) -> bool {
         }
         find.0
     }
+}
+
+/// Whether `stmt` is a class with types or packages of its own
+/// (`class Outer { class Inner { } }`), which exist once its body ran.
+// Cost: O(b), b = the statements of the body.
+fn holds_types(stmt: &Stmt) -> bool {
+    matches!(stmt, Stmt::ClassDecl { body, .. }
+        if body.iter().any(|inner| matches!(inner, Stmt::Package { .. }) || is_type_declaration(inner)))
 }
 
 /// Whether `stmt` is a declaration that declares a type (a class, role, enum

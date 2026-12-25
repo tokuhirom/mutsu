@@ -288,10 +288,8 @@ pub(super) fn store_value_keyed(interp: &Interpreter, slot: u32, key: &str, valu
 /// constant `prefix` of `code` followed by `key` in decimal, built straight
 /// into the `String` a new entry is filed under (no `Str` value is made).
 /// The text is what the interpolation would produce: the constant is NFC and
-/// a decimal digit or `-` composes with nothing, so the join is NFC too; the
-/// kernel entry checked that no user `^find_method` could reach the `Int`'s
-/// stringification (`Typed::str_keys`), and no user `infix:<~>` is declared
-/// (`USER_INFIX_DECLS`).
+/// a decimal digit or `-` composes with nothing, so the join is NFC too; no
+/// user `infix:<~>` is declared (`USER_INFIX_DECLS`).
 // Cost: O(1) expected, plus O(p + d) to build the key, p = prefix bytes,
 // d <= 20 digits.
 #[inline(always)]
@@ -857,7 +855,7 @@ mod tests {
         let interp = interp_with(&code, slot, plain_hash());
         // The process latches are shared by every test in this binary, so the
         // positive answer is only required while they are all clear.
-        let latches_clear = crate::vm::vm_jit::local_read_unspoiled();
+        let latches_clear = !crate::local_read_names::any();
         if latches_clear {
             assert!(kernel_hash_entry_ok(&interp, &code, slot, name_idx, false));
             assert!(kernel_hash_entry_ok(&interp, &code, slot, name_idx, true));

@@ -444,6 +444,7 @@ impl Interpreter {
         };
         let left_range = as_range(self, left)?;
         let right_range = as_range(self, right)?;
+        let instance = if left_range.is_some() { left } else { right };
         let result = match op {
             "+" => left_range
                 .map(|range| crate::builtins::arith_add(range, right.clone()))
@@ -462,7 +463,7 @@ impl Interpreter {
                 .transpose()?,
             _ => None,
         };
-        Ok(result)
+        Ok(result.map(|range| crate::builtins::arith::range::in_class_of(instance, range)))
     }
 }
 

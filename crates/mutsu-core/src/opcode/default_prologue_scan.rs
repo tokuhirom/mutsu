@@ -32,24 +32,28 @@ pub fn default_prologue_shape_ok(pd: &ParamDef) -> bool {
 /// plain one's leaf).
 // Cost: O(t + len(tc)), t = traits, tc = the constraint's spelling.
 fn deferrable_param_shape_ok(pd: &ParamDef) -> bool {
-    pd.default.is_some()
-        && !pd.is_invocant
+    pd.default.is_some() && pd.where_constraint.is_none() && scalar_param_shape_ok(pd, &pd.name)
+}
+
+/// The part of the shape a default and a `where` clause share: a plain scalar
+/// parameter, `name` its name without a sigil the caller has dealt with.
+// Cost: O(t + len(tc)), t = traits, tc = the constraint's spelling.
+pub(super) fn scalar_param_shape_ok(pd: &ParamDef, name: &str) -> bool {
+    !pd.is_invocant
         && !pd.sigilless
         && !pd.slurpy
         && !pd.double_slurpy
         && !pd.onearg
         && !pd.required
         && !pd.is_does_target()
-        && pd.where_constraint.is_none()
         && pd.outer_sub_signature.is_none()
         && pd.code_signature.is_none()
         && pd.literal_value.is_none()
         && pd.shape_constraints.is_none()
         && pd.type_capture.is_none()
         && pd.captured_type_name().is_none()
-        && pd.name != "_"
-        && pd
-            .name
+        && name != "_"
+        && name
             .as_bytes()
             .first()
             .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
@@ -137,23 +141,29 @@ fn deferral_scan(param_defs: &[ParamDef], shape_ok: impl Fn(&ParamDef) -> bool) 
             let Some(default) = pd.default.as_ref() else {
                 return false;
             };
-            let later: Vec<&str> = param_defs[i + 1..]
-                .iter()
-                .flat_map(|later| {
-                    std::iter::once(later)
-                        .chain(later.sub_signature.iter().flat_map(|sub| sub.iter()))
-                })
-                .filter(|later| !later.name.is_empty())
-                .map(|later| bare_var_name(&later.name))
-                .collect();
-            let mut scan = DefaultNameScan {
-                later: &later,
-                unsafe_name: false,
-            };
-            scan.visit_expr(default);
-            !scan.unsafe_name
+            reads_no_later_parameter(param_defs, i, default)
         })
         .collect()
+}
+
+/// Whether `expr`, an expression of parameter `i`, reads no name a later
+/// parameter declares (a later rename's leaf included), nor names by string.
+// Cost: O(d + p), d = size of `expr`, p = parameters.
+pub(super) fn reads_no_later_parameter(param_defs: &[ParamDef], i: usize, expr: &Expr) -> bool {
+    let later: Vec<&str> = param_defs[i + 1..]
+        .iter()
+        .flat_map(|later| {
+            std::iter::once(later).chain(later.sub_signature.iter().flat_map(|sub| sub.iter()))
+        })
+        .filter(|later| !later.name.is_empty())
+        .map(|later| bare_var_name(&later.name))
+        .collect();
+    let mut scan = DefaultNameScan {
+        later: &later,
+        unsafe_name: false,
+    };
+    scan.visit_expr(expr);
+    !scan.unsafe_name
 }
 
 /// A variable name without its sigils and twigil (`@a` → `a`, `$!x` → `x`),
