@@ -6,7 +6,6 @@
 ($set) Z (7, 8, 9)	#23782
 ($set).flat	#23782
 ($set).produce({ $^a ~ $^b })	#23782
-($sublist) (|) (7,)	#23782
 ($sublist) X (7, 8)	#23782
 ($sublist) Z (7, 8, 9)	#23782
 ($sublist) cmp (3, 1, 2)	#23782
@@ -29,7 +28,6 @@
 (slip(3, 1, 2)).cache	#23782
 (slip(3, 1, 2)).list	#23782
 (slip(3, 1, 2)).skip(2)	#23782
-3 (elem) ($sublist)	#23782
 @var[$hash]	#23782
 @var[$hash]:p	#23782
 @var[$set]	#23782
