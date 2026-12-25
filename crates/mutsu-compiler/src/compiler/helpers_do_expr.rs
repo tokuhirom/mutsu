@@ -263,12 +263,9 @@ impl Compiler {
     /// infinite `(loop { 42.say })[2]` pulls exactly three iterations.
     /// The C-style init runs inside the gather, deferred until first pull.
     /// With `repeat` the loop is a `repeat { } while`, tested after each run.
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn compile_do_loop_expr(
         &mut self,
-        init: &Option<Box<Stmt>>,
-        cond: &Option<Expr>,
-        step: &Option<Expr>,
+        (init, cond, step): (&Option<Box<Stmt>>, &Option<Expr>, &Option<Expr>),
         body: &[Stmt],
         label: &Option<String>,
         is_until: bool,
