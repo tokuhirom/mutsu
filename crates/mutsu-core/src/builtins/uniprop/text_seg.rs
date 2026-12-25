@@ -32,7 +32,7 @@ const GCB_VALUES: &[(&str, &str)] = &[
 ];
 
 /// Grapheme_Cluster_Break property (UAX #29 GraphemeBreakProperty).
-pub(crate) fn unicode_grapheme_cluster_break(ch: char) -> &'static str {
+pub fn unicode_grapheme_cluster_break(ch: char) -> &'static str {
     for (value, pattern) in GCB_VALUES {
         if super::binary_props::check_binary_property(ch, pattern) {
             return value;
@@ -43,7 +43,7 @@ pub(crate) fn unicode_grapheme_cluster_break(ch: char) -> &'static str {
 
 /// Joining_Type property (ArabicShaping.txt). Everything not in the
 /// dual/right/left/causing/transparent sets below is Non_Joining (U).
-pub(crate) fn unicode_joining_type(ch: char) -> &'static str {
+pub fn unicode_joining_type(ch: char) -> &'static str {
     let cp = ch as u32;
     if is_jt_c(cp) {
         return "C"; // Join_Causing
@@ -109,7 +109,7 @@ fn is_jt_r(cp: u32) -> bool {
 
 /// Joining_Group property (ArabicShaping.txt): letters that share a shaping
 /// shape are grouped; everything else is No_Joining_Group.
-pub(crate) fn unicode_joining_group(ch: char) -> &'static str {
+pub fn unicode_joining_group(ch: char) -> &'static str {
     match ch as u32 {
         0x0620
         | 0x0626
@@ -285,7 +285,7 @@ fn is_sb_scontinue(cp: u32) -> bool {
 }
 
 /// Sentence_Break property (UAX #29 SentenceBreakProperty).
-pub(crate) fn unicode_sentence_break(ch: char) -> &'static str {
+pub fn unicode_sentence_break(ch: char) -> &'static str {
     let cp = ch as u32;
     match cp {
         0x000D => return "CR",
@@ -345,7 +345,7 @@ fn is_wb_katakana(cp: u32) -> bool {
 }
 
 /// Word_Break property (UAX #29 WordBreakProperty).
-pub(crate) fn unicode_word_break(ch: char) -> &'static str {
+pub fn unicode_word_break(ch: char) -> &'static str {
     let cp = ch as u32;
     // Line separators, joiners, and explicit punctuation classes.
     match cp {
@@ -410,7 +410,7 @@ pub(crate) fn unicode_word_break(ch: char) -> &'static str {
 }
 
 /// Line_Break property.
-pub(crate) fn unicode_line_break(ch: char) -> &'static str {
+pub fn unicode_line_break(ch: char) -> &'static str {
     let cp = ch as u32;
     match cp {
         0x000A => "LF",

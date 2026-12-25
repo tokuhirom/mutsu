@@ -1,9 +1,9 @@
-pub(crate) use crate::ucd::case::unicode_titlecase_first;
-pub(crate) use crate::ucd::numeric::{
+pub use crate::ucd::case::unicode_titlecase_first;
+pub use crate::ucd::numeric::{
     unicode_decimal_digit_value, unicode_numeric_int_value, unicode_rat_value,
 };
 
-pub(crate) fn titlecase_string(s: &str) -> String {
+pub fn titlecase_string(s: &str) -> String {
     use crate::grapheme_break::UnicodeSegmentation;
     use unicode_normalization::UnicodeNormalization;
 
@@ -20,7 +20,7 @@ pub(crate) fn titlecase_string(s: &str) -> String {
 
 /// `.tclc`: the first character in titlecase, the others in lowercase.
 // Cost: O(n), n = bytes of `s`.
-pub(crate) fn tclc_str(s: &str) -> String {
+pub fn tclc_str(s: &str) -> String {
     use crate::grapheme_break::UnicodeSegmentation;
 
     let Some(first) = s.graphemes(true).next() else {
@@ -34,7 +34,7 @@ pub(crate) fn tclc_str(s: &str) -> String {
 
 /// `.wordcase`: [`tclc_str`] of each word, the rest unchanged.
 // Cost: O(n), n = bytes of `s`.
-pub(crate) fn wordcase_str(s: &str) -> String {
+pub fn wordcase_str(s: &str) -> String {
     crate::value::wordcase_with(s, tclc_str)
 }
 
@@ -42,7 +42,7 @@ pub(crate) fn wordcase_str(s: &str) -> String {
 /// When a base character in a grapheme cluster expands during case conversion
 /// (e.g., ligature ff -> FF), combining marks are placed after the first
 /// resulting base character.
-pub(crate) fn grapheme_uppercase(s: &str) -> String {
+pub fn grapheme_uppercase(s: &str) -> String {
     use crate::grapheme_break::UnicodeSegmentation;
     use unicode_normalization::UnicodeNormalization;
 
@@ -56,16 +56,35 @@ pub(crate) fn grapheme_uppercase(s: &str) -> String {
 /// Lowercase conversion with NFC normalization.
 /// Lowercase rarely expands characters, and Rust's str::to_lowercase()
 /// correctly handles context-sensitive rules like Greek final sigma.
-pub(crate) fn grapheme_lowercase(s: &str) -> String {
+pub fn grapheme_lowercase(s: &str) -> String {
     use unicode_normalization::UnicodeNormalization;
     s.to_lowercase().nfc().collect()
+}
+
+/// Unicode case folding for `.fc` and `fc()`.
+pub fn unicode_foldcase(s: &str) -> String {
+    // Unicode full case folding (CaseFolding.txt, statuses C + F). Most
+    // characters fold to their simple lowercase (`char::to_lowercase`); the
+    // characters whose full fold expands to several codepoints (ligatures, ß,
+    // the Greek iota-subscript vowels, ...) come from `full_case_fold`. A plain
+    // NFKD would be wrong here — it also decomposes non-cased compatibility
+    // characters (NBSP, superscripts, Roman numerals, circled/fullwidth
+    // letters), which do not case-fold to their decomposition.
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match full_case_fold(c as u32) {
+            Some(folded) => out.push_str(folded),
+            None => out.extend(c.to_lowercase()),
+        }
+    }
+    out
 }
 
 /// Characters whose Unicode full case fold expands to more than one codepoint,
 /// or whose simple case fold differs from `char::to_lowercase` (µ, the Greek
 /// iota-subscript vowels, ...). Generated from CaseFolding.txt. Returns `None`
 /// when the simple lowercase is the fold.
-pub(crate) fn full_case_fold(cp: u32) -> Option<&'static str> {
+pub fn full_case_fold(cp: u32) -> Option<&'static str> {
     Some(match cp {
         0x00B5 => "\u{3BC}",
         0x00DF => "\u{73}\u{73}",
@@ -526,7 +545,7 @@ pub(crate) fn full_case_fold(cp: u32) -> Option<&'static str> {
     })
 }
 
-pub(crate) fn grapheme_foldcase(s: &str) -> String {
+pub fn grapheme_foldcase(s: &str) -> String {
     use crate::grapheme_break::UnicodeSegmentation;
     use unicode_normalization::UnicodeNormalization;
 
@@ -537,7 +556,7 @@ pub(crate) fn grapheme_foldcase(s: &str) -> String {
     result.nfc().collect()
 }
 
-pub(crate) enum CaseOp {
+pub enum CaseOp {
     Upper,
     Title,
 }
@@ -560,7 +579,7 @@ fn uppercase_mark(mark: char, subscript_is_letter: bool) -> char {
 /// Characters are processed in NFD order to keep combining marks with their
 /// correct base character. Prepend characters and other non-cased characters
 /// are preserved in their original positions.
-pub(crate) fn case_convert_grapheme(grapheme: &str, op: CaseOp) -> String {
+pub fn case_convert_grapheme(grapheme: &str, op: CaseOp) -> String {
     use unicode_normalization::UnicodeNormalization;
 
     let nfd_chars: Vec<char> = grapheme.nfd().collect();
@@ -709,7 +728,7 @@ fn foldcase_grapheme(grapheme: &str) -> String {
 /// Each character in the result takes the upper/lower case of the corresponding
 /// character in `pattern`. When `pattern` is shorter, the last case applies to
 /// all remaining characters.
-pub(crate) fn samecase_string(source: &str, pattern: &str) -> String {
+pub fn samecase_string(source: &str, pattern: &str) -> String {
     if pattern.is_empty() {
         return source.to_string();
     }
@@ -733,7 +752,7 @@ pub(crate) fn samecase_string(source: &str, pattern: &str) -> String {
     result
 }
 
-pub(crate) fn samemark_string(target: &str, source: &str) -> String {
+pub fn samemark_string(target: &str, source: &str) -> String {
     use crate::grapheme_break::UnicodeSegmentation;
     use unicode_normalization::UnicodeNormalization;
 
@@ -773,7 +792,7 @@ pub(crate) fn samemark_string(target: &str, source: &str) -> String {
 }
 
 /// Check if a codepoint is a Unicode noncharacter.
-pub(crate) fn is_noncharacter(cp: u32) -> bool {
+pub fn is_noncharacter(cp: u32) -> bool {
     // U+FDD0..U+FDEF
     if (0xFDD0..=0xFDEF).contains(&cp) {
         return true;
@@ -825,7 +844,7 @@ const DERIVED_NAME_RANGES: &[(u32, u32, &str)] = &[
 
 /// The derived `<prefix>-<hex>` name for `cp`, when it falls in one of
 /// [`DERIVED_NAME_RANGES`].
-pub(crate) fn derived_char_name(cp: u32) -> Option<String> {
+pub fn derived_char_name(cp: u32) -> Option<String> {
     DERIVED_NAME_RANGES
         .iter()
         .find(|(lo, hi, _)| (*lo..=*hi).contains(&cp))
@@ -869,7 +888,7 @@ fn hex_name(prefix: &str, sep: &str, cp: u32, suffix: &str) -> String {
     out
 }
 
-pub(crate) fn unicode_char_name_by_codepoint(cp: u32) -> String {
+pub fn unicode_char_name_by_codepoint(cp: u32) -> String {
     // Noncharacters
     if is_noncharacter(cp) {
         return hex_sentinel("<noncharacter-", cp);
@@ -906,14 +925,14 @@ pub(crate) fn unicode_char_name_by_codepoint(cp: u32) -> String {
 }
 
 /// Return Unicode character name for a given character
-pub(crate) fn unicode_char_name(ch: char) -> String {
+pub fn unicode_char_name(ch: char) -> String {
     unicode_char_name_by_codepoint(ch as u32)
 }
 
 /// Return the uniname result for an integer codepoint.
 /// Returns Err for out-of-range codepoints (>= 0x110000).
 /// Returns `<illegal>` for negative codepoints.
-pub(crate) fn uniname_from_int(codepoint: i64) -> Result<String, crate::value::RuntimeError> {
+pub fn uniname_from_int(codepoint: i64) -> Result<String, crate::value::RuntimeError> {
     if codepoint < 0 {
         return Ok("<illegal>".to_string());
     }
@@ -937,7 +956,7 @@ pub(crate) fn uniname_from_int(codepoint: i64) -> Result<String, crate::value::R
 ///
 /// A table lookup -- see [`crate::builtins::unicode_gc`], which replaced the
 /// 28-regex linear probe this used to be.
-pub(crate) fn unicode_general_category(ch: char) -> &'static str {
+pub fn unicode_general_category(ch: char) -> &'static str {
     crate::builtins::unicode_gc::general_category(ch).as_str()
 }
 
@@ -945,6 +964,6 @@ pub(crate) fn unicode_general_category(ch: char) -> &'static str {
 ///
 /// A table lookup -- see [`crate::builtins::unicode_script`], which replaced
 /// the 161-regex linear probe this used to be.
-pub(crate) fn unicode_script_name(ch: char) -> &'static str {
+pub fn unicode_script_name(ch: char) -> &'static str {
     crate::builtins::unicode_script::script_name(ch)
 }
