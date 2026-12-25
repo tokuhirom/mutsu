@@ -56,6 +56,7 @@ macro_rules! shared_rows {
         &[
             row!($owner, "samecase", 1, Handler::Pure(samecase)),
             row!($owner, "samemark", 1, Handler::Pure(samemark)),
+            row!($owner, "samespace", 1, Handler::Pure(samespace)),
             // `indent(*)` (Whatever) takes the common indentation away.
             MethodRow {
                 owner: $owner,
@@ -133,6 +134,18 @@ pub(crate) fn samemark(target: &Value, args: &[Value]) -> Result<Value, RuntimeE
     let source = args[0].to_string_value();
     Ok(with_str(target, |s| {
         Value::str(crate::builtins::samemark_string(s, &source))
+    }))
+}
+
+/// `.samespace($pattern)`: the receiver with each run of whitespace taken from
+/// the pattern's run at the same place; a run beyond the pattern's stays.
+// Cost: O(n + m), n = bytes of the invocant, m = bytes of the pattern.
+pub(crate) fn samespace(target: &Value, args: &[Value]) -> Result<Value, RuntimeError> {
+    let pattern = args[0].to_string_value();
+    Ok(with_str(target, |s| {
+        Value::str(crate::vm::vm_string_regex_ops::samespace_replace(
+            s, &pattern,
+        ))
     }))
 }
 
