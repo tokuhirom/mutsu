@@ -122,6 +122,16 @@ pub(crate) fn declares(type_name: &str, method: &str) -> bool {
     lookup(type_name, method).is_some()
 }
 
+/// Whether `type_name` itself (no ancestor) declares `method` as an only
+/// method.
+// Cost: O(1), two hash probes.
+pub(crate) fn declares_only_locally(type_name: &str, method: &str) -> bool {
+    table()
+        .get(type_name)
+        .and_then(|methods| methods.get(method))
+        .is_some_and(|entry| entry.only)
+}
+
 /// The candidate signatures `method` has on the core type `type_name`: the
 /// list of the first type in its ancestry that declares the method. `None`
 /// when that type declares it as an only method (its bind failure is not a
