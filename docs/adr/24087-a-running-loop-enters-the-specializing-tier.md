@@ -1,6 +1,6 @@
 # ADR-24087: A running loop enters the specializing tier
 
-- **Status**: Proposed
+- **Status**: Accepted (2026-12-26, tokuhirom)
 - **Issue**: [#24087](https://github.com/tokuhirom/mutsu/issues/24087)
 - **Related**: [ADR-22739](22739-method-level-specializing-tier.md) (its D8 leaves this out and asks
   for a later ADR "from a measured row"; this is that ADR),
