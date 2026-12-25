@@ -289,6 +289,9 @@ impl Interpreter {
             self.stack.push(index);
         }
         self.seq_subscript_on_top()?;
+        if !mark.is_positional {
+            self.aggregate_key_on_top();
+        }
         // `f($x<a>)` while `$x` still holds `Any`: a parameter that binds the
         // element's container creates it, and `$x`'s, on its first write.
         let undefined_root = self.stack.len() >= 2

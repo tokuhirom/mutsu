@@ -594,6 +594,16 @@ impl Interpreter {
         } else {
             hyper_source_items(&target)
         };
+        // A slice hands the entry a key does not have yet in a container of its
+        // own; the steps below go by the entry.
+        for item in items.iter_mut() {
+            if let ValueView::ContainerRef(cell) = item.view()
+                && let entry = cell.load()
+                && entry.is_hash_entry_ref_value()
+            {
+                *item = entry;
+            }
+        }
         // A missing element of a slice gets its Array first.
         if crate::builtins::method_table::appends_elements(method_raw) {
             for item in items.iter_mut() {
