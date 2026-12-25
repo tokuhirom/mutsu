@@ -80,13 +80,14 @@ pub(super) fn missing_block_separator(rest: &str) -> PError {
 ///
 /// `consumed` may end in a comment or a heredoc's body that the statement parser
 /// took along with the `;`: such a statement is judged only when no `;` or `}`
-/// can stand before that text.
+/// can stand before that text. A stray `\` is no term: reading it as the next
+/// statement reports the plain "Confused".
 // Cost: O(|consumed|) for a statement with no visible end, O(1) otherwise.
 pub(super) fn runs_into_next_line(consumed: &str, next: &str) -> bool {
     if consumed.is_empty()
         || consumed.ends_with([';', '}'])
         || next.is_empty()
-        || next.starts_with([';', '}', ')', ']', ','])
+        || next.starts_with([';', '}', ')', ']', ',', '\\'])
     {
         return false;
     }
