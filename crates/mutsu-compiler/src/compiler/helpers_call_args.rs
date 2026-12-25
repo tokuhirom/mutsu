@@ -639,16 +639,10 @@ impl Compiler {
         // A method argument is normally passed to the callee, not stored in the
         // caller frame, so a closure argument is conservatively NON-escaping
         // (the #2746 guard). `tap`/`act` override this with `escaping = true`.
-        // A non-bareword-keyed fat-arrow written directly as an argument
-        // (`@a.push: "k$i" => $i`) parses to `PositionalPair` — it is *data*,
-        // not a named argument, so the Pair it builds keeps its value's
-        // container exactly like the standalone literal `my $p = ("k" => $v)`
-        // does (S02:1704). A syntactic named argument also retains its
-        // container: a raw binder or bound attribute may need that location.
-        let suppress_pairs =
-            !matches!(arg, Expr::PositionalPair(_)) && !Self::is_named_arg_expr(arg);
+        // A Pair the argument builds, at its top level or nested in it, keeps
+        // its value's container like the same expression outside a call does
+        // (S02:1704).
         self.with_escape(escaping, |s| {
-            s.with_suppress_pair_capture(suppress_pairs, |s| {
                 // An `AssignExpr` in argument position is always a real
                 // assignment, evaluating to the assigned value
                 // (`@r.push($x += 5)` pushes the assigned value, not a Pair).
@@ -684,7 +678,6 @@ impl Compiler {
                 if Self::needs_decont(arg) {
                     s.code.emit(OpCode::Decont);
                 }
-            })
         });
         // ADR-0021 (argument named-ness is a call-site property): named-ness
         // is decided by call-site syntax, not by what flavour of Pair the
@@ -1029,8 +1022,6 @@ impl Compiler {
         if matches!(arg, Expr::Binary { op, .. } if *op == crate::token_kind::TokenKind::FatArrow) {
             self.mint_named_pair = true;
         }
-        // See `compile_method_arg_with_escape`: a `PositionalPair` argument is
-        // data, not a named argument, so its value keeps its container.
         // An inline scalar declaration passed directly to a call must have a
         // lexical slot. Its VarRef then identifies a writable container even
         // when the initial value is the Any type object (`h(my $z)`). Keep the
@@ -1041,16 +1032,12 @@ impl Compiler {
         let inserted = call_arg_decl
             .as_ref()
             .is_some_and(|name| self.call_arg_decl_slots.insert(name.clone()));
-        let suppress_pairs =
-            !matches!(arg, Expr::PositionalPair(_)) && !Self::is_named_arg_expr(arg);
         self.with_escape(escaping, |c| {
-            c.with_suppress_pair_capture(suppress_pairs, |c| {
-                if is_bind_target {
-                    c.compile_expr(arg);
-                } else {
-                    c.compile_arg_expr(arg);
-                }
-            })
+            if is_bind_target {
+                c.compile_expr(arg);
+            } else {
+                c.compile_arg_expr(arg);
+            }
         });
         if inserted && let Some(name) = call_arg_decl.as_ref() {
             self.call_arg_decl_slots.remove(name);

@@ -73,7 +73,8 @@ impl Interpreter {
             let Some(arg) = args.get(i) else {
                 return true;
             };
-            self.light_sigilless_bind(arg, caller_code, &cf.code).is_some()
+            self.light_sigilless_bind(arg, caller_code, &cf.code)
+                .is_some()
         })
     }
 

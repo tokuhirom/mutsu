@@ -2925,7 +2925,7 @@ impl Interpreter {
                         self.topic_state.given_topic_rebound = true;
                         self.topic_state.topic_source_var = None;
                         self.topic_state.topic_owner = None;
-                            self.topic_state.topic_element = None;
+                        self.topic_state.topic_element = None;
                         self.topic_state.topic_container_source = None;
                     } else if is_rebind {
                         // The topic of a `for` that names its source: the

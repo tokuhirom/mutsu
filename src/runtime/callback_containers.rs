@@ -16,14 +16,12 @@ use crate::value::SubData;
 /// (`eval_map_over_items_rw_into`).
 // Cost: O(p * n), p = parameters, n = AST nodes of the body.
 pub(crate) fn callback_needs_element_cells(data: &SubData) -> bool {
-    data.param_defs
-        .iter()
-        .any(|pd| {
-            let writable = pd.traits.iter().any(|t| t == "rw" || t == "raw");
-            !pd.named
-                && (pd.sigilless || writable && !pd.name.starts_with(['@', '%', '&']))
-                && uses_container(&data.body, &pd.name, pd.sigilless)
-        })
+    data.param_defs.iter().any(|pd| {
+        let writable = pd.traits.iter().any(|t| t == "rw" || t == "raw");
+        !pd.named
+            && (pd.sigilless || writable && !pd.name.starts_with(['@', '%', '&']))
+            && uses_container(&data.body, &pd.name, pd.sigilless)
+    })
 }
 
 /// Whether `body` uses the parameter `name` for anything but its value; a

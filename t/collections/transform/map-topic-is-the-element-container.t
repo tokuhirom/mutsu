@@ -95,9 +95,9 @@ is (do { my @o; my @i=1,2; sub f($x is rw) { $x++ } ; my @p=@i.map({ f($_) }); @
     Q｢"[2 3]|[1 2]"｣;
 is (do { my @o; my @i=1,2; sub f($x is raw) { a => $x } ; my @p=@i.map({ f($_) }); @p[0].value=8; @o.push: (@i).gist; @o.push: (@p).gist; @o.join("|") }).raku,
     Q｢"[8 2]|[a => 8 a => 2]"｣;
-is (do { my @o; my @i=1,2; class A46 { method f(\x) { a => x } }; my @p=@i.map({ A.f($_) }); @p[0].value=8; @o.push: (@i).gist; @o.push: (@p).gist; @o.join("|") }).raku,
+is (do { my @o; my @i=1,2; class Row16 { method f(\x) { a => x } }; my @p=@i.map({ Row16.f($_) }); @p[0].value=8; @o.push: (@i).gist; @o.push: (@p).gist; @o.join("|") }).raku,
     Q｢"[8 2]|[a => 8 a => 2]"｣;
-is (do { my @o; my @i=1,2; class A47 { has $.x is rw }; my @p=@i.map({ A47.new(x => $_) }); @p[0].x=8; @o.push: (@i).gist; @o.join("|") }).raku,
+is (do { my @o; my @i=1,2; class Row17 { has $.x is rw }; my @p=@i.map({ Row17.new(x => $_) }); @p[0].x=8; @o.push: (@i).gist; @o.join("|") }).raku,
     Q｢"[1 2]"｣;
 is (do { my @o; my @i=1,2; my @p=@i.map({ $_ := 5; a => $_ }); @o.push: (@i).gist; @o.push: (@p).gist; @o.join("|") }).raku,
     Q｢"[1 2]|[a => 5 a => 5]"｣;

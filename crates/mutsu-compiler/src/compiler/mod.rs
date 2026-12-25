@@ -2487,10 +2487,6 @@ pub struct Compiler {
     /// interpret-path fallback) leaves it false. Only then may a `&name` read
     /// be recorded as having no lexical binding in scope (`amp_scope`).
     pub lexical_scope_known: bool,
-    /// Suppress incidental Pair capture within ordinary argument expressions.
-    /// A syntactic named argument or a positional data Pair retains its RHS
-    /// container; the callee decides between value binding and aliasing.
-    suppress_pair_capture: bool,
     /// The address of the `$var` value expression of the `:$var` argument a
     /// `CallMethodMut` site is compiling right now, or 0. That one fat-arrow
     /// emits a lazy `MakeNamedArg` (#19384, `vm_lazy_named_args`); an address
@@ -2864,7 +2860,6 @@ impl Compiler {
             compiling_our_sub: false,
             is_mainline: false,
             lexical_scope_known: false,
-            suppress_pair_capture: false,
             lazy_named_arg_value: 0,
             anon_scalar_as_cell: false,
             anon_scalar_arg: 0,
@@ -2919,21 +2914,6 @@ impl Compiler {
         } else {
             format!("{current}{suffix}")
         }
-    }
-
-    /// Run `f` with the pair-capture-suppression flag set, restoring the previous
-    /// value afterward. Used to mark call-argument position, where `key => $var`
-    /// must pass the value (not a write-through container) to the callee.
-    pub(super) fn with_suppress_pair_capture<R>(
-        &mut self,
-        suppress: bool,
-        f: impl FnOnce(&mut Self) -> R,
-    ) -> R {
-        let saved = self.suppress_pair_capture;
-        self.suppress_pair_capture = suppress;
-        let r = f(self);
-        self.suppress_pair_capture = saved;
-        r
     }
 
     /// Run `f` with the escaping-position flag set to `escaping`, restoring the
