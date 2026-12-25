@@ -219,7 +219,7 @@ impl<'ast> Visit<'ast> for Classes {
                     trusts: false,
                 };
                 for member in body {
-                    info.member(member);
+                    info.take_into_account(member);
                 }
                 // Two classes of one name in different scopes: neither is
                 // known by the name.
@@ -236,10 +236,10 @@ impl<'ast> Visit<'ast> for Classes {
 }
 
 impl ClassInfo {
-    /// Takes the statement `member` of the class body into account.
+    /// Takes the statement `stmt` of the class body into account.
     // Cost: O(1).
-    fn member(&mut self, member: &Stmt) {
-        match member {
+    fn take_into_account(&mut self, stmt: &Stmt) {
+        match stmt {
             Stmt::MethodDecl {
                 name,
                 name_expr,
