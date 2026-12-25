@@ -760,6 +760,26 @@ impl Interpreter {
         if let Some(matched) = self.direct_native_lhs_match(None, false, None, left, right) {
             return matched;
         }
+        // A list with a role mixed in matches by its elements. (A Hash matcher
+        // compares with `eqv`, which also asks for the same type.)
+        if matches!(
+            right.view(),
+            ValueView::Array(..)
+                | ValueView::Seq(_)
+                | ValueView::Set(..)
+                | ValueView::Bag(..)
+                | ValueView::Mix(..)
+        ) && let Some(elements) = self.types.mixed_in_elements(left)
+        {
+            return self.vm_smart_match_into(&elements, right, err);
+        }
+        let pair = |v: &Value| matches!(v.view(), ValueView::Pair(..) | ValueView::ValuePair(..));
+        if pair(right)
+            && let ValueView::Mixin(inner, _) = left.view()
+            && pair(inner)
+        {
+            return self.vm_smart_match_into(inner, right, err);
+        }
         // ADR-0058: list matching reads a Seq's elements through pure code, so
         // a still-deferred `.map`/`.grep` operand has to run its callback
         // first. A type, a code value or a Pair never compares them, so the

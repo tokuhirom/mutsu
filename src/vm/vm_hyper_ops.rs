@@ -250,6 +250,8 @@ impl Interpreter {
         let (left, right) = self.hyper_positional_instance_operands(left, right)?;
         self.reify_hyper_stage(&left)?;
         self.reify_hyper_stage(&right)?;
+        let left = self.types.mixed_in_elements(&left).unwrap_or(left);
+        let right = self.types.mixed_in_elements(&right).unwrap_or(right);
         let left_itemized = is_itemized_operand(&left);
         let right_itemized = is_itemized_operand(&right);
         let right = deitemize_hyper_operand(&right);

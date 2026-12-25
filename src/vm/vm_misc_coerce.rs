@@ -662,7 +662,7 @@ impl Interpreter {
         let bound = self.seq_operand_count(bound)?;
         let bound = self.numify_container_endpoint(bound)?;
         // `(^<3>).max` is the `IntStr`, as that of `0 ..^ <3>` is.
-        let written = bound.as_allomorph();
+        let written = bound.as_mixed_in_number();
         let value = crate::vm::vm_misc_typed_range::scalarize_range_endpoint(bound);
         // An object doing `Real` stays the endpoint (`(^$l).raku` is
         // `0..^EC.new(...)`); iteration reads its `.Bridge` (#20783).

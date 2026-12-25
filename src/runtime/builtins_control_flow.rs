@@ -584,6 +584,14 @@ impl Interpreter {
         } else {
             args
         };
+        // A role mixed into a list does not hide its elements.
+        let mixed_in;
+        let args = if let Some(elements) = self.types.mixed_in_elements(&args[1]) {
+            mixed_in = [args[0].clone(), elements];
+            &mixed_in[..]
+        } else {
+            args
+        };
         // The candidates iterate the operand: the item it was read from
         // (`-«$list`) does not reach the result.
         let args = &[args[0].clone(), args[1].clone().deitemize_element()][..];

@@ -299,6 +299,12 @@ impl Interpreter {
                 "__mutsu_subscript_adverb expects target, index, and mode",
             ));
         }
+        // A role mixed into a list or a hash does not hide its elements.
+        if let Some(elements) = self.types.mixed_in_elements(&args[0]) {
+            let mut args = args.to_vec();
+            args[0] = elements;
+            return self.builtin_subscript_adverb(&args);
+        }
         let index = args[1].clone();
         // A user-declared `multi sub postcircumfix:<{ }>`/`<[ ]>` taking the
         // slice adverb as a named argument (`%m{ /x/ }:k` against
