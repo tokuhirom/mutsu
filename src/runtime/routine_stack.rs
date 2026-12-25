@@ -318,6 +318,14 @@ impl RoutineStack {
         }
     }
 
+    /// Let the top frame go on as invocation `id`, and answer the id it had:
+    /// a frame rebuilt from a parked one.
+    // Cost: O(1).
+    pub(crate) fn resume_top_as(&mut self, id: u64) -> Option<u64> {
+        let top = self.frames.last_mut()?;
+        Some(std::mem::replace(&mut top.invocation_id, id))
+    }
+
     pub(crate) fn pop(&mut self) -> Option<RoutineFrame> {
         let frame = *self.frames.last()?;
         self.pop_discard();
@@ -401,6 +409,19 @@ impl RoutineStack {
         }
     }
 
+    /// Set how a backtrace names the frame just pushed. As for
+    /// [`Self::mark_top_value_only_result`], no snapshot node describes it yet.
+    // Cost: O(1).
+    pub(crate) fn show_top_as(&mut self, display: mutsu_core::routine_frame::FrameDisplay) {
+        debug_assert!(
+            self.nodes.borrow().len() < self.frames.len(),
+            "a snapshot already describes the frame being marked"
+        );
+        if let Some(frame) = self.frames.last_mut() {
+            frame.display = display;
+        }
+    }
+
     /// An immutable snapshot of the live frames, as the innermost frame's
     /// node (`None` for an empty stack).
     ///
@@ -466,6 +487,7 @@ mod tests {
             unit_scoped: false,
             fixtures_floor: 0,
             value_only_result: false,
+            display: Default::default(),
         }
     }
 

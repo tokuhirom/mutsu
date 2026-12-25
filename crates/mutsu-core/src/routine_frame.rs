@@ -3,6 +3,23 @@
 
 use crate::symbol::Symbol;
 
+/// What a backtrace calls a frame when the frame's other fields do not say it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FrameDisplay {
+    /// `sub`, `method` or `block`, as the frame's flags have it.
+    #[default]
+    ByFlags,
+    /// A `method` value called by its code object (`5.$m`).
+    Method,
+    /// As [`FrameDisplay::Method`], for a `submethod`.
+    Submethod,
+    /// A `token`, `rule` or `regex`.
+    Regex,
+    /// The mainline of an `EVAL`. Its lexical outer is the code that called
+    /// `EVAL`, and rakudo's text lists that instead.
+    EvalUnit,
+}
+
 /// Entry in the routine stack, tracking the call chain for backtraces.
 ///
 /// `package`/`lexical_package`/`name`/`file`/`def_file` are interned
@@ -76,4 +93,6 @@ pub struct RoutineFrame {
     /// default, a role body) and belongs to code the frame runs, so a
     /// `unit_scoped` frame does not hide it.
     pub fixtures_floor: u32,
+    /// How a backtrace names the frame; read by nothing else.
+    pub display: FrameDisplay,
 }

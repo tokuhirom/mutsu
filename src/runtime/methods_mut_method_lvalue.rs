@@ -922,6 +922,13 @@ impl Interpreter {
                 // The call hands back a value, which has no container: the
                 // assignment is refused in that value's name.
                 let answer = self.call_method_with_values(target.clone(), method, method_args)?;
+                // An item a Seq hands out may be a container: `@a.skip(1).head = 9`.
+                if matches!(target.view(), ValueView::Seq(_))
+                    && matches!(method, "head" | "tail" | "first" | "AT-POS")
+                    && let Some(assigned) = self.assign_lvalue_container(&answer, value)
+                {
+                    return assigned;
+                }
                 return Err(self.assignment_ro_error_for(answer));
             }
         };

@@ -82,15 +82,17 @@ pub(super) fn note_unit_package_ours(stmt: &Stmt) {
     });
 }
 
-/// Whether the compiler's qualified variable `name` is an `our` variable of
-/// a package the unit finished at its top level whose static state is
-/// modelled: the first segment of the package's name, or `None`.
-// Cost: O(1) expected, besides the copy of the segment.
-pub(in crate::parser) fn unit_package_our_var(name: &str) -> Option<String> {
-    UNIT_PACKAGE_OURS.with(|ours| match ours.borrow().get(name) {
-        Some((true, first)) => Some(first.clone()),
-        _ => None,
-    })
+/// The noted variables.
+// Cost: O(n), n = the noted variables.
+pub(super) fn unit_package_ours() -> UnitPackageOurs {
+    UNIT_PACKAGE_OURS.with(|ours| ours.borrow().clone())
+}
+
+/// This module's per-unit thread-local, for
+/// [`crate::parser::unit_state::suspend`].
+// Cost: O(1).
+pub(super) fn suspend_unit_state(unit: &mut crate::parser::unit_state::SuspendedUnit) {
+    unit.take(&UNIT_PACKAGE_OURS, UnitPackageOurs::default());
 }
 
 /// The noted variables, cleared, to save around a nested parse.
