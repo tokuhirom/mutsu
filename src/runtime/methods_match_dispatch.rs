@@ -66,6 +66,17 @@ impl Interpreter {
         let Some(pattern) = pattern_arg else {
             return Ok(Value::NIL);
         };
+        // One argument went through the wrappers above.
+        let through_wrappers = args.len() > 1
+            && self.types.has_any_wrap_chains()
+            && matches!(pattern.view(), ValueView::Routine { is_regex: true, .. });
+        let plain;
+        let pattern = if through_wrappers {
+            plain = self.matcher_argument(&target, pattern.clone())?;
+            &plain
+        } else {
+            pattern
+        };
         let pat: String = match pattern.view() {
             ValueView::Regex(p) => p.to_string(),
             ValueView::RegexWithAdverbs(a) => a.pattern.to_string(),

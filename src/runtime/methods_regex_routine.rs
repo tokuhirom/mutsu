@@ -70,9 +70,8 @@ impl Interpreter {
 ///
 /// `invocant_type` is `Mu` for a free-standing regex value — Rakudo
 /// constrains the invocant to the *cursor* type, which for a regex that
-/// belongs to no grammar is left wide open — and the declaring grammar
-/// for a `token`/`rule`/`regex` reached through it (`G.^lookup('foo')`
-/// answers `:(G $:: $x, *%_)`).
+/// belongs to no class is left wide open, as it is for one of a grammar
+/// — and the declaring class for a `token`/`rule`/`regex` of a plain class.
 pub(super) fn regex_routine_param_defs(
     invocant_type: &str,
     declared: &[ParamDef],
@@ -85,6 +84,17 @@ pub(super) fn regex_routine_param_defs(
     defs.extend(crate::method_signature_shared::effective_method_param_defs(
         declared, false,
     ));
+    // An untyped `$n` of a regex accepts `Mu`, not a routine's `Any`.
+    for pd in &mut defs[1..] {
+        if pd.type_constraint.is_none()
+            && !pd.slurpy
+            && !pd.double_slurpy
+            && !pd.sigilless
+            && !pd.name.starts_with(['@', '%', '&'])
+        {
+            pd.type_constraint = Some("Mu".to_string());
+        }
+    }
     defs
 }
 

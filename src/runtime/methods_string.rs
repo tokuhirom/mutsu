@@ -133,7 +133,7 @@ impl Interpreter {
         // substitution (mirrors `.match`); otherwise it fell through to the
         // literal-string branch and matched its stringified `sub ...` form.
         let pattern_owned: Value =
-            self.regex_routine_as_regex_value(pattern.clone());
+            self.matcher_argument(&target, pattern.clone())?;
         let pattern = &pattern_owned;
         let replacement_val = positional.get(1).cloned();
         let is_closure = replacement_val

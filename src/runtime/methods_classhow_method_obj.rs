@@ -368,14 +368,17 @@ impl Interpreter {
         attrs.insert("readonly".to_string(), Value::TRUE);
         attrs.insert("package".to_string(), Value::package(Symbol::intern(owner)));
         // A grammar `token`/`rule`/`regex` has a real, declared signature --
-        // build the `Routine` shape a `Regex` answers (`Mu`-slot invocant
-        // replaced by the declaring grammar, plus the implicit `*%_`) rather
+        // build the `Routine` shape a `Regex` answers (a `Mu` invocant, or the
+        // declaring class outside a grammar, plus the implicit `*%_`) rather
         // than the raw-capture placeholder every genuinely-native method
         // falls back to. Without this, `G.^lookup('foo').signature` answered
-        // `:(G $:: |)` where rakudo answers `:(G $:: $x, *%_)` (#8318).
+        // `:(G $:: |)` where rakudo answers `:(Mu $:: Mu $x, *%_)` (#8318).
         let signature = match declared_params {
             Some(params) => crate::value::signature::make_signature_value(
-                crate::runtime::methods_regex_routine::regex_routine_sig_info(owner, params),
+                crate::runtime::methods_regex_routine::regex_routine_sig_info(
+                    if self.class_is_grammar(owner) { "Mu" } else { owner },
+                    params,
+                ),
                 Some(self),
             ),
             None => crate::value::signature::native_signature_value(owner, self),

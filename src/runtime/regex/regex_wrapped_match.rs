@@ -69,6 +69,37 @@ impl Interpreter {
         }))
     }
 
+    /// The matcher argument `matcher` of a string method (`.split(&g)`,
+    /// `.match(&g, :g)`) called on `subject`, as a plain regex value. The
+    /// wrappers of a named regex run once, as rakudo calls it for the first
+    /// match; the method finds that match and the later ones itself. When the
+    /// wrappers answer no match, the method gets a regex that matches nothing.
+    // Cost: as `regex_routine_as_regex_value` with no wrapper; else as
+    // `match_through_wrappers`.
+    pub(in crate::runtime) fn matcher_argument(
+        &mut self,
+        subject: &Value,
+        matcher: Value,
+    ) -> Result<Value, RuntimeError> {
+        if self.types.has_any_wrap_chains()
+            && matches!(matcher.view(), ValueView::Routine { is_regex: true, .. })
+        {
+            let topic_match = self
+                .env
+                .get_sym(crate::symbol::wk::match_var())
+                .cloned();
+            let answer = self.match_through_wrappers(subject, &matcher).transpose()?;
+            if answer.is_some() {
+                self.env
+                    .assign_match_var(topic_match.unwrap_or(Value::NIL));
+            }
+            if answer.is_some_and(|answer| answer.is_nil()) {
+                return Ok(Value::regex("<!>".to_string()));
+            }
+        }
+        Ok(self.regex_routine_as_regex_value(matcher))
+    }
+
     /// The terminal of a wrapped match: the ordinary match of `subject`,
     /// without a second look at the wrappers.
     // Cost: as the match.

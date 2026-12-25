@@ -387,7 +387,10 @@ impl Interpreter {
             )
         }) {
             let mut owned = args.to_vec();
-            owned[i] = self.regex_routine_as_regex_value(args[i].clone());
+            owned[i] = match self.matcher_argument(&target, args[i].clone()) {
+                Ok(matcher) => matcher,
+                Err(err) => return Some(Err(err)),
+            };
             named_regex = owned;
             &named_regex
         } else {

@@ -25,12 +25,12 @@ is rx:i/a/.signature.raku, ':(Mu $:: *%_)', 'an adverbed rx// answers too';
 # An anonymous declarator's own parameters sit between the two synthesized
 # ones (they ride on the value itself -- #8293).
 my $t = token ($x) { $x \d+ };
-is $t.signature.raku, ':(Mu $:: $x, *%_)', 'an anonymous token reports its parameter';
+is $t.signature.raku, ':(Mu $:: Mu $x, *%_)', 'an anonymous token reports its parameter';
 is $t.arity, 2, '... and counts it in arity';
 is $t.count, 2, '... and in count';
 
 my $r = regex ($a, $b) { \d+ };
-is $r.signature.raku, ':(Mu $:: $a, $b, *%_)', 'two parameters, in order';
+is $r.signature.raku, ':(Mu $:: Mu $a, Mu $b, *%_)', 'two parameters, in order';
 is $r.arity, 3, 'arity is invocant + both';
 
 # The synthesized `*%_` is suppressed by an explicit named slurpy, exactly as
@@ -42,7 +42,7 @@ is $s.count, 1, '... and a named slurpy is not positional';
 # Optionality and slurpiness are read off the real parameters, so arity and
 # count come apart the way they do for any routine.
 my $o = token ($x, $y?) { \d+ };
-is $o.signature.raku, ':(Mu $:: $x, $y?, *%_)', 'an optional parameter renders as optional';
+is $o.signature.raku, ':(Mu $:: Mu $x, Mu $y?, *%_)', 'an optional parameter renders as optional';
 is $o.arity, 2, 'an optional parameter is not required';
 is $o.count, 3, '... but is acceptable';
 
@@ -74,13 +74,13 @@ ok $adverbed.signature === $adverbed.signature, 'an adverbed rx value keeps its 
 my $literal = /a/;
 ok $literal.signature === $literal.signature, 'a slash regex value keeps its Signature identity';
 
-# A grammar `token` reached through the MOP is a `Regex` too, and its
-# invocant is constrained to the declaring grammar. Its parameters live on
+# A grammar `token` reached through the MOP is a `Regex` too, with the same
+# `Mu` invocant. Its parameters live on
 # the `token_defs` entry rather than on a value, so this is a second entry
 # point into the same synthesis.
 grammar G {
     token foo ($x) { \d+ }
     token bare     { \d+ }
 }
-is G.^lookup('foo').signature.raku, ':(G $:: $x, *%_)', 'a grammar token reports its parameter';
-is G.^lookup('bare').signature.raku, ':(G $:: *%_)', '... and a parameterless one the bare shape';
+is G.^lookup('foo').signature.raku, ':(Mu $:: Mu $x, *%_)', 'a grammar token reports its parameter';
+is G.^lookup('bare').signature.raku, ':(Mu $:: *%_)', '... and a parameterless one the bare shape';

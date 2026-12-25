@@ -4,7 +4,7 @@ use Test;
 # Matching against the code object of a regex with a wrapper runs the wrapper,
 # once per match, with `callsame` doing the whole scan (#24241).
 
-plan 15;
+plan 29;
 
 {
     my regex g { (D) $<q>=[x] }
@@ -50,3 +50,29 @@ class A {
     method m { my $n = 0; &g.wrap(-> | { $n++; callsame }); my $m = "aDx" ~~ &g; "$m $n" }
 }
 is A.m, 'Dx 1', 'a class body regex, whose lexical rules are still in reach';
+
+{
+    my regex many { D }
+    my $calls = 0;
+    &many.wrap(-> | { $calls++; callsame });
+    sub check($what, $got, $expected) {
+        is-deeply $got, $expected, $what;
+        is $calls, 1, '... runs the wrapper once';
+        $calls = 0;
+    }
+    check '.match with an adverb', "DxD".match(&many, :g).map(*.Str).List, <D D>;
+    check '.split', "aDb".split(&many).List, <a b>;
+    check '.comb', "aDbD".comb(&many).List, <D D>;
+    check '.subst', "aDbD".subst(&many, "-", :g), 'a-b-';
+    check '.contains', "aDbD".contains(&many), True;
+    check 'when', (do given "aD" { when &many { $/.from } }), 1;
+}
+
+{
+    my regex plain { D }
+    is split(&plain, "aDb").join('|'), 'a|b', 'the split sub takes a named regex';
+    my regex bad { D }
+    &bad.wrap(-> | { die "oops" });
+    try "aDb".split(&bad).eager;
+    is $!.message, 'oops', 'an exception of the wrapper gets out of .split';
+}

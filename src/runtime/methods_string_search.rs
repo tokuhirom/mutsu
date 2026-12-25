@@ -31,12 +31,13 @@ impl Interpreter {
                 positional.push(arg.clone());
             }
         }
-        let needle = self.regex_routine_as_regex_value(
+        let needle = self.matcher_argument(
+            &target,
             positional
                 .first()
                 .cloned()
                 .unwrap_or(Value::str(String::new())),
-        );
+        )?;
         // `start` is a grapheme index, resolved through the cached index (#9140).
         let (text, idx) = crate::builtins::grapheme_index::str_and_index(&target);
         let start = match positional.get(1) {

@@ -262,9 +262,7 @@ impl Interpreter {
                 // A Seq/Slip key or value (e.g. from `"abc".comb`) is list-like;
                 // materialize it to an Array so the list-form dispatch below
                 // recognizes it instead of stringifying the whole sequence.
-                let key_norm = self.regex_routine_as_regex_value(
-                    normalize_trans_operand(key),
-                );
+                let key_norm = self.matcher_argument(&target, normalize_trans_operand(key))?;
                 let value_norm = normalize_trans_operand(value);
                 let key = &key_norm;
                 let value = &value_norm;
