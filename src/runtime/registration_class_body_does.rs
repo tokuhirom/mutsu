@@ -90,7 +90,7 @@ impl Interpreter {
             out: RoleCompositionOutcome::default(),
             is_hoisted_shell: cx.is_hoisted_shell,
             pending_attrs: &[],
-            class_body_plan: &[],
+            class_body_plan: cx.body_plan,
             defer_role_bodies: false,
             class_body_ran: false,
         };

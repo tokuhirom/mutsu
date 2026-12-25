@@ -229,6 +229,16 @@ impl Interpreter {
             return Err(sequence_empty_endpoint_error());
         }
 
+        // Every value matches `**`, so the first one ends the sequence.
+        if matches!(right.view(), ValueView::HyperWhatever)
+            && let Some(first) = seeds_raw
+                .first()
+                .filter(|v| !matches!(v.view(), ValueView::Sub(_) | ValueView::Routine { .. }))
+        {
+            let kept = if exclusive { vec![] } else { vec![first.clone()] };
+            return Ok(Value::seq(kept));
+        }
+
         // Separate seed values from generator closure
         let mut seeds: Vec<Value> = Vec::new();
         let mut generator: Option<Value> = None;

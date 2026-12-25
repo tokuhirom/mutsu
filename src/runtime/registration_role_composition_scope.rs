@@ -7,10 +7,17 @@
 //!
 //! mutsu resolves a bare routine call through packages
 //! (`bare_name_packages`), and a composed role method runs in the composing
-//! class's package `K`. The role body's `sub`s are declared once more per
-//! composer (`register_role_body_subs_per_composer`); one whose name the class
-//! also declares goes into the composition scope `K::&role:R` instead, and the
-//! role's methods composed into `K` run in that scope (`method_body_package`).
+//! class's package `K`. The role body's `sub`s that close over something of the
+//! composition, or whose name another body declares, are declared once more per
+//! composer (`register_role_body_subs_per_composer`), in the composition scope
+//! `K::&role:R`, and the role's methods composed into `K` run in that scope
+//! (`method_body_package`). Any other role's methods run in the role's own
+//! package, where its one registration of the `sub`s is.
+//!
+//! The body's variables are statics of `K`. When the class's body or another
+//! role's declares one of the names too, they are statics of the scope instead
+//! (`role_body_lexicals_home`), so each body keeps its own (#24086).
+//!
 //! It is a routine-scoped package name (the `::&` marker), so a lookup from it
 //! tries the scope, then `K`, then `K`'s enclosing packages, as a lookup from a
 //! nested sub's scope does; the per-package call caches tell it apart from `K`.

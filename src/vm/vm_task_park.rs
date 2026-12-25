@@ -169,6 +169,16 @@ impl Interpreter {
         self.arm_call(code, CallKind::Closure);
     }
 
+    /// The closure call op that armed the call runs its callee as a compiled
+    /// routine (a block's `sub`, whose `&name` holds a code object of its
+    /// activation): that routine's frame may claim the arm.
+    // Cost: O(1).
+    pub(super) fn rearm_task_root_call_as_routine(&mut self) {
+        if let Some(call) = &mut self.async_state.task_park.armed_call {
+            call.kind = CallKind::Routine;
+        }
+    }
+
     /// At a static-name method call op (`CallMethod` / `CallMethodMut`) of
     /// `code`: arm it, so the compiled method it enters may join the chain
     /// (ADR-19820 §5). Disarmed by [`crate::runtime::async_state::AsyncState::disarm_task_root_call`].

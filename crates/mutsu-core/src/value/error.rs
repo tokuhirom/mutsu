@@ -753,7 +753,7 @@ impl RuntimeError {
             .contains(&format!("No such method '{name}' for"))
             || self
                 .message
-                .contains(&format!("No such private method '{name}' for"))
+                .contains(&format!("No such private method '!{name}' for"))
     }
 
     /// The type an `X::Method::NotFound` names (its `typename`), if the error

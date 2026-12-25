@@ -101,6 +101,16 @@ impl Interpreter {
         {
             return Ok(());
         }
+        // `$junction ~~ Mu` asks about the junction itself.
+        if let Some(left) = self.stack.last()
+            && let Some(rhs) = code.ops.get(*ip + 1..rhs_end as usize)
+            && super::vm_smartmatch_type_lane::is_junction_var_against_mu(code, left, lhs, rhs)
+        {
+            self.stack.pop();
+            self.stack.push(Value::truth(!negate));
+            *ip = rhs_end as usize;
+            return Ok(());
+        }
         // A bare type name on the right is a type test with nothing to
         // topicalize (`vm_smartmatch_type_lane.rs`).
         if !rhs_is_bare_topic

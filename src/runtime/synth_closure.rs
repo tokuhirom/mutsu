@@ -46,6 +46,9 @@ pub(crate) fn synthesized_closure_code(
 pub(crate) fn install_value_layer_compiler() {
     crate::value::signature::install_synth_compile(synthesized_closure_code);
     crate::compile_hooks::install(&COMPILE_HOOKS);
+    mutsu_syntax::parse_hooks::install_private_miss_message(
+        super::did_you_mean::private_method_not_found_message,
+    );
 }
 
 /// The runtime's answers to the compiler's constant folds

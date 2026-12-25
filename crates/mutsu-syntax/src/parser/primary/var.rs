@@ -13,15 +13,17 @@
 //! - sigil_vars.rs (399)  — @/%/& sigil parsers + operator code-ref
 
 mod adverb;
+mod compile_time;
 mod ident;
 mod perl5;
 mod scalar;
-pub use scalar::compiler_var;
 mod self_call;
 mod sigil_vars;
 
 // ── pub(crate): accessible from anywhere in the crate ──────────────────────
 pub use adverb::{parse_adverb_value_pub, parse_anon_adverb_value};
+pub(in crate::parser) use compile_time::folded;
+pub(crate) use compile_time::unit_constant;
 pub(in crate::parser) use ident::parse_qualified_ident_prefix_with_hyphens;
 pub use ident::{
     is_identifier_spelling, is_pseudo_package, parse_ident_with_hyphens,
@@ -32,7 +34,6 @@ pub use perl5::{brace_deref_text, is_brace_contextualizer};
 pub use scalar::fresh_anon_state_name;
 pub(in crate::parser) use scalar::parse_symbolic_deref_segments;
 pub(in crate::parser) use scalar::{bare_dollar_is_assign_target, mint_anon_state_name};
-pub(in crate::parser) use sigil_vars::callee_term;
 pub use sigil_vars::is_known_word_infix;
 
 // ── pub(super): accessible from parser::primary (the parent of `var`)

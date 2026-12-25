@@ -371,6 +371,14 @@ fn extension_row(
         };
         let stem =
             selected.and_then(|n| Interpreter::io_path_extension_strip_n_parts(&basename, n));
+        // Replacing no part still replaces the dot a basename ends with
+        // (`"foo.".IO.extension("txt", :parts(0))` is `foo.txt`).
+        let stem = match (selected, stem) {
+            (Some(0), Some(stem)) => {
+                Some(stem.strip_suffix('.').map(str::to_string).unwrap_or(stem))
+            }
+            (_, stem) => stem,
+        };
         let new_basename = match stem {
             Some(stem) => {
                 let joiner = joiner
