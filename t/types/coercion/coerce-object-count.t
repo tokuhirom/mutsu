@@ -3,7 +3,7 @@ use Test;
 # An object given to a built-in as a count or a position is asked for its
 # number (#24272).
 
-plan 5;
+plan 7;
 
 class I { method Int { 1 } }
 class Two {
@@ -62,3 +62,21 @@ subtest 'an object without the method' => {
     dies-ok { (1..5).skip(Bare.new).List }, 'skip';
     dies-ok { (1..5).head(Bare.new).List }, 'head';
 }
+
+# A role's method with a raw invocant takes the object itself.
+class Named { has $.name }
+my @stored;
+role RawAt {
+    method AT-POS(\SELF: $key) is rw {
+        Proxy.new(FETCH => -> $ { $key.name }, STORE => -> $, $v { @stored.push($key.name => $v) })
+    }
+}
+class WithRole does RawAt { }
+my $with = WithRole.new;
+$with.AT-POS(Named.new(:name<c>)) = 2;
+is-deeply @stored, [c => 2], 'a composed AT-POS that is assigned to gets the object';
+
+# An object of an `Int` subclass is its number.
+class MyInt is Int { }
+is-deeply ((1, 2, 3).head(MyInt.new(2)), (1..5).skip(MyInt.new(4)), "abcd".chop(MyInt.new(1)), (1, 2, 3).AT-POS(MyInt.new(1))).map(*.gist).List,
+    ("(1 2)", "(5)", "abc", "2"), 'an object of an Int subclass';

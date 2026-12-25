@@ -8,6 +8,7 @@
 
 use super::Interpreter;
 use crate::symbol::Symbol;
+use crate::value::numeric_payload::numeric_subclass_payload;
 use crate::value::{RuntimeError, Value, ValueView};
 
 /// What an imaginary part may be off zero by where no `$*TOLERANCE` is at hand.
@@ -254,7 +255,7 @@ fn object_reader(name: Symbol, nth: usize) -> Option<&'static str> {
 /// Whether `value` is an object that a built-in asks for its number: no
 /// number of its own class, no code and no `Failure`.
 // Cost: O(m), m = MRO length of an object's class; O(1) for any other value.
-fn is_asked_object(value: &Value) -> bool {
+pub(crate) fn is_asked_object(value: &Value) -> bool {
     value.with_deref(|value| {
         matches!(value.view(), ValueView::Instance { .. })
             && !is_failure(value)
@@ -287,11 +288,17 @@ impl Interpreter {
         nth: usize,
         value: &Value,
     ) -> Result<Option<Value>, RuntimeError> {
-        object_reader(name, nth)
-            .map(|reader| {
-                self.try_compiled_method_or_interpret(value.deref_container(), reader, vec![])
-            })
-            .transpose()
+        let Some(reader) = object_reader(name, nth) else {
+            return Ok(None);
+        };
+        let object = value.deref_container();
+        let answer = match numeric_subclass_payload(&object) {
+            Some(number) => number,
+            None => self.try_compiled_method_or_interpret(object, reader, vec![])?,
+        };
+        // An object may be its own number (`class I is Int { }` is its `.Int`).
+        let answer = numeric_subclass_payload(&answer).unwrap_or(answer);
+        Ok((!is_asked_object(&answer)).then_some(answer))
     }
 
     /// `args` with the positional ones at `positions` read as numbers; `None` when
@@ -345,10 +352,14 @@ impl Interpreter {
         let Some(reads) = method_reads(method) else {
             return Ok(None);
         };
-        if matches!(
-            target.view(),
-            ValueView::Instance { .. } | ValueView::Package(_) | ValueView::Mixin(..)
-        ) {
+        // The class of an object may have a method of this name. A raw invocant
+        // arrives as its container.
+        if target.with_deref(|target| {
+            matches!(
+                target.view(),
+                ValueView::Instance { .. } | ValueView::Package(_) | ValueView::Mixin(..)
+            )
+        }) {
             return Ok(None);
         }
         // Only `Int.base` has a candidate for a `Cool`.
