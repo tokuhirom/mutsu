@@ -331,6 +331,7 @@ impl Compiler {
         self.inherit_fold_ctx(&mut sub_compiler);
         self.inherit_outer_code_var_names(&mut sub_compiler);
         self.inherit_enclosing_scopes(&mut sub_compiler);
+        Self::note_param_chunks_naming_lexicals(&mut sub_compiler, param_defs);
         sub_compiler.narrow_rebound_scalars(body);
         self.inherit_deferred_unit_sets(&mut sub_compiler);
         sub_compiler.user_listop_shadows = self.user_listop_shadows.clone();
@@ -1728,6 +1729,7 @@ impl Compiler {
             sub_compiler.declare_param(param);
         }
         Self::force_param_chunk_captures(&mut sub_compiler, param_defs);
+        Self::note_param_chunks_naming_lexicals(&mut sub_compiler, param_defs);
         // A WhateverCode is a compiler-generated callable, not a source lexical
         // scope. Its `my` declarations therefore use captured slots belonging to
         // the surrounding source block.

@@ -184,6 +184,23 @@ impl Compiler {
         chunk_compiler
     }
 
+    /// Compile parts of the class or role body `body` with `f`, the names the
+    /// body declares known to the `EVAL` calls in them.
+    // Cost: O(b), b = the body's top-level statements, plus `f`.
+    fn within_type_body_scope<R>(&mut self, body: &[Stmt], f: impl FnOnce(&Self) -> R) -> R {
+        let mut frame = super::lex_scope::ScopeFrame::new();
+        for name in Self::package_body_runtime_lexical_names(body)
+            .iter()
+            .chain(&Self::package_body_our_names(body))
+        {
+            frame.note_predeclared(name, false);
+        }
+        self.declaring_scopes.push(std::rc::Rc::new(frame));
+        let result = f(self);
+        self.declaring_scopes.pop();
+        result
+    }
+
     // Cost: O(n), n = size of `stmts`.
     fn compile_decl_chunk(
         mut chunk_compiler: Compiler,
@@ -382,7 +399,8 @@ impl Compiler {
                 .then(|| self.declared_type_name(&name.resolve(), self.decl_name_is_prequalified()))
                 .as_deref(),
         );
-        let attr_decls = self.compile_class_attr_decls(body);
+        let attr_decls =
+            self.within_type_body_scope(body, |compiler| compiler.compile_class_attr_decls(body));
         self.bubble_attr_decl_captures(&attr_decls);
         let method_name_chunks = self.compile_method_name_chunks(body);
         let parent_arg_chunks = self.compile_parent_arg_chunks(parent_args);
@@ -1094,7 +1112,8 @@ impl Compiler {
         };
         let trait_args = self.compile_decl_trait_args(custom_traits);
         let saved_constants = self.enter_type_body_constants(body, None);
-        let attr_decls = self.compile_role_attr_decls(body);
+        let attr_decls =
+            self.within_type_body_scope(body, |compiler| compiler.compile_role_attr_decls(body));
         self.type_body_constants = saved_constants;
         self.bubble_attr_decl_captures(&attr_decls);
         let method_name_chunks = self.compile_method_name_chunks(body);
@@ -1379,21 +1398,31 @@ impl Compiler {
                 crate::opcode::DeferredBodyOpKind::TypeDecl
                     | crate::opcode::DeferredBodyOpKind::Begin
             ) {
+                let is_begin = kind == crate::opcode::DeferredBodyOpKind::Begin;
                 // A `BEGIN` reads and writes the declaring scope's lexicals,
                 // as a class body statement does, not same-named variables of
                 // the role's package.
-                let lexicals = if kind == crate::opcode::DeferredBodyOpKind::Begin {
+                let lexicals = if is_begin {
                     self.package_chunk_lexicals(body)
                 } else {
                     PackageChunkLexicals::default()
                 };
-                Some(self.compile_decl_stmts_chunk_in_package(
-                    std::slice::from_ref(raw.as_ref()),
+                let mut chunk_compiler = self.package_chunk_compiler(
                     package_name,
                     &std::collections::HashSet::new(),
                     &std::collections::HashMap::new(),
                     &lexicals,
                     None,
+                );
+                if is_begin {
+                    // Also where this unit does not contain the declaration
+                    // of such a lexical: the role of an `EVAL`'d string.
+                    chunk_compiler.package_runtime_our_names =
+                        Some(Self::package_body_our_names(body));
+                }
+                Some(Self::compile_decl_chunk(
+                    chunk_compiler,
+                    std::slice::from_ref(raw.as_ref()),
                 ))
             } else if Self::role_statement_compiles_at_declaration(&raw) {
                 let mut chunk_compiler = self.package_chunk_compiler(

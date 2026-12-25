@@ -56,13 +56,26 @@ impl CompiledCode {
                 })
     }
 
-    /// The names the scopes around this chunk's `EVAL` calls declare: an
-    /// `EVAL`'d string may use any of them.
-    // Cost: O(n), n = those names.
+    /// The names the scopes around the `EVAL` calls of this chunk and of the
+    /// closures in it declare: an `EVAL`'d string may use any of them.
+    // Cost: O(c + n), c = the closures at every depth, n = those names; O(1)
+    // for a chunk that names no lexical by string.
     pub fn eval_reachable_syms(&self) -> impl Iterator<Item = Symbol> + '_ {
-        self.eval_scopes
-            .iter()
-            .flatten()
-            .map(|name| Symbol::intern(name))
+        let mut pending = Vec::new();
+        if self.static_name_lookup {
+            pending.push(self);
+        }
+        std::iter::from_fn(move || {
+            let code = pending.pop()?;
+            pending.extend(
+                code.closure_compiled_codes
+                    .iter()
+                    .map(|closure| closure.as_ref())
+                    .filter(|closure| closure.static_name_lookup),
+            );
+            Some(code)
+        })
+        .flat_map(|code| code.eval_scopes.iter().flatten())
+        .map(|name| Symbol::intern(name))
     }
 }

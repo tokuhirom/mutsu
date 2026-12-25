@@ -226,6 +226,7 @@ impl Compiler {
         // shadow a file-scope lexical that `$OUTERS::x` names (#17003).
         method_compiler.enclosing_scopes = self.full_scope_chain();
         method_compiler.declaring_scopes = self.declaring_scopes.clone();
+        Self::note_param_chunks_naming_lexicals(&mut method_compiler, &effective_param_defs);
         if let Some(frame) = &self.role_param_scope {
             method_compiler
                 .enclosing_scopes
