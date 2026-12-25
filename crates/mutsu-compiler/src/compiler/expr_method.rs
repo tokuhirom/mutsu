@@ -285,7 +285,13 @@ impl Compiler {
                 self.code.var_reflected_slots.push(slot);
             }
         }
-        self.compile_expr(target);
+        // `(do { $x }).VAR`: the container the block answers.
+        let through_block = *name == crate::sym!("VAR")
+            && Self::is_block_argument(target.peel_parens())
+            && self.compile_bind_through_block(target.peel_parens(), false, false);
+        if !through_block {
+            self.compile_expr(target);
+        }
         let arity = args.len() as u32;
         let arg_sources_idx = self.add_arg_sources_constant(args);
         let mname = name.resolve();

@@ -973,6 +973,10 @@ impl Compiler {
     /// any other element.
     // Cost: O(a), a = arms of the conditional, plus compiling them.
     pub(super) fn compile_list_choice_element(&mut self, elem: &Expr) -> bool {
+        // `(do { $x }, 2)`: what the last statement of the block answers.
+        if Self::is_block_argument(elem.peel_parens()) {
+            return self.compile_bind_through_block(elem.peel_parens(), true, false);
+        }
         if let Some(source) = self
             .symbolic_container_source(elem)
             .or_else(|| self.assigned_element_source(elem))
@@ -1021,7 +1025,9 @@ impl Compiler {
             self.compile_list_choice_arm(expr.peel_parens());
             return true;
         }
-        (self.may_choose_container(expr) || Self::assigns_to_element(expr))
+        (self.may_choose_container(expr)
+            || Self::assigns_to_element(expr)
+            || Self::is_block_argument(expr.peel_parens()))
             && self.compile_list_choice_element(expr)
     }
 }

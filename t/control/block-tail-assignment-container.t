@@ -3,7 +3,7 @@ use Test;
 # The last statement of a block that a bind, a call or an assignment reads
 # answers its container: `my $y := do { $z = 4 }`, `f(try { $z })`,
 # `(do { $z }) = 9`, `{ if 1 { $z = 4 } }() = 7`. #23989
-plan 112;
+plan 114;
 
 is (do { my @o; my $z = 1; my $y := do { $z = 4 }; $y = 9; @o.push: ($z).gist; @o.join("|") }).raku,
     Q｢"9"｣;
@@ -11,9 +11,9 @@ is (do { my @o; my $z = 1; my $y := do if 1 { $z = 4 }; $y = 9; @o.push: ($z).gi
     Q｢"9"｣;
 is (do { my @o; my $z = 1; my $y := (try { $z = 4 }); $y = 9; @o.push: ($z).gist; @o.join("|") }).raku,
     Q｢"9"｣;
-is (do { my @o; class Row4 { has $.x is rw }; my $a = Row4.new; my &f = { $a.x = 4 }; f() = 7; @o.push: ($a.x).gist; @o.join("|") }).raku,
+is (do { my @o; class RowXdotail4 { has $.x is rw }; my $a = RowXdotail4.new; my &f = { $a.x = 4 }; f() = 7; @o.push: ($a.x).gist; @o.join("|") }).raku,
     Q｢"7"｣;
-is (do { my @o; class Row5 { has $!x; method m($v) is raw { $!x = $v }; method g { $!x } }; my $a = Row5.new; $a.m(3) = 8; @o.push: ($a.g).gist; @o.join("|") }).raku,
+is (do { my @o; class RowXdotail5 { has $!x; method m($v) is raw { $!x = $v }; method g { $!x } }; my $a = RowXdotail5.new; $a.m(3) = 8; @o.push: ($a.g).gist; @o.join("|") }).raku,
     Q｢"8"｣;
 is (do { my @o; my &f = { my $q = 3 }; @o.push: ((f() = 7)).gist; @o.join("|") }).raku,
     Q｢"7"｣;
@@ -43,6 +43,10 @@ is (do { my @o; my $z = 1; my $y = do { $z = 4 }; $y = 9; @o.push: ($z).gist; @o
     Q｢"4"｣;
 is (do { my @o; my $z = 1; my @l = do { $z = 4 }; $z = 5; @o.push: (@l).gist; @o.join("|") }).raku,
     Q｢"[4]"｣;
+is (do { my @o; my $z = 1; my $l = (do { $z = 4 }, 2); $z = 5; @o.push: ($l).gist; @o.join("|") }).raku,
+    Q｢"(5 2)"｣;
+is (do { my @o; my $z = 1; .++ for do { $z = 4 }; @o.push: ($z).gist; @o.join("|") }).raku,
+    Q｢"5"｣;
 is (do { my @o; my $z = 1; sub f { do { $z = 4 } }; try { f() = 7 }; @o.push: ($z).gist; @o.join("|") }).raku,
     Q｢"4"｣;
 is (do { my @o; my $z = 1; my &f = { do { $z = 4 } }; f() = 7; @o.push: ($z).gist; @o.join("|") }).raku,
@@ -61,9 +65,9 @@ is (do { my @o; my $z = 1; my $s = 0; for 1..3 { $s += do { $z = $_ } }; @o.push
     Q｢"6|3"｣;
 is (do { my @o; my @a = 1,2; my @b := do { @a = 3,4 }; @b[0] = 9; @o.push: (@a).gist; @o.join("|") }).raku,
     Q｢"[9 4]"｣;
-is (do { my @o; class Row38 { has $.x is rw }; my $a = Row38.new; my $y := do { $a.x = 4 }; $y = 7; @o.push: ($a.x).gist; @o.join("|") }).raku,
+is (do { my @o; class RowXdotail38 { has $.x is rw }; my $a = RowXdotail38.new; my $y := do { $a.x = 4 }; $y = 7; @o.push: ($a.x).gist; @o.join("|") }).raku,
     Q｢"7"｣;
-is (do { my @o; class Row39 { has $.x is rw; method m { $.x = 4 } }; my $a = Row39.new; my $y := $a.m; try { $y = 7 }; @o.push: ($a.x).gist; @o.join("|") }).raku,
+is (do { my @o; class RowXdotail39 { has $.x is rw; method m { $.x = 4 } }; my $a = RowXdotail39.new; my $y := $a.m; try { $y = 7 }; @o.push: ($a.x).gist; @o.join("|") }).raku,
     Q｢"4"｣;
 is (do { my @o; my $z = 1; my @r = (1,2).map({ $z = $_ }); @o.push: (@r).gist; @o.join("|") }).raku,
     Q｢"[1 2]"｣;
@@ -103,11 +107,11 @@ is (do { my @o; my $z = 1; (do { $z }) += 9; @o.push: ($z).gist; @o.join("|") })
     Q｢"10"｣;
 is (do { my @o; my $z = 1; my @a = 1,2; my &f = { if 1 { @a[0] } }; f() = 7; @o.push: (@a).gist; @o.join("|") }).raku,
     Q｢"[7 2]"｣;
-is (do { my @o; class Row15 { has $.x is rw }; my $a = Row15.new; my $y := do { $a.x += 4 }; $y = 7; @o.push: ($a.x).gist; @o.join("|") }).raku,
+is (do { my @o; class RowXdotail215 { has $.x is rw }; my $a = RowXdotail215.new; my $y := do { $a.x += 4 }; $y = 7; @o.push: ($a.x).gist; @o.join("|") }).raku,
     Q｢"7"｣;
-is (do { my @o; class Row16 { has @.x is rw }; my $a = Row16.new; my $y := do { $a.x = 4,5 }; $a.x.push(3); @o.push: ($y).gist; @o.push: ($a.x).gist; @o.join("|") }).raku,
+is (do { my @o; class RowXdotail216 { has @.x is rw }; my $a = RowXdotail216.new; my $y := do { $a.x = 4,5 }; $a.x.push(3); @o.push: ($y).gist; @o.push: ($a.x).gist; @o.join("|") }).raku,
     Q｢"[4 5 3]|[4 5 3]"｣;
-is (do { my @o; class Row17 { has $.x }; my $a = Row17.new(x => 3); my $y; try { $y := do { $a.x = 4 } }; @o.push: ($!.message).gist; @o.join("|") }).raku,
+is (do { my @o; class RowXdotail217 { has $.x }; my $a = RowXdotail217.new(x => 3); my $y; try { $y := do { $a.x = 4 } }; @o.push: ($!.message).gist; @o.join("|") }).raku,
     Q｢"Cannot modify an immutable Int (3)"｣;
 is (do { my @o; my $s = "abc"; my &f = { $s.substr-rw(0,1) = "X" }; @o.push: (f()).gist; @o.push: ($s).gist; @o.join("|") }).raku,
     Q｢"X|Xbc"｣;
@@ -123,13 +127,13 @@ is (do { my @o; my &f = { my $q = 3 }; my @l = f(), f(); @l[0] = 9; @o.push: (@l
     Q｢"[9 3]"｣;
 is (do { my @o; my &f = { state $q = 3 }; f() = 7; @o.push: (f()).gist; @o.join("|") }).raku,
     Q｢"7"｣;
-is (do { my @o; class Row26 { has $!x; method m is raw { $!x = 3; }; method n is raw { $!x += 3 }; method g { $!x } }; my $a = Row26.new; $a.m = 8; @o.push: ($a.g).gist; $a.n = 9; @o.push: ($a.g).gist; @o.join("|") }).raku,
+is (do { my @o; class RowXdotail226 { has $!x; method m is raw { $!x = 3; }; method n is raw { $!x += 3 }; method g { $!x } }; my $a = RowXdotail226.new; $a.m = 8; @o.push: ($a.g).gist; $a.n = 9; @o.push: ($a.g).gist; @o.join("|") }).raku,
     Q｢"8|9"｣;
-is (do { my @o; class Row27 { has $!x; method m { $!x = 3; }; method g { $!x } }; my $a = Row27.new; my $y := $a.m; try { $y = 8 }; @o.push: ($a.g).gist; @o.join("|") }).raku,
+is (do { my @o; class RowXdotail227 { has $!x; method m { $!x = 3; }; method g { $!x } }; my $a = RowXdotail227.new; my $y := $a.m; try { $y = 8 }; @o.push: ($a.g).gist; @o.join("|") }).raku,
     Q｢"3"｣;
-is (do { my @o; class Row28 { has $!x = 1; method m { my $y := do { $!x = 3 }; $y = 8; $!x } }; @o.push: (Row28.new.m).gist; @o.join("|") }).raku,
+is (do { my @o; class RowXdotail228 { has $!x = 1; method m { my $y := do { $!x = 3 }; $y = 8; $!x } }; @o.push: (RowXdotail228.new.m).gist; @o.join("|") }).raku,
     Q｢"8"｣;
-is (do { my @o; class Row29 { has $.x is rw = 1; method m { my $y := do { $.x = 3 }; $y = 8; $!x } }; @o.push: (Row29.new.m).gist; @o.join("|") }).raku,
+is (do { my @o; class RowXdotail229 { has $.x is rw = 1; method m { my $y := do { $.x = 3 }; $y = 8; $!x } }; @o.push: (RowXdotail229.new.m).gist; @o.join("|") }).raku,
     Q｢"8"｣;
 is (do { my @o; my @a = 1,2; my $y := do { @a[0;0] //= 3 }; @o.push: (@a).gist; @o.join("|") }).raku,
     Q｢"[1 2]"｣;
@@ -177,7 +181,7 @@ is (do { my @o; my $z = 1; (-> $x is rw { $x = 3 })(try { $z }); @o.push: ($z).g
     Q｢"3"｣;
 is (do { my @o; my $z = 1; sub f(\x) { x = 3 }; f(try { $z }); f(do if 1 { $z }); @o.push: ($z).gist; @o.join("|") }).raku,
     Q｢"3"｣;
-is (do { my @o; my $z = 1; class Row54 { method f(\x) { x = 3 } }; Row54.f(do { $z }); @o.push: ($z).gist; @o.join("|") }).raku,
+is (do { my @o; my $z = 1; class RowXdotail254 { method f(\x) { x = 3 } }; RowXdotail254.f(do { $z }); @o.push: ($z).gist; @o.join("|") }).raku,
     Q｢"3"｣;
 is (do { my @o; my $z = 1; my @a = 5; (do { @a })[0] = 3; (do { @a })[0] += 3; (do { @a[0] })++; @o.push: (@a).gist; @o.join("|") }).raku,
     Q｢"[7]"｣;
@@ -205,7 +209,7 @@ is (do { my @o; my $z = 1; sub g is rw { $z }; my &f = -> \x { x = 3 }; f(g()); 
     Q｢"3"｣;
 is (do { my @o; my $z = 1; sub g is rw { $z }; (-> \x { x = 3 })(g()); @o.push: ($z).gist; @o.join("|") }).raku,
     Q｢"3"｣;
-is (do { my @o; my $z = 1; sub g is rw { $z }; class Row3 { method f(\x) { x = 3 } }; Row3.f(g()); @o.push: ($z).gist; @o.join("|") }).raku,
+is (do { my @o; my $z = 1; sub g is rw { $z }; class RowXargc3 { method f(\x) { x = 3 } }; RowXargc3.f(g()); @o.push: ($z).gist; @o.join("|") }).raku,
     Q｢"3"｣;
 is (do { my @o; my $z = 1; sub g is rw { $z }; sub f(\x) { x = 3 }; f(g()); @o.push: ($z).gist; @o.join("|") }).raku,
     Q｢"3"｣;
@@ -225,7 +229,7 @@ is (do { my @o; my @a = 1,2; sub f(@x) { @x.elems }; @o.push: (f(do { @a })).gis
     Q｢"2|2|1|1"｣;
 is (do { my @o; my $n = 5; multi m(Int $x) { "I" }; multi m(Str $x) { "S" }; @o.push: (m(do { $n })).gist; @o.push: (m(try { $n })).gist; @o.push: (m(do if 1 { "x" })).gist; @o.join("|") }).raku,
     Q｢"I|I|S"｣;
-is (do { my @o; my $n = 5; class Row15 { has $.v; }; my $a = Row15.new(v => do { $n }); $n = 6; @o.push: ($a.v).gist; my $l = (do { $n }).Str; @o.push: ($l).gist; @o.push: (do { $n } eq "6").gist; @o.join("|") }).raku,
+is (do { my @o; my $n = 5; class RowXargc15 { has $.v; }; my $a = RowXargc15.new(v => do { $n }); $n = 6; @o.push: ($a.v).gist; my $l = (do { $n }).Str; @o.push: ($l).gist; @o.push: (do { $n } eq "6").gist; @o.join("|") }).raku,
     Q｢"5|6|True"｣;
 is (do { my @o; my $n = 5; my @r = (1..3).map({ f2(do { $n + $_ }) }); sub f2($x) { $x * 2 }; @o.push: (@r).gist; @o.push: (sprintf("%d", do { $n })).gist; @o.push: ([+] do { $n }, do { 3 }).gist; @o.join("|") }).raku,
     Q｢"[12 14 16]|5|8"｣;

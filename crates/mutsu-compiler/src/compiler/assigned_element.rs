@@ -234,14 +234,10 @@ impl Compiler {
     // Cost: O(n), n = nodes of `call` and `value`.
     pub(super) fn assign_to_call_result(&mut self, call: Expr, value: Expr) -> Expr {
         let (body, result) = call_result::bind_call(call);
-        let Expr::Var(name) = &result else {
-            unreachable!("a call's result is bound to a variable");
-        };
-        let assign = Expr::AssignExpr {
-            name: name.clone(),
-            expr: Box::new(value),
-            is_bind: false,
-        };
+        let assign = crate::rakuast::lower_expression_assign(crate::ast::parsed::Assign::written(
+            result.clone(),
+            value,
+        ));
         self.outside_container_position(|c| {
             for stmt in &body {
                 c.compile_stmt(stmt);
