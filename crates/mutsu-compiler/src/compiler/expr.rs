@@ -485,6 +485,22 @@ impl Compiler {
                     self.emit_outer_var_access(bare.to_string(), depth);
                     return;
                 }
+                // A constant of the class body around this code hides an outer
+                // one, whose binding a look-up of the bare name would find.
+                if let Some(constant) = self.type_body_constant(name) {
+                    if let Some(value) = &constant.value {
+                        let value = value.clone();
+                        let idx = self.code.add_constant(value);
+                        self.code.emit(OpCode::LoadConst(idx));
+                        return;
+                    }
+                    if let Some(qualified) = &constant.qualified {
+                        let qualified = Value::str(qualified.clone());
+                        let name_idx = self.code.add_constant(qualified);
+                        self.emit_bare_word(name_idx);
+                        return;
+                    }
+                }
                 // `nqp::const::*` names are compile-time integer constants
                 // (binary read/write size/endian flags — see nqp_forms.rs).
                 if let Some(n) = super::nqp_forms::nqp_const_value(name) {
@@ -881,6 +897,12 @@ impl Compiler {
                             // value is the declared Scalar (#18230).
                             .or_else(|| {
                                 c.scalar_decl_container_name(alias_elem).map(str::to_string)
+                            })
+                            // `($n = 3, 1)`: an assignment is its target too.
+                            .or_else(|| {
+                                Self::assigned_scalar_name(alias_elem)
+                                    .filter(|_| !c.leaves_native_value(alias_elem))
+                                    .map(str::to_string)
                             })
                             && !c.suppress_list_var_alias
                         {

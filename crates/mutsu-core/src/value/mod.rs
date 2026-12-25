@@ -747,10 +747,12 @@ pub mod attribute_class;
 pub mod failure_class;
 mod inline_given;
 pub mod param_trait_meta;
+mod parked_frame;
 pub mod sig_elem_flags;
 pub mod signature;
 mod signature_eqv;
 mod signature_param_raku;
+mod signature_render;
 mod signature_smartmatch;
 pub mod split_lines;
 pub mod state_scope_reaper;
@@ -770,6 +772,7 @@ pub mod types_eqv;
 pub mod types_isa;
 pub mod types_truthy;
 pub use inline_given::{InlineGivenScope, TopicSource};
+pub use parked_frame::{FrameKey, ParkedFrame, SlotVerdicts, SuspendedRegistry};
 mod value_async;
 pub use value_async::{UnhandledBreak, unhandled_promise_text};
 mod value_channel_taps;
@@ -2462,6 +2465,17 @@ impl SubData {
         *self
             .source_file_sym_cache
             .get_or_init(|| self.source_file.as_deref().map(Symbol::intern))
+    }
+
+    /// Whether this is a routine or a block, as its signature's untyped
+    /// parameters tell (`Any` or `Mu`).
+    // Cost: O(1).
+    pub fn signature_home(&self) -> signature::SigHome {
+        if self.is_bare_block || self.compiled_code.as_ref().is_some_and(|cc| !cc.is_routine) {
+            signature::SigHome::Block
+        } else {
+            signature::SigHome::Routine
+        }
     }
 
     /// Whether calling this code object hands its return value back as a
@@ -4564,6 +4578,12 @@ pub struct GatherCoroutineState {
     /// reads the elements taken so far from that collector instead of
     /// restarting the body. `None` while suspended or finished.
     pub running_collector: Option<usize>,
+    /// The frames of the routines the body was in when it suspended inside
+    /// one of them (#23779), innermost first. The next pull runs the body's
+    /// call op again and each callee rebuilds its frame from here.
+    pub parked_calls: Vec<ParkedFrame>,
+    /// The routine tables of the regions of the body it suspended in.
+    pub registries: Vec<SuspendedRegistry>,
 }
 
 /// Lazy `WALK(method)` invocation state. `$obj.WALK("foo")()` walks the MRO

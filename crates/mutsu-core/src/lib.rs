@@ -64,6 +64,8 @@ pub mod block_operator_set_id;
 #[doc(hidden)]
 pub mod builtin_enum_values;
 #[doc(hidden)]
+pub mod builtins;
+#[doc(hidden)]
 pub mod closure_entry_params;
 #[doc(hidden)]
 pub mod compile_hooks;

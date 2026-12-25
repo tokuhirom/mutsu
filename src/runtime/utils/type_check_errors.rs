@@ -144,20 +144,6 @@ pub(crate) fn is_nominal_type_object_of(constraint: &str, val: &Value) -> bool {
     crate::value::is_nominal_type_object_of(constraint, val)
 }
 
-/// The `X::TypeCheck::Assignment` rakudo raises when a `:D`-constrained slot
-/// ends up holding a type object, e.g.
-/// `Type check failed in assignment to $!n; expected Int:D but got Int (Int)
-///  (perhaps Nil was assigned to a :D which had no default?)`.
-/// `constraint` carries the smiley (`Int:D`).
-pub(crate) fn definite_type_check_assignment_error(
-    var_name: &str,
-    constraint: &str,
-    val: &Value,
-) -> RuntimeError {
-    let msg = type_check_assignment_error(var_name, constraint, val);
-    assignment_error_with_message(var_name, constraint, val, msg)
-}
-
 /// The compile-time-shaped `X::TypeCheck::Attribute::Default` rakudo raises for
 /// an attribute default that can never satisfy the constraint. An initializer
 /// (`has Int:D $.n = "str"`) reports both sides as type names, `got` and
@@ -250,6 +236,9 @@ pub(crate) fn type_check_assignment_error(var_name: &str, expected: &str, val: &
     type_check_assignment_error_with_repr(var_name, expected, val, &value_short_repr(val))
 }
 
+/// rakudo's hint when a `:D` slot was handed its own type object.
+const PERHAPS_NIL: &str = " (perhaps Nil was assigned to a :D which had no default?)";
+
 /// [`type_check_assignment_error`] with the `(repr)` suffix supplied by the
 /// caller (`""` for none), for a value whose repr needs the interpreter.
 pub(crate) fn type_check_assignment_error_with_repr(
@@ -275,7 +264,7 @@ pub(crate) fn type_check_assignment_error_with_repr(
     // rakudo's hint when a `:D` slot was handed its own type object (what `Nil`
     // resets an undefaulted container to).
     if is_nominal_type_object_of(&expected, val) {
-        msg.push_str(" (perhaps Nil was assigned to a :D which had no default?)");
+        msg.push_str(PERHAPS_NIL);
     }
     msg
 }
@@ -312,7 +301,7 @@ pub(crate) fn type_check_binding_typed_error(
         crate::value::expected_type_object(expected),
     );
     attrs.insert("got".to_string(), val.clone());
-    attrs.insert("operation".to_string(), Value::str("bind".to_string()));
+    attrs.insert("operation".to_string(), Value::str("binding".to_string()));
     attrs.insert("message".to_string(), Value::str(msg));
     RuntimeError::typed("X::TypeCheck::Binding", attrs)
 }
@@ -344,6 +333,38 @@ pub(crate) fn type_check_assignment_typed_error_with_repr(
     repr: &str,
 ) -> RuntimeError {
     let msg = type_check_assignment_error_with_repr(var_name, expected, val, repr);
+    assignment_error_with_message(var_name, expected, val, msg)
+}
+
+/// [`type_check_assignment_typed_error_with_repr`] with rakudo's beginner
+/// `hint` about containers, which wraps the explanation at 72 columns.
+// Cost: O(n), n = length of the message.
+pub(crate) fn type_check_assignment_error_with_hint(
+    var_name: &str,
+    expected: &str,
+    val: &Value,
+    repr: &str,
+    hint: Option<&str>,
+) -> RuntimeError {
+    let Some(hint) = hint else {
+        return type_check_assignment_typed_error_with_repr(var_name, expected, val, repr);
+    };
+    let shown = expected_type_display(expected);
+    let mut explain = format!("expected {shown} but got {}", got_type_name(val));
+    if !repr.is_empty() {
+        explain.push(' ');
+        explain.push_str(repr);
+    }
+    explain.push_str(". ");
+    explain.push_str(hint);
+    let mut msg = format!(
+        "Type check failed in assignment to {}; {}",
+        format_var_name_for_error(var_name),
+        crate::word_wrap::naive_word_wrap(&explain, 72)
+    );
+    if is_nominal_type_object_of(&shown, val) {
+        msg.push_str(PERHAPS_NIL);
+    }
     assignment_error_with_message(var_name, expected, val, msg)
 }
 
@@ -414,7 +435,7 @@ fn type_check_element_error(var_name: &str, expected: &str, val: &Value, repr: &
     // The same hint an assignment gets when a `:D` element is handed its own
     // type object (what `Nil` resets an undefaulted element to).
     if is_nominal_type_object_of(expected, val) {
-        msg.push_str(" (perhaps Nil was assigned to a :D which had no default?)");
+        msg.push_str(PERHAPS_NIL);
     }
     msg
 }
