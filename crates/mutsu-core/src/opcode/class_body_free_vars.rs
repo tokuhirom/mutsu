@@ -75,7 +75,7 @@ impl CompiledCode {
             );
             Some(code)
         })
-        .flat_map(|code| code.eval_scopes.iter().flatten())
+        .flat_map(|code| code.eval_scopes.iter().flat_map(|scope| &scope.names))
         .map(|name| Symbol::intern(name))
     }
 }
