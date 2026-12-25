@@ -1120,8 +1120,7 @@ impl Interpreter {
     pub(super) fn exec_wrap_var_ref_op_fetching(
         &mut self,
         code: &CompiledCode,
-        name_idx: u32,
-        slot: u32,
+        (name_idx, slot, upvalue): (u32, u32, u32),
         named_arg: bool,
         captures_topic: bool,
         scalar_bind_source: bool,
@@ -1136,8 +1135,7 @@ impl Interpreter {
         }
         self.exec_wrap_var_ref_op(
             code,
-            name_idx,
-            slot,
+            (name_idx, slot, upvalue),
             named_arg,
             captures_topic,
             scalar_bind_source,
@@ -1148,8 +1146,7 @@ impl Interpreter {
     pub(super) fn exec_wrap_var_ref_op(
         &mut self,
         code: &CompiledCode,
-        name_idx: u32,
-        slot: u32,
+        (name_idx, slot, upvalue): (u32, u32, u32),
         named_arg: bool,
         captures_topic: bool,
         scalar_bind_source: bool,
@@ -1263,6 +1260,27 @@ impl Interpreter {
             && let Some(cell) = self.outer_store_lexical_cell(code, sym)
         {
             value = cell;
+        } else if slot == u32::MAX
+            && code.writable_free_scalars.contains(&sym)
+            // The variable the running code closes over, not a parameter of
+            // its name in a calling routine (#24036).
+            && let Some(cell) = self
+                .upvalues
+                .get(upvalue as usize)
+                .and_then(Option::as_ref)
+                .filter(|cell| cell.is_container_ref())
+                .or_else(|| self.lexsub_frame_cell_of(code, sym))
+            // What takes the argument finds that variable by name otherwise,
+            // and a built-in wants the plain value.
+            && !self
+                .env()
+                .get_sym(sym)
+                .is_some_and(|bound| bound.same_binding(cell))
+        {
+            value = Self::bound_container(cell.clone());
+            if matches!(value.view(), ValueView::ContainerRef(c) if c.descriptor_name().is_none()) {
+                crate::value::name_container_cell(&value, sym.as_str());
+            }
         } else if (code.container_ref_capture_syms.contains(&sym)
             // The implicit topic of a `for @a` loop is the element's own cell
             // (ADR-0045); `$x := $_` must bind that cell, not its value (#14758).
@@ -1330,7 +1348,9 @@ impl Interpreter {
                 self.stack.pop();
                 self.stack.push(cell);
             }
-            None => self.exec_wrap_var_ref_op(code, name_idx, u32::MAX, false, false, false),
+            None => {
+                self.exec_wrap_var_ref_op(code, (name_idx, u32::MAX, u32::MAX), false, false, false)
+            }
         }
     }
 

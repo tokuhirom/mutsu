@@ -100,7 +100,7 @@ pub(super) struct RoleCompositionCx<'a> {
     /// The composing class's own body, not yet run while its header roles
     /// compose: a `sub` it declares keeps its name from a role body's copy
     /// (see `register_role_body_subs_per_composer`).
-    pub(super) class_body_plan: &'a [crate::opcode::ClassBodyOp],
+    pub(super) class_body_names: &'a crate::opcode::ClassBodyNames,
     /// Hold each composed role's body back in `out.deferred_role_bodies`
     /// instead of running it now: a class declaration composes its header
     /// roles before its body, but Rakudo runs a role's body when it

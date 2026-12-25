@@ -21,10 +21,10 @@ my $s4 = "hello";
 $s4 ~~ TR/e/a/;
 is $s4, 'hello', 'TR/// leaves the smartmatch LHS unchanged';
 
-# tr/// with to shorter than from (last char repeats)
+# tr/// with to shorter than from (it starts again, as in Rakudo)
 my $s5 = "abcde";
 $s5 ~~ tr/abcde/XY/;
-is $s5, 'XYYYY', 'tr/// with short replacement';
+is $s5, 'XYXYX', 'tr/// with short replacement';
 
 # tr/// no match
 my $s6 = "hello";

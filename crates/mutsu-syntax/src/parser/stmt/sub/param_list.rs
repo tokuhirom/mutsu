@@ -367,7 +367,6 @@ pub fn parse_param_list_inner(input: &str) -> PResult<'_, Vec<ParamDef>> {
             multi_invocant = false;
             let (r, _) = ws(r)?;
             if r.starts_with(')') {
-                mark_params_as_invocant(&mut params);
                 return Ok((r, params));
             }
             let (r, mut p) = parse_single_param(r)?;

@@ -1114,6 +1114,11 @@ pub struct FunctionDef {
     /// Read through `FunctionDefHostExt::captured_readonly`.
     #[serde(skip)]
     pub captured_readonly_host: host_slot::HostSlot,
+    /// The role whose body declared this `token` / `rule` / `regex`, when it is
+    /// registered in a class that composes the role: the rule's names are
+    /// looked up in that role's body. Set at registration.
+    #[serde(skip)]
+    pub composed_role: Option<Symbol>,
     /// The routine's composition cell (ADR-11827): every code object rebuilt
     /// from this def shares it, so a `does` on one is seen by all.
     /// Read through `FunctionDefHostExt::routine_cell`; made on first use.

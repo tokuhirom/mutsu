@@ -265,7 +265,7 @@ impl Compiler {
             .add_constant(Value::str(self.slot_spelling(name).into_owned()));
         let slot = self.local_map.get(name).copied().unwrap_or(u32::MAX);
         self.register_container_ref_capture_if_free(name);
-        self.code.emit(OpCode::WrapVarRef { name_idx, slot });
+        self.code.emit(OpCode::wrap_var_ref(name_idx, slot));
     }
 
     /// ADR-0032 D1's container-capture-edge registration, factored out of
@@ -338,7 +338,7 @@ impl Compiler {
             .code
             .add_constant(Value::str(self.slot_spelling(name).into_owned()));
         let slot = self.local_map.get(name).copied().unwrap_or(u32::MAX);
-        self.code.emit(OpCode::WrapVarRef { name_idx, slot });
+        self.code.emit(OpCode::wrap_var_ref(name_idx, slot));
     }
 
     /// Whether a bareword term `name` reads a *variable* here -- a sigilless

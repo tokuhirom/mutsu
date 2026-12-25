@@ -351,7 +351,8 @@ impl Compiler {
                 self.with_escape(arg_esc, |s| s.compile_expr(value));
                 let wrap = match (kind, value) {
                     (super::method_named_args::MethodNamedValue::LazyVar, Expr::Var(name)) => {
-                        Some(self.named_value_wrap(name))
+                        let (name_idx, slot) = self.named_value_wrap(name);
+                        Some((name_idx, slot, crate::opcode::NOT_A_LOCAL))
                     }
                     _ => None,
                 };

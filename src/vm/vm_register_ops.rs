@@ -205,7 +205,7 @@ impl Interpreter {
                             .or_else(|| self.package_chain_var_fallback(*sym)),
                     }
                 })
-                .or_else(|| self.package_scope_lexical(name.as_str()))
+                .or_else(|| self.package_scope_lexical_in(code, name.as_str()))
                 .or_else(|| self.unit_scope_lexical(name.as_str(), None))
                 // A kebab-case name this chunk captured from an enclosing frame
                 // (it is one of the closure's free variables) is read from the

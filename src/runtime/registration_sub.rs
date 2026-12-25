@@ -476,7 +476,9 @@ impl Interpreter {
         if !operator && in_nested_scope {
             return None;
         }
-        let target = match self.env.get(&format!("&{name}"))?.view() {
+        // A closure that runs an `EVAL` shares the names around it as cells.
+        let named = self.env.get(&format!("&{name}"))?.deref_container();
+        let target = match named.view() {
             // A `multi` on a synonym of a core routine that is no operator is
             // still refused: a call by that name runs the built-in.
             ValueView::Routine { name: target, .. } if operator => target.resolve().to_string(),
@@ -1562,6 +1564,7 @@ impl Interpreter {
                 }
                 cell
             },
+            composed_role: None,
             routine_host: Default::default(),
         };
         if let Some(prec) = &new_def.op_prec {
@@ -2542,8 +2545,6 @@ impl Interpreter {
         let resolved = self.resolve_deferred_decl_name(name)?;
         let name = resolved.as_deref().unwrap_or(name);
         let def = self.token_function_def(&package, name, params, param_defs, body, source_line);
-        // A composed role's rule sees the role body's lexical rules (#22244).
-        self.note_rule_decl_scope(&package, &def);
         self.insert_token_def_in(&package, name, def, multi);
         Ok(())
     }
@@ -2822,6 +2823,7 @@ impl Interpreter {
                 body_fp_cache: std::sync::OnceLock::new(),
                 captured_readonly_host: Default::default(),
                 body_facts_cache: std::sync::OnceLock::new(),
+                composed_role: None,
                 routine_host: Default::default(),
             }),
         );
@@ -2918,6 +2920,7 @@ impl Interpreter {
                 body_fp_cache: std::sync::OnceLock::new(),
                 captured_readonly_host: Default::default(),
                 body_facts_cache: std::sync::OnceLock::new(),
+                composed_role: None,
                 routine_host: Default::default(),
             }),
         );

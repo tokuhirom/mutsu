@@ -228,7 +228,7 @@ impl Compiler {
         let name_idx = self.code.add_constant(Value::str(name.to_string()));
         self.code.emit(OpCode::LoadConst(name_idx));
         if let Some(slot) = self.atomic_target_slot(name) {
-            self.code.emit(OpCode::WrapVarRef { name_idx, slot });
+            self.code.emit(OpCode::wrap_var_ref(name_idx, slot));
         }
     }
 

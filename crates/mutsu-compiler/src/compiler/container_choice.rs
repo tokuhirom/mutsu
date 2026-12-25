@@ -982,7 +982,7 @@ impl Compiler {
             OpCode::GetOuterVar { name_idx, slot, .. }
             | OpCode::GetCallerOuterVar { name_idx, slot, .. } => {
                 if let Some(slot) = slot {
-                    self.code.emit(OpCode::WrapVarRef { name_idx, slot });
+                    self.code.emit(OpCode::wrap_var_ref(name_idx, slot));
                 } else {
                     let name = self.code.constants[name_idx as usize].to_string_value();
                     self.emit_wrap_var_ref(&name);

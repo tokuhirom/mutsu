@@ -268,6 +268,7 @@ impl Interpreter {
             modifiers.method_name_chunks,
             modifiers.method_decls,
             modifiers.declared_static_names,
+            modifiers.body_names,
             modifiers.nested_decl_names,
             modifiers.compiled_fns,
             modifiers.body_plan,

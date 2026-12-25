@@ -61,6 +61,11 @@ impl Interpreter {
         if !typechecked {
             self.decl_typechecked_context().set(false);
         }
+        if self.is_staging_slot(code, slot as usize)
+            && self.exec_set_local_staging(code, slot as usize)
+        {
+            return Ok(());
+        }
         if !(code.local_attr_key(slot as usize).is_none()
             && self.exec_set_local_decl_fast(code, slot))
         {
@@ -143,7 +148,7 @@ impl Interpreter {
         code: &CompiledCode,
         name: &str,
         (dynamic, bind_declaration, scalar_bind_ok): (bool, bool, bool),
-        static_bit: u8,
+        static_bit: u16,
         local_slot: Option<u32>,
     ) -> Option<usize> {
         let idx = local_slot? as usize;
