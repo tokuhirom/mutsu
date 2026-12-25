@@ -209,7 +209,7 @@ const DOC_VARS: [&str; 4] = ["pod", "data", "finish", "rakudoc"];
 /// The refusal of a variable with the `=` twigil that is not one of
 /// [`DOC_VARS`] with a `$` (`$=foo`, `@=data`); `input` follows the sigil.
 // Cost: O(k), k = length of the name.
-pub(super) fn doc_var_error(sigil: char, input: &str) -> Option<PError> {
+pub(in crate::parser) fn doc_var_error(sigil: char, input: &str) -> Option<PError> {
     let after = input.strip_prefix('=')?;
     if !after.starts_with(crate::parser::helpers::is_raku_identifier_start) {
         return None;

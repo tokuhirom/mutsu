@@ -239,6 +239,9 @@ impl Interpreter {
         }
         let args = self.read_gather_args(method_gather_read(target, method), &args)?;
         Ok(if matches!(method, "append" | "prepend") {
+            for arg in &args {
+                self.read_hyper_seq(arg, crate::value::HyperRead::Iterator)?;
+            }
             args.iter().map(hyper_seq_elements).collect()
         } else {
             args

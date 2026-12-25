@@ -678,7 +678,8 @@ impl Interpreter {
                 Value::seq(items)
             });
         }
-        let value = self.take_hyper_seq(value)?;
+        // It stays a HyperSeq, which is not `eqv` a Seq of the same elements.
+        self.read_hyper_seq(&value, crate::value::HyperRead::Iterator)?;
         let ValueView::Seq(body) = value.view() else {
             return Ok(value);
         };
@@ -789,7 +790,9 @@ impl Interpreter {
         // consumes each independently below (measured: `$s eqv $s2; $s.List`
         // throws) — this is narrowly an identity fast path, not a general
         // eqv-skips-consumption rule.
-        if let (ValueView::Seq(lb), ValueView::Seq(rb)) = (left.view(), right.view())
+        if let (ValueView::Seq(lb), ValueView::Seq(rb))
+        | (ValueView::HyperSeq(lb), ValueView::HyperSeq(rb))
+        | (ValueView::RaceSeq(lb), ValueView::RaceSeq(rb)) = (left.view(), right.view())
             && Arc::ptr_eq(&lb, &rb)
         {
             return Ok(Value::TRUE);

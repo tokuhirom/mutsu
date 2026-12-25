@@ -102,7 +102,12 @@ impl Interpreter {
             // read by value, as the plain `~~` operator reads it.
             let topic = self.fetch_proxy_operand(topic_snapshot)?;
             match cond_val.view() {
-                ValueView::Sub(_) | ValueView::Routine { .. } => {
+                // A named regex is matched, not called: its signature is that of a
+                // method, which takes no argument.
+                ValueView::Sub(_)
+                | ValueView::Routine {
+                    is_regex: false, ..
+                } => {
                     let (_params, param_defs) = self.callable_signature(cond_val);
                     if !param_defs.is_empty() {
                         let mut positional_required = 0usize;

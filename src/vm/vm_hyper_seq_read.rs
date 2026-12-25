@@ -51,7 +51,9 @@ impl Interpreter {
         if body.read_hyper(read) {
             Ok(())
         } else {
-            Err(crate::builtins::method_table::hyper_seq_consumed_error(held))
+            Err(crate::builtins::method_table::hyper_seq_consumed_error(
+                held,
+            ))
         }
     }
 }

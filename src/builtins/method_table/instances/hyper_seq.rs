@@ -125,11 +125,9 @@ pub(crate) fn answers_as_itself(method: &str) -> bool {
 // Cost: O(1), a match on the name.
 fn read_by(method: &str) -> Option<HyperRead> {
     Some(match method {
-        // `Sequence` answers these from `.cache`. The names after them are
-        // `Cool`'s, which rakudo's sequence does not have.
+        // `Sequence` answers these from `.cache`.
         "cache" | "gist" | "Str" | "Stringy" | "Numeric" | "AT-POS" | "EXISTS-POS" | "fmt"
-        | "Int" | "Real" | "Num" | "Rat" | "Complex" | "chars" | "words" | "lines" | "comb"
-        | "contains" | "encode" => HyperRead::Cache,
+        | "Int" | "Real" => HyperRead::Cache,
         "Array" | "Seq" | "eager" | "lazy" | "serial" | "flat" | "slice" | "sum" | "min"
         | "max" | "minmax" | "sort" | "unique" | "repeated" | "squish" | "head" | "tail"
         | "skip" | "first" | "batch" | "rotor" | "toggle" | "are" | "classify" | "any" | "all"
@@ -138,6 +136,118 @@ fn read_by(method: &str) -> Option<HyperRead> {
         "sink" | "invert" | "Capture" | "tree" => return None,
         _ => HyperRead::List,
     })
+}
+
+/// Whether `method` is one of `Cool` that `HyperSeq` and `RaceSeq`, which are
+/// not `Cool`, do not have (`Cool.^methods` without `HyperSeq.^can`, rakudo
+/// 2026.11).
+// Cost: O(1), a match on the name.
+fn only_cool_has(method: &str) -> bool {
+    matches!(
+        method,
+        "abs"
+            | "acos"
+            | "acosec"
+            | "acosech"
+            | "acosh"
+            | "acotan"
+            | "acotanh"
+            | "asec"
+            | "asech"
+            | "asin"
+            | "asinh"
+            | "atan"
+            | "atan2"
+            | "atanh"
+            | "ceiling"
+            | "chars"
+            | "chomp"
+            | "chop"
+            | "chr"
+            | "cis"
+            | "codes"
+            | "comb"
+            | "Complex"
+            | "conj"
+            | "contains"
+            | "cos"
+            | "cosec"
+            | "cosech"
+            | "cosh"
+            | "cotan"
+            | "cotanh"
+            | "encode"
+            | "ends-with"
+            | "EVAL"
+            | "exp"
+            | "FatRat"
+            | "fc"
+            | "flip"
+            | "floor"
+            | "indent"
+            | "index"
+            | "indices"
+            | "IO"
+            | "is-prime"
+            | "lc"
+            | "lines"
+            | "log"
+            | "log10"
+            | "log2"
+            | "NFC"
+            | "NFD"
+            | "NFKC"
+            | "NFKD"
+            | "Num"
+            | "ord"
+            | "ords"
+            | "parse-names"
+            | "path"
+            | "rand"
+            | "Rat"
+            | "rindex"
+            | "roots"
+            | "round"
+            | "samecase"
+            | "samemark"
+            | "samespace"
+            | "sec"
+            | "sech"
+            | "sign"
+            | "sin"
+            | "sinh"
+            | "sprintf"
+            | "sqrt"
+            | "starts-with"
+            | "subst"
+            | "subst-mutate"
+            | "substr"
+            | "substr-eq"
+            | "substr-rw"
+            | "tan"
+            | "tanh"
+            | "tc"
+            | "tclc"
+            | "trans"
+            | "trim"
+            | "trim-leading"
+            | "trim-trailing"
+            | "truncate"
+            | "uc"
+            | "UInt"
+            | "unimatch"
+            | "uniname"
+            | "uninames"
+            | "uniparse"
+            | "uniprop"
+            | "uniprops"
+            | "unival"
+            | "univals"
+            | "unpolar"
+            | "Version"
+            | "wordcase"
+            | "words"
+    )
 }
 
 /// The invocant a call of `method` on `target` reaches: the `List` of a hyper
@@ -149,6 +259,12 @@ pub(crate) fn invocant(target: Value, method: &str) -> Result<Value, RuntimeErro
     use crate::value::ValueView;
     let list = |held: &Value| match held.view() {
         ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
+            if only_cool_has(method) {
+                let class = crate::value::types::what_type_name(held);
+                return Err(crate::runtime::did_you_mean::method_not_found(
+                    method, &class,
+                ));
+            }
             if read_by(method).is_some_and(|read| !items.read_hyper(read)) {
                 return Err(consumed_error(held));
             }

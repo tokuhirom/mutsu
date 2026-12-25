@@ -113,6 +113,16 @@ fn counted_subscript(v: &Value) -> Option<Value> {
     })
 }
 
+/// Whether `value` is an object that names a position by its `.Int`; a
+/// `Failure` is thrown where it is read.
+// Cost: O(1).
+fn is_object(value: &Value) -> bool {
+    value.with_deref(|value| {
+        matches!(value.view(), ValueView::Instance { .. })
+            && !crate::value::failure_class::is_failure_value(value)
+    })
+}
+
 /// A `Slip` subscript as the list of its elements (`@a[slip(0, 1)]:p`).
 // Cost: O(1) unless `index` is a Slip of n elements; then O(n).
 pub(crate) fn slip_subscript(index: Value) -> Value {
@@ -211,12 +221,57 @@ impl Interpreter {
     }
 
     /// A `[ ]` subscript with everything that is no index of its own replaced:
-    /// a range of strings, a Complex, and a Hash, Set, Bag or Mix. Every other
-    /// subscript passes unchanged.
+    /// a range of strings, a Complex, a Hash, Set, Bag or Mix, and an object.
+    /// Every other subscript passes unchanged.
     // Cost: O(n), n = elements of a list or a range subscript, else O(1).
     pub(crate) fn converted_subscript(&mut self, index: Value) -> Result<Value, RuntimeError> {
         let index = self.complex_subscript(string_range_subscript(index))?;
-        self.aggregate_index_to_int(index)
+        let index = self.aggregate_index_to_int(index)?;
+        self.object_index_as_int(index)
+    }
+
+    /// A `[ ]` subscript with every object in it as the `Int` its `.Int`
+    /// answers (`@a[$obj]`, `@a[$obj, 0]`): a class's own `AT-POS` is handed
+    /// the number too. An object that is `Iterable` is the slice of its
+    /// elements. Every other subscript passes unchanged.
+    // Cost: O(n), n = elements of a list subscript, plus the `.Int` calls.
+    pub(super) fn object_index_as_int(&mut self, index: Value) -> Result<Value, RuntimeError> {
+        let holds_object = match index.view() {
+            ValueView::Instance { .. } => is_object(&index),
+            ValueView::Array(items, kind) => {
+                !kind.is_itemized() && items.lazy_tail.is_none() && items.iter().any(is_object)
+            }
+            _ => false,
+        };
+        if !holds_object || self.user_positional_subscript_possible() {
+            return Ok(index);
+        }
+        if let ValueView::Array(items, _) = index.view() {
+            let mut ints = Vec::with_capacity(items.len());
+            for item in items.iter() {
+                ints.push(if is_object(item) {
+                    self.object_position(item.deref_container())?
+                } else {
+                    item.clone()
+                });
+            }
+            return Ok(Value::array(ints));
+        }
+        match self.try_iterable_instance_items(&index)? {
+            Some(items) => Ok(Value::array(items)),
+            None => self.object_position(index),
+        }
+    }
+
+    /// The position the object `index` names: its `.Int`. The call has no
+    /// `CallMethod` op around it, so what the method wrote to a captured
+    /// variable is taken over here.
+    // Cost: the `.Int` method.
+    fn object_position(&mut self, index: Value) -> Result<Value, RuntimeError> {
+        let caller_code = self.current_code;
+        let position = self.try_compiled_method_or_interpret(index, "Int", vec![]);
+        self.reconcile_caller_after_internal_dispatch(caller_code);
+        position
     }
 
     /// Replaces the `[ ]` subscript on top of the stack with its

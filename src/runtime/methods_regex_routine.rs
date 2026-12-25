@@ -2,16 +2,16 @@
 //!
 //! A Raku `Regex` is a `Method`, so it answers the whole `Routine`
 //! introspection surface — and the answer is never just the parameters the
-//! declarator wrote. Every regex signature carries the cursor invocant
-//! (`Mu $::`) and the implicit `*%_` that every method signature gets, so a
-//! bare `rx/a/`, which declares nothing at all, still has a two-element
-//! signature:
+//! declarator wrote. The signature of a declared regex carries the cursor
+//! invocant (`Mu $::`) and the implicit `*%_` that every method signature
+//! gets; a literal, which declares nothing at all, takes its cursor as an
+//! unnamed positional:
 //!
 //! ```text
 //! $ raku -e 'say rx/a/.signature.raku'
-//! :(Mu $:: *%_)
+//! :(;; Mu $)
 //! $ raku -e 'my $t = token ($x) { \d+ }; say $t.signature.raku'
-//! :(Mu $:: $x, *%_)
+//! :(Mu $:: Mu $x, *%_)
 //! ```
 //!
 //! mutsu stores a regex as a pattern string, with (since #8293) an anonymous
@@ -65,35 +65,32 @@ impl Interpreter {
 
 }
 
-/// The full parameter list a `Regex`'s signature reports: the cursor
-/// invocant, the declarator's own parameters, and the implicit `*%_`.
-///
-/// `invocant_type` is `Mu` for a free-standing regex value — Rakudo
-/// constrains the invocant to the *cursor* type, which for a regex that
-/// belongs to no grammar is left wide open — and the declaring grammar
-/// for a `token`/`rule`/`regex` reached through it (`G.^lookup('foo')`
-/// answers `:(G $:: $x, *%_)`).
-pub(super) fn regex_routine_param_defs(
-    invocant_type: &str,
-    declared: &[ParamDef],
-) -> Vec<ParamDef> {
+/// The full parameter list a declared regex's signature reports: the cursor
+/// invocant, the declarator's own parameters, and the implicit `*%_`. The
+/// invocant is `Mu` for a grammar's rule too (`G.^lookup('foo')` answers
+/// `:(Mu $:: Mu $x, *%_)`).
+// Cost: O(p), p = the declared parameters.
+pub(super) fn regex_routine_param_defs(declared: &[ParamDef]) -> Vec<ParamDef> {
     let mut defs = Vec::with_capacity(declared.len() + 2);
-    defs.push(crate::runtime::methods_classhow_lookup::make_invocant_param(invocant_type));
+    defs.push(crate::runtime::methods_classhow_lookup::make_invocant_param("Mu"));
     // `effective_method_param_defs` is the same helper that decides what
     // a method *body* sees, so a declarator that writes its own `*%foo`
     // does not get a second named slurpy here either.
-    defs.extend(crate::method_signature_shared::effective_method_param_defs(
-        declared, false,
-    ));
+    defs.extend(
+        crate::method_signature_shared::effective_method_param_defs(declared, false)
+            .into_iter()
+            .map(with_nominal_type),
+    );
     defs
 }
 
 /// [`regex_routine_param_defs`] as a `SigInfo`. A regex declares no
 /// return type (`rx/a/.signature.returns` is `Mu`), so there is none to
 /// thread.
-pub(super) fn regex_routine_sig_info(invocant_type: &str, declared: &[ParamDef]) -> SigInfo {
+// Cost: O(p), p = the declared parameters.
+pub(super) fn regex_routine_sig_info(declared: &[ParamDef]) -> SigInfo {
     crate::value::signature::param_defs_to_sig_info(
-        &regex_routine_param_defs(invocant_type, declared),
+        &regex_routine_param_defs(declared),
         None,
         crate::value::signature::SigHome::Routine,
     )
@@ -103,7 +100,37 @@ pub(super) fn regex_routine_sig_info(invocant_type: &str, declared: &[ParamDef])
 /// what `.signature` renders and `.arity`/`.count` read (ADR-11276 §9.218).
 // Cost: O(p), p = the regex's declared parameters.
 pub(super) fn regex_value_sig_info(target: &Value) -> crate::value::signature::SigInfo {
+    // A literal (`/a/`, `rx/a/`) is no declaration: its one parameter is an
+    // unnamed positional past a `;;`.
+    if target.regex_declared_source_arc().is_none() && target.regex_signature().is_none() {
+        let mut cursor = crate::runtime::methods_classhow_lookup::make_invocant_param("Mu");
+        cursor.is_invocant = false;
+        cursor.multi_invocant = false;
+        return crate::value::signature::param_defs_to_sig_info(
+            &[cursor],
+            None,
+            crate::value::signature::SigHome::Routine,
+        );
+    }
     let declared = target.regex_signature();
     let declared = declared.as_deref().map(Vec::as_slice).unwrap_or(&[]);
-    regex_routine_sig_info("Mu", declared)
+    regex_routine_sig_info(declared)
+}
+
+/// A regex's untyped scalar parameter, which rakudo gives the type `Mu`
+/// (`token ($x) {...}` answers `Mu $x`); an array, hash, callable or slurpy
+/// one keeps its own form.
+// Cost: O(1).
+fn with_nominal_type(mut def: ParamDef) -> ParamDef {
+    if !def.slurpy
+        && !def.double_slurpy
+        && !def.name.starts_with(['@', '%', '&'])
+        && def.type_constraint.is_none()
+        && def.type_capture.is_none()
+        && def.literal_value.is_none()
+        && def.sub_signature.is_none()
+    {
+        def.type_constraint = Some("Mu".to_string());
+    }
+    def
 }

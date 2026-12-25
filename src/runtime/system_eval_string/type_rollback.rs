@@ -18,6 +18,8 @@ pub(super) struct EvalTypeSnapshot {
     classes: crate::runtime::registry_class_table::ClassTable,
     method_rows: HashMap<String, Vec<(Symbol, Vec<MethodDef>)>>,
     hidden_classes: crate::runtime::registry_cow_table::CowTable<rustc_hash::FxHashSet<String>>,
+    implementation_detail_types:
+        crate::runtime::registry_cow_table::CowTable<rustc_hash::FxHashSet<String>>,
     hidden_defer_parents: crate::runtime::registry::Sharded<String, rustc_hash::FxHashSet<String>>,
     class_composed_roles: crate::runtime::registry_composed_role_table::ComposedRoleTable,
     class_direct_composed_roles: crate::runtime::registry_composed_role_table::ComposedRoleTable,
@@ -50,6 +52,8 @@ impl Interpreter {
             self.types.registry()
                 .user_method_rows_by_owner_name(|name| classes_snapshot.contains_key(name));
         let hidden_classes_snapshot = self.types.registry().hidden_classes.clone();
+        let implementation_detail_types =
+            self.types.registry().implementation_detail_types.clone();
         let hidden_defer_parents_snapshot = self.types.registry().hidden_defer_parents.clone();
         let class_composed_roles_snapshot = self.types.registry().class_composed_roles.clone();
         let class_direct_composed_roles_snapshot =
@@ -64,6 +68,7 @@ impl Interpreter {
             role_hides: role_hides_snapshot,
             classes: classes_snapshot,
             hidden_classes: hidden_classes_snapshot,
+            implementation_detail_types,
             hidden_defer_parents: hidden_defer_parents_snapshot,
             class_composed_roles: class_composed_roles_snapshot,
             class_direct_composed_roles: class_direct_composed_roles_snapshot,
@@ -202,6 +207,10 @@ impl Interpreter {
                 .retain(|name| !failed_classes.contains(name));
             reg.hidden_classes
                 .extend(snap.hidden_classes.iter().cloned());
+            reg.implementation_detail_types
+                .retain(|name| !failed_classes.contains(name));
+            reg.implementation_detail_types
+                .extend(snap.implementation_detail_types.iter().cloned());
             refill(
                 &mut reg.hidden_defer_parents,
                 &snap.hidden_defer_parents,
@@ -275,6 +284,9 @@ impl Interpreter {
             && reg.role_hides.shares_with(&snap.role_hides)
             && reg.classes.shares_with(&snap.classes)
             && reg.hidden_classes.shares_with(&snap.hidden_classes)
+            && reg
+                .implementation_detail_types
+                .shares_with(&snap.implementation_detail_types)
             && reg.hidden_defer_parents.shares_with(&snap.hidden_defer_parents)
             && reg.class_composed_roles.shares_with(&snap.class_composed_roles)
             && reg.class_direct_composed_roles.shares_with(&snap.class_direct_composed_roles)

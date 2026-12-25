@@ -37,6 +37,11 @@ impl Interpreter {
             cx.role_def.is_hidden = true;
             return Ok(());
         }
+        let detail = crate::runtime::implementation_detail_types::TRAIT_NAME;
+        if op.from_is && op.name.as_str() == detail {
+            self.types.set_implementation_detail(name, true);
+            return Ok(());
+        }
         if op.hides {
             // Track hidden class relationship for this role. Resolve through
             // the lexical env first (see the `is`-parent remap below) so a

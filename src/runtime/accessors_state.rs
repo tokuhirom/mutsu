@@ -17,7 +17,7 @@ impl Interpreter {
                     .resolve_token_defs(name.as_str())
                     .and_then(|defs| defs.first().map(|def| def.param_defs.clone())) =>
             {
-                let defs = crate::runtime::methods_regex_routine::regex_routine_param_defs("Mu", &declared);
+                let defs = crate::runtime::methods_regex_routine::regex_routine_param_defs(&declared);
                 (defs.iter().map(|def| def.name.clone()).collect(), defs)
             }
             ValueView::Routine { name, .. } => {
@@ -1215,7 +1215,7 @@ impl Interpreter {
     /// True if `(class, method)` has >= 2 *structural* dispatch candidates across
     /// the MRO — i.e. enough overloads that `push_method_dispatch_frame` might build
     /// a deferral (`nextsame`/`callsame`) frame. Counts the same defs
-    /// `resolve_all_methods_with_owner` iterates (non-private; submethods only at
+    /// the former per-level MRO walk iterates (non-private; submethods only at
     /// the receiver level) but BEFORE arg-matching and without cloning, so the
     /// result depends only on the registry shape and is memoized in
     /// `dispatch_multi_candidate`. A `false` answer lets the caller skip the full
@@ -1251,7 +1251,7 @@ impl Interpreter {
                     if def.is_private {
                         continue;
                     }
-                    // Submethods are NOT inherited (mirrors resolve_all_methods_with_owner).
+                    // Submethods are NOT inherited (mirrors the former per-level MRO walk).
                     if def.is_my && is_ancestor {
                         continue;
                     }
