@@ -172,7 +172,10 @@ fn condition_modifier(modifier: StatementModifier, stmt: Stmt) -> Result<Stmt, P
                 Ok(block) => return pointy_conditional(kind, expr, block),
                 Err(stmt) => *stmt,
             };
-            let stmt = rewrite_placeholder_block(stmt, &expr);
+            let stmt = match placeholder_block(stmt) {
+                Ok(block) => return pointy_conditional(kind, expr, block),
+                Err(stmt) => rewrite_placeholder_block(*stmt, &expr),
+            };
             // A declaration takes effect unconditionally; only its
             // initializer is gated.
             if let Some(split) =
@@ -225,7 +228,10 @@ fn condition_modifier(modifier: StatementModifier, stmt: Stmt) -> Result<Stmt, P
             };
             match pointy_block(stmt) {
                 Ok(block) => pointy_conditional(kind, expr, block),
-                Err(stmt) => with_modifier(is_without, expr, *stmt),
+                Err(stmt) => match placeholder_block(*stmt) {
+                    Ok(block) => pointy_conditional(kind, expr, block),
+                    Err(stmt) => with_modifier(is_without, expr, *stmt),
+                },
             }
         }
         _ => unreachable!("a loop modifier is not a condition modifier"),
@@ -309,7 +315,17 @@ fn loop_modifier(modifier: StatementModifier, stmt: Stmt) -> Stmt {
             }
         }
         ModifierKind::Given => {
-            let stmt = rewrite_placeholder_block(stmt, &expr);
+            let stmt = match placeholder_block(stmt) {
+                Ok(block) => {
+                    return Stmt::Given {
+                        topic: expr,
+                        body: block.body,
+                        is_statement_modifier: false,
+                        with_kind: None,
+                    };
+                }
+                Err(stmt) => rewrite_placeholder_block(*stmt, &expr),
+            };
             Stmt::Given {
                 topic: expr,
                 body: vec![stmt],
@@ -361,8 +377,32 @@ fn while_body(stmt: Stmt) -> Stmt {
     }
 }
 
-/// A bare block under a modifier binds its placeholders: the first takes
-/// `value`, the rest are declared undefined.
+/// The bare block whose first placeholder is a positional scalar (`$^x`) that
+/// is the modified statement, as the block of the written statement: a
+/// modifier calls such a block with its value, so `{ ... $^x ... } given V` is
+/// `given V { ... $^x ... }`. Any other statement comes back unchanged.
+// Cost: O(n), n = size of the block.
+fn placeholder_block(stmt: Stmt) -> Result<ParsedBlock, Box<Stmt>> {
+    match stmt {
+        Stmt::Block(body)
+            if crate::ast::collect_placeholders_shallow(&body)
+                .first()
+                .is_some_and(|name| name.starts_with('^')) =>
+        {
+            Ok(ParsedBlock {
+                params: BlockParams::None,
+                body,
+                span: SrcSpan::NONE,
+                blockoid: SrcSpan::NONE,
+                list: SrcSpan::NONE,
+            })
+        }
+        other => Err(Box::new(other)),
+    }
+}
+
+/// A bare block under a modifier binds its other placeholders (`@^x`, `$:x`,
+/// `@_`): the first takes `value`, the rest are declared undefined.
 // Cost: O(n), n = size of the block.
 fn rewrite_placeholder_block(stmt: Stmt, value: &Expr) -> Stmt {
     let Stmt::Block(body) = stmt else {

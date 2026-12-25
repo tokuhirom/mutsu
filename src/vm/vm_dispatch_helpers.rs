@@ -847,6 +847,9 @@ impl Interpreter {
     ///
     /// [`value_is_defined`]: crate::runtime::types::value_is_defined
     pub(crate) fn value_is_defined_dispatch(&mut self, val: &Value) -> bool {
+        if let ValueView::Scalar(inner) = val.view() {
+            return self.value_is_defined_dispatch(inner);
+        }
         let has_override = match val.view() {
             ValueView::Mixin(..) => self.types.mixin_role_has_method(val, "defined"),
             ValueView::Instance { class_name, .. } => {

@@ -1607,11 +1607,10 @@ impl Interpreter {
                 && let Err(ref be) = body_result
                 && be.is_return()
             {
-                let current_id = self.env().callable_id().map(|id| id as u64);
-                let body_target = be.return_target_callable_id();
-                if body_target.is_none()
-                    || body_target == current_id
-                    || body_target == e.return_target_callable_id()
+                // Asked of the frame, not of the env: a light call leaves the
+                // caller's callable id in the env.
+                if !self.return_passes_through_innermost_routine(be)
+                    || be.return_target_callable_id() == e.return_target_callable_id()
                 {
                     return Err(e);
                 }

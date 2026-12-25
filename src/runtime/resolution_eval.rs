@@ -632,6 +632,23 @@ impl Interpreter {
         result
     }
 
+    /// Read the unread Lists an `EVAL` unit that declared routines returns: the
+    /// value itself, or the elements of a list. The unit's routines leave the
+    /// registry as it ends, and a block that runs later finds them there by
+    /// name, so `EVAL 'sub f {...}; (^3).map({ f $_ }).List'` runs its block now.
+    // Cost: O(n) plus the elements read, n = elements of `value`.
+    fn read_lists_of_ending_unit(&mut self, value: &Value) -> Result<(), RuntimeError> {
+        if value.is_unread_list() {
+            return self.reify_unread_lists(value);
+        }
+        for item in value.as_list_items().unwrap_or_default().to_vec() {
+            if item.is_unread_list() {
+                self.reify_unread_lists(&item)?;
+            }
+        }
+        Ok(())
+    }
+
     fn eval_block_value_in_revision(
         &mut self,
         body: &[Stmt],
@@ -787,7 +804,18 @@ impl Interpreter {
         } else {
             Some(self.env.get("_").cloned())
         };
-        let result = self.run_compiled_block(&code, &compiled_fns);
+        let mut result = self.run_compiled_block(&code, &compiled_fns);
+        if is_eval_unit
+            && self
+                .types
+                .registry_write_gen
+                .load(std::sync::atomic::Ordering::Relaxed)
+                != registry_gen_before
+            && let Ok(value) = &result
+            && let Err(err) = self.read_lists_of_ending_unit(value)
+        {
+            result = Err(err);
+        }
         if let Some(saved) = saved_topic {
             match saved {
                 Some(topic) => {

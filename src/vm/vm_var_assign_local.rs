@@ -1263,6 +1263,9 @@ pub(crate) fn hyperslice_recurse(
     for (key, value) in hash.iter() {
         let mut cur_path: Vec<String> = path.to_vec();
         cur_path.push(key.clone());
+        // An element something refers to (`.value` in a `.map`) is held by its
+        // container.
+        let value = &value.deref_container();
 
         match adverb {
             HyperSliceAdverb::Kv => {
