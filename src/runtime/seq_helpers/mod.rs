@@ -5,6 +5,7 @@ mod dateish_accepts;
 pub(crate) mod flip_flop;
 mod junction_topic;
 mod seq_arithmetic;
+pub(in crate::runtime) use seq_arithmetic::allomorph_number;
 mod signature_binder;
 mod signature_helpers;
 mod smart_match;

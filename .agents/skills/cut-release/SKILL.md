@@ -18,7 +18,9 @@ label to apply on ordinary PRs.
 
 This skill covers release day. What comes before and after it (the freeze 24 hours ahead, the
 `post-vX.Y` branch, the sweeps, the upstream survey) is in
-[docs/release-process.md](../../../docs/release-process.md).
+[docs/release-process.md](../../../docs/release-process.md). For a patch release between two ordinary
+ones, read its [hotfix section](../../../docs/release-process.md#6-a-hotfix-release) first: it says
+what qualifies, and the branch and the tag are not on `main`'s head there.
 
 **Push a `v*` tag only here, and only when the user asked for a release.** A tag publishes
 binaries, an npm package and a Docker image. Pushing one is never a side effect of other work.

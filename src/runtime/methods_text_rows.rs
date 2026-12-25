@@ -190,10 +190,26 @@ impl Interpreter {
         // A named regex passed as a value (`.split(&Named)`) is a `Routine`;
         // split with its regex source, as `.subst` and `.match` do.
         let mut args = args;
-        if let Some(first) = args.first()
-            && let Some(p) = self.named_regex_routine_pattern(first)
-        {
-            args[0] = Value::regex(p);
+        if let Some(first) = args.first_mut() {
+            *first = match first.view() {
+                // A list of splitters may hold regexes among its strings.
+                ValueView::Array(items, _)
+                    if items.iter().any(|item| {
+                        matches!(
+                            item.view(),
+                            ValueView::Mixin(..) | ValueView::Routine { is_regex: true, .. }
+                        )
+                    }) =>
+                {
+                    Value::array(
+                        items
+                            .iter()
+                            .map(|item| self.regex_routine_as_regex_value(item.clone()))
+                            .collect(),
+                    )
+                }
+                _ => self.regex_routine_as_regex_value(first.clone()),
+            };
         }
         let splitter = args.first().cloned();
         self.with_regex_closure_scope(splitter, |me| me.handle_split_method(target, args))
