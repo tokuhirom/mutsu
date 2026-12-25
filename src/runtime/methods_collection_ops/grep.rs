@@ -169,7 +169,10 @@ impl Interpreter {
                 let mut filtered_values = Vec::new();
                 let mut quit = None;
                 for value in source_values {
-                    match self.eval_grep_over_items(args.first().cloned(), vec![value]) {
+                    let kept = self.with_catch_marker(|this| {
+                        this.eval_grep_over_items(args.first().cloned(), vec![value])
+                    });
+                    match kept {
                         Ok(kept) => filtered_values.extend(Self::value_to_list(&kept)),
                         Err(e) => {
                             quit = Some(crate::runtime::methods_supply_dispatch::supply_stage_quit_reason(e)?);

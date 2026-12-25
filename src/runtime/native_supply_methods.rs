@@ -282,7 +282,8 @@ impl Interpreter {
                 // block's emitter (Decision A), not on this source's own
                 // `supplier_id` — reach it via the serialize-group link, same
                 // as the `Supplier."quit"` unhandled-QUIT-phaser arm.
-                for qcb in take_supplier_quit_callbacks_via_group(supplier_id) {
+                let (own, of_block) = take_supplier_quit_callbacks_via_group(supplier_id);
+                for qcb in own.into_iter().chain(of_block) {
                     self.call_supply_quit_handler(qcb, reason.clone())?;
                 }
                 Ok(true)
@@ -397,7 +398,8 @@ pub(in crate::runtime) fn deliver_act_loop_producer_quit(
     supplier_id: u64,
     err: &RuntimeError,
 ) -> Result<bool, RuntimeError> {
-    let quit_cbs = take_supplier_quit_callbacks_via_group(supplier_id);
+    let (mut quit_cbs, of_block) = take_supplier_quit_callbacks_via_group(supplier_id);
+    quit_cbs.extend(of_block);
     if quit_cbs.is_empty() {
         return Ok(false);
     }

@@ -146,7 +146,11 @@ impl crate::runtime::Interpreter {
                         .any(|key| attrs.contains_key(*key))
             };
             if cold {
-                let tap = self.call_method_with_values(source.clone(), "tap", Vec::new())?;
+                let tap = self.call_method_with_values(
+                    source.clone(),
+                    "tap",
+                    vec![Value::pair("quit".to_string(), Value::NIL)],
+                )?;
                 self.call_method_with_values(tap, "close", Vec::new())?;
             }
         }

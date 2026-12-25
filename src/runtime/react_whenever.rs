@@ -548,9 +548,11 @@ impl Interpreter {
                 queued(SetupEventKind::Emit, callback),
                 Value::pair("done".to_string(), queued(SetupEventKind::Done, end_marker)),
             ];
-            if let Some(quit_cb) = quit_callbacks.first().cloned() {
-                tap_args.push(Value::pair("quit".to_string(), queued(SetupEventKind::Quit, quit_cb)));
-            }
+            // `quit => Nil`: the block this `whenever` is in hears the quit.
+            let quit_cb = quit_callbacks
+                .first()
+                .map_or(Value::NIL, |cb| queued(SetupEventKind::Quit, cb.clone()));
+            tap_args.push(Value::pair("quit".to_string(), quit_cb));
             let updated = self.call_method_with_values(supply_val.clone(), "tap", tap_args)?;
             if let Some(sid) = parent_emitter_id {
                 crate::runtime::native_methods::register_whenever_tap(sid, whenever_id, &updated);

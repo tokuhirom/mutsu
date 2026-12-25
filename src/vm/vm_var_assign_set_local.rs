@@ -183,7 +183,12 @@ impl Interpreter {
             // 1/3) — so `coroutine.is_some()` is checked too. A binding keeps
             // the list it is given, as rakudo's does: `my @i := (1..*).list`
             // is a `List` that renders `(...)` (ADR-19760 §6).
-            ValueView::LazyList(list) if list.coroutine.is_some() || list.is_genuinely_lazy() => {
+            // So does one that waits for its values (`$channel.list`).
+            ValueView::LazyList(list)
+                if list.coroutine.is_some()
+                    || list.is_genuinely_lazy()
+                    || list.is_cat_pull() =>
+            {
                 raw_popped.clone()
             }
             ValueView::LazyList(list) => Value::real_array(self.force_lazy_list_vm(&list)?),

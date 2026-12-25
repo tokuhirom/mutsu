@@ -417,9 +417,13 @@ impl Interpreter {
             return Some(Ok(Value::array(items)));
         }
         // A supply derived from a channel-backed live one (`Supply.interval(..)
-        // .head(N)`, `.grep`, `.map`) has no channel or values of its own: tap it
+        // .head(N)`, `.grep`, `.map`) has no channel or values of its own, and
+        // the values of a `Supplier`'s supply are still to come: tap it
         // and collect what it emits until it is done.
-        if !attrs.contains_key("proc_output") && attrs.contains_key("parent_supply_id") {
+        if !attrs.contains_key("proc_output")
+            && (attrs.contains_key("parent_supply_id")
+                || crate::runtime::native_methods::supplier_id_from_attrs(&attrs).is_some())
+        {
             return Some(self.supply_collect_values(target, true).map(|items| {
                 if want_array {
                     crate::runtime::utils::itemize_real_array_elements(Value::real_array(items))
@@ -488,8 +492,9 @@ impl Interpreter {
 
 /// Whether `.list` / `.Seq` of a supply with these attributes taps it
 /// and pulls lazily ([`crate::runtime::Interpreter::supply_lazy_values`]): an on-demand
-/// `supply { }` block and a supply derived from a live one
-/// (`Supply.interval(1).map(...)`). A static supply (`Supply.from-list`) is
+/// `supply { }` block, a supply derived from a live one
+/// (`Supply.interval(1).map(...)`) and a `Supplier`'s supply, whose values come
+/// after the list is made. A static supply (`Supply.from-list`) is
 /// answered from its stored values by `listify` before this is asked.
 /// A supply backed directly by a native event channel (`supply_id`) is not
 /// tapped: its `.tap` does not report `done` for every source (the read
@@ -498,7 +503,9 @@ impl Interpreter {
 // Cost: O(1).
 pub(crate) fn supply_lists_lazily(attrs: &crate::value::AttrMap) -> bool {
     !attrs.contains_key("proc_output")
-        && (attrs.contains_key("on_demand_callback") || attrs.contains_key("parent_supply_id"))
+        && (attrs.contains_key("on_demand_callback")
+            || attrs.contains_key("parent_supply_id")
+            || crate::runtime::native_methods::supplier_id_from_attrs(attrs).is_some())
 }
 
 /// `.list` / `.Seq` of a supply backed directly by a native event channel

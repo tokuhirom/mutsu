@@ -262,6 +262,7 @@ pub(super) fn build(index: usize) -> ClassDef {
                     "__mutsu_promise_emit",
                     "__mutsu_promise_done",
                     "__mutsu_promise_quit",
+                    "__mutsu_unhandled_quit",
                 ]
                 .iter()
                 .map(|s| s.to_string())

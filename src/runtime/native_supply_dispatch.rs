@@ -786,8 +786,18 @@ impl Interpreter {
             // one-parameter `&by` means.
             "sort" => {
                 let list = Value::array(self.supply_get_values(attributes)?);
-                let sorted = self.call_method_with_values(list, "sort", args)?;
-                Ok(self.make_supply_from_values(Self::value_to_list(&sorted), attributes))
+                let sorted = self
+                    .with_catch_marker(|this| this.call_method_with_values(list, "sort", args));
+                match sorted {
+                    Ok(sorted) => {
+                        Ok(self.make_supply_from_values(Self::value_to_list(&sorted), attributes))
+                    }
+                    Err(err) => Ok(super::methods_supply_dispatch::static_supply_from_stage(
+                        Vec::new(),
+                        attributes,
+                        Some(super::methods_supply_dispatch::supply_stage_quit_reason(err)?),
+                    )),
+                }
             }
             "squish" => self.supply_unique(attributes, &args, true),
             "head" => {

@@ -210,20 +210,8 @@ impl Interpreter {
             let mut ex_attrs = HashMap::new();
             ex_attrs.insert("message".to_string(), Value::str(message.to_string()));
             let ex = Value::make_instance(crate::sym!("X::Supply::Migrate::Needs"), ex_attrs);
-            // A tap with no `quit` handler throws at the emit that caused it.
-            let heard = matches!(emitter.view(), ValueView::Instance { attributes, .. }
-                if attributes
-                    .as_map()
-                    .get(crate::sym!("supplier_id"))
-                    .and_then(Value::as_int)
-                    .is_some_and(|sid| super::state_supplier::supplier_has_quit_handler(sid as u64)));
-            self.migrate_quit(id, ex.clone(), &emitter)?;
-            if heard {
-                return Ok(Value::NIL);
-            }
-            let mut err = RuntimeError::new(message);
-            err.exception = Some(Box::new(ex));
-            return Err(err);
+            self.migrate_quit(id, ex, &emitter)?;
+            return Ok(Value::NIL);
         }
         let Some((generation, old)) = with_tap(id, |tap| {
             tap.generation += 1;

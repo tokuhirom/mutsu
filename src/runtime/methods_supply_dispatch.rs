@@ -514,7 +514,10 @@ impl Interpreter {
         let mut mapped_values = Vec::with_capacity(source_values.len());
         let mut quit = None;
         for value in source_values {
-            match self.call_supply_callback(mapper.clone(), vec![value]) {
+            let mapped = self.with_catch_marker(|this| {
+                this.call_supply_callback(mapper.clone(), vec![value])
+            });
+            match mapped {
                 Ok(mapped) => mapped_values.push(mapped),
                 Err(e) => {
                     quit = Some(supply_stage_quit_reason(e)?);
@@ -702,39 +705,37 @@ impl Interpreter {
         if done || quit.is_some() {
             return Ok(());
         }
-        match mode {
-            TransformMode::Grep => {
-                // `grep` uses smart-match semantics (`$_ ~~ matcher`), so a
-                // Callable is called, a type object type-checks, a Regex
-                // matches, etc.
-                match self.try_smart_match(&value, &callable) {
-                    Ok(true) => self.handle_supply_forward(downstream_supplier_id, value)?,
-                    Ok(false) => {}
-                    Err(err) => self.quit_live_transform_stage(downstream_supplier_id, err)?,
-                }
-            }
-            TransformMode::Map => match self.call_supply_callback(callable, vec![value]) {
-                Ok(mapped) => self.handle_supply_forward(downstream_supplier_id, mapped)?,
-                Err(err) => self.quit_live_transform_stage(downstream_supplier_id, err)?,
-            },
-            TransformMode::Do => {
-                // Side-effect only: the original value passes through.
-                match self.call_supply_callback(callable, vec![value.clone()]) {
-                    Ok(_) => self.handle_supply_forward(downstream_supplier_id, value)?,
-                    Err(err) => self.quit_live_transform_stage(downstream_supplier_id, err)?,
-                }
-            }
+        // The stage hears its callable die, so no `CATCH` around the `emit`
+        // sees that exception.
+        let applied = self.with_catch_marker(|this| match mode {
+            // `grep` uses smart-match semantics (`$_ ~~ matcher`), so a
+            // Callable is called, a type object type-checks, a Regex
+            // matches, etc.
+            TransformMode::Grep => this
+                .try_smart_match(&value, &callable)
+                .map(|keep| keep.then(|| value.clone())),
+            TransformMode::Map => this
+                .call_supply_callback(callable, vec![value.clone()])
+                .map(Some),
+            // Side-effect only: the original value passes through.
+            TransformMode::Do => this
+                .call_supply_callback(callable, vec![value.clone()])
+                .map(|_| Some(value.clone())),
+        });
+        match applied {
+            Ok(Some(out)) => self.handle_supply_forward(downstream_supplier_id, out),
+            Ok(None) => Ok(()),
+            Err(err) => self.quit_live_transform_stage(downstream_supplier_id, err),
         }
-        Ok(())
     }
 
-    /// The callable of a live `map`/`do` stage died with `err`: the stage's
+    /// The callable of a live stage (`map`, `unique`, `reduce`) died with `err`: the stage's
     /// own supply quits with it, so the exception reaches its taps' `quit`
     /// handlers (or QUIT phasers) instead of unwinding into the
     /// `Supplier.emit` that fed the stage (#18473). A control signal is not a
     /// failure and propagates unchanged.
     // Cost: O(t + d), see `propagate_supplier_quit`.
-    fn quit_live_transform_stage(
+    pub(in crate::runtime) fn quit_live_transform_stage(
         &mut self,
         downstream_supplier_id: u64,
         err: RuntimeError,

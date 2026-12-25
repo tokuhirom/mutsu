@@ -45,6 +45,13 @@ impl Interpreter {
         self.drive_supplier_emit_actions(downstream_supplier_id, actions)
     }
 
+    /// Whether the callable of the live stage `supplier_id` died on an earlier
+    /// value: rakudo closes such a stage's subscription to its source.
+    // Cost: O(1).
+    fn stage_has_quit(&self, supplier_id: u64) -> bool {
+        crate::runtime::native_methods::supplier_status(supplier_id).2.is_some()
+    }
+
     /// Run every action `supplier_id`'s taps produced for one emission.
     ///
     /// Actions that re-emit into a further supplier go back through
@@ -69,13 +76,25 @@ impl Interpreter {
                     tap_index,
                     squish,
                 } => {
-                    let key = if let Some(f) = as_fn {
-                        self.call_supply_callback(f, vec![value.clone()])?
-                    } else {
-                        value.clone()
+                    if self.stage_has_quit(downstream_supplier_id) {
+                        continue;
+                    }
+                    let checked = self.with_catch_marker(|this| {
+                        let key = match as_fn {
+                            Some(f) => this.call_supply_callback(f, vec![value.clone()])?,
+                            None => value.clone(),
+                        };
+                        let is_dup = this
+                            .supplier_unique_check_seen(supplier_id, tap_index, &key, &with_fn)?;
+                        Ok((key, is_dup))
+                    });
+                    let (key, is_dup) = match checked {
+                        Ok(checked) => checked,
+                        Err(err) => {
+                            self.quit_live_transform_stage(downstream_supplier_id, err)?;
+                            continue;
+                        }
                     };
-                    let is_dup =
-                        self.supplier_unique_check_seen(supplier_id, tap_index, &key, &with_fn)?;
                     // `squish` compares each value with the one right before
                     // it, so every key is recorded; `unique` records only
                     // the first of each.
@@ -107,11 +126,24 @@ impl Interpreter {
                     delay_seconds,
                     tap_index,
                     downstream_supplier_id,
+                    stage_supplier_id,
                 } => {
-                    let new_acc = if let Some(acc) = accumulator {
-                        self.call_supply_callback(callable, vec![acc, value])?
-                    } else {
-                        value
+                    if stage_supplier_id.is_some_and(|sid| self.stage_has_quit(sid)) {
+                        continue;
+                    }
+                    let folded = match accumulator {
+                        Some(acc) => self.with_catch_marker(|this| {
+                            this.call_supply_callback(callable, vec![acc, value])
+                        }),
+                        None => Ok(value),
+                    };
+                    let new_acc = match (folded, stage_supplier_id) {
+                        (Ok(folded), _) => folded,
+                        (Err(err), Some(sid)) => {
+                            self.quit_live_transform_stage(sid, err)?;
+                            continue;
+                        }
+                        (Err(err), None) => return Err(err),
                     };
                     supplier_produce_update_acc(supplier_id, tap_index, new_acc.clone());
                     // `Supply.produce` forwards each running value into the

@@ -853,6 +853,9 @@ pub(in crate::runtime) enum SupplierEmitAction {
         /// (`Supply.produce`); `None` for a `reduce` tap, which emits only at
         /// done.
         downstream_supplier_id: Option<u64>,
+        /// The derived supplier of the `produce` or `reduce` stage, which
+        /// quits when the callable dies.
+        stage_supplier_id: Option<u64>,
     },
     /// Batch emit: a full batch is ready to be emitted to the downstream supplier
     BatchEmit {
@@ -1120,6 +1123,7 @@ pub(in crate::runtime) fn supplier_emit_callbacks(
                     delay_seconds: tap.delay_seconds,
                     tap_index: idx,
                     downstream_supplier_id: ps.produce_downstream,
+                    stage_supplier_id: ps.produce_downstream.or(ps.reduce_downstream),
                 });
             } else if let Some(downstream_sid) = tap.flat_downstream {
                 // Flatten the emitted value and emit each element individually
@@ -1616,24 +1620,16 @@ pub(in crate::runtime) fn register_supplier_quit_callback(supplier_id: u64, quit
 /// drain its quit callbacks too. A direct `.tap(quit => ...)` on a Supplier
 /// (not reached through a `whenever`) has no serialize group and keeps
 /// working exactly as before, via the direct `supplier_id` drain.
-pub(in crate::runtime) fn take_supplier_quit_callbacks_via_group(supplier_id: u64) -> Vec<Value> {
-    let mut cbs = take_supplier_quit_callbacks(supplier_id);
-    if let Some(group) = supplier_serialize_group(supplier_id) {
-        cbs.extend(take_supplier_quit_callbacks(group));
-    }
-    cbs
-}
-
-/// Whether a quit of `supplier_id` reaches a handler: a tap's `quit`, or a
-/// `whenever`'s QUIT phaser.
-// Cost: O(1).
-pub(super) fn supplier_has_quit_handler(supplier_id: u64) -> bool {
-    let ids = [Some(supplier_id), supplier_serialize_group(supplier_id)];
-    supplier_subscriptions_map().lock().is_ok_and(|map| {
-        ids.iter().flatten().filter_map(|id| map.get(id)).any(|subs| {
-            !subs.quit_callbacks.is_empty() || !subs.whenever_quit_callbacks.is_empty()
-        })
-    })
+///
+/// Answers the supplier's own callbacks and those of the block.
+pub(in crate::runtime) fn take_supplier_quit_callbacks_via_group(
+    supplier_id: u64,
+) -> (Vec<Value>, Vec<Value>) {
+    let own = take_supplier_quit_callbacks(supplier_id);
+    let of_block = supplier_serialize_group(supplier_id)
+        .map(take_supplier_quit_callbacks)
+        .unwrap_or_default();
+    (own, of_block)
 }
 
 pub(in crate::runtime) fn take_supplier_whenever_quit_callbacks(supplier_id: u64) -> Vec<Value> {

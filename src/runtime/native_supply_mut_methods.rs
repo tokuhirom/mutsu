@@ -73,7 +73,11 @@ impl Interpreter {
                     .cloned()
                     .unwrap_or(Value::NIL);
                 let mut done_cb = crate::runtime::call_helpers::named_value(&args, "done");
-                let mut quit_cb = crate::runtime::call_helpers::named_value(&args, "quit");
+                // The interpreter's own taps say `quit => Nil` where something
+                // else hears the quit. A tap given no handler throws it.
+                let quit_arg = crate::runtime::call_helpers::named_value(&args, "quit");
+                let throws_quit = quit_arg.is_none();
+                let mut quit_cb = quit_arg.filter(|cb| !cb.is_nil());
                 let mut delay_seconds = crate::runtime::native_methods::supply_delay_seconds(&attrs);
                 let shared_on_demand = attrs.contains_key("shared_on_demand");
                 // A shared on-demand supply runs its block on the first tap
@@ -446,6 +450,11 @@ impl Interpreter {
                     // which previously registered nowhere at all.
                     if let Some(ref qf) = quit_cb {
                         register_supplier_quit_callback(emitter_supplier_id, qf.clone());
+                    } else if throws_quit {
+                        register_supplier_quit_callback(
+                            emitter_supplier_id,
+                            Self::unhandled_quit_handler(),
+                        );
                     }
                     // When tapped by a nested `whenever` during a running react,
                     // register a done-signal promise BEFORE running the body so an
@@ -1729,6 +1738,27 @@ impl Interpreter {
                     } else if let Some(reason) = attrs.get("quit_reason").cloned() {
                         self.call_supply_quit_handler(quit_fn, reason)?;
                     }
+                } else if throws_quit
+                    && let Some(supplier_id) = supplier_id_from_attrs(&attrs)
+                {
+                    if let Some(reason) = supplier_snapshot(supplier_id).2 {
+                        // Only a preserving supplier still hands over a quit
+                        // from before the tap, and to one tap.
+                        if attrs.contains_key("preserving")
+                            && supplier_take_preserved_terminal(supplier_id)
+                        {
+                            return Err(Self::runtime_error_from_supply_reason(reason));
+                        }
+                    } else {
+                        let handler = Self::unhandled_quit_handler();
+                        tap_handle_attrs.insert("quit_callback".to_string(), handler.clone());
+                        register_supplier_quit_callback(supplier_id, handler);
+                    }
+                } else if throws_quit
+                    && attrs.contains_key("quit_throws")
+                    && let Some(reason) = attrs.get("quit_reason").cloned()
+                {
+                    return Err(Self::runtime_error_from_supply_reason(reason));
                 }
                 // A `.share`d block belongs to the share, not to whichever tap
                 // happened to start it: raku's `Supply.share` taps its source

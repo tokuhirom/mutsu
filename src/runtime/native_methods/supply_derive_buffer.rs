@@ -380,6 +380,12 @@ impl Interpreter {
         attrs.insert("live".to_string(), Value::FALSE);
         let finite = Value::make_instance(crate::sym!("Supply"), attrs);
         let result = self.call_method_with_values(finite, &name, args)?;
+        // The combinator's callable died: so does the stage.
+        if let ValueView::Instance { attributes, .. } = result.view()
+            && let Some(reason) = attributes.as_map().get("quit_reason").cloned()
+        {
+            return Err(Self::runtime_error_from_supply_reason(reason));
+        }
         let list = self.call_method_with_values(result, "list", Vec::new())?;
         Ok(Self::value_to_list(&list))
     }
@@ -457,7 +463,7 @@ impl Interpreter {
             Step::Emit(values) => values,
             Step::PerValue(None, _) => Vec::new(),
             Step::PerValue(Some(mut state), value) => {
-                let out = self.step_emit(&mut state, value);
+                let out = self.with_catch_marker(|this| this.step_emit(&mut state, value));
                 if let Ok(mut map) = states().lock()
                     && let Some(BufferState::PerValue(slot)) = map.get_mut(&id)
                 {
@@ -474,7 +480,10 @@ impl Interpreter {
             Step::Fold(acc, arg) => {
                 let next = match acc {
                     Some(acc) => {
-                        match self.call_supply_callback(callable.clone(), vec![acc, arg]) {
+                        let next = self.with_catch_marker(|this| {
+                            this.call_supply_callback(callable.clone(), vec![acc, arg])
+                        });
+                        match next {
                             Ok(next) => next,
                             // A dying callable quits the stage, as `map`'s
                             // does (#18473).
