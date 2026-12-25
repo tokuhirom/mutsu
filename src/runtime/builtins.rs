@@ -647,8 +647,7 @@ impl Interpreter {
                 args.len()
             ))),
             // Array operations
-            "shift" => self.builtin_shift(&args),
-            "pop" => self.builtin_pop(&args),
+            "shift" | "pop" => self.builtin_pop_or_shift(name, &args),
             "push" | "unshift" | "append" | "prepend" => {
                 if args.is_empty() {
                     let msg = format!(

@@ -62,6 +62,7 @@ pub(crate) fn build_native_date(args: &[Value]) -> Result<Value, RuntimeError> {
                 _ => {}
             }
         } else {
+            Interpreter::unhandled_failure_error(&arg)?;
             positional.push(arg);
         }
     }
@@ -264,6 +265,7 @@ pub(crate) fn build_native_datetime(args: &[Value]) -> Result<Value, RuntimeErro
                 _ => {}
             }
         } else {
+            Interpreter::unhandled_failure_error(&arg)?;
             positional.push(arg);
         }
     }

@@ -617,6 +617,8 @@ impl Interpreter {
             return self.instance_truthy(val, class_name, error);
         }
         match val.view() {
+            // `so permutations(12)` counts them instead of making them.
+            ValueView::Seq(body) if let Some(count) = body.unread_known_count() => count.truthy(),
             ValueView::Package(name) => {
                 let class_name = name.as_str();
                 // A role's type object boolifies through `Mu`, never through a

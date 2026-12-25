@@ -22,6 +22,9 @@ pub(super) enum Rules {
     Multi,
     /// A core routine's `proto`, by the number of positionals alone.
     Core,
+    /// A core routine whose one candidate starts with an `@` parameter, by
+    /// the type of its first argument.
+    CoreArray,
 }
 
 /// What a parameter's nominal type says about a static argument.

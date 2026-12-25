@@ -1067,6 +1067,7 @@ mod amp_scope;
 mod assign_operator_routine;
 mod attr_aggregate_slot;
 mod class_body_inline;
+mod class_body_order;
 mod code_var_direct_call;
 mod deferred_slip;
 mod expr_call_result;
