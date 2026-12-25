@@ -1092,7 +1092,7 @@ impl Interpreter {
                 // A class-level (`my $.x`) role attribute is readable on the role
                 // type object directly (`R.x`), returning its recorded default —
                 // no instance punning (there is no per-instance storage for it).
-                let class_level_default = if args.is_empty() {
+                let class_level_decl = if args.is_empty() {
                     self.types.registry()
                         .role_class_level_attrs
                         .get(&(role_name.resolve(), method.to_string()))
@@ -1100,9 +1100,9 @@ impl Interpreter {
                 } else {
                     None
                 };
-                if let Some(decl) = class_level_default {
+                if let Some(decl) = class_level_decl {
                     return self
-                        .role_class_level_value(method, &decl)
+                        .role_class_level_value(method, &decl, &role_name.resolve())
                         .map(Value::into_deref);
                 }
                 // An INDIVIDUAL parametric role (`my $r = role R { ... }`, or a

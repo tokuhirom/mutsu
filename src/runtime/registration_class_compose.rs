@@ -586,7 +586,7 @@ impl Interpreter {
             .map(|((_, attr), decl)| (attr.clone(), decl.clone()))
             .collect();
         for (attr, decl) in role_class_level {
-            let value = self.role_class_level_value(&attr, &decl)?;
+            let value = self.role_class_level_value(&attr, &decl, cx.name)?;
             self.types.registry_mut()
                 .class_level_attr_names
                 .insert(attr.clone());

@@ -208,7 +208,7 @@ fn io_path_stat_result(path_buf: &Path, method: &str) -> Result<Value, RuntimeEr
             }
             Err(_) => Ok(io_path_missing_failure(p, "mode")),
         },
-        "inode" | "dev" | "devtype" => match fs::metadata(path_buf) {
+        "inode" | "dev" | "devtype" | "user" | "group" => match fs::metadata(path_buf) {
             Ok(meta) => {
                 #[cfg(unix)]
                 {
@@ -216,6 +216,8 @@ fn io_path_stat_result(path_buf: &Path, method: &str) -> Result<Value, RuntimeEr
                     let number = match method {
                         "inode" => meta.ino(),
                         "dev" => meta.dev(),
+                        "user" => meta.uid().into(),
+                        "group" => meta.gid().into(),
                         _ => meta.rdev(),
                     };
                     Ok(i64::try_from(number)

@@ -9,7 +9,6 @@ both	S02-lexical-conventions/programs	pod markers may have unspace in them, when
 #23521	S02-lexical-conventions/spacing	unspace before (...), [...], {...}, <...> and a method, after a name, a long name or a type
 #23516	S02-lists/tree	.tree(*) of an Array is its .tree
 both	S02-literals/allomorph-use	<n/-d> is a Str: only the numerator takes a sign
-#23528	S02-literals/allomorph-use	ACCEPTS of an allomorph given an object with a number and a text takes neither for the other
 both	S02-literals/data-block	$=DATA is the same block, read line by line
 both	S02-literals/data-block	$=pod<DATA> is there, and gives its line
 both	S02-literals/data-block	@=DATA has one element for a block, its text with the newline
@@ -25,7 +24,6 @@ both	S02-names-vars/names-in-use	and the metaobject itself when it is run
 both	S02-names-vars/names-in-use	or with a postcircumfix:<[ ]> method
 #23520	S02-names-vars/names-in-use	set in a BEGIN block, its first value is the one from there
 -	S02-names/default	a typed variable rejects a default of another type
-#23522	S02-names/default-forms	a default that is not of the type is an error, in every way to write the type
 both	S02-names/lookup	MY:: finds the built-ins too: the same routine
 both	S02-names/more-lookups	$*DYNAMIC::x is $*x, wherever it was declared, and undefined when it was not
 both	S02-names/more-lookups	$::{"bear"} and $::<bear> are $bear, as ::<$bear> is
@@ -42,7 +40,6 @@ both	S02-names/programs	MY:: in an inner block binds a variable of the block aro
 #23523	S02-names/programs	OUTER:: and OUTERS:: go by the text and not by the caller
 both	S02-names/programs	binding through DYNAMIC:: binds in GLOBAL:: if the name is there, else in PROCESS::, and reads them in that order
 both	S02-names/programs	no strict holds in an EVAL inside it
-#23523	S02-names/programs	use strict inside no strict: the error suggests a class of nearly that name
 #23523	S02-names/pseudo-packages	$CORE::_ can be bound, and read back in every spelling
 both	S02-names/pseudo-packages	DYNAMIC:: in a block looks at its callers and not at the scopes around it
 both	S02-names/pseudo-packages	DYNAMIC:: with the twigil goes on to GLOBAL:: and PROCESS::, without it not
@@ -69,7 +66,6 @@ both	S02-types/native	negation wraps around
 #23527	S02-types/quanthash-cases-2	hyper operators with a set on one side refuse a list that has an order
 both	S02-types/quanthash-cases-2	nothing can be grabbed from an empty one: Nil
 #23527	S02-types/quanthash-cases-2	setting, ++, -- and :delete, one after the other: what each gives and what is left
-#23507	S02-types/range	an infinite range: no elems, a prefix is safe
 both	S02-types/subset	a Capture is both Positional and Associative
 #23522	S02-types/type-cases	a deprecated sub and method are run, and the report names them
 both	S02-types/types-more	a Capture does Associative
@@ -111,7 +107,6 @@ both	S03-operators/more-operators	~> 8 drops a character at the end
 both	S03-operators/programs	++ takes its variable before a superscript exponent does
 both	S03-operators/programs	a superscript exponent goes before ** on its right
 #23506	S03-operators/range-edges	a flip-flop counts from its start, in all its forms
-#23516	S03-operators/same-or-not	two names are =:= when one is bound to the other, whatever they hold
 both	S03-operators/sets-typed	a Bag is properly under another if it is under it, and not equal
 both	S03-operators/sets-typed	equal, under and over, of operands of any kinds, by the weight of every key
 #23505	S03-operators/true-or-false	&&=, ||=, //= and ^^= keep the variable or take the other side
@@ -125,9 +120,6 @@ both	S03-sequence/own-order	objects that go round: an end that is never reached,
 both	S03-sequence/own-order	the sequence goes by succ or by pred until the end, as the order of the class says
 both	S03-sequence/own-order	with a closure it goes on until the end is reached or passed
 both	S03-smartmatch/cases	a signature with a type of its own that two parameters share takes one whose two types are the same
-#23507	S03-smartmatch/matching	a parameter with a signature of its own matches one that is wider outside and inside
-#23507	S03-smartmatch/matching	a signature matches another one that takes all its calls
-#23507	S03-smartmatch/matching	a signature with a slurpy hash matches a bare |
 both	S04-blocks-and-statements/temp	temp on a key that was not there removes it again
 both	S04-blocks-and-statements/temp-phaser	temp asks the method TEMP of the object, and calls what it returns at the end of the scope
 both	S04-blocks-and-statements/temp-phaser	temp sub() gives what the sub gives, and what its TEMP block returns undoes it at the end of the scope
@@ -222,24 +214,19 @@ both	S06-advanced/cases	an empty CATCH at the end of a sub is not its value
 both	S06-advanced/chains-and-frames	a multi is a wrapper with all its candidates, which may be wrapped themselves
 #23522	S06-advanced/chains-and-frames	a wrapped accessor reads the default, what new was given and what was assigned, however the wrapper hands it on
 both	S06-advanced/return	return in a parameter default leaves the sub before its body
-#23522	S06-currying/primed-in-full	a named argument of the wrong type is refused by name and type
-#23522	S06-currying/primed-in-full	what has no parameter is refused
 both	S06-currying/primed-signatures	with the captured type bound, what is left of Array[T] names the type that it is
 both	S06-multi/candidates-in-full	a proto of a reduction is what the reduction calls
 both	S06-multi/candidates-in-full	an inner multi with the signature of an outer one hides it, and only inside
 both	S06-multi/candidates-in-full	candidates that coerce to Complex, Num, Rat and Int take a string by what is written in it
--	S06-multi/candidates-in-full	the candidate is the one the rules name, with the parameters written plainly or inside a capture
 both	S06-multi/multi-in-full	a native variable goes to the int is rw candidate, a literal to the other
 both	S06-multi/multi-in-full	a proto of a reduction is called by the reduction, with all that follows it
 #23522	S06-multi/named-and-arity	candidates are told apart by positionals and required names
 both	S06-multi/proto	the signature of the proto is checked too
-#23522	S06-multi/redispatch	redispatch goes from the narrowest candidate to the widest
 #23521	S06-operator-overloading/circumfix	a postcircumfix stands after its operand, before every infix
 #23530	S06-operator-overloading/exported	what a module exports as an operator is one where the module is used, and only there
 both	S06-operator-overloading/odd-names	a prefix and a postfix that bind equally tight: assoc<left> takes the prefix first, assoc<right> the postfix
 both	S06-operator-overloading/odd-names	an infix named # is an operator where it is declared, and # is a comment elsewhere
 both	S06-operator-overloading/operators-in-full	and to the left without a trait
-#23522	S06-other/hashes-and-captures	a capture matches the signature of a multi when some candidate would take it
 #23531	S06-other/main-in-full	what a program with a MAIN prints, where, and how it ends
 both	S06-other/main-options	a multi MAIN: an option given once goes to the scalar, given twice to the array
 both	S06-parameters/smiley	a written smiley is stronger than the pragma
@@ -290,16 +277,13 @@ both	S09-typed-arrays/lists-of-type	@a.values of an array of a type is of that t
 #23530	S11-modules/files	what comes in a block goes with it: subs and classes
 both	S11-modules/inline-import	import (module B { ... }) imports what the module exports, and nothing else
 #23530	S11-modules/module	a unit module gives the rest of the file its name
-#23534	S12-attributes/clone	an array or hash attribute is shared by the clone
 #23534	S12-attributes/definiteness	an attribute takes the defaults its smiley allows: its own, else that of the pragma
 #23534	S12-attributes/definiteness	an attribute written without a twigil is checked the same way
 #23534	S12-attributes/definiteness	the error of a default that is missing or wrong names the type or the attribute
 #23519	S12-attributes/inside	a class attribute of its own class holds an object of it
 both	S12-attributes/inside	an array or hash attribute that is not rw cannot be assigned whole through its accessor
-#23519	S12-attributes/inside	an attribute outside a method has no object to be read from
 #23519	S12-attributes/more	a method made outside the class reaches no private attribute
 both	S12-attributes/more	an array or hash attribute that is not rw refuses an assignment and keeps its elements
-#23519	S12-class/cases	classes and roles that stand on themselves, on nothing or on a stub
 #23519	S12-class/inside	a rule of a grammar inside a package is called by its long name
 #23519	S12-class/inside	a stub of any kind can be defined later
 both	S12-class/inside	the type object of an anonymous class is written as ()
@@ -324,14 +308,12 @@ both	S12-enums/one-engine	the same with the member itself, does LawsDay::Tue
 #23530	S12-introspection/details	a Proxy put in an attribute by set_value is what the accessor of the class hands out
 #23530	S12-introspection/details	a package has no version and no authority, a module has
 both	S12-introspection/details	the container of a sized array attribute has the shape
-#23519	S12-introspection/more	a child of Hash with a value and a key type
 both	S12-introspection/one-engine	.^attributes(:tree): the attributes of the class itself, then an Array for each parent, made the same way
 both	S12-introspection/one-engine	.^methods(:private) has the private methods too, those of the class with :local, those of its parents without
 both	S12-introspection/one-engine	.^methods(:tree) does the same with the methods
 #23534	S12-meta/more	a union type with a meta-object of its own takes the values of its types, once composed
 both	S12-meta/one-engine	a new declarator is known there
 both	S12-meta/one-engine	the class of an EVAL is declared as the module around it says
-#23521	S12-methods/cases	callwith in the last candidate ends there
 #23521	S12-methods/cases	odd signatures: a typed $:, @_, Whatever, a method called list
 both	S12-methods/one-engine	$o.@c calls the first of the list, and nextsame and callsame go on to the one after it
 both	S12-methods/one-engine	$o.m(1): 2, 3 is $o.m(1, 2, 3)
@@ -460,7 +442,6 @@ both	S32-list/by-hand-in-order	the last step of produce is what reduce gives, al
 #23521	S32-list/by-hand-in-order	what classify gives is bound to two named arrays
 both	S32-list/cases	a block after a colon is the argument of grep
 #23516	S32-list/classify-list	categorize by paths: the item once for every path it has
-#23516	S32-list/combinations	how many permutations there are, and that there are some, is known without making them
 both	S32-list/grep	grep with a type, junction, regex or range, under each adverb
 #23516	S32-list/map	map changes the list through is rw and through $_
 #23482	S32-list/reduce	a chaining operator asks about every two neighbours

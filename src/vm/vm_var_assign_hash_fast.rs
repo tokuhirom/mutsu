@@ -499,6 +499,11 @@ impl Interpreter {
         )? {
             return Ok(());
         }
+        if !is_positional
+            && self.try_incdec_stash_entry(code, name_idx, slot, increment, return_new)?
+        {
+            return Ok(());
+        }
         if is_positional
             && self.step_listed_reference(code, name_idx, slot, increment, return_new)?
         {

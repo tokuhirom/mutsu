@@ -450,6 +450,11 @@ impl Interpreter {
                 None => (priv_key.clone(), map.get(&priv_key)?.clone()),
             }
         };
+        // An attribute bound to a `Proxy` has the Proxy as its container. A cell
+        // around it would take the later stores, and `STORE` would not run.
+        if current.is_proxy_value() {
+            return Some(current);
+        }
         if is_its_own_container(&current) {
             return None;
         }

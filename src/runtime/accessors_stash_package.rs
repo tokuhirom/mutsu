@@ -56,6 +56,9 @@ impl Interpreter {
     // Cost: O(b), b = built-in names (about 1500), one resolution each.
     fn core_stash_symbols(&self) -> ValueMap {
         let mut symbols = ValueMap::default();
+        if let Some(topic) = self.core_stash_member("CORE", "$_") {
+            symbols.insert("$_".to_string(), topic);
+        }
         for name in Self::core_term_and_type_names() {
             if let Some(value) = self.core_setting_symbol(name) {
                 symbols.insert(name.to_string(), value);
@@ -806,6 +809,9 @@ impl Interpreter {
         // importing scope, never in `GLOBAL` (#13802).
         if pkg_is_global && !module_merges {
             self.drop_module_merges_from_global(&mut symbols);
+        }
+        for (key, value) in self.lexicals.our_table().literal_members(&package_name) {
+            symbols.insert(key.to_string(), value.clone());
         }
         Self::make_stash_instance(package, symbols)
     }

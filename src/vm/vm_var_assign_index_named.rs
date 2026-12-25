@@ -1452,7 +1452,7 @@ impl Interpreter {
                     .as_map()
                     .get("name")
                     .is_some_and(|name| !name.to_string_value().is_empty())
-                && !crate::qualified::is_qualified_str(&key_val.to_string_value())
+                && Self::is_stash_entry_key(&key_val.to_string_value())
             {
                 let source = match bind_sources.first() {
                     Some(Some(name)) if bind_mode && !name.contains('\0') => Some(name.as_str()),
@@ -3760,6 +3760,12 @@ impl Interpreter {
         let raw_key = key.to_string_value();
         if !matches!(stash_name, "PROCESS::" | "OUR::") {
             return self.index_assign_named_package_stash(code, stash_name_idx, key, val);
+        }
+        if stash_name == "OUR::" && crate::qualified::is_literal_stash_key(&raw_key) {
+            let (val, _) = Self::unwrap_bind_index_value(val);
+            self.bind_package_stash_entry(&self.current_package(), &raw_key, &val);
+            self.stack.push(val);
+            return Ok(());
         }
         if stash_name == "OUR::" {
             // The stash key carries its own sigil (`'&' ~ $tag`); the internal
@@ -6958,7 +6964,7 @@ hash.insert(
                 .as_map()
                 .get("name")
                 .is_some_and(|name| !name.to_string_value().is_empty())
-            && !crate::qualified::is_qualified_str(&key)
+            && Self::is_stash_entry_key(&key)
         {
             let source = match bind_source.as_deref() {
                 Some(name) if was_bind && !name.contains('\0') => Some(name),

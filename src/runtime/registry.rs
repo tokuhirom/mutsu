@@ -698,7 +698,7 @@ pub(crate) struct Registry {
     /// (with role param bindings in scope) to tag `@`/`%` containers.
     pub(crate) role_attribute_default_exprs: Sharded<(String, String), crate::opcode::DeclTraitArg>,
     /// Class-level (`my $.x` / `our $.x`) role attributes: (role-base, attr) ->
-    /// optional default expr. These generate an accessor on the *type object*
+    /// its declaration. These generate an accessor on the *type object*
     /// (not per-instance), so at composition they are copied into the consuming
     /// class's `class_level_attrs` rather than its per-instance attributes.
     pub(crate) role_class_level_attrs:

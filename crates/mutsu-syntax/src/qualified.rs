@@ -266,6 +266,21 @@ pub fn is_qualified_str(name: &str) -> bool {
     split::has_separator(name)
 }
 
+/// Whether `key`, a key of a package's stash, is no spelling of a symbol: its
+/// name holds a `::` or starts with a second sigil (`$x::y`, `$$`). The stash
+/// keeps such an entry under the key as written, where `$Pkg::x::y` does not
+/// find it. A routine's or operator's key is always a symbol's.
+// Cost: O(|key|).
+pub fn is_literal_stash_key(key: &str) -> bool {
+    match key.as_bytes().first() {
+        Some(b'$' | b'@' | b'%') => {
+            is_qualified_str(&key[1..]) || key[1..].starts_with(['$', '@', '%', '&'])
+        }
+        Some(b'&') | None => false,
+        Some(_) => is_qualified_str(key) && !key.contains(['<', '\u{ab}']),
+    }
+}
+
 /// [`qualified`] for a caller that holds both halves only as text: each half
 /// goes through [`known_symbol`], so neither is re-interned per call.
 // Cost: O(|pkg| + |name|) for the two lookups' hashes, then one memo probe.

@@ -53,19 +53,29 @@ impl Interpreter {
         Ok(Value::container_ref(cell))
     }
 
-    /// The initial value of a class-level attribute a role declares.
+    /// The initial value in `owner` (the class composing the role, or the role
+    /// itself) of a class-level attribute a role declares.
     // Cost: O(1) plus the evaluation of its initializer.
     pub(crate) fn role_class_level_value(
         &mut self,
         name: &str,
         decl: &RoleClassLevelAttr,
+        owner: &str,
     ) -> Result<Value, RuntimeError> {
         let initial = match &decl.initializer {
             Some(arg) => Some(self.eval_decl_trait_arg(arg)?),
             None => None,
         };
         match decl.sigil {
-            '$' => self.class_level_scalar(name, &decl.scalar, initial),
+            '$' => {
+                let mut scalar = decl.scalar.clone();
+                if let Some(constraint) = &mut scalar.type_constraint {
+                    *constraint = constraint.replace("::?CLASS", owner);
+                }
+                self.class_level_scalar(name, &scalar, initial)
+            }
+            '@' => Ok(initial.unwrap_or_else(|| Value::real_array(Vec::new()))),
+            '%' => Ok(initial.unwrap_or_else(|| Value::hash(ValueMap::default()))),
             _ => Ok(initial.unwrap_or(Value::NIL)),
         }
     }

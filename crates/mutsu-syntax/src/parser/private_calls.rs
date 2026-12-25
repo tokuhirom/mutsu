@@ -239,6 +239,9 @@ impl ClassInfo {
     /// Takes the statement `stmt` of the class body into account.
     // Cost: O(1).
     fn take_into_account(&mut self, stmt: &Stmt) {
+        if has_user_trait(stmt) {
+            self.closed = false;
+        }
         match stmt {
             Stmt::MethodDecl {
                 name,
@@ -271,6 +274,26 @@ impl ClassInfo {
             Stmt::TrustsDecl { .. } => self.trusts = true,
             _ => {}
         }
+    }
+}
+
+/// Whether the class member `stmt` has a trait that a `trait_mod` of the program
+/// or of a module handles. The handler may add private methods to the class, as
+/// `is mooish` of `AttrX::Mooish` does.
+// Cost: O(t), t = traits of the member.
+fn has_user_trait(stmt: &Stmt) -> bool {
+    match stmt {
+        Stmt::HasDecl { unknown_traits, .. } => !unknown_traits.is_empty(),
+        Stmt::MethodDecl { custom_traits, .. }
+        | Stmt::SubDecl { custom_traits, .. }
+        | Stmt::TokenDecl { custom_traits, .. }
+        | Stmt::RuleDecl { custom_traits, .. } => {
+            // A core trait is kept as a `__` mark.
+            custom_traits
+                .iter()
+                .any(|(name, _)| !name.starts_with("__"))
+        }
+        _ => false,
     }
 }
 
