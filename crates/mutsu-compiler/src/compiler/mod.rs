@@ -1198,6 +1198,7 @@ mod method_values;
 mod mixin_rhs;
 mod module_unit_sets;
 mod module_variable;
+mod native_args;
 mod native_str_coercion;
 mod nqp_atomic_forms;
 mod nqp_cond_forms;
@@ -5193,7 +5194,7 @@ impl Compiler {
             .enumerate()
             .take(crate::opcode::LITERAL_MASK_SHIFT as usize)
         {
-            if self.is_declared_native_arg(arg) {
+            if self.is_declared_native_arg(arg) || self.is_native_arithmetic_arg(arg) {
                 mask |= 1 << i;
             } else if self.is_native_literal_arg(arg) {
                 mask |= 1 << (i as u32 + crate::opcode::LITERAL_MASK_SHIFT);
@@ -5217,7 +5218,7 @@ impl Compiler {
     ///
     /// An assignment or a step is its variable, and so is a declaration:
     /// `f($x = 5)`, `f($x += 1)`, `f($x++)`, `f(my int $x = 5)`.
-    // Cost: O(1).
+    // Cost: O(d), d = dimensions of a subscript.
     fn is_declared_native_arg(&self, arg: &Expr) -> bool {
         let native = |name: &str, type_constraint: &str| {
             !name.starts_with(['@', '%', '&'])
@@ -5245,6 +5246,10 @@ impl Compiler {
                 Expr::Var(name) => name,
                 _ => return false,
             },
+            // `f(@a[0])` over `my int @a`: the element, read as a native value.
+            element @ (Expr::Index { .. } | Expr::MultiDimIndex { .. }) => {
+                return self.is_native_element_arg(element);
+            }
             _ => return false,
         };
         self.local_types
@@ -5280,7 +5285,7 @@ impl Compiler {
                     | crate::value::ValueView::Str(_)
             )
         };
-        if self.is_declared_native_arg(arg) {
+        if self.is_declared_native_arg(arg) || self.is_native_arithmetic_arg(arg) {
             return true;
         }
         // The literal shapes are recognised without folding, so they still
