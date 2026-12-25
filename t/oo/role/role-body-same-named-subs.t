@@ -3,7 +3,7 @@ use Test;
 # A role's methods call the `sub`s of that role's body, also when another role
 # of the class declares one of the same name (#23933).
 
-plan 6;
+plan 8;
 
 role R { my sub p($x) { "r$x" }; method m { p(1) } }
 role S { my sub p($x) { "s$x" }; method n { p(1) } }
@@ -23,3 +23,8 @@ Two.c;
 Two.d;
 is Two.c, 12, 'each sub has the variables of its own body';
 is Two.d, 'abb', 'the other one too';
+
+role Pkg { sub q() { 1 }; method pk { &q.package.^name } }
+class Own does Pkg { sub q() { 2 }; method own { &q.package.^name } }
+is Own.pk, 'Pkg', "the package of a role body's sub is the role";
+is Own.own, 'Own', "the class's sub of the same name is in the class";
