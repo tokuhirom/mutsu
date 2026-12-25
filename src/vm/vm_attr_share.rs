@@ -99,6 +99,48 @@ impl Interpreter {
             || (name.starts_with('!') && slot.is_some_and(Value::container_ref_is_itemized))
     }
 
+    /// Whether the scalar in slot `idx` takes the Array/Hash `val` as it is,
+    /// so that `$n = @z` may share the source's container. A declared type
+    /// that refuses the value, or a coercion type that converts it
+    /// (`Str()`), answers `false`: the ordinary store then raises the error
+    /// or makes the copy.
+    // Cost: O(1) for an untyped scalar; otherwise the type checks.
+    pub(super) fn share_store_keeps_value(
+        &mut self,
+        code: &CompiledCode,
+        idx: usize,
+        val: &Value,
+    ) -> Result<bool, RuntimeError> {
+        let name = &code.locals[idx];
+        let sym = code.locals_sym.get(idx).copied();
+        // The scalar may be another name of a typed container (an `is rw`
+        // parameter, a `:=` alias): that container's type decides too.
+        let held = match self.locals[idx].view() {
+            ValueView::ContainerRef(cell) => {
+                crate::value::lookup_cell_constraint_unless_trivial(&cell).map(|c| c.ty.clone())
+            }
+            _ => None,
+        };
+        let declared = self.slot_type_constraint(code, idx, name, sym).or_else(|| {
+            let sym = sym.unwrap_or_else(|| Symbol::intern(name));
+            self.scalar_attr_type_constraint_sym(name, sym)
+                .or_else(|| self.self_attr_bound_cell_constraint(name))
+        });
+        let value = val.deref_container();
+        for constraint in [held, declared].into_iter().flatten() {
+            let nominal = if crate::runtime::types::is_coercion_constraint(&constraint) {
+                constraint.split('(').next().unwrap_or(&constraint)
+            } else {
+                constraint.as_str()
+            };
+            if !self.declared_type_accepts(nominal, &value)? {
+                return Ok(false);
+            }
+        }
+        self.check_scalar_attr_where_on_assign(name, &value)?;
+        Ok(true)
+    }
+
     /// The source half of an array share (Slice 2a/2c): build (or reuse) the
     /// shared `ContainerRef` cell for `val` and promote the SOURCE container
     /// variable `resolved_source` to it — in this frame's slot, in `env`, and
