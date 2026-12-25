@@ -185,28 +185,23 @@ impl Compiler {
                     crate::ast::LitView::Num(_) => NativeKind::Num,
                     _ => return None,
                 },
-                Expr::Var(name) => match self.native_kind_of_variable(name) {
-                    Some(native) => {
-                        has_native = true;
-                        native
-                    }
-                    None => return None,
-                },
+                Expr::Var(name) => {
+                    let native = self.native_kind_of_variable(name)?;
+                    has_native = true;
+                    native
+                }
                 Expr::Index {
                     target,
                     index,
                     is_positional: true,
                     ..
-                } => match self
-                    .native_element_type(target, index)
-                    .and_then(NativeKind::of)
-                {
-                    Some(native) => {
-                        has_native = true;
-                        native
-                    }
-                    None => return None,
-                },
+                } => {
+                    let native = self
+                        .native_element_type(target, index)
+                        .and_then(NativeKind::of)?;
+                    has_native = true;
+                    native
+                }
                 _ => return None,
             };
             if kind.is_some_and(|kind| kind != operand) {

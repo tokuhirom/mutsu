@@ -863,7 +863,7 @@ impl Interpreter {
         {
             for def in overloads {
                 if !def.is_private
-                    && match self.candidate_args_match(&def, &args) {
+                    && match self.candidate_args_match(def, &args) {
                         Ok(matched) => matched,
                         Err(e) => return Some(Err(e)),
                     }
