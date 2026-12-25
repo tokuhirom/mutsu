@@ -5,30 +5,30 @@ use Test;
 
 plan 14;
 
-my @seen;
-multi trait_mod:<is>(Regex $r, :$zork!) { @seen.push: $r.name => $zork }
+# The handler runs while the program compiles, so everything is seen up front.
+my %seen;
+multi trait_mod:<is>(Regex $r, :$zork!) { %seen{$r.name}.push: $zork }
 
 BEGIN my $three = 3;
 my regex plain is zork { a }
-is @seen.tail.raku, (plain => True).raku, 'a lexical regex';
 my token arg is zork(4) { a }
-is @seen.tail.raku, (arg => 4).raku, '... with an argument';
 my rule var is zork($three) { a }
-is @seen.tail.raku, (var => 3).raku, '... that is a variable';
+is-deeply %seen<plain>.List, (True,), 'a lexical regex';
+is-deeply %seen<arg>.List, (4,), '... with an argument';
+is-deeply %seen<var>.List, (3,), '... that is a variable';
 ok "a" ~~ &plain, 'the regex still matches';
 
-@seen = ();
 {
     my grammar G {
         token TOP is zork { <inner> }
-        my rule inner is zork("x") { a }
+        rule inner is zork("x") { a }
     }
     is G.parse("a").Str, 'a', 'a grammar with traited rules parses';
 }
 
 sub twice { my token t is zork { a }; "a" ~~ &t }
-twice; my $once = @seen.elems; twice;
-is @seen.elems, $once, 'entering a routine again does not apply the trait again';
+twice; twice;
+is-deeply %seen<t>.List, (True,), 'entering a routine again does not apply the trait again';
 
 sub output($code) {
     my $proc = run $*EXECUTABLE, '-e', $code, :out, :err;
