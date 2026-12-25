@@ -3,7 +3,7 @@ use Test;
 # A bind that the compiler of an `EVAL` refuses, and a method it sees twice,
 # are compile errors: the exception does `X::Comp` beside its own class.
 
-plan 11;
+plan 17;
 
 sub refused(Str $code) {
     try EVAL $code;
@@ -12,6 +12,9 @@ sub refused(Str $code) {
 
 for '3 := 4',                                   X::Bind,
     'my $x; $x + 1 := 3',                       X::Bind,
+    'my $x = 1; $x.Int := 3',                   X::Bind,
+    'my $x = 1; say ($x.a.b := 3)',             X::Bind,
+    'class C { method m { self.x := 3 } }',     X::Bind,
     'class A { method m {}; method m {} }',     X::Method::Duplicate
 -> $code, \type {
     my $error = refused($code);

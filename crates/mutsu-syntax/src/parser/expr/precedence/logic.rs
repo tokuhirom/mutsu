@@ -371,7 +371,9 @@ pub fn assign_not_expr_mode(input: &str, mode: ExprMode) -> PResult<'_, Expr> {
             crate::parser::stmt::assign::parse_comma_or_expr_no_word_logical(after)
         {
             match expr.clone() {
-                Expr::Grouped(_) => return Err(PError::no_bind_target(input)),
+                Expr::Grouped(_) | Expr::MethodCall { .. } => {
+                    return Err(PError::no_bind_target(input));
+                }
                 Expr::Var(name) => {
                     return Ok((
                         r2,
