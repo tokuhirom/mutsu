@@ -272,6 +272,7 @@ impl Interpreter {
         mut args: Vec<Value>,
         fallback: Option<&crate::runtime::call_site::CallSite>,
     ) -> Result<Value, RuntimeError> {
+        self.settle_item_list_args(&mut args)?;
         // A plain gather argument is read the way Rakudo's routine reads it:
         // streamed, consumed or cached (ADR-11678 §8).
         if Self::has_builtin_seq_read(&args) {
@@ -336,7 +337,6 @@ impl Interpreter {
             "__mutsu_custom_store" => self.builtin_custom_store(&args),
             "__mutsu_star_lvalue_rhs" => self.builtin_star_lvalue_rhs(&args),
             "__mutsu_sig_bind" => self.builtin_sig_bind(&args),
-            "__mutsu_slip_positionals" => self.builtin_slip_positionals(&args),
             "__mutsu_list_assign_rhs" => self.builtin_list_assign_rhs(&args),
             "__mutsu_bind_positional_element" => self.builtin_bind_positional_element(&args),
             "__mutsu_feed_whatever" => self.builtin_feed_whatever(&args),

@@ -265,6 +265,8 @@ impl Interpreter {
             receiver: &Value::NIL,
             args: &args,
             upvalues: &[],
+            frame: None,
+            light: None,
         };
         // The body stores into no attribute, so nothing is ever buffered.
         let mut stores = SpecStores::new();

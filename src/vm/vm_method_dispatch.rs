@@ -253,11 +253,6 @@ impl Interpreter {
             self.set_env(frame);
         }
 
-        // Clear var_bindings so attribute aliases from outer interpreter-level
-        // method calls don't leak into compiled method locals (e.g. `x → !x`
-        // from forward_resolved_delegation shadowing a local parameter `x`).
-        let saved_var_bindings = self.lexicals.take_var_bindings();
-
         // The owner's role-ness is asked here once per call and handed to the
         // frame, so the body's attribute accesses never ask it again.
         let owner_is_role = self.types.is_role(owner_class);
@@ -419,7 +414,6 @@ impl Interpreter {
                             base = coerced;
                         }
                         if !self.type_matches_value(expected, &base) {
-                            self.lexicals.restore_var_bindings(saved_var_bindings);
                             if cc.uses_dispatcher {
                                 self.dispatch.pop_method_samewith_context();
                             }
@@ -578,62 +572,9 @@ impl Interpreter {
             )
         };
 
-        // Bind attributes
-        for (attr_name, attr_val) in attributes {
-            let attr_name = attr_name.as_str();
-            // Skip class-qualified private attribute entries (ClassName\0attrName)
-            // — these are handled below when binding $!attr for the owner class.
-            if attr_name.contains('\0') {
-                continue;
-            }
-            if let Some(actual_attr) = attr_name.strip_prefix(ATTR_ALIAS_META_PREFIX) {
-                if let ValueView::Str(source_name) = attr_val.view() {
-                    // A sigilless attribute is in play — enable the cell-direct
-                    // routing's alias-table lookup (Phase 3 Stage 2c (ii)), and
-                    // mark the name, whose slot is not all a read has to look
-                    // at (`crate::local_read_names`).
-                    self.threads.sigilless_attrs_active = true;
-                    crate::local_read_names::mark(source_name.as_str());
-                    // Set up bidirectional alias: !x ↔ alias_name, and
-                    // @!a ↔ @a / %!h ↔ %h for an array or hash attribute.
-                    let attr_var = match source_name.as_bytes().first() {
-                        Some(sigil @ (b'@' | b'%')) => {
-                            format!("{}!{actual_attr}", *sigil as char)
-                        }
-                        _ => format!("!{actual_attr}"),
-                    };
-                    self.env_mut().insert_sym_noting(
-                        crate::runtime::sigilless_alias_key(&attr_var),
-                        Value::str(source_name.to_string()),
-                    );
-                    self.env_mut().insert_sym_noting(
-                        crate::runtime::sigilless_readonly_key(&attr_var),
-                        Value::FALSE,
-                    );
-                    // Reverse alias: alias_name → !attr so writing to $x updates $!x
-                    self.env_mut().insert_sym_noting(
-                        crate::runtime::sigilless_alias_key(&source_name),
-                        Value::str(attr_var),
-                    );
-                    self.env_mut().insert_sym_noting(
-                        crate::runtime::sigilless_readonly_key(&source_name),
-                        Value::FALSE,
-                    );
-                    // Also set up the alias name with the current attribute value
-                    if let Some(attr_value) = attributes.get(actual_attr) {
-                        self.env_mut()
-                            .insert(source_name.to_string(), attr_value.clone());
-                    }
-                }
-                continue;
-            }
-            // Phase 3 Stage 2c (iii-b): the attribute value env copies (`!attr`,
-            // `.attr`, `@!attr`, …) that materialize used to insert here are no
-            // longer needed — every read of `$!x`/`$.x`/`@!a`/`%!h`/sigilless `$x`
-            // goes cell-direct (Stage 2a/2b/2c (ii)), and every bind seats the
-            // cell (ADR-18356). Only the sigilless alias table above is still
-            // required.
-        }
+        // The attributes themselves are not bound: every read of `$!x`/`$.x`/
+        // `@!a`/`%!h` goes to the attribute's own cell, and `has $x` is spelled
+        // `$!x` by the time a body is compiled (`ast::bare_attributes`).
 
         // Register `is default(...)` values for attribute variables so that
         // .VAR.default returns the correct value inside methods. Gated on the
@@ -722,7 +663,6 @@ impl Interpreter {
             Ok(bindings) => bindings,
             Err(e) => {
                 self.pop_routine();
-                self.lexicals.restore_var_bindings(saved_var_bindings);
                 if cc.uses_dispatcher {
                     self.dispatch.pop_method_samewith_context();
                 }
@@ -999,13 +939,6 @@ impl Interpreter {
         // every write and every `:=` bind reaches it when it runs (ADR-18356),
         // so the exit has nothing to reconcile.
         if can_skip_merge {
-            let method_var_bindings = self.lexicals.take_var_bindings();
-            let mut restored_bindings = saved_var_bindings;
-            for (k, v) in method_var_bindings {
-                restored_bindings.insert(k, v);
-            }
-            self.lexicals.restore_var_bindings(restored_bindings);
-
             self.pop_routine();
             if cc.uses_dispatcher {
                 self.dispatch.pop_method_samewith_context();
@@ -1210,13 +1143,6 @@ impl Interpreter {
                     .pending_rw_writeback_sources
                     .extend(rw_writeback.iter().map(|(source, _)| source.clone()));
             }
-
-            let method_var_bindings = self.lexicals.take_var_bindings();
-            let mut restored_bindings = saved_var_bindings;
-            for (k, v) in method_var_bindings {
-                restored_bindings.insert(k, v);
-            }
-            self.lexicals.restore_var_bindings(restored_bindings);
 
             self.pop_routine();
             if cc.uses_dispatcher {
@@ -1686,7 +1612,6 @@ impl Interpreter {
         } else {
             no_role_binding_names()
         };
-        let saved_var_bindings = self.lexicals.take_var_bindings();
         self.types
             .push_method_class_sym(owner_sym, Some(owner_is_role));
         // See the matching comment in `call_compiled_method`.
@@ -1733,7 +1658,6 @@ impl Interpreter {
         // the binding error is returned.
         macro_rules! unwind_fast_bind {
             () => {{
-                self.lexicals.restore_var_bindings(saved_var_bindings);
                 if cc.uses_dispatcher {
                     self.dispatch.pop_method_samewith_context();
                 }
@@ -2637,12 +2561,6 @@ impl Interpreter {
                 self.sync_env_from_locals(cc);
                 self.clone_env()
             });
-        let method_var_bindings = self.lexicals.take_var_bindings();
-        let mut restored_bindings = saved_var_bindings;
-        for (k, v) in method_var_bindings {
-            restored_bindings.insert(k, v);
-        }
-        self.lexicals.restore_var_bindings(restored_bindings);
 
         self.pop_routine();
         if cc.uses_dispatcher {

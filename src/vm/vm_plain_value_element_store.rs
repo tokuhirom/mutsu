@@ -195,7 +195,7 @@ impl Interpreter {
     /// The index of a store into `target`, the value of an expression, with
     /// what depends on its number of elements resolved: `*-1`, `*`, `1..*`.
     // Cost: O(1) for a plain index; O(k) for a slice, k = its elements.
-    pub(super) fn computed_store_index(
+    pub(crate) fn computed_store_index(
         &mut self,
         idx: Value,
         target: &Value,

@@ -62,7 +62,7 @@ pub fn hoist_enter_terms(stmts: &mut Vec<Stmt>) {
 
 /// Whether `stmt` is a plain declaration that runs nothing, so a scope can make
 /// it before its `ENTER` phasers run.
-// Cost: O(1).
+// Cost: O(n), n = size of its `is default` value.
 pub fn is_enter_hoistable_decl(stmt: &Stmt) -> bool {
     match stmt {
         Stmt::VarDecl {
@@ -74,7 +74,7 @@ pub fn is_enter_hoistable_decl(stmt: &Stmt) -> bool {
             where_constraint: None,
             custom_traits,
             ..
-        } => custom_traits.is_empty(),
+        } => custom_traits.iter().all(is_nameless_default),
         Stmt::VarDecl {
             constant: Some(super::ConstantSigil::Code),
             expr: Expr::Literal(_) | Expr::Host(_),
@@ -91,8 +91,34 @@ pub fn is_enter_hoistable_decl(stmt: &Stmt) -> bool {
     }
 }
 
-/// Move the `ENTER` phasers of an `EVAL`ed unit's reordered top-level `stmts` to the
-/// start of its mainline, behind the plain declarations they may assign.
+/// Whether a variable's trait is an `is default` whose value names nothing, so
+/// it is the same wherever in the scope the declaration runs.
+// Cost: O(n), n = size of the value.
+fn is_nameless_default((name, value): &(String, Option<Expr>)) -> bool {
+    struct Names(bool);
+    impl Visit<'_> for Names {
+        fn visit_name(&mut self, _: &str, _: NameKind) {
+            self.0 = true;
+        }
+        fn visit_expr(&mut self, expr: &Expr) {
+            self.0 |= matches!(
+                expr,
+                Expr::BareWord(_) | Expr::PhaserExpr { .. } | Expr::DoStmt(_)
+            );
+            crate::ast_visit::walk_expr(self, expr);
+        }
+    }
+    name == "default"
+        && value.as_ref().is_some_and(|value| {
+            let mut names = Names(false);
+            names.visit_expr(value);
+            !names.0
+        })
+}
+
+/// Move the `PRE` and then the `ENTER` phasers of a unit's reordered top-level
+/// `stmts` to the start of its mainline, behind the plain declarations they may
+/// read or assign.
 /// `prologue` is the length of the unit's BEGIN prologue.
 // Cost: O(n), n = top-level statements.
 pub fn enter_first(stmts: &mut Vec<Stmt>, prologue: usize) {
@@ -112,7 +138,11 @@ pub fn enter_first(stmts: &mut Vec<Stmt>, prologue: usize) {
             } if custom_traits.is_empty()
         )
     };
-    if !stmts[prologue..].iter().any(is_enter) {
+    let is_pre = |stmt: &Stmt| is_phaser(stmt, &[PhaserKind::Pre]);
+    if !stmts[prologue..]
+        .iter()
+        .any(|stmt| is_enter(stmt) || is_pre(stmt))
+    {
         return;
     }
     // An `ENTER` that ends the unit gives it its value.
@@ -128,21 +158,24 @@ pub fn enter_first(stmts: &mut Vec<Stmt>, prologue: usize) {
             hoist.around.before.into_iter().chain([Stmt::Expr(value)]),
         );
     }
+    // A `PRE` that ends the unit gives it no value.
+    let pre_is_tail = super::last_value_stmt_index(stmts, super::TailSkip::Markers)
+        .is_some_and(|tail| tail >= prologue && is_pre(&stmts[tail]));
     let mut start = stmts
         .iter()
         .rposition(|stmt| is_phaser(stmt, &[PhaserKind::Check, PhaserKind::Init]))
         .map_or(prologue, |last| prologue.max(last + 1));
-    while stmts
-        .get(start)
-        .is_some_and(|stmt| is_phaser(stmt, &[PhaserKind::Pre]))
-    {
+    while stmts.get(start).is_some_and(is_pre) {
         start += 1;
     }
     let mut decls = Vec::new();
+    let mut pre = Vec::new();
     let mut enter = Vec::new();
     let mut rest = Vec::new();
     for stmt in stmts.drain(start..) {
-        if is_enter(&stmt) {
+        if is_pre(&stmt) {
+            pre.push(stmt);
+        } else if is_enter(&stmt) {
             enter.push(stmt);
         } else if is_enter_hoistable_decl(&stmt) || is_plain_our(&stmt) {
             decls.push(stmt);
@@ -151,8 +184,12 @@ pub fn enter_first(stmts: &mut Vec<Stmt>, prologue: usize) {
         }
     }
     stmts.extend(decls);
+    stmts.extend(pre);
     stmts.extend(enter);
     stmts.extend(rest);
+    if pre_is_tail {
+        stmts.push(Stmt::Expr(Expr::Literal(Literal::NIL)));
+    }
 }
 
 /// The statements that go around the one being walked.
@@ -288,7 +325,7 @@ pub(super) fn var_decl(name: String, expr: Expr, marks: VarMarks, bind: Option<B
 
 /// A name no program can spell.
 // Cost: O(1).
-fn fresh_name(what: &str) -> String {
+pub(super) fn fresh_name(what: &str) -> String {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     format!("__mutsu_phaser_{what}_{id}")
@@ -296,7 +333,7 @@ fn fresh_name(what: &str) -> String {
 
 /// Whether `stmt` names the variable `name` (in `VarDecl` spelling).
 // Cost: O(n), n = size of `stmt`.
-fn mentions(stmt: &Stmt, name: &str) -> bool {
+pub(super) fn mentions(stmt: &Stmt, name: &str) -> bool {
     struct Find<'a>(&'a str, bool);
     impl Visit<'_> for Find<'_> {
         fn visit_name(&mut self, name: &str, kind: NameKind) {

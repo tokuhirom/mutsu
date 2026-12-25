@@ -815,12 +815,12 @@ impl Interpreter {
             // Bare blocks and pointy blocks are NOT routine boundaries.
             // Push a marker name so &?ROUTINE skips them and finds the
             // enclosing sub/method.
-            self.push_block_routine_with_location(
-                data.package,
+            self.push_called_block_frame(
+                data,
                 crate::symbol::wk::pointy_block(),
                 call_line,
                 call_file,
-                def_file,
+                cc.is_whatever_code,
             );
         } else if cc.is_routine {
             // A genuine routine (a named `sub`/`my sub`, or an anonymous one
@@ -867,12 +867,12 @@ impl Interpreter {
                 self.hide_top_routine_from_backtrace();
             }
         } else {
-            self.push_block_routine_with_location(
-                data.package,
+            self.push_called_block_frame(
+                data,
                 data.name,
                 call_line,
                 call_file,
-                def_file,
+                cc.is_whatever_code,
             );
         }
         self.attach_closure_fixtures(data);
@@ -1426,24 +1426,7 @@ impl Interpreter {
         // `self.set_current_package(p)` statement near this function's end --
         // means the restore also runs when a Rust panic unwinds through the
         // body loop below, not just on normal completion.
-        let pkg_guard = {
-            let pkg = data.package.as_str();
-            // `GLOBAL` counts: a block declared at file scope and *invoked from
-            // a module* (`Test::Util`'s `group-of` calling the caller's block)
-            // must still declare its classes in `GLOBAL`, not in the module's
-            // package. Skipping the restore for GLOBAL left the callee's package
-            // in place, so `group-of { … my class Foo {} … }` named the class
-            // `Test::Util::Foo` and every message quoting it diverged from raku
-            // (roast/integration/error-reporting.t).
-            if !pkg.is_empty()
-                && !crate::runtime::utils::has_routine_scope_marker(pkg)
-                && data.package != self.current_package_sym()
-            {
-                Some(self.enter_package_guarded_sym(data.package))
-            } else {
-                None
-            }
-        };
+        let pkg_guard = self.enter_closure_package(data);
         // `samewith` is lexical to the routine containing it. An anonymous
         // `sub` has no registry name to restart through, so retain the
         // callable value for the duration of this routine frame. Bare and

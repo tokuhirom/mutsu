@@ -644,6 +644,7 @@ impl VisitMut for Finalize<'_> {
                 !matches!(s, Stmt::Ast(node) if matches!(node.as_ref(), ParsedStmt::RoutineTraits(_)))
             });
         }
+        crate::ast::bare_attributes::resolve(stmt);
         if let Some(inner) = pending
             && let Stmt::Ast(node) = stmt
             && let ParsedStmt::Modified(modified) = node.as_mut()

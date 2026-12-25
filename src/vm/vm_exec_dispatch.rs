@@ -2949,6 +2949,12 @@ impl Interpreter {
                         self.topic_state.topic_source_var = None;
                         self.topic_state.topic_owner = None;
                         self.topic_state.topic_container_source = None;
+                    } else if is_rebind {
+                        // The topic of a `for` that names its source: the
+                        // rebound `$_` is no longer that container.
+                        self.topic_state.topic_source_var = None;
+                        self.topic_state.topic_owner = None;
+                        self.topic_state.topic_container_source = None;
                     } else {
                         self.write_topic_to_source_var(code, &val);
                     }
@@ -3064,14 +3070,18 @@ impl Interpreter {
                 *ip += 1;
             }
             // Cost: O(1).
-            OpCode::GetGivenPointyTopic => {
-                self.stack.push(
-                    self.topic_state
-                        .given_pointy_topic_values
-                        .last()
-                        .cloned()
-                        .unwrap_or(Value::NIL),
-                );
+            OpCode::GetGivenPointyTopic { must_hold } => {
+                let topic = self.topic_state.given_pointy_topic_values.last();
+                let topic = topic.cloned().unwrap_or(Value::NIL);
+                if let Some(name) = must_hold
+                    && !Self::holds_container(&topic)
+                {
+                    let param = format!("${}", crate::vm::vm_value_helpers::const_str(code, *name));
+                    return Err(crate::runtime::utils::parameter_rw_not_container(
+                        &param, &topic,
+                    ));
+                }
+                self.stack.push(topic);
                 *ip += 1;
             }
             // Cost: O(1).
@@ -3213,6 +3223,11 @@ impl Interpreter {
             // is pulled first).
             OpCode::MakeSlip => {
                 self.exec_make_slip_op()?;
+                *ip += 1;
+            }
+            // Cost: O(1), plus O(p) for the p positionals of a capture or match.
+            OpCode::SlipPositionals => {
+                self.exec_slip_positionals_op();
                 *ip += 1;
             }
             // Cost: O(e + d), e = elements slipped, d = `depth` (the entries
@@ -6021,6 +6036,7 @@ impl Interpreter {
                 }
                 let stored = self.exec_index_assign_store(
                     code,
+                    *ip,
                     *name_idx,
                     None,
                     *is_positional,
@@ -6063,6 +6079,7 @@ impl Interpreter {
                 }
                 let stored = self.exec_index_assign_store(
                     code,
+                    *ip,
                     *name_idx,
                     Some(*slot),
                     *is_positional,
@@ -6123,6 +6140,12 @@ impl Interpreter {
                 self.vivify_typed_scalar_at_top(code, *name_idx, *target_slot, *inner_positional)?;
                 self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                 let pre = self.attr_elem_env_snapshot(code, *name_idx);
+                let flags = [*inner_positional, *outer_positional];
+                if self.store_by_assign_form(code, *ip, *name_idx, *target_slot, &flags)? {
+                    self.mirror_attr_elem_env_to_cell(code, *name_idx, pre);
+                    *ip += 1;
+                    return Ok(());
+                }
                 let bound = self.nested_bind_expression_value(2);
                 let stored = self.with_package_lexical_seeded(code, *name_idx, |vm| {
                     vm.with_slip_root_as_list(code, *name_idx, *target_slot, |vm| {
@@ -6154,6 +6177,19 @@ impl Interpreter {
                 self.vivify_typed_scalar_at_top(code, *name_idx, *target_slot, positional)?;
                 self.refuse_type_object_attribute(code.const_sym(*name_idx))?;
                 let pre = self.attr_elem_env_snapshot(code, *name_idx);
+                if self.user_subscript_routine_may_answer(true)
+                    || self.user_subscript_routine_may_answer(false)
+                {
+                    let flags = crate::vm::vm_typed_scalar_vivify::subscript_flags(
+                        code,
+                        *positional_flags_idx,
+                    );
+                    if self.store_by_assign_form(code, *ip, *name_idx, *target_slot, &flags)? {
+                        self.mirror_attr_elem_env_to_cell(code, *name_idx, pre);
+                        *ip += 1;
+                        return Ok(());
+                    }
+                }
                 let bound = self.nested_bind_expression_value(*depth as usize);
                 let stored = self.with_package_lexical_seeded(code, *name_idx, |vm| {
                     vm.with_slip_root_as_list(code, *name_idx, *target_slot, |vm| {
@@ -6444,6 +6480,7 @@ impl Interpreter {
                 pointy_param_idx,
                 restore_outer_topic,
                 has_pointy_topic_binding,
+                pointy_rw,
                 tagged_source,
                 topic_slot,
             } => {
@@ -6475,6 +6512,7 @@ impl Interpreter {
                         *pointy_param_idx,
                         *restore_outer_topic,
                         *has_pointy_topic_binding,
+                        *pointy_rw,
                         ip,
                         compiled_fns,
                     )?;
@@ -6529,7 +6567,7 @@ impl Interpreter {
                 explicit_catch,
                 catch_value,
                 resume_safe,
-                control_handles_take,
+                control_offers,
                 is_bare_block,
                 traps,
                 decay_failure,
@@ -6544,7 +6582,7 @@ impl Interpreter {
                     *explicit_catch,
                     *catch_value,
                     *resume_safe,
-                    *control_handles_take,
+                    *control_offers,
                     *is_bare_block,
                     *traps,
                     *decay_failure,
@@ -6936,9 +6974,14 @@ impl Interpreter {
 
             // -- Take --
             // Cost: O(1) amortized (see exec_take_op).
-            OpCode::Take => {
+            OpCode::Take | OpCode::TakeLoopValue => {
                 self.sync_source_line(code, *ip);
-                if let Err(mut e) = self.exec_take_op() {
+                let taken = if matches!(code.ops[*ip], OpCode::Take) {
+                    self.exec_take_op()
+                } else {
+                    self.exec_take_loop_value_op()
+                };
+                if let Err(mut e) = taken {
                     // Stamp the take-limit suspension with this op's exact
                     // location so the innermost enclosing for-loop can resume
                     // the SAME iteration right after this take (statements
@@ -7680,9 +7723,12 @@ impl Interpreter {
                 self.exec_protect_region_op(code, region, ip, compiled_fns)?;
             }
             // Cost: O(1) plus the body.
-            OpCode::SucceedBarrier { body_end } => {
+            OpCode::SucceedBarrier {
+                body_end,
+                has_value,
+            } => {
                 self.sync_source_line(code, *ip);
-                self.exec_succeed_barrier_op(code, *body_end, ip, compiled_fns)?;
+                self.exec_succeed_barrier_op(code, *body_end, *has_value, ip, compiled_fns)?;
             }
             // Cost: O(t), t = state locals of the chunk (indexed StateVarInit lookup per state).
             OpCode::ResetStateLocals { body_end } => {
@@ -7752,6 +7798,7 @@ impl Interpreter {
                 body_end,
                 restore_outer_topic,
                 topic_slot,
+                pointy_rw,
             } => {
                 self.sync_source_line(code, *ip);
                 if let Some(slot) = topic_slot {
@@ -7763,6 +7810,7 @@ impl Interpreter {
                         code,
                         *body_end,
                         *restore_outer_topic,
+                        *pointy_rw,
                         ip,
                         compiled_fns,
                     )?;
@@ -7879,6 +7927,10 @@ impl Interpreter {
             }
             // Cost: O(n + t), n = key/constraint text and grown array slots, t = validation/coercion cost.
             OpCode::IndexAssignGeneric { is_positional } => {
+                if self.computed_store_by_assign_form(code, *ip, *is_positional)? {
+                    *ip += 1;
+                    return Ok(());
+                }
                 let stored = self.exec_index_assign_generic_op(code, *is_positional);
                 self.worded_store_result(code, *ip, stored)?;
                 *ip += 1;
@@ -8677,7 +8729,10 @@ impl Interpreter {
                         .unwrap_or(Value::NIL);
                     matches!(
                         bound.view(),
-                        ValueView::ContainerRef(_) | ValueView::Array(..) | ValueView::Proxy { .. }
+                        ValueView::ContainerRef(_)
+                            | ValueView::Array(..)
+                            | ValueView::Proxy { .. }
+                            | ValueView::HashEntryRef { .. }
                     ) || (matches!(bound.view(), ValueView::Hash(..)) && !bound.is_immutable_map())
                 });
                 // A lean bound term's declaration does not clear its marker

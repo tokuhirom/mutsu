@@ -42,9 +42,7 @@ pub fn declared_regex_var_names(pattern: &str) -> std::collections::HashSet<Stri
                 Some("my" | "let")
             ) {
                 let start = i;
-                while i < bytes.len() && bytes[i] != ';' {
-                    i += 1;
-                }
+                i = crate::regex_code_nested::decl_clause_end(&bytes, i);
                 let decl: String = bytes[start..i.min(bytes.len())].iter().collect();
                 names.extend(scalar_names_in_decl(&decl));
                 continue;
@@ -176,6 +174,21 @@ fn unratchet_transparent_group(atom: &mut RegexAtom) {
     }
 }
 
+/// The converse for a written `:`: `[a*]:` is `a*:`, and commits the term
+/// unless that has a mark of its own (`[a*!]:`). A group with an adverb
+/// (`[:i a*]`) or of several terms is no single term.
+// Cost: O(d), d = depth of directly nested single-term groups.
+fn ratchet_transparent_group(atom: &mut RegexAtom, ignore_case: bool, ignore_mark: bool) {
+    if let RegexAtom::Group(inner) = atom
+        && (inner.ignore_case, inner.ignore_mark) == (ignore_case, ignore_mark)
+        && let [only] = inner.tokens.as_mut_slice()
+        && !only.keeps_backtracking
+    {
+        only.ratchet = true;
+        ratchet_transparent_group(&mut only.atom, ignore_case, ignore_mark);
+    }
+}
+
 /// Whether an unquantified atom can yield more than one end, so that its
 /// ratchet flag changes what a later failure may backtrack into.
 // Cost: O(1).
@@ -209,6 +222,7 @@ fn sigspace_ws_token(ratchet: bool) -> RegexToken {
         from_runtime_interpolation: false,
         subrule_call_capture: false,
         sym_literal_capture: false,
+        keeps_backtracking: false,
     }
 }
 
@@ -242,6 +256,7 @@ fn append_per_item_ws(token: &mut RegexToken, ignore_case: bool, ignore_mark: bo
         from_runtime_interpolation: false,
         subrule_call_capture: false,
         sym_literal_capture: false,
+        keeps_backtracking: false,
     };
     let mut item = std::mem::replace(token, placeholder);
     token.quant = std::mem::replace(&mut item.quant, RegexQuant::One);
@@ -686,6 +701,7 @@ impl RegexParser<'_> {
                 from_runtime_interpolation: false,
                 subrule_call_capture: false,
                 sym_literal_capture: false,
+                keeps_backtracking: false,
             }],
             anchor_start: false,
             anchor_end: false,
@@ -1349,6 +1365,7 @@ impl RegexParser<'_> {
                         from_runtime_interpolation: false,
                         subrule_call_capture: false,
                         sym_literal_capture: false,
+                        keeps_backtracking: false,
                     }],
                     anchor_start: false,
                     anchor_end: false,
@@ -1400,6 +1417,7 @@ impl RegexParser<'_> {
                         from_runtime_interpolation: false,
                         subrule_call_capture: false,
                         sym_literal_capture: false,
+                        keeps_backtracking: false,
                     }],
                     anchor_start: false,
                     anchor_end: false,
@@ -1412,16 +1430,7 @@ impl RegexParser<'_> {
             }
         }
 
-        // LTM (longest-token-match) expansion is a Match-time rewrite used by the
-        // matching engine. In Validate mode we syntax-check the raw pattern (as the
-        // former standalone validator did); expanding first can produce
-        // intermediate forms whose quantifiers trip the parse-time checks.
-        let expanded = if mode == RegexParseMode::Match {
-            RegexParser::expand_ltm_pattern(source, sigspace)
-        } else {
-            source.to_string()
-        };
-        let mut chars = expanded.chars().peekable();
+        let mut chars = source.chars().peekable();
         let mut tokens = Vec::new();
         // Token counts at which insignificant whitespace was skipped.
         let mut ws_barriers: Vec<usize> = Vec::new();
@@ -1471,7 +1480,12 @@ impl RegexParser<'_> {
         let mut interp_span_start: Option<usize> = None;
         let mut prev_was_ws = false;
         // `tokens.len()` once the atom before it took its `:` (backtrack control).
-        let mut backtrack_controlled: Option<usize> = None;
+        // The `:` controls the last term took of those it may take
+        // (`loose_controls`), and the term, as its index plus one.
+        let mut controls_taken: (usize, usize) = (0, 0);
+        // The last term bound by a sigil alias (`$<x>=…`), as its index plus one,
+        // and whether its token wraps the quantified atom the alias spans.
+        let mut sigil_aliased: Option<(usize, bool)> = None;
         'atoms: while let Some(c) = chars.next() {
             let was_ws = std::mem::replace(&mut prev_was_ws, c.is_whitespace());
             let prev_was_ws = was_ws;
@@ -1528,6 +1542,7 @@ impl RegexParser<'_> {
                             from_runtime_interpolation: true,
                             subrule_call_capture: false,
                             sym_literal_capture: false,
+                            keeps_backtracking: false,
                         });
                     }
                     if ws_after_quant {
@@ -1563,6 +1578,7 @@ impl RegexParser<'_> {
                                 from_runtime_interpolation: false,
                                 subrule_call_capture: false,
                                 sym_literal_capture: false,
+                                keeps_backtracking: false,
                             });
                         }
                     } else {
@@ -1594,6 +1610,7 @@ impl RegexParser<'_> {
                             from_runtime_interpolation: false,
                             subrule_call_capture: false,
                             sym_literal_capture: false,
+                            keeps_backtracking: false,
                         });
                     }
                 }
@@ -1624,6 +1641,7 @@ impl RegexParser<'_> {
                         from_runtime_interpolation: false,
                         subrule_call_capture: false,
                         sym_literal_capture: false,
+                        keeps_backtracking: false,
                     });
                     continue;
                 } else if tokens.is_empty() {
@@ -1644,6 +1662,7 @@ impl RegexParser<'_> {
                         from_runtime_interpolation: false,
                         subrule_call_capture: false,
                         sym_literal_capture: false,
+                        keeps_backtracking: false,
                     });
                     continue;
                 }
@@ -1664,6 +1683,7 @@ impl RegexParser<'_> {
                     from_runtime_interpolation: false,
                     subrule_call_capture: false,
                     sym_literal_capture: false,
+                    keeps_backtracking: false,
                 });
                 continue;
             }
@@ -1900,6 +1920,7 @@ impl RegexParser<'_> {
                             from_runtime_interpolation: false,
                             subrule_call_capture: false,
                             sym_literal_capture: false,
+                            keeps_backtracking: false,
                         });
                         continue 'atoms;
                     }
@@ -1926,6 +1947,7 @@ impl RegexParser<'_> {
                             from_runtime_interpolation: false,
                             subrule_call_capture: false,
                             sym_literal_capture: false,
+                            keeps_backtracking: false,
                         });
                     };
                     // `$!attr` / `@!attr` — interpolating an attribute into a
@@ -1979,6 +2001,7 @@ impl RegexParser<'_> {
                             from_runtime_interpolation: false,
                             subrule_call_capture: false,
                             sym_literal_capture: false,
+                            keeps_backtracking: false,
                         });
                         continue 'atoms;
                     }
@@ -2097,12 +2120,20 @@ impl RegexParser<'_> {
                         };
                     if declares {
                         // Collect everything up to and including the semicolon
+                        let rest: Vec<char> = remaining.chars().collect();
+                        let len = crate::regex_code_nested::decl_clause_len(&rest);
                         let mut decl_code = String::new();
-                        for ch in chars.by_ref() {
-                            if ch == ';' {
-                                break;
+                        for (at, ch) in chars.by_ref().enumerate() {
+                            match len {
+                                Some(len) if at + 1 == len => {
+                                    if ch != ';' {
+                                        decl_code.push(ch);
+                                    }
+                                    break;
+                                }
+                                None if ch == ';' => break,
+                                _ => decl_code.push(ch),
                             }
-                            decl_code.push(ch);
                         }
                         // Record each scalar name this declaration introduces so a
                         // later bare `$name` becomes a match-time interpolation of the
@@ -2125,6 +2156,7 @@ impl RegexParser<'_> {
                             from_runtime_interpolation: false,
                             subrule_call_capture: false,
                             sym_literal_capture: false,
+                            keeps_backtracking: false,
                         });
                         continue 'atoms;
                     }
@@ -2187,19 +2219,33 @@ impl RegexParser<'_> {
                             !ch.is_alphanumeric() && !matches!(ch, '_' | '!' | '(')
                         })
                     {
-                        // Only an atom takes it after whitespace, and only
-                        // once: a quantifier has its `:` right beside it.
-                        let controls = match tokens
+                        // An atom takes one after whitespace, a quantifier has
+                        // its `:` right beside it, and the binding of a sigil
+                        // alias takes one more: `$<x>=(a)? : b`.
+                        let last = tokens
                             .iter()
-                            .rfind(|token| !matches!(token.atom, RegexAtom::WsRule))
-                        {
+                            .rposition(|token| !matches!(token.atom, RegexAtom::WsRule));
+                        let term = last.map_or(0, |at| at + 1);
+                        let alias = sigil_aliased.filter(|(at, _)| *at == term);
+                        let wraps = alias.is_some_and(|(_, wraps)| wraps);
+                        let loose_controls = match last.map(|at| &tokens[at]) {
                             Some(last) => {
-                                backtrack_controlled != Some(tokens.len())
-                                    && (matches!(last.quant, RegexQuant::One)
-                                        || last.separator.is_some())
+                                let atom = match &last.atom {
+                                    RegexAtom::Group(inner) if wraps => &inner.tokens[0],
+                                    _ => last,
+                                };
+                                usize::from(
+                                    matches!(atom.quant, RegexQuant::One)
+                                        || atom.separator.is_some(),
+                                ) + usize::from(alias.is_some())
                             }
-                            None => anchor_start && backtrack_controlled.is_none(),
+                            None => usize::from(anchor_start),
                         };
+                        let taken = match controls_taken {
+                            (at, taken) if at == term => taken,
+                            _ => 0,
+                        };
+                        let controls = taken < loose_controls;
                         if mode == RegexParseMode::Validate && !controls {
                             let err = if chars.peek().map_or(ends_blank, |ch| ch.is_whitespace()) {
                                 make_solitary_backtrack_control_error()
@@ -2210,9 +2256,13 @@ impl RegexParser<'_> {
                             return None;
                         }
                         if controls || !tokens.is_empty() {
-                            backtrack_controlled = Some(tokens.len());
-                            if let Some(last) = tokens.last_mut() {
+                            controls_taken = (term, taken + 1);
+                            // The binding of a whole span commits nothing: the
+                            // quantifier inside still gives back.
+                            let binding = wraps && taken + 1 == loose_controls;
+                            if let Some(last) = tokens.last_mut().filter(|_| !binding) {
                                 last.ratchet = true;
+                                ratchet_transparent_group(&mut last.atom, ignore_case, ignore_mark);
                             }
                             continue 'atoms;
                         }
@@ -3240,6 +3290,7 @@ impl RegexParser<'_> {
                                                 from_runtime_interpolation: false,
                                                 subrule_call_capture: false,
                                                 sym_literal_capture: false,
+                                                keeps_backtracking: false,
                                             }],
                                             anchor_start: false,
                                             anchor_end: false,
@@ -3570,6 +3621,7 @@ impl RegexParser<'_> {
                                                         from_runtime_interpolation: false,
                                                         subrule_call_capture: false,
                                                         sym_literal_capture: false,
+                                                        keeps_backtracking: false,
                                                     })
                                                     .collect();
                                                 RegexPattern::from_syntax(RegexPatternSyntax {
@@ -3795,6 +3847,7 @@ impl RegexParser<'_> {
                                                     from_runtime_interpolation: true,
                                                     subrule_call_capture: false,
                                                     sym_literal_capture: false,
+                                                    keeps_backtracking: false,
                                                 }],
                                                 anchor_start: false,
                                                 anchor_end: false,
@@ -3865,6 +3918,7 @@ impl RegexParser<'_> {
                                                             from_runtime_interpolation: false,
                                                             subrule_call_capture: false,
                                                             sym_literal_capture: false,
+                                                            keeps_backtracking: false,
                                                         }],
                                                         anchor_start: false,
                                                         anchor_end: false,
@@ -3938,6 +3992,7 @@ impl RegexParser<'_> {
                                                                 from_runtime_interpolation: false,
                                                                 subrule_call_capture: false,
                                                                 sym_literal_capture: false,
+                                                                keeps_backtracking: false,
                                                             },
                                                             RegexToken {
                                                                 atom: RegexAtom::CharClass(
@@ -3961,6 +4016,7 @@ impl RegexParser<'_> {
                                                                 from_runtime_interpolation: false,
                                                                 subrule_call_capture: false,
                                                                 sym_literal_capture: false,
+                                                                keeps_backtracking: false,
                                                             },
                                                         ],
                                                                 anchor_start: false,
@@ -3993,6 +4049,7 @@ impl RegexParser<'_> {
                                                             from_runtime_interpolation: false,
                                                             subrule_call_capture: false,
                                                             sym_literal_capture: false,
+                                                            keeps_backtracking: false,
                                                         }],
                                                         anchor_start: false,
                                                         anchor_end: false,
@@ -4450,6 +4507,7 @@ impl RegexParser<'_> {
                                                             from_runtime_interpolation: false,
                                                             subrule_call_capture: false,
                                                             sym_literal_capture: false,
+                                                            keeps_backtracking: false,
                                                         },
                                                         RegexToken {
                                                             atom: RegexAtom::CharClass(CharClass {
@@ -4471,6 +4529,7 @@ impl RegexParser<'_> {
                                                             from_runtime_interpolation: false,
                                                             subrule_call_capture: false,
                                                             sym_literal_capture: false,
+                                                            keeps_backtracking: false,
                                                         },
                                                     ],
                                                     anchor_start: false,
@@ -4504,6 +4563,7 @@ impl RegexParser<'_> {
                                                         from_runtime_interpolation: false,
                                                         subrule_call_capture: false,
                                                         sym_literal_capture: false,
+                                                        keeps_backtracking: false,
                                                     }],
                                                     anchor_start: false,
                                                     anchor_end: false,
@@ -4682,6 +4742,7 @@ impl RegexParser<'_> {
                                                                         false,
                                                                     subrule_call_capture: false,
                                                                     sym_literal_capture: false,
+                                                                    keeps_backtracking: false,
                                                                 },
                                                                 RegexToken {
                                                                     atom: RegexAtom::CharClass(
@@ -4706,6 +4767,7 @@ impl RegexParser<'_> {
                                                                         false,
                                                                     subrule_call_capture: false,
                                                                     sym_literal_capture: false,
+                                                                    keeps_backtracking: false,
                                                                 },
                                                             ],
                                                             anchor_start: false,
@@ -4865,6 +4927,7 @@ impl RegexParser<'_> {
                                         from_runtime_interpolation: false,
                                         subrule_call_capture: false,
                                         sym_literal_capture: false,
+                                        keeps_backtracking: false,
                                     }],
                                     anchor_start: false,
                                     anchor_end: false,
@@ -5313,9 +5376,7 @@ impl RegexParser<'_> {
                 && !matches!(quant, RegexQuant::One)
                 && matches!(
                     atom,
-                    RegexAtom::CodeAssertion { .. }
-                        | RegexAtom::VarDecl { .. }
-                        | RegexAtom::ClosureInterpolation { .. }
+                    RegexAtom::CodeAssertion { .. } | RegexAtom::VarDecl { .. }
                 )
             {
                 PENDING_REGEX_ERROR.with(|e| *e.borrow_mut() = Some(make_non_quantifiable_error()));
@@ -5375,11 +5436,17 @@ impl RegexParser<'_> {
                         quant,
                         RegexQuant::ZeroOrMore | RegexQuant::OneOrMore | RegexQuant::ZeroOrOne
                     ));
+            let has_sigil_alias =
+                pending_named_capture.is_some() && !pending_named_capture_is_angle_alias;
+            let mut colon_mark = None;
             let token_ratchet =
                 if !colon_is_modifier && quant_takes_colon && chars.peek() == Some(&':') {
-                    backtrack_controlled = Some(tokens.len() + 1);
+                    controls_taken = (
+                        tokens.len() + 1,
+                        usize::from(matches!(quant, RegexQuant::One)),
+                    );
                     chars.next();
-                    match chars.peek() {
+                    let commits = match chars.peek() {
                         Some('!') => {
                             chars.next();
                             false
@@ -5390,7 +5457,9 @@ impl RegexParser<'_> {
                             false
                         }
                         _ => true,
-                    }
+                    };
+                    colon_mark = Some(commits);
+                    commits
                 } else if explicit_greedy {
                     false
                 } else if starstar_ratchet {
@@ -5405,10 +5474,8 @@ impl RegexParser<'_> {
                     // <y> ] ')'` reaches `<y>` (#11162). An explicit `:` still
                     // commits (`<id>?: <v>` fails), and a sigil alias
                     // (`$<x>=<id>?`) ratchets the atom it binds itself.
-                    let sigil_aliased =
-                        pending_named_capture.is_some() && !pending_named_capture_is_angle_alias;
                     ratchet
-                        && (sigil_aliased
+                        && (has_sigil_alias
                             || !Self::sigspace_term_backtracks(&atom, &quant, sigspace, &chars))
                 };
             // `a? % ','` is `a ** 0..1 % ','`.
@@ -5441,9 +5508,12 @@ impl RegexParser<'_> {
             } else {
                 atom
             };
-            if !token_ratchet && ratchet {
+            if colon_mark == Some(true) {
+                ratchet_transparent_group(&mut atom, ignore_case, ignore_mark);
+            } else if !token_ratchet && ratchet {
                 unratchet_transparent_group(&mut atom);
             }
+            let keeps_backtracking = explicit_greedy || token_frugal || colon_mark == Some(false);
             // An alias spelled like the rule it names (`$<b>=<b>`) is that
             // rule's own capture, not a second one beside it.
             let user_alias = pending_named_capture.take().filter(|alias| {
@@ -5534,6 +5604,9 @@ impl RegexParser<'_> {
                 && (matches!(atom, RegexAtom::CaptureGroup(_) | RegexAtom::Named(_))
                     || secondary_named.is_some()
                     || aliased_subrule_call);
+            if has_sigil_alias {
+                sigil_aliased = Some((tokens.len() + 1, wrap_named_quant));
+            }
             if wrap_named_quant {
                 let inner = RegexToken {
                     atom,
@@ -5556,6 +5629,7 @@ impl RegexParser<'_> {
                     from_runtime_interpolation: in_non_declarative_interp || runtime_value_atom,
                     subrule_call_capture: false,
                     sym_literal_capture: false,
+                    keeps_backtracking,
                 };
                 tokens.push(RegexToken {
                     atom: RegexAtom::Group(RegexPattern::from_syntax(RegexPatternSyntax {
@@ -5588,6 +5662,7 @@ impl RegexParser<'_> {
                     from_runtime_interpolation: false,
                     subrule_call_capture: false,
                     sym_literal_capture: false,
+                    keeps_backtracking,
                 });
             } else {
                 tokens.push(RegexToken {
@@ -5609,6 +5684,7 @@ impl RegexParser<'_> {
                     from_runtime_interpolation: in_non_declarative_interp || runtime_value_atom,
                     subrule_call_capture,
                     sym_literal_capture,
+                    keeps_backtracking,
                 });
             }
             if ws_before_quant && let Some(last) = tokens.last_mut() {
@@ -5669,6 +5745,7 @@ impl RegexParser<'_> {
                     from_runtime_interpolation: false,
                     subrule_call_capture: false,
                     sym_literal_capture: false,
+                    keeps_backtracking: false,
                 });
                 if ws_after_quant {
                     tokens.push(sigspace_ws_token(ratchet));

@@ -736,9 +736,9 @@ pub fn quantifier_context_error(tokens: &[RegexToken], anchor_start: bool) -> Ru
             | RegexAtom::EndOfString
             | RegexAtom::StartOfString => make_non_quantifiable_error(),
             RegexAtom::TildeMarker => make_solitary_quantifier_error(),
-            RegexAtom::CodeAssertion { .. }
-            | RegexAtom::VarDecl { .. }
-            | RegexAtom::ClosureInterpolation { .. } => make_non_quantifiable_error(),
+            RegexAtom::CodeAssertion { .. } | RegexAtom::VarDecl { .. } => {
+                make_non_quantifiable_error()
+            }
             // A real atom whose own quantifier was already consumed: a second
             // bare quantifier (e.g. `a+ +`) quantifies nothing.
             _ => make_solitary_quantifier_error(),
@@ -832,6 +832,7 @@ pub fn rewrite_tilde_tokens(
                 from_runtime_interpolation: false,
                 subrule_call_capture: false,
                 sym_literal_capture: false,
+                keeps_backtracking: false,
             });
             if let Some(ws_tok) = post_goal_ws {
                 out.push(ws_tok);
@@ -935,6 +936,7 @@ pub fn regex_single_quote_atom(literal: String, ignore_case: bool) -> RegexAtom 
                 from_runtime_interpolation: false,
                 subrule_call_capture: false,
                 sym_literal_capture: false,
+                keeps_backtracking: false,
             })
             .collect();
         // `'क्ष'` inside a regex is one grapheme, not three codepoint atoms:

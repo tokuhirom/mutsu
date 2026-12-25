@@ -74,7 +74,13 @@ impl Interpreter {
             // three-argument candidate, and `postcircumfix:<[ ]>(@a, 1, 99)`
             // written out by hand does the same store.
             3 => {
-                let index = positional[1].clone();
+                // A counting subscript (`*-1`) is computed, and any other
+                // `[ ]` index names the element its `Int` does.
+                let mut index = positional[1].clone();
+                if is_positional {
+                    index = self.computed_store_index(index, &target, true)?;
+                    index = crate::vm::vm_positional_index_key::positional_indices_as_int(index);
+                }
                 let value = positional[2].clone();
                 let method = if is_positional {
                     "ASSIGN-POS"

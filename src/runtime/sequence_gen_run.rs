@@ -220,7 +220,6 @@ impl Interpreter {
                             if matches!(last.view(), ValueView::Instance { .. }) {
                                 let method = if *step >= 0.0 { "succ" } else { "pred" };
                                 let saved = self.env.clone();
-                                let saved_vb = self.lexicals.var_bindings.clone();
                                 let v = match self.call_method_with_values(
                                     last.clone(),
                                     method,
@@ -230,7 +229,6 @@ impl Interpreter {
                                     Err(_) => Self::seq_add(last, *step),
                                 };
                                 self.env = saved;
-                                self.lexicals.var_bindings = saved_vb;
                                 v
                             } else if let Some((sn, sd)) = g.rat_step {
                                 Self::seq_add_rat(last, sn, sd)
@@ -239,6 +237,15 @@ impl Interpreter {
                             }
                         }
                     }
+                }
+                SeqMode::ExactStep(_) | SeqMode::ExactRatio(_) => {
+                    let Some(next) = result
+                        .last()
+                        .and_then(|last| super::sequence_exact::exact_next(&g.mode, last))
+                    else {
+                        break;
+                    };
+                    next
                 }
                 SeqMode::Undeducible(seeds) => {
                     return Err(super::sequence::sequence_deduction_error(seeds));
@@ -320,6 +327,14 @@ impl Interpreter {
                                     result.push(item);
                                 }
                                 outcome.endpoint_reached = true;
+                                should_break = true;
+                                continue;
+                            }
+                            if let Some(last) = result.last()
+                                && super::sequence_exact::exact_term_is_past(
+                                    &g.mode, last, &item, ep,
+                                )
+                            {
                                 should_break = true;
                                 continue;
                             }
@@ -438,7 +453,10 @@ impl Interpreter {
                                             }
                                         }
                                     }
-                                    SeqMode::Closure | SeqMode::Undeducible(_) => {}
+                                    SeqMode::Closure
+                                    | SeqMode::ExactStep(_)
+                                    | SeqMode::ExactRatio(_)
+                                    | SeqMode::Undeducible(_) => {}
                                 }
                             }
                         }
