@@ -2252,6 +2252,9 @@ pub struct ParamNameSyms {
     /// The signature the light closure call serves once it has filled the
     /// optional and named parameters ([`crate::param_fill_shape`]).
     pub light_fill_params: Option<crate::param_fill_shape::LightFillParams>,
+    /// The signature as the light closure call binds it after taking one
+    /// argument apart (`-> ($a, $b)`).
+    pub light_parts_params: Option<crate::param_parts_shape::LightPartsParams>,
     /// The signature as the full closure entry's bind sees it
     /// ([`crate::closure_entry_params::entry_params`]), or `None` when that bind may not serve
     /// it; tried when the light binds decline.
@@ -2431,6 +2434,7 @@ impl SubData {
             let light_call_params =
                 crate::param_bind_shape::light_call_params(&self.params, &self.param_defs);
             let light_fill_params = crate::param_fill_shape::light_fill_params(&self.param_defs);
+            let light_parts_params = crate::param_parts_shape::light_parts_params(&self.param_defs);
             let entry_params = crate::closure_entry_params::entry_params(&self.param_defs);
             let light_call_legacy = if light_bindable {
                 None
@@ -2458,6 +2462,7 @@ impl SubData {
                 light_def_params,
                 light_call_params,
                 light_fill_params,
+                light_parts_params,
                 entry_params,
                 light_call_legacy,
             })

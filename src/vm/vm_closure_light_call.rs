@@ -296,14 +296,29 @@ impl Interpreter {
         } else {
             None
         };
-        let filled = fill.filter(|_| !kinds.slip);
+        // A call that takes an argument apart gets one per part as well.
+        let spread = match &param_syms.light_parts_params {
+            Some(parts) => Some(SpreadArgs::parts(
+                parts,
+                spread.as_deref().unwrap_or(&self.stack[start..end]),
+            )?),
+            None => spread,
+        };
+        let laid_out = match (fill, &param_syms.light_parts_params) {
+            (Some(fill), _) if !kinds.slip => Some(&*fill.params),
+            (None, Some(parts)) => Some(&*parts.params),
+            _ => None,
+        };
         let sources_any = crate::vm::vm_call_helpers::arg_sources_name_any(code, arg_sources_idx);
         let admitted = self.closure_light_admits(
             &data,
             &cc,
             shape,
             param_syms,
-            (spread.as_deref().unwrap_or(&self.stack[start..end]), filled),
+            (
+                spread.as_deref().unwrap_or(&self.stack[start..end]),
+                laid_out,
+            ),
             sources_any,
         )?;
         if spread.is_some()
@@ -383,10 +398,7 @@ impl Interpreter {
         cc: &CompiledCode,
         shape: &LightClosureShape,
         param_syms: &'p crate::value::ParamNameSyms,
-        (args, filled): (
-            &[Value],
-            Option<&'p crate::param_fill_shape::LightFillParams>,
-        ),
+        (args, filled): (&[Value], Option<&'p [crate::vm::LightDefParam]>),
         sources_any: bool,
     ) -> Option<LightAdmission<'p>> {
         // A light frame can't join a `start` task's chain of parkable frames
@@ -532,7 +544,7 @@ impl Interpreter {
                 Some(LightCallLegacy::Topic) if cc.is_whatever_code => LightBind::Topic,
                 Some(LightCallLegacy::Topic) => return None,
                 None => LightBind::Def(match filled {
-                    Some(fill) => &fill.params,
+                    Some(params) => params,
                     None => param_syms
                         .light_def_params
                         .as_deref()
@@ -908,7 +920,7 @@ impl Interpreter {
             Err(payload) => {
                 self.unwind_call_frames_to(entry_call_depth);
                 if let Some(caller) = making_frame {
-                    self.leave_closure_making_frame(caller);
+                    self.leave_closure_making_frame(*caller);
                 }
                 self.finish_closure_light_env(cc, caller_env);
                 self.pop_light_call_caller_frame(pushed_caller_frame);
@@ -924,7 +936,7 @@ impl Interpreter {
             }
         };
         if let Some(caller) = making_frame {
-            self.leave_closure_making_frame(caller);
+            self.leave_closure_making_frame(*caller);
         }
         self.finish_closure_light_env(cc, caller_env);
         self.pop_light_call_caller_frame(pushed_caller_frame);

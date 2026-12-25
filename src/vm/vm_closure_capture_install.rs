@@ -45,8 +45,7 @@ impl Interpreter {
 
     /// Give the caller back what [`Self::enter_closure_making_frame`] put aside.
     // Cost: O(1) plus the scopes an abandoned body left open.
-    pub(super) fn leave_closure_making_frame(&mut self, caller: Box<ClosureMakingFrame>) {
-        let caller = *caller;
+    pub(super) fn leave_closure_making_frame(&mut self, caller: ClosureMakingFrame) {
         self.topic_state
             .loop_local_vars
             .pop_frame(caller.loop_local_vars);

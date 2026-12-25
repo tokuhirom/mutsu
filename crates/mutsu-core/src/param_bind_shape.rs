@@ -207,6 +207,18 @@ pub struct LightDefParam {
 /// here before this compiles.
 // Cost: O(p + t), p = parameter count, t = the parameters' total trait count.
 impl LightDefParam {
+    /// The nameless parameter `name` stands for, which nothing reads: its
+    /// parts are what the body names
+    /// ([`crate::param_parts_shape::light_parts_params`]).
+    // Cost: O(n), n = the name's length.
+    pub(crate) fn nameless(name: &str) -> Self {
+        LightDefParam {
+            bind: ScalarParamBind::Itemize,
+            aggregate: None,
+            ..aggregate_param(name, '@')
+        }
+    }
+
     pub fn sym(&self) -> Symbol {
         self.sym
     }

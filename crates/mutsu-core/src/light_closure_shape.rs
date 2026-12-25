@@ -201,7 +201,7 @@ impl LightClosureShape {
             || cc.eval_mainline_closure
             || cc.reads_args_array
             || cc.reads_args_hash
-            || (cc.reads_topic && !topic_is_param)
+            || (cc.reads_topic && !topic_is_param && names_own_topic(cc))
             || cc.locals.len() > 64
         {
             return None;
@@ -744,6 +744,11 @@ impl LightClosureShape {
         if makes_closures && (routine || written_params != 0) || named_decls && !makes_closures {
             return None;
         }
+        // A block the body makes may read this frame's `$_`, which is there by
+        // name once the closure's capture is.
+        if cc.reads_topic && !topic_is_param && !makes_closures {
+            return None;
+        }
         upvalues.sort_unstable();
         upvalues.dedup();
         Some(LightClosureShape {
@@ -907,4 +912,13 @@ fn plain_bare_word(name: &str) -> bool {
         && !name
             .split("::")
             .any(|part| part.is_empty() || part.contains(':'))
+}
+
+/// Whether `cc`'s own ops name `$_`, rather than those of a block nested in it
+/// ([`CompiledCode::reads_topic`] is set by either).
+// Cost: O(c), c = constants.
+fn names_own_topic(cc: &CompiledCode) -> bool {
+    cc.constants
+        .iter()
+        .any(|c| c.as_str().is_some_and(|s| s == "_"))
 }
