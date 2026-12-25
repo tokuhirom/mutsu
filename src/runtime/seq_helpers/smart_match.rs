@@ -4,6 +4,7 @@ use crate::symbol::Symbol;
 use crate::builtins::method_table::native_array_result::is_native_array;
 use crate::value::ValueMap;
 use crate::value::ValueView;
+use super::match_aside::regex_is_part_of_match;
 use crate::value::signature::{extract_sig_info, signature_smartmatch_with};
 
 /// One lexical a regex closure installed for the duration of a match: the
@@ -324,6 +325,21 @@ impl Interpreter {
     /// [`Interpreter::smart_match`], leaving the first exception raised while
     /// matching in `err`.
     pub(crate) fn smart_match_into(
+        &mut self,
+        left: &Value,
+        right: &Value,
+        err: &mut Option<RuntimeError>,
+    ) -> bool {
+        if regex_is_part_of_match(left, right) {
+            return self.match_aside(|interp| interp.smart_match_as_part(left, right, err));
+        }
+        self.smart_match_as_part(left, right, err)
+    }
+
+    /// [`Interpreter::smart_match_into`] whose regexes set the running scope's
+    /// `$/`.
+    // Cost: as `smart_match`.
+    fn smart_match_as_part(
         &mut self,
         left: &Value,
         right: &Value,

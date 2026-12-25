@@ -156,7 +156,9 @@ fn gist_route(v: &Value) -> GistRoute {
                 // A list renders only its first `GIST_ELEM_CAP` elements, so
                 // nothing past them can need dispatch or loop back.
                 ValueView::Array(items, _) => items.iter().take(GIST_ELEM_CAP).for_each(&mut visit),
-                ValueView::Seq(items) => items.iter().take(GIST_ELEM_CAP).for_each(&mut visit),
+                ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
+                    items.iter().take(GIST_ELEM_CAP).for_each(&mut visit)
+                }
                 ValueView::Slip(items) => items.iter().take(GIST_ELEM_CAP).for_each(&mut visit),
                 ValueView::Hash(map) => map.values().for_each(&mut visit),
                 ValueView::Pair(_, val) => visit(val),
@@ -241,7 +243,9 @@ fn gist_item_into(v: &Value, out: &mut String) {
         ValueView::Seq(body) if body.gists_as_lazy_placeholder() => {
             out.push_str(&crate::value::lazy_list_placeholder("gist", false))
         }
-        ValueView::Seq(inner) => gist_items_into(inner.iter(), "(", ")", gist_item_into, out),
+        ValueView::Seq(inner) | ValueView::HyperSeq(inner) | ValueView::RaceSeq(inner) => {
+            gist_items_into(inner.iter(), "(", ")", gist_item_into, out)
+        }
         ValueView::Slip(inner) => gist_items_into(inner.iter(), "(", ")", gist_item_into, out),
         _ => out.push_str(&gist_item_node(v)),
     }
@@ -286,6 +290,8 @@ fn gist_item_node(v: &Value) -> String {
         // Lists, containers and itemized values render in `gist_item_into`.
         ValueView::Array(..)
         | ValueView::Seq(_)
+        | ValueView::HyperSeq(_)
+        | ValueView::RaceSeq(_)
         | ValueView::Slip(_)
         | ValueView::ContainerRef(_)
         | ValueView::Scalar(_) => gist_item(v),
@@ -393,6 +399,8 @@ pub(crate) fn collection_gist(target: &Value) -> Option<Option<Result<Value, Run
         target.view(),
         ValueView::Array(..)
             | ValueView::Seq(..)
+            | ValueView::HyperSeq(..)
+            | ValueView::RaceSeq(..)
             | ValueView::Slip(..)
             | ValueView::Hash(..)
             | ValueView::Pair(..)
@@ -446,7 +454,9 @@ pub(crate) fn collection_gist(target: &Value) -> Option<Option<Result<Value, Run
         ValueView::Seq(body) if body.gists_as_lazy_placeholder() => {
             Value::str(crate::value::lazy_list_placeholder("gist", false))
         }
-        ValueView::Seq(items) => Value::str(format!("({})", capped_join(&items, gist_item))),
+        ValueView::Seq(items) | ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => {
+            Value::str(format!("({})", capped_join(&items, gist_item)))
+        }
         // A lazy-tail Slip (`(1..*).Slip`, #13117) is a lazy list: `(...)`.
         ValueView::Slip(_) if crate::builtins::lazy_slip::has_lazy_tail(target) => {
             Value::str(crate::value::lazy_list_placeholder("gist", false))

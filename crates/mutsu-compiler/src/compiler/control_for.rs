@@ -260,6 +260,17 @@ impl Compiler {
             collect,
         } = parts;
 
+        // `for ($a) { $_++ }` writes `$a` as `for $a { $_++ }` does.
+        let topic_loop = param.is_none() && params.is_empty() && !explicit_zero_params;
+        let iterable = match (iterable, iterable.peel_parens()) {
+            (Expr::Grouped(_), inner @ Expr::Var(name))
+                if topic_loop && self.scalar_var_is_item_container(name) =>
+            {
+                inner
+            }
+            _ => iterable,
+        };
+
         // A loop parameter spelled `$self` is the user lexical (ADR-0061).
         let self_lexical = |p: &String| {
             if p == "self" {
@@ -979,7 +990,15 @@ impl Compiler {
         };
         // An `is copy` parameter owns its container: nothing is written back
         // (`rw_param_names` leaves out such a one of several parameters).
-        let source_var_names = if has_copy && params.is_empty() {
+        // Nor by a loop that only reads its items. They come as values then,
+        // and storing them back by index would hit the wrong variable when an
+        // item before it was a Slip (`for $slip, $a { @r.push($_) }`).
+        let may_write_items = has_raw
+            || has_rw
+            || param.is_none()
+                && params.is_empty()
+                && !super::for_topic_alias::topic_alias_unobservable(body);
+        let source_var_names = if has_copy && params.is_empty() || !may_write_items {
             Vec::new()
         } else {
             Self::for_iterable_var_names(iterable)

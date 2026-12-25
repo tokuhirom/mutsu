@@ -346,6 +346,7 @@ impl crate::runtime::io_state::IoState {
             ))
         })?;
         let state = IoHandleState {
+            given_nl_in: None,
             target: IoHandleTarget::Socket,
             mode: IoHandleMode::ReadWrite,
             path: None,

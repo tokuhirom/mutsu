@@ -197,6 +197,11 @@ impl Interpreter {
         Ok(std::borrow::Cow::Owned(if iterates_hyper_seq(name) {
             for arg in args.iter().filter(|arg| is_hyper_seq(arg)) {
                 self.reify_hyper_stage(arg)?;
+                // `sum($s)` is `$s.sum`; a list routine takes the sequence in a
+                // `$` variable as one item, which reads nothing.
+                if matches!(name, "sum" | "elems") {
+                    crate::runtime::methods_hyper_seq_rows::note_hyper_read(arg, name)?;
+                }
             }
             args.iter().map(hyper_seq_elements).collect()
         } else {

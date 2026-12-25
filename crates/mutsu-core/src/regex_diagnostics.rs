@@ -107,6 +107,13 @@ pub fn regex_unparseable_panic_value() -> Value {
     Value::make_instance(crate::sym!("X::AdHoc"), attrs)
 }
 
+/// The error of [`regex_unparseable_panic_value`].
+pub fn regex_unparseable_error() -> RuntimeError {
+    let mut error = RuntimeError::new("Unable to parse regex; couldn't find final '/'");
+    error.exception = Some(Box::new(regex_unparseable_panic_value()));
+    error
+}
+
 /// The `::` and `:::` backtrack controls, which rakudo reserves.
 // Cost: O(1).
 pub fn make_backtrack_control_nyi_error(control: &str) -> RuntimeError {

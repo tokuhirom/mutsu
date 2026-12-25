@@ -647,7 +647,7 @@ fn fold(
         && items.as_slice().is_empty()
         && let Some(token) = crate::op_names::op_name_to_token_kind(&op)
     {
-        return Ok(Expr::Unary {
+        let mut link = Expr::Unary {
             op: crate::token_kind::TokenKind::Bang,
             expr: Box::new(Expr::Binary {
                 left: Box::new(first),
@@ -656,7 +656,9 @@ fn fold(
                 form: Default::default(),
             }),
             word: false,
-        });
+        };
+        crate::chain_compare::set_relations::mark_negated_link(&mut link);
+        return Ok(link);
     }
     let mut acc = Expr::MetaOp {
         meta: meta.to_string(),

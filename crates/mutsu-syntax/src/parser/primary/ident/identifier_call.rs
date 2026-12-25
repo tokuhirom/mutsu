@@ -1056,7 +1056,7 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
                     }
                 };
                 if starts_with_control_statement(r)
-                    && let Ok((r_after, stmt)) = control(r)
+                    && let Some((r_after, stmt)) = control_statement_term(control(r))?
                 {
                     let r_after = restore_statement_terminator(r, r_after);
                     return Ok((
@@ -1117,14 +1117,16 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         // callable as `with()`.
         "with" | "without" => {
             if ws1(rest).is_ok()
-                && let Ok((r, stmt)) = crate::parser::stmt::with_stmt_pub(input)
+                && let Some((r, stmt)) =
+                    control_statement_term(crate::parser::stmt::with_stmt_pub(input))?
             {
                 return Ok((r, Expr::DoStmt(Box::new(stmt))));
             }
         }
         "given" => {
             if ws1(rest).is_ok()
-                && let Ok((r, stmt)) = crate::parser::stmt::given_stmt_pub(input)
+                && let Some((r, stmt)) =
+                    control_statement_term(crate::parser::stmt::given_stmt_pub(input))?
             {
                 return Ok((r, Expr::DoStmt(Box::new(stmt))));
             }
@@ -1138,7 +1140,8 @@ pub fn identifier_or_call(input: &str) -> PResult<'_, Expr> {
         // block, since a bare `default` is a common routine/named-argument name.
         "when" => {
             if ws1(rest).is_ok()
-                && let Ok((r, stmt)) = crate::parser::stmt::when_stmt_pub(input)
+                && let Some((r, stmt)) =
+                    control_statement_term(crate::parser::stmt::when_stmt_pub(input))?
             {
                 return Ok((r, Expr::DoStmt(Box::new(stmt))));
             }
@@ -3479,6 +3482,18 @@ fn is_unshadowed_keyword(name: &str) -> bool {
     is_keyword(name)
         && !(matches!(name, "next" | "last" | "redo")
             && crate::parser::stmt::simple::is_user_declared_sub(name))
+}
+
+/// A control statement read as a term: its own fatal error is the diagnosis
+/// (`do given 5 { when 3 { } when 4 { } }`: "Strange text after block"), any
+/// other failure lets the word be read as something else.
+// Cost: O(1).
+fn control_statement_term(read: PResult<'_, Stmt>) -> Result<Option<(&str, Stmt)>, PError> {
+    match read {
+        Ok(found) => Ok(Some(found)),
+        Err(error) if error.is_fatal() => Err(error),
+        Err(_) => Ok(None),
+    }
 }
 
 /// Whether `s` opens a control statement (`if`, `for`, ...) that a statement
