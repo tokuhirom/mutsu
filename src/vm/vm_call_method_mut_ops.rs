@@ -1365,8 +1365,10 @@ impl Interpreter {
         }
         // Convert HyperSeq/RaceSeq to List for remaining method dispatch
         self.run_hyper_stage_for(&target, method)?;
-        let target =
-            crate::builtins::method_table::hyper_seq_invocant(target, name.hyper_read_name(method))?;
+        let target = crate::builtins::method_table::hyper_seq_invocant(
+            target,
+            name.hyper_read_name(method),
+        )?;
         let args = if skip_native {
             args
         } else {
