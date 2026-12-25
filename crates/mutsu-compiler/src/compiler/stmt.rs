@@ -1127,7 +1127,6 @@ impl Compiler {
                         *constant,
                     )
                     .map(Some);
-                let smiley_from_pragma = pragma_type_constraint.is_some();
                 let type_constraint = pragma_type_constraint.as_ref().unwrap_or(type_constraint);
                 // A lexical class spelled like a core type (`my class Int`)
                 // names the declared class, not the core one (#22286).
@@ -2068,7 +2067,6 @@ impl Compiler {
                             tc_idx,
                             Some(var_name_idx),
                             has_explicit_initializer,
-                            smiley_from_pragma,
                             // `my Int $x is default(3) = f()`: a `Nil` is no
                             // value to check, the trait applied after the
                             // store replaces it with the default (#23282).

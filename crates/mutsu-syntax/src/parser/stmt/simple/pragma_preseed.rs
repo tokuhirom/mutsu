@@ -33,6 +33,48 @@ pub fn current_attributes_pragma() -> String {
     })
 }
 
+/// Note the smiley of `use variables :D/:U/:_` for the rest of the scope.
+// Cost: O(1).
+pub fn set_variables_pragma(smiley: &str) {
+    SCOPES.with(|s| {
+        if let Some(current) = s.borrow_mut().last_mut() {
+            current.variables_pragma = smiley.to_string();
+        }
+    });
+}
+
+/// The smiley `use variables` gives an unsmileyed type here, or "".
+// Cost: O(1).
+pub fn current_variables_pragma() -> String {
+    SCOPES.with(|s| {
+        s.borrow()
+            .last()
+            .map(|scope| scope.variables_pragma.clone())
+            .unwrap_or_default()
+    })
+}
+
+/// Register the type a routine's signature captures (`::T`) in its body.
+// Cost: O(1).
+pub fn register_type_capture(name: &str) {
+    register_user_type_verbatim(name);
+    SCOPES.with(|s| {
+        if let Some(current) = s.borrow_mut().last_mut() {
+            current.type_captures.push(name.to_string());
+        }
+    });
+}
+
+/// Whether `name` is a type capture of a routine around the parse position.
+// Cost: O(d + c), d = nested scopes, c = their captures.
+pub fn is_routine_type_capture(name: &str) -> bool {
+    SCOPES.with(|s| {
+        s.borrow()
+            .iter()
+            .any(|scope| scope.type_captures.iter().any(|n| n == name))
+    })
+}
+
 /// Set operator sub names to pre-register after scope reset (for EVAL).
 pub fn set_eval_operator_preseed(names: Vec<String>) {
     EVAL_OPERATOR_PRESEED.with(|preseed| {
