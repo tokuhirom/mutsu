@@ -170,6 +170,8 @@ impl Interpreter {
         left: Value,
         right: Value,
     ) -> Result<(Value, Value), RuntimeError> {
+        Self::unhandled_failure_error(&left)?;
+        Self::unhandled_failure_error(&right)?;
         Ok((self.walk_set_operand(left)?, self.walk_set_operand(right)?))
     }
 

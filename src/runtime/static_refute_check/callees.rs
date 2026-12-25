@@ -5,6 +5,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::{Expr, Stmt};
+use crate::value::{Value, ValueView};
 
 use super::{Declared, InnerSub, Interpreter, Rules, Site, Survey};
 
@@ -70,10 +71,41 @@ impl Interpreter {
     pub(super) fn core_routine_refused(&mut self, survey: &Survey<'_>, site: &Site<'_>) -> bool {
         crate::builtins::rakudo_protos::proto_arity(site.name)
             .is_some_and(|arity| !arity.takes(site.args.len()))
-            && !survey.imports
+            && self.names_core_routine(survey, site)
+    }
+
+    /// Whether `site` calls `pop`, `shift` or `splice` of the core: their one
+    /// candidate binds its first argument to an `@` parameter.
+    // Cost: O(1) for another name, else the lookups of the name.
+    pub(super) fn core_array_routine(&mut self, survey: &Survey<'_>, site: &Site<'_>) -> bool {
+        crate::runtime::listop_functions::array_parameter_signature(site.name).is_some()
+            && self.names_core_routine(survey, site)
+    }
+
+    /// Whether nothing the unit declares, imports or runs under can be what
+    /// the name of `site` means.
+    // Cost: O(1) lookups of the name.
+    fn names_core_routine(&mut self, survey: &Survey<'_>, site: &Site<'_>) -> bool {
+        !survey.imports
             && !survey.decls.contains_key(site.name)
             && self.fn_keys_for_base(site.name).is_empty()
             && !self.env.contains_key(&format!("&{}", site.name))
+    }
+}
+
+/// Whether a static argument can never bind an `@` parameter: a literal or a
+/// type object of a plain scalar type. rakudo leaves a `Bool` to the run time.
+// Cost: O(1).
+pub(super) fn never_binds_array(arg: &Value) -> bool {
+    match arg.view() {
+        ValueView::Int(_)
+        | ValueView::BigInt(_)
+        | ValueView::Num(_)
+        | ValueView::Rat(..)
+        | ValueView::Str(_)
+        | ValueView::Nil => true,
+        ValueView::Package(name) => matches!(name.as_str(), "Int" | "Num" | "Rat" | "Str"),
+        _ => false,
     }
 }
 
@@ -149,7 +181,7 @@ pub(super) fn callees<'ast>(
                     && !crate::builtins::rakudo_candidates::is_core_sub_name(name)
                     && !Interpreter::is_test_function_name(name)
             }
-            Rules::Core => false,
+            Rules::Core | Rules::CoreArray => false,
         };
         // The unit's own declarations: every declaration of the name, less
         // the `sub`s in nested scopes (judged per call, `Survey::inner_callee`)

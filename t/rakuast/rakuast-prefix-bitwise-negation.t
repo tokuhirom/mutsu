@@ -22,10 +22,5 @@ is RakuAST::ApplyPrefix.new(
     operand => RakuAST::IntLiteral.new(1),
 ).EVAL, False, 'a constructed ?^ prefix evaluates';
 
-# Rakudo parses ~^ but currently reports "prefix:<~^> not yet implemented".
-if $*VM.name eq 'mutsu' {
-    is Q|~^ "a"|.AST.EVAL.ords.join(','), (~^ "a").ords.join(','),
-        '~^ uses the existing compiled prefix operation after lowering';
-} else {
-    skip 'Rakudo does not implement prefix ~^ yet';
-}
+# Rakudo has `~^` for a Blob only.
+isa-ok Q|~^ "a"|.AST.EVAL, Failure, '~^ of a string is a Failure after lowering too';

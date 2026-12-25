@@ -116,6 +116,10 @@ pub(crate) struct SpecBody {
     pub(super) givens: Box<[super::vm_spec_body_given::SpecGiven]>,
     /// The body's `try` and `do` regions (`vm_spec_try`, `vm_spec_do`).
     pub(super) tries: Box<[super::vm_spec_try::SpecTry]>,
+    /// The variables of the declaring routine the body reads (`SOp::Free`).
+    pub(super) frees: Box<[super::vm_spec_free::SpecFree]>,
+    /// The body's `with`/`without` regions (`vm_spec_body_nested`).
+    pub(super) topics: Box<[super::vm_spec_body_nested::SpecTopic]>,
 }
 
 /// The specialization slot of one method-call plan: compiled at most once,
@@ -250,6 +254,9 @@ pub(super) enum SOp {
     /// Captured variable `i` of the closure being run (`SpecRun::upvalues`),
     /// of whatever kind it holds.
     Upvalue(u16),
+    /// Variable `i` of `SpecBody::frees`: one of the routine that declares
+    /// this nested sub (`vm_spec_free`).
+    Free(u16),
     /// Push the receiver's scalar attribute behind local slot `idx`: the
     /// buffered store when the body stored it, else the attribute cell's
     /// value through the body's attribute-site cache.
@@ -297,8 +304,26 @@ pub(super) enum SOp {
     JumpIfFalse(u16),
     /// Continue at op `t` when the top value is true, keeping it.
     JumpIfTrue(u16),
+    /// Continue at op `t` when the top value is defined, keeping it (`//`).
+    JumpIfDefined(u16),
     /// Continue at op `t`.
     Jump(u16),
+    /// `$x++` (`true`) or `$x--` as a statement on the body's `my` `k`.
+    LocalStep(u8, bool),
+    /// `[$a, $b]`: an Array of the top `n` values.
+    RealArray(u8),
+    /// `($a, $b)`: a List of the top `n` values.
+    CommaList(u8),
+    /// The top value, read from the body's `my` `k` of type constant `tc`
+    /// (`u32::MAX`: untyped), in a container of its own
+    /// (`vm_spec_body_nested::lone_list_element`).
+    VarCell { k: u8, tc: u32 },
+    /// `@out.push(v)` on the declaring routine's array, which is below the
+    /// value and stays: body op `at` is the call.
+    FreePush(u16),
+    /// `%memo{$k} = v` (key, value on the stack) on variable `i` of
+    /// `SpecBody::frees`, leaving the value.
+    FreeHashStore(u16),
     /// Return the top value.
     Ret,
     /// The method call of body op `at` (a `CallMethod`/`CallMethodMut`
@@ -325,7 +350,8 @@ pub(super) enum SOp {
     /// `MarkAccessorRefContext` with the generated accessor call after it
     /// (`$o.children.push: ...`): the accessor's value, which must be the
     /// attribute's Hash or Array itself (no container promotion applies).
-    AggAccessor(Symbol, u16),
+    /// The call is body op `at` (the third field).
+    AggAccessor(Symbol, u16, u16),
     /// `$h{$k}` passed to a method (`IndexArgRef`): the element's value, as
     /// the frame reads it while no method binds a positional to its
     /// caller's container.
@@ -514,6 +540,12 @@ pub(super) enum SOp {
     /// `@x = |e` (`MakeListSlip`, `CheckReadOnly`, `SetLocal`) on the run's own
     /// `@` `k`: a plain Array's elements, refilled in place.
     SlipRefill(u8),
+    /// `e>>.name` for a pure method of plain scalars, by its name constant
+    /// (`vm_spec_hyper`).
+    HyperScalar(u32),
+    /// `[op] |e` for the built-in `+` or `*` (`vm_spec_reduce`); `import` is the
+    /// body op that asks whether an import binds the operator.
+    ReduceSlip { op: u8, import: Option<u16> },
     /// `@a[$i]` passed to the code value this many arguments below it.
     IndexArgCode(u8),
     /// `%h{key} = v` (key, value) into the body's own `%` `k`.

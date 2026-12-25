@@ -146,6 +146,15 @@ impl<'ast> Visit<'ast> for Handlers {
     }
 }
 
+/// The `is` traits the unit's own handlers take, or `None` when a handler may
+/// come from where the walk cannot see.
+// Cost: O(n), n = size of the unit's AST.
+pub(super) fn unit_is_traits(stmts: &[Stmt]) -> Option<HashSet<String>> {
+    let mut handlers = Handlers::default();
+    walk_stmts(&mut handlers, stmts);
+    (!handlers.open).then_some(handlers.taken)
+}
+
 /// Finds the first declaration with an unknown trait, or with a parent named
 /// twice.
 ///

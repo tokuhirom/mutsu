@@ -78,6 +78,28 @@ pub(crate) fn index(target: &Value, args: &[Value]) -> Result<Value, RuntimeErro
     search_warning(target, "index", result)
 }
 
+/// `index($needle, $from)` for a `Str` invocant and needle and an `Int`
+/// position inside the string; `None` for any other form.
+// Cost: O(d + m) amortized, d = chars from `$from` to the match, m = chars of
+// the needle.
+pub(crate) fn index_from(target: &Value, needle: &Value, from: &Value) -> Option<Value> {
+    let (ValueView::Str(_), ValueView::Str(needle), ValueView::Int(from)) =
+        (target.view(), needle.view(), from.view())
+    else {
+        return None;
+    };
+    let from = usize::try_from(from).ok()?;
+    if needle.is_empty() {
+        return None;
+    }
+    with_str_index(target, |s, idx| {
+        (from <= idx.len()).then(|| {
+            find_graphemes(s, idx, idx.byte_at(s, from), &needle)
+                .map_or(Value::NIL, |pos| Value::int(idx.grapheme_at(s, pos) as i64))
+        })
+    })
+}
+
 /// The one-needle `rindex` candidate: the last grapheme position or `Nil`.
 // Cost: O(n - p + m) amortized, p = match position, m = chars of the needle.
 pub(crate) fn rindex(target: &Value, args: &[Value]) -> Result<Value, RuntimeError> {

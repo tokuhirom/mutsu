@@ -100,7 +100,6 @@ impl Interpreter {
             | OpCode::ConsumeReifiedSeq
             | OpCode::ContainerEq(..)
             | OpCode::ContainerEqDeconted { .. }
-            | OpCode::ContainerEqIndexed { .. }
             | OpCode::ContainerEqNamed { .. }
             | OpCode::EvalSite(..)
             | OpCode::FlattenSlurpy
@@ -351,6 +350,7 @@ impl Interpreter {
             | OpCode::WhileLoop { .. } => self.exec_ops_group_11(code, ip, compiled_fns),
             OpCode::ApplyPackageTrait { .. }
             | OpCode::BlockMagic
+            | OpCode::ClaimTypeTraits { .. }
             | OpCode::ExistsEnvIndex(..)
             | OpCode::ExistsExpr
             | OpCode::ExistsIndexAdv(..)

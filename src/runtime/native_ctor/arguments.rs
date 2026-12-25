@@ -22,6 +22,16 @@ impl Interpreter {
                 .any(|a| matches!(a.view(), ValueView::Pair(k, _) if k == name))
         };
         let got = positional().count();
+        // A type that reads its arguments throws a `Failure` among them; a
+        // container keeps it.
+        if matches!(
+            class,
+            "Num" | "Duration" | "Date" | "DateTime" | "IO::Path" | "Version"
+        ) && let Some(err) =
+            positional().find_map(|a| Self::unhandled_failure_error(&a.deref_container()).err())
+        {
+            return Some(err);
+        }
         match class {
             // `Mu.new`, or one more candidate that takes a single value.
             "Str" | "Capture" | "Channel" | "Supplier" | "Supplier::Preserving"

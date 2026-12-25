@@ -148,6 +148,10 @@ fn directive_tally(fmt: &str) -> (usize, usize, bool) {
         // Conversion specifier
         if pos < len {
             pos += 1;
+            // `%5%` pads a percent sign and reads no argument.
+            if bytes[pos - 1] == b'%' {
+                continue;
+            }
         }
         if let Some(p) = positional_arg {
             if p > max_positional {
@@ -215,6 +219,11 @@ pub(crate) fn validate_sprintf_directives(fmt: &str, arg_count: usize) -> Result
             while pos < len && bytes[pos].is_ascii_digit() {
                 pos += 1;
             }
+        }
+        // `%5%` is a percent sign in a field, which takes no index or precision.
+        if !positional_arg && pos < len && bytes[pos] == b'%' {
+            pos += 1;
+            continue;
         }
         // Skip precision
         if pos < len && bytes[pos] == b'.' {
@@ -390,6 +399,9 @@ pub(crate) fn validate_sprintf_arg_types(fmt: &str, args: &[Value]) -> Result<()
         } else {
             '?'
         };
+        if spec == '%' {
+            continue;
+        }
         // A negative `*` precision has no meaning; rakudo dies on it too.
         if negative_precision {
             let message = format!("Directive %{spec} does not take a negative precision");
@@ -442,7 +454,17 @@ pub(crate) fn validate_sprintf_arg_types(fmt: &str, args: &[Value]) -> Result<()
         {
             // The probe's Failure is consumed here, not left to warn on drop.
             numeric.mark_failure_handled();
-            return Err(directive_bad_type(base, "Str", arg));
+            return Err(directive_bad_type(base, "Str", arg, fmt, args));
+        }
+        // `%u` has no way to write a negative number.
+        if spec == 'u'
+            && let Some(arg) = args.get(effective_index)
+            && matches!(arg.view(), ValueView::Int(_) | ValueView::BigInt(_) | ValueView::Num(_)
+                | ValueView::Rat(..) | ValueView::FatRat(..) | ValueView::BigRat(..) | ValueView::Str(_))
+            && super::sprintf::star_count(Some(arg)) < 0
+        {
+            let type_name = crate::value::what_type_name(arg);
+            return Err(directive_bad_type('u', &type_name, arg, fmt, args));
         }
         if positional_arg.is_none() {
             arg_index += 1;
@@ -452,10 +474,28 @@ pub(crate) fn validate_sprintf_arg_types(fmt: &str, args: &[Value]) -> Result<()
 }
 
 /// The error of a numeric directive (`base`, see [`numeric_directive_base`])
-/// whose argument `value`, of type `type_name`, is no number.
-// Cost: O(l), l = length of the type's name.
-pub(super) fn directive_bad_type(base: char, type_name: &str, value: &Value) -> RuntimeError {
-    let message = format!("Directive %{base} not applicable for value of type {type_name}");
+/// of `fmt` whose argument `value`, of type `type_name`, is no number it can
+/// write. The message shows the beginning of the arguments `args`.
+// Cost: O(f + a), f = length of the format, a = size of the arguments.
+pub(super) fn directive_bad_type(
+    base: char,
+    type_name: &str,
+    value: &Value,
+    fmt: &str,
+    args: &[Value],
+) -> RuntimeError {
+    let mut shown: Vec<String> = args.iter().map(crate::value::raku_repr::raku_value).collect();
+    if shown.len() == 1 {
+        shown.push(String::new());
+    }
+    let mut list = format!("({}).IterationBuffer", shown.join(", ").trim_end());
+    if list.chars().count() > 23 {
+        list = list.chars().take(20).chain("...".chars()).collect();
+    }
+    let text = format!(
+        "Directive %{base} not applicable for value of type {type_name} ({list}) in format '{fmt}'"
+    );
+    let message = wrap_words(&text.replace('\n', " "), 71);
     let mut attrs = std::collections::HashMap::new();
     attrs.insert("type".to_string(), Value::str(type_name.to_string()));
     attrs.insert("directive".to_string(), Value::str(base.to_string()));
@@ -562,6 +602,9 @@ pub(crate) fn sprintf_arg_specs(fmt: &str) -> Vec<(usize, char)> {
         } else {
             '?'
         };
+        if spec == '%' {
+            continue;
+        }
         let effective_index = positional_arg.unwrap_or(arg_index);
         out.push((effective_index, spec));
         if positional_arg.is_none() {

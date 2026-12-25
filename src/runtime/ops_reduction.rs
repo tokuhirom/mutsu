@@ -477,20 +477,8 @@ impl Interpreter {
                             attributes: right_attrs,
                             ..
                         },
-                    ) if left_attrs.contains_key("year")
-                        && left_attrs.contains_key("month")
-                        && left_attrs.contains_key("day")
-                        && left_attrs.contains_key("hour")
-                        && left_attrs.contains_key("minute")
-                        && left_attrs.contains_key("second")
-                        && left_attrs.contains_key("timezone")
-                        && right_attrs.contains_key("year")
-                        && right_attrs.contains_key("month")
-                        && right_attrs.contains_key("day")
-                        && right_attrs.contains_key("hour")
-                        && right_attrs.contains_key("minute")
-                        && right_attrs.contains_key("second")
-                        && right_attrs.contains_key("timezone") =>
+                    ) if crate::value::temporal_core::is_datetime(&left_attrs.as_map())
+                        && crate::value::temporal_core::is_datetime(&right_attrs.as_map()) =>
                     {
                         let nanos = |attributes: &crate::gc::Gc<crate::value::InstanceAttrs>| {
                             crate::builtins::methods_0arg::temporal::datetime_to_tai_nanos(

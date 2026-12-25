@@ -215,6 +215,7 @@ impl Interpreter {
             let mut reduced = true;
             for rhs in &call_args[1..] {
                 let rhs = self.fetch_proxy_for_store(unwrap_operand_value(rhs.clone()))?;
+                Self::refuse_failure_operands(name, &acc, &rhs)?;
                 match crate::runtime::Interpreter::apply_reduction_op(name, &acc, &rhs) {
                     Ok(value) => acc = value,
                     Err(_) => {

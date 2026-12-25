@@ -72,8 +72,13 @@ pub(crate) fn answer(
     match target.view() {
         ValueView::Instance { .. } => {}
         // A parameterized type object (`Array[Int]`) answers from its own
-        // parameter, not a composition.
-        ValueView::Package(name) if !name.as_str().contains('[') => {}
+        // parameter, not a composition; `L[Int]` of a `class L is Array` is a
+        // class that inherits one.
+        ValueView::Package(name)
+            if name
+                .as_str()
+                .split_once('[')
+                .is_none_or(|(head, _)| interp.types.has_class(head)) => {}
         _ => return None,
     }
     let method_sym = Symbol::intern(method);

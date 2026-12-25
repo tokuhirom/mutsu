@@ -323,6 +323,7 @@ impl Interpreter {
         *self.env_mut() = frame.env;
         self.async_state.gather_for_loop_resume = frame.loop_resume;
         self.async_state.suspended_registries = frame.registries;
+        self.async_state.suspended_loop_scopes = frame.loop_scopes;
         self.reinstall_frame_routines(code);
         self.resume_invocation(frame.invocation_id);
         frame.ip

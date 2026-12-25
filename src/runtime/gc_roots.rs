@@ -123,6 +123,11 @@ impl Interpreter {
         for value in self.async_state.gather_resume_kept.values() {
             visitor.visit_value(value);
         }
+        for scope in &self.async_state.suspended_loop_scopes {
+            for hidden in &scope.hidden {
+                visit_opt(visitor, &hidden.value);
+            }
+        }
         if let Some(collected) = &self.async_state.gather_resume_collected {
             visit_slice(visitor, collected);
         }

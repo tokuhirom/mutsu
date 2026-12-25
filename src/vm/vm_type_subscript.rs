@@ -236,6 +236,63 @@ impl Interpreter {
         self.type_object_element(target, index, source)
     }
 
+    /// The type arguments `name[args]` keeps, for a built-in container type or
+    /// a user class that inherits from one: `Array` and the quant hashes take
+    /// one, `Hash` reads two and ignores the rest. A value is no type for an
+    /// `Array` or a `Hash`; a quant hash takes its type. Any other type's
+    /// arguments come back as they are.
+    // Cost: O(m + a), m = classes in the MRO of `name`, a = arguments.
+    pub(super) fn accepted_container_type_args(
+        &self,
+        name: &str,
+        mut args: Vec<Value>,
+    ) -> Result<Vec<Value>, RuntimeError> {
+        const QUANT_HASHES: [&str; 6] = ["Set", "SetHash", "Bag", "BagHash", "Mix", "MixHash"];
+        let base = |name: &str| {
+            ["Array", "Hash"]
+                .into_iter()
+                .chain(QUANT_HASHES)
+                .find(|base| *base == name)
+        };
+        let Some(base) = base(name).or_else(|| {
+            let user = self.types.has_class(name) && !name.contains('[');
+            user.then(|| self.types.class_mro(name))?
+                .iter()
+                .find_map(|class| base(class.as_str()))
+        }) else {
+            return Ok(args);
+        };
+        let is_value = |arg: &Value| {
+            matches!(
+                arg.view(),
+                ValueView::Int(_)
+                    | ValueView::BigInt(_)
+                    | ValueView::Num(_)
+                    | ValueView::Rat(..)
+                    | ValueView::Str(_)
+                    | ValueView::Bool(_)
+            )
+        };
+        if base == "Hash" {
+            args.truncate(2);
+        } else if args.len() > 1 {
+            return Err(RuntimeError::new(format!(
+                "Too many positionals passed; expected 3 arguments but got {}",
+                args.len() + 2
+            )));
+        }
+        for arg in args.iter_mut().filter(|arg| is_value(arg)) {
+            if matches!(base, "Array" | "Hash") {
+                return Err(RuntimeError::new(format!(
+                    "Can not parameterize {name} with {}",
+                    crate::builtins::methods_0arg::raku_repr::raku_value(arg)
+                )));
+            }
+            *arg = Value::package(Symbol::intern(&crate::value::types::what_type_name(arg)));
+        }
+        Ok(args)
+    }
+
     /// The missing element of a container that holds the type object `ty`:
     /// `Any`, or what a typed array starts its elements as.
     // Cost: O(n + c), n = length of the type's name, c = its parent classes.
