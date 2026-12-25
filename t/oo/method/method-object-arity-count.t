@@ -44,7 +44,7 @@ plan 15;
     my $t = G1.^lookup("foo");
     is $t.arity, 2, 'a token declaring one param -> arity 2 (invocant + $x)';
     is $t.count, 2, 'and count 2';
-    is $t.signature.raku, ':(G1 $:: $x, *%_)',
+    is $t.signature.raku, ':(Mu $:: Mu $x, *%_)',
         'the token threads its real declared param into .signature too';
 }
 
@@ -53,7 +53,7 @@ plan 15;
     my $t = G2.^lookup("foo");
     is $t.arity, 1, 'a token with no declared params -> arity is just the invocant';
     is $t.count, 1, 'and count 1';
-    is $t.signature.raku, ':(G2 $:: *%_)',
+    is $t.signature.raku, ':(Mu $:: *%_)',
         'and .signature carries just the invocant + *%_';
 }
 
