@@ -389,6 +389,32 @@ impl Interpreter {
     }
 }
 
+/// Whether `left ~~ RHS` is a junction in a scalar variable against the type
+/// `Mu` under its own name. rakudo's optimizer answers `$x ~~ Mu` with a plain
+/// type check, so the junction is not threaded over: it is `True` for
+/// `none(42)` too. An alias of `Mu` and any other left side thread as usual
+/// (`none(42) ~~ Mu` is `False`). `rhs` is the right side's code.
+// Cost: O(1), plus O(n) for a junction, n = length of the variable's name.
+pub(super) fn is_junction_var_against_mu(
+    code: &CompiledCode,
+    left: &Value,
+    lhs: Option<&crate::opcode::SmartMatchLhs>,
+    rhs: &[OpCode],
+) -> bool {
+    let is_junction = |v: &Value| matches!(v.view(), ValueView::Junction { .. });
+    (is_junction(left) || (left.is_container_ref() && is_junction(&left.deref_container())))
+        && matches!(lhs, Some(crate::opcode::SmartMatchLhs::Var { name, .. })
+            if is_plain_scalar_name(name))
+        && matches!(bare_word_prefix(rhs), Some(((name, _), []))
+            if code.const_sym(name) == crate::sym!("Mu"))
+}
+
+/// Whether the variable `name` (without its `$`) has no twigil and no package.
+// Cost: O(n), n = length of the name.
+fn is_plain_scalar_name(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_alphabetic() || c == '_') && !name.contains("::")
+}
+
 /// A bare word's name constant and the import chain it is probed through.
 type BareWordSite = (u32, Option<u32>);
 
