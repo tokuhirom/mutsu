@@ -29,7 +29,14 @@ impl Interpreter {
             || code
                 .free_var_syms
                 .iter()
-                .any(|sym| sym.with_str(crate::env::is_plain_user_lexical))
+                .any(|sym| {
+                    // The slot of a value computed at compile time is no
+                    // variable of the program.
+                    sym.with_str(|name| {
+                        crate::env::is_plain_user_lexical(name)
+                            && !crate::anon_names::is_begin_value_slot(name)
+                    })
+                })
         {
             return false;
         }
