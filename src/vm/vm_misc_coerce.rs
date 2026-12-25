@@ -649,6 +649,8 @@ impl Interpreter {
         let bound = loan_env!(self, auto_fetch_proxy(&bound))?;
         let bound = self.seq_operand_count(bound)?;
         let bound = self.numify_container_endpoint(bound)?;
+        // `(^<3>).max` is the `IntStr`, as that of `0 ..^ <3>` is.
+        let written = bound.as_allomorph();
         let value = crate::vm::vm_misc_typed_range::scalarize_range_endpoint(bound);
         // An object doing `Real` stays the endpoint (`(^$l).raku` is
         // `0..^EC.new(...)`); iteration reads its `.Bridge` (#20783).
@@ -673,7 +675,14 @@ impl Interpreter {
             return Err(err);
         }
         let result = if let Some(i) = numeric.as_int() {
-            crate::builtins::arith::range::int_range(0, i, false, true)
+            match written {
+                Some(written) => Value::range_with_written_ends(
+                    (Value::int(0), numeric),
+                    (false, true),
+                    (Value::int(0), written),
+                ),
+                None => crate::builtins::arith::range::int_range(0, i, false, true),
+            }
         } else if matches!(
             numeric.view(),
             ValueView::Num(_)

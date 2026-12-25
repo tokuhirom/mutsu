@@ -3,7 +3,7 @@ use Test;
 # A range keeps the allomorphs it was written with as its ends, and counts with
 # their numbers (#23962).
 
-plan 31;
+plan 36;
 
 is (<1> .. <10>).raku, 'IntStr.new(1, "1")..IntStr.new(10, "10")', '.raku of two allomorph ends';
 is (<1> .. 3).raku, 'IntStr.new(1, "1")..3', 'the left end only';
@@ -15,6 +15,16 @@ is ("1" .. <3>).raku, '"1"..IntStr.new(3, "3")', 'a string start stays one';
 is (<1> .. *).raku, 'IntStr.new(1, "1")..Inf', 'an open end';
 is (<1.5> .. <3>).raku, 'RatStr.new(1.5, "1.5")..IntStr.new(3, "3")', 'a RatStr';
 is (<1> .. <10>).gist, (<1> .. <10>).raku, '.gist is .raku';
+is (^<3>).raku, '^3', 'the prefix';
+isa-ok (^<3>).max, IntStr, '.max of the prefix';
+isa-ok (^<3.5>).max, Rat, 'which makes another allomorph a number';
+is-deeply (^<3>).list, (0, 1, 2), 'its elements';
+{
+    my $n = <3>;
+    my @seen;
+    @seen.push($_) for ^$n;
+    is-deeply @seen, [0, 1, 2], 'a loop over it';
+}
 isa-ok (<1> .. <10>).min, IntStr, '.min';
 isa-ok (<1> .. <10>).max, IntStr, '.max';
 isa-ok (<1> .. <10>).bounds[1], IntStr, '.bounds';

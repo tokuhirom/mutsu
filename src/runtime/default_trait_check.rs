@@ -15,8 +15,9 @@ impl Interpreter {
         &mut self,
         args: Vec<Value>,
     ) -> Result<Value, RuntimeError> {
-        let [value, constraint, sigil, declared] =
-            <[Value; 4]>::try_from(args).unwrap_or_else(|_| unreachable!("written by the lift"));
+        let Ok([value, constraint, sigil, declared]) = <[Value; 4]>::try_from(args) else {
+            return Ok(Value::NIL);
+        };
         // A name that is no type here (a constant, an undeclared one) is
         // reported by the declaration itself.
         let ValueView::Package(own) = declared.view() else {
