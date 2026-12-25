@@ -340,7 +340,9 @@ impl PartialEq for Value {
 /// handle that was opened keeps its path as a string and its separators longest
 /// first, one made by `IO::Handle.new` keeps what it was given.
 // Cost: O(p + s log s), p = chars of the path, s = line separators.
-fn handle_settings(attrs: &crate::value::AttrMap) -> (String, bool, Vec<String>, String, String) {
+pub(super) fn handle_settings(
+    attrs: &crate::value::AttrMap,
+) -> (String, bool, Vec<String>, String, String) {
     let text = |name: &str| attrs.get(name).map(Value::to_string_value);
     let mut separators = match attrs.get("nl-in").map(|v| v.deref_container()) {
         None => vec!["\n".to_string(), "\r\n".to_string()],
