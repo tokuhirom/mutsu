@@ -57,10 +57,18 @@ fn of_key() -> Symbol {
 // Cost: O(1).
 pub(crate) fn install_ref_storage(attrs: &InstanceAttrs, elem: Value) {
     let width = std::mem::size_of::<usize>() as u8;
-    value_buf::install_empty_storage(attrs, width, crate::value::ElemKind::Uint);
-    attrs.insert(children_key(), Value::array(Vec::new()));
-    attrs.insert(keep_key(), Value::array(Vec::new()));
-    attrs.insert(of_key(), elem);
+    let storage = value_buf::empty_storage(width, crate::value::ElemKind::Uint);
+    let (children, keep) = (Value::array(Vec::new()), Value::array(Vec::new()));
+    let old = attrs.with_map_mut(|map| {
+        map.reserve_undeclared(4);
+        [
+            value_buf::put_storage(map, storage),
+            map.insert(children_key(), children),
+            map.insert(keep_key(), keep),
+            map.insert(of_key(), elem),
+        ]
+    });
+    drop(old);
 }
 
 /// The attribute marking reference-element storage as a **view** of C memory:
@@ -165,6 +173,75 @@ fn table_set(attrs: &InstanceAttrs, key: Symbol, idx: usize, val: Value) {
     attrs.insert(key, Value::array(items));
 }
 
+/// The table under `key` when a slot of it can be written in place: an array
+/// node this attribute alone holds.
+// Cost: O(1).
+fn unshared_table(
+    map: &crate::value::AttrMap,
+    key: Symbol,
+) -> Option<crate::value::GcRef<'_, crate::value::ArrayData>> {
+    match map.get(key)?.view() {
+        ValueView::Array(items, _) if items.strong_count() == 1 => Some(items),
+        _ => None,
+    }
+}
+
+/// Swap `val` into slot `idx` of `table` (an [`unshared_table`]), growing it
+/// with `NIL`; the slot's old value is the answer.
+// Cost: O(1) amortized.
+fn swap_slot(table: &crate::gc::Gc<crate::value::ArrayData>, idx: usize, val: Value) -> Value {
+    // SAFETY: the audited in-place write of `table_set`, under its conditions:
+    // the table is unshared, and the edit is a pure slot store. The old value
+    // is handed out, so nothing is dropped while the attributes are guarded.
+    let data = unsafe { crate::value::gc_contents_mut(table) };
+    data.edit_items_raw(|items| {
+        if items.len() <= idx {
+            // The first store of a fill: room for a short array at once.
+            if items.capacity() == 0 {
+                items.reserve(8.max(idx + 1));
+            }
+            items.resize(idx + 1, Value::NIL);
+        }
+        std::mem::replace(&mut items[idx], val)
+    })
+}
+
+/// Bind slot `idx` of an owned (not a view) reference-element CArray under one
+/// attribute guard: its address, what keeps the address valid, and its object.
+/// `Err` hands `keep` and `child` back with nothing written, when any of the
+/// three tables is shared or this is a view.
+// Cost: O(1) amortized.
+fn bind_slot_in_place(
+    attrs: &InstanceAttrs,
+    idx: usize,
+    addr: usize,
+    keep: Value,
+    child: Value,
+) -> Result<(), (Value, Value)> {
+    let old = {
+        let map = attrs.as_map();
+        if map.contains_key(view_key()) {
+            return Err((keep, child));
+        }
+        let (Some(keeps), Some(children)) = (
+            unshared_table(&map, keep_key()),
+            unshared_table(&map, children_key()),
+        ) else {
+            return Err((keep, child));
+        };
+        if !value_buf::put_address(&map, idx, addr) {
+            return Err((keep, child));
+        }
+        (
+            swap_slot(&keeps, idx, keep),
+            swap_slot(&children, idx, child),
+        )
+    };
+    // The replaced objects go after the guard: C no longer sees their address.
+    drop(old);
+    Ok(())
+}
+
 /// The address a `keep` entry stands for.
 // Cost: O(1).
 fn keep_address(keep: &Value) -> Option<usize> {
@@ -264,6 +341,10 @@ impl crate::runtime::type_state::TypeState {
         } else {
             let addr = self.carray_element_address(&val);
             (addr, Value::int(addr as i64), val.clone())
+        };
+        let (keep, child) = match bind_slot_in_place(attrs, idx, addr, keep, child) {
+            Ok(()) => return Ok(val),
+            Err(back) => back,
         };
         match view_base(attrs) {
             Some(base) => set_view_slot(base, idx, addr),

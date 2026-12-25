@@ -78,6 +78,22 @@ impl Interpreter {
         let generation = self.types.registry_write_generation();
         let sites = code.constants.len();
         let idx = name_idx as usize;
+        if let Some(own) = self.package_type_of_word(code, name_idx)
+            // A `my enum` key of the routine is nearer.
+            && self
+                .lexical_enum_key_value(
+                    code,
+                    code.const_sym(name_idx),
+                    crate::vm::vm_value_helpers::const_str(code, name_idx),
+                )?
+                .is_none()
+        {
+            let ty = Value::package(own);
+            code.bareword_sites
+                .remember(sites, idx, generation, ty.clone(), None);
+            self.stack.push(ty);
+            return Ok(());
+        }
         // A call-chain term (`callsame`, `nextcallee`, ...) this site saw
         // fall through every declaration of its name: answer the term
         // without walking them again (see `BarewordRoute`).
@@ -243,6 +259,21 @@ impl Interpreter {
                 .remember(sites, idx, generation, value, context);
         }
         Ok(())
+    }
+
+    /// The type of its package that the bare word of `name_idx` names where it
+    /// is written (`CompiledCode::package_type_words`), once that is declared
+    /// and unless something other than a type of the unit around is bound to
+    /// the name here.
+    // Cost: O(w), w = such words of the chunk, plus hashed probes.
+    fn package_type_of_word(&self, code: &CompiledCode, name_idx: u32) -> Option<Symbol> {
+        let own = code.package_type_word(name_idx)?;
+        if !self.has_type_direct(own) {
+            return None;
+        }
+        let own = Symbol::intern(own);
+        self.env_leaves_type_name_as(code.const_sym(name_idx), own)
+            .then_some(own)
     }
 
     /// For a type-smiley spelling (`Str:D`), whether `env` leaves its base

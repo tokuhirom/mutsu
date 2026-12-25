@@ -568,7 +568,10 @@ impl Interpreter {
                 value_decides: true,
                 ..Default::default()
             };
+            // The value, as `call_sub_value` answers: every call of a mapper
+            // that stores into an outer variable answers that one container.
             self.vm_call_on_value_at(func, vec![arg], None, site)
+                .map(|v| v.deref_container())
         } else {
             self.call_sub_value(func, vec![arg])
         };

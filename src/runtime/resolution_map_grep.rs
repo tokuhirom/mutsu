@@ -818,6 +818,7 @@ impl Interpreter {
         let consumed_base = out.consumed;
         let produced_base = out.produced.len();
         src.open_end = slot.chunk_open;
+        src.stop_at_proxy = out.reads_values;
         // This construct handles `next`/`last`/`redo`, so a loop-control
         // statement raised anywhere in its dynamic extent has somewhere to go
         // (`runtime/loop_handler_depth.rs`). Without the guard the raise site
@@ -927,6 +928,7 @@ impl Interpreter {
                     // A block with its own parameters runs its compiled body
                     // as any closure call does (see the rw twin of this loop).
                     let bare = super::callback_containers::bare_chunk(slot.immutable_source || slot.range_source, &chunk);
+                    let kept = callable.clone();
                     let called = if !data.assumed_positional.is_empty()
                         || !data.assumed_named.is_empty()
                         || super::resolution_map_grep::block_keeps_outer_topic(&data)
@@ -935,6 +937,8 @@ impl Interpreter {
                     } else {
                         self.with_bare_call(bare, |vm| vm.call_sub_value(callable, chunk))
                     };
+                    let called =
+                        called.map(|v| super::callback_containers::kept_result(&kept, v));
                     // `next`/`last` in a signature-bearing block (a destructuring
                     // `-> (:$key, :$value) { next if ... }`) ends this item/the map,
                     // as in the inline loop below; `next VALUE` / `last VALUE`
@@ -1373,6 +1377,7 @@ impl Interpreter {
                     i = end;
                     out.consumed = consumed_base + i;
                     let value = self.vm_call_on_value(func.clone(), chunk, None)?;
+                    let value = super::callback_containers::kept_result(&func, value);
                     let value = self.reify_finite_pipe_value(value)?;
                     push_map_value(&mut out.produced, value);
                 }
@@ -1393,6 +1398,7 @@ impl Interpreter {
                 } else {
                     self.call_sub_value(func.clone(), vec![item])?
                 };
+                let value = super::callback_containers::kept_result(&func, value);
                 let value = self.reify_finite_pipe_value(value)?;
                 push_map_value(&mut out.produced, value);
             }
@@ -1912,6 +1918,9 @@ impl crate::runtime::resolution_caches::ResolutionCaches {
         }
         let mut compiler = crate::compiler::Compiler::new();
         compiler.unit_tail_discards = true;
+        // The outer scope of a sub the body declares is the body, not the
+        // program (#24036).
+        compiler.in_closure_body = true;
         // Same as the map/grep recompile: keep the enclosing `&`-lexicals
         // visible to closures nested in the gather body (#12384).
         if let Some(origin) = analysis_cc.as_deref() {
