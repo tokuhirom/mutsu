@@ -28,7 +28,10 @@ use crate::opcode::spec_profile::Crossed;
 pub(crate) fn spec_tier_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     crate::jit_flag::jit_enabled()
-        && *ENABLED.get_or_init(|| spec_tier_from_env(std::env::var("MUTSU_SPEC_TIER").ok()))
+        && *ENABLED.get_or_init(|| {
+            !crate::opcode::frame_needs::full_frames()
+                && spec_tier_from_env(std::env::var("MUTSU_SPEC_TIER").ok())
+        })
 }
 
 /// `MUTSU_SPEC_TIER=why`: the tier is on and reports each body it declines

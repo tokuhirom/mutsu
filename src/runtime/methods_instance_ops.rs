@@ -2263,7 +2263,9 @@ impl Interpreter {
                 for (idx, value) in values.iter().enumerate() {
                     if !self.type_matches_value(&expected_type, value) {
                         let actual = self.are_actual_type_name(value);
-                        let message = if values.len() == 1 {
+                        // A type object is asked itself; anything else is a
+                        // list, if only of one element.
+                        let message = if matches!(target.view(), ValueView::Package(_)) {
                             format!("Expected '{}' but got '{}'", expected_type, actual)
                         } else {
                             format!(
@@ -2310,12 +2312,11 @@ impl Interpreter {
 
     fn are_specific_candidate_type_names(&mut self, value: &Value) -> Vec<String> {
         match value.view() {
-            ValueView::Package(name) => vec![name.resolve()],
-            // The `Any`/`Mu` that close an instance's MRO (as opposed to being
+            // The `Any`/`Mu` that close the MRO of a value or a type object (as opposed to being
             // its own type, `Mu.new`) are the LAST resort:
             // they must not outrank the shared-role fallbacks the caller
             // appends (`(DateTime.now, Date.today).are` is `Dateish`).
-            ValueView::Instance { class_name, .. } => self
+            ValueView::Instance { class_name, .. } | ValueView::Package(class_name) => self
                 .types.class_mro(class_name.as_str())
                 .iter()
                 .enumerate()

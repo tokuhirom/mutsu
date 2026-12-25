@@ -60,7 +60,6 @@
 //! deferred `.map`/`.grep` argument is reified.
 
 use super::*;
-use crate::vm::vm_method_call_attrs::CallAttrs;
 use crate::vm::vm_method_call_plan::{MethodFastHints, MethodFrameFacts};
 
 /// The replayable outcome of one class's `.new` dispatch tail.
@@ -138,8 +137,8 @@ impl Interpreter {
         let Some(cc) = def.compiled_code.as_ref() else {
             return;
         };
-        let gate = self.method_fast_gate(def, cc, owner.as_str(), target, CallAttrs::Empty, args);
-        if !gate.fast || gate.has_rw_params || gate.has_attr_aliases {
+        let gate = self.method_fast_gate(def, cc, owner.as_str(), target, args);
+        if !gate.fast || gate.has_rw_params {
             return;
         }
         let ctor_plan = self.native_ctor_plan(class_sym);

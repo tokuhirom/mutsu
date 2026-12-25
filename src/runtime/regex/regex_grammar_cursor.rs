@@ -106,7 +106,15 @@ impl Interpreter {
         }
         let invocant = match rule_self {
             RuleSelf::Start(invocant) => invocant,
-            RuleSelf::EnteredAt(entry) => self.new_grammar_cursor(chars, entry, pkg),
+            RuleSelf::EnteredAt { from, pos } => {
+                let cursor = self.new_grammar_cursor(chars, pos, pkg);
+                if from != pos
+                    && let ValueView::Instance { attributes, .. } = cursor.view()
+                {
+                    attributes.insert("from", Value::int(from as i64));
+                }
+                cursor
+            }
         };
         Some(self.begin_scoped_invocant(invocant))
     }
@@ -126,7 +134,7 @@ impl Interpreter {
         let rule_self = self
             .regex_state
             .take_rule_self()
-            .unwrap_or(RuleSelf::EnteredAt(pos));
+            .unwrap_or(RuleSelf::EnteredAt { from: pos, pos });
         let needs_self = super::regex_code_atom::code_needs_self(code);
         let mark = self.enter_rule_self(needs_self, rule_self, chars, pkg);
         let result = f(self);
@@ -180,8 +188,9 @@ pub(crate) struct StartRuleInvocant {
 pub(crate) enum RuleSelf {
     /// The invocant `.parse` built for its start rule.
     Start(Value),
-    /// A cursor where the rule was entered.
-    EnteredAt(usize),
+    /// The cursor the rule was called on: it stands at `pos`, where the rule
+    /// was entered, and belongs to the calling rule, which began at `from`.
+    EnteredAt { from: usize, pos: usize },
 }
 
 /// Where a rule is entered, for the initializers of its `:my $*x`
@@ -197,7 +206,7 @@ impl<'a> RuleEntry<'a> {
     // Cost: O(1).
     pub(crate) fn cursor((chars, pos, pkg): (&'a [char], usize, Symbol)) -> Self {
         RuleEntry {
-            rule_self: RuleSelf::EnteredAt(pos),
+            rule_self: RuleSelf::EnteredAt { from: pos, pos },
             chars,
             pkg,
         }

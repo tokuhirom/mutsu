@@ -12,14 +12,13 @@
 //! (`bind_named_param_fast`, the fast binders' shared named arm), and only when
 //! the fast-path gate admits the call, so the attributes end up exactly as
 //! the frame would have left them; any call the gate refuses (a typed or
-//! defaulted parameter, a `Mu` argument, alias metadata on the cell, ...)
+//! defaulted parameter, a `Mu` argument, ...)
 //! takes the full path. What the frame would have done besides binding is
 //! nothing: the body has no ops, so it reads nothing, calls nothing and
 //! returns `Nil`, which the return spec the plan admits (none, or `--> Nil`)
 //! leaves as it is.
 
 use super::*;
-use crate::vm::vm_method_call_attrs::CallAttrs;
 
 /// Whether `def` (pinned for a phase step of `owner`) is bind-only: its
 /// compiled body has no ops and every parameter is the invocant, the implicit
@@ -90,18 +89,17 @@ impl Interpreter {
         let owner = owner_sym.as_str();
         if replay_gate {
             // The step also has a lean-frame plan, so its signature is one
-            // whose gate verdict the plan replays from four per-call
+            // whose gate verdict the plan replays from three per-call
             // questions (`vm_phase_step_lean`), and its class is no CStruct
-            // (the plan refused those). The cell carries no alias metadata
-            // (the caller asked).
+            // (the plan refused those).
             if !self.phase_step_lean_args_ok(owner_sym, def, pargs, cell) {
                 return false;
             }
             #[cfg(debug_assertions)]
             {
-                let gate = self.method_fast_gate(def, cc, owner, inv, CallAttrs::Cell(cell), args);
+                let gate = self.method_fast_gate(def, cc, owner, inv, args);
                 debug_assert!(
-                    gate.fast && !gate.has_rw_params && !gate.has_attr_aliases,
+                    gate.fast && !gate.has_rw_params,
                     "bind-only replay disagrees with the fast-path gate: {gate:?}"
                 );
             }
@@ -111,8 +109,8 @@ impl Interpreter {
             if self.cstruct_class_name(owner).is_some() {
                 return false;
             }
-            let gate = self.method_fast_gate(def, cc, owner, inv, CallAttrs::Cell(cell), args);
-            if !gate.fast || gate.has_rw_params || gate.has_attr_aliases {
+            let gate = self.method_fast_gate(def, cc, owner, inv, args);
+            if !gate.fast || gate.has_rw_params {
                 return false;
             }
         }
