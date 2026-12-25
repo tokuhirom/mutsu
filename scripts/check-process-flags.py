@@ -39,7 +39,7 @@ STATIC = re.compile(
     r"(?:std::sync::atomic::)?Atomic(?:Bool|U8|U32|U64|Usize)\b",
     re.M,
 )
-PREDICATE = re.compile(r"\bfn (\w+)\s*\([^)]*\)\s*->\s*bool\s*\{([^{}]*)\}")
+PREDICATE = re.compile(r"\bfn (\w+)\s*\(([^)]*)\)\s*->\s*bool\s*\{([^{}]*)\}")
 DECLINES = re.compile(
     r"\{\s*return (?:None|false|Ok\((?:None|false|\w*(?:::)?\w*Declined)\))\s*;"
 )
@@ -60,7 +60,9 @@ def comment_above(text, offset):
 
 
 def flag_predicates(sources):
-    """`{function name: explained?}` of the functions that answer a flag."""
+    """`{function: explained?}` of the functions that answer a flag. A method
+    is keyed `.name`, any other function `name`: `set.any()` is no call of a
+    free `any()`."""
     code = {path: without_comments(text) for path, text in sources.items()}
     statics = {}
     for path, text in code.items():
@@ -71,7 +73,7 @@ def flag_predicates(sources):
     predicates = {}
     for path, text in code.items():
         for m in PREDICATE.finditer(text):
-            body = m.group(2)
+            body = m.group(3)
             if ".load(" not in body:
                 continue
             read = [n for n in re.findall(r"\b[A-Z][A-Z_0-9]*\b", body) if n in names]
@@ -81,7 +83,8 @@ def flag_predicates(sources):
                 note for (_, name), note in statics.items() if name in read
             )
             explained = bool(re.search(re.escape(MARKER) + r"\S", notes))
-            predicates[m.group(1)] = predicates.get(m.group(1), True) and explained
+            key = ("." if re.search(r"\bself\b", m.group(2)) else "") + m.group(1)
+            predicates[key] = predicates.get(key, True) and explained
     return predicates
 
 
@@ -106,10 +109,16 @@ def declining_uses(text, predicates):
     """`(line, function)` of each place where a set flag alone declines."""
     code = without_comments(text)
     found = []
+    names = {key.lstrip(".") for key in predicates}
     call = re.compile(
-        r"(!\s*)?(?:\b\w+(?:\(\))?\s*(?:::|\.)\s*)*\b(" + "|".join(predicates) + r")\(\)"
+        r"(!\s*)?(?:\b\w+(?:\(\))?\s*(?:::|\.)\s*)*\b(" + "|".join(sorted(names)) + r")\(\)"
     )
     for m in call.finditer(code):
+        key = m.group(2)
+        if code[: m.start(2)].rstrip().endswith("."):
+            key = "." + key
+        if key not in predicates:
+            continue
         before = code[: m.start()].rstrip()
         after = code[m.end() :].lstrip()
         brace = condition_end(code, m.end())
@@ -121,7 +130,7 @@ def declining_uses(text, predicates):
             alone = before.endswith("||") or re.search(r"\bif$", before)
             declines = alone and not after.startswith("&&") and returns
         if declines:
-            found.append((code.count("\n", 0, m.start()) + 1, m.group(2)))
+            found.append((code.count("\n", 0, m.start()) + 1, key))
     return found
 
 
@@ -130,12 +139,14 @@ def self_test():
         "flags.rs": "static A: AtomicBool = X;\nfn a() -> bool { A.load(R) }\n"
         "// Process flag: an operator has no cell.\n"
         "static B: AtomicBool = X;\nfn b() -> bool { B.load(R) }\n"
+        "static C: AtomicBool = X;\nfn c(&self) -> bool { C.load(R) }\n"
     }
     predicates = flag_predicates(flags)
-    assert predicates == {"a": False, "b": True}, predicates
+    assert predicates == {"a": False, "b": True, ".c": False}, predicates
     cases = [
         ("if x || m::a() { return None; }", 1),
         ("if m::a() { return Ok(LoopOutcome::Declined); }", 1),
+        ("if x || self.types.c() { return None; }", 1),
         ("if x && !a() && let Some(v) = lane() { v }", 1),
         ("if a() && self.asks(v) { return None; }", 0),
         ("if x || (a() && self.asks(v)) { return None; }", 0),
@@ -143,6 +154,7 @@ def self_test():
         ("if !a() && !a() { return None; }", 0),
         ("if a() { self.take_lock(); }", 0),
         ("// if a() { return None; }", 0),
+        ("if self.set.a() { return None; }", 0),
         ("if (!a() || self.asks(v)) && y { v }", 0),
     ]
     for text, want in cases:
@@ -174,7 +186,7 @@ def main(argv):
                 print(f"{path}:{line}: {name}{'' if predicates[name] else ' (no reason)'}")
             elif not predicates[name]:
                 failed += 1
-                print(f"{path}:{line}: `{name}()` alone switches this fast path off", file=sys.stderr)
+                print(f"{path}:{line}: `{name.lstrip('.')}()` alone switches this fast path off", file=sys.stderr)
     if failed:
         print(
             "check-process-flags FAILED: ask the object the fast path is about to use, not the\n"

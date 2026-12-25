@@ -144,7 +144,17 @@ impl Interpreter {
                 };
                 code_value_binds_container_at(&callee, positional)
             }
-            RwArgCallee::CodeVar { name_idx } => {
+            RwArgCallee::CodeVar {
+                name_idx,
+                upvalue,
+                local_slot,
+            } => {
+                // The binding the call will read (`exec_call_on_code_var_op`).
+                if let Some(callee) =
+                    self.rw_arg_code_var_binding(code, *name_idx, *upvalue, *local_slot)
+                {
+                    return code_value_binds_container_at(&callee, positional);
+                }
                 let name = crate::vm::vm_value_helpers::const_str(code, *name_idx).to_string();
                 let callee = self.resolve_rw_arg_code_var(code, &name);
                 // A `&g(...)` whose code variable resolves to a real code
@@ -268,10 +278,16 @@ impl Interpreter {
             crate::opcode::RwArgCallee::Code => {
                 self.rw_arg_callee_stack_value(mark.stack_offset as usize)
             }
-            crate::opcode::RwArgCallee::CodeVar { name_idx } => {
-                let name = crate::vm::vm_value_helpers::const_str(code, *name_idx).to_string();
-                self.resolve_rw_arg_code_var(code, &name)
-            }
+            crate::opcode::RwArgCallee::CodeVar {
+                name_idx,
+                upvalue,
+                local_slot,
+            } => self
+                .rw_arg_code_var_binding(code, *name_idx, *upvalue, *local_slot)
+                .or_else(|| {
+                    let name = crate::vm::vm_value_helpers::const_str(code, *name_idx).to_string();
+                    self.resolve_rw_arg_code_var(code, &name)
+                }),
             // A method never binds an argument to the topic, and neither does
             // a named routine (a bare block has no name to call it by).
             crate::opcode::RwArgCallee::Method { .. }
@@ -314,6 +330,25 @@ impl Interpreter {
         let registry = self.types.registry();
         mro.iter()
             .any(|owner| registry.any_method_binds_container_at(*owner, name, positional))
+    }
+
+    /// The code object the `&name(...)` site's own binding holds: its upvalue,
+    /// or its `&name` slot. `None` for a site with neither, and for a binding
+    /// that is unset or holds no plain code object; the name answers then.
+    // Cost: O(1).
+    fn rw_arg_code_var_binding(
+        &self,
+        code: &CompiledCode,
+        name_idx: u32,
+        upvalue: Option<u32>,
+        local_slot: Option<u32>,
+    ) -> Option<Value> {
+        let callee = match (upvalue, local_slot) {
+            (Some(index), _) => self.code_var_upvalue(code, index, name_idx)?,
+            (None, Some(slot)) => self.locals.get(slot as usize)?.clone().into_deref(),
+            (None, None) => return None,
+        };
+        matches!(callee.view(), ValueView::Sub(_)).then_some(callee)
     }
 
     /// Resolve `&name` the way `exec_call_on_code_var_op` does: the env first,

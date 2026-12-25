@@ -36,7 +36,7 @@ impl Interpreter {
             return Err(missing_chunk(pd, "where clause"));
         };
         if !chunks.where_inline_predicate {
-            return self.eval_precompiled_block_value(chunk, record_free_var_writes);
+            return self.eval_param_chunk(chunk, record_free_var_writes);
         }
         // A WhateverCode body is one expression over `$_` that declares
         // nothing; unless it assigns a free variable (whose write the
@@ -76,9 +76,55 @@ impl Interpreter {
         }
         let chunk = self.param_chunks(pd).and_then(|c| c.default_chunk.as_ref());
         match chunk {
-            Some(chunk) => self.eval_precompiled_block_value(chunk, false),
+            Some(chunk) => self.eval_param_chunk(chunk, false),
             None => Err(missing_chunk(pd, "default")),
         }
+    }
+
+    /// [`Self::eval_param_default_scoped`] for a readonly parameter's default
+    /// that does not name the parameter
+    /// (`opcode::positional_prologue::PrologueStep::simple_default`).
+    // Cost: O(1) beyond running the default itself (a precompiled chunk).
+    pub(crate) fn eval_param_simple_default(
+        &mut self,
+        pd: &ParamDef,
+    ) -> Result<Value, RuntimeError> {
+        let Some(chunk) = self.param_chunks(pd).and_then(|c| c.default_chunk.as_ref()) else {
+            return Err(missing_chunk(pd, "default"));
+        };
+        let value =
+            crate::env::with_static_links_honoured(|| self.eval_param_chunk(chunk, false))?;
+        if value.is_proxy_value() {
+            return self.auto_fetch_proxy(&value);
+        }
+        Ok(value)
+    }
+
+    /// The value of a `where` clause's or a default's `chunk`, with the
+    /// caller's topic kept. The rest of a carrier block's scope is opened
+    /// only for a chunk that needs one.
+    // Cost: O(1) beyond running the chunk.
+    fn eval_param_chunk(
+        &mut self,
+        chunk: &crate::opcode::CompiledDeclExpr,
+        record_free_var_writes: bool,
+    ) -> Result<Value, RuntimeError> {
+        if !chunk.opens_no_scope() {
+            return self.eval_precompiled_block_value(chunk, record_free_var_writes);
+        }
+        // The chunk leaves its value in the topic.
+        let topic = crate::symbol::wk::topic();
+        let saved = self.env.get_sym(topic).cloned();
+        let value = self.eval_precompiled_block_fast(&chunk.code, &chunk.fns);
+        match saved {
+            Some(saved) => {
+                self.env.insert_sym(topic, saved);
+            }
+            None => {
+                self.env.remove_sym(topic);
+            }
+        }
+        value
     }
 
     /// The value of `pd`'s shape dimension `index`, an expression other than
