@@ -12,3 +12,7 @@ with a new array.
 
 `\("a" => 1)` renders its positional Pair as `"a" => 1` also when the Pair was
 captured from a container.
+
+A sub declared in a block now binds an element argument's container, as a sub
+of the unit does: `my $r = do { sub f($c is rw) { $c = 7 }; f(@a[0]) }` died
+with "expects a writable container".
