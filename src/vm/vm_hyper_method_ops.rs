@@ -1506,7 +1506,7 @@ impl Interpreter {
             body.store_taken_elements(items);
             return Ok(());
         }
-        self.reify_hyper_stage(target)
+        self.read_hyper_seq(target.descalarize(), crate::value::HyperRead::Iterator)
     }
 
     /// `OpCode::HyperMethodCallDynamic` (`@a>>."$name"()`, `@a>>.&f`). Owns

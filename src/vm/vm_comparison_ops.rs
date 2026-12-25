@@ -419,6 +419,8 @@ impl Interpreter {
             if let Some(value) = vm.try_user_infix("infix:<==>", &l, &r)? {
                 return Ok(value);
             }
+            vm.read_hyper_seq(&l, crate::value::HyperRead::Cache)?;
+            vm.read_hyper_seq(&r, crate::value::HyperRead::Cache)?;
             let (l, r) = version_operands(l, r);
             refuse_mu_operand("==", &l, &r)?;
             check_type_object_in_numeric_context(&l)?;

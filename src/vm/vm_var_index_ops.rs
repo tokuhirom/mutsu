@@ -419,6 +419,9 @@ impl Interpreter {
         let index = crate::vm::vm_var_ops::failure_subscript(index, is_positional)?;
         let index = if is_positional {
             self.itemized_as_single_subscript(index, true)?
+        } else if matches!(index.view(), ValueView::Instance { .. }) {
+            // An object is the key its `.Str` names, as on the plain read.
+            self.hash_key_through_user_str(&target, index)?
         } else {
             index
         };
@@ -965,15 +968,11 @@ impl Interpreter {
             let target = self.stack[at].descalarize();
             if target.holds_seq_body() && !target.is_seq_value() {
                 let target = target.clone();
-                self.reify_hyper_stage(&target)?;
+                self.read_hyper_seq(&target, crate::value::HyperRead::Cache)?;
             }
             if let Some(list) = crate::runtime::methods_hyper_seq_rows::hyper_seq_as_list(
                 self.stack[at].descalarize(),
             ) {
-                crate::runtime::methods_hyper_seq_rows::note_hyper_read(
-                    self.stack[at].descalarize(),
-                    "cache",
-                )?;
                 self.stack[at] = list;
             }
         }

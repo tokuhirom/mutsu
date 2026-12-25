@@ -447,6 +447,7 @@ impl Interpreter {
                     Ok(index)
                 };
             }
+            ValueView::Instance { .. } => return self.iterable_object_slice(index),
             _ => return Ok(index),
         };
         self.pull_seq_body(&body)?;
@@ -461,12 +462,17 @@ impl Interpreter {
     /// List of what it gives (`%h{gather { ... }} = 1, 2`, `%h{@k.sort}`): the
     /// slice arms below match lists. An itemized one is a single subscript and
     /// a lazy one stops at the end of the array it indexes; both stay.
-    // Cost: O(1) unless the top is such a Seq; then O(n), n = its elements,
+    /// An `Iterable` object that no `$` keeps is a slice too.
+    // Cost: O(1) unless the top is such a Seq or object; then O(n), n = its elements,
     // plus running a deferred source.
     pub(crate) fn seq_subscript_on_top(&mut self) -> Result<(), RuntimeError> {
         if self.stack.last().is_some_and(Value::is_seq_value) {
             let index = self.stack.pop().unwrap_or(Value::NIL);
             let index = self.seq_subscript_as_list(index)?;
+            self.stack.push(index);
+        } else if self.stack.last().is_some_and(Value::is_iterable_instance) {
+            let index = self.stack.pop().unwrap_or(Value::NIL);
+            let index = self.iterable_object_slice(index)?;
             self.stack.push(index);
         }
         Ok(())
