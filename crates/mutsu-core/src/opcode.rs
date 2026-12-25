@@ -1416,6 +1416,11 @@ pub enum HeldCells {
     List,
     /// The same, with a `Buf` left as it is.
     ArrayList,
+    /// A Seq of the element cells of an Array, a List or a Seq; any other
+    /// value itself.
+    ListedSeq,
+    /// The same, as a List.
+    ListedList,
 }
 
 #[derive(Debug, Clone, bincode::Encode, bincode::Decode)]
