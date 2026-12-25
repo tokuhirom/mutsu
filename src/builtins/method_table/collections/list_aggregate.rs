@@ -319,39 +319,23 @@ pub(crate) fn sum(target: &Value, args: &[Value]) -> Option<Result<Value, Runtim
                     }
                 }
             } else {
-                let items = runtime::value_to_list(target);
-                let has_rat = items
-                    .iter()
-                    .any(|v| matches!(v.view(), ValueView::Rat(_, _)));
-                if has_rat {
-                    let mut num: i64 = 0;
-                    let mut den: i64 = 1;
-                    for item in &items {
-                        let (in_num, in_den) = match item.view() {
-                            ValueView::Rat(n, d) => (n, d),
-                            ValueView::Int(n) => (n, 1),
-                            _ => (runtime::to_int(item), 1),
-                        };
-                        num = num * in_den + in_num * den;
-                        den *= in_den;
-                        let g = gcd_u64(num.unsigned_abs(), den.unsigned_abs()) as i64;
-                        if g > 1 {
-                            num /= g;
-                            den /= g;
-                        }
-                    }
-                    if den == 1 {
-                        Some(Ok(Value::int(num)))
-                    } else {
-                        Some(Ok(Value::rat_raw(num, den)))
-                    }
-                } else {
-                    Some(
-                        items
-                            .into_iter()
-                            .try_fold(Value::int(0), crate::builtins::arith_add),
-                    )
-                }
+                // From a whole number (`1.0 .. 3`) the elements are summed as
+                // Ints, whatever type the range lists them in.
+                let from = runtime::to_float_value(start);
+                let whole = from.is_some_and(|f| f.is_finite() && f == f.floor())
+                    && !matches!(start.view(), ValueView::Str(_));
+                Some(
+                    runtime::value_to_list(target)
+                        .into_iter()
+                        .map(|v| {
+                            if whole {
+                                Value::int(runtime::to_int(&v))
+                            } else {
+                                v
+                            }
+                        })
+                        .try_fold(Value::int(0), crate::builtins::arith_add),
+                )
             }
         }
         _ => {
@@ -544,15 +528,4 @@ fn value_as_bigint(v: &Value) -> Option<NumBigInt> {
         ValueView::Bool(b) => Some(NumBigInt::from(if b { 1 } else { 0 })),
         _ => None,
     }
-}
-
-/// Greatest common divisor of two unsigned integers.
-// Cost: O(log(min(a, b))) Euclidean steps.
-fn gcd_u64(mut a: u64, mut b: u64) -> u64 {
-    while b != 0 {
-        let t = b;
-        b = a % b;
-        a = t;
-    }
-    a
 }

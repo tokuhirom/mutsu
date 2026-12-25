@@ -1,5 +1,19 @@
 use super::super::*;
 
+/// The number an allomorph (`<1>`) holds; any other value unchanged. A
+/// sequence steps from it, and only its seeds keep their text.
+// Cost: O(1).
+pub(in crate::runtime) fn allomorph_number(val: &Value) -> Value {
+    match val.view() {
+        ValueView::Mixin(inner, mixins)
+            if crate::value::types::allomorph_type_name(inner, mixins).is_some() =>
+        {
+            inner.as_ref().clone()
+        }
+        _ => val.clone(),
+    }
+}
+
 impl Interpreter {
     pub(in crate::runtime) fn seq_value_to_f64(v: &Value) -> Option<f64> {
         match v.view() {
@@ -227,6 +241,7 @@ impl Interpreter {
 
     // Add step to a sequence value, preserving type where possible
     pub(in crate::runtime) fn seq_add(val: &Value, step: f64) -> Value {
+        let val = &allomorph_number(val);
         let whole = step == step.floor() && step.abs() < i64::MAX as f64;
         // What a machine integer cannot hold, or is no plain Int/Rat/Num,
         // is the ordinary addition.
@@ -308,6 +323,7 @@ impl Interpreter {
     /// counterpart of [`Self::seq_add`], used for arithmetic sequences whose step is a
     /// genuine fraction so exactness is not lost to float accumulation.
     pub(in crate::runtime) fn seq_add_rat(val: &Value, num: i64, den: i64) -> Value {
+        let val = &allomorph_number(val);
         match val.view() {
             ValueView::Int(i) => {
                 // i + num/den = (i*den + num) / den
@@ -335,6 +351,7 @@ impl Interpreter {
 
     // Multiply a sequence value by a rational ratio (num/den), preserving Rat type
     pub(crate) fn seq_mul_rat(val: &Value, num: i64, den: i64) -> Value {
+        let val = &allomorph_number(val);
         use num_bigint::BigInt;
 
         match val.view() {
@@ -385,6 +402,7 @@ impl Interpreter {
 
     // Multiply a sequence value by ratio, preserving type where possible
     pub(in crate::runtime) fn seq_mul(val: &Value, ratio: f64) -> Value {
+        let val = &allomorph_number(val);
         match val.view() {
             ValueView::Int(i) => {
                 let result = i as f64 * ratio;

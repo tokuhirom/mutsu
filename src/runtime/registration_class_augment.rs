@@ -1,7 +1,7 @@
 use super::registration_class::{
     AttrValidationCtx, ResolvedHandle, make_delegation_method, resolve_role_pseudo_types_in_method,
 };
-use super::registration_class_body_method_forms::method_sub_form_params;
+use super::registration_class_body_method_forms::{method_sub_form_body, method_sub_form_params};
 use super::*;
 use crate::ast::HandleSpec;
 use crate::symbol::Symbol;
@@ -398,7 +398,7 @@ impl Interpreter {
                             name: Symbol::intern(&resolved_method_name),
                             params: our_params.into(),
                             param_defs: our_param_defs.into(),
-                            body: decl.body.clone(),
+                            body: method_sub_form_body(&effective_param_defs, &decl.body),
                             is_test_assertion: false,
                             is_hidden_from_backtrace: false,
                             is_implementation_detail: false,
@@ -438,7 +438,7 @@ impl Interpreter {
                             name: Symbol::intern(&resolved_method_name),
                             params: my_params.into(),
                             param_defs: my_param_defs.into(),
-                            body: decl.body.clone(),
+                            body: method_sub_form_body(&effective_param_defs, &decl.body),
                             is_test_assertion: false,
                             is_hidden_from_backtrace: false,
                             is_implementation_detail: false,

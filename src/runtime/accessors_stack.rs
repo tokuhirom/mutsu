@@ -806,9 +806,14 @@ impl Interpreter {
         // A method body run as a function (a `my method` code object called as
         // a sub, a Proxy's `FETCH`) has no record of its own: its invocant is
         // its `self` parameter, a local of the running code.
+        // One that names its invocant binds the term `self` to it
+        // (`compile_shared::body_with_self`).
         let self_sym = crate::symbol::wk::self_();
         if let Some(code) = self.running_code()
-            && let Some(&slot) = code.local_slots_of(self_sym).first()
+            && let Some(&slot) = code.local_slots_of(self_sym).first().or_else(|| {
+                code.local_slots_of(crate::term_names::term_key_sym(self_sym))
+                    .first()
+            })
             && let Some(value) = self.locals.get(slot as usize)
             && !value.is_nil()
         {
@@ -1619,9 +1624,10 @@ pub(crate) fn function_invocant_arg(
     let implicit = match param_defs.first() {
         Some(pd) => {
             (pd.name == "self" && pd.is_implicit_invocant())
-                // `method m { ... }` handed out as an object (`^find_method`)
-                // keeps its anonymous invocant slot.
-                || (pd.is_invocant && pd.name.is_empty())
+                // An invocant the declaration names (`method m($s: $x)`), or
+                // the anonymous one of a method handed out as an object
+                // (`^find_method`).
+                || pd.is_invocant
         }
         None => {
             params.first().is_some_and(|p| p == "self")

@@ -1104,6 +1104,16 @@ impl Interpreter {
         if target.is_proxy_value() {
             target = loan_env!(self, auto_fetch_proxy(&target))?;
         }
+        // A slice by strings (`(^10)["1", "2"]`) names elements by number; an
+        // object's own `AT-POS` is handed the strings as written.
+        if is_positional
+            && matches!(index.view(), ValueView::Array(..))
+            && (target.is_range()
+                || matches!(target.view(), ValueView::Array(..) | ValueView::Seq(..))
+                || Self::is_buf_value(&target))
+        {
+            index = self.positional_index_to_store(index)?;
+        }
         // An array with a lazy tail reifies what the subscript reads
         // (ADR-19760); the arms below read the reified `items`.
         if is_positional {

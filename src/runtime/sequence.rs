@@ -130,7 +130,7 @@ impl Interpreter {
             }
             _ => left.into_deref(),
         };
-        let right = right.into_deref();
+        let right = crate::runtime::seq_helpers::allomorph_number(&right.into_deref());
         // A genuinely-INFINITE lazy left operand IS itself the generator: iterate
         // it against the endpoint instead of deducing a new pattern from its
         // realized prefix (`@primes ...^ * > sqrt $n`, where `@primes` is the lazy
@@ -230,6 +230,13 @@ impl Interpreter {
             // treat as if seeds = [] and generator produces values from scratch
         }
 
+        // `<1>, <3> ... <9>` steps by its numbers; only the first element
+        // keeps its text.
+        let written_first = seeds.first().cloned();
+        for seed in seeds.iter_mut().filter(|v| matches!(v.view(), ValueView::Mixin(..))) {
+            *seed = crate::runtime::seq_helpers::allomorph_number(seed);
+        }
+
         // Parse endpoint: could be scalar, Inf/Whatever (None), closure (predicate),
         // regex, or array (first is limit, rest are extra)
         let (endpoint, endpoint_kind, extra_rhs) = match right.view() {
@@ -311,7 +318,7 @@ impl Interpreter {
                 ([seed], Some(ValueView::Str(end)))
                     if generator.is_none()
                         && matches!(seed.view(), ValueView::Str(from)
-                            if from != end
+                            if **from != **end
                                 && from.chars().count() > 1
                                 && from.chars().count() == end.chars().count())
             );
@@ -772,6 +779,9 @@ impl Interpreter {
 
         // Generate values
         let mut result: Vec<Value> = seeds.clone();
+        if let (Some(first), Some(written)) = (result.first_mut(), written_first) {
+            *first = written;
+        }
         let longer_string_seed = crate::runtime::sequence_gen_run::sequence_longer_string_seed(&seeds, endpoint.as_ref());
         if longer_string_seed && matches!(mode, SeqMode::Arithmetic(step) if step > 0.0) {
             result.extend(extra_rhs);
