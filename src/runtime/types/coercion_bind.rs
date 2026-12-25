@@ -37,6 +37,12 @@ impl Interpreter {
                 self.typecheck_binding_parameter_failure(display_name, constraint, &value),
             ));
         }
+        // `Failure.Int` throws, whatever the target is.
+        if let Some(error) = self.failure_to_runtime_error_if_unhandled(value.descalarize())
+            && !self.matches_coercion_target(target, &value)
+        {
+            return Err(CoercionBindError::Impossible(error));
+        }
         let original = value.clone();
         let value = match self.try_coerce_value_for_constraint(constraint, value) {
             Ok(value) => value,

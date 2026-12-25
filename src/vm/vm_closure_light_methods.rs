@@ -1,0 +1,59 @@
+//! The method calls of a light closure body (ADR-23784 step 5).
+//!
+//! `$s.chars` on an argument needs no frame when the site's memoized pure row
+//! answers it (`vm_scalar_row_front`, `vm_list_row_front`). Every other method
+//! call, and one whose site has no row for the argument (the first call, a
+//! user class), runs through the general call path, which finds the
+//! receiver's variable by name. For those the light call opens the env tier
+//! a by-name routine call gets, over the closure's capture, with the
+//! parameters in it.
+
+use super::*;
+use crate::light_closure_shape::LightClosureShape;
+
+impl Interpreter {
+    /// Whether the body's method calls all run through memoized pure rows on
+    /// the arguments `args`, so that none needs the frame's env. True for a
+    /// body without one.
+    // Cost: O(m), m = the body's method calls on parameters; plus the
+    // nested-Proxy scan of `list_row_front_row`.
+    pub(super) fn light_method_rows_answer(
+        &self,
+        code: &CompiledCode,
+        shape: &LightClosureShape,
+        args: &[Value],
+    ) -> bool {
+        !shape.framed_methods
+            && shape.param_method_sites.iter().all(|&(slot, ip)| {
+                let ip = ip as usize;
+                args.get(slot as usize).is_some_and(|arg| {
+                    if arg.is_array_view_value() {
+                        self.list_row_front_row(code, ip, arg).is_some()
+                    } else {
+                        self.scalar_row_front_row(code, ip, arg).is_some()
+                    }
+                })
+            })
+    }
+
+    /// Put the bound parameters into the call's env tier `frame` under their
+    /// names, as the full call binds them; a topic held in a slot is `$_`.
+    // Cost: O(p), p = parameters.
+    pub(super) fn name_light_params(
+        &self,
+        frame: &mut crate::env::Env,
+        code: &CompiledCode,
+        shape: &LightClosureShape,
+    ) {
+        for slot in 0..shape.params as usize {
+            let sym = if shape.topic_param {
+                Some(crate::symbol::wk::topic())
+            } else {
+                code.local_sym(slot)
+            };
+            if let Some(sym) = sym {
+                frame.insert_sym(sym, self.locals[slot].clone());
+            }
+        }
+    }
+}

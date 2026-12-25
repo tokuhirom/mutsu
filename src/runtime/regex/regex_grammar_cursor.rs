@@ -178,11 +178,20 @@ impl Interpreter {
 #[derive(Default)]
 pub(crate) struct StartRuleInvocant {
     /// Armed by `.parse`, not yet taken by a run.
-    armed: Option<Value>,
+    armed: Option<StartRule>,
     /// Published by the compiled engine for one op that runs code of a rule
     /// (a block, a `:my` clause, an interpolation, a call's arguments): the
     /// `self` that code sees. `None` outside such an op.
     rule_self: Option<RuleSelf>,
+}
+
+/// The start rule of a parse, for the run of its own pattern.
+pub(crate) struct StartRule {
+    /// The `self` of its code.
+    pub(crate) invocant: Value,
+    pub(crate) name: Symbol,
+    /// The package its code runs in (`rule_code_package`).
+    pub(crate) code_package: Symbol,
 }
 
 /// The `self` of the code in a rule's body.
@@ -274,17 +283,25 @@ impl Interpreter {
 }
 
 impl crate::runtime::regex_grammar_state::RegexGrammarState {
-    /// Arm `invocant` as the start rule's for the parse in progress, handing
+    /// Arm `start` as the start rule of the parse in progress, handing
     /// back what was armed before (a parse inside a code block nests).
     // Cost: O(1).
-    pub(crate) fn arm_start_rule_invocant(&mut self, invocant: Option<Value>) -> Option<Value> {
-        std::mem::replace(&mut self.start_invocant.armed, invocant)
+    pub(crate) fn arm_start_rule(&mut self, start: Option<StartRule>) -> Option<StartRule> {
+        std::mem::replace(&mut self.start_invocant.armed, start)
+    }
+
+    /// The code of the armed start rule's next candidate runs in `package`.
+    // Cost: O(1).
+    pub(crate) fn set_start_rule_package(&mut self, package: Symbol) {
+        if let Some(start) = &mut self.start_invocant.armed {
+            start.code_package = package;
+        }
     }
 
     // Cost: O(1).
-    pub(super) fn restore_rx_start_invocant(&mut self, invocant: Option<Value>) {
-        if invocant.is_some() {
-            self.start_invocant.armed = invocant;
+    pub(super) fn restore_rx_start_rule(&mut self, start: Option<StartRule>) {
+        if start.is_some() {
+            self.start_invocant.armed = start;
         }
     }
 
@@ -301,10 +318,10 @@ impl crate::runtime::regex_grammar_state::RegexGrammarState {
         self.start_invocant.rule_self.take()
     }
 
-    /// Take the armed invocant for a compiled run's root frame; hand it back
-    /// with [`Self::restore_rx_start_invocant`] when the run ends.
+    /// Take the armed start rule for a compiled run's root frame; hand it back
+    /// with [`Self::restore_rx_start_rule`] when the run ends.
     // Cost: O(1).
-    pub(super) fn take_rx_start_invocant(&mut self) -> Option<Value> {
+    pub(super) fn take_rx_start_rule(&mut self) -> Option<StartRule> {
         self.start_invocant.armed.take()
     }
 }

@@ -101,6 +101,16 @@ impl crate::runtime::type_state::TypeState {
         self.role_body_scope(owner, Symbol::intern(role))
     }
 
+    /// The package the code of rule `def` runs in: the composition scope of
+    /// the role that declares it, if it has one in the rule's grammar, else the
+    /// grammar.
+    // Cost: as `role_body_scope`; O(1) for a rule that comes from no role.
+    pub(crate) fn rule_code_package(&self, def: &crate::ast::FunctionDef) -> Symbol {
+        def.composed_role
+            .and_then(|role| self.role_body_scope(def.package, role))
+            .unwrap_or(def.package)
+    }
+
     /// The composition scope of `role`'s body in `class`, if it has one.
     // Cost: O(1) amortized: memoized registry probes.
     pub(crate) fn role_body_scope(&self, class: Symbol, role: Symbol) -> Option<Symbol> {
