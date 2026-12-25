@@ -318,14 +318,16 @@ impl Interpreter {
         let arr = self.resolve_for_source_array(code, source)?;
         // A leaf read of the live node; see `for_element_alias`.
         let structure = crate::value::container_lock::ContainerStructGuard::acquire_for(None, &arr);
-        let (len, first) = match arr.view() {
-            ValueView::Array(data, kind) if array_kind_is_aliasable(&data, kind) => {
-                (data.len(), data.items().first().cloned())
-            }
+        let (len, first, same_cells) = match arr.view() {
+            ValueView::Array(data, kind) if array_kind_is_aliasable(&data, kind) => (
+                data.len(),
+                data.items().first().cloned(),
+                items_are_cells_in_order(items, data.items()),
+            ),
             _ => return None,
         };
         drop(structure);
-        if items.len() != len || !items_are_source_elements(items, first) {
+        if items.len() != len || !same_cells || !items_are_source_elements(items, first) {
             return None;
         }
         Some(arr)
@@ -634,6 +636,21 @@ fn items_are_source_elements(items: &[Value], first_element: Option<Value>) -> b
         }
         (Some(_), None) => false,
     }
+}
+
+/// Whether the items that are element containers already are those of `source`,
+/// each at its own place. `for @a.sort { @s.push: $_ }` hands out the cells of
+/// `@a` in another order: its first item may well be `@a[0]`, and the item at
+/// a later position is still not the element there. Such an item needs no
+/// promotion, being the alias itself.
+// Cost: O(n) pointer tests, n = items, O(1) when the first is a plain value.
+fn items_are_cells_in_order(items: &[Value], source: &[Value]) -> bool {
+    if !items.first().is_some_and(Value::is_container_ref) {
+        return true;
+    }
+    items.iter().zip(source).all(|(item, elem)| {
+        !item.is_container_ref() || crate::vm::vm_assign_targets::is_same_cell(item, elem)
+    })
 }
 
 /// Shared shape test for the array entry points. `idx` additionally
