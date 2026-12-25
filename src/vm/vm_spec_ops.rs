@@ -23,6 +23,9 @@ pub(super) const MAX_SPEC_BAIL_STREAK: u32 = 8;
 /// A compiled body and its bookkeeping.
 #[derive(Debug)]
 pub(crate) struct SpecBody {
+    /// Never used for another body, unlike the address of its code: the key
+    /// of its call sites (`vm_spec_call_memo`).
+    pub(super) id: u64,
     pub(super) ops: Box<[SOp]>,
     /// The kinds of the positional arguments the body was compiled for
     /// (`spec_profile::observed_kind`).
@@ -43,6 +46,8 @@ pub(crate) struct SpecBody {
     /// The body calls methods: it runs only where a slot frame can continue
     /// it (`spec_resume_frame_ok`).
     pub(super) has_calls: bool,
+    /// An op looks a routine or type name up (`ops_ask_names`).
+    pub(super) asks_names: bool,
     /// What the method's return spec asks of the result.
     pub(super) ret: SpecReturn,
     /// The result kinds (`observed_kind`) the return spec's check passed
@@ -54,6 +59,12 @@ pub(crate) struct SpecBody {
     pub(super) returns_self: bool,
     /// No op makes a call or runs user code (`ops_are_leaf`).
     pub(super) leaf: bool,
+    /// Every op is a leaf's or a method call: the body's routine frame can
+    /// wait for the first call that is really made (`vm_spec_leaf_call`).
+    pub(super) lazy_frame: bool,
+    /// Light runs (`vm_spec_leaf_call`) in a row that met a call to really
+    /// make: past `MAX_LIGHT_MISSES` the body is no longer run light.
+    pub(super) light_misses: AtomicU32,
     /// An accessor op met a receiver whose method of that name is not a
     /// generated accessor (`.get-bounds` on a delegate): the body calls,
     /// and is a leaf no longer. Set once, by the run that found it.
@@ -97,6 +108,8 @@ pub(crate) struct SpecBody {
     /// Bit `k`: the body stores into the scalar parameter held in its `my`
     /// `k` (`SOp::SeedSet`), so a frame that continues it needs the value.
     pub(super) stored_seeds: u16,
+    /// The body's `do given`s (`vm_spec_body_given`).
+    pub(super) givens: Box<[super::vm_spec_body_given::SpecGiven]>,
 }
 
 /// The specialization slot of one method-call plan: compiled at most once,
@@ -107,14 +120,14 @@ pub(crate) struct SpecCell {
 }
 
 impl SpecCell {
-    /// A leaf body has been compiled and is not disabled: a call site may
+    /// A light body has been compiled and is not disabled: a call site may
     /// run it off its operands (`try_method_site_ic_kernel`).
     // Cost: O(1).
     #[cfg(feature = "jit")]
     pub(crate) fn leaf_ready(&self) -> bool {
-        self.get()
-            .flatten()
-            .is_some_and(|b| b.is_leaf() && !b.disabled.load(std::sync::atomic::Ordering::Relaxed))
+        self.get().flatten().is_some_and(|b| {
+            b.light_ready() && !b.disabled.load(std::sync::atomic::Ordering::Relaxed)
+        })
     }
 
     /// The body may still be a ready leaf: compilation was not tried yet
@@ -149,6 +162,16 @@ impl SpecBody {
             && !self
                 .accessor_calls
                 .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Whether the body may run where no call is prepared: a leaf, or a body
+    /// whose calls so far were all of such bodies (`vm_spec_leaf_call`).
+    // Cost: O(1).
+    pub(super) fn light_ready(&self) -> bool {
+        self.is_leaf()
+            || (self.lazy_frame
+                && self.light_misses.load(std::sync::atomic::Ordering::Relaxed)
+                    < super::vm_spec_leaf_call::MAX_LIGHT_MISSES)
     }
 
     /// Whether the body calls methods (`has_calls`, or an accessor op that
@@ -383,7 +406,10 @@ pub(super) enum SOp {
     /// body constant `k` names (an effect).
     AttrHashAssign(u32),
     /// `my @x = e` into the body's `my` `k`: a fresh Array of the top value.
-    ArrayDecl(u8),
+    ArrayDecl { k: u8, at: u16 },
+    /// Drop the value below the top one: a `given`'s topic, once a clause
+    /// has left its value (`vm_spec_body_given`).
+    Nip,
     /// The `SmartMatchExpr` at body op `at` whose right side is numeric
     /// constants joined by `|` (`const_num_rhs`): a numeric test of the top
     /// value.
