@@ -339,7 +339,7 @@ impl Interpreter {
 /// Every name the named parameter `pd` answers to: a named alias chain
 /// (`:x(:y(:$zed))`) answers to every link.
 pub(super) fn param_all_names(pd: &ParamDef) -> Vec<String> {
-    let sig = crate::value::signature::param_def_to_sig_param(pd);
+    let sig = crate::value::signature::param_def_to_sig_param(pd, crate::value::signature::SigHome::Routine);
     if !sig.named_names.is_empty() {
         return sig.named_names;
     }
