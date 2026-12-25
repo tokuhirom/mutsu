@@ -37,14 +37,15 @@ my @shapes =
 
 plan 2 * @shapes;
 
-# The routine names of the backtrace, without rakudo's own frames.
+# The routines between the call and here, without rakudo's own frames.
 sub frames(&code) {
     try code();
-    $!.backtrace.list.map(*.subname).grep(* ∉ ('', 'throw', 'throw_or_die')).join(' ')
+    $!.backtrace.list.map(*.subname).grep(* ∉ ('', 'throw', 'throw_or_die'))
+        .toggle(* ne 'frames').join(' ')
 }
 
 for @shapes -> (:key($what), :value(($routine, &code))) {
     my @seen = (^3).map: { frames(&code) };
-    is @seen[0], "$routine frames <unit>", "$what: the first call";
-    is @seen[1..2].unique.join('|'), "$routine frames <unit>", "$what: later calls";
+    is @seen[0], $routine, "$what: the first call";
+    is @seen[1..2].unique.join('|'), $routine, "$what: later calls";
 }
