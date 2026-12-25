@@ -128,6 +128,27 @@ fn class_of(c: char) -> u8 {
     }
 }
 
+/// The `Grapheme_Cluster_Break` value of `c`.
+// Cost: O(log t), t = ranges in the table.
+pub fn grapheme_cluster_break(c: char) -> &'static str {
+    match class_of(c) & GCB_MASK {
+        CR => "CR",
+        LF => "LF",
+        CONTROL => "Control",
+        EXTEND => "Extend",
+        ZWJ => "ZWJ",
+        REGIONAL => "Regional_Indicator",
+        PREPEND => "Prepend",
+        SPACING => "SpacingMark",
+        HANGUL_L => "L",
+        HANGUL_V => "V",
+        HANGUL_T => "T",
+        HANGUL_LV => "LV",
+        HANGUL_LVT => "LVT",
+        _ => "Other",
+    }
+}
+
 /// The `Indic_Conjunct_Break` value of `c`.
 // Cost: O(log t), t = ranges in the table.
 pub fn indic_conjunct_break(c: char) -> &'static str {
