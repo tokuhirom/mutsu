@@ -72,7 +72,7 @@ impl Interpreter {
         // other rule's on a cursor minted without BUILD.
         let fixtures_mark = self.enter_rule_self(
             code_needs_self(code),
-            rule_self.unwrap_or(RuleSelf::EnteredAt(pos)),
+            rule_self.unwrap_or(RuleSelf::EnteredAt { from: pos, pos }),
             chars,
             pkg,
         );

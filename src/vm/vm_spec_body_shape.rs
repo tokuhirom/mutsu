@@ -42,6 +42,7 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         | SOp::MatchNums { .. }
         | SOp::NumMethod(_)
         | SOp::Itemize
+        | SOp::Fatalize { .. }
         | SOp::Unscalar => (1, 1),
         SOp::ValuesChain { arity, .. } => (usize::from(arity) + 1, 1),
         SOp::HashDeclList { n, .. } => (usize::from(n), 0),
@@ -49,7 +50,8 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
             (2, 1)
         }
         SOp::HashRowStore(_) => (3, 1),
-        SOp::Deopt | SOp::AttrClear(_) => (0, 0),
+        // (The region's value is accounted for by its own ops.)
+        SOp::Deopt | SOp::AttrClear(_) | SOp::Try(_) => (0, 0),
         SOp::AttrPush(_) | SOp::AttrHashAssign(_) | SOp::ArrayDecl { .. } | SOp::MapDecl { .. } => {
             (1, 0)
         }
@@ -271,6 +273,10 @@ pub(super) fn guard_op(body: &CompiledCode, op: &OpCode, at: usize) -> Option<SO
             SOp::NoRwBind(u16::try_from(at).ok()?)
         }
         OpCode::ResolveAttrRwCandidate(_) => SOp::NoAttrRw,
+        OpCode::FatalizeCallResult | OpCode::ThrowIfFailure => SOp::Fatalize {
+            at: u16::try_from(at).ok()?,
+            any: matches!(op, OpCode::FatalizeCallResult),
+        },
         OpCode::GetBareWord(idx, _) => {
             body.constants.get(*idx as usize)?;
             SOp::BareWord(*idx)

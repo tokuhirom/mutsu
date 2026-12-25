@@ -88,21 +88,6 @@ impl Interpreter {
                     pulled.push(value);
                 }
                 if let Some(updated_iter) = self.env.get(iter_slot).cloned() {
-                    if let ValueView::Instance { attributes, .. } = updated_iter.view() {
-                        for (meta_key, source_name) in attributes.as_map().iter() {
-                            let Some(attr_name) =
-                                meta_key.as_str().strip_prefix("__mutsu_attr_alias::")
-                            else {
-                                continue;
-                            };
-                            let ValueView::Str(source_name) = source_name.view() else {
-                                continue;
-                            };
-                            if let Some(attr_value) = attributes.as_map().get(attr_name).cloned() {
-                                self.env.insert(source_name.to_string(), attr_value);
-                            }
-                        }
-                    }
                     // Persist the advanced iterator state.
                     self.types.record_predictive_seq_iter(&items, updated_iter);
                 }

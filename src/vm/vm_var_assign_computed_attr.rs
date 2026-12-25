@@ -1,6 +1,5 @@
 use super::*;
 use crate::meta_ns::MetaNs;
-use std::borrow::Cow;
 use std::cell::RefCell;
 
 /// The qualified private-attribute keys of one `(owner, bare, sigil)`:
@@ -268,9 +267,8 @@ impl Interpreter {
     /// when `name` is a scalar attr-twigil, `self` is a concrete instance (or a
     /// Mixin wrapping one), and the attribute exists in the cell.
     pub(crate) fn read_self_attr_cell(&self, name: &str) -> Option<Value> {
-        let twigil = self.canonical_attr_twigil(name)?;
-        let (bare, is_private) = Self::attr_twigil_base(&twigil)?;
-        let sigil = crate::value::attr_twigil_sigil(&twigil).unwrap_or('$');
+        let (bare, is_private) = Self::attr_twigil_base(name)?;
+        let sigil = crate::value::attr_twigil_sigil(name).unwrap_or('$');
         self.read_attr_cell_by_key(
             self.get_env_self(),
             None,
@@ -323,9 +321,8 @@ impl Interpreter {
 
     /// Slot form of [`Self::read_self_attr_cell`]: the attribute `Symbol` comes
     /// pre-resolved from the chunk's local-slot table, so the hot `$!x` / `$.x`
-    /// read parses no twigil, interns no string and allocates nothing. Falls back
-    /// to the name-keyed path only for sigilless attributes (`has $x`), whose
-    /// alias must be followed through the runtime alias table.
+    /// read parses no twigil, interns no string and allocates nothing. `None` for
+    /// a slot that is no attribute's.
     pub(super) fn read_self_attr_cell_slot(
         &self,
         code: &CompiledCode,
@@ -341,13 +338,7 @@ impl Interpreter {
                 }
                 self.read_attr_cell_by_key(self_val, Some((code, idx)), bare, is_private, sigil)
             }
-            None => {
-                let name = code.locals.get(idx)?;
-                if !self.sigilless_attr_possible(name) {
-                    return None;
-                }
-                self.read_self_attr_cell(name)
-            }
+            None => None,
         }
     }
 
@@ -616,57 +607,6 @@ impl Interpreter {
         Some(RuntimeError::new(format!(
             "P6opaque: no such attribute '$!{bare}' on type {owner} in a {class_name} when trying to get a value"
         )))
-    }
-
-    /// Map a variable name to its canonical attribute-twigil form for cell access:
-    /// a direct twigil (`!x`/`@.y`/…) maps to itself; a bare sigilless name
-    /// (`has $x` → `Var("x")`) resolves through the runtime alias table to its
-    /// `!x` twigil. Returns `None` for ordinary (non-attribute) names. The
-    /// sigilless lookup is gated on `sigilless_attr_possible` so the common case
-    /// (no sigilless attribute of the name) costs only a string check on the
-    /// hot read path.
-    pub(crate) fn canonical_attr_twigil<'n>(&self, name: &'n str) -> Option<Cow<'n, str>> {
-        if Self::attr_twigil_base(name).is_some() {
-            // The overwhelmingly common case: the name already *is* the twigil.
-            // Borrow it — this used to allocate a `String` on every attribute read.
-            return Some(Cow::Borrowed(name));
-        }
-        if !self.sigilless_attr_possible(name) {
-            return None;
-        }
-        self.sigilless_attr_twigil(name).map(Cow::Owned)
-    }
-
-    /// Whether the bare variable `name` may mean a twigil-less attribute
-    /// (`has $x` read as `$x`), directly or through an alias of one.
-    // Cost: O(1) while no such attribute was bound; O(m) otherwise, m = name
-    // bytes.
-    #[inline]
-    pub(crate) fn sigilless_attr_possible(&self, name: &str) -> bool {
-        self.threads.sigilless_attrs_active && crate::local_read_names::possible(name)
-    }
-
-    /// Follow the `__mutsu_sigilless_alias::` chain from a bare sigilless name
-    /// until it reaches an attribute twigil (`!x`), returning that twigil. The
-    /// alias table is bidirectional (`x ↔ !x`), so the `seen` guard prevents a
-    /// cycle; returns `None` if the chain has no attribute-twigil link.
-    pub(crate) fn sigilless_attr_twigil(&self, name: &str) -> Option<String> {
-        let mut current = name.to_string();
-        let mut seen = std::collections::HashSet::new();
-        while seen.insert(current.clone()) {
-            let key = crate::runtime::sigilless_alias_key(&current);
-            match self.env().get_sym(key).map(Value::view) {
-                Some(ValueView::Str(next)) => {
-                    let next = next.to_string();
-                    if Self::attr_twigil_base(&next).is_some() {
-                        return Some(next);
-                    }
-                    current = next;
-                }
-                _ => return None,
-            }
-        }
-        None
     }
 
     /// Skip mirroring slot values that keep their legacy handling (`:=` bindings,
@@ -952,8 +892,7 @@ impl Interpreter {
         true
     }
 
-    /// A `:=` through the sigilless alias of a twigil-less `has $x`
-    /// (`$x := $var`, compiled as a by-name store): seat the bound container
+    /// A `:=` through a name that aliases an attribute: seat the bound container
     /// in `self`'s attribute at bind time, exactly as `$!x := $var` does, so
     /// the instance holds the binding past the method's exit. `twigil` is the
     /// alias's attribute spelling (`!x`). A bound plain value is seated

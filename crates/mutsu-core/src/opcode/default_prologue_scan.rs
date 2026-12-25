@@ -32,7 +32,21 @@ pub fn default_prologue_shape_ok(pd: &ParamDef) -> bool {
 /// plain one's leaf).
 // Cost: O(t + len(tc)), t = traits, tc = the constraint's spelling.
 fn deferrable_param_shape_ok(pd: &ParamDef) -> bool {
-    pd.default.is_some() && pd.where_constraint.is_none() && scalar_param_shape_ok(pd, &pd.name)
+    pd.default.is_some()
+        && pd.where_constraint.is_none()
+        && !pd.required
+        && scalar_param_shape_ok(pd, &pd.name)
+}
+
+/// Whether the light named-call prologue can check `pd`'s `where` clause: a
+/// plain named scalar that is no rename.
+// Cost: O(t + len(tc)), t = traits, tc = the constraint's spelling.
+pub(super) fn named_where_shape_ok(pd: &ParamDef) -> bool {
+    pd.named
+        && pd.where_constraint.is_some()
+        && !pd.named_alias
+        && pd.sub_signature.is_none()
+        && scalar_param_shape_ok(pd, &pd.name)
 }
 
 /// The part of the shape a default and a `where` clause share: a plain scalar
@@ -44,7 +58,6 @@ pub(super) fn scalar_param_shape_ok(pd: &ParamDef, name: &str) -> bool {
         && !pd.slurpy
         && !pd.double_slurpy
         && !pd.onearg
-        && !pd.required
         && !pd.is_does_target()
         && pd.outer_sub_signature.is_none()
         && pd.code_signature.is_none()
@@ -91,7 +104,8 @@ pub fn default_prologue_safety(param_defs: &[ParamDef]) -> Box<[bool]> {
 pub fn light_named_default_deferrable(param_defs: &[ParamDef]) -> Box<[bool]> {
     deferral_scan(param_defs, |pd| {
         pd.named
-            && deferrable_param_shape_ok(pd)
+            && (deferrable_param_shape_ok(pd)
+                || (pd.default.is_some() && named_where_shape_ok(pd) && !pd.required))
             && match pd.sub_signature.as_deref() {
                 None => !pd.named_alias,
                 Some(leaves) => {
