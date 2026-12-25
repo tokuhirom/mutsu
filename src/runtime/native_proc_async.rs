@@ -484,12 +484,13 @@ impl Interpreter {
 
                 // If spawn failed, break all promises with X::OS and return
                 if let Err(e) = child_result {
-                    let os_error_msg = e.to_string();
+                    let os_error_msg =
+                        crate::runtime::native_io::fs_errors::spawn_failure_text(&program, &e);
                     let mut ex_attrs = HashMap::new();
                     ex_attrs.insert("os-error".to_string(), Value::str(os_error_msg.clone()));
                     ex_attrs.insert(
                         "message".to_string(),
-                        Value::str(format!("Failed to spawn '{}': {}", program, os_error_msg)),
+                        Value::str(os_error_msg),
                     );
                     let os_error = Value::make_instance(crate::sym!("X::OS"), ex_attrs);
                     attrs.insert("spawn_error".to_string(), os_error.clone());

@@ -333,15 +333,18 @@ impl Interpreter {
         )
     }
 
+    /// `rmdir(*@paths)`: the paths it removed. Like `unlink`, it drops a path
+    /// it cannot remove; the method `.rmdir` fails instead.
+    // Cost: O(p) system calls, p = paths.
     pub(super) fn builtin_rmdir(&self, args: &[Value]) -> Result<Value, RuntimeError> {
-        let path = args
-            .first()
-            .map(|v| v.to_string_value())
-            .ok_or_else(|| RuntimeError::new("rmdir requires a path"))?;
-        let path_buf = self.resolve_path(&path);
-        match fs::remove_dir(&path_buf) {
-            Ok(()) => Ok(Value::TRUE),
-            Err(_) => Ok(Value::FALSE),
+        if args.is_empty() {
+            return Err(super::builtins_io::no_zero_arg_error("rmdir()"));
         }
+        let removed = args
+            .iter()
+            .flat_map(crate::runtime::utils::value_to_list)
+            .filter(|path| fs::remove_dir(self.resolve_path(&path.to_string_value())).is_ok())
+            .collect();
+        Ok(Value::real_array(removed))
     }
 }

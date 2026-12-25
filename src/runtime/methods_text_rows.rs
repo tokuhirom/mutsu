@@ -109,6 +109,9 @@ impl Interpreter {
             return Some(Ok(Value::package(crate::sym!("IO::Path"))));
         }
         let s = target.to_string_value();
+        if s.is_empty() {
+            return Some(Err(crate::runtime::io_env::empty_path_error()));
+        }
         if s.contains('\0') {
             return Some(Err(crate::runtime::null_in_path()));
         }

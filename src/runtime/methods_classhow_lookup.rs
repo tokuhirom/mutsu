@@ -785,6 +785,7 @@ impl Interpreter {
                 | "find_method"
                 | "add_attribute"
                 | "add_method"
+                | "add_trustee"
                 | "add_private_method"
                 | "add_meta_method"
                 | "add_multi_method"
