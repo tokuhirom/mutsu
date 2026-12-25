@@ -204,6 +204,10 @@ pub(crate) struct TypeState {
     /// candidate — the native part of `new_type` (creating and registering the
     /// type) has already run by the time the user hook is called.
     pub(crate) pending_declare_new_type: Option<Value>,
+    /// The classes whose registered methods are being handed to a user HOW's
+    /// `add_method` right now (`declare_drive_how_protocol`): a method it adds
+    /// again is the declared one, not a duplicate.
+    pub(crate) classes_adding_declared_methods: Vec<Symbol>,
     /// Classes whose custom-HOW `compose` hook is currently running, before
     /// the native accessor-installation step it reaches via `callsame`
     /// (`methods_classhow_dispatch.rs`'s `"compose"` arm) has executed. Raku
@@ -400,6 +404,7 @@ impl TypeState {
             role_pun_construction: Vec::new(),
             pending_proxy_subclass_attr: None,
             pending_declare_new_type: None,
+            classes_adding_declared_methods: Vec::new(),
             classes_composing_accessors: std::collections::HashSet::new(),
             method_fallbacks: Default::default(),
             suppressed_names: Default::default(),
@@ -508,6 +513,7 @@ impl TypeState {
             role_pun_construction: Vec::new(),
             pending_proxy_subclass_attr: None,
             pending_declare_new_type: None,
+            classes_adding_declared_methods: Vec::new(),
             classes_composing_accessors: std::collections::HashSet::new(),
             method_fallbacks: self.method_fallbacks.clone(),
             suppressed_names: self.suppressed_names.clone(),
