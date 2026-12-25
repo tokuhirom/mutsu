@@ -54,6 +54,8 @@ pub(super) fn ops_are_leaf(ops: &[SOp]) -> bool {
         | SOp::JumpIfDefined(_)
         | SOp::Jump(_)
         | SOp::LocalStep(..)
+        | SOp::Destructure { .. }
+        | SOp::ItemOf
         | SOp::RealArray(_)
         | SOp::CommaList(_)
         | SOp::VarCell { .. }
@@ -159,6 +161,8 @@ pub(super) fn is_guard(s: SOp) -> bool {
             | SOp::JumpIfTrue(_)
             | SOp::JumpIfDefined(_)
             | SOp::LocalStep(..)
+            | SOp::Destructure { .. }
+            | SOp::ItemOf
             | SOp::RealArray(_)
             | SOp::CommaList(_)
             | SOp::VarCell { .. }

@@ -158,6 +158,21 @@ pub(super) fn sub_def(
 }
 
 impl Interpreter {
+    /// Whether the feedback of `cf` has settled and the tier is on: its light
+    /// calls try a specialized body.
+    // Cost: O(1).
+    #[inline]
+    pub(super) fn sub_spec_settled(cf: &CompiledFunction) -> bool {
+        #[cfg(feature = "jit")]
+        let settled = cf.code.jit.spec.settled();
+        #[cfg(not(feature = "jit"))]
+        let settled = {
+            let _ = cf;
+            false
+        };
+        settled && super::vm_spec_tier::spec_tier_enabled()
+    }
+
     /// The specialized run of the light call of `cf` on the arguments
     /// `stack[args_base..]`. `Some`: the call's result, its arguments
     /// consumed. `None`: the light frame runs the call on the arguments,
@@ -172,11 +187,7 @@ impl Interpreter {
         (compiled_fns, func_name_sym, value_only_result): (&CompiledFns, Symbol, bool),
         resume: &mut Option<Box<SpecResume>>,
     ) -> Option<Result<Value, RuntimeError>> {
-        #[cfg(feature = "jit")]
-        let settled = cf.code.jit.spec.settled();
-        #[cfg(not(feature = "jit"))]
-        let settled = false;
-        if !settled || !super::vm_spec_tier::spec_tier_enabled() {
+        if !Self::sub_spec_settled(cf) {
             return None;
         }
         self.try_settled_sub_spec(

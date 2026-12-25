@@ -111,6 +111,8 @@ pub(super) fn stack_effect(s: SOp) -> (usize, usize) {
         SOp::ForNext { .. } | SOp::ForLast(_) => (0, 0),
         SOp::JumpIfTrue(_) | SOp::JumpIfDefined(_) => (1, 1),
         SOp::LocalStep(..) => (0, 0),
+        SOp::Destructure { .. } => (1, 0),
+        SOp::ItemOf => (1, 1),
         SOp::RealArray(n) | SOp::CommaList(n) => (usize::from(n), 1),
         SOp::VarCell { .. } => (1, 1),
         SOp::FreePush(_) | SOp::FreeHashStore(_) => (2, 1),
