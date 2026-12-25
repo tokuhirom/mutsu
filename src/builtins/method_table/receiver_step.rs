@@ -131,10 +131,12 @@ pub(crate) fn step(target: &Value, method: &str, argc: usize) -> Option<Step> {
     }
 }
 
-/// Whether `value` is a `Supply` instance.
+/// Whether `value` is a `Supply` instance. A `Match` is asked first, whose
+/// view would build its capture map.
 // Cost: O(1).
 pub(crate) fn is_supply(value: &Value) -> bool {
-    matches!(value.view(), ValueView::Instance { class_name, .. }
+    !value.is_match_instance()
+        && matches!(value.view(), ValueView::Instance { class_name, .. }
         if crate::value::supply_class::is_supply_class(class_name))
 }
 
@@ -227,6 +229,9 @@ fn reads_on_demand(method: &str) -> bool {
 /// list of what it emits or receives.
 // Cost: O(1).
 fn reads_own_list(target: &Value, method: &str) -> bool {
+    if !is_channel_list_method(method) || target.is_match_instance() {
+        return false;
+    }
     match target.view() {
         ValueView::Channel(_) => is_channel_list_method(method),
         ValueView::Instance { .. } if is_supply_list_method(method) => is_supply(target),
