@@ -108,6 +108,13 @@ impl ScopeFrame {
         }
     }
 
+    /// Whether this scope declares a type spelled `name`, before or after the
+    /// point being compiled.
+    // Cost: O(|name|).
+    pub fn names_type(&self, name: &str) -> bool {
+        self.types_ahead.contains_key(name) || self.types.contains_key(name)
+    }
+
     /// The registry name of the type this scope declares as `name`.
     // Cost: O(|name|).
     pub fn declared_type(&self, name: &str) -> Option<&str> {

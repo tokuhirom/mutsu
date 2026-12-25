@@ -188,6 +188,7 @@ impl OpCode {
             | OpCode::CallMethodDynamic { .. }
             | OpCode::CallMethodDynamicMut { .. }
             | OpCode::AssignCallOnValue
+            | OpCode::RunAssignedCall(_)
             | OpCode::CallOnValue { .. }
             | OpCode::CallOnCodeVar { .. }
             | OpCode::HyperMethodCallDynamic { .. } => FrameOpClass::Dispatch,

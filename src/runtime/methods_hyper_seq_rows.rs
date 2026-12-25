@@ -7,19 +7,32 @@ impl Interpreter {
 
 
     /// `.hyper` / `.race` on a hyper or race sequence: the same elements as
-    /// the other flavour (or this one).
-    // Cost: O(1).
+    /// the other flavour, read with its one iterator, or this very sequence.
+    // Cost: O(1) for this flavour; else O(n), n = elements of the sequence.
     pub(crate) fn hyper_seq_rewrap(
         &mut self,
         target: &Value,
         hyper: bool,
     ) -> Result<Value, RuntimeError> {
-        let (items, _) = hyper_seq_body(target)
+        let (items, is_hyper) = hyper_seq_body(target)
             .ok_or_else(|| RuntimeError::new("hyper/race on a non-hyper sequence"))?;
+        if hyper == is_hyper {
+            return Ok(target.clone());
+        }
+        self.reify_map_grep_seq(target)?;
+        if !items.read_hyper(crate::value::HyperRead::Iterator) {
+            return Err(crate::builtins::method_table::hyper_seq_consumed_error(target));
+        }
+        let body = crate::value::SeqBody::reified(items.to_vec());
+        let (batch, degree) = items.hyper_config().unwrap_or((None, None));
+        body.set_hyper_config(batch, degree);
+        if let Some(source) = items.hyper_source() {
+            body.set_hyper_source(source);
+        }
         Ok(if hyper {
-            Value::hyper_seq_body(items)
+            Value::hyper_seq_body(body)
         } else {
-            Value::race_seq_body(items)
+            Value::race_seq_body(body)
         })
     }
 
@@ -41,12 +54,12 @@ impl Interpreter {
     /// to exactly one winner.
     // Cost: O(n), n = elements of the sequence.
     pub(crate) fn hyper_seq_iterator(&mut self, target: &Value) -> Result<Value, RuntimeError> {
-        let (items, is_hyper) = hyper_seq_body(target)
+        let (items, _) = hyper_seq_body(target)
             .ok_or_else(|| RuntimeError::new("iterator on a non-hyper sequence"))?;
         self.reify_map_grep_seq(target)?;
-        items
-            .claim_hyper_iterator_once()
-            .map_err(|_| consumed_error(is_hyper))?;
+        if !items.read_hyper(crate::value::HyperRead::Iterator) {
+            return Err(crate::builtins::method_table::hyper_seq_consumed_error(target));
+        }
         let list = hyper_seq_as_list(target).unwrap_or(Value::NIL);
         Ok(crate::builtins::iterator_construct::build_iterator_instance(&list))
     }
@@ -281,54 +294,6 @@ impl Interpreter {
             Value::race_seq_body(body)
         })
     }
-}
-
-// Cost: O(1).
-fn consumed_error(is_hyper: bool) -> RuntimeError {
-    crate::value::seq_consumed_error_for(if is_hyper { "HyperSeq" } else { "RaceSeq" })
-}
-
-/// How a method that a hyper or race sequence does not declare reads it.
-enum HyperRead {
-    /// Through `.iterator`, which the sequence gives once.
-    Iterates,
-    /// Through `.cache`, which keeps the elements.
-    Caches,
-    /// Not at all, as far as a later read can tell.
-    Neither,
-}
-
-/// How method `method` of a hyper or race sequence reads it, measured against
-/// rakudo (`t/collections/lazy-seq/hyper-seq-consumed.t`).
-// Cost: O(1).
-fn hyper_read(method: &str) -> HyperRead {
-    match method {
-        "list" | "List" | "Array" | "Seq" | "eager" | "flat" | "Slip" | "elems" | "end"
-        | "sum" | "min" | "max" | "minmax" | "minpairs" | "maxpairs" | "sort" | "collate"
-        | "reverse" | "join" | "head" | "tail" | "skip" | "first" | "unique" | "repeated"
-        | "squish" | "pick" | "roll" | "kv" | "pairs" | "antipairs" | "keys" | "values"
-        | "produce" | "categorize" | "combinations" | "permutations" | "deepmap" | "duckmap"
-        | "nodemap" | "toggle" | "are" | "any" | "all" | "one" | "none" | "Set" | "SetHash"
-        | "Bag" | "BagHash" | "Mix" | "MixHash" | "Supply" => HyperRead::Iterates,
-        "cache" | "Str" | "Stringy" | "gist" | "Numeric" | "AT-POS" | "EXISTS-POS" | "fmt"
-        | "Map" | "print" | "say" | "put" | "note" => HyperRead::Caches,
-        _ => HyperRead::Neither,
-    }
-}
-
-/// Record the read that method `method` makes of `target`, a hyper or race
-/// sequence: `X::Seq::Consumed` when an earlier one took its iterator.
-// Cost: O(1).
-pub(crate) fn note_hyper_read(target: &Value, method: &str) -> Result<(), RuntimeError> {
-    let Some((items, is_hyper)) = hyper_seq_body(target) else {
-        return Ok(());
-    };
-    match hyper_read(method) {
-        HyperRead::Iterates => items.claim_hyper_iterator_once(),
-        HyperRead::Caches => items.cache_hyper(),
-        HyperRead::Neither => return Ok(()),
-    }
-    .map_err(|_| consumed_error(is_hyper))
 }
 
 /// The elements of a hyper or race sequence, and whether it is a hyper

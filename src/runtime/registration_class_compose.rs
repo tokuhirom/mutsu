@@ -578,7 +578,7 @@ impl Interpreter {
         // onto the consuming class as a class-level attribute, so the accessor
         // works on the class type object (`C.x`), matching raku. The default
         // expr is evaluated now (role param bindings, if any, are in scope).
-        let role_class_level: Vec<(String, super::class_scoped_accessor::RoleClassLevelAttr)> = self
+        let role_class_level: Vec<(String, super::decl_types::RoleClassLevelAttr)> = self
             .types.registry()
             .role_class_level_attrs
             .iter()
@@ -786,6 +786,7 @@ impl Interpreter {
             .iter()
             .cloned()
             .zip(role_arg_values.iter().cloned())
+            .chain(capture_variables.iter().cloned())
             .collect();
         for (name, value) in role_param_names.iter().zip(role_arg_values.iter()) {
             if matches!(

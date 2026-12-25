@@ -206,7 +206,11 @@ impl Ctx {
     /// is taken.
     // Cost: O(|name|).
     fn type_name_taken(&mut self, name: &str, now: DeclaredType, lexical: bool) -> bool {
-        let scope = self.scopes.iter_mut().rev().find(|s| !s.header);
+        let scope = self
+            .scopes
+            .iter_mut()
+            .rev()
+            .find(|s| s.kind != super::ScopeKind::Header);
         let in_scope = scope.is_some_and(|s| install(&mut s.types, name.to_string(), now));
         if lexical {
             return in_scope;
@@ -251,7 +255,12 @@ impl Ctx {
             } => name,
             _ => return,
         };
-        if let Some(scope) = self.scopes.iter_mut().rev().find(|s| !s.header) {
+        if let Some(scope) = self
+            .scopes
+            .iter_mut()
+            .rev()
+            .find(|s| s.kind != super::ScopeKind::Header)
+        {
             scope.own_packages.insert(name.to_string());
         }
     }
@@ -289,7 +298,13 @@ impl Ctx {
             inside.push_str(&format!("\u{0}{}", self.next_scope_id));
         }
         let outside = std::mem::replace(&mut self.package_types.package, inside);
-        if unit && let Some(scope) = self.scopes.iter_mut().rev().find(|s| !s.header) {
+        if unit
+            && let Some(scope) = self
+                .scopes
+                .iter_mut()
+                .rev()
+                .find(|s| s.kind != super::ScopeKind::Header)
+        {
             // The rest of the file is the body of the package: a scope of its
             // own, where the package's name and the types ahead of it are free.
             scope.types.clear();

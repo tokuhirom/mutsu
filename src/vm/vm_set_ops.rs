@@ -200,7 +200,7 @@ impl Interpreter {
                 && body.needs_touch()
             {
                 let body = std::sync::Arc::clone(&body);
-                self.pull_seq_body(&body)?;
+                self.pull_seq_values(&body)?;
             }
         }
         Ok(())
@@ -226,7 +226,7 @@ impl Interpreter {
         // What `f()` hands back for `$x` is the variable's container (#24116).
         let operand = operand.into_deref();
         // A `.map`/`.grep` that has not run yet holds no elements to read.
-        self.reify_hyper_stage(&operand)?;
+        let operand = self.take_hyper_seq(operand)?;
         // An instance of a subclass of a built-in container is the container
         // it holds, unless its class iterates itself. One of a QuantHash stays
         // as it is: a folding operator's result is of its class.

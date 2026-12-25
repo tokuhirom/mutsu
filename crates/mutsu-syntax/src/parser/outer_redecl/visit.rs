@@ -4,13 +4,17 @@
 //! [`super::walk_var_decl`] adds.
 
 use super::rebind::{Rebind, param_rebinds};
-use super::{Ctx, Scope, decl_key, dynamic_key, param_keys, ref_key, walk_list, walk_var_decl};
+use super::{
+    Ctx, Scope, ScopeKind, decl_key, dynamic_key, param_keys, ref_key, walk_list, walk_var_decl,
+};
 use crate::ast::parsed::{ParsedBlock, ParsedExpr};
-use crate::ast::{AssignOp, Expr, ParamDef, PhaserKind, ReadonlyKind, Stmt, SubScope};
+use crate::ast::{
+    AssignOp, Expr, ParamDef, PhaserKind, ReadonlyKind, RoutineDeclarator, Stmt, SubScope,
+};
 use crate::ast_visit::{
     VisitMut, walk_expr_mut, walk_param_mut, walk_regex_node_mut, walk_stmt_mut,
 };
-use crate::regex_tree::RegexNode;
+use crate::regex_tree::{QuantifierKind, RegexExtension, RegexNode};
 
 impl Ctx {
     /// Runs `f` in a fresh nested scope seeded with the declared names
@@ -55,7 +59,7 @@ impl Ctx {
     ) {
         self.scoped(Vec::new(), |c| {
             if let Some(scope) = c.scopes.last_mut() {
-                scope.header = true;
+                scope.kind = ScopeKind::Header;
             }
             if let Some(init) = init {
                 c.visit_stmt_mut(init);
@@ -255,6 +259,7 @@ impl VisitMut for Ctx {
                 let rebinds = param_rebinds(param_defs.iter());
                 self.scoped(seeds, |c| {
                     c.imply_routine_names();
+                    c.mark_kind(ScopeKind::Method);
                     c.note_params(rebinds);
                     walk_stmt_mut(c, stmt)
                 });
@@ -569,6 +574,10 @@ impl VisitMut for Ctx {
                 self.note_placeholder('%', n);
                 self.reference_var('%', n);
             }
+            Expr::CodeVar(n) => {
+                self.note_placeholder('&', n);
+                self.reference_code(n);
+            }
             Expr::AssignExpr {
                 name,
                 is_bind,
@@ -625,25 +634,50 @@ impl VisitMut for Ctx {
                 kind: PhaserKind::Begin,
                 ..
             } => self.in_begin(|c| c.topic_scoped(|c| walk_expr_mut(c, expr))),
+            // A desugaring's block: a placeholder in it is the enclosing
+            // block's.
+            Expr::DoBlock {
+                origin: crate::ast::DoBlockOrigin::Desugar,
+                ..
+            } => self.topic_scoped(|c| {
+                c.mark_kind(ScopeKind::Transparent);
+                walk_expr_mut(c, expr)
+            }),
             // Body-bearing expressions open a new nested lexical scope.
             Expr::Block(_)
             | Expr::Gather(_)
             | Expr::DoBlock { .. }
             | Expr::Once { .. }
             | Expr::PhaserExpr { .. }
-            | Expr::AnonSub { .. } => self.topic_scoped(|c| walk_expr_mut(c, expr)),
+            | Expr::AnonSub { is_block: true, .. } => self.topic_scoped(|c| walk_expr_mut(c, expr)),
+            Expr::AnonSub { .. } => self.topic_scoped(|c| {
+                c.mark_kind(ScopeKind::Sub);
+                walk_expr_mut(c, expr)
+            }),
             Expr::AnonSubParams {
                 params,
                 param_defs,
                 declarator,
+                is_whatever_code,
                 ..
             } => {
+                let transparent = *is_whatever_code;
                 let seeds = param_keys(params, param_defs);
                 let rebinds = param_rebinds(param_defs.iter());
                 let routine = declarator.is_routine();
+                let method = matches!(
+                    declarator,
+                    RoutineDeclarator::Method | RoutineDeclarator::Submethod
+                );
                 self.scoped(seeds, |c| {
+                    if transparent {
+                        c.mark_kind(ScopeKind::Transparent);
+                    }
                     if routine {
                         c.imply_routine_names();
+                    }
+                    if method {
+                        c.mark_kind(ScopeKind::Method);
                     }
                     c.note_params(rebinds);
                     walk_expr_mut(c, expr)
@@ -652,11 +686,16 @@ impl VisitMut for Ctx {
             Expr::Lambda {
                 param,
                 param_sigilless,
+                is_whatever_code,
                 ..
             } => {
+                let transparent = *is_whatever_code;
                 let seeds = decl_key(param).into_iter().collect();
                 let (param, sigilless) = (param.clone(), *param_sigilless);
                 self.scoped(seeds, |c| {
+                    if transparent {
+                        c.mark_kind(ScopeKind::Transparent);
+                    }
                     if sigilless {
                         c.note_rebind(&param, true, Rebind::Term);
                     } else {
@@ -695,6 +734,32 @@ impl VisitMut for Ctx {
             | RegexNode::CodeBlock { .. }
             | RegexNode::InterpolatedBlock { .. } => {
                 self.scoped(Vec::new(), |c| walk_regex_node_mut(c, node))
+            }
+            // So is the block that computes a quantifier (`a ** {$n}`).
+            RegexNode::Quantified { atom, quantifier } => {
+                self.visit_regex_node_mut(atom);
+                if let QuantifierKind::Block(code) = &mut quantifier.kind {
+                    self.scoped(Vec::new(), |c| c.visit_stmts_mut(&mut code.body));
+                }
+                if let Some(separator) = &mut quantifier.separator {
+                    self.visit_regex_node_mut(&mut separator.node);
+                }
+            }
+            RegexNode::Extension(RegexExtension::Placeholder { name, .. }) => {
+                self.note_placeholder('$', &format!("^{name}"));
+            }
+            RegexNode::Interpolation { name, .. } => {
+                self.note_placeholder('$', name);
+                self.reference_var('$', name);
+            }
+            RegexNode::ArrayInterpolation { name, .. }
+            | RegexNode::ArrayLookaround { name, .. } => {
+                self.note_placeholder('@', name);
+                self.reference_var('@', name);
+            }
+            RegexNode::RegexValueInterpolation { name, sigil, .. } => {
+                self.note_placeholder(*sigil, name);
+                self.reference_var(*sigil, name);
             }
             _ => walk_regex_node_mut(self, node),
         }

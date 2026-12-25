@@ -4695,8 +4695,7 @@ impl Compiler {
                 // Validate placeholder conflicts for subs with implicit params
                 if param_defs.is_empty()
                     && !params.is_empty()
-                    && let Some(err_val) =
-                        self.check_placeholder_conflicts(params, body, Some("sub"))
+                    && let Some(err_val) = self.check_placeholder_conflicts(params, body)
                 {
                     let idx = self.code.add_constant(err_val);
                     self.code.emit(OpCode::LoadConst(idx));

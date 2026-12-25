@@ -4,9 +4,8 @@
 //! A placeholder parameter (`$^name`) declares its block's `$name` under the
 //! *plain* name, so:
 //!  - a bare `$name` written **before** the `$^name` that declares it, in the
-//!    SAME block, is `X::Placeholder::NonPlaceholder` (if `$name` also
-//!    already exists in an outer scope) or `X::Undeclared` (otherwise) —
-//!    `bare_precedes_placeholder` below;
+//!    SAME block, is `X::Undeclared` — `bare_precedes_placeholder` below
+//!    (`parser::outer_redecl` refuses one that an outer scope declares);
 //!  - a bare `$name` in a block that has no `$^name` of its own, but where a
 //!    STRICTLY NESTED block (an `if`/`for`/`given` BLOCK body, `whenever`, or
 //!    a closure) does use `$^name`, is *also* `X::Undeclared` — the inner
@@ -21,8 +20,8 @@
 
 use crate::ast::placeholders::{walk_expr_placeholder_scope, walk_stmt_placeholder_scope};
 use crate::ast::{Expr, Stmt};
-use crate::ast_visit::{NameKind, Visit, walk_stmts};
-use crate::regex_tree::RegexNode;
+use crate::ast_visit::{NameKind, Visit, walk_regex_node, walk_stmts};
+use crate::regex_tree::{RegexExtension, RegexNode};
 
 /// Check if a bare variable reference (`$name` or `$name = ...`) appears
 /// before the corresponding placeholder variable (`$^name`) in source order,
@@ -111,8 +110,19 @@ impl<'ast> Visit<'ast> for OrderCheck<'_> {
         }
     }
 
-    // A regex is a code object of its own.
-    fn visit_regex_node(&mut self, _node: &'ast RegexNode) {}
+    // The code of a regex is a code object of its own, and a placeholder the
+    // regex interpolates is the block's.
+    fn visit_regex_node(&mut self, node: &'ast RegexNode) {
+        match node {
+            RegexNode::Extension(RegexExtension::Placeholder { name, .. }) => {
+                self.ph_seen |= self.bare_name == name;
+            }
+            RegexNode::CodeAssertion { .. }
+            | RegexNode::CodeBlock { .. }
+            | RegexNode::InterpolatedBlock { .. } => {}
+            _ => walk_regex_node(self, node),
+        }
+    }
 
     fn visit_name(&mut self, name: &str, kind: NameKind) {
         // A scalar mention, or an assignment target (itself a reference).

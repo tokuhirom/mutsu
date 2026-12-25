@@ -175,9 +175,7 @@ impl Interpreter {
         // HyperSeq"). Replace the stack value too so the following SetLocal stores
         // the reified array. Mirrors the `LazyList` reify just above.
         if var_name.is_some_and(|name| name.starts_with('@')) {
-            if value.holds_seq_body() && !value.is_seq_value() {
-                self.reify_hyper_stage(&value)?;
-            }
+            self.read_hyper_seq(&value, crate::value::HyperRead::Iterator)?;
             let reified = match value.view() {
                 ValueView::HyperSeq(items) | ValueView::RaceSeq(items) => Some(items.to_vec()),
                 // A one-item Slip of an unreifiable lazy list (`|(1..*)`) is

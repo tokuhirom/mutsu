@@ -38,7 +38,18 @@ pub const ASSIGN_METHOD_VALUE_ARG_INDEX: usize = 3;
 use crate::ast::Expr;
 
 /// The write-through operation carried by an internal expression.
-#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Hash,
+    PartialEq,
+    Eq,
+    serde::Serialize,
+    serde::Deserialize,
+    bincode::Encode,
+    bincode::Decode,
+)]
 pub enum LvalueCallForm {
     AssignMethod,
     AssignNamedSub,

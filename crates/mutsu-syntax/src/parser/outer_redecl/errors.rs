@@ -28,16 +28,30 @@ pub fn scope_diagnostic_error(diag: ScopeDiagnostic) -> ParseFailure {
         ScopeDiagnostic::AttributeDefault(default) => build_attribute_default_error(*default),
         ScopeDiagnostic::RedeclaredSymbol(symbol, line) => {
             let message = format!("Redeclaration of symbol '{symbol}'.");
-            build_redeclaration_error(&symbol, "symbol", message, line)
+            build_redeclaration_error(&symbol, "symbol", "", message, line)
+        }
+        ScopeDiagnostic::RedeclaredByPlaceholder(symbol, line) => {
+            let postfix = "as a placeholder parameter";
+            let message = format!("Redeclaration of symbol '{symbol}' {postfix}.");
+            build_redeclaration_error(&symbol, "symbol", postfix, message, line)
+        }
+        ScopeDiagnostic::NonPlaceholder {
+            variable,
+            placeholder,
+            routine,
+            line,
+        } => {
+            let decl = if routine { "sub" } else { "block" };
+            non_placeholder_error(&variable, &placeholder, decl, line)
         }
         ScopeDiagnostic::RedeclaredMethod(name, line) => {
             let message = format!("Redeclaration of method '{name}'.");
-            build_redeclaration_error(&name, "method", message, line)
+            build_redeclaration_error(&name, "method", "", message, line)
         }
         ScopeDiagnostic::RedeclaredRoutine(name, line) => {
             let message =
                 format!("Redeclaration of routine '{name}'. Did you mean to declare a multi-sub?");
-            build_redeclaration_error(&name, "routine", message, line)
+            build_redeclaration_error(&name, "routine", "", message, line)
         }
     }
 }
@@ -108,12 +122,21 @@ fn build_literal_type_error(literal: super::literal_type::MistypedLiteral) -> Pa
 }
 
 /// Build the `X::Redeclaration` rakudo raises for a name its scope has already;
-/// `what` is the kind of name.
-fn build_redeclaration_error(symbol: &str, what: &str, message: String, line: i64) -> ParseFailure {
+/// `what` is the kind of name, `postfix` how it is declared again, if unusual.
+fn build_redeclaration_error(
+    symbol: &str,
+    what: &str,
+    postfix: &str,
+    message: String,
+    line: i64,
+) -> ParseFailure {
     use crate::ast::compile_error::{CompileError, ErrAttr, ErrAttrs};
     let mut attrs = ErrAttrs::new();
     attrs.insert("symbol", ErrAttr::str(symbol.to_string()));
     attrs.insert("what", ErrAttr::str(what.to_string()));
+    if !postfix.is_empty() {
+        attrs.insert("postfix", ErrAttr::str(postfix.to_string()));
+    }
     attrs.insert("message", ErrAttr::str(message.clone()));
     let mut err = ParseFailure::new(message);
     err.set_code(Some(RuntimeErrorCode::ParseGeneric));
@@ -122,6 +145,37 @@ fn build_redeclaration_error(symbol: &str, what: &str, message: String, line: i6
         err.set_line(Some(line as usize));
     }
     let class = crate::symbol::Symbol::intern("X::Redeclaration");
+    err.exception = Some(Box::new(CompileError::make_instance(class, attrs)));
+    err
+}
+
+/// The `X::Placeholder::NonPlaceholder` rakudo raises for a `placeholder` whose
+/// plain name its block (`decl` is `block` or `sub`) has used as `variable`.
+// Cost: O(|variable| + |placeholder|).
+pub fn non_placeholder_error(
+    variable: &str,
+    placeholder: &str,
+    decl: &str,
+    line: i64,
+) -> ParseFailure {
+    use crate::ast::compile_error::{CompileError, ErrAttr, ErrAttrs};
+    let text = format!(
+        "'{variable}' has already been used as a non-placeholder in the surrounding {decl}, so \
+         you will confuse the reader if you suddenly declare {placeholder} here."
+    );
+    let message = crate::word_wrap::naive_word_wrap(&text, 72);
+    let mut attrs = ErrAttrs::new();
+    attrs.insert("variable_name", ErrAttr::str(variable.to_string()));
+    attrs.insert("placeholder", ErrAttr::str(placeholder.to_string()));
+    attrs.insert("decl", ErrAttr::str(decl.to_string()));
+    attrs.insert("message", ErrAttr::str(message.clone()));
+    let mut err = ParseFailure::new(message);
+    err.set_code(Some(RuntimeErrorCode::ParseGeneric));
+    if line > 0 {
+        attrs.insert("line", ErrAttr::int(line));
+        err.set_line(Some(line as usize));
+    }
+    let class = crate::symbol::Symbol::intern("X::Placeholder::NonPlaceholder");
     err.exception = Some(Box::new(CompileError::make_instance(class, attrs)));
     err
 }

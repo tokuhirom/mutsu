@@ -21,6 +21,7 @@ pub(crate) use mutsu_syntax::grapheme_break;
 pub(crate) use mutsu_syntax::grapheme_index;
 pub(crate) use mutsu_syntax::grow_and_reenter;
 pub(crate) use mutsu_syntax::known_types;
+use mutsu_syntax::lvalue_call;
 pub(crate) use mutsu_syntax::meta_ns;
 pub(crate) use mutsu_syntax::native_stack;
 pub(crate) use mutsu_syntax::native_types;
