@@ -12,6 +12,9 @@
 //! `return`) unwinds through this frame, and finds its target or passes it by
 //! the routine named here, exactly as through a full-path frame.
 //!
+//! So does a body with a `once` block (ADR-23784): the id named on the frame
+//! keys the block's result.
+//!
 //! The positional-light and the light-named paths share this, so the two
 //! cannot drift.
 
@@ -48,11 +51,12 @@ impl Interpreter {
 
 /// Whether `cf`'s light frame needs a root of its own, named after the
 /// routine ([`crate::runtime::Interpreter::name_light_closure_frame`]): its body creates closures
-/// or calls a code value. On the light paths `has_inner_subs` means exactly
+/// or calls a code value, or it has a `once`, whose store is keyed by the
+/// callable id named there (`once_scope_key`). On the light paths `has_inner_subs` means exactly
 /// that, since their eligibility admits it only with
 /// `inner_subs_are_closures` (no inner routine declaration).
 // Cost: O(1).
 #[inline]
 pub(super) fn light_body_needs_own_frame(cf: &CompiledFunction) -> bool {
-    cf.has_inner_subs
+    cf.has_inner_subs || cf.code.has_once
 }

@@ -165,17 +165,37 @@ impl Interpreter {
 
 /// Build a lazy `map`/`grep` pipeline stage over `target` if `func` is
 /// eligible for pull (no full-binding signature and no grep adverbs
-/// handled by the caller). Returns `None` to fall back to the eager path.
+/// handled by the caller). `routine_group` is `Interpreter::routine_group`
+/// of `func`. Returns `None` to fall back to the eager path.
 ///
 /// Cost: O(1) per call; the stage runs one callback per source chunk
 /// pulled, so `(1..*).map(&f).head(k)` is O(k * arity).
-pub(crate) fn make_lazy_pipe(target: Value, func: Value, is_grep: bool) -> Option<Value> {
+pub(crate) fn make_lazy_pipe(
+    target: Value,
+    func: Value,
+    is_grep: bool,
+    routine_group: usize,
+) -> Option<Value> {
+    // `.map(&infix:<+>)`: a routine takes a group by its proto. A short last
+    // group is the routine's to refuse; a `.grep` refuses it itself.
+    if routine_group > 1 {
+        return Some(Value::lazy_list(crate::gc::Gc::new(
+            crate::value::LazyList::new_adaptor_pipe(
+                target,
+                func,
+                crate::value::PipeAdaptor::MultiMap {
+                    arity: routine_group,
+                    grep: is_grep,
+                    required: if is_grep { routine_group } else { 1 },
+                    pending: None,
+                },
+            ),
+        )));
+    }
     // A multi-arity block (`-> $a, $b { }`) consumes a chunk of the source
-    // per call: a `map` pulls it through a `MultiMap` adaptor stage. A
-    // slurpy param (`*@a`) would consume the whole (possibly infinite)
-    // source, and a multi-arity `grep` has no chunked form here; both
-    // defer to the eager path (unchanged behaviour). Other signature
-    // features (types, defaults, where, ...) still bind one element per
+    // per call, through a `MultiMap` adaptor stage. A slurpy param (`*@a`)
+    // would consume the whole (possibly infinite) source and defers to the
+    // eager path (unchanged behaviour). Other signature features (types, defaults, where, ...) still bind one element per
     // call in `eval_map_over_items`, so they stay eligible.
     if let ValueView::Sub(data) = func.view() {
         // `params` also lists the named parameters (`-> $n, :$k = 2`),
@@ -190,7 +210,7 @@ pub(crate) fn make_lazy_pipe(target: Value, func: Value, is_grep: bool) -> Optio
         };
         let arity = bound.saturating_sub(data.assumed_positional.len());
         let has_slurpy = data.param_defs.iter().any(|pd| pd.slurpy);
-        if has_slurpy || (arity > 1 && is_grep) {
+        if has_slurpy {
             return None;
         }
         if arity > 1 {
@@ -200,12 +220,14 @@ pub(crate) fn make_lazy_pipe(target: Value, func: Value, is_grep: bool) -> Optio
                     func.clone(),
                     crate::value::PipeAdaptor::MultiMap {
                         arity,
-                        required: data
+                        grep: is_grep,
+                        // A `.grep` refuses a short last group.
+                        required: if is_grep { arity } else { data
                             .param_defs
                             .iter()
                             .filter(|pd| pd.required && !pd.named && !pd.slurpy)
                             .count()
-                            .max(1),
+                            .max(1) },
                         pending: None,
                     },
                 ),
