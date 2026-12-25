@@ -5,6 +5,16 @@
 
 use super::*;
 
+/// rakudo's error for the attribute `variable` used where no `self` is.
+// Cost: O(n), n = the length of `variable`.
+pub(super) fn no_self_error(variable: String) -> RuntimeError {
+    let mut attrs = ValueMap::default();
+    let message = format!("Variable {variable} used where no 'self' is available");
+    attrs.insert("message".to_string(), Value::str(message));
+    attrs.insert("variable".to_string(), Value::str(variable));
+    RuntimeError::typed("X::Syntax::NoSelf", attrs)
+}
+
 impl Interpreter {
     /// An attribute the snippet's mainline uses (`EVAL '$!p = 1'`) is
     /// `X::Syntax::NoSelf`, unless the `EVAL` runs where a `self` is in scope.
@@ -19,11 +29,7 @@ impl Interpreter {
         if self.get_env_self().is_some() {
             return Ok(());
         }
-        let mut attrs = ValueMap::default();
-        let message = format!("Variable {variable} used where no 'self' is available");
-        attrs.insert("message".to_string(), Value::str(message));
-        attrs.insert("variable".to_string(), Value::str(variable));
-        Err(RuntimeError::typed("X::Syntax::NoSelf", attrs))
+        Err(no_self_error(variable))
     }
 
     /// Placeholder variables ($^x, @_, ...) used directly in the mainline are
