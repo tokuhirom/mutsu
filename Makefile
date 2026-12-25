@@ -1,4 +1,4 @@
-.PHONY: test lint roast checks check-roast-whitelist check-value-wall check-flaky-list check-t-layout check-magic-keys check-array-writes check-panic-surface check-pipefail check-bench-det check-pgo-corpus check-prims check-exec-route check-dev check-interp-construction check-slow-path check-ast-walkers check-interp-fields check-frame-fixtures check-name-scans check-adr check-runner-pins check-rakudo-pin check-integration-tests check-package-size check-frontend-debt adr-index
+.PHONY: test lint roast checks check-roast-whitelist check-value-wall check-flaky-list check-t-layout check-magic-keys check-array-writes check-panic-surface check-pipefail check-bench-det check-pgo-corpus check-prims check-exec-route check-dev check-interp-construction check-slow-path check-process-flags check-ast-walkers check-interp-fields check-frame-fixtures check-name-scans check-adr check-runner-pins check-rakudo-pin check-integration-tests check-package-size check-frontend-debt adr-index
 
 # Recipes run under bash with `pipefail`, because the two suite recipes pipe
 # into `tee` and POSIX sh reports only the *last* command's status -- `tee`'s,
@@ -154,10 +154,17 @@ check-interp-construction:
 	python3 scripts/check-interp-construction.py --self-test
 	python3 scripts/check-interp-construction.py
 
+# Ban on process-wide flags that switch a fast path off (ADR-23783 D1): when
+# the flag is set the fast path asks the object it uses, or the flag carries
+# `// Process flag: <reason>`. CI runs it through check-slow-path.
+check-process-flags:
+	python3 scripts/check-process-flags.py --self-test
+	python3 scripts/check-process-flags.py
+
 # Ban on slow-path fallbacks (#11510): no `TODO: compile to bytecode` marker
 # and no `call_method_with_values(` call under src/vm/ beyond the two carriers
 # the script names. The dynamic counterpart is scripts/slow-path-survey.sh.
-check-slow-path:
+check-slow-path: check-process-flags
 	python3 scripts/check-slow-path.py --self-test
 	python3 scripts/check-slow-path.py
 
@@ -258,6 +265,7 @@ check-integration-tests:
 check-package-size:
 	scripts/check-build-features.sh --self-test
 	scripts/check-build-features.sh
+	scripts/stage-packages --self-test
 	scripts/check-package-size.sh --self-test
 	scripts/check-package-size.sh
 

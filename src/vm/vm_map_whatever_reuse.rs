@@ -146,7 +146,6 @@ impl Interpreter {
         };
         if !builtin_receiver
             || self.accessor_ref().get()
-            || crate::runtime::find_method_intercept::any_user_find_method()
             || self.types.wrap_chains_may_reach(&receiver)
         {
             return Ok(false);

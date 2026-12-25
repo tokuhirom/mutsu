@@ -3,15 +3,13 @@ use crate::value::ValueView;
 use std::collections::HashMap as StdHashMap;
 
 /// The elements a `+values` slurpy takes from several arguments: each argument
-/// is one element, and only a `Slip` contributes its own.
+/// is one element, and only a `Slip` contributes its own, also one held in the
+/// container of the variable an argument names.
 // Cost: O(n), n = arguments and slipped elements.
 pub(crate) fn slurped_elements(args: &[Value]) -> Vec<Value> {
     let mut items = Vec::with_capacity(args.len());
     for arg in args {
-        match arg.view() {
-            ValueView::Slip(elems) => items.extend(elems.iter().cloned()),
-            _ => items.push(arg.clone()),
-        }
+        crate::builtins::parameters::push_value(arg, &mut items);
     }
     items
 }

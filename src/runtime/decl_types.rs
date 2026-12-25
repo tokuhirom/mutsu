@@ -16,18 +16,7 @@ use crate::value::ValueMap;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-/// The env name of the variable a twigil-less `has` declaration aliases to
-/// its attribute: a scalar's bare name (`x`), an array's or hash's name with
-/// its sigil (`@a`, `%h`), as the method body spells it.
-// Cost: O(n), n = the attribute name's length.
-pub(crate) fn alias_attribute_var(name: &str, sigil: char) -> String {
-    match sigil {
-        '@' | '%' => format!("{sigil}{name}"),
-        _ => name.to_string(),
-    }
-}
-
-/// The attribute name behind an [`alias_attribute_var`] name: `@a` -> `a`.
+/// The attribute name behind an alias variable's name: `@a` -> `a`.
 // Cost: O(1).
 pub(crate) fn alias_attribute_bare(var: &str) -> &str {
     var.strip_prefix(['@', '%']).unwrap_or(var)
@@ -49,8 +38,8 @@ pub(crate) struct ClassDef {
     pub(crate) embedded_attributes: HashSet<String>,
     /// Attributes declared with no twigil (`has $x`, `has @a`, `has %h`), by
     /// the name of the variable that aliases the attribute inside class
-    /// methods: `x` for `$!x`, `@a` for `@!a`, `%h` for `%!h` (see
-    /// [`alias_attribute_var`]).
+    /// methods: `x` for `$!x`, `@a` for `@!a`, `%h` for `%!h`. Always
+    /// empty: the frontend spells such a variable as the attribute.
     pub(crate) alias_attributes: HashSet<String>,
     pub(crate) native_methods: HashSet<String>,
     pub(crate) mro: std::sync::Arc<[crate::symbol::Symbol]>,

@@ -214,7 +214,8 @@ fn parse_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
             && !after_eq.starts_with('>')
         {
             let (after_eq, _) = ws(after_eq)?;
-            let (after_default, default_expr) = expression(after_eq)?;
+            let (after_default, default_expr) =
+                crate::parser::stmt::sub_param::parse_param_default_expr(after_eq)?;
             default = Some(default_expr);
             r = after_default;
         }
@@ -309,7 +310,8 @@ fn parse_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
             && !after_eq.starts_with('>')
         {
             let (after_eq, _) = ws(after_eq)?;
-            let (after_default, default_expr) = expression(after_eq)?;
+            let (after_default, default_expr) =
+                crate::parser::stmt::sub_param::parse_param_default_expr(after_eq)?;
             default = Some(default_expr);
             r = after_default;
         }
@@ -636,7 +638,8 @@ fn parse_pointy_param_inner(input: &str) -> PResult<'_, ParamDef> {
         && !after_eq.starts_with('>')
     {
         let (after_eq, _) = ws(after_eq)?;
-        let (after_default, default_expr) = expression(after_eq)?;
+        let (after_default, default_expr) =
+            crate::parser::stmt::sub_param::parse_param_default_expr(after_eq)?;
         default = Some(default_expr);
         rest = after_default;
     } else {

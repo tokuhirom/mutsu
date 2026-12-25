@@ -1058,6 +1058,15 @@ fn store_combined_place(lhs: Expr, combine: &dyn Fn(Expr) -> Expr) -> Result<Exp
             modifier,
             quoted,
         } => compound_dynamic_method_assign((*target, *name_expr), args, modifier, quoted, combine),
+        // The same for a user's routine named like a built-in one.
+        Expr::UserRoutineCall { name, args, listop } => {
+            let value = combine(Expr::UserRoutineCall {
+                name,
+                args: args.clone(),
+                listop,
+            });
+            crate::lvalue_call::assign_named_sub(name.resolve(), args, value)
+        }
         // `f() [+]= 4`: written through the container an rw routine returns.
         Expr::Call { name, args, .. }
             if !name.with_str(|n| n.starts_with("__mutsu_") || n.starts_with("nqp::")) =>

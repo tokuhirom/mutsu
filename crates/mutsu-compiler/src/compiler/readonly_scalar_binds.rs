@@ -15,7 +15,8 @@
 //! ([`ScopeFrame::record_readonly_scalar`]), so a shadow in a nested block
 //! and the end of the block both answer correctly, and a closure sees it
 //! through `enclosing_scopes`. It holds only if nothing rebinds the name
-//! anywhere in the unit ([`super::rebound_scalars`]).
+//! anywhere in the unit, or in the declaring body
+//! ([`super::rebound_scalars`], [`Compiler::narrow_rebound_scalars`]).
 //!
 //! [`ScopeFrame::record_readonly_scalar`]: super::lex_scope::ScopeFrame::record_readonly_scalar
 
@@ -23,6 +24,21 @@ use super::Compiler;
 use crate::ast::Expr;
 
 impl Compiler {
+    /// Decide which scalars the routine or closure `body` this compiler is for
+    /// rebinds, when the enclosing unit's scan answered
+    /// [`Unknown`](super::rebound_scalars::ReboundScalars::Unknown). Only the
+    /// body's own declarations are asked about, and only code inside the body
+    /// sees them, so an `EVAL` in another routine cannot rebind them: without
+    /// this, one `EVAL` or `CALLER::` anywhere in a file made `$o.a = $i` in
+    /// every loop of the file five times slower.
+    // Cost: O(1) when the unit was decided; else O(n), n = `body`'s AST.
+    pub(super) fn narrow_rebound_scalars(&mut self, body: &[crate::ast::Stmt]) {
+        use super::rebound_scalars::{ReboundScalars, rebound_scalars};
+        if matches!(*self.rebound_scalars, ReboundScalars::Unknown) {
+            self.rebound_scalars = std::sync::Arc::new(rebound_scalars(body));
+        }
+    }
+
     /// Whether the innermost declaration of the plain scalar `name` that is in
     /// scope here binds it with no container of its own.
     // Cost: O(d), d = the depth of the lexical scope chain.

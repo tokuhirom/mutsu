@@ -298,7 +298,7 @@ impl Interpreter {
             }
             return Err(err);
         }
-        if let Err(err) = self.refuse_mu_numeric_topic(&left, &right) {
+        if let Err(err) = self.refuse_mu_topic(&left, &right) {
             if let Some(v) = saved_topic {
                 self.env_mut().insert_sym(topic, v);
             } else {
