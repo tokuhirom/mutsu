@@ -1258,15 +1258,26 @@ impl Interpreter {
         {
             value = cell;
         } else if slot == u32::MAX
-            // The variable of the routine around the running sub, not a
-            // parameter of its name in a calling routine (#24036).
-            && let Some(cell) = self.lexsub_frame_cell_of(code, sym)
+            && code.writable_free_scalars.contains(&sym)
+            // The variable the running code closes over, not a parameter of
+            // its name in a calling routine (#24036).
+            && let Some(cell) = self
+                .upvalues
+                .get(upvalue as usize)
+                .and_then(Option::as_ref)
+                .filter(|cell| cell.is_container_ref())
+                .or_else(|| self.lexsub_frame_cell_of(code, sym))
+            // What takes the argument finds that variable by name otherwise,
+            // and a built-in wants the plain value.
+            && !self
+                .env()
+                .get_sym(sym)
+                .is_some_and(|bound| bound.same_binding(cell))
         {
             value = Self::bound_container(cell.clone());
-        } else if let Some(Some(cell)) = self.upvalues.get(upvalue as usize)
-            && cell.is_container_ref()
-        {
-            value = cell.clone();
+            if matches!(value.view(), ValueView::ContainerRef(c) if c.descriptor_name().is_none()) {
+                crate::value::name_container_cell(&value, sym.as_str());
+            }
         } else if (code.container_ref_capture_syms.contains(&sym)
             // The implicit topic of a `for @a` loop is the element's own cell
             // (ADR-0045); `$x := $_` must bind that cell, not its value (#14758).

@@ -802,7 +802,11 @@ pub(super) fn unwrap_var_ref_arg(value: Value) -> Value {
         let plain = unwrap_var_ref_value(inner.clone()).deref_container();
         return Value::pair(key.to_string(), plain);
     }
-    unwrap_var_ref_value(value)
+    match value.as_varref() {
+        Some((_, inner, _)) if inner.is_container_ref() => inner.clone().deref_container(),
+        Some((_, inner, _)) => inner.clone(),
+        None => value,
+    }
 }
 
 /// The atomic scalar helpers (`__mutsu_atomic_*_var`, `__mutsu_cas_var`,
