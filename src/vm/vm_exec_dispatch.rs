@@ -8148,6 +8148,26 @@ impl Interpreter {
                 result?;
                 *ip += 1;
             }
+            // Cost: O(1): one env read.
+            OpCode::PushScalarBesideType(name_idx) => {
+                let entry = self.env().get_sym(code.const_sym(*name_idx)).cloned();
+                self.stack.push(entry.unwrap_or(Value::NIL));
+                *ip += 1;
+            }
+            // Cost: O(1): one env write.
+            OpCode::PopScalarBesideType {
+                name_idx,
+                under_value,
+            } => {
+                let value = under_value.then(|| self.stack.pop()).flatten();
+                let entry = self.stack.pop().unwrap_or(Value::NIL);
+                self.stack.extend(value);
+                // No entry: the scalar was never written by name.
+                if !entry.is_nil() {
+                    self.env_mut().insert_sym(code.const_sym(*name_idx), entry);
+                }
+                *ip += 1;
+            }
             // Cost: O(1): one exported-variable lookup.
             OpCode::GetImportedVar {
                 module_idx,

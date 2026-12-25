@@ -13,6 +13,20 @@ pub(super) fn captures_pop(
     captures.get(&key).and_then(|envs| envs.borrow_mut().pop())
 }
 
+/// Whether `code`, or a closure in it, reads the key `sym` as the name of a
+/// type. The scalar `$Local` is read by the key `Local` too, by other
+/// instructions.
+// Cost: O(n), n = instructions of `code` and of the closures in it.
+fn names_type_by(code: &CompiledCode, sym: Symbol) -> bool {
+    code.ops.iter().any(|op| {
+        op.type_name_const()
+            .is_some_and(|name_idx| code.const_sym(name_idx) == sym)
+    }) || code
+        .closure_compiled_codes
+        .iter()
+        .any(|closure| names_type_by(closure, sym))
+}
+
 impl Interpreter {
     /// Get the current source line number from the interpreter.
     pub(crate) fn current_source_line(&self) -> Option<u32> {
@@ -948,6 +962,13 @@ impl Interpreter {
                             .get_sym(crate::term_names::lexical_type_key_sym(*alias))
                             .is_some())
                 })
+                // So is one the body reads only as a variable: a class body
+                // around this one declares it (#24180).
+                .filter(|alias| {
+                    signature_names.contains(alias)
+                        || alias.with_str(crate::term_names::is_lexical_type_key)
+                        || names_type_by(&method_code, *alias)
+                })
                 .collect();
             // A lexical type of an enclosing scope that the method names (its
             // compiler reads it by name, see `lexical_types_in_scope`) is
@@ -988,13 +1009,23 @@ impl Interpreter {
                     names_itself.then(|| (*sym, value.clone()))
                 })
                 .collect();
+            // In an `EVAL`'d unit, also a variable of the code that called it.
+            let caller_vars: Vec<(Symbol, Value)> = capture_syms
+                .iter()
+                .filter(|sym| {
+                    !captured_type_aliases.contains(sym)
+                        && !captured_lexical_types.iter().any(|(ty, _)| ty == *sym)
+                        && !outer_lexical_slots.iter().any(|(outer, _)| outer == *sym)
+                })
+                .filter_map(|sym| Some((*sym, self.eval_caller_capture(code, *sym)?)))
+                .collect();
             capture_syms.retain(|sym| {
                 captured_type_aliases.contains(sym)
                     || captured_lexical_types.iter().any(|(ty, _)| ty == sym)
                     || outer_lexical_slots.iter().any(|(outer, _)| outer == sym)
             });
             let lexsubs = self.bind_lexsub_upvalues(code, &method_code, &mut []);
-            if capture_syms.is_empty() && lexsubs.is_empty() {
+            if capture_syms.is_empty() && lexsubs.is_empty() && caller_vars.is_empty() {
                 continue;
             }
             // A class may be used before its declaring routine returns, so this
@@ -1077,6 +1108,9 @@ impl Interpreter {
             });
             for (amp, routine) in lexsubs {
                 env.insert_sym(amp, routine);
+            }
+            for (sym, value) in caller_vars {
+                env.insert_sym(sym, value);
             }
             if !env.is_empty() {
                 captures
