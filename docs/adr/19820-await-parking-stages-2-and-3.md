@@ -268,8 +268,12 @@ Stages 3a (closures) and 3b (named subs) settled four points the amendment left 
   - The chain holds at most 4096 frames, because tree walkers recurse.
   - A parameter default may compute a value here, but not have a side effect: the call is
     replayed at every pull. A callee with such a default still runs to its end, and so does one
-    called from a `while`, `loop`, `given` or bare block of the body, or under `Lock.protect`
-    (ADR-15530).
+    called in a condition, or in a loop that collects its iterations' values.
   - A region that declares a `sub` keeps its routine tables with the suspended frame
     (`vm/vm_region_registry.rs`), since a replayed declaration would capture other variables.
     This holds for a parked `await` as well.
+- **More constructs resume a parked call (#23847, 2026-12-25).** `while`, `until`, `loop`,
+  `repeat`, `given`, `when`, `default`, a bare block, a branch and a loop body with phasers hold
+  resume records for a `take` already; they now accept a parked call as well
+  (`vm_try_catch_gather::is_suspension`), so an `await` below them parks instead of blocking its
+  thread.
