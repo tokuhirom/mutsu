@@ -93,6 +93,43 @@ struct Reach {
     low: usize,
 }
 
+/// What the walk looks for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Goal {
+    /// An `await` a `start` task's frame could park on.
+    Await,
+    /// A `take` of the `gather` whose body the frame runs under.
+    Take,
+}
+
+impl Goal {
+    // Cost: O(1).
+    fn memo(self, cc: &CompiledCode) -> &std::sync::OnceLock<bool> {
+        match self {
+            Goal::Await => &cc.task_park_reach,
+            Goal::Take => &cc.take_reach,
+        }
+    }
+
+    /// The shape bits that settle "reaches" from the frame's own ops.
+    // Cost: O(1).
+    fn direct(self) -> u8 {
+        ParkShape::CALLS_CLOSURES
+            | match self {
+                Goal::Await => ParkShape::AWAITS,
+                Goal::Take => ParkShape::TAKES,
+            }
+    }
+}
+
+/// What an op calls, as far as the walk can tell.
+enum Callees {
+    /// It calls no user code by name.
+    None,
+    Known(Vec<Arc<CompiledCode>>),
+    Unknown,
+}
+
 impl Interpreter {
     /// Whether a frame running `cc` can reach an `await` it could park on:
     /// it awaits or calls a closure, or a routine it calls (by name) does.
@@ -103,13 +140,63 @@ impl Interpreter {
         if let Some(&reaches) = cc.task_park_reach.get() {
             return reaches;
         }
-        self.reach_walk(cc, 0).reaches
+        self.reach_walk(cc, 0, Goal::Await).reaches
+    }
+
+    /// Whether a frame running `cc`, called under a `gather` body, can reach a
+    /// `take` of that gather from a frame that can be parked.
+    // Cost: as `code_reaches_await`.
+    pub(crate) fn code_reaches_take(&self, cc: &CompiledCode) -> bool {
+        if let Some(&reaches) = cc.take_reach.get() {
+            return reaches;
+        }
+        self.reach_walk(cc, 0, Goal::Take).reaches
+    }
+
+    /// Whether the `gather` body `cc` calls a closure, routine or method that
+    /// can reach a `take` ([`Self::code_reaches_take`]): only then does a
+    /// lazy pull keep a chain of frames, which costs the body's loops the JIT.
+    // Cost: O(1) once memoized; else as `code_reaches_await`.
+    pub(crate) fn gather_body_calls_take(&self, cc: &CompiledCode) -> bool {
+        *cc.callee_take_reach.get_or_init(|| {
+            cc.ops.iter().any(|op| match self.op_callees(cc, op) {
+                Callees::None => matches!(
+                    op,
+                    OpCode::CallOnValue { .. } | OpCode::CallOnCodeVar { .. }
+                ),
+                Callees::Unknown => true,
+                Callees::Known(codes) => codes.iter().any(|code| self.code_reaches_take(code)),
+            })
+        })
+    }
+
+    /// The compiled bodies the call op `op` of `cc` may enter by name.
+    // Cost: as `reach_callees` / `reach_methods`.
+    fn op_callees(&self, cc: &CompiledCode, op: &OpCode) -> Callees {
+        let callees = match op {
+            OpCode::CallFunc { name_idx, .. } | OpCode::CallFuncNamed { name_idx, .. } => {
+                let Some(name) = cc.constants.get(*name_idx as usize).and_then(Value::as_str)
+                else {
+                    return Callees::None;
+                };
+                if crate::builtin_functions::is_builtin_function(name) {
+                    return Callees::None;
+                }
+                self.reach_callees(cc, *name_idx, name)
+                    .map(|cfs| cfs.into_iter().map(|cf| Arc::clone(&cf.code)).collect())
+            }
+            OpCode::CallMethod { name_idx, .. } | OpCode::CallMethodMut { name_idx, .. } => {
+                self.types.reach_methods(cc.const_sym(*name_idx))
+            }
+            _ => return Callees::None,
+        };
+        callees.map_or(Callees::Unknown, Callees::Known)
     }
 
     // Cost: see `code_reaches_await`.
-    fn reach_walk(&self, cc: &CompiledCode, depth: usize) -> Reach {
+    fn reach_walk(&self, cc: &CompiledCode, depth: usize, goal: Goal) -> Reach {
         const DONE: usize = usize::MAX;
-        if let Some(&reaches) = cc.task_park_reach.get() {
+        if let Some(&reaches) = goal.memo(cc).get() {
             return Reach { reaches, low: DONE };
         }
         let key = cc.ops.as_ptr() as usize;
@@ -132,11 +219,11 @@ impl Interpreter {
             };
         }
         let settle = |reaches: bool| {
-            let _ = cc.task_park_reach.set(reaches);
+            let _ = goal.memo(cc).set(reaches);
             Reach { reaches, low: DONE }
         };
         let shape = park_shape(cc);
-        if shape & (ParkShape::AWAITS | ParkShape::CALLS_CLOSURES) != 0 {
+        if shape & goal.direct() != 0 {
             return settle(true);
         }
         if shape & (ParkShape::CALLS_ROUTINES | ParkShape::CALLS_METHODS) == 0 {
@@ -146,29 +233,16 @@ impl Interpreter {
         let mut low = DONE;
         let mut reaches = false;
         'ops: for op in cc.ops.iter() {
-            let callees = match op {
-                OpCode::CallFunc { name_idx, .. } | OpCode::CallFuncNamed { name_idx, .. } => {
-                    let Some(name) = cc.constants.get(*name_idx as usize).and_then(Value::as_str)
-                    else {
-                        continue;
-                    };
-                    if crate::builtin_functions::is_builtin_function(name) {
-                        continue;
-                    }
-                    self.reach_callees(cc, *name_idx, name)
-                        .map(|cfs| cfs.into_iter().map(|cf| Arc::clone(&cf.code)).collect())
+            let callees = match self.op_callees(cc, op) {
+                Callees::None => continue,
+                Callees::Unknown => {
+                    reaches = true;
+                    break;
                 }
-                OpCode::CallMethod { name_idx, .. } | OpCode::CallMethodMut { name_idx, .. } => {
-                    self.types.reach_methods(cc.const_sym(*name_idx))
-                }
-                _ => continue,
-            };
-            let Some(callees) = callees else {
-                reaches = true;
-                break;
+                Callees::Known(callees) => callees,
             };
             for callee in callees {
-                let step = self.reach_walk(&callee, depth + 1);
+                let step = self.reach_walk(&callee, depth + 1, goal);
                 low = low.min(step.low);
                 if step.reaches {
                     reaches = true;
@@ -190,7 +264,6 @@ impl Interpreter {
             low,
         }
     }
-
 
     /// The compiled routines a call of `name` (constant `name_idx` of `cc`)
     /// may run, or `None` when they cannot be told: a frame-lexical routine,

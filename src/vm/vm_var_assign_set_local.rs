@@ -2651,12 +2651,7 @@ impl Interpreter {
                     let nominal =
                         loan_env!(self, nominal_type_object_name_for_constraint(constraint));
                     let reset_value = Value::package(Symbol::intern(&nominal));
-                    let err = runtime::utils::definite_type_check_assignment_error(
-                        name,
-                        constraint,
-                        &reset_value,
-                    );
-                    return Err(self.with_complaint(err));
+                    return Err(self.type_check_assignment_failure(name, constraint, &reset_value));
                 }
                 // A subset (named or anon-from-`where`) whose base is `:D` does not
                 // require an initializer — only an explicit `:D` smiley on the

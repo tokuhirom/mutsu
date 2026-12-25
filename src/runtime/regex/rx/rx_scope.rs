@@ -128,7 +128,7 @@ impl Interpreter {
     // Cost: O(1).
     fn rx_push_rule_routine(&mut self, pkg: Symbol, name: Symbol) {
         let (line, file) = (self.current_source_line(), self.executing_source_file_sym());
-        self.push_routine_with_location(pkg, name, line, file, None);
+        self.push_regex_routine(pkg, name, line, file, None);
     }
 
     /// The current values of the call window `k`'s bindings, while it is
@@ -217,7 +217,7 @@ impl Interpreter {
                 if let Some((pkg, name)) = *routine {
                     let (line, file) =
                         (self.current_source_line(), self.executing_source_file_sym());
-                    self.push_routine_with_location(pkg, name, line, file, None);
+                    self.push_regex_routine(pkg, name, line, file, None);
                 }
                 let mut shadowed = Vec::with_capacity(live.len());
                 for (key, value) in live.iter() {

@@ -474,6 +474,14 @@ impl Compiler {
                 self.assigned_choice(target, args.get(2)?)
             }
             compound @ Expr::CompoundAssign { .. } => self.compound_assigned_source(compound),
+            // `(my $x += 1)`: the variable it declared and assigned.
+            Expr::DoStmt(stmt)
+                if let Some(crate::ast::Stmt::VarDecl { name, .. }) =
+                    crate::ast::decl_compound_assign::declared(stmt) =>
+            {
+                self.compile_stmt(stmt);
+                Some(crate::ast::temporize::variable_expr(name))
+            }
             expr => self.symbolic_variable_source(expr),
         }
     }
