@@ -350,6 +350,9 @@ impl Interpreter {
             Self::refuse_failure_operands(op, &lhs, &rhs)?;
             if op == "minmax" {
                 acc = crate::runtime::minmax_bounds::minmax_of([&lhs, &rhs].into_iter())?;
+            } else if matches!(op, "(==)" | "≡" | "≢") {
+                let same = self.set_equality_core_values(lhs, rhs)?;
+                acc = Value::truth(same != (op == "≢"));
             } else if let Ok(value) = Self::apply_reduction_op(op, &lhs, &rhs) {
                 acc = value;
             } else {

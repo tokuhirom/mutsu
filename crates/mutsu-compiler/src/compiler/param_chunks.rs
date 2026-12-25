@@ -177,14 +177,19 @@ impl Compiler {
                         let body = inline_where
                             .clone()
                             .unwrap_or_else(|| Self::where_chunk_body(w));
-                        self.compile_param_chunk(&body, sigilless, package)
+                        self.compile_param_chunk(&body, sigilless, package, 0)
                     }),
                     default_chunk: pd
                         .default
                         .as_ref()
                         .filter(|d| !Self::is_bound_without_evaluation(d))
                         .map(|d| {
-                            self.compile_param_chunk(&[Stmt::Expr(d.clone())], sigilless, package)
+                            self.compile_param_chunk(
+                                &[Stmt::Expr(d.clone())],
+                                sigilless,
+                                package,
+                                1,
+                            )
                         }),
                     shape_chunks: pd
                         .shape_constraints
@@ -197,6 +202,7 @@ impl Compiler {
                                     &[Stmt::Expr(dim.clone())],
                                     sigilless,
                                     package,
+                                    0,
                                 )
                             })
                         })
@@ -298,13 +304,18 @@ impl Compiler {
         }
     }
 
+    /// The chunk of the signature expression `body`. `call_frames` counts the
+    /// call frames Raku runs it in on top of the routine's: one for a default,
+    /// so that `callframe(1)` there is the routine itself.
     fn compile_param_chunk(
         &self,
         body: &[Stmt],
         sigilless: &[String],
         package: &ParamChunkScope,
+        call_frames: u32,
     ) -> crate::opcode::CompiledDeclExpr {
         let mut chunk_compiler = self.new_decl_chunk_compiler();
+        chunk_compiler.callframe_block_depth = call_frames;
         // A `where &ok` reads the enclosing `&ok` as a free variable, which
         // the owning closure then captures (`force_param_chunk_captures`).
         self.inherit_outer_code_var_names(&mut chunk_compiler);

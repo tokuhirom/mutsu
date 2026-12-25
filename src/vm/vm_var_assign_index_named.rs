@@ -7209,7 +7209,7 @@ hash.insert(
                         } else {
                             &key
                         };
-                    loan_env!(self, set_caller_var(bare_name, depth, val.clone()))?;
+                    loan_env!(self, set_callframe_var(bare_name, depth, val.clone()))?;
                     self.stack.push(val);
                     return Ok(());
                 }
