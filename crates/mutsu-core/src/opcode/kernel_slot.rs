@@ -301,9 +301,6 @@ pub struct LoopKernelInfo {
     /// Sub calls `(CallFunc ip, arity)`, each resolved to a sub kernel at
     /// entry; the index is the call's slot in the callee table.
     pub calls: Box<[(u32, u8)]>,
-    /// The region stores under a `"prefix$i"` key, whose text the store
-    /// helper builds as the built-in interpolation would.
-    pub str_keys: bool,
     /// The slot of each array or hash the region reads, in the order the
     /// kernel's code indexes the entry's element views by. The entry declines
     /// a run whose reads arrive in another order.
@@ -375,6 +372,16 @@ pub struct LoopSite {
     pub ip: u32,
     /// Entries seen (the hotness counter).
     pub entries: u32,
+    /// Iterations completed in the kernel since its last bail, over all runs
+    /// of the loop (ADR-18034 D5).
+    pub good: u64,
+    /// The iterations the last bail makes the loop wait.
+    pub wait: u32,
+    /// The starts of the loop still to be turned away.
+    pub skip: u32,
+    /// The sub calls that reached no sub kernel although the loop was hot:
+    /// the kernel bails instead of making them (ADR-18034 D4).
+    pub barred: Vec<u32>,
     /// The carried slots of the region, or `None` when the region can never
     /// be a kernel.
     pub carried: Option<std::sync::Arc<[u32]>>,

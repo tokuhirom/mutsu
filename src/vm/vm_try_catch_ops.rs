@@ -11,7 +11,7 @@ impl Interpreter {
         explicit_catch: bool,
         catch_value: bool,
         resume_safe: bool,
-        control_handles_take: bool,
+        control_offers: crate::opcode::ControlOffers,
         is_bare_block: bool,
         traps: bool,
         decay_failure: bool,
@@ -82,7 +82,7 @@ impl Interpreter {
             explicit_catch,
             catch_value,
             resume_safe,
-            control_handles_take,
+            control_offers,
             traps,
             decay_failure,
             ip,
@@ -121,7 +121,7 @@ impl Interpreter {
         explicit_catch: bool,
         catch_value: bool,
         resume_safe: bool,
-        control_handles_take: bool,
+        control_offers: crate::opcode::ControlOffers,
         traps: bool,
         decay_failure: bool,
         ip: &mut usize,
@@ -162,7 +162,7 @@ impl Interpreter {
                 code,
                 (try_ip, control_begin, end),
                 resume_safe,
-                control_handles_take,
+                control_offers,
                 token,
                 compiled_fns,
             );
@@ -430,25 +430,29 @@ impl Interpreter {
                     Err(e)
                 }
             }
-            // A `when`/`default` succeed with nothing closer inside this
-            // `try`'s own body to catch it, AND no `CONTROL` block that might
-            // want to observe it (`roast/S04-exception-handlers/control.t`:
-            // `{ succeed; CONTROL { when CX::Succeed { ... } } }` must still
-            // reach the CONTROL block below, not be absorbed here), is
-            // absorbed HERE, exactly like a bare block: `given 5 { try {
-            // when 5 { "x" } }; say "after" }` still runs `say "after"` in
-            // real Raku — the succeed never reaches the outer `given`
-            // because `try` is the nearer boundary, taking precedence over
-            // it the same way a bare block does. Deliberately its own arm,
-            // ahead of (and no longer part of) the "control signals
-            // propagate through try" arm below: `succeed` is not an
-            // exception (`is_exceptional_block_exit` already treats it as an
-            // ordinary completion), so absent a CONTROL block it is not
-            // routed through this try's CATCH either — it simply ends the
-            // try, like a normal fall-off.
-            Err(e) if e.is_succeed() && control_begin >= end => {
-                self.control.discard_let_saves(let_mark);
+            // A `when`/`default` clause with nothing closer inside this region
+            // to end ends the region, exactly like a bare block: `given 5 { try
+            // { when 5 { "x" } }; say "after" }` still runs the `say`. It is an
+            // ordinary completion, so neither CATCH nor CONTROL sees it; only
+            // the statement `succeed` (`Control::SucceedCall`) is offered to a
+            // CONTROL block (roast S04-exception-handlers/control.t).
+            Err(mut e) if e.is_succeed() => {
+                // The region's value is the clause's, as `do { when ... }`'s is.
+                let value = self.take_succeed_value(&mut e, code);
+                // The region puts no environment back, so the container of its own
+                // `$x` must not be written under an outer `$x`'s name.
+                self.topic_state.container_ref_var = self
+                    .topic_state
+                    .container_ref_var
+                    .take()
+                    .filter(|(name, slot, _)| {
+                        let outermost = name.with_str(|n| code.locals.iter().position(|l| l == n));
+                        slot.is_none_or(|slot| outermost == Some(slot as usize))
+                    });
+                let value = value.unwrap_or(Value::NIL);
+                self.resolve_frame_let_saves(let_mark, &value);
                 self.stack.truncate(saved_depth);
+                self.stack.push(value);
                 loan_env!(self, topic_state.set_when_matched(saved_when_matched));
                 *ip = end;
                 Ok(())
@@ -614,7 +618,7 @@ impl Interpreter {
                                     code,
                                     (try_ip, control_begin, end),
                                     resume_safe,
-                                    control_handles_take,
+                                    control_offers,
                                     token,
                                     compiled_fns,
                                 );

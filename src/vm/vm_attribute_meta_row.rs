@@ -73,7 +73,7 @@ impl Interpreter {
         };
         receiver
             && crate::builtins::method_table::owner_declares("Attribute", method_sym)
-            && !crate::runtime::find_method_intercept::any_user_find_method()
+            && !self.types.find_method_on(attribute)
             && !self.has_user_method("Attribute", method)
     }
 

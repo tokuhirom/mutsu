@@ -56,7 +56,7 @@ impl Interpreter {
             _ => return None,
         };
         if method_sym.as_str().starts_with('!')
-            || crate::runtime::find_method_intercept::any_user_find_method()
+            || self.types.find_method_on(class_name)
             || self.types.method_wrapped_on(class_name, method_sym)
             || args.iter().any(|a| {
                 matches!(a.view(), ValueView::VarRef { .. }) || a.needs_hllize_for_binding()
@@ -90,7 +90,8 @@ impl Interpreter {
     }
 
     /// Run an argument-less call of `method_sym` that the interpreter makes
-    /// on its own behalf (a user `Bool` asked by a truth test) through the
+    /// on its own behalf (a user `Bool` asked by a truth test, one element of a
+    /// hyper method call) through the
     /// receiver's method-call plan, as the plain call `$obj.Bool` replays it.
     /// The plan is decided exactly as for a Method-object call
     /// ([`Self::decide_method_object_plan`]): only for a name the receiver
@@ -107,7 +108,7 @@ impl Interpreter {
         let ValueView::Instance { class_name, .. } = invocant.view() else {
             return None;
         };
-        if crate::runtime::find_method_intercept::any_user_find_method()
+        if self.types.find_method_on(class_name)
             || self.types.method_wrapped_on(class_name, method_sym)
         {
             return None;

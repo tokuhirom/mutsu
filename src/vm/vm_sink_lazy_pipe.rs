@@ -32,7 +32,11 @@ impl Interpreter {
         site: (usize, usize),
     ) -> Result<bool, RuntimeError> {
         if list.lazy_pipe.is_none()
-            || !matches!(self.async_state.gather_take_limits.last(), Some(Some(_)))
+            || self
+                .async_state
+                .gathers
+                .last()
+                .is_none_or(|gather| gather.limit.is_none())
             || self.async_state.lazy_take_boundary_defer
             || self.async_state.take_defer_to_op_end
             || self.async_state.lazy_pull_entry_call_depth != Some(self.call_frames.len())

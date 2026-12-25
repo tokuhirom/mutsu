@@ -10,6 +10,7 @@
 //! across a forward jump inside one segment, and its kind must agree on every
 //! edge.
 
+use super::vm_loop_kernel_branch::{BailPoints, branch_of};
 use super::vm_loop_kernel_decl::{
     UNASSIGNED_DECL_LEN, Unassigned, kernel_type, next_target, typed_carried, unassigned_decl,
 };
@@ -28,6 +29,8 @@ pub(super) struct Typed {
     /// The alias binds' `(target, source)` (`vm_loop_kernel_bind::alias_binds`):
     /// a read of the target is a read of the source's lane.
     pub(super) aliases: Vec<(u32, u32)>,
+    /// Where the region bails into a branch it cannot run (ADR-18034 D4).
+    pub(super) bails: BailPoints,
     /// The declarations `(SetVarDynamic ip, slot)` of the outermost body, in
     /// region order (a nested loop's declarations are not replayed: they are
     /// out of scope once the region ends).
@@ -45,8 +48,7 @@ pub(super) struct Typed {
     /// Every join `(segment start, ip)` with the stack kinds it is entered with
     /// (a jump target, and each segment's end).
     pub(super) joins: BTreeMap<(usize, usize), Vec<K>>,
-    /// The region stores under a `"prefix$i"` key: the entry checks that the
-    /// interpolation is the built-in one (`any_user_find_method`).
+    /// The region stores under a `"prefix$i"` key.
     pub(super) str_keys: bool,
     /// The region reads a captured array's element (`IndexUpvalue`).
     pub(super) upvalue_index_reads: bool,
@@ -109,6 +111,8 @@ pub(super) struct Walk<'c> {
     /// each jump `(segment start, target)` (ADR-18034 D1).
     unassigned: Unassigned,
     edges: BTreeMap<(usize, usize), Vec<u32>>,
+    /// The op being typed, which is the one that declined when the walk does.
+    at: Option<usize>,
 }
 
 impl Typed {
@@ -161,6 +165,16 @@ impl Walk<'_> {
         Some(k)
     }
 
+    /// Walk a segment of the loop whose op is at `ip`.
+    // Cost: as `segment`.
+    fn nested(&mut self, ip: usize, start: usize, end: usize, leaves: usize) -> Option<()> {
+        let done = self.segment(start, end, leaves);
+        if done.is_none() && self.at.is_none() {
+            self.at = Some(ip);
+        }
+        done
+    }
+
     /// Walk `[start, end)` leaving `leaves` values. `None` declines.
     fn segment(&mut self, start: usize, end: usize, leaves: usize) -> Option<()> {
         let mut stack: Vec<K> = Vec::new();
@@ -183,6 +197,7 @@ impl Walk<'_> {
         };
         let mut i = start;
         loop {
+            self.at = None;
             if let Some(k) = incoming.get(&i).cloned() {
                 if open && stack != k {
                     return None;
@@ -206,6 +221,13 @@ impl Walk<'_> {
                 i += 1;
                 continue;
             }
+            // A branch the kernel cannot run (ADR-18034 D4).
+            if self.t.bails.contains(i) {
+                open = false;
+                i += 1;
+                continue;
+            }
+            self.at = Some(i);
             // `my Int $m;`: the slot is live once every path assigned it.
             if let Some((slot, kind, tc)) = unassigned_decl(self.code, i) {
                 if pending.is_some() || self.loop_vars.contains(&slot) {
@@ -321,7 +343,7 @@ impl Walk<'_> {
                 // inside it.
                 let before = self.unassigned.state();
                 self.depth += 1;
-                self.segment(body_start, body_end, 0)?;
+                self.nested(i, body_start, body_end, 0)?;
                 self.depth -= 1;
                 self.unassigned.restore(&before);
                 i = resume;
@@ -333,8 +355,8 @@ impl Walk<'_> {
                 }
                 let before = self.unassigned.state();
                 self.depth += 1;
-                self.segment(cond_start, cond_end, 1)?;
-                self.segment(cond_end, body_end, 0)?;
+                self.nested(i, cond_start, cond_end, 1)?;
+                self.nested(i, cond_end, body_end, 0)?;
                 self.depth -= 1;
                 self.unassigned.restore(&before);
                 i = body_end;
@@ -804,11 +826,19 @@ impl Walk<'_> {
                     }
                     self.live.push(*slot);
                 }
+                OpCode::NqpOp { id, arity: 2 }
+                    if super::vm_loop_kernel_uniprop::uniprop_op(*id).is_some() =>
+                {
+                    if stack.pop()? != K::Int || stack.pop()? != K::Int {
+                        return None;
+                    }
+                    stack.push(K::Int);
+                }
                 _ => return None,
             }
             i += 1;
         }
-        // Every path of the body left it by `last`.
+        // Every path of the body left it by `last` or by a bail.
         let left = !open && leaves == 0;
         if left {
             stack.clear();
@@ -829,8 +859,10 @@ impl Walk<'_> {
     }
 }
 
-/// Type the region with the carried slots' kinds. `None` declines.
-// Cost: O(n), n = ops in the region.
+/// Type the region with the carried slots' kinds. `None` declines. An op that
+/// does not type bails when a jump goes around it (ADR-18034 D4), and so does
+/// each call in `barred`.
+// Cost: O(n * b), n = ops in the region, b = bail points.
 pub(super) fn type_region(
     code: &CompiledCode,
     shape: &LoopShape,
@@ -838,7 +870,35 @@ pub(super) fn type_region(
     elem_reads: &[ElemRead],
     elem_stores: &[(u32, bool)],
     objs: &ObjPrograms,
+    barred: &[u32],
 ) -> Option<Typed> {
+    let ((.., aliases), mut bails) = super::vm_loop_kernel_types::carried_slots(code, shape)?;
+    for &ip in barred {
+        if !bails.covers(ip as usize) {
+            bails.add(branch_of(code, shape, &bails, ip as usize)?)?;
+        }
+    }
+    let elems = (elem_reads, elem_stores);
+    loop {
+        let known = (aliases.clone(), bails.clone());
+        match type_with(code, shape, carried, elems, objs, known) {
+            Ok(typed) => return Some(typed),
+            Err(at) => bails.add(branch_of(code, shape, &bails, at?)?)?,
+        }
+    }
+}
+
+/// [`type_region`] with its bail points settled. `Err` names the op that does
+/// not type, when it is one op.
+// Cost: O(n), n = ops in the region.
+fn type_with(
+    code: &CompiledCode,
+    shape: &LoopShape,
+    carried: &[(u32, SlotKind)],
+    (elem_reads, elem_stores): (&[ElemRead], &[(u32, bool)]),
+    objs: &ObjPrograms,
+    (aliases, bails): (Vec<(u32, u32)>, BailPoints),
+) -> Result<Typed, Option<usize>> {
     let mut w = Walk {
         code,
         topic: shape.loop_var() == Some(LoopVar::Topic),
@@ -854,9 +914,8 @@ pub(super) fn type_region(
         },
         t: Typed {
             slot_kind: carried.iter().copied().collect(),
-            aliases: super::vm_loop_kernel_types::carried_slots(code, shape)
-                .map(|r| r.4)
-                .unwrap_or_default(),
+            aliases,
+            bails,
             decls: Vec::new(),
             readonly_checks: Vec::new(),
             num_sites: Vec::new(),
@@ -888,6 +947,7 @@ pub(super) fn type_region(
         givens: Vec::new(),
         unassigned: Unassigned::default(),
         edges: BTreeMap::new(),
+        at: None,
     };
     for tc in carried.iter().filter_map(|c| typed_carried(code, c.0)) {
         w.t.note_type(tc);
@@ -905,7 +965,9 @@ pub(super) fn type_region(
         w.t.note_param(spec);
     }
     for (start, end, leaves) in shape.segments() {
-        w.segment(start, end, leaves)?;
+        if w.segment(start, end, leaves).is_none() {
+            return Err(w.at);
+        }
     }
-    Some(w.t)
+    Ok(w.t)
 }

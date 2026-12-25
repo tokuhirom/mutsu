@@ -577,12 +577,6 @@ impl Interpreter {
             // We can't distinguish here, so we DON'T set class_attribute_defaults
             // (it would be wrong for `has $.a = 42` — Nil should give (Any), not 42).
         }
-        if decl.is_alias {
-            cx.class_def.alias_attributes.insert(crate::runtime::alias_attribute_var(
-                &attr_name_str,
-                decl.sigil,
-            ));
-        }
         if let Some(tc) = &decl.type_constraint {
             // Resolve ::?CLASS to the current class name
             let resolved_tc = self.resolve_parameterized_alias_base(

@@ -611,15 +611,52 @@ impl Interpreter {
     pub(crate) fn capture_outer_scalar_cell(&mut self, name: &str) -> Option<Value> {
         let current = self.get_env_with_main_alias(name)?;
         if current.is_container_ref() {
-            return Some(current);
+            return Some(Self::bound_container(current));
         }
         let cell = current.into_container_ref();
         self.set_env_with_main_alias(name, cell.clone());
         Some(cell)
     }
 
+    /// What another name bound to a variable takes: the container the variable
+    /// is bound to, not the binding cell the variable's own frame and its
+    /// closures share (`Self::binding_cell_of`), which a `:=` through the
+    /// other name would reseat.
+    // Cost: O(c), c = binding cells chained in front of the value cell.
+    pub(super) fn bound_container(cell: Value) -> Value {
+        match cell.view() {
+            ValueView::ContainerRef(arc) if Self::binding_cell_of(&cell).is_some() => {
+                Value::container_ref(Self::value_cell_of(&arc))
+            }
+            _ => cell,
+        }
+    }
+
+    /// The cell of [`Self::capture_var_binding`], or the container behind it
+    /// when that is a binding cell.
     // Cost: O(l), l = locals of the frame (the by-name slot fallback).
     fn capture_var_cell_with(
+        &mut self,
+        code: &CompiledCode,
+        name: &str,
+        inner: Value,
+        box_type_objects: bool,
+        box_references: bool,
+        slot_hint: Option<u32>,
+    ) -> (Value, bool) {
+        let (cell, local) = self.capture_var_binding(
+            code,
+            name,
+            inner,
+            box_type_objects,
+            box_references,
+            slot_hint,
+        );
+        (Self::bound_container(cell), local)
+    }
+
+    // Cost: O(l), l = locals of the frame (the by-name slot fallback).
+    fn capture_var_binding(
         &mut self,
         code: &CompiledCode,
         name: &str,

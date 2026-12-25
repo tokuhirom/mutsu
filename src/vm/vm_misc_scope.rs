@@ -356,6 +356,36 @@ impl Interpreter {
         Ok(value)
     }
 
+    /// What `state T @a` first holds: a shaped source gives its elements to an
+    /// array declared without a shape, and the elements are checked, converted
+    /// and wrapped as those of `my T @a = ...` are (#23510). `has_own_shape`
+    /// says that the shape of `init_val` is the declared one.
+    // Cost: O(e) type checks, e = elements of a typed or shaped initializer.
+    fn checked_state_array_initializer(
+        &mut self,
+        code: &CompiledCode,
+        slot: usize,
+        name: &str,
+        init_val: Value,
+        has_own_shape: bool,
+    ) -> Result<Value, RuntimeError> {
+        if !name.starts_with('@') {
+            return Ok(init_val);
+        }
+        let init_val = match has_own_shape {
+            true => init_val,
+            false => self
+                .assign_from_shaped(None, &init_val)?
+                .unwrap_or(init_val),
+        };
+        let decl = self.local_store_decl(code, slot);
+        if init_val.is_nil() || self.decl_type_constraint(decl, name).is_none() {
+            return Ok(init_val);
+        }
+        let array = runtime::coerce_to_array(init_val);
+        self.coerce_typed_container_assignment(decl, name, array, true)
+    }
+
     /// The initializer of `state T %h`, its `Nil`s decayed and its keys and
     /// values checked as `my T %h = ...` does (#23288). Any other initializer
     /// is returned as it is.
@@ -396,6 +426,7 @@ impl Interpreter {
         let init_val = self.stack.pop().unwrap_or(Value::NIL);
         let scoped_key = self.lexicals.scoped_state_key(base_key);
         let slot_idx = slot as usize;
+        let has_own_shape = self.shaped_decl_context().take();
         let name = &code.locals[slot_idx];
         // The slot's interned name, so the steady state below probes the env by
         // symbol instead of re-hashing the text for each probe.
@@ -405,6 +436,13 @@ impl Interpreter {
         // coercion below would copy out nothing.
         let init_val = if self.lexicals.get_state_var(scoped_key).is_none() {
             let init_val = self.reify_container_initializer_seq(name, init_val)?;
+            let init_val = self.checked_state_array_initializer(
+                code,
+                slot_idx,
+                name,
+                init_val,
+                has_own_shape,
+            )?;
             self.checked_state_hash_initializer(code, slot_idx, name, init_val)?
         } else {
             init_val
