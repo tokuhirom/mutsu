@@ -56,10 +56,13 @@ impl Interpreter {
             return self.call_infix_routine(canonical, &[left.clone(), right.clone()]);
         }
         // A smartmatch (`&infix:<~~>`, `[~~]`, `Z~~`) threads by its matcher's
-        // rules and answers a `Bool`, not a junction of them (#23210).
-        if matches!(canonical, "~~" | "!~~") {
-            let matched = self.try_smart_match(left, right)?;
-            return Ok(Value::truth(matched != (canonical == "!~~")));
+        // rules and answers a `Bool`, not a junction of them (#23210). A regex
+        // answers its `Match`, as the plain infix does.
+        if canonical == "~~" {
+            return self.match_element_value(left, right);
+        }
+        if canonical == "!~~" {
+            return Ok(Value::truth(!self.try_match_element(left, right)?));
         }
         // Thread junctions through arithmetic/comparison reduction ops
         if matches!(left.view(), ValueView::Junction { .. })
@@ -271,6 +274,7 @@ impl Interpreter {
         if normalized_op == "o" {
             return self.compose_operands(left.clone(), right.clone());
         }
+        self.run_lazy_set_operands(normalized_op, left, right)?;
         // Set operators have native reduction implementations, but an imported
         // module may provide a more specific overload (for example, a range
         // union/intersection that must preserve ranges instead of expanding
@@ -823,7 +827,7 @@ impl Interpreter {
                 return Ok(false);
             }
             let topic = self.quiet_topic_for_regex_match(item.clone());
-            return self.try_smart_match(&topic, pred);
+            return self.try_match_element(&topic, pred);
         }
         self.eval_predicate_truthy(pred)
     }
@@ -842,7 +846,7 @@ impl Interpreter {
         item: &Value,
     ) -> Result<bool, RuntimeError> {
         if Self::is_regex_like_value(pred) {
-            return self.try_smart_match(item, pred);
+            return self.try_match_element(item, pred);
         }
         self.eval_predicate_truthy(pred)
     }
@@ -1610,7 +1614,22 @@ impl Interpreter {
             return Ok(Value::junction(kind, results?));
         }
         let normalized_op = if op == "\u{2218}" { "o" } else { op };
+        self.run_lazy_set_operands(normalized_op, &left, &right)?;
         Interpreter::apply_reduction_op(normalized_op, &left, &right)
+    }
+
+    /// [`Interpreter::run_unread_set_operands`] when `op` is a set operator.
+    // Cost: as that function; O(1) for any other operator.
+    fn run_lazy_set_operands(
+        &mut self,
+        op: &str,
+        left: &Value,
+        right: &Value,
+    ) -> Result<(), RuntimeError> {
+        if crate::runtime::is_set_operator(op) || crate::runtime::utils::is_set_relation_op(op) {
+            self.run_unread_set_operands(left, right)?;
+        }
+        Ok(())
     }
 }
 

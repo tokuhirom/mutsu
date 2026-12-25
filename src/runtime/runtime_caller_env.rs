@@ -85,19 +85,9 @@ impl Interpreter {
             .executing_source_file_sym()
             .unwrap_or_else(|| crate::sym!(""));
         let line = self.cur_source_line;
-        // A method body pushes no code frame, so inside a method the top of
-        // `block_stack` is an outer routine's: the entry carries no code, and
-        // `callframe(N).code` is named from the method's routine frame (#21640).
-        let in_method = self.routine_stack.last().is_some_and(|f| f.is_method);
         let code = code
             .map(CodeFrame::Ready)
-            .or_else(|| {
-                if in_method {
-                    None
-                } else {
-                    self.block_stack.last().cloned()
-                }
-            });
+            .or_else(|| self.running_code_frame());
         let package = self.current_package_sym();
         self.callframe_stack.push(CallFrameEntry {
             file,
@@ -113,6 +103,24 @@ impl Interpreter {
             flushed,
             flush_deferred,
         });
+    }
+
+    /// The code frame of the running routine, or `None` when it pushed none and
+    /// the top of `block_stack` is an outer frame's: a method body (#21640),
+    /// and a sub on a light call path, called from a closure that did push
+    /// one (#24249). `callframe(N).code` is then named from the routine record.
+    // Cost: O(1).
+    pub(super) fn running_code_frame(&self) -> Option<CodeFrame> {
+        let top = self.block_stack.last()?;
+        if let Some(f) = self.routine_stack.last() {
+            let named_sub = !f.is_block && !f.is_inlined_block && !f.name.is_empty();
+            if f.is_method
+                || named_sub && top.routine_identity().is_some_and(|(_, name)| name.is_empty())
+            {
+                return None;
+            }
+        }
+        Some(top.clone())
     }
 
     /// The env each caller-frame entry recorded, oldest first. This is the
@@ -563,6 +571,27 @@ impl Interpreter {
             // `$CALLER::_ = v` / `$CALLER::_++`: the caller's topic, which
             // the return-time writeback deliberately skips (each routine has
             // its own `$_`), and which is not the callee's own `$_` either.
+            self.write_caller_topic(value);
+            return Ok(());
+        }
+        self.store_caller_frame_var(stack_len - depth, name, value)
+    }
+
+    /// `callframe(depth).my<$name> = v`: [`Self::set_caller_var`], except that
+    /// a frame's lexpad gives up its `$_`, `$/` and `$!` to any writer
+    /// (`CALLER::` asks for a dynamic variable).
+    // Cost: as `set_caller_var`.
+    pub(crate) fn set_callframe_var(
+        &mut self,
+        name: &str,
+        depth: usize,
+        value: Value,
+    ) -> Result<(), RuntimeError> {
+        let stack_len = self.callframe_stack.len();
+        if !matches!(name, "_" | "/" | "!") || depth == 0 || depth > stack_len {
+            return self.set_caller_var(name, depth, value);
+        }
+        if name == "_" && depth == 1 {
             self.write_caller_topic(value);
             return Ok(());
         }

@@ -1127,7 +1127,7 @@ impl Interpreter {
         let target = if target.is_lazy_match_value() {
             target
         } else {
-            crate::builtins::method_table::hyper_seq_invocant(target, method)
+            crate::builtins::method_table::hyper_seq_invocant(target, method)?
         };
         // `.+WHAT` / `.*WHAT` on a MOP macro is refused by the parser
         // (ADR-22082 D3); a quoted or dynamic name is an ordinary method.

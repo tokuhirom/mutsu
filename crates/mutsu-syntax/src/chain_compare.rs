@@ -38,6 +38,29 @@
 use crate::ast::{Expr, Stmt};
 use crate::token_kind::TokenKind;
 
+pub mod set_relations;
+
+/// One link of a chain being expanded.
+#[derive(Clone, Copy)]
+enum Link<'a> {
+    /// A link of an [`Expr::ChainedCompare`]: its operator, and whether it is
+    /// negated.
+    Op(&'a TokenKind, bool),
+    /// The application of a set relation, whose operands the link replaces.
+    Relation(&'a Expr),
+}
+
+impl Link<'_> {
+    /// The comparison of `left` and `right` through this link.
+    // Cost: O(1).
+    fn compare(self, left: Expr, right: Expr) -> Expr {
+        match self {
+            Link::Op(op, negated) => make_chain_cmp(left, op.clone(), right, negated),
+            Link::Relation(application) => set_relations::with_operands(application, left, right),
+        }
+    }
+}
+
 /// Whether `op` is a comparison the parser chains: every operator of
 /// `parser::expr::operators::ComparisonOp` except the non-associative
 /// structural ones (`<=>`, `leg`, `cmp`, `coll`, `unicmp`), which bind tighter
@@ -163,15 +186,10 @@ pub fn make_chain_cmp(left: Expr, op: TokenKind, right: Expr, negated: bool) -> 
 /// `ops.len() == operands.len() - 1` is required (the parser only builds a
 /// `ChainedCompare` for `ops.len() >= 2`, i.e. a real chain).
 // ast-walkers: allow -- a lowering: builds a new tree from a comparison chain
-fn build_chain_cmp_expr(
-    operands: &[Expr],
-    ops: &[(TokenKind, bool)],
-    index: usize,
-    left: Expr,
-) -> Expr {
-    let (op, negated) = ops[index].clone();
-    if index == ops.len() - 1 {
-        return make_chain_cmp(left, op, operands[index + 1].clone(), negated);
+fn build_chain_cmp_expr(operands: &[Expr], links: &[Link<'_>], index: usize, left: Expr) -> Expr {
+    let link = links[index];
+    if index == links.len() - 1 {
+        return link.compare(left, operands[index + 1].clone());
     }
 
     // A middle operand that is a plain variable or a literal has no side
@@ -182,8 +200,8 @@ fn build_chain_cmp_expr(
     // once per read; rakudo FETCHes a chain's middle more than once too.)
     let middle = &operands[index + 1];
     if is_inline_operand(middle) {
-        let cmp = make_chain_cmp(left, op, middle.clone(), negated);
-        let rest = build_chain_cmp_expr(operands, ops, index + 1, middle.clone());
+        let cmp = link.compare(left, middle.clone());
+        let rest = build_chain_cmp_expr(operands, links, index + 1, middle.clone());
         return Expr::Binary {
             left: Box::new(cmp),
             op: TokenKind::AndAnd,
@@ -197,8 +215,8 @@ fn build_chain_cmp_expr(
     let tmp_idx = crate::compile_session::mint();
     let tmp_name = format!("__mutsu_chain_cmp_{tmp_idx}");
     let tmp_var = Expr::Var(tmp_name.clone());
-    let cmp = make_chain_cmp(left, op, tmp_var.clone(), negated);
-    let rest = build_chain_cmp_expr(operands, ops, index + 1, tmp_var);
+    let cmp = link.compare(left, tmp_var.clone());
+    let rest = build_chain_cmp_expr(operands, links, index + 1, tmp_var);
     Expr::desugar_block(vec![
         Stmt::VarDecl {
             marks: Default::default(),
@@ -241,19 +259,30 @@ fn is_inline_operand(operand: &Expr) -> bool {
 /// immediately compiles the result — the expanded tree never re-enters any
 /// AST-level walker, exactly like `whatever_curry::build_closure`.
 pub fn expand(operands: &[Expr], ops: &[(TokenKind, bool)]) -> Expr {
-    debug_assert_eq!(operands.len(), ops.len() + 1);
+    let links: Vec<Link<'_>> = ops
+        .iter()
+        .map(|(op, negated)| Link::Op(op, *negated))
+        .collect();
+    expand_links(operands, &links)
+}
+
+/// [`expand`] over links of either kind.
+// Cost: O(n), n = nodes of the operands.
+fn expand_links(operands: &[Expr], links: &[Link<'_>]) -> Expr {
+    debug_assert_eq!(operands.len(), links.len() + 1);
     // Operands evaluate left to right, so a first operand that can have side
     // effects (`(@a[0] = 0) == @a[0] == 0`) runs before the middle one is
     // read. A plain variable or literal has none and stays inline, which
     // keeps container identity for `=:=`.
     let first = &operands[0];
-    let identity_op = matches!(&ops[0].0, TokenKind::Ident(n) if n == "=:=" || n == "!=:=");
+    let identity_op = matches!(links[0], Link::Op(TokenKind::Ident(n), _) if n == "=:=" || n == "!=:=")
+        || matches!(links[0], Link::Relation(Expr::Binary { op: TokenKind::Ident(n), .. }) if n == "=:=");
     if identity_op || is_inline_operand(first) {
-        return build_chain_cmp_expr(operands, ops, 0, first.clone());
+        return build_chain_cmp_expr(operands, links, 0, first.clone());
     }
     let tmp_idx = crate::compile_session::mint();
     let tmp_name = format!("__mutsu_chain_cmp_{tmp_idx}");
-    let rest = build_chain_cmp_expr(operands, ops, 0, Expr::Var(tmp_name.clone()));
+    let rest = build_chain_cmp_expr(operands, links, 0, Expr::Var(tmp_name.clone()));
     Expr::desugar_block(vec![
         Stmt::VarDecl {
             marks: Default::default(),
