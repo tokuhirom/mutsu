@@ -3450,9 +3450,7 @@ fn lower_named_call(names: &NameScope, node: &RakuAstNode) -> Result<Expr, Parse
         }
         crate::parser::stamp_call_site_markers(&name, line, &mut args);
     }
-    // The view of an assignment to a call (`item($x) = 3`) carries no mark.
-    let user_call = super::declared_routines::is_user_call(node)
-        || (name == "item" && super::declared_routines::is_declared(names, &name));
+    let user_call = super::declared_routines::is_user_call(node);
     let name = crate::symbol::Symbol::intern(&name);
     if user_call {
         Ok(Expr::UserRoutineCall {
